@@ -34,14 +34,14 @@ time if wanted
 | [renovate/](renovate/) | the Renovate VM | Renovate, weekly: a pull request into `dev` for each pin's move | [README](renovate/README.md), [install](renovate/docs/02-install.md) |
 
 The Proxmox host itself is configured by hand, from
-[gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md); no directory runs
+[gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md). No directory runs
 on it.
 
 ## Checkouts
 
 Every host clones this repository to `/opt/selfhost` and runs from its own
 directory. The Pi holds the whole estate, since its `make validate` and its
-dashboard's update summary read every sibling; the Zero, where there is one,
+dashboard's update summary read every sibling. The Zero, where there is one,
 holds its own directory alone, and each VM its own and `tools/`, so no host
 carries another's configuration.
 
@@ -74,26 +74,24 @@ volume, unit name and backup.
   it, moves in one commit.
 - **CI proves each pull request into `main`**
   ([.github/workflows/ci.yml](.github/workflows/ci.yml)), and nothing else
-  starts it, since Actions minutes are counted: ShellCheck over every
-  script; each directory's `validate.sh` against the test values in
-  [tests/fixtures/](tests/fixtures/), the gateway's twice: with failover
-  off and no `standby/` beside it, and with failover on, comparing itself
-  with all four siblings; and
-  [tools/estate.py](tools/estate.py), which holds
-  [docs/facts.md](docs/facts.md) to the Compose files and every image
-  reference on a page of current state to its pin.
-  `tests/validate.sh --strict` and `python3 tools/estate.py check` run the
-  same locally, never touching a real `.env`, and are what a pull request
-  into `dev` is checked by.
+  starts it, since Actions minutes are counted. It runs ShellCheck over every
+  script, and each directory's `validate.sh` against the test values in
+  [tests/fixtures/](tests/fixtures/), the gateway's twice, with failover off and
+  no `standby/` beside it and with failover on, comparing itself with all four
+  siblings. It also runs [tools/estate.py](tools/estate.py), which holds
+  [docs/facts.md](docs/facts.md) to the Compose files and every image reference
+  on a page of current state to its pin. `tests/validate.sh --strict` and
+  `python3 tools/estate.py check` run the same locally, never touching a real
+  `.env`, and are what a pull request into `dev` is checked by.
 - **Images made here are built once**, by CI on a push to `main`
   ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
-  repository's private packages on GHCR; a pull request into `main` builds
+  repository's private packages on GHCR. A pull request into `main` builds
   them and publishes nothing. A host with a token that reads packages pulls
   the one built from exactly its own files, and builds any other itself
   ([tools/images.sh](tools/images.sh)).
 - **Renovate proposes each pin's move** once a week, on Monday mornings,
   from a VM of its own ([renovate/](renovate/)), as a pull request into
-  `dev` ([renovate.json5](renovate.json5)), a release three days old; the
+  `dev` ([renovate.json5](renovate.json5)), a release three days old. The
   checks run locally prove it, and CI at the next pull request into `main`.
   A person reads what neither can judge, and merges.
 - **Read [AGENTS.md](AGENTS.md) first**, then the briefing of each directory

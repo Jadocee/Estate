@@ -3,9 +3,9 @@
 Moved from AGENTS.md on 2026-11-06, unchanged, so that the briefing can be
 read whole before any change. An item keeps its number, so a reference such
 as "section 7, item 17" reads here. A gap closes here, struck through, with
-what closed it; a new one takes the next number. Section numbers are the
+what closed it. A new one takes the next number. Section numbers are the
 briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
-8 docs/records.md; the rest are AGENTS.md's.
+8 docs/records.md. The rest are AGENTS.md's.
 
 1. **IT-Tools' visual subnet calculator is blocked.** It loads a page of its
    own in a frame and sends no CSP `frame-ancestors`, and the gateway's
@@ -13,13 +13,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    (`frameDeny`). BentoPDF frames its PDF viewer too, but sends
    `frame-ancestors 'self'`, which browsers honour over the header. The
    headers were measured through Traefik v3.7.14 with the gateway's
-   `security-headers` copied in front of both apps; no browser was tried.
+   `security-headers` copied in front of both apps. No browser was tried.
    A `SAMEORIGIN` variant of the gateway's headers for these routes would
    restore it: the gateway's decision, recorded there as its section 7,
    item 36.
 2. **BentoPDF's Office conversions likely fail in Safari.** Word, Excel,
    PowerPoint and ODF to PDF run LibreOffice in the browser, which needs
-   cross-origin isolation; BentoPDF asks for it with
+   cross-origin isolation. BentoPDF asks for it with
    `Cross-Origin-Embedder-Policy: credentialless`, which Traefik passes
    through and Safari is reported not to support. Every other tool works
    without it. Not tried on an iPhone: `window.crossOriginIsolated` there
@@ -31,31 +31,30 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    copy, each when used. None from jsDelivr, from 2026-11-03: BentoPDF's
    engines and its Noto fonts come from the image built here, and IT-Tools'
    OCR languages from this VM, English and Simplified Chinese alone, and My
-   IP's country data from its own image (section 5). From 2026-11-05
-   BentoPDF asks no outside host at all, its policy admitting none, and
-   IT-Tools' Short URL expander, which sent each URL through the public
-   CORS proxy `cors.outils-libre.org`, is hidden. The files themselves never
-   leave the browser, and the VM fetches none of it; AdGuard blocking any of
-   these hosts breaks the matching feature (docs/03-services.md). BentoPDF's
-   signature tools fetch a certificate's issuers, and its timestamp tool
-   asks a timestamping authority, through a CORS proxy, and the image is
-   built with none: upstream's worker serves bentopdf.com alone, since
-   2.8.9. So here a signature whose chain must be fetched fails, as does
-   every timestamp, the page's own Content-Security-Policy refusing the
-   direct request. Read in the code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not
-   run in a browser; until 2026-10-22 these docs said both were reached.
-   BentoPDF's first Office conversion downloads some 77 MB through the Pi,
-   cached a year after. SearXNG fetches every thumbnail itself, but a map a
-   member opens loads its tiles from `tile.openstreetmap.org`, sent the
-   search page's origin; a video or track a member opens plays from its
-   provider's site; and a Music results page fetches its Wikimedia Commons
-   audio as it shows: read in the pinned image's templates and scripts, not
-   seen in a browser.
+   IP's country data from its own image (section 5). From 2026-11-05 BentoPDF
+   asks no outside host at all, its policy admitting none, and IT-Tools' Short
+   URL expander, which sent each URL through the public CORS proxy
+   `cors.outils-libre.org`, is hidden. The files themselves never leave the
+   browser, and the VM fetches none of it. AdGuard blocking any of these hosts
+   breaks the matching feature (docs/03-services.md). BentoPDF's signature
+   tools fetch a certificate's issuers, and its timestamp tool asks a
+   timestamping authority, through a CORS proxy, and the image is built with
+   none: upstream's worker serves bentopdf.com alone, since 2.8.9. So here a
+   signature whose chain must be fetched fails, as does every timestamp, the
+   page's own Content-Security-Policy refusing the direct request. Read in the
+   code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not run in a browser. Until
+   2026-10-22 these docs said both were reached. BentoPDF's first Office
+   conversion downloads some 77 MB through the Pi, cached a year after.
+   SearXNG fetches every thumbnail itself, but a map a member opens loads its
+   tiles from `tile.openstreetmap.org`, sent the search page's origin. A video
+   or track a member opens plays from its provider's site, and a Music results
+   page fetches its Wikimedia Commons audio as it shows. This was read in the
+   pinned image's templates and scripts, not seen in a browser.
 4. **SearXNG's one-click OpenSearch add and the address bar's suggestions
    fail behind forward auth.** Firefox fetches an OpenSearch description and
    suggestions without the page's cookies, so the outpost answers each with
    its sign-in. The engine is added by hand as
-   `https://search.${DOMAIN}/search?q=%s` (docs/02-install.md); in-page
+   `https://search.${DOMAIN}/search?q=%s` (docs/02-install.md). In-page
    suggestions would work, and are off (section 5). Exempting the paths is
    refused by the gateway, which forbids path-split exemptions. Read in
    Firefox's source and a forum report, not run.
@@ -64,33 +63,33 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    Section 5 records the ways to hide it, none taken.
 6. **A search typed with no session may still be logged once**, on the
    gateway's `authentik-outpost` router, which takes the sign-in redirect
-   with the original URL in `rd=`; and whether Authentik's outpost logs the
+   with the original URL in `rd=`, and whether Authentik's outpost logs the
    forwarded URI at its log level was not verified (the gateway's AGENTS.md
    section 7). The `searxng` router itself writes no line.
 7. ~~**CyberChef 11.5.0's own image was not run here.** GHCR's blob host
    refused the pull, so every run used its base,
    `nginxinc/nginx-unprivileged@sha256:9b87ad3dd9f431c733f19dfb278c7eb3dba9dca381942c79818bb42f1a566a83`,
    whose nine layers are the image's first nine, with the stack's flags:
-   healthy, as 101, read-only; in the stand-in house a local tag of that
+   healthy, as 101, read-only. In the stand-in house a local tag of that
    base served one stand-in page in its place. The site itself is first
    served by `make smoke` on the VM.~~
-   **Closed** - on 2026-11-21 11.6.0's own image pulled from GHCR and served
+   **Closed**: on 2026-11-21 11.6.0's own image pulled from GHCR and served
    its page, 200, under the stack's read-only root and dropped
    capabilities, nginx 1.30.7 (docs/records.md, its record of that day).
 8. **The three nginx images ran only without their IPv6 listens.** This
    test kernel has no IPv6, so BentoPDF, IT-Tools and PrivateBin ran on
    test-only copies of their nginx configurations without `listen
-   [::]:8080`, never committed, in the stand-in house as before it; on the
+   [::]:8080`, never committed, in the stand-in house as before it. On the
    VM, which keeps IPv6 (section 3, item 14), their own configurations are
    first run there.
 9. ~~**ConvertX loses every other file of a batch of documents.** With
    `MAX_CONVERT_PROCESS` at 2, two LibreOffice conversions run at once on
    the one profile `UserInstallation` names, and one of each pair fails:
    six `.docx` files to PDF in one job gave three PDFs, ConvertX logging
-   `Command failed: soffice` for the other three; at 1, six of six
+   `Command failed: soffice` for the other three. At 1, six of six
    (section 8). `MAX_CONVERT_PROCESS: "1"` in `stacks/extras.yaml` closes
    it, at the cost of every job's files running one at a time.~~
-   **Closed** - `MAX_CONVERT_PROCESS` is 1; and as each job keeps its own
+   **Closed**: `MAX_CONVERT_PROCESS` is 1, and as each job keeps its own
    count, so that two jobs can still overlap, every `soffice` runs through
    `config/static/convertx/soffice`, which waits on a lock for the one
    before it (section 5). In the pinned image, five conversions started at
@@ -99,48 +98,48 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 10. **ConvertX's first account goes to whoever opens it first**, and
     changedetection.io asks for no password until one is set in its
     Settings. Behind forward auth that is a household member, but any of
-    them; `make smoke` fails until ConvertX's account exists, and nothing
+    them. `make smoke` fails until ConvertX's account exists, and nothing
     checks changedetection.io's password.
 11. ~~**changedetection.io starts with two watches of its own** on a fresh
     datastore, `news.ycombinator.com` and `changedetection.io`'s
     `CHANGELOG.txt`, and no setting turns that off. They fetch until
-    deleted (docs/02-install.md).~~ **Closed** - the image built here starts
+    deleted (docs/02-install.md).~~ **Closed**: the image built here starts
     `include_default_watches` false, which upstream sets only for a URL given
-    with `-u`, so a fresh datastore has none; its build fails if that line
+    with `-u`, so a fresh datastore has none. Its build fails if that line
     moves (`images/changedetection`, 2026-11-06). A datastore made before
     keeps what it has.
 12. ~~**`make check-tags` does not report the smoke test's probe image**,
     `docker.io/library/alpine:3.24.2`, pinned in `scripts/smoke.sh` and in no
-    stack file. Its pin moves by hand.~~ **Closed** - `check-tags.sh` reads
+    stack file. Its pin moves by hand.~~ **Closed**: `check-tags.sh` reads
     the probe's pin from `scripts/smoke.sh`'s `PROBE=` line and reports it as
-    it reports a stack image; with that line gone it reports `${PROBE}` as
+    it reports a stack image. With that line gone it reports `${PROBE}` as
     not checked, and counts it, rather than leave the probe out unseen
     (section 8). The pin still moves in `scripts/smoke.sh`.
 13. ~~**A first `make setup` ends with the smoke test failing on "no backup
     in BACKUP_DEST"**, as `setup.sh` has no backup step and the first timed
     backup runs that night. `make backup`, then `./scripts/setup.sh --from
-    smoke` (docs/02-install.md).~~ **Closed** - `setup.sh` has a `backup`
+    smoke` (docs/02-install.md).~~ **Closed**: `setup.sh` has a `backup`
     step between `schedule` and `smoke`, run as root and not by `--reload`,
     which makes the first archive (docs/02-install.md, section 3).
 14. **One failed push alerts at once.** The gateway's `alert.sh` holds a
-    failed push until the second night, so a network blip says nothing;
-    this one reports the first. The next night's push sends what it left,
+    failed push until the second night, so a network blip says nothing.
+    This one reports the first. The next night's push sends what it left,
     as each run sends every archive since the newest pushed (section 5).
 15. **A restore brings back neither `.env` nor `config/static`.** The first
     is recovered by hand from `env.age` on a rebuilt VM
-    (docs/01-proxmox.md, section 4); the second is left beside the
+    (docs/01-proxmox.md, section 4). The second is left beside the
     checkout's as `.bak` (section 5).
 16. **`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
-    word; `make smoke` names one in a live tree.
-17. **Nothing ran on a Debian 13 VM, under systemd as PID 1, or on a
-    Proxmox host.** The stand-in house ran the stack on Ubuntu 24.04 with no
-    systemd (section 8). There as before it, `systemctl` and `modprobe` were
+    word. `make smoke` names one in a live tree.
+17. **Nothing ran on a Debian 13 VM, under systemd as PID 1, or on a Proxmox
+    host.** The stand-in house ran the stack on Ubuntu 24.04 with no systemd
+    (section 8). There as before it, `systemctl` and `modprobe` were
     stand-ins, kernel IPv6 was faked under `/proc/sys/net`, `host-prep.sh`
     wrote `daemon.json` into a scratch `/etc/docker` and Docker's restart was
     a stand-in, so the running daemon had `dns` and `userland-proxy` false
-    alone, and `live-restore` and the log options were never in force;
-    `systemd-analyze verify` read the units; the timers never fired, and
+    alone, and `live-restore` and the log options were never in force.
+    `systemd-analyze verify` read the units. The timers never fired, and
     `nftables.service` at boot, `br_netfilter` from `modules-load.d` and
     `OnFailure=` were not exercised. Proxmox's firewall file was walked by
     `validate.sh` alone, and stood in for in the house by one rule, the VM's
@@ -151,9 +150,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     traffic.** Its whole was loaded in scratch network namespaces, and its
     forward chain as a scoped copy on scratch bridges, since loading it on
     the shared test host would have cut off other work there (section 8).~~
-    **Closed** - in the stand-in house it was loaded on the test host itself,
+    **Closed**: in the stand-in house it was loaded on the test host itself,
     by `firewall.sh`, beside Docker 29.8.2 running the whole stack, and kept
-    through a restart of `dockerd`; the Pi, a television, an admin machine
+    through a restart of `dockerd`. The Pi, a television, an admin machine
     and probes on both networks met it as section 8 records. The table
     loaded there had one line more than the template renders, an accept of
     the host's own uplink ahead of the input chain's others, and `LAN_IF`
@@ -162,14 +161,14 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     standing in for a key that cannot delete and for an upload that lies.
     B2 and S3 and their key scopes were not tried.
 20. **A watch on any port but 80 or 443, or on an address at home, fails**,
-    by the firewall's design (section 5); and changedetection.io fetches
+    by the firewall's design (section 5), and changedetection.io fetches
     without a browser, so a page that needs JavaScript shows nothing.
 21. **ConvertX keeps a day's uploads and results on the VM's one disk**,
     outside every archive, so a large video conversion can fill it, and a
     restore brings back the last day's jobs without their files.
 22. **SearXNG logs two harmless warnings**: at start, that
     `/etc/searxng/limiter.toml` is missing, which it does not read with the
-    limiter off; and, for a request without forwarding headers, such as its
+    limiter off, and, for a request without forwarding headers, such as its
     healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.
 23. **A LibreOffice conversion that never ends holds every later one.**
     ConvertX runs `soffice` with no time limit
@@ -189,9 +188,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     sit on a stale address between a change and the next render.
 25. **`smoke.sh`'s IPv6 check has never been run.** The test kernel had no
     IPv6, in the stand-in house as before it, so only the branch for an
-    interface with no IPv6 address ran;
-    the ping of `ff02::1` that runs on the VM, and both its failures, `ping`
-    missing and a LAN host answering, were read, not run; on 2026-10-16 the
+    interface with no IPv6 address ran.
+    The ping of `ff02::1` that runs on the VM, and both its failures, `ping`
+    missing and a LAN host answering, were read, not run. On 2026-10-16 the
     script's side of them ran against stand-ins for `ip` and `ping`
     (section 8), and a `LAN_IF` that does not exist fails from that day.
     Until the input chain accepted echo replies on `LAN_IF` (section 5), it
@@ -200,20 +199,20 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 26. ~~**changedetection.io does not check an HTTPS page's certificate.** At
     0.70.2, as at 0.60.7 to 0.60.10, every fetch passes `verify=False`
     (`content_fetchers/requests.py`, lines 104 and 124 at 0.70.2), and no
-    setting changes it. Anyone on the path between the VM and a watched
-    site, or anything that answers for the site's name, can serve any
-    certificate, and what it serves is recorded as a change and sent in
-    notifications as the site's. In the stand-in house its two default
-    watches resolved to the stand-in's echo, which served a certificate from
-    a test CA the container does not trust, and both fetched with no error
-    (section 8). Upstream behaviour at the pin; what holds whatever answers
-    is the firewall, which keeps every such fetch off the addresses at home.~~
-    **Closed** - the image built here passes `verify=True` in both places, so
-    a page whose certificate fails is refused, saying why, and nothing it
-    served is recorded or sent; its build fails if `verify=False` appears
-    anywhere else or the two lines move (`images/changedetection`,
-    2026-11-06). A self-signed stand-in was refused, and one under a CA the
-    fetcher trusted fetched (docs/decisions.md).
+    setting changes it. Anyone on the path between the VM and a watched site,
+    or anything that answers for the site's name, can serve any certificate,
+    and what it serves is recorded as a change and sent in notifications as
+    the site's. In the stand-in house its two default watches resolved to the
+    stand-in's echo, which served a certificate from a test CA the container
+    does not trust, and both fetched with no error (section 8). Upstream
+    behaviour at the pin. What holds whatever answers is the firewall, which
+    keeps every such fetch off the addresses at home.~~ **Closed**: the image
+    built here passes `verify=True` in both places, so a page whose
+    certificate fails is refused, saying why, and nothing it served is
+    recorded or sent. Its build fails if `verify=False` appears anywhere else
+    or the two lines move (`images/changedetection`, 2026-11-06). A
+    self-signed stand-in was refused, and one under a CA the fetcher trusted
+    fetched (docs/decisions.md).
 27. **`validate.sh` catches the firewall's file deleting Docker's five
     tables, and no others.** It parses the file in an empty network
     namespace, so a delete of a table missing there fails, and loads it in
@@ -223,26 +222,25 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     file, `table inet f2b-table` then `delete table inet f2b-table`, leaves
     the namespace as it found it and passes, though on the VM it would
     delete fail2ban's table, or Docker's own under its nftables backend
-    (section 8). The template has none; a change that adds one is read, not
+    (section 8). The template has none. A change that adds one is read, not
     walked.
 28. ~~**The architecture review's findings are open** (the gateway's
-    docs/architecture-review.md, 2026-11-06). Those that reach this VM:
-    its operating system is outside the repository, with no unattended
-    security updates and no SSH policy but the firewall's (F2); nothing
-    runs `validate.sh` or `smoke.sh` on a pull request (F3); images are
-    pinned by tag, not digest, and four are rebuilt here at deploy,
-    BentoPDF's alone taking minutes and 1.39 GB (F4); no whole-VM backup
-    (F5); this file mixes current state with its history (F7); and the four
-    local images' patches are re-read by hand at each release (F8).
-    changedetection.io's unchecked certificates (item 26) are F12 there.
-    Its section 5 is the path; each closes as its remedy lands.~~
-    **Worked on 2026-11-06, but for what is the owner's** - the gateway's
-    docs/architecture-review.md, section 8, gives each finding's
-    resolution; changedetection.io's certificates and default watches,
-    items 11 and 26, are closed (F12). Left: `BACKUP_OFFBOX_REMOTE`
-    (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2),
-    storage off the SSD for the whole-VM backup (F5), and the requests
-    that would retire the four images' patches (F8).
+    docs/architecture-review.md, 2026-11-06). Those that reach this VM: its
+    operating system is outside the repository, with no unattended security
+    updates and no SSH policy but the firewall's (F2). Nothing runs
+    `validate.sh` or `smoke.sh` on a pull request (F3). Images are pinned by
+    tag, not digest, and four are rebuilt here at deploy, BentoPDF's alone
+    taking minutes and 1.39 GB (F4). There is no whole-VM backup (F5). This
+    file mixes current state with its history (F7). The four local images'
+    patches are re-read by hand at each release (F8). changedetection.io's
+    unchecked certificates (item 26) are F12 there. Its section 5 is the path.
+    Each closes as its remedy lands.~~ **Worked on 2026-11-06, but for what is
+    the owner's**: the gateway's docs/architecture-review.md, section 8, gives
+    each finding's resolution. changedetection.io's certificates and default
+    watches, items 11 and 26, are closed (F12). Left: `BACKUP_OFFBOX_REMOTE`
+    (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2), storage
+    off the SSD for the whole-VM backup (F5), and the requests that would
+    retire the four images' patches (F8).
 29. **PrivateBin's PHP and IT-Tools' nginx are behind**
     (../docs/security-audit-2026-11-21.md, findings 4 and 5). PrivateBin
     2.1.1's image runs PHP 8.5.12, whose 8.5.13 fixes four CRITICAL
@@ -251,8 +249,10 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     here: PrivateBin starts no PHP session, keeps no FastCGI connection and
     names no time zone, and IT-Tools' nginx has none of the TLS, HTTP/2,
     HTTP/3, mail proxy, resolver, SSI, `alias` or `map` those advisories
-    need; both sit behind `chain-household`. Upstream's nightly PrivateBin,
+    need. Both sit behind `chain-household`. Upstream's nightly PrivateBin,
     `latest`, already runs PHP 8.5.13, and its `2.1.1` tag moves once its
     maintainers tag that rebuild, which Renovate's Monday digest group then
-    proposes; IT-Tools' next release brings its nginx. The page gives the
+    proposes. IT-Tools' next release brings its nginx. The page gives the
     options for either sooner.
+    **Closed for IT-Tools on 2026-11-23**: 2026.11.22 runs nginx 1.31.9
+    (docs/decisions.md, its row). PrivateBin's PHP stays open.

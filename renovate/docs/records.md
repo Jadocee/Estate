@@ -137,3 +137,24 @@ references to section 8 read here. New records go at the end.
    updates proposed, the Postgres 19 majors the estate holds.
    `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
    13 OK, no FAIL. Not run: on this VM, or against GitHub.
+
+5. **Run on 2026-11-23**, with the round of the gateway's docs/records.md,
+   section 7ak: Renovate moved to 44.257.9. Read from 44.257.6's tag: two
+   base-image refreshes and a dependency, the files cited here unchanged,
+   and every citation moved. Its lookup of this tree ran under
+   `compose.yaml`'s hardening on a test host's Docker: exit 0 after 48
+   seconds, 719.9 MiB and 15 processes at most, 92 pins read and 3 updates
+   proposed, the Postgres 19 majors the estate holds. `validate.sh --strict
+   --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0, 13 OK, no FAIL. Not
+   run: on this VM, or against GitHub.
+6. **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
+   VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+   docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
+   sudo's place once it reads this VM's policy cleanly
+   (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
+   run as root through it gets the original's umask, so the files the steps
+   write keep their modes. docs/01-proxmox.md, section 1, now gives the
+   installer's choices: a root password, which only the console takes, the
+   operator as the first account and in the group `sudo`, and no software
+   but the SSH server and the standard utilities. Run in a Debian 13
+   container, as that section records. Not run: on this VM.

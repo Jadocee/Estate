@@ -6,12 +6,12 @@ downloading as each bank allows: Up through its own API, CommBank and ANZ
 through open banking if you choose to pay for it, and otherwise by file, as now.
 Actual stays the one ledger. Firefly III was weighed on 2026-10-10 and left out
 (AGENTS.md section 5), and on 2026-10-26 you asked for the service already
-running. Section 10 lists what the two of you decide before anything is built;
-section 11 gives the sources, read on 2026-10-26.
+running. Section 10 lists what the two of you decide before anything is built.
+Section 11 gives the sources, read on 2026-10-26.
 
 **Built on 2026-10-27: the Up feed, phases 0 and 1**, with decisions 1 to 3 as
 proposed and the open ones left to `.env`. docs/06-household.md, section 11,
-is how it works now; section 12 below says where the build departs from this
+is how it works now. Section 12 below says where the build departs from this
 plan, and why. CommBank and ANZ stay on files.
 
 ## 1. What it gives you
@@ -28,7 +28,7 @@ plan, and why. CommBank and ANZ stay on files.
   changes after a split could exist (P3).
 - **CommBank and ANZ, your choice.** A daily feed through an accredited
   open-banking app with an API, at a yearly fee and with that app holding the
-  data; or files, as now, on the weekly habit (section 5, options E and H).
+  data, or files, as now, on the weekly habit (section 5, options E and H).
 - **Analysis in Actual.** Its reports, spending by category over time, cash
   flow, net worth and custom reports filtered by account, payee, category or
   tag, answer "where did it go" once the transactions are in. Up's own
@@ -45,7 +45,7 @@ plan, and why. CommBank and ANZ stay on files.
   **Merge** unticked for a false match (docs/06-household.md, section 4).
 - Actual's bank sync reaches no Australian bank. Its providers are GoCardless
   Bank Account Data (Europe, taking no new accounts), SimpleFIN Bridge (North
-  America) and Pluggy.ai (Brazil); a third-party article from August 2026 adds
+  America) and Pluggy.ai (Brazil). A third-party article from August 2026 adds
   Akahu (New Zealand) and Enable Banking (Europe). Actual's own network reaches
   no internet in any case (docs/03-services.md).
 - The household job (`tools/household`) runs every 15 minutes on
@@ -60,9 +60,9 @@ As found on 2026-10-26. Section 11 marks what was seen only in search results.
 
 | | Up | CommBank | ANZ Internet Banking | ANZ Plus |
 |---|---|---|---|---|
-| An API for you | **yes**: a personal access token made in the Up app under Data sharing, for personal use only; Up calls the API beta | no | no | no |
+| An API for you | **yes**: a personal access token made in the Up app under Data sharing, for personal use only. Up calls the API beta | no | no | no |
 | Open banking (the Consumer Data Right) | a data holder | a data holder | a data holder | not confirmed |
-| Files | not needed | NetBank in a browser, not the app: **Export** on the transaction list; CSV, and QIF for Quicken AUS 2004 and earlier, seen; OFX not confirmed | **Download** on the account's **Transactions** tab, for the last two years, with a **Software package** list; CSV seen, the rest not confirmed | no transaction export found, only PDF statements |
+| Files | not needed | NetBank in a browser, not the app: **Export** on the transaction list. CSV and QIF (for Quicken AUS 2004 and earlier) seen, but OFX not confirmed | **Download** on the account's **Transactions** tab, for the last two years, with a **Software package** list. CSV seen, the rest not confirmed | no transaction export found, only PDF statements |
 
 Three facts shape every option:
 
@@ -72,7 +72,7 @@ Three facts shape every option:
   renewed. No route by which a consumer receives their own data directly was
   found.
 - **Screen scraping is on its way out.** The government calls it fundamentally
-  unsafe and has said it wants a formal ban; none was found legislated.
+  unsafe and has said it wants a formal ban. None was found legislated.
 - **Your password stays yours.** CommBank asks customers never to give their
   NetBank password to third-party apps or services, and names open banking, bank
   feeds and CSV export as the safe alternatives. Its protection against
@@ -89,7 +89,7 @@ Three facts shape every option:
 | R3 | Never change an imported amount | only settled transactions are imported, so no amount is edited after a split could exist (P3) |
 | R4 | Keep the ledger's rules working | rule S or G splits on import, rule T finds a settlement by its reference, the mirror copies the shares, and `make settle` agrees in both budgets |
 | R5 | Keep transfers transfers | money between your own Up accounts is a transfer in Actual, not spending or income, and each account's balance equals Up's |
-| R6 | Keep it private and contained | each token reaches its owner's budget alone; nothing that reaches the internet can reach Actual; a token is revocable in the Up app |
+| R6 | Keep it private and contained | each token reaches its owner's budget alone. Nothing that reaches the internet can reach Actual. A token is revocable in the Up app |
 | R7 | Leave CommBank and ANZ on a path that keeps R2 to R4 | a feed with stable IDs and settled transactions only, or files as now |
 | R8 | Fail loudly | a failed fetch or import fails the job's run and alerts, as the mirror does, and a revoked token says so by name |
 
@@ -113,9 +113,9 @@ Three facts shape every option:
 
 ```
 api.up.com.au, 443
-  ▲  a token per partner, from .env; GET requests only
+  ▲  a token per partner, from .env, GET requests only
   │
-up-fetch (one-shot, personal_direct; no Actual token, no port)
+up-fetch (one-shot, personal_direct, no Actual token, no port)
   │  writes the settled transactions of the last 30 days
   ▼
 CONFIG_ROOT/household/feeds/<partner>/up-<run>.json   (0600, deleted once imported)
@@ -141,7 +141,7 @@ The work is split by what each piece holds, as the receipts plan splits it
 
 `scripts/household.sh` runs `up-fetch` and then the job, under the job's lock,
 every 15 minutes while `HOUSEHOLD_MIRROR=true`. A fetch that fails stops the run
-before the import. A file that was imported is deleted; one imported twice by
+before the import. A file that was imported is deleted. One imported twice by
 accident adds nothing, because its IDs are already there.
 
 ### 6.2 The fetch
@@ -150,7 +150,7 @@ accident adds nothing, because its IDs are already there.
   Data sharing, and whoever keeps the server puts it in `.env` as
   `HOUSEHOLD_A_UP_TOKEN` or `HOUSEHOLD_B_UP_TOKEN`. A token reads your accounts
   and transactions, and can change a transaction's category or tags and your
-  webhooks; it moves no money. Revoking it in the app ends the feed.
+  webhooks. It moves no money. Revoking it in the app ends the feed.
 - **Accounts.** `HOUSEHOLD_A_UP_ACCOUNTS` maps each Up account to an Actual
   account by name, such as `Spending=Up Spending,Bills=Up Bills`. An account
   left out is never fetched.
@@ -180,7 +180,7 @@ oldest first:
 | `amount` | `valueInBaseUnits` | cents, as Actual counts them |
 | `payee_name` | `description` | Up's cleaned name for the merchant or person, which Actual's payees then learn |
 | `imported_payee` | `rawText`, or `description` where it is empty, then `message` | rule T matches the agreed reference here, and Up keeps a transfer's reference in `message` |
-| `notes` | `foreignAmount` if any, such as `USD 12.34`; and, if decision 3 says so, Up's category as a tag such as `#up-groceries` | analysis that leaves your categories alone |
+| `notes` | `foreignAmount` if any, such as `USD 12.34`, and, if decision 3 says so, Up's category as a tag such as `#up-groceries` | analysis that leaves your categories alone |
 | `cleared` | true | it has settled |
 | `category` | not set | your rules and you categorise it, as any import (decision 3) |
 
@@ -205,7 +205,7 @@ ordinary one, for you to categorise (decision 4).
 **Round-ups.** Up records each round-up in the purchase's `roundUp`. Whether it
 also appears as a transaction of its own, in Spending, in the saver, or both, is
 for phase 0 to establish, from one real month read in the fetch's dry mode and
-never committed; the synthetic month then models what it shows. Either way the
+never committed. The synthetic month then models what it shows. Either way the
 phase imports a round-up once, as a transfer to the saver, and each account's
 balance agreeing with Up's is the proof (R5).
 
@@ -222,7 +222,7 @@ down:
 
 - **CommBank:** NetBank in a browser, since the app exports nothing. The
   account's transactions, **Export**, the dates since your last import, and OFX
-  if the list offers it, else QIF; CSV last, with the description mapped to
+  if the list offers it, else QIF. CSV last, with the description mapped to
   **Payee**.
 - **ANZ Internet Banking:** the account's **Transactions** tab, **Download**,
   the period since your last import, and from the **Software package** list OFX
@@ -266,15 +266,15 @@ categories. Save the reports you use in each budget.
 
 | Phase | Builds | Proven by |
 |---|---|---|
-| 0 | Nothing yet: section 10's decisions, and a synthetic month of Up data modelled on a real one: purchases, a hold that settled for another amount, round-ups, transfers between Up accounts, a 2Up transfer, a foreign purchase and a settlement with its reference in `message` | in `tools/household/test`, against actual-server 26.10.0: the month imported twice, the second run adding nothing; a deleted row staying deleted; a `Shared` purchase split on import and untouched by later runs (P3); the settlement found by rule T; each transfer once, both sides stamped; each account's balance equal to Up's |
-| 1 | `up-fetch`, the feeds phase, the cut-over dates, and `make feeds DRY_RUN=1` | a week of dry runs beside the manual imports, each dry run's list matching what the files brought; then the switch, after which no Up file is imported |
+| 0 | Nothing yet: section 10's decisions, and a synthetic month of Up data modelled on a real one: purchases, a hold that settled for another amount, round-ups, transfers between Up accounts, a 2Up transfer, a foreign purchase and a settlement with its reference in `message` | in `tools/household/test`, against actual-server 26.10.0: the month imported twice with the second run adding nothing, a deleted row staying deleted, a `Shared` purchase split on import and untouched by later runs (P3), the settlement found by rule T, each transfer once with both sides stamped, and each account's balance equal to Up's |
+| 1 | `up-fetch`, the feeds phase, the cut-over dates, and `make feeds DRY_RUN=1` | a week of dry runs beside the manual imports, each dry run's list matching what the files brought. Then the switch, after which no Up file is imported |
 | 2 | Optional: PocketSmith for CommBank and ANZ (decision 5) | a month in which every transaction arrives once and each account's balance equals the bank's statement |
 | 3 | Optional: Up's categories as tags, and the reports you want | your own reports, in each budget |
 
 ## 8. Operations
 
 - **`make validate`:** `up-fetch`'s image is pinned and runs non-root on a
-  read-only root with no capability, on `personal_direct` alone; with the feed
+  read-only root with no capability, on `personal_direct` alone. With the feed
   on, each partner has a token, an account map and a cut-over date.
 - **`make household-check`:** names an Up account the map cannot place, an
   Actual account it cannot find, and an account whose balance differs from Up's.
@@ -285,20 +285,20 @@ categories. Save the reports you use in each budget.
 - **Alerts:** a failed fetch or import fails the job's run, which alerts both
   your phones (docs/06-household.md, section 8).
 - **Tokens:** revoke and remake one in the Up app whenever a phone or the server
-  is in doubt; the next run then fails by name until `.env` holds the new one.
+  is in doubt. The next run then fails by name until `.env` holds the new one.
 
 ## 9. Risks
 
 | Risk | How it is met |
 |---|---|
 | Up changes its API, which it calls beta | every field checked before use, the run failing by name before anything is imported |
-| A token leaks | it moves no money; revoke it in the app; it is never logged, and lives in a 0600 file |
+| A token leaks | it moves no money, can be revoked in the app, is never logged, and lives in a 0600 file |
 | The feed and earlier statement imports overlap | a cut-over date per partner, and the dry run's list read before the switch |
 | A hold settles for another amount | only settled transactions are imported, so a hold never reaches Actual |
 | A transaction settles more than 30 days after it was made | the weekly 90-day read, and `make household-check`'s balance comparison |
-| Up deletes a held transaction and creates a new one when it settles, which its documentation says happens rarely | the held one was never imported; the new settled one is imported once |
+| Up deletes a held transaction and creates a new one when it settles, which its documentation says happens rarely | the held one was never imported. The new settled one is imported once |
 | A transfer counted as spending | both sides stamped, and each account's balance compared with Up's |
-| PocketSmith, if chosen | PocketSmith and its data recipient hold your CommBank and ANZ transactions; consent is withdrawn in each bank's open-banking settings, and the key revoked in PocketSmith |
+| PocketSmith, if chosen | PocketSmith and its data recipient hold your CommBank and ANZ transactions. Consent is withdrawn in each bank's open-banking settings, and the key revoked in PocketSmith |
 
 ## 10. Decisions for the two of you
 
@@ -306,7 +306,7 @@ categories. Save the reports you use in each budget.
 2. **The date:** the day you paid, as proposed, or the day it settled.
 3. **Up's categories:** as tags for analysis (proposed), mapped to your budget
    categories, or left out. Mapped, they would choose `Shared` categories too,
-   and with them the splits; as tags, they choose nothing.
+   and with them the splits. As tags, they choose nothing.
 4. **2Up and savers:** which accounts each of you maps, and whether 2Up, a joint
    account, stays out as docs/06-household.md, section 4, advises for a joint
    account.
@@ -336,7 +336,7 @@ repositories where one exists, or from search results, marked so.
     (search results only)
 - **Actual**
   - Its bank-sync providers: https://actualbudget.org/docs/advanced/bank-sync/
-    (search results only); Akahu and Enable Banking:
+    (search results only). Akahu and Enable Banking:
     https://www.ssdnodes.com/learn/self-hosted-budgeting-apps (search results
     only)
   - Import matching, and what a matched row keeps: read in `@actual-app/api`
@@ -367,7 +367,7 @@ repositories where one exists, or from search results, marked so.
     https://learn.pocketsmith.com/article/1538-pocketsmith-api-developer-keys
     and https://developers.pocketsmith.com/docs (search results)
   - Prices: https://pricingsaas.com/companies/pocketsmith and
-    https://www.ozbargain.com.au/node/935434 (search results; the Australian
+    https://www.ozbargain.com.au/node/935434 (search results, the Australian
     figure is inferred)
 - **CommBank**
   - Never share your NetBank password, and the safe alternatives:
@@ -408,12 +408,12 @@ source and through the image). Where it departs from sections 6 to 8:
   pass is needed.
 - **Round-ups** are their own transactions, "Round Up", a transfer from Spending
   to the saver, as tim-smart's sync reads them, so they come in as any
-  transfer; the purchase's `roundUp` is not read. The synthetic month models
-  that; phase 1's dry runs against a real month confirm it.
+  transfer. The purchase's `roundUp` is not read. The synthetic month models
+  that. Phase 1's dry runs against a real month confirm it.
 - **Cashback** is a row of its own, `up:<id>:cashback`, paid in beside the
   purchase, as tim-smart's sync makes it.
 - **Notes** carry your Up note and a payment's message too, before the foreign
-  amount and the tag; payees keep Up's spelling, where Actual's import would
+  amount and the tag. Payees keep Up's spelling, where Actual's import would
   title-case them.
 - **A row whose Up ID the account holds is never imported again**, deleted or
   not. Actual's import, meeting one, fills in what the row lacks, and a split
@@ -426,12 +426,12 @@ source and through the image). Where it departs from sections 6 to 8:
 - **The balance check is a note after each import**, naming the account, not a
   part of `make household-check`.
 - **`make smoke`** fails a partner's last good fetch older than six hours, not
-  one, since up-fetch itself fails after two, and a file waiting a day; with
+  one, since up-fetch itself fails after two, and a file waiting a day. With
   the mirror off, the feed runs by hand and smoke only notes it.
 - **up-fetch is the job's own image with a second entrypoint**, never pulled,
   so `make check-tags` already covers its base, and `make validate` holds the
   two apart: up-fetch on `personal_direct` alone, mounting the feeds and
-  nothing else, given no Actual token, URL or password; the job given no Up
+  nothing else, given no Actual token, URL or password. The job given no Up
   token.
 
 Not yet done: phase 0's real month, which needs a partner's token, and phase

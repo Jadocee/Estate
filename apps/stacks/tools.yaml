@@ -77,7 +77,7 @@ services:
     # together. Compose never pulls it by this name: make build and setup's
     # stack step take it from the estate's registry where CI built it from
     # these files, or build it (../tools/images.sh).
-    image: apps-it-tools:2026.10.25
+    image: apps-it-tools:2026.11.22
     build:
       context: ../images/it-tools
     pull_policy: never

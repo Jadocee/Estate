@@ -27,18 +27,19 @@ reaches the resolvers and HTTPS on the internet, and nothing at home.
 - [x] Renovate's image pinned by tag and digest in `compose.yaml`, moved by
       Renovate's own Compose manager, the workflow naming none
 - [x] One run a week, Monday 04:47 in Sydney in either season, inside the
-      hours `renovate.json5` gives the week's digest refresh; `make run`
+      hours `renovate.json5` gives the week's digest refresh. `make run`
       the same unit by hand
 - [x] The token in `.env` alone, mode 600, passed in the environment of one
       run, never on a command line or in git
 - [x] The container with no capability, port, Docker socket or host file
-- [x] docker0's egress the resolvers' 53 and HTTPS to public addresses,
-      home refused first; nothing from the LAN forwarded; SSH from the Pi
-      and the admin range alone
+- [x] docker0's egress held to the resolvers' 53 and HTTPS to public addresses
+      with home refused first, nothing from the LAN forwarded, and SSH from
+      the Pi and the admin range alone
 - [x] Proxmox's firewall around the VM printed by `make proxmox-firewall`
 - [x] The estate's baseline, packages and resources check, as on every host
-- [x] A daily smoke test: the token accepted, allowed to push, and not about
-      to expire; both firewalls, against controls; the timers; the last run
+- [x] A daily smoke test of four things: the token (accepted, allowed to push
+      and not about to expire), both firewalls against controls, the timers,
+      and the last run
 - [ ] A run against GitHub with the owner's token (section 7, item 1)
 - [ ] Its memory measured on such a run (section 7, item 2)
 
@@ -75,11 +76,11 @@ after a changed `.env` or checkout.
 
 ---
 
-## 3. Invariants - do not break these
+## 3. Invariants: do not break these
 
 1. **The token is in `.env` alone**, mode 600, and reaches Renovate in the
    environment of one run: `run.sh` exports it, `compose.yaml` names it as
-   a bare key, and the container goes with the run; the clone Renovate
+   a bare key, and the container goes with the run. The clone Renovate
    makes, whose remote carries it, sits on a tmpfs and goes with the
    container too, a run killed partway included (`compose.yaml` cites the
    source). `validate.sh` fails an
@@ -97,30 +98,30 @@ after a changed `.env` or checkout.
    `validate.sh` holds to `renovate.json5`'s timezone and its digest
    group's schedule, and checks with `systemd-analyze` where it can.
 4. **One Renovate at a time.** The workflow runs by hand alone, through
-   `run.sh` on this `compose.yaml`; `validate.sh` fails it with a schedule,
+   `run.sh` on this `compose.yaml`. `validate.sh` fails it with a schedule,
    an image of its own or another script. `make run` starts the unit, which
    systemd never runs twice at once.
 5. **`compose.yaml` is Renovate's one pin**, by tag and digest, moved by
-   `renovate.json5`'s Compose manager; `validate.sh` fails a manager left
+   `renovate.json5`'s Compose manager. `validate.sh` fails a manager left
    for `renovate.yml`, and a task after a move that
    `RENOVATE_ALLOWED_COMMANDS` would refuse.
-6. **docker0 reaches the resolvers' 53 and HTTPS on the internet, home
-   refused first**; nothing from `LAN_IF` is forwarded; the input chain
-   accepts SSH from the Pi and `ADMIN_SUBNET` and nothing else.
-   `validate.sh` holds the rendered table to those rules and that order;
-   `smoke.sh` proves them from docker0, HTTPS on the internet the control,
-   and another port there, the Pi and a resolver's 443 each refused.
-   `host-prep.sh` holds docker0 to `RENOVATE_BRIDGE_RANGE` with `bip`.
+6. **docker0 reaches the resolvers' 53 and HTTPS on the internet, home refused
+   first**. Nothing from `LAN_IF` is forwarded, and the input chain accepts
+   SSH from the Pi and `ADMIN_SUBNET` and nothing else. `validate.sh` holds
+   the rendered table to those rules and that order. `smoke.sh` proves them
+   from docker0, HTTPS on the internet the control, and another port there,
+   the Pi and a resolver's 443 each refused. `host-prep.sh` holds docker0 to
+   `RENOVATE_BRIDGE_RANGE` with `bip`.
 7. **Proxmox's firewall around the VM** is the other VMs' file with this
-   VM's values: the Pi's SSH and the admin range's SSH and ping in; the
+   VM's values: the Pi's SSH and the admin range's SSH and ping in. The
    resolvers, the Pi's 443 and its Squid, and the public internet, listed,
    out. `validate.sh` checks its policies, its closing drops, what it lets
-   in, and that no range granted as the internet is home; `smoke.sh` fails
+   in, and that no range granted as the internet is home. `smoke.sh` fails
    while the VM can open the Pi's 80.
 8. **The estate's baseline, packages and resources check**, as every host
    has them (the root AGENTS.md, section 6): `host-prep.sh` runs
    `tools/host-baseline.sh`, setup's first step `tools/host-packages.sh`,
-   and `renovate-health.timer` `tools/host-health.sh`; `smoke.sh` reads all
+   and `renovate-health.timer` `tools/host-health.sh`. `smoke.sh` reads all
    three.
 
 ---
@@ -154,7 +155,7 @@ after a changed `.env` or checkout.
 
 ---
 
-## 5. Decisions already made - do not silently revert
+## 5. Decisions already made: do not silently revert
 
 Each decision, why it stands and what a naive change would break is
 [docs/decisions.md](docs/decisions.md), one row each, under this number.
@@ -166,10 +167,11 @@ in the same commit.
 
 ## 6. Conventions
 
-- **Comments** convey intent; no narration of what a line obviously does.
-- **Australian English** in prose, and the VMs' typography: a spaced
-  hyphen, never an em dash, and "section N", never a section sign.
-- **The pin** is Renovate's image in `compose.yaml`, by tag and digest; no
+- **Comments** convey intent. No narration of what a line obviously does.
+- **Australian English** in prose, and the estate's typography (the root
+  AGENTS.md, section 5): no dash between clauses, a spaced hyphen
+  included, no semicolon, and "section N", never a section sign.
+- **The pin** is Renovate's image in `compose.yaml`, by tag and digest. No
   page of current state names its version (`../docs/facts.md` has it).
 - **Option names** are verified against the pinned release's source or
   documentation, not memory: the token's permissions against Renovate's
@@ -177,7 +179,7 @@ in the same commit.
 - **Secrets** come from `.env` only, never `compose.yaml`, a template or a
   script.
 - **Scripts**: `setup.sh` is the install order and the only place it
-  exists; a script is either a step, a scheduled unit or listed in
+  exists. A script is either a step, a scheduled unit or listed in
   `validate.sh`'s `outside` array.
 
 ### Workflow for any change
@@ -202,4 +204,4 @@ ones before changing what they name.
 
 The records of what was run and what it showed are
 [docs/records.md](docs/records.md), in the order they were written. New
-records go at its end; this file keeps what is true now.
+records go at its end. This file keeps what is true now.

@@ -525,7 +525,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.9.6 Dockerfile L61). Expiry fails every sync, which
+# (adguardhome-sync v0.10.1 Dockerfile L61). Expiry fails every sync, which
 # alerts; here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -2605,7 +2605,7 @@ else
   note "python3 absent — WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.9.6 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.10.1 exits 0 whatever happens and, at its defaults, never
 # exits at all; its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
 # included. It also reads NAME_FILE, the content of the file named, as NAME for
@@ -2676,7 +2676,7 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.9.6 Dockerfile L56-L57,
+# where nothing above would see it (v0.10.1 Dockerfile L56-L57,
 # internal/config/file.go L12-L25, flags.go L78-L83); Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
@@ -2715,7 +2715,7 @@ if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set - the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
 # The tool writes nothing and needs no capability, whatever its image holds:
-# scratch at v0.9.6 (Dockerfile L43), and a shell, apk and Go's toolchain at
+# scratch at v0.10.1 (Dockerfile L43), and a shell, apk and Go's toolchain at
 # v0.9.5, should a later release carry them again.
 if svc.get("read_only") is not True:
     problems.append("read_only is not true - the tool writes nothing")

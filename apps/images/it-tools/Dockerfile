@@ -1,6 +1,6 @@
 # IT-Tools as the household runs it: upstream's image with My IP's country
 # data, which its iplookup.js asks cdn.jsdelivr.net for (TOP_URL at
-# 2026.10.25), served by IT-Tools itself at npm/@iplookup/country-extra/
+# 2026.11.22), served by IT-Tools itself at npm/@iplookup/country-extra/
 # beside the page. @iplookup/country-extra 1.0.20261103 (MIT), the data
 # upstream's address names, is fetched from the npm registry and checked
 # against its sha256 before any step runs, so no step here reaches the
@@ -8,7 +8,7 @@
 # sha256 here.
 # stacks/tools.yaml builds this as apps-it-tools, tagged with the release
 # upstream names: move the two together.
-FROM docker.io/sharevb/it-tools:2026.10.25@sha256:c6e68a94af10c73cb4e53eaa78726d8abbbb4ad1a89a3f127a69f85a9ae029ab AS upstream
+FROM docker.io/sharevb/it-tools:2026.11.22@sha256:bcbb29086ca71f1ff23c7dc061f8c9b6e50f1267b4dc704327bb29ba55a8b87d AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

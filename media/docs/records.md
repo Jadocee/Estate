@@ -4447,3 +4447,48 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM; Homarr against Authentik or the \*arrs; autobrr
   against its trackers.
+
+- **Every pin at its newest release a sixth time, on 2026-11-23**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7ak:
+  qui to v1.36.1, a security release, Tdarr to 3.09.00, Intro Skipper to
+  12.0.8.0, and qBittorrent 5.3.0 and Postgres 18.7 each rebuilt under its
+  tag. Read: each release's changes against the files cited here, which
+  hold (docs/decisions.md, their rows), and every citation here moved. Run,
+  on a test host's Docker, removed afterwards:
+  - qui v1.36.1 with this stack's file and environment: healthy in 2
+    seconds, `create-user` as `qui-account.sh` runs it, the setup page then
+    requiring none, sign-in 200 and another Host 400. With its experimental
+    switch off, as it ships, every report route answered 404 whatever
+    `QUI__PROBLEM_REPORTS` said.
+  - qBittorrent's new digest, linuxserver's build ls488 of 5.3.0 on
+    libtorrent 2.1.2, from an empty `/config`: the healthcheck as the stack
+    runs it passed after 2 seconds, and no error was logged.
+  - Postgres 18.7's new digest with Jellystat's flags, as the stack's
+    account with no capability: ready in 2 seconds.
+  - Jellyfin with Intro Skipper 12.0.8.0 in its plugins, from an empty
+    `/config`: healthy in 2 seconds, the plugin loaded, its `meta.json`
+    written as Active with targetAbi 12.4.0.0, and no error naming it.
+  - Tdarr 3.09.00 as built here: the build's own checks passed, the page
+    asked `/monaco/vs` and no jsDelivr, and Monaco's loader answered as
+    JavaScript. Run from empty with the stack's flags, it refused anonymous
+    API calls with 401, took the key, reported its Rust server `good`, and
+    logged the same five errors as 3.08.00 did here, the test's own refused
+    call and its plugin updater refusing this test host's proxy
+    certificate.
+  - `check-tags.sh` now checks a held pin's digest as well, and reported
+    Postgres 18.7's rebuild before the move, where it had said held.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM. Intro Skipper's analysis of an episode, and Tdarr's
+  transcodes.
+- **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
+  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
+  sudo's place once it reads this VM's policy cleanly
+  (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
+  run as root through it gets the original's umask, so the files the steps
+  write keep their modes. docs/01-proxmox.md, section 1, now gives the
+  installer's choices: a root password, which only the console takes, the
+  operator as the first account and in the group `sudo`, and no software
+  but the SSH server and the standard utilities. Run in a Debian 13
+  container, as that section records. Not run: on this VM.

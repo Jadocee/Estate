@@ -362,7 +362,7 @@ if profile_on tdarr; then
 fi
 
 # qui's setup page makes its one account for whoever opens it first
-# (internal/api/handlers/auth.go at v1.36.0); qui-account.sh makes it first.
+# (internal/api/handlers/auth.go at v1.36.1); qui-account.sh makes it first.
 if profile_on qui; then
   qui_setup="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup")" || qui_setup=""
   case "${qui_setup}" in
@@ -721,8 +721,9 @@ else
 fi
 
 # --- the operating system -----------------------------------------------------
-# Security updates and SSH's policy, as tools/host-baseline.sh holds every
-# host to them: sshd -T, the upgrades' last run, and a reboot left waiting.
+# The system, security updates, sudo and SSH's policy, as
+# tools/host-baseline.sh holds every host to them: Debian 13, sshd -T, the
+# upgrades' last run, a reboot left waiting, and sudo-rs as sudo.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ -x "${baseline}" ]]; then
   checked=0

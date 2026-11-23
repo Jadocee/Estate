@@ -2585,8 +2585,9 @@ else
 fi
 
 # --- the operating system -----------------------------------------------------
-# Security updates and SSH's policy, as tools/host-baseline.sh holds every
-# host to them: sshd -T, the upgrades' last run, and a reboot left waiting.
+# The system, security updates, sudo and SSH's policy, as
+# tools/host-baseline.sh holds every host to them: Debian 13, sshd -T, the
+# upgrades' last run, a reboot left waiting, and sudo-rs as sudo.
 # sshd -T reads the host keys, so it is root's, as sudo -n allows.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ ! -x "${baseline}" ]]; then

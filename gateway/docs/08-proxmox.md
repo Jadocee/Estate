@@ -5,9 +5,9 @@ hosts. Like the
 router (docs/05-router.md), it holds configuration this repository cannot
 render or validate:
 
-- its address and its default route;
-- its resolver;
-- the bridge that carries VLAN `${DMZ_VLAN_ID}`;
+- its address and its default route.
+- its resolver.
+- the bridge that carries VLAN `${DMZ_VLAN_ID}`.
 - who may reach its web UI.
 
 This page sets each one, with the example values `.env.example`'s comments
@@ -47,7 +47,7 @@ repository's `.env`.
 | Variable | Example | Held by | How |
 |---|---|---|---|
 | `${ROUTER_IP}` | `192.168.0.1` | the ER7206 | the LAN's default gateway |
-| `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static; the LAN's resolver |
+| `${PI_LAN_IP}` | `192.168.0.2` | the Pi | static. The LAN's resolver |
 | `${PROXMOX_HOST}` | `192.168.0.10` | the Proxmox host, on `vmbr0` | static, set in the installer |
 | `${VM_APPS_HOST}` | `192.168.0.21` | the apps VM | static in the guest, and reserved on the router (apps/docs/01-proxmox.md) |
 | `${VM_MEDIA_HOST}` | `192.168.0.22` | the media VM | static in the guest, and reserved on the router (media/docs/01-proxmox.md) |
@@ -65,8 +65,8 @@ A VM's address is set in the guest as well as reserved, never left to a
 lease. Each VM's Proxmox firewall passes no DHCP, so a lease taken at install
 is never renewed once that firewall is in force, and each VM's `make smoke`
 fails an address held by lease. In a Debian guest, choose *Configure network
-manually* in the installer, or write `/etc/network/interfaces` afterwards;
-for the apps VM:
+manually* in the installer, or write `/etc/network/interfaces` afterwards.
+For the apps VM:
 
 ```text
 auto ens18
@@ -92,10 +92,10 @@ docs/01-proxmox.md, section 3, sets this up, and says how to get the screen
 back for one boot). Section 10 fits every guest into the 16 GB.
 
 **The host's firmware (BIOS or UEFI setup).** The names below are AMD's on
-AM4 boards; where each sits, and its exact label, varies by maker:
+AM4 boards. Where each sits, and its exact label, varies by maker:
 
 - **SVM Mode on** (AMD-V): every VM needs it.
-- **IOMMU: Enabled**, not Auto, which some boards read as off; often under
+- **IOMMU: Enabled**, not Auto, which some boards read as off. Often under
   *AMD CBS > NBIO Common Options*. Passing the GTX 1070 Ti through needs it.
 - **Above 4G Decoding on**, where offered: a passed-through card's memory is
   mapped there.
@@ -111,8 +111,8 @@ AM4 boards; where each sits, and its exact label, varies by maker:
 **Cabling.** Connect the host's network port to a switch port, or an ER7206
 LAN port, that carries:
 
-- the LAN untagged;
-- VLAN `${DMZ_VLAN_ID}` tagged;
+- the LAN untagged.
+- VLAN `${DMZ_VLAN_ID}` tagged.
 - PVID 1.
 
 docs/05-router.md §4 sets this out. Without VLAN `${DMZ_VLAN_ID}` the LAN
@@ -138,8 +138,8 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Screen | Set | Why |
 |---|---|---|
 | Target Harddisk | the OS SSD. **Options**: `ext4` | the VMs' OS disks live here, thin on `local-lvm`. ZFS's mirror of two identical disks would survive a dead one, but the installer gives its cache up to a tenth of the host's memory, some 1.6 GiB of 16, which section 10 has already given to the guests. With 32 GB, `zfs (RAID1)` on two disks is the better choice |
-| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Sydney`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror; the time zone stamps every log and backup |
-| Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account; the address receives Proxmox's mail |
+| Location and Time Zone | Country `Australia`, Time zone `${TZ}` (`Australia/Sydney`), Keyboard `U.S. English` | the country only narrows the list of time zones: since 9.1 the installer leaves the host on Debian's CDN, `deb.debian.org`, rather than picking a mirror. The time zone stamps every log and backup |
+| Administration Password and Email | a long password for `root`, kept in your password manager, and your own email address | `root@pam` is the web UI's first account. The address receives Proxmox's mail |
 | Management Network Configuration | the table below | |
 | Summary | tick *Automatically reboot after successful installation*, then *Install* | |
 
@@ -150,9 +150,9 @@ Boot the stick and choose **Install Proxmox VE (Graphical)**.
 | Hostname (FQDN) | `pve.home.arpa` | below |
 | IP Address (CIDR) | `${PROXMOX_HOST}/24`, `192.168.0.10/24` | the address that the gateway's `pve` route, Uptime Kuma and Homepage all name |
 | Gateway | `${ROUTER_IP}`, `192.168.0.1` | **the router, never the Pi**. The Pi's forward chain drops LAN-to-LAN traffic, so a default route through the Pi is no route at all (docs/04-services.md) |
-| DNS Server | `${PI_LAN_IP}`, `192.168.0.2`; `${DNS_VIP}` once failover is on | AdGuard. Section 5 adds a fallback |
+| DNS Server | `${PI_LAN_IP}`, `192.168.0.2`. `${DNS_VIP}` once failover is on | AdGuard. Section 5 adds a fallback |
 
-The installer pre-fills these fields from DHCP; overwrite every one.
+The installer pre-fills these fields from DHCP. Overwrite every one.
 
 **The hostname is not `pve.${DOMAIN}`.** That name is the gateway's route:
 every LAN client resolves it to `${PI_LAN_IP}`, Traefik's address, while the
@@ -225,8 +225,8 @@ there.
 **Network.** Edit `vmbr0`:
 
 - IPv4/CIDR `${PROXMOX_HOST}/24` and Gateway `${ROUTER_IP}`, as the installer
-  set them;
-- Bridge ports `nic0`;
+  set them.
+- Bridge ports `nic0`.
 - **VLAN aware** ticked.
 
 Then click **Apply Configuration**.
@@ -240,7 +240,7 @@ sub-interface on VLAN `${DMZ_VLAN_ID}` and stand among the DMZ's hosts, where
 the Pi never sees what it sends them. Proxmox's firewall does not stop it
 either: of a tagged frame it checks the source MAC alone. Tag 1 leaves the
 port in VLAN 1 alone, untagged, which changes nothing the guest sends or
-receives. It belongs on this VLAN-aware bridge only; on one that is not,
+receives. It belongs on this VLAN-aware bridge only. On one that is not,
 Proxmox would send the guest's traffic tagged.
 
 The host takes no address in VLAN `${DMZ_VLAN_ID}`, so there is no
@@ -273,7 +273,7 @@ through the gateway's Squid, which caches Debian's and Proxmox's packages
 nothing.
 
 **Security updates, unattended, and SSH by key.** No script here runs on the
-host, so these are steps; `tools/host-baseline.sh` does the same for every
+host, so these are steps. `tools/host-baseline.sh` does the same for every
 other host from its `host-prep.sh`. In the Shell:
 
 ```bash
@@ -287,13 +287,13 @@ unattended-upgrade --dry-run --debug 2>&1 | grep 'Allowed origins'
 ```
 
 Debian's own origins, the security suite and the release's point updates,
-are the ones it takes; Proxmox's repository is not among them, so an upgrade
+are the ones it takes. Proxmox's repository is not among them, so an upgrade
 of `pve-manager`, QEMU or the kernel stays **Updates > Upgrade** above, done
 by hand when the guests can stop, and so does every reboot, which stops all
 of them.
 
 For SSH, put your key on the host first, `ssh-copy-id root@${PROXMOX_HOST}`
-from the admin machine, and log in with it once; then:
+from the admin machine, and log in with it once. Then:
 
 ```bash
 cat >/etc/ssh/sshd_config.d/00-selfhost.conf <<'SSHD'
@@ -350,9 +350,9 @@ unless an alias named `local_network` says otherwise. So:
    devices is to this host.
 3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
    Name `management`. Select it and **Add** two entries:
-   - `${ADMIN_SUBNET}`;
+   - `${ADMIN_SUBNET}`.
    - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and the admin dashboard's
-     status arrive, and with them every request through `pve.${DOMAIN}`; a
+     status arrive, and with them every request through `pve.${DOMAIN}`. A
      WireGuard peer is dropped on the Pi before it reaches the host
      (docs/02-networking.md).
 4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
@@ -365,10 +365,10 @@ unless an alias named `local_network` says otherwise. So:
      in media/, apps/ and personal/).
 5. **Prove it:**
    - in the Shell, `pve-firewall localnet` reports `local_network` as user
-     defined;
+     defined.
    - the UI keeps working from the admin machine, and so does
-     `https://pve.${DOMAIN}`;
-   - Uptime Kuma's *Proxmox VE* monitor stays up;
+     `https://pve.${DOMAIN}`.
+   - Uptime Kuma's *Proxmox VE* monitor stays up.
    - from a phone on the household Wi-Fi, outside `${ADMIN_SUBNET}`,
      `https://${PROXMOX_HOST}:8006` no longer loads.
 
@@ -413,11 +413,11 @@ they run, which nothing here decides: add theirs.
 
 | Guest | Cores | Memory, and its ballooning minimum | Disk on `local-lvm` |
 |---|---|---|---|
-| media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its section 3), so no minimum | 64 GiB; its library is a disk of its own (its section 2) |
-| apps VM | 2 | 2 GiB, minimum 1 GiB; 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
+| media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its section 3), so no minimum | 64 GiB. Its library is a disk of its own (its section 2) |
+| apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
 | personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
 | Renovate VM | 1 | 1.5 GiB, minimum 512 MiB (renovate/docs/01-proxmox.md) | 8 GiB |
-| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB; 13.5 GiB, minimum 10.5 GiB, with `convert`** | **136 GiB** |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`** | **136 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and
 `ext4` (section 3) adds no ZFS cache to that. So Proxmox and the four LAN
@@ -442,14 +442,14 @@ add up to more than the host has, by more since the Renovate VM came on
   need more (media/docs/01-proxmox.md, section 1).
 
 Cores may add up past the host's twelve threads, since an idle guest leaves
-its share; disk may not. Every OS disk is thin on `local-lvm`, so the disks
+its share. Disk may not. Every OS disk is thin on `local-lvm`, so the disks
 may add up past the pool with no warning but LVM's, in the log of the task
 that made the disk: a full pool fails every guest's writes at once. Before
 creating the apps VM, the personal VM or the Renovate VM, in the Shell:
 
 ```bash
-free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep; every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
-lvs        # pve/data, the thin pool: LSize holds every guest's disk; Data% is how full it is now
+free -g    # total: 15 here, the 16 GB less what the firmware and kernel keep. Every guest's minimum in the table, the new one's included, and 2 GiB more must fit in it
+lvs        # pve/data, the thin pool: LSize holds every guest's disk, and Data% is how full it is now
 ```
 
 Judge memory by the table, not by `free`'s *available*: a guest's memory is
@@ -475,9 +475,9 @@ profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
   SHA-256 is that file's line of `SHA256SUMS` in the same directory, signed
   beside it as `SHA256SUMS.sign`.
 - **The media VM.** Follow media/docs/01-proxmox.md:
-  - **Create VM** with the settings in its section 1;
-  - the data disk of its section 2;
-  - the GTX 1070 Ti of its section 3;
+  - **Create VM** with the settings in its section 1.
+  - the data disk of its section 2.
+  - the GTX 1070 Ti of its section 3.
   - once it runs, Proxmox's firewall around it, its section 6, which needs
     section 8 here.
 - **The apps VM and the personal VM.** Each runs a directory of its own,
@@ -493,7 +493,7 @@ profiles want, and the personal VM 4 GiB, and leaves room for ZFS's mirror
 - **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
   docs/05-router.md §4, step 6, says.
 - **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
-  returns with the host after a power cut; the media VM's only once its card
+  returns with the host after a power cut. The media VM's only once its card
   has been passed through and the host has come back from a reboot with it
   (media/docs/01-proxmox.md, section 3). Set to start sooner, a
   VM that hangs the host as it takes the card hangs it at every boot.
@@ -508,7 +508,7 @@ ip -br addr show vmbr0               # UP, 192.168.0.10/24
 ip route show default                # default via 192.168.0.1: the router, not the Pi
 grep nameserver /etc/resolv.conf     # 192.168.0.2, then 1.1.1.1
 bridge -c vlan show dev nic0         # 1 PVID Egress Untagged, and 2-4094: the bridge is VLAN-aware
-bridge -c vlan show | grep -A1 -E '^(tap|fwpr)'   # each guest: VLAN 1, or ${DMZ_VLAN_ID}; 2-4094 beneath one is a guest with no tag
+bridge -c vlan show | grep -A1 -E '^(tap|fwpr)'   # each guest: VLAN 1, or ${DMZ_VLAN_ID}, and 2-4094 beneath one is a guest with no tag
 pve-firewall status                  # Status: enabled/running, once section 8 is done
 sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
                                      # no, no and without-password, prohibit-password's other name
@@ -517,7 +517,7 @@ systemctl is-enabled apt-daily-upgrade.timer   # enabled
 
 From the admin machine:
 
-- `https://${PROXMOX_HOST}:8006` reaches the login;
+- `https://${PROXMOX_HOST}:8006` reaches the login.
 - `https://pve.${DOMAIN}` reaches it too, after Authentik.
 
 On the gateway, Uptime Kuma's *Proxmox VE* monitor is up.
@@ -525,8 +525,8 @@ On the gateway, Uptime Kuma's *Proxmox VE* monitor is up.
 Re-check sections 5 and 8 after a reinstall, or after a major upgrade:
 
 - the bridge's VLAN awareness, and every guest's VLAN tag, a new one's
-  included;
-- the resolvers;
+  included.
+- the resolvers.
 - the `local_network` alias, which is the part that silently readmits the
   whole LAN if it goes missing.
 
@@ -557,7 +557,7 @@ write to it. Use a NAS share or a USB disk of the host's own:
 |---|---|
 | Storage | `vmbackup` |
 | Schedule | `sat 23:30`, clear of every VM's nightly backup and push (02:00 to 04:35) |
-| Selection mode | Include selected VMs: the media and apps VMs, and the DMZ's; the personal VM too, but only to the USB disk, never a NAS share |
+| Selection mode | Include selected VMs: the media and apps VMs, and the DMZ's. The personal VM too, but only to the USB disk, never a NAS share |
 | Mode | Snapshot: the VM keeps running, and QEMU copies its disk as it stood |
 | Compression | ZSTD |
 | Retention | Keep Last 2, Keep Weekly 4, Keep Monthly 3 |
@@ -566,8 +566,8 @@ write to it. Use a NAS share or a USB disk of the host's own:
 A dump is the VM's disk as it stands, unencrypted: the personal VM's holds
 the couple's finances and its `.env` in the clear, and that VM's data leaves
 it encrypted or not at all (personal/AGENTS.md, §1). On the host's own USB
-disk it is no more exposed than the VM's disk already is to the host's root;
-on a NAS share it would sit on another machine, so with a NAS the personal VM
+disk it is no more exposed than the VM's disk already is to the host's root.
+On a NAS share it would sit on another machine, so with a NAS the personal VM
 stays out of the job, and its recovery is the rebuild of its own page.
 
 A disk marked `backup=0` is left out of the dump: the media VM's library HDD
@@ -583,7 +583,7 @@ restored is not yet a backup. The copy must never meet the LAN: it carries
 the original's address, and the media VM's copy its GPU.
 
 ```bash
-# in the host's Shell; 9<vmid> is a scratch ID nothing else uses
+# in the host's Shell, where 9<vmid> is a scratch ID nothing else uses
 pvesm list vmbackup --content backup | grep "vzdump-qemu-<vmid>-"   # the newest is last
 qmrestore vmbackup:backup/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
   --storage local-lvm --unique 1
@@ -635,7 +635,7 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
    a lost SSD" or "Rebuilding the VM".
 
 A Proxmox Backup Server would add deduplication, verification and a
-restore of single files, at the cost of one more machine to keep; weekly
+restore of single files, at the cost of one more machine to keep. Weekly
 dumps of three system disks need neither.
 
 ## 13. Without the host, and adding it later
@@ -651,15 +651,15 @@ While an address is empty, the gateway leaves out everything that names it:
 - **its routes**, the file under `config/templates/traefik/dynamic/` whose
   first line requires that address: `proxmox.yaml.tmpl`, `media.yaml.tmpl`,
   `apps.yaml.tmpl`, `personal.yaml.tmpl`, `dmz-web.yaml.tmpl` and
-  `dmz-api.yaml.tmpl`, the Renovate VM having none;
+  `dmz-api.yaml.tmpl`, the Renovate VM having none.
 - **its monitors and tiles**: its Uptime Kuma group and monitors, and its
   dashboard tiles under Servers and Updates, each in a block `render.sh`
   keeps only while the address is set, and its pins in no figure of the
-  Updates group;
+  Updates group.
 - **its place in the firewall and the recovery refusal**: the VMs set make
-  `gateway.nft`'s `vm_hosts`, which drops them from sshd and wg-easy's API
-  and lets Dozzle dial their agents, and `recovery-refused`, which refuses
-  them the recovery tools; with no VM the set is empty and the router absent;
+  `gateway.nft`'s `vm_hosts`, which drops them from sshd and wg-easy's API and
+  lets Dozzle dial their agents, and `recovery-refused`, which refuses them the
+  recovery tools. With no VM, the set is empty and the router absent.
 - **the comparison with its directory**: `make validate` holds a VM's
   directory to the gateway (its invariant 16) only once its address is set.
 
@@ -683,8 +683,8 @@ later needs nothing changed there: its routes find their providers waiting.
    (renovate/docs/02-install.md, section 5).
 4. `make validate`, which now compares each VM's directory, then
    `make reload`. Its firewall step loads the new `vm_hosts` and asks for
-   `keep` within 120 seconds; its stack step renders the new routes, which
-   Traefik reads at once, and recreates Homepage for its new tiles; its
+   `keep` within 120 seconds. Its stack step renders the new routes, which
+   Traefik reads at once, and recreates Homepage for its new tiles. Its
    monitors step adds the new groups and monitors.
 5. `make smoke`.
 

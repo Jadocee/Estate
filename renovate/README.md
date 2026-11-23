@@ -28,7 +28,7 @@ runs cannot differ.
 
 Each reports its failure to `ALERT_URL` through `scripts/alert.sh`. The
 run's time sits inside Monday's first six hours in Sydney, where
-`renovate.json5` schedules the week's digest refresh; `make validate` holds
+`renovate.json5` schedules the week's digest refresh. `make validate` holds
 the two together.
 
 ## How it fits together

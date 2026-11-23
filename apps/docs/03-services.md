@@ -4,10 +4,10 @@
 
 | Service | Container | Port (host:container) | Egress | Keeps in CONFIG_ROOT |
 |---|---|---|---|---|
-| SearXNG | `apps-searxng` | 8080:8080 | the web, DNS through `DNS_SERVERS` | – |
-| BentoPDF | `apps-bentopdf` | 8081:8080 | none | – |
-| IT-Tools | `apps-it-tools` | 8082:8080 | none | – |
-| CyberChef | `apps-cyberchef` | 8083:8080 | none | – |
+| SearXNG | `apps-searxng` | 8080:8080 | the web, DNS through `DNS_SERVERS` | none |
+| BentoPDF | `apps-bentopdf` | 8081:8080 | none | none |
+| IT-Tools | `apps-it-tools` | 8082:8080 | none | none |
+| CyberChef | `apps-cyberchef` | 8083:8080 | none | none |
 | PrivateBin | `apps-privatebin` | 8084:8080 | none | `privatebin/`: the pastes, encrypted |
 | ConvertX | `apps-convertx` | 8085:3000 | none | `convertx/`: its accounts and jobs, and a day's uploads and results |
 | changedetection.io | `apps-changedetection` | 8086:5000 | the web, DNS through `DNS_SERVERS` | `changedetection/`: the watches and each one's history |
@@ -48,7 +48,7 @@ None of them sends a browser to jsDelivr. BentoPDF is built on this VM over
 upstream's image with every file its tools would load from there (the
 PyMuPDF, Ghostscript and CoherentPDF engines, Tesseract and its English
 data, and the editor's PDFium and Noto fonts), each npm's own package
-checked against a hash, served by its own nginx under `/npm/`; its
+checked against a hash, served by its own nginx under `/npm/`. Its
 Content-Security-Policy no longer admits jsDelivr, so a browser would refuse
 anything that still asked it (images/bentopdf/Dockerfile). The Noto fonts
 its OCR and editors write text in, one for each script, which upstream's
@@ -96,7 +96,7 @@ settings, so it holds only what differs, and what the rest of the stack
 relies on, spelled out:
 
 - The limiter is off, and no Valkey runs. It exists to keep bots off a public
-  instance; only signed-in household members reach this one, and on, it
+  instance. Only signed-in household members reach this one, and on, it
   would answer the gateway's health checks and anything but a browser with
   429.
 - Searches go by GET, so a search survives a lapsed Authentik session: the
@@ -111,7 +111,7 @@ relies on, spelled out:
   among the results links to its own site, not through a resolver that
   would learn each paper a member opens. A member may choose one in
   Preferences for their own browser.
-- Safe search is 0, none; each browser may change it, or add `safesearch` to
+- Safe search is 0, none. Each browser may change it, or add `safesearch` to
   the lock to make it the household's.
 - The onion engines, `ahmia` and `torch`, are removed: they answer through
   Tor alone, which this VM does not run.
@@ -124,10 +124,10 @@ relies on, spelled out:
   SearXNG loads neither engine, nor OpenStreetMap's.
 
 Every member's preferences live in a cookie of that browser's, and SearXNG
-logs no query; the gateway's `searxng` router writes no access log. The
+logs no query. The gateway's `searxng` router writes no access log. The
 engines see the home's address, as a search from any device at home would.
 SearXNG reaches the engines on 80 and 443, and HTTP/3 where an engine asks
-for it, falling back to TCP; at home it reaches the resolvers' 53 alone,
+for it, falling back to TCP. At home it reaches the resolvers' 53 alone,
 which is what keeps its image proxy, which follows whatever a result names,
 off the router's LAN address, the NAS and Proxmox. The router's public
 address is public to the firewall, and its admin interface answering
@@ -147,15 +147,15 @@ with no click. AdGuard blocking those hosts breaks only those features.
 **BentoPDF** is its self-hosted build: every PDF tool, and none of
 bentopdf.com's own pages. Its Office conversions, Word, Excel, PowerPoint and
 ODF to PDF, run LibreOffice in the browser and need it cross-origin
-isolated; the image asks for that itself, and the first such conversion
+isolated. The image asks for that itself, and the first such conversion
 downloads some 77 MB, cached for a year after. Safari is reported not to
 support the kind of isolation it asks for, so those conversions likely fail
-there; every other tool works. It installs a service worker, so after an
+there. Every other tool works. It installs a service worker, so after an
 update a browser may show the old version until it reloads.
 
 **IT-Tools** is the maintained fork, sharevb's. Its visual subnet calculator
 shows a page of its own in a frame, which the gateway's headers forbid, so it
-stays blank; every other tool works.
+stays blank. Every other tool works.
 
 **CyberChef** is GCHQ's own image, the only one it publishes.
 
@@ -181,7 +181,7 @@ gateway as well.
 LibreOffice and pandoc, images through ImageMagick, Inkscape and others,
 ebooks through calibre, audio and video through ffmpeg. It has its own sign-in
 behind the gateway's: one account, made by whoever opens it first, and no
-registration after it; every member signs in with that account
+registration after it. Every member signs in with that account
 (docs/02-install.md). One file of a job converts at a time, and every
 LibreOffice conversion, whichever job or member it is for, waits for the one
 before it to finish: all of them share one LibreOffice profile, on which a
@@ -195,12 +195,12 @@ section 2).
 
 **changedetection.io** (`watch`) fetches each watched page on its schedule
 and notifies on a change. It fetches plainly, without a browser, so a page
-that builds itself in JavaScript shows nothing; a Playwright browser beside
+that builds itself in JavaScript shows nothing. A Playwright browser beside
 it would be a Chromium on the network with a way out, and is not run. It
 reaches only TCP 80 and 443 and UDP 443 on public addresses, so a watch on
 another port, or on anything at home, fails. It refuses a `file://` URL,
 and a private or reserved address, itself as well, at the address a watch
-names and at each redirect; but it looks the name up again to connect, so
+names and at each redirect, but it looks the name up again to connect, so
 the firewall is what holds whatever a DNS answer says. It does not check an
 HTTPS page's certificate, and no setting turns that on: anyone between the
 VM and a watched site, or anything answering for the site's name, can serve
@@ -210,5 +210,5 @@ what the site says. It never reports its version, its install or its watch
 count to changedetection.io, and hides the referrer on links out of it.
 Notification URLs often carry a credential of wherever they notify, and are
 in every archive. Its API takes its key (Settings, API) while the access
-token check there is ticked, as it is on a new datastore; `make smoke` fails
+token check there is ticked, as it is on a new datastore. `make smoke` fails
 it unticked.

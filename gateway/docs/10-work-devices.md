@@ -1,14 +1,15 @@
-# Work-issued devices — a network of their own (planned)
+# Work-issued devices: a network of their own (planned)
 
 Laptops and phones issued by an employer are household members' devices that
 the household does not manage. Someone else administers them, installs what
 they run and decides what they report, and today, on the household
 passphrase, they are LAN members with everything that grants. This page
 sets out where they belong instead, on Ethernet and on Wi-Fi, and how to
-look after them. Proposed on 2026-10-24; on 2026-10-25 and 26 the household
-chose a network of their own, one 802.1Q switch and the access point, and
-bought the access point (§11). Nothing is built yet, and six decisions are
-still open.
+look after them. It was proposed on 2026-10-24. On 2026-10-25 and 26 the
+household chose a network of their own, one 802.1Q switch and the access
+point, and bought the access point (§11). On 2026-11-23 the switch went in,
+an Omada managed switch with both work docks on it (§6). The network itself
+is not built yet, and six decisions are still open.
 
 The short answers:
 
@@ -18,10 +19,10 @@ The short answers:
   agent may inventory the household's devices for the employer.
 - **Shape.** A fourth network, VLAN 40, routed by the ER7206 like the IoT
   network of [09-iot.md](09-iot.md), but closed in both directions: the
-  internet, and nothing at home. Ethernet from an 802.1Q switch put in place
-  of the unmanaged one where the work docks are, the wall port feeding it
-  made a trunk (§6); Wi-Fi from a work SSID on the household's new Omada
-  EAP723, beside the household's own (§5).
+  internet, and nothing at home. Ethernet comes from the Omada managed
+  switch the work docks now hang off, its uplink's router port made a trunk
+  (§6). Wi-Fi comes from a work SSID on the household's new Omada EAP723,
+  beside the household's own (§5).
 - **DNS from public resolvers, not AdGuard.** The segment needs no name in
   `${DOMAIN}`, the household keeps no log of an employer's lookups, and work
   goes on while the Pi is stopped, reinstalled or failing (§7).
@@ -38,8 +39,8 @@ The short answers:
 
 ## 1. Why not the LAN
 
-A work device is the clearest case of 06-segments.md §1's question — *if
-this device were hostile, what could it reach?* — because two parties can
+A work device is the clearest case of 06-segments.md §1's question (*if
+this device were hostile, what could it reach?*), because two parties can
 make it hostile: whoever attacks the employer, and the employer's own tools.
 
 **What `${LAN_SUBNET}` grants it**, each from 06-segments.md §1's table:
@@ -93,7 +94,7 @@ flowchart TB
   subgraph WORK["192.168.40.0/24, VLAN 40"]
     direction LR
     AP["the EAP723's work SSID, bridged to VLAN 40:<br/>no address in the segment, clients isolated"]
-    DESK["work docks on an 802.1Q switch,<br/>untagged VLAN 40, behind a wall port's trunk"]
+    DESK["the two work docks on the Omada switch,<br/>untagged VLAN 40, behind its uplink's trunk"]
     LAP(["work laptops and phones"])
   end
 
@@ -114,7 +115,7 @@ flowchart TB
 
 | What | Value | Why |
 |---|---|---|
-| VLAN ID | 40 | not 1, the LAN; not `${DMZ_VLAN_ID}`, which the router only switches; not 30, the IoT network's |
+| VLAN ID | 40 | not 1, the LAN, nor `${DMZ_VLAN_ID}`, which the router only switches, nor 30, the IoT network's |
 | Subnet | `192.168.40.0/24` | outside every range in `.env` and the IoT network's. Check that no employer's VPN routes it: a tunnel that claims the device's own network leaves it unable to reach its gateway |
 | The router's address in it | `192.168.40.1` | the segment's gateway and DHCP server |
 | DHCP pool | `192.168.40.100`–`192.168.40.199` | room below it for fixed addresses |
@@ -126,8 +127,8 @@ What the segment can reach, and how many layers stand in the way:
 
 | From the work network to | The router | The Pi or the host | Layers |
 |---|---|---|---|
-| the internet | permitted | — | none, by design: it is what the devices need |
-| the LAN's devices: phones, laptops, the TV, printers | denied, rule 1 | — | **one, the router's** |
+| the internet | permitted | not in the path | none, by design: it is what the devices need |
+| the LAN's devices: phones, laptops, the TV, printers | denied, rule 1 | not in the path | **one, the router's** |
 | AdGuard, 53 on `${DNS_VIP}` or `${PI_LAN_IP}` | denied | answered: the container-bridge accept admits it (§8) | one |
 | the Pi's 22 and 51821 | denied | dropped: `trusted_admin` holds `${LAN_SUBNET}` at most | two |
 | the Pi's 80 and 443 | denied | dropped: callers outside `lan_nets` never reach Traefik | two |
@@ -135,10 +136,10 @@ What the segment can reach, and how many layers stand in the way:
 | `${PROXMOX_HOST}` | denied | its firewall admits `${ADMIN_SUBNET}` and `${PI_LAN_IP}` alone (08-proxmox.md §8) | two |
 | the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` but the IoT network's DNS | two |
 | the DMZ | denied | only `lan_nets` is let into `${DMZ_IF}` | two |
-| the IoT network | denied | — | **one** |
-| the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | — | one where the firmware limits it, otherwise none |
+| the IoT network | denied | not in the path | **one** |
+| the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | not in the path | one where the firmware limits it, otherwise none |
 | the EAP723's UI, on its LAN address | denied, rule 1 | refused: its Layer-3 accessibility, off as it ships, answers its own subnet alone (§5) | two |
-| another work device on the access point | never sees it: client isolation | — | the access point's |
+| another work device on the access point | never sees it: client isolation | not in the path | the access point's |
 
 Into the segment, the LAN is denied (rule 2) and the IoT network (rule 3).
 The DMZ's egress is internet-only and wg0's peers reach no private address,
@@ -150,7 +151,7 @@ from outside.
 | Option | Verdict | Why |
 |---|---|---|
 | **A network of their own, routed by the ER7206, closed both ways** | **proposed** | the boundary sits on the one device every packet crosses, each device keeps its own address, and nothing at home depends on it or is reached by it. The pattern is the IoT network's, which this repository has worked through and knows how to prove |
-| The IoT network | **the interim**, once it is built | the same router rules already keep it from the LAN and the DMZ. The costs: the devices share a segment with appliances, which the IoT access point's client isolation mitigates on Wi-Fi alone; their lookups go through AdGuard and its log; and they lose DNS whenever the Pi and the standby both do |
+| The IoT network | **the interim**, once it is built | the same router rules already keep it from the LAN and the DMZ. The costs: the devices share a segment with appliances, which the IoT access point's client isolation mitigates on Wi-Fi alone. Their lookups go through AdGuard and its log, and they lose DNS whenever the Pi and the standby both do |
 | The LAN, with `TRUSTED_ADMIN_NARROW=1` | a mitigation, not a place | narrowing takes sshd and wg-easy's API off the table (AGENTS.md §5, the `trusted_admin` row), and leaves the whitelist, `clientTrustedIPs`, `lan-only`, the DMZ, and the household within reach of the device's agent |
 | A guest SSID on the household access point | rejected | as for the IoT network (AGENTS.md §5): where a bridged guest network isolates anything it cannot be shown to here, and a checkbox label is not a boundary |
 | A router of its own, its WAN on the LAN | rejected | its WAN address is a LAN member with every grant above, and the NAT filters the direction nobody needed (06-segments.md §3.4) |
@@ -163,7 +164,7 @@ As in 09-iot.md §4, creating a *network*, a VLAN with its own subnet,
 gateway and DHCP scope, is required here and forbidden for VLAN
 `${DMZ_VLAN_ID}` on the same screen. Check the VLAN ID before saving. The
 labels are those of TP-Link's FAQs 3309, 4025, 4074 and 4279 and the ER7206
-user guide, read rather than seen on this unit; §10 proves what they must
+user guide, read rather than seen on this unit. §10 proves what they must
 achieve.
 
 ### 4.1 Standalone
@@ -173,9 +174,9 @@ achieve.
    Primary DNS `9.9.9.9`, Secondary DNS `149.112.112.112`, IPv6 off.
 2. **Network > VLAN > VLAN**, edit VLAN 40. A new LAN entry's VLAN joins
    every LAN port in standalone mode (FAQ 4279), so prune it to one member:
-   the port feeding the wall port of §6's 802.1Q switch, egress **TAG**,
-   which stays in VLAN 1, untagged, with PVID 1. Take it off the Pi's, the
-   Proxmox host's and the other wall port's.
+   the Omada switch's uplink port (§6), egress **TAG**, which stays in VLAN 1,
+   untagged, with PVID 1. Take it off the Pi's, the Proxmox host's and the
+   main Wi-Fi router's ports, until the EAP723 takes the last (§5).
 3. **Preferences > IP Group**: entries and groups for `WORK`
    (`192.168.40.0/24`), `LAN` (`${LAN_SUBNET}`), `IOT` (the IoT network,
    once it exists) and `PRIVATE`, which holds three entries: `10.0.0.0/8`,
@@ -228,7 +229,7 @@ This stays for a change of mind, which needs the switch beside the router of
    Rule 4 is the one the standalone router cannot express: TP-Link's FAQ 4074
    denies a network the gateway's own interface addresses with it. It drops
    every packet the segment sends to them, so after adding it confirm that a
-   device's lease still renews (§10); remove it if leases start lapsing.
+   device's lease still renews (§10). Remove it if leases start lapsing.
    Leave *Bi-Directional* unticked on each: every rule here is one-way on
    purpose, and States Type *Auto* already admits the replies.
 
@@ -240,59 +241,54 @@ household's, untagged on VLAN 1, and the work network's, on VLAN 40. The
 household's moves here from the old household access point, which retires
 once the EAP723 is shown to cover the house. The IoT network keeps a radio
 of its own, an old TP-Link router (09-iot.md), so no IoT SSID goes on the
-EAP723. Its uplink is a trunk port on §6's switch, and a mis-set SSID puts
-its devices on the wrong network silently: §10 is run once per SSID.
+EAP723. It takes the main Wi-Fi router's place, a router port of its own
+(05-router.md §4), or a port on §6's switch. Either port is a trunk, VLAN 1
+untagged and VLAN 40 tagged. A mis-set SSID puts its devices on the wrong
+network silently, so §10 is run once per SSID.
 
 It takes 802.3at PoE+, from the switch or an injector, or a 12 V 1.5 A
 adapter. Neither comes in the box, and an 802.3af port is not enough.
 
 | Setting | Value | Why |
 |---|---|---|
-| Mode | standalone; cloud and remote management off, where offered | no controller, by decision on 2026-10-25; remote management is a second way in, secured by someone else |
-| Its address | in `${LAN_SUBNET}`, reserved on the router, on the untagged VLAN; Management VLAN off | it holds no address in the work segment (06-segments.md §3.7) |
+| Mode | standalone. Cloud and remote management off, where offered | no controller, by decision on 2026-10-25. Remote management is a second way in, secured by someone else |
+| Its address | in `${LAN_SUBNET}`, reserved on the router, on the untagged VLAN. Management VLAN off | it holds no address in the work segment (06-segments.md §3.7) |
 | Layer-3 accessibility | off, as it ships | its UI then answers its own subnet alone, so a client of the work SSID is refused twice: here, and by rule 1 |
-| Work SSID | its own name, such as `home-work`; broadcast; VLAN 40 | not the household's, and not the IoT network's |
+| Work SSID | its own name, such as `home-work`, broadcast, on VLAN 40 | not the household's, and not the IoT network's |
 | Work SSID's bands | 5 GHz, with 2.4 GHz under the same name for range | conferencing wants the 5 GHz band's capacity, and work devices handle band steering |
-| Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2; a long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
+| Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2. A long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
 | SSID isolation | on for the work SSID | two work devices, perhaps two employers', have no reason to reach each other |
-| Household SSID | VLAN off, so untagged on VLAN 1; a new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
-| Guest Network | off on every SSID | Omada's guest mode blocks every private address; the boundary here is the router's rules, not a checkbox |
-| Admin account, firmware | a long random password; current firmware, checked against TP-Link's advisories | its UI holds both networks' settings, and answers every LAN host |
+| Household SSID | VLAN off, so untagged on VLAN 1. A new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
+| Guest Network | off on every SSID | Omada's guest mode blocks every private address. The boundary here is the router's rules, not a checkbox |
+| Admin account, firmware | a long random password. Current firmware, checked against TP-Link's advisories | its UI holds both networks' settings, and answers every LAN host |
 
 ## 6. Ethernet: the work docks
 
-**The cabling** (05-router.md §4). The router's four LAN-capable ports hold
-the Pi, the Proxmox host and the two wall ports. Each wall port feeds an
-unmanaged switch, one of which feeds a third, and personal and work computers
-share them. An unmanaged switch has no VLANs: everything behind it is on the
-one network its wall port carries, and the computers' traffic to one another
-never reaches the router to be ruled on. So the work docks need one of two
-things.
+**The cabling** (05-router.md §4). Since 2026-11-23 the router's four
+LAN-capable ports hold the Pi, the Proxmox host, the main Wi-Fi router and
+the uplink of an Omada managed switch. The switch carries both work docks,
+beside PC 1, PC 2, the TV, the IoT network's access point and an unmanaged
+gigabit switch with the Steam Machine and the PlayStation 5. Until its VLANs
+are set, every port on it is on VLAN 1, and a docked work laptop is a LAN
+member with every grant of §1.
 
-**An 802.1Q switch where the work docks are (proposed)**, in place of that
-room's unmanaged switch:
+**The switch's ports** are set as 09-iot.md §6's table gives them, one
+switch for both networks. For the work network, that means:
 
 | Port | VLAN 1 | VLAN 40 | PVID |
 |---|---|---|---|
-| to the wall | untagged | tagged | 1 |
-| each work dock | not a member | untagged | 40 |
-| the EAP723 | untagged | tagged | 1 |
-| each household device | untagged | not a member | 1 |
-| the old unmanaged switch, carrying household devices alone | untagged | not a member | 1 |
+| the uplink, to the router | untagged | tagged | 1 |
+| work laptop 1's dock and work laptop 2's dock | not a member | untagged | 40 |
+| PC 1, PC 2, the TV and the unmanaged gigabit switch | untagged | not a member | 1 |
+| the IoT network's access point | not a member | not a member | 30 |
 | any spare | untagged, or disabled | not a member | 1 |
 
-The router port feeding that wall port becomes a trunk to match (§4.1,
-step 2): VLAN 1 untagged with PVID 1, VLAN 40 tagged, and never VLAN
-`${DMZ_VLAN_ID}`. The other wall port stays VLAN 1 alone. The IoT network's
-access point, the old TP-Link router, takes a port on the same switch,
-VLAN 30 untagged with PVID 30, the uplink then carrying VLAN 30 tagged as
-well (09-iot.md §6): one switch for both networks. Eight ports hold the
-uplink, two docks, the two access points and three household devices. The
-model is not chosen yet; 802.3at PoE on the EAP723's port spares an
-injector. The switch's own address belongs in VLAN 1, reserved on the
-router, behind a password of its own, and no work port reaches it (§10).
-Where work docks sit behind both wall ports, gather them behind one, or give
-each room a switch.
+The uplink's router port becomes a trunk to match (§4.1, step 2): VLAN 1
+untagged with PVID 1, VLAN 40 tagged, VLAN 30 tagged for the IoT network,
+and never VLAN `${DMZ_VLAN_ID}`. The main Wi-Fi router's port stays VLAN 1
+alone until the EAP723 takes it (§5). The switch's own address belongs in
+VLAN 1, reserved on the router, behind a password of its own, and no work
+port reaches it (§10).
 
 **A wall port for work alone** was the no-cost alternative, not chosen
 (§11, decision 2): every work dock behind one wall port, every household
@@ -377,17 +373,17 @@ port terminates on the host, and the router forwards nothing else.
 | Practice | Why |
 |---|---|
 | Work devices join the work network alone, by Wi-Fi or the `WORK` port | every other place is the LAN |
-| Forget the household network on each work laptop, and rotate the passphrase once the last has moved | a docked laptop still joins any network it remembers (§6); and each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
+| Forget the household network on each work laptop, and rotate the passphrase once the last has moved | a docked laptop still joins any network it remembers (§6), and each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
 | No household WireGuard peer on a work device | a peer's key is a household credential with no second factor (AGENTS.md §5), on a device whose files the employer can read |
 | No household account on a work device: Authentik, Jellyfin, the personal VM's apps | the employer's tools may record the browser, and a session there outlives the visit |
 | No work device in `${ADMIN_SUBNET}`, and no household administration from one | the range is the household's administrative reach (05-router.md §1) |
 | No scanning tools on a work device: test with a personal laptop on the work network (§10) | `nmap` and `nc` sweeps on a managed laptop raise alerts with the employer's security team |
-| Print from a personal device, or over USB | a printer reachable from the segment is a hole in rule 1; one allow rule above it for the printer's address and 631 is the exception, priced in §11 |
+| Print from a personal device, or over USB | a printer reachable from the segment is a hole in rule 1. One allow rule above it for the printer's address and 631 is the exception, priced in §11 |
 | Present with a cable | casting and AirPlay discovery stop at every boundary here, by decision (AGENTS.md §5, the reflector row) |
-| A phone that is the household's, with a work profile, stays on the LAN | the profile's apps tunnel to the employer; the device is the household's |
+| A phone that is the household's, with a work profile, stays on the LAN | the profile's apps tunnel to the employer. The device is the household's |
 | Employer-supplied network hardware takes its WAN from a `WORK` port | §3: the same rules box it in |
-| Record each work device: owner, employer, MAC, how it connects | `make inventory` never sees them, since they use no AdGuard; the router's client list and this record are the only accounts of them |
-| Read the employer's remote-working policy before building | some ask for a separate network, a minimum Wi-Fi security, or a full-tunnel VPN; this design meets the usual ones, and the policy may decide §11's questions |
+| Record each work device: owner, employer, MAC, how it connects | `make inventory` never sees them, since they use no AdGuard. The router's client list and this record are the only accounts of them |
+| Read the employer's remote-working policy before building | some ask for a separate network, a minimum Wi-Fi security, or a full-tunnel VPN. This design meets the usual ones, and the policy may decide §11's questions |
 
 ## 10. Prove it
 
@@ -441,9 +437,10 @@ rules (§2's table), then enable them and run everything once more.
 1. **Where work devices go**: decided on 2026-10-25, a network of their
    own. The alternatives were the IoT network as an interim, and the LAN
    with `TRUSTED_ADMIN_NARROW=1` as a mitigation.
-2. **Ethernet**: decided on 2026-10-25, one 802.1Q switch in place of the
-   unmanaged one where the work docks are, shared with the IoT access point
-   (§6). Its model is still to choose.
+2. **Ethernet**: decided on 2026-10-25, one 802.1Q switch where the work
+   docks are, shared with the IoT access point (§6). An Omada managed switch
+   went in on 2026-11-23, with both docks on it. Its VLANs are set as §6
+   gives them once the network is built.
 3. **Wi-Fi**: decided on 2026-10-26, a work SSID on the Omada EAP723,
    beside the household's (§5).
 4. **DNS**: public resolvers (proposed), or AdGuard, which needs the Pi and
@@ -457,8 +454,8 @@ rules (§2's table), then enable them and run everything once more.
    LAN as the IoT network is. Nothing in the house needs to start a
    connection to a work device.
 7. **The Pi's second layer**: the drop of unnamed routed networks in §8
-   (proposed), which makes `IOT_SUBNET` required for the IoT network's DNS; a
-   variable for the work network alone; or nothing beyond the Pi's present
+   (proposed), which makes `IOT_SUBNET` required for the IoT network's DNS, or a
+   variable for the work network alone, or nothing beyond the Pi's present
    rules.
 8. **Printing**: no exception (proposed), or one allow rule for the
    printer's address on 631 above rule 1.
@@ -469,12 +466,12 @@ rules (§2's table), then enable them and run everything once more.
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| On the router, VLAN 40 on one port alone, tagged: the one feeding §6's switch, which keeps VLAN 1 untagged with PVID 1. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1, and the EAP723's a trunk, VLAN 1 untagged and VLAN 40 tagged | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
+| On the router, VLAN 40 tagged on the Omada switch's uplink port, which keeps VLAN 1 untagged with PVID 1, and on the EAP723's port once it takes the main Wi-Fi router's place. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
 | The three rules enabled and in order | the router's access control | a firmware update |
 | The segment's DHCP hands out the public resolvers | the Work network's DHCP | an adoption: controllers default to the gateway |
 | IPv6 off on the segment | the Work network | as for the LAN, 05-router.md §10 |
 | The EAP723's work SSID on VLAN 40 with SSID isolation on, its household SSID untagged, Guest Network off on both, cloud and remote management off, Layer-3 accessibility off | the EAP723 | each firmware update or reset of it: §10's first block, once per SSID |
-| The `WORK` labels match the ports | the switch, the docks, and both ends of that wall port's cable | any recabling |
+| The `WORK` labels match the ports | the switch, the docks, and both ends of the uplink's cable | any recabling |
 | The household passphrase has changed since the last work device left the LAN | the EAP723's household SSID | once, and again if a work device ever goes back |
 
 Export the router's configuration, encrypted, after the change
@@ -486,14 +483,14 @@ the password manager.
 - **Inspect the devices.** What a work device does on the internet is
   between it and its employer, and nothing here sees it: no AdGuard log, no
   Squid, no CrowdSec.
-- **Validate the router.** `make validate` cannot see VLAN 40 or its rules;
+- **Validate the router.** `make validate` cannot see VLAN 40 or its rules.
   §10 is the only proof, and only when re-run.
 - **Give the LAN's devices two layers.** As for the IoT network, the
   router's rules are all that stands between a work device and the
   household's phones, laptops and television.
 - **Keep a work device off the LAN.** A work laptop given the household
-  passphrase, or docked in a household port, is a LAN member again; the
+  passphrase, or docked in a household port, is a LAN member again. The
   passphrase rotation and the labels are the controls, and nothing enforces
   either.
-- **Protect the employer's data.** The employer's own controls do that; this
+- **Protect the employer's data.** The employer's own controls do that. This
   keeps the household out of their way, and them out of the household's.

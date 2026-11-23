@@ -4,11 +4,11 @@
 
 Every image is pinned to an exact release. `make check-tags` asks each
 registry what is newer and changes nothing. SearXNG tags every merge, as
-`2026.10.27-cb74e7f81`, and IT-Tools releases by date, as `2026.10.25`: such a
+`2026.10.27-cb74e7f81`, and IT-Tools releases by date, as `2026.11.22`: such a
 tag is ordered by its date, and a later day's is reported as newer. SearXNG's
 engines break as the search sites change, so expect to move its pin about
 monthly. A pin moves by editing its stack file, reading the release notes
-first when the leading version changes (marked `!`; never for a dated tag,
+first when the leading version changes (marked `!`, never for a dated tag,
 whose notes are worth reading at every move all the same), and recording
 anything surprising in AGENTS.md. Then:
 
@@ -23,21 +23,21 @@ empty). A hold there names the newest tag it covers, so it never hides a
 release made after it. One pin is not in a stack file: the smoke test's probe,
 `docker.io/library/alpine:3.24.4`, on the `PROBE=` line of
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
-rest; move it there.
+rest. Move it there.
 
 Since 2026-10-23 `scripts/check-tags.sh` takes two options. With
 `--min-age DAYS` a newer release counts only once it was published that
 many days ago, by its registry's date: Docker Hub's last push of the tag,
 or GHCR's created date of the image. A pin whose newer releases are all
-younger is reported as waiting, marked `~`, and not counted; one whose
+younger is reported as waiting, marked `~`, and not counted. One whose
 release cannot be dated is unverified. With `--json` it prints one JSON
 document instead, each pin's status (`update`, `waiting`, `current`,
 `held`, `rebuilt` or `unverified`), the release it names and that
 release's date, and exits 0 whatever it reports. A pin is its tag and its
-digest; `rebuilt` is a tag that now names another image than that digest,
+digest. `rebuilt` is a tag that now names another image than that digest,
 which the weekly digest refresh takes. The admin dashboard on the Pi runs
 `scripts/check-tags.sh --json --min-age 3` from a directory beside the
-gateway's, so a release shows there three days after it was published;
+gateway's, so a release shows there three days after it was published.
 `make check-tags` still reports it at once. A tag pushed again, as a
 rebuild or with another architecture added, is dated by its last push.
 
@@ -55,7 +55,7 @@ counts any warning apprise logs as a failed notification.
 
 An image a pin moved away from stays on the disk, and ConvertX's alone is
 5.6 GB. Once `make smoke` passes, `docker image prune -a` removes every
-image no container uses, the replaced ones among them; an image still pinned
+image no container uses, the replaced ones among them. An image still pinned
 that it removes, an optional service's switched off or the smoke test's
 probe, is pulled again when next needed.
 
@@ -70,21 +70,21 @@ generates it, or `./scripts/setup.sh --only env` for that step alone.
 
 - every SQLite database under `CONFIG_ROOT`, found by its header rather than
   a list, copied through SQLite's online backup API and checked with
-  `quick_check` - today ConvertX's accounts and jobs. A database file copied
+  `quick_check`: today ConvertX's accounts and jobs. A database file copied
   while it is written can restore to something that does not open, or opens
   and is wrong. With `convert` on, a backup that finds no ConvertX database
-  fails rather than leave it out;
+  fails rather than leave it out.
 - the rest of `CONFIG_ROOT` as files: PrivateBin's pastes and
   changedetection.io's watches and their history, but not ConvertX's uploads
   and results, which it deletes after a day anyway, nor the live database
-  files;
-- `config/static` as it ran, an edit not yet committed included;
+  files.
+- `config/static` as it ran, an edit not yet committed included.
 - `PROFILES` and `OWNERS`, the record the drill holds the archive to: the
-  profiles that were on, and the owner of each tree;
+  profiles that were on, and the owner of each tree.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
-  there is none - an archive is a weaker place for the stack's credentials
+  there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
-  fails rather than leave `.env` out;
+  fails rather than leave `.env` out.
 - a `MANIFEST` of checksums over all of it.
 
 It writes `BACKUP_DEST/apps-<date>-<time>.tar.gz`, readable by root alone,
@@ -105,7 +105,7 @@ live, which is why it can run unattended. `make drill` runs it now.
 A backup, a drill and a restore take one lock,
 `/run/selfhost-apps/backup.lock`, so that only one runs at a time. A backup
 waits up to an hour for the run that holds it and a drill up to half an
-hour, each saying so, and then fails naming the lock; a restore refuses at
+hour, each saying so, and then fails naming the lock. A restore refuses at
 once. Holding the lock, each first removes what a run killed outright left
 in `BACKUP_DEST`, and names it: a backup's `.staging-*` directory and
 `apps-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`.
@@ -122,14 +122,14 @@ restore is under way, moves `CONFIG_ROOT` aside rather than deleting it,
 unpacks the archive, gives every tree to `PUID:PGID`, clears the record, and
 starts everything again. A file in `config/static` that differs from the
 archive's is left as it is, the archive's copy beside it as `<file>.bak`:
-the checkout's is git's. `.env` is never written over; docs/01-proxmox.md,
+the checkout's is git's. `.env` is never written over. docs/01-proxmox.md,
 section 4, recovers it on a rebuilt VM. Remove the tree moved aside, named in
 the output, once the apps are right.
 
 A restore that stops part-way leaves its record,
 `/var/lib/selfhost-apps/restore-unfinished`, and every backup refuses while
 it stands, naming it, rather than archive a half-restored tree as the
-newest. Run the restore again; if `CONFIG_ROOT` is known good without it,
+newest. Run the restore again. If `CONFIG_ROOT` is known good without it,
 remove the file.
 
 ## The copy off the VM
@@ -137,7 +137,7 @@ remove the file.
 With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` both set
 (docs/01-proxmox.md, section 4), `apps-backup-push.timer` runs
 `scripts/backup-push.sh` nightly at about 03:30, after the backup. It sends
-every archive newer than the newest one already pushed, oldest first; the
+every archive newer than the newest one already pushed, oldest first. The
 first run after the remote is set up, with none pushed yet, sends the newest
 alone. Each is encrypted to the recipient, uploaded with `rclone copyto` as
 `<remote>/apps-<stamp>.tar.gz.age`, its size checked against what the
@@ -174,7 +174,7 @@ the key, as docs/01-proxmox.md, section 4, gives it.
 ## Alerts
 
 With `ALERT_URL` set, `scripts/alert.sh` reports each timer's unit that
-fails - the backup, the push, the drill and the smoke test - titled
+fails (the backup, the push, the drill and the smoke test) titled
 `apps VM: <unit> failed`: the unit, how it ended and the age of the newest
 backup, never a log line, as the logs hold addresses, the pages watched and
 the names of files converted. A unit that never started is reported as one,
@@ -189,8 +189,8 @@ filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
 its own figure, the memory available under `HEALTH_MEM_PCT` of the
 total, and any container's tasks past `HEALTH_PIDS_PCT` of its PID limit, 85,
 10 and 75 unless `.env` says otherwise. Its first failure is held,
-since a conversion or a check's fetch can cross a threshold for a moment;
-the second in a row is reported, naming what it crossed in sizes and per
+since a conversion or a check's fetch can cross a threshold for a moment.
+The second in a row is reported, naming what it crossed in sizes and per
 cents, and then a reminder hourly while it lasts. A success clears the
 count, and `make smoke` reads the same figures, and fails while the timer is
 not running.
@@ -199,19 +199,19 @@ not running.
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone; the gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | A LAN host other than the Pi reaches a UI directly | `table inet apps` is not loaded: `make firewall-check`, then `make firewall` |
 | `make smoke` says the firewall, as loaded or as persisted, is not what `.env` renders | `.env` or `config/templates/nftables/apps.nft.tmpl` changed since the table was loaded, as a `git pull` that changes the template does, or a rule was changed by hand: `make firewall-check` shows the difference, and `make reload` or `make firewall` loads the table `.env` renders |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says a LAN host answered `ff02::1` | IPv6 passes Proxmox's firewall for this VM. With the Pi's 80 answering as well, that firewall is not in force at all (the row above). Alone, the host's file was edited to pass IPv6, or the host does not apply its IPv6 rules: `make proxmox-firewall`, and write it again (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
-| `make smoke` says `VM_APPS_HOST` is a DHCP lease | The VM took its address from the router; Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
+| `make smoke` says `VM_APPS_HOST` is a DHCP lease | The VM took its address from the router. Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_APPS_HOST` is not this VM's address. The gateway's `make validate` names which |
-| `host-prep.sh` says the kernel has no IPv6; or BentoPDF, IT-Tools or PrivateBin stops at start with `socket() [::]:8080 failed (97: Address family not supported)` | The VM booted with `ipv6.disable=1`: docs/01-proxmox.md, section 3 |
-| `host-prep.sh` or `make smoke` says a network is not the one `scripts/lib.sh` declares: another bridge, inter-container communication on, another subnet or range | It was made by hand, or before this repository said otherwise; Docker cannot change these on a network that exists. `docker compose down && docker network rm <network> && sudo ./scripts/host-prep.sh`, then `make up` |
+| `host-prep.sh` says the kernel has no IPv6, or BentoPDF, IT-Tools or PrivateBin stops at start with `socket() [::]:8080 failed (97: Address family not supported)` | The VM booted with `ipv6.disable=1`: docs/01-proxmox.md, section 3 |
+| `host-prep.sh` or `make smoke` says a network is not the one `scripts/lib.sh` declares: another bridge, inter-container communication on, another subnet or range | It was made by hand, or before this repository said otherwise. Docker cannot change these on a network that exists. `docker compose down && docker network rm <network> && sudo ./scripts/host-prep.sh`, then `make up` |
 | `make smoke` says `br_netfilter` is not loaded, or `net.bridge.bridge-nf-call-iptables` is not 1 | Something undid `host-prep.sh`'s setting: `sudo ./scripts/host-prep.sh` writes and checks it again |
-| `make smoke` says a probe on one network opened a container or a published port | The line names the lock that is missing: inter-container communication on the network, or the firewall's drop within or between the bridges. `make firewall-check`; `make firewall` puts the table back |
+| `make smoke` says a probe on one network opened a container or a published port | The line names the lock that is missing: inter-container communication on the network, or the firewall's drop within or between the bridges. `make firewall-check`. `make firewall` puts the table back |
 | `make smoke` says `docker-proxy` is running | `daemon.json` lost `"userland-proxy": false`: `sudo ./scripts/host-prep.sh` writes it back, keeping the file's other keys, and restarts Docker |
 | `host-prep.sh` says `/etc/docker/daemon.json` cannot be read as Docker's settings | The file is not one JSON object, or names a key twice, so the keys in it that are not `host-prep.sh`'s could not be kept: nothing was written and Docker was not restarted. Correct it, or move it aside if nothing in it is wanted, then `sudo ./scripts/host-prep.sh`. A key of your own, such as `registry-mirrors`, is kept, and named when the file is written |
 | `make validate` says table inet apps decides some walked flows against its model, or cannot read a rule | `config/templates/nftables/apps.nft.tmpl` lets through, or drops, what AGENTS.md section 3 says it must not: each line names the part of the model broken, how many flows break it, and one of them. A rule the walk cannot read, such as a mark or a rate limit, fails by name rather than passing unread |
@@ -223,21 +223,21 @@ not running.
 | `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (AGENTS.md section 5) |
 | `make smoke` says SearXNG signs with a key other than `.env`'s | `SEARXNG_SECRET` changed and the container was not recreated: `docker compose up -d searxng`. A results page already open loses its thumbnails |
 | The browser will not add SearXNG as a search engine, or offers no suggestions | Both are fetched without the page's cookies, and forward auth answers them with its sign-in: add the engine by hand (docs/02-install.md, section 4, step 1) |
-| `make smoke` says PrivateBin cannot read its configuration; or every member is told to wait ten seconds after anyone else's paste | `config/static/privatebin/conf.php` is unreadable by `PUID`, and PrivateBin runs on its defaults, keeping one limit for the whole household on the Pi's address: `chmod 644` it, then `docker compose restart privatebin` |
+| `make smoke` says PrivateBin cannot read its configuration, or every member is told to wait ten seconds after anyone else's paste | `config/static/privatebin/conf.php` is unreadable by `PUID`, and PrivateBin runs on its defaults, keeping one limit for the whole household on the Pi's address: `chmod 644` it, then `docker compose restart privatebin` |
 | `make smoke` says ConvertX has no account yet | Its first visitor makes the only account there will be: make it now (docs/02-install.md, section 4, step 6) |
-| `make smoke` says ConvertX does not run `/usr/bin/soffice` through `config/static/convertx/soffice`; or documents converted together fail one of each pair, the log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on the one profile they share. The wrapper is not mounted at `/usr/local/bin/soffice`, is not executable (`chmod 755` it, as git checks it out, then `docker compose restart convertx`), or the image's `PATH` no longer puts `/usr/local/bin` ahead of its own `soffice`, or it has no `flock`, as a moved pin can do; `make validate` names the first two. An image with no `/usr/bin/soffice` for the wrapper to run fails every document instead |
+| `make smoke` says ConvertX does not run `/usr/bin/soffice` through `config/static/convertx/soffice`, or documents converted together fail one of each pair, the log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on the one profile they share. The wrapper is not mounted at `/usr/local/bin/soffice`, is not executable (`chmod 755` it, as git checks it out, then `docker compose restart convertx`), or the image's `PATH` no longer puts `/usr/local/bin` ahead of its own `soffice`, or it has no `flock`, as a moved pin can do. `make validate` names the first two. An image with no `/usr/bin/soffice` for the wrapper to run fails every document instead |
 | Document conversions in ConvertX wait and never finish | A LibreOffice conversion that never ended holds the lock the rest wait on (AGENTS.md section 7): `docker compose restart convertx` |
 | Every LibreOffice conversion fails, its log saying `User installation could not be completed` | `UserInstallation` is missing from ConvertX's environment in `stacks/extras.yaml`: LibreOffice needs it for an account with no entry in the image |
-| ConvertX signs everyone out | `CONVERTX_JWT_SECRET` changed, as a `make reload` after emptying it does; sign in again |
+| ConvertX signs everyone out | `CONVERTX_JWT_SECRET` changed, as a `make reload` after emptying it does. Sign in again |
 | `make smoke` says changedetection.io's API answers without its key | Its Settings, API, "access token" check was unticked: tick it |
-| A watch never fetches, or fails to connect | It names a port other than 80 or 443, or an address at home, which the firewall refuses by design; or a name that does not resolve through `DNS_SERVERS` |
+| A watch never fetches, or fails to connect | It names a port other than 80 or 443, or an address at home, which the firewall refuses by design, or a name that does not resolve through `DNS_SERVERS` |
 | A watched page shows nothing | It builds itself in JavaScript, and changedetection.io here fetches without a browser |
 | `make smoke` says a service cannot write its tree, or that the tree holds a file not `PUID:PGID`'s | A copy or a restore made by hand as root: `sudo chown -R PUID:PGID` that tree |
 | `backup.sh` fails: the `convert` profile is on, and `CONFIG_ROOT/convertx/mydb.sqlite` holds no database | ConvertX has never started since `convert` was turned on: `make up`, then `make backup` |
 | `backup.sh` refuses: a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-apps/restore-unfinished` |
-| `make smoke` says there is no backup, or the newest is more than a day old | On a first install, `make setup`'s `backup` step makes one; if that step was skipped, `make backup`. Otherwise the timer stopped: `systemctl status apps-backup.timer apps-backup.service` |
+| `make smoke` says there is no backup, or the newest is more than a day old | On a first install, `make setup`'s `backup` step makes one. If that step was skipped, `make backup`. Otherwise the timer stopped: `systemctl status apps-backup.timer apps-backup.service` |
 | The push says its credential deleted the probe it wrote | The key can delete, so root on a compromised VM could delete every copy: give rclone a key that cannot (docs/01-proxmox.md, section 4) |
 | The push says rclone has no remote of that name | The remote was configured as another account: `sudo rclone config`, as the push runs as root |
-| The disk fills | Superseded images (`docker image prune -a`, under Updating); a day of ConvertX's uploads and results; or `BACKUP_KEEP` archives that have grown. `df -h /`, `docker system df` and `sudo du -sh CONFIG_ROOT BACKUP_DEST` say which |
-| Every Compose command stops with `required variable ... is missing a value` | `.env` lacks a variable a newer stack requires: `make reload` generates the secrets; anything else, copy from `.env.example` |
+| The disk fills | Superseded images (`docker image prune -a`, under Updating), a day of ConvertX's uploads and results, or `BACKUP_KEEP` archives that have grown. `df -h /`, `docker system df` and `sudo du -sh CONFIG_ROOT BACKUP_DEST` say which |
+| Every Compose command stops with `required variable ... is missing a value` | `.env` lacks a variable a newer stack requires: `make reload` generates the secrets. Anything else, copy from `.env.example` |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |

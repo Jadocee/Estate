@@ -2110,3 +2110,26 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; Wallos's sign-in through Authentik.
+
+- **Postgres 18.7 rebuilt under its tag, on 2026-11-23**, with the round of
+  the gateway's docs/records.md, section 7ak: gosu 1.20, and the socket
+  directory moved to `/run/postgresql`. Read against Ghostfolio's database,
+  which keeps a tmpfs at `/var/run/postgresql` on a read-only root: in this
+  image `/var/run` links to `/run`, so that tmpfs is the new directory. Run,
+  on a test host's Docker, removed afterwards, with those flags, as the
+  stack's account with no capability: the old digest and the new were each
+  ready in 2 seconds, the socket in place. `check-tags.sh` now checks a
+  held pin's digest as well, and reported this rebuild before the move.
+  `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
+  16 OK, no FAIL. Not run: on this VM, or with Ghostfolio's data.
+- **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
+  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
+  sudo's place once it reads this VM's policy cleanly
+  (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
+  run as root through it gets the original's umask, so the files the steps
+  write keep their modes. docs/01-proxmox.md, section 1, now gives the
+  installer's choices: a root password, which only the console takes, the
+  operator as the first account and in the group `sudo`, and no software
+  but the SSH server and the standard utilities. Run in a Debian 13
+  container, as that section records. Not run: on this VM.

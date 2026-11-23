@@ -475,6 +475,21 @@ for line in (l.strip() for l in sys.stdin):
         newest, how = cross[0], "newer in another tag shape"
     if newest == tag and beyond:
         top = max(beyond, key=lambda t: (lead(t) or (), bool(rx.fullmatch(t)), version(t)))
+        # A hold keeps the version, not the bytes. A tag rebuilt under it is
+        # the weekly digest refresh, as it is for any other pin.
+        try:
+            moved = rebuilt(registry, repo, tag, digest)
+        except Exception as exc:                          # noqa: BLE001 - report, count
+            say("  ?  %-52s could not read the digest its tag names: %s" % (image, exc))
+            record(image, "unverified", note="could not read the digest its tag names: %s" % exc)
+            behind += 1
+            continue
+        if moved:
+            say("  ~> %-52s rebuilt, held in %sx: the tag names %s now, not %s"
+                % (image, line_of, moved[:19], digest[:19]))
+            record(image, "rebuilt", tag, note="the tag now names %s, and %s" % (moved, why))
+            behind += 1
+            continue
         say("  -- %-52s current in %sx, held there: %s (newest %s)" % (image, line_of, why, top))
         record(image, "held", note="%s (newest beyond the %sx line: %s)" % (why, line_of, top))
         continue

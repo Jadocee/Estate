@@ -3304,3 +3304,154 @@ with no FAIL under Compose 5.8.0: this directory's 106 OK with failover off,
 Not run: on the Pi, the Zero or the VMs, or on arm64; Homarr's
 integrations and its sign-in, which wait on Authentik's discovery; the
 buildx package on a host.
+
+## 7ak. The Omada switch in the docs, every pin a sixth time, and two blind spots in the tag checks: what was run, 2026-11-23
+
+The owner reported a new cabling on 2026-11-23 and asked for every service
+and dependency to be updated and for the docs and diagrams to follow, with
+no em dash or semicolon in user-facing text and no link to a Claude session
+anywhere.
+
+**The cabling.** An Omada managed switch now carries the spare Wi-Fi router,
+which is the IoT network's access point, the docks of work laptops 1 and 2,
+PC 1, PC 2, the TV, and an unmanaged gigabit switch with the Steam Machine
+and the PlayStation 5. The Proxmox host, the main Wi-Fi router and the Pi
+stay on the router's own ports, and the modem on its WAN port.
+docs/05-router.md §4 now describes that, with a diagram of it. The diagram
+was rendered with Mermaid 11.4.1 before it went in, and its first layout,
+which drew the switch's lines through the main Wi-Fi router's box, was
+redrawn. The port tables, the IoT and work networks' placement
+(docs/09-iot.md §6, docs/10-work-devices.md §6), the controller notes, the
+standby's port, the re-checks and the console trap follow it. Nothing in the
+configuration names these devices, so nothing else changed. The switch's
+VLANs are the owner's to set, and until they are, every port on it is on
+VLAN 1.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`,
+Renovate's own lookup and `tools/estate.py floors`, found six releases newer
+than their pins, three pins rebuilt under their tags, a plugin and two of
+Debian's floors. Each was read, moved and run as each directory's records
+say. Here, adguardhome-sync v0.10.1 was read from `v0.9.6..v0.10.1` (§5, its
+row) and run through `standby-sync.sh` between two AdGuard Home 1.0.0s with
+§7ai's harness: a first push, a push after each side restarted, and pushes
+to a standby rebuilt from nothing, with and without `FORCE`. Each was a
+clean pass that left the standby matching the Pi in every mirrored section,
+and the rebuilt standby refused a wrong password. Postgres 18's rebuild
+under its tag, gosu 1.20 and its socket directory at `/run/postgresql`, ran
+from empty in two seconds. And openssl rose to 3.5.9-1~deb13u1 and sudo to
+1.9.16p2-3+deb13u5, the archive's newest on both architectures, by
+`floors --write`. Docker's packages, the bouncer, the one Action, ShellCheck
+and CI's Compose were current.
+
+**Two blind spots in the tag checks.** Renovate's lookup named two updates
+that this directory's `check-tags.sh` had called current. GHCR answers at
+most 1,000 tags a page whatever `n` asks, and the check read one page, so a
+repository whose signature tags outnumber its releases ended before its
+newest: adguardhome-sync's v0.10.x were on its second page. The check now
+reads every page, as the VMs' checks already did, and named v0.10.1 where it
+had said current. And a held pin skipped the digest check here and on the
+media and personal VMs, so Postgres 18's rebuild went unreported. A hold
+keeps the version, not the bytes, so each check now reports such a tag as
+rebuilt, and all three did for their Postgres pins before the move.
+
+**The owner's two rules.** The estate's AGENTS.md §5 records them: no em
+dash and no semicolon in any sentence a person reads, and no link to a
+Claude session anywhere. Text written before keeps its punctuation until it
+is next rewritten, and this round's commits and pages follow both.
+
+**CI on Ubuntu 26.04**, as §7aj ran it. ShellCheck was clean,
+`tools/estate.py check` passed every check, and `tests/validate.sh --strict
+--pull` exited 0 with no FAIL in all eight runs under Compose 5.8.0. This
+directory
+had 106 OK with failover off, 119 with it on and 80
+with no Proxmox host. The standby had 19, the media VM 17,
+the apps and personal VMs 16 and 16, and `renovate/`
+13.
+
+Not run: on the Pi, the Zero or the VMs, or on arm64. The switch, its VLANs
+and the router, which nothing here can reach.
+
+## 7al. sudo-rs in sudo's place on every host, and Debian 13 decided for the VMs: what was run, 2026-11-23
+
+The owner asked for sudo to be replaced by sudo-rs on every host, and for a
+decision on the system the VMs run. The estate's AGENTS.md §6 records both,
+as **Debian 13, trixie, on every host**, with the alternatives weighed, and
+**sudo is sudo-rs on every host**. `tools/sudo-rs.sh` makes the switch, and
+`tools/host-baseline.sh` runs it before its SSH part and reads it in
+`--check`, which now names the system as well.
+
+**Read.** Debian 13's sudo-rs 0.2.5-5+deb13u1 and sudo 1.9.16p2-3+deb13u5,
+their files and maintainer scripts, and sudo-rs's source at v0.2.5. sudo-rs
+installs beside the original, as `/usr/bin/sudo-rs`, with no PAM file and
+no claim on `/usr/bin/sudo`, and reads the original's `/etc/sudoers`, its
+includes and its PAM service `sudo`. It has no `sudoedit`, no `--askpass`,
+no I/O logging, and no `umask` setting, which came in 0.2.7. As root it
+lists another account's grants without a password (`-l -U`), which is the
+proof the switch waits for. On Raspberry Pi OS, `rpi-eeprom` depends on
+`raspi-utils`, which depends on `raspinfo`, which depends on `sudo`. And
+raspberrypi-sys-mods' `010_global-tty` sets `timestamp_type`, which sudo-rs
+0.2.5 reports as an unknown setting at every run.
+
+**Found by the runs, and put right before the commit.**
+- sudo-rs prints its version on its standard error, so the first switch,
+  which read the standard output, judged itself failed and put the original
+  back, cleanly.
+- dpkg looks a statoverride up by the name the package gives a file, not
+  by the diversion's, so an override on `sudo.ws` was ignored, and
+  reinstalling the original made it setuid root again. The override is on
+  `/usr/bin/sudo` now, and each reinstall since left `sudo.ws` at 0755.
+- With `/usr/bin/sudo` given over to sudo-rs, `apt remove sudo-rs` would
+  have left no sudo. A package of no files, `selfhost-sudo-rs`, depending
+  on both sudos and protected, now makes apt and dpkg refuse to remove
+  either. Its first `Depends: sudo` let apt plan to swap the original for
+  sudo-ldap, which provides `sudo` with no version, so its dependencies
+  carry versions now. A removal that dpkg refused still left the package
+  selected for removal, so the next apply selects it for install again.
+- Debian 13 gives an account the umask 002, through pam_umask. The
+  original runs a command as root with 022 added, so a file it makes is
+  644, while sudo-rs 0.2.5 passed 002 through and the same file was 664.
+  `/usr/bin/sudo` is therefore a wrapper of two commands, `umask g-w,o-w`
+  and an `exec` of sudo-rs, and the switch checks the umask that a command
+  gets through it.
+
+**Run.** `tests/sudo-rs.sh`, in `debian:trixie` at `sha256:9c6e381421d0...`
+with dpkg 1.22.22 and the archive's packages of the day: 81 checks in 19
+cases, every one passed.
+- Applied by the operator through the original sudo, and again through
+  sudo-rs, which found it as before.
+- The operator's sudo: a password on standard input and on a terminal, the
+  ticket then taken by `sudo -n`, `SUDO_USER`, `VAR=value`, `-u`, `-i` and
+  `-l`, root's `sudo -u` back to the operator, as `restore.sh` runs it,
+  and a script by a relative path, as setup's steps call them, run as root
+  where it was called. A wrong password and an account outside the group
+  `sudo` were refused.
+- The umask: 0002 raised to 0022, and 0022 and 0077 kept.
+- The original and sudo-rs, each reinstalled under the switch. Removing
+  either sudo with `apt-get remove`, purging the guard with `apt-get
+  purge`, and `dpkg -r` of each, all refused.
+- `--undo` and `--release`, each run through the other sudo.
+- Refused before anything changed: a setting sudo-rs does not know, a
+  policy that grants the group `sudo` nothing, and someone else's override
+  on `/usr/bin/sudo`. A switch that failed part-way, put back whole.
+- Raspberry Pi OS's four drop-ins, with a first account granted sudo with
+  no password: `010_global-tty` set aside at mode 440, `NOPASSWD` and
+  `env_keep` honoured, and the file put back by `--undo`.
+- Through `tools/host-baseline.sh`: as before, then a refusal that warns
+  and lets the step go on while `--check` fails, then the switch at the
+  next run, once the policy was put right.
+
+A copy with one fix undone, `installed()` reading `ii` alone, failed 14
+of the 80 checks the test then had, and exited 1, so the test catches what
+it covers. And
+`tools/estate.py floors` found sudo-rs's floor, 0.2.5-5+deb13u1, the
+archive's newest on amd64 and arm64.
+
+**CI on Ubuntu 26.04**, as §7ak ran it. ShellCheck was clean,
+`tools/estate.py check` passed every check, and `tests/validate.sh --strict
+--pull` exited 0 with no FAIL in all eight runs under Compose 5.8.0. This
+directory had 106 OK with failover off, 119 with it on and 80 with no
+Proxmox host. The standby had 19, the media VM 17, the apps and personal
+VMs 16 each, and `renovate/` 13.
+
+Not run: on a Pi, on Raspberry Pi OS, on a VM under systemd and over SSH,
+or on arm64 (docs/gaps.md, item 45).

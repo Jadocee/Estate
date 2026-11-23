@@ -5,7 +5,7 @@ household ledger (docs/06-household.md) without a second ledger beside it:
 a receipt photographed at the till becomes the category, the share and the
 line items of the purchase your bank statement brings, in the budget of the
 partner who paid. Section 10 lists what the two of you decide before any of
-it is built; section 11 gives the sources, read on 2026-10-24.
+it is built. Section 11 gives the sources, read on 2026-10-24.
 
 ## 1. What it gives you
 
@@ -59,12 +59,12 @@ What it cannot do today:
 | # | Requirement | Measure of done |
 |---|---|---|
 | R1 | Capture a receipt on either phone, at home or over WireGuard | photographed, read and confirmed in under 30 seconds on a mid-range phone |
-| R2 | Read merchant, date, total, GST, card and items | most supermarket and fuel receipts need no correction; every field can be corrected before it is saved |
+| R2 | Read merchant, date, total, GST, card and items | most supermarket and fuel receipts need no correction. Every field can be corrected before it is saved |
 | R3 | Put the purchase in the payer's budget, never the partner's | the purchase the statement brings is categorised, tagged or split within one run of the job after its import |
-| R4 | Never enter a purchase twice | a card purchase is matched to the imported one, never created beside it; a cash one is created once, whatever is imported later |
+| R4 | Never enter a purchase twice | a card purchase is matched to the imported one, never created beside it. A cash one is created once, whatever is imported later |
 | R5 | Split shared and theirs, whole or by line | the IOU balances follow rule S's and G's arithmetic, and `make settle` agrees in both budgets |
 | R6 | Keep the receipt | linked from the transaction, searchable, in every backup, restored by the drill |
-| R7 | Keep it private | each receipt visible to its owner alone, and to both only when its purchase was shared; no third party reads any |
+| R7 | Keep it private | each receipt visible to its owner alone, and to both only when its purchase was shared. No third party reads any |
 | R8 | Work at a till with no signal | a receipt captured offline is kept on the phone and sent when the page next reaches the VM |
 
 ## 4. What it must not break
@@ -105,17 +105,17 @@ design:
 ## 5. Options weighed
 
 Each option was read from its own repository and documentation, at the
-release named; section 11 has the sources.
+release named. Section 11 has the sources.
 
 | | Option | Verdict |
 |---|---|---|
 | A | **Receipt Wrangler** v7.2.0 (2026-10-16), with Tesseract or EasyOCR and a local model through Ollama | Left out. It keeps its own ledger of shares and owed amounts, beside the job's, and pushes nothing to Actual. Its image is about 2.1 GB, runs as root, and bundles nginx, PyTorch and Chromium, with Redis and a database beside it. Its OpenID support landed on 2026-10-12, and its own notes say it is untested against a real identity provider. Its phone app cannot pass forward auth. Essentially one maintainer. |
 | B | Receipt Wrangler as capture alone, bridged into the job | Kept as the fallback if a ready-made capture and review page matters more than one ledger: everything A costs, plus a bridge to keep in step with its API, and its shares ignored or mapped to splits. |
 | C | **A small intake of our own**: a capture page, a light reading fallback on the VM, and the household job applying each receipt | **Proposed.** Nothing leaves the house, and the job stays the only writer, splitting by the ledger's own rules. Every container can be non-root, with a read-only root, no capability and no egress. Its costs are building the parser and the review page, and keeping them. |
-| D | Reading on the phone: (i) in the capture page itself; (ii) an iOS Shortcut or Android's HTTP Shortcuts posting text or a photo | **(i) proposed, with C.** It spares the VM and fits forward auth plus the page's own sign-in. (ii) left out: it needs a credential on the phone, or trust in a header (section 4). |
+| D | Reading on the phone: (i) in the capture page itself. (Ii) an iOS Shortcut or Android's HTTP Shortcuts posting text or a photo | **(i) proposed, with C.** It spares the VM and fits forward auth plus the page's own sign-in. (ii) left out: it needs a credential on the phone, or trust in a header (section 4). |
 | E | **Paperless-ngx** 3.3.4 with paperless-gpt v0.31.0 and a local vision model | Left out. It has the most moving parts (Paperless, Redis, a database, paperless-gpt, a model server and a bridge into Actual), too many for 3 GiB with a model. Paperless was already weighed and left out (AGENTS.md section 5). Its own AI does not fill amounts, GST or an ABN. No published test on thermal receipts. |
 | F | iPhone alone: Shortcuts reading the receipt, and the Actuali app writing the transaction | Left out. A third-party client writes straight into the budget, breaking the one-writer rule, with no Android and no kept receipts. |
-| G | A split-expense app: Spliit 1.30.0, SplitPro v2.1.6, Cospend | Left out, as docs/06-household.md, section 10, already found: each is a second answer to who owes whom. Spliit's scanning needs an OpenAI-compatible model and S3 storage, and has no user accounts; SplitPro has no scanning; Cospend needs Nextcloud. |
+| G | A split-expense app: Spliit 1.30.0, SplitPro v2.1.6, Cospend | Left out, as docs/06-household.md, section 10, already found: each is a second answer to who owes whom. Spliit's scanning needs an OpenAI-compatible model and S3 storage, and Spliit has no user accounts. SplitPro has no scanning, and Cospend needs Nextcloud. |
 
 **Actual itself** has no receipt, attachment or OCR feature, built or in
 progress, at 26.10.0. Requests for one have been folded into its feature
@@ -134,7 +134,7 @@ Phone browser (the Receipts page, installed to the home screen)
   │  HTTPS to receipts.${DOMAIN}: Traefik on the Pi, chain-personal,
   │  forward auth bound to personal, then the page's own OpenID sign-in
   ▼
-VM_PERSONAL_HOST:<port> ──► receipts (web), personal_ingress; no Actual token
+VM_PERSONAL_HOST:<port> ──► receipts (web), personal_ingress, no Actual token
                               │ writes the photo and the confirmed receipt
                               ▼
                     CONFIG_ROOT/receipts/<partner>/...   (an intent per receipt)
@@ -215,7 +215,7 @@ since the statement itself arrives days later.
   seconds per image on a large server, so expect several times that on two
   cores.
 - **Parsing is deterministic and Australian.** None of the tools reviewed
-  reads an Australian receipt as such; their prompts ask for ISO dates.
+  reads an Australian receipt as such. Their prompts ask for ISO dates.
   - The total: the amount beside `TOTAL`, `AMOUNT DUE`, `EFTPOS` or
     `BALANCE`, checked against the items' sum, and against the GST line,
     which is about one eleventh of a GST-inclusive total.
@@ -238,7 +238,7 @@ since the statement itself arrives days later.
 
 ### 6.4 From receipt to budget
 
-The statement stays the source of each card purchase's amount and date; a
+The statement stays the source of each card purchase's amount and date. A
 receipt never creates a card purchase.
 
 - **Card purchases, matched after import.** At each run the job looks in the
@@ -247,13 +247,13 @@ receipt never creates a card purchase.
   not already split or linked.
   - **One candidate:** it applies the receipt.
   - **Several:** the nearest date and the closest payee win, but only when
-    clearly ahead; otherwise the page asks which.
+    clearly ahead. Otherwise the page asks which.
   - **None after 14 days:** the page shows the receipt as unmatched. Either
     the import has not happened, or the amounts differ (a tip, cash out).
 - **Applying a receipt** works as the job already does for a purchase
   categorised after its import, using the receipt's choices:
-  - the category, `#theirs`, or a split;
-  - a note with the receipt's link, `https://receipts.${DOMAIN}/r/<id>`;
+  - the category, `#theirs`, or a split.
+  - a note with the receipt's link, `https://receipts.${DOMAIN}/r/<id>`.
   - the import IDs P5 needs.
   The mirror then copies the share as now, and its note carries the link.
 - **Cash.** Each budget that wants one gets a `Cash` account, listed in
@@ -266,7 +266,7 @@ receipt never creates a card purchase.
     a week. No statement is ever imported into `Cash`, and phase 0 proves
     that the entry stays alone.
 - **Mixed baskets.** The job writes the purchase as a split of its own:
-  - one line per category you gave the items;
+  - one line per category you gave the items.
   - for the shared and theirs lines, one transfer line into
     `IOU <partner>` per `Shared` category, each your partner's share of that
     category as rule S would compute it, rounded as rule S rounds, or the
@@ -282,7 +282,7 @@ receipt never creates a card purchase.
   receipt, with no import ID, so that the import later merges into it.
   Actual 26.10.0's `mergeTransactions` could also merge the two afterwards,
   keeping the imported one. Either would show the spending sooner, at the
-  cost of the duplicate risk R4 exists to rule out; neither is chosen
+  cost of the duplicate risk R4 exists to rule out. Neither is chosen
   unless phase 0 shows it safe.
 
 ### 6.5 Splits and owings
@@ -336,9 +336,9 @@ receipt never creates a card purchase.
 
 | Phase | Builds | Proven by |
 |---|---|---|
-| 0 | Nothing yet: section 10's decisions, and the ledger's risky steps run in `tools/household/test` against actual-server 26.10.0 | categorising, tagging and noting an imported purchase through the batch, and the next run splitting it (the P16 path, with a receipt); a `Cash` entry stamped `receipt:<id>` left alone by later imports, with and without IDs; a split with per-category transfer lines that the mirror copies, `#theirs` on a line included; each step run twice, the second changing nothing; and the two routes of section 6.4 that would show spending sooner |
-| 1 | The Receipts page without reading: capture, storage, the review form typed by hand, sign-in and the route; the job's receipts phase for whole receipts and cash | each requirement but R2, on both phones, over WireGuard; `make smoke` and `make validate` covering the page; a backup and a drill restoring receipts |
-| 2 | Reading: in the page with every file served by the page, the Australian parser, the card's digits naming the account, merchant memory; the VM's fallback behind a profile | 20 to 50 real receipts, crumpled ones among them, photographed once and read before and after each change: the fields right without correction counted for Tesseract.js and PaddleOCR.js on both phones; the fallback's memory and seconds measured on the VM |
+| 0 | Nothing yet: section 10's decisions, and the ledger's risky steps run in `tools/household/test` against actual-server 26.10.0 | an imported purchase categorised, tagged and noted through the batch and split by the next run (the P16 path, with a receipt), a `Cash` entry stamped `receipt:<id>` left alone by later imports with and without IDs, a split with per-category transfer lines that the mirror copies (`#theirs` on a line included), each step run twice with the second changing nothing, and the two routes of section 6.4 that would show spending sooner |
+| 1 | The Receipts page without reading: capture, storage, the review form typed by hand, sign-in and the route. The job's receipts phase for whole receipts and cash | each requirement but R2, on both phones, over WireGuard. `make smoke` and `make validate` covering the page. A backup and a drill restoring receipts |
+| 2 | Reading: in the page with every file served by the page, the Australian parser, the card's digits naming the account, merchant memory. The VM's fallback behind a profile | 20 to 50 real receipts, crumpled ones among them, photographed once and read before and after each change: the fields right without correction counted for Tesseract.js and PaddleOCR.js on both phones. The fallback's memory and seconds measured on the VM |
 | 3 | Mixed baskets: items, a category per line, the split with per-category transfers | the arithmetic of section 6.4 against `make settle` in both budgets, a mixed receipt changed and applied again, and the mirror's copies |
 | 4 | Optional: friends' IOU accounts, search and export (warranties, tax), a vision model on another machine | each as its own proposal, after phase 3 |
 
@@ -346,10 +346,10 @@ receipt never creates a card purchase.
 
 - **`make validate`:**
   - the page's image is pinned and runs as an unprivileged user on a
-    read-only root, with no capability;
+    read-only root, with no capability.
   - its network is `personal_ingress` for the route, with nothing to the
-    internet;
-  - its OpenID settings are present, and no header authentication is on;
+    internet.
+  - its OpenID settings are present, and no header authentication is on.
   - its port and client match the gateway's.
 - **`make smoke`:** the page answers through the Pi, refuses a request
   without forward auth, and the job's last receipts phase finished.
@@ -362,11 +362,11 @@ receipt never creates a card purchase.
 
 | Risk | How it is met |
 |---|---|
-| A receipt applied to the wrong purchase | exact amount and a narrow date window, ambiguity asked about, never guessed; the link in the notes shows which receipt did what, and removing the link undoes it |
+| A receipt applied to the wrong purchase | exact amount and a narrow date window, ambiguity asked about, never guessed. The link in the notes shows which receipt did what, and removing the link undoes it |
 | Actual's API changing under the job | the job's lockstep with actual-server (docs/06-household.md, section 9), and its test harness growing receipt cases |
-| A split corrupted (P3, P4, P5) | splits written only by the job, through the awaited batch, with every line stamped; the page never edits a transaction |
-| Receipts read badly | every field confirmed before saving; what the phone reads is a suggestion, never an entry |
-| The page compromised | it holds no Actual token, only receipts; it sits behind forward auth and its own sign-in, on no network with internet access |
+| A split corrupted (P3, P4, P5) | splits written only by the job, through the awaited batch, with every line stamped. The page never edits a transaction |
+| Receipts read badly | every field confirmed before saving. What the phone reads is a suggestion, never an entry |
+| The page compromised | it holds no Actual token, only receipts. It sits behind forward auth and its own sign-in, on no network with internet access |
 | Storage outgrowing the disk | photos reduced on the phone, archived monthly rather than nightly, and counted by `make smoke` against a threshold |
 | The phone losing a queued receipt | the page says how many wait to be sent, and sends them whenever it opens |
 | A reading library reaching outside | every WebAssembly and model file served by the page itself, and a content security policy that names no other host |
@@ -379,7 +379,7 @@ receipt never creates a card purchase.
 2. **Shared receipts:** should a shared purchase's receipt be visible to
    both of you, as proposed, or each receipt to its owner alone?
 3. **Mixed baskets:** how often is a basket mixed? Whole-receipt choices
-   (phases 1 and 2) cover most purchases; line items (phase 3) are the
+   (phases 1 and 2) cover most purchases. Line items (phase 3) are the
    larger piece of work.
 4. **Cash:** is cash used often enough to want a `Cash` account in each
    budget?
@@ -393,7 +393,7 @@ receipt never creates a card purchase.
 ## 11. Sources
 
 Read on 2026-10-24, from each project's repository where its documentation
-site could not be reached; a fact seen only in search results is marked so.
+site could not be reached. A fact seen only in search results is marked so.
 
 - **Receipt Wrangler**
   - v7.2.0:
