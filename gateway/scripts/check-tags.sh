@@ -291,7 +291,19 @@ def hub_tags(repo, needle):
 
 
 def ghcr_tags(repo):
-    return fetch("https://ghcr.io/v2/%s/tags/list?n=2000" % repo, ghcr_auth(repo)).get("tags", [])
+    """Every tag, page by page. GHCR answers at most 1000 tags a page,
+    whatever n asks, so a repository with more tags than that, signature
+    tags among them, would otherwise seem to end before its newest release."""
+    auth = ghcr_auth(repo)
+    tags, last = [], None
+    for _ in range(50):
+        url = "https://ghcr.io/v2/%s/tags/list?n=1000" % repo + ("&last=%s" % last if last else "")
+        page = fetch(url, auth).get("tags") or []
+        tags += page
+        if len(page) < 1000:
+            return tags
+        last = page[-1]
+    raise RuntimeError("more than 50000 tags, so the list was not read to its end")
 
 
 def shape(tag):
@@ -479,8 +491,24 @@ for line in sys.stdin:
                 say("  ok %-46s current" % image)
                 record(name, image, tag, "current")
     elif repo in HELD:
-        say("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
-        record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (HELD[repo], newest))
+        # A hold keeps the version, not the bytes. A tag rebuilt under it is
+        # the weekly digest refresh, as it is for any other pin.
+        try:
+            moved = rebuilt("ghcr.io" if ghcr else "docker.io",
+                            repo[len("ghcr.io/"):] if ghcr else hub_repo(plain), tag, digest)
+        except Exception as exc:                       # noqa: BLE001 - report, count
+            say("  ?  %-46s could not read the digest its tag names: %s" % (image, exc))
+            record(name, image, tag, "unverified", note="could not read the digest its tag names: %s" % exc)
+            behind += 1
+            continue
+        if moved:
+            say("  ~> %-46s rebuilt, held at %s: the tag names %s now, not %s"
+                % (image, tag, moved[:19], digest[:19]))
+            record(name, image, tag, "rebuilt", tag, note="the tag now names %s, and %s" % (moved, HELD[repo]))
+            behind += 1
+        else:
+            say("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
+            record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (HELD[repo], newest))
     else:
         newer = [t for t in reversed(candidates) if version(t) > version(tag)]
         if report(image, name, tag, newer, date_of, known, lambda c, tag=tag: version(c)[:1] != version(tag)[:1], "newer"):
