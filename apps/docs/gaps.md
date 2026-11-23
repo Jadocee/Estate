@@ -256,3 +256,5 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     maintainers tag that rebuild, which Renovate's Monday digest group then
     proposes; IT-Tools' next release brings its nginx. The page gives the
     options for either sooner.
+    **Closed for IT-Tools on 2026-11-23**: 2026.11.22 runs nginx 1.31.9
+    (docs/decisions.md, its row). PrivateBin's PHP stays open.

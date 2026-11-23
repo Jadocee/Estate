@@ -3304,3 +3304,69 @@ with no FAIL under Compose 5.8.0: this directory's 106 OK with failover off,
 Not run: on the Pi, the Zero or the VMs, or on arm64; Homarr's
 integrations and its sign-in, which wait on Authentik's discovery; the
 buildx package on a host.
+
+## 7ak. The Omada switch in the docs, every pin a sixth time, and two blind spots in the tag checks: what was run, 2026-11-23
+
+The owner reported a new cabling on 2026-11-23 and asked for every service
+and dependency to be updated and for the docs and diagrams to follow, with
+no em dash or semicolon in user-facing text and no link to a Claude session
+anywhere.
+
+**The cabling.** An Omada managed switch now carries the spare Wi-Fi router,
+which is the IoT network's access point, the docks of work laptops 1 and 2,
+PC 1, PC 2, the TV, and an unmanaged gigabit switch with the Steam Machine
+and the PlayStation 5. The Proxmox host, the main Wi-Fi router and the Pi
+stay on the router's own ports, and the modem on its WAN port.
+docs/05-router.md §4 now describes that, with a diagram of it. The diagram
+was rendered with Mermaid 11.4.1 before it went in, and its first layout,
+which drew the switch's lines through the main Wi-Fi router's box, was
+redrawn. The port tables, the IoT and work networks' placement
+(docs/09-iot.md §6, docs/10-work-devices.md §6), the controller notes, the
+standby's port, the re-checks and the console trap follow it. Nothing in the
+configuration names these devices, so nothing else changed. The switch's
+VLANs are the owner's to set, and until they are, every port on it is on
+VLAN 1.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`,
+Renovate's own lookup and `tools/estate.py floors`, found six releases newer
+than their pins, three pins rebuilt under their tags, a plugin and two of
+Debian's floors. Each was read, moved and run as each directory's records
+say. Here, adguardhome-sync v0.10.1 was read from `v0.9.6..v0.10.1` (§5, its
+row) and run through `standby-sync.sh` between two AdGuard Home 1.0.0s with
+§7ai's harness: a first push, a push after each side restarted, and pushes
+to a standby rebuilt from nothing, with and without `FORCE`. Each was a
+clean pass that left the standby matching the Pi in every mirrored section,
+and the rebuilt standby refused a wrong password. Postgres 18's rebuild
+under its tag, gosu 1.20 and its socket directory at `/run/postgresql`, ran
+from empty in two seconds. And openssl rose to 3.5.9-1~deb13u1 and sudo to
+1.9.16p2-3+deb13u5, the archive's newest on both architectures, by
+`floors --write`. Docker's packages, the bouncer, the one Action, ShellCheck
+and CI's Compose were current.
+
+**Two blind spots in the tag checks.** Renovate's lookup named two updates
+that this directory's `check-tags.sh` had called current. GHCR answers at
+most 1,000 tags a page whatever `n` asks, and the check read one page, so a
+repository whose signature tags outnumber its releases ended before its
+newest: adguardhome-sync's v0.10.x were on its second page. The check now
+reads every page, as the VMs' checks already did, and named v0.10.1 where it
+had said current. And a held pin skipped the digest check here and on the
+media and personal VMs, so Postgres 18's rebuild went unreported. A hold
+keeps the version, not the bytes, so each check now reports such a tag as
+rebuilt, and all three did for their Postgres pins before the move.
+
+**The owner's two rules.** The estate's AGENTS.md §5 records them: no em
+dash and no semicolon in any sentence a person reads, and no link to a
+Claude session anywhere. Text written before keeps its punctuation until it
+is next rewritten, and this round's commits and pages follow both.
+
+**CI on Ubuntu 26.04**, as §7aj ran it. ShellCheck was clean,
+`tools/estate.py check` passed every check, and `tests/validate.sh --strict
+--pull` exited 0 with no FAIL in all eight runs under Compose 5.8.0. This
+directory
+had 106 OK with failover off, 119 with it on and 80
+with no Proxmox host. The standby had 19, the media VM 17,
+the apps and personal VMs 16 and 16, and `renovate/`
+13.
+
+Not run: on the Pi, the Zero or the VMs, or on arm64. The switch, its VLANs
+and the router, which nothing here can reach.

@@ -46,7 +46,7 @@ The short answers:
 | 1 | Low | `tools/estate.py`, media | Debian's index expanded without a bound | **Fixed** |
 | 2 | Low | media | qui v1.36.0 can post a problem report, its logs with it, to bin.getqui.com | **Fixed**: off, and held off |
 | 3 | Low | personal | Wallos to 5.11.2 ran its logo and payment searches for a caller signed out | **Fixed** by 5.11.3 |
-| 4 | Medium | apps, media | nginx's November advisories, six of them CRITICAL | **Fixed** in CyberChef and Homarr; open in IT-Tools and Dispatcharr, not reached |
+| 4 | Medium | apps, media | nginx's November advisories, six of them CRITICAL | **Fixed** in CyberChef and Homarr, and in IT-Tools on 2026-11-23. Open in Dispatcharr, not reached |
 | 5 | Medium | apps | PrivateBin 2.1.1 on PHP 8.5.12, four advisories CRITICAL | Open: fixed in upstream's nightly, not yet its tag; not reached |
 | 6 | Low | every VM, the Pi | Other images' libraries | Open: upstream's; not reached as configured |
 | 7 | — | media, gateway | The 2026-11-16 audit's open findings | Prowlarr's closed; the rest as they were |
@@ -124,6 +124,9 @@ then moves: closed today, at the cost of owning the server configuration
 upstream ships with the image. Dispatcharr's is Ubuntu's package inside
 upstream's image, which its next release rebuilds.
 
+2026-11-23: IT-Tools 2026.11.22 runs nginx 1.31.9, and that move was taken
+(the gateway's records, §7ak). Dispatcharr's nginx stays open.
+
 ### 5. PrivateBin's PHP — open, upstream's
 
 PrivateBin 2.1.1's image runs PHP 8.5.12. PHP 8.5.13 fixes eight
@@ -161,6 +164,9 @@ The options:
   as FlareSolverr's Chromium is: closed today, at the cost of another image
   built here and its reproducibility between builds.
 - **Switch the `paste` profile off** where PrivateBin goes unused.
+
+2026-11-23: the `2.1.1` tag still names the build of 2026-11-19, on PHP
+8.5.12, so this stays open.
 
 ### 6. Other images' libraries — open, upstream's
 

@@ -2110,3 +2110,15 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; Wallos's sign-in through Authentik.
+
+- **Postgres 18.7 rebuilt under its tag, on 2026-11-23**, with the round of
+  the gateway's docs/records.md, section 7ak: gosu 1.20, and the socket
+  directory moved to `/run/postgresql`. Read against Ghostfolio's database,
+  which keeps a tmpfs at `/var/run/postgresql` on a read-only root: in this
+  image `/var/run` links to `/run`, so that tmpfs is the new directory. Run,
+  on a test host's Docker, removed afterwards, with those flags, as the
+  stack's account with no capability: the old digest and the new were each
+  ready in 2 seconds, the socket in place. `check-tags.sh` now checks a
+  held pin's digest as well, and reported this rebuild before the move.
+  `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
+  16 OK, no FAIL. Not run: on this VM, or with Ghostfolio's data.

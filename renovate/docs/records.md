@@ -137,3 +137,13 @@ references to section 8 read here. New records go at the end.
    updates proposed, the Postgres 19 majors the estate holds.
    `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
    13 OK, no FAIL. Not run: on this VM, or against GitHub.
+
+5. **Run on 2026-11-23**, with the round of the gateway's docs/records.md,
+   section 7ak: Renovate moved to 44.257.9. Read from 44.257.6's tag: two
+   base-image refreshes and a dependency, the files cited here unchanged,
+   and every citation moved. Its lookup of this tree ran under
+   `compose.yaml`'s hardening on a test host's Docker: exit 0 after 48
+   seconds, 719.9 MiB and 15 processes at most, 92 pins read and 3 updates
+   proposed, the Postgres 19 majors the estate holds. `validate.sh --strict
+   --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0, 13 OK, no FAIL. Not
+   run: on this VM, or against GitHub.

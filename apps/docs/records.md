@@ -1619,3 +1619,27 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search answered by an engine.
+
+- **Every pin at its newest release a sixth time, on 2026-11-23**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7ak:
+  SearXNG to 2026.11.21-c6ee3e9fd, and IT-Tools to 2026.11.22, whose nginx
+  1.31.9 closes gaps item 29 for IT-Tools. Read: each against the files
+  cited here, which hold (docs/decisions.md, their rows), and every citation
+  here moved. Run, on a test host's Docker, removed afterwards:
+  - SearXNG as built here, under the stack's flags: healthy in 3 seconds,
+    the healthcheck as the stack runs it passing, and its tracker rules
+    asked of GitHub first, then of ClearURLs' two hosts.
+  - IT-Tools 2026.11.22 as built here, under the stack's flags and on a copy
+    of its nginx file without the `[::]` listen this test kernel lacks
+    (section 7, item 8): serving in 2 seconds, 200, on nginx 1.31.9, the
+    healthcheck as the stack runs it passing, `iplookup.js` asking for its
+    data beside itself, the country data and both settings files answering
+    200, the service worker's cache under the build's own name, and no
+    error logged. On its own file, nginx stopped at start for want of IPv6,
+    which the VM's kernel keeps.
+  - PrivateBin: its `2.1.1` tag still names the build of 2026-11-19, on PHP
+    8.5.12, so gaps item 29 stays open for it.
+  - `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM. A search answered by an engine, and IT-Tools' new
+  tools in a browser.
