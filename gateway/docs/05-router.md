@@ -226,22 +226,57 @@ managed switch the design requires — in standalone mode, and only as a **layer
 server on that VLAN. Under an Omada controller it cannot confine the VLAN to
 two ports, and a managed switch has to carry it (step 1 below).
 
-**This house's cabling.** The router's four LAN-capable ports hold the Pi, the
-Proxmox host and the two wall ports, whose cables run straight back to it.
-Each wall port feeds an unmanaged switch, one of which feeds a third, so every
-other wired device, the household access point, the TV and the standby among
-them, hangs off those. An unmanaged switch has no VLANs: it forwards a tagged
-frame like any other, so whatever VLAN reaches it reaches every device behind
-it, and any of them can send into it. So the router switches the DMZ here, in
-standalone mode, and neither wall port is ever a member: one carrying VLAN
-`${DMZ_VLAN_ID}` would put every device behind it one `ip link add` from the
-DMZ hosts, past the Pi.
+**This house's cabling**, as the owner reported it on 2026-11-23. The modem
+is on the router's WAN port. The router's four LAN-capable ports hold the Pi,
+the Proxmox host, the main Wi-Fi router and the uplink of an Omada managed
+switch. Every other wired device hangs off that switch: the IoT network's
+access point (the spare Wi-Fi router), the docks of work laptops 1 and 2,
+PC 1, PC 2, the TV, and an unmanaged gigabit switch that carries the Steam
+Machine and the PlayStation 5. The router switches the DMZ here, in
+standalone mode, and neither the main Wi-Fi router's port nor the switch's
+uplink is ever a member of VLAN `${DMZ_VLAN_ID}`. A member port would put
+every device behind it one `ip link add` from the DMZ hosts, past the Pi.
+The unmanaged gigabit switch has no VLANs at all. It forwards a tagged frame
+like any other, so its port on the Omada switch carries VLAN 1 alone.
+
+```mermaid
+flowchart LR
+  MODEM(["the modem"]) ---|"WAN"| RTR["TP-Link ER7206<br/>${ROUTER_IP}"]
+  RTR ---|"VLAN 1 untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged"| PI["the Raspberry Pi 4<br/>${PI_LAN_IP}"]
+  RTR ---|"VLAN 1 untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged"| PVE["the Proxmox host<br/>${PROXMOX_HOST}"]
+  RTR ---|"VLAN 1 alone"| WIFI["the main Wi-Fi router,<br/>bridged as an access point"]
+  RTR ---|"VLAN 1 untagged,<br/>VLAN 30 and 40 tagged once built,<br/>never VLAN ${DMZ_VLAN_ID}"| OSW
+
+  subgraph OMADA["the Omada managed switch"]
+    direction LR
+    OSW["its uplink port"]
+    OSW ---|"VLAN 30, once set"| IOTAP["the spare Wi-Fi router,<br/>the IoT network's access point"]
+    OSW ---|"VLAN 40, once set"| DOCK1["work laptop 1's dock"]
+    OSW ---|"VLAN 40, once set"| DOCK2["work laptop 2's dock"]
+    OSW ---|"VLAN 1"| PC1["PC 1"]
+    OSW ---|"VLAN 1"| PC2["PC 2"]
+    OSW ---|"VLAN 1"| TV["the TV"]
+    OSW ---|"VLAN 1 alone"| GSW
+    subgraph GAMES["the gaming switch, unmanaged"]
+      direction LR
+      GSW["its uplink"]
+      GSW --- STEAM["the Steam Machine"]
+      GSW --- PS5["the PlayStation 5"]
+    end
+  end
+```
+
+Until the switch's VLANs are set, every port on it is on VLAN 1, as on the
+unmanaged switches it replaced. The IoT network's and the work network's
+ports, and the uplink's trunk, are set as [09-iot.md](09-iot.md) §6 and
+[10-work-devices.md](10-work-devices.md) §6 give them.
 
 | Port | VLAN 1 (LAN) | VLAN `${DMZ_VLAN_ID}` |
 |---|---|---|
 | to the Pi | untagged | **tagged** |
 | to the Proxmox host | untagged | **tagged** |
-| to each wall port, and so to every device behind its switches | untagged | **not a member** |
+| to the main Wi-Fi router | untagged | **not a member** |
+| to the Omada switch's uplink, and so to every device behind it | untagged | **not a member** |
 | to the standby (Pi Zero 2 W), wherever it is patched in | untagged | **not a member** |
 | to a physical DMZ device | — | untagged |
 | everything else | untagged | not a member |
@@ -250,7 +285,9 @@ The standby is named because copying the Pi's port settings for it is the
 natural mistake. It has no VLAN interface and nothing to do with the DMZ. A
 tagged membership delivers the DMZ's frames to its adapter and leaves it one
 `ip link add` away from joining the segment. With the router's ports full, it
-hangs off a wall port's switch here, so that wall port's row is its row.
+would take a port on the Omada switch here. The uplink's row is then its row,
+and its own port on the switch is VLAN 1 untagged and a member of nothing
+else.
 
 **If the router holds an address in `${DMZ_SUBNET}`, it will route between the
 DMZ and the LAN itself, and every rule in `gateway.nft` is bypassed.** The Pi
@@ -293,10 +330,13 @@ them. What each step has to achieve is stated beside it, and step 8 proves it.
   Neither holds the VLAN to two ports.
 
 This house has the first shape (the cabling above), and on 2026-10-25 it
-decided against an Omada controller. Under one its wall ports would carry
-VLAN `${DMZ_VLAN_ID}`, tagged, to every device behind them, so a change of
-mind waits for the second shape: a managed switch beside the router, holding
-the Pi, the Proxmox host, both wall ports and the router's uplink.
+decided against an Omada controller. Under one, the router would tag VLAN
+`${DMZ_VLAN_ID}` on every LAN port, the main Wi-Fi router's and the Omada
+switch's uplink included, and so to every device behind them. A change of
+mind therefore waits for the second shape: a managed switch beside the
+router that holds the Pi, the Proxmox host, the main Wi-Fi router, the Omada
+switch's uplink and the router's own uplink. The Omada switch installed on
+2026-11-23 sits beyond the router, not beside it, so it is not that switch.
 
 Adopting the router into a controller replaces its standalone configuration,
 so settle the mode first.
@@ -309,7 +349,8 @@ so settle the mode first.
    - the Proxmox host's port, egress **TAG**;
    - the port of a physical DMZ device, if there is one, egress **UNTAG**.
 
-   Leave every other port out: both wall ports' above all, and the rest.
+   Leave every other port out: the main Wi-Fi router's port and the Omada
+   switch's uplink above all, and the rest.
 2. **Network > VLAN > Port**: leave the PVID of the Pi's and the Proxmox
    host's ports at 1, because their untagged frames are LAN traffic. A port
    serving a physical DMZ device alone gets PVID `${DMZ_VLAN_ID}`, and comes
@@ -338,7 +379,7 @@ which shares nothing with this segment but the name.
 | the Proxmox host | untagged | tagged | 1 |
 | a physical DMZ device | not a member | untagged | `${DMZ_VLAN_ID}` |
 | the uplink to the router | untagged | **not a member** | 1 |
-| each wall port, the standby, an access point, everything else | untagged | not a member | 1 |
+| the main Wi-Fi router, the Omada switch's uplink, the standby, an access point, everything else | untagged | not a member | 1 |
 
 With an Omada switch under a controller, the Pi's and Proxmox's ports take a
 port profile whose native network is the LAN and whose tagged network is the
@@ -396,10 +437,11 @@ ping -c1 ${ROUTER_IP}                   # no reply: DMZ->router is dropped
 ip route get ${DMZ_WEB_HOST}            # via ${ROUTER_IP}, which forwards to the Pi
 curl -so /dev/null -w '%{size_download} bytes\n' http://${DMZ_WEB_HOST}/<a large file>
 
-# From a personal Linux laptop behind each wall port, on Ethernet alone: the
-# DMZ cannot be joined by tagging. Meanwhile, on the Pi, run
+# From a personal Linux laptop on Ethernet alone, once on a VLAN 1 port of
+# the Omada switch and once on a LAN port of the main Wi-Fi router: the DMZ
+# cannot be joined by tagging. Meanwhile, on the Pi, run
 #   sudo tcpdump -eni ${LAN_IF} vlan ${DMZ_VLAN_ID} and ether src <its MAC>
-# A frame there means that wall port's router port is a member.
+# A frame there means that path's router port is a member.
 sudo ip link add link <iface> name dmztest type vlan id ${DMZ_VLAN_ID}
 sudo ip addr add <an unused address in ${DMZ_SUBNET}>/24 dev dmztest
 sudo ip link set dmztest up
@@ -486,11 +528,11 @@ Everything above holds if the ER7206 is adopted by an Omada controller; only
 the location changes. The settings worth re-checking after adoption, because
 controller defaults differ from standalone ones:
 
-- the DMZ VLAN is carried by a managed switch and not by the router: a
+- the DMZ VLAN is carried by a managed switch and not by the router. A
   network of purpose *Interface* gives the router an address in it, and one of
   purpose *VLAN* is tagged on every LAN port of the gateway (§4, step 1). This
-  house's wall ports are on the router, so that switch, holding them, comes
-  before the adoption;
+  house's main Wi-Fi router and Omada switch hang off the router's ports, so
+  a switch beside the router, holding them, comes before the adoption.
 - the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, or
   `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
   default to advertising the gateway itself;
@@ -569,7 +611,7 @@ keeps working and stops enforcing.
 
 | Setting | Where | Re-check after |
 |---|---|---|
-| Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV, any access point and any 802.1Q switch | DHCP | a firmware update or an Omada re-adoption |
+| Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV, the main Wi-Fi router, the IoT access point and the Omada switch | DHCP | a firmware update or an Omada re-adoption |
 | The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
 | The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
 | DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
@@ -577,9 +619,9 @@ keeps working and stops enforcing.
 | IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan — from a client, as §1 says: the Pi cannot see it |
 | No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
-| Each wall port's router port: VLAN 1 untagged with PVID 1, **not** a member of VLAN `${DMZ_VLAN_ID}`, and carrying the IoT or work VLAN only tagged, to an 802.1Q switch. The household access point, the TV, the standby and the computers take their VLAN from these | port VLAN membership | recabling, and any switch configuration change |
-| The IoT network: its VLAN on one router port alone, tagged to the 802.1Q switch the access point hangs off, and on the access point's switch port alone, untagged with that PVID; its DHCP handing out `${DNS_VIP}` alone, and its three rules enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
-| The standby's port, here the wall port its switch hangs off: untagged VLAN 1, **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
+| The main Wi-Fi router's port: VLAN 1 untagged with PVID 1, and a member of nothing else. The Omada switch's uplink port: VLAN 1 untagged with PVID 1, **not** a member of VLAN `${DMZ_VLAN_ID}`, and carrying the IoT and work VLANs tagged alone. Every device behind the switch takes its VLAN from that port and from its own port on the switch | port VLAN membership | recabling, and any switch configuration change |
+| The IoT network: its VLAN on one router port alone, the Omada switch's uplink, tagged, and on the access point's switch port alone, untagged with that PVID. Its DHCP hands out `${DNS_VIP}` alone, and its three rules are enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
+| The standby's port, here on the Omada switch: untagged VLAN 1 and a member of nothing else, behind an uplink that is **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
 | VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry — §4 |
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
@@ -594,12 +636,15 @@ the Authentik dump and `.env`, and of the router only the newest export you
 have put, encrypted, in `${BACKUP_DEST}/router/` (§11). Export after any
 change, or this checklist is the only record of what the correct state was.
 
-**The console trap.** A games console on the LAN will report a strict or
-moderate NAT type and degrade party chat, and the household fix everyone
-reaches for is turning UPnP on — which silently undoes §3's enumeration and is
-exactly the kind of decision AGENTS.md §5 exists to record. The alternative is
-a scoped static forward for that console, priced against §3's "nothing else,
-ever".
+**The console trap.** A games console on the LAN reports a strict or
+moderate NAT type and can degrade party chat. The fix everyone reaches for is
+turning UPnP on, which silently undoes §3's enumeration and is exactly the
+kind of decision AGENTS.md §5 exists to record. The alternative is a scoped
+static forward to that console's reserved address, priced against §3's
+"nothing else, ever". Since 2026-11-23 the house has two consoles, the Steam
+Machine and the PlayStation 5, on the LAN behind the Omada switch. Neither
+has a forward, so both report a strict or moderate NAT type until the owner
+decides otherwise.
 
 Consumer devices — the television, a downstream Wi-Fi router, IoT — are worked
 through in [06-segments.md](06-segments.md), including what LAN membership

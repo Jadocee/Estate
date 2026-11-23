@@ -746,7 +746,8 @@ docs/records.md; the rest are AGENTS.md's.
     first, §10.1's `dig @1.1.1.1` the second. That the standby's `.env` names
     the Pi's `IOT_SUBNET` is checked by neither host, since neither reads the
     other's `.env`; the Pi's validate says so. And the access point's
-    configuration is in no backup (§7.14).
+    configuration is in no backup (§7.14). Since 2026-11-23 the access point
+    hangs off the Omada switch, whose VLANs are in no backup either.
 30. **The geoblock's list was never fetched from here** (§5).
     `download.db-ip.com` is refused by this environment's proxy, so
     `geo-allow.sh` was proven against files written in DB-IP's documented
@@ -940,9 +941,11 @@ docs/records.md; the rest are AGENTS.md's.
     their own, VLAN 40, routed by the ER7206 and closed in both directions,
     with public resolvers and nothing asked of the Pi. Three of its nine
     decisions were taken on 2026-10-25 and 26 (§7p): that network, one
-    802.1Q switch where the work docks are, its model still to choose, and a
-    work SSID on the household's new Omada EAP723. Six are open, and nothing
-    is built.
+    802.1Q switch where the work docks are, and a work SSID on the
+    household's new Omada EAP723. The switch went in on 2026-11-23, an Omada
+    managed switch with both docks on it (§7ak). Six decisions are open, and
+    the network itself is not built, so until the switch's VLANs are set the
+    docks are on VLAN 1 like every other port.
 43. ~~**The architecture review's findings are open**
     (docs/architecture-review.md, 2026-11-06). Twelve, ranked; the design
     itself stands. Those that reach this Pi: the host's operating system is

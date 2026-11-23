@@ -5,10 +5,11 @@ the household does not manage. Someone else administers them, installs what
 they run and decides what they report, and today, on the household
 passphrase, they are LAN members with everything that grants. This page
 sets out where they belong instead, on Ethernet and on Wi-Fi, and how to
-look after them. Proposed on 2026-10-24; on 2026-10-25 and 26 the household
-chose a network of their own, one 802.1Q switch and the access point, and
-bought the access point (§11). Nothing is built yet, and six decisions are
-still open.
+look after them. It was proposed on 2026-10-24. On 2026-10-25 and 26 the
+household chose a network of their own, one 802.1Q switch and the access
+point, and bought the access point (§11). On 2026-11-23 the switch went in,
+an Omada managed switch with both work docks on it (§6). The network itself
+is not built yet, and six decisions are still open.
 
 The short answers:
 
@@ -18,10 +19,10 @@ The short answers:
   agent may inventory the household's devices for the employer.
 - **Shape.** A fourth network, VLAN 40, routed by the ER7206 like the IoT
   network of [09-iot.md](09-iot.md), but closed in both directions: the
-  internet, and nothing at home. Ethernet from an 802.1Q switch put in place
-  of the unmanaged one where the work docks are, the wall port feeding it
-  made a trunk (§6); Wi-Fi from a work SSID on the household's new Omada
-  EAP723, beside the household's own (§5).
+  internet, and nothing at home. Ethernet comes from the Omada managed
+  switch the work docks now hang off, its uplink's router port made a trunk
+  (§6). Wi-Fi comes from a work SSID on the household's new Omada EAP723,
+  beside the household's own (§5).
 - **DNS from public resolvers, not AdGuard.** The segment needs no name in
   `${DOMAIN}`, the household keeps no log of an employer's lookups, and work
   goes on while the Pi is stopped, reinstalled or failing (§7).
@@ -93,7 +94,7 @@ flowchart TB
   subgraph WORK["192.168.40.0/24, VLAN 40"]
     direction LR
     AP["the EAP723's work SSID, bridged to VLAN 40:<br/>no address in the segment, clients isolated"]
-    DESK["work docks on an 802.1Q switch,<br/>untagged VLAN 40, behind a wall port's trunk"]
+    DESK["the two work docks on the Omada switch,<br/>untagged VLAN 40, behind its uplink's trunk"]
     LAP(["work laptops and phones"])
   end
 
@@ -173,9 +174,9 @@ achieve.
    Primary DNS `9.9.9.9`, Secondary DNS `149.112.112.112`, IPv6 off.
 2. **Network > VLAN > VLAN**, edit VLAN 40. A new LAN entry's VLAN joins
    every LAN port in standalone mode (FAQ 4279), so prune it to one member:
-   the port feeding the wall port of §6's 802.1Q switch, egress **TAG**,
-   which stays in VLAN 1, untagged, with PVID 1. Take it off the Pi's, the
-   Proxmox host's and the other wall port's.
+   the Omada switch's uplink port (§6), egress **TAG**, which stays in VLAN 1,
+   untagged, with PVID 1. Take it off the Pi's, the Proxmox host's and the
+   main Wi-Fi router's ports, until the EAP723 takes the last (§5).
 3. **Preferences > IP Group**: entries and groups for `WORK`
    (`192.168.40.0/24`), `LAN` (`${LAN_SUBNET}`), `IOT` (the IoT network,
    once it exists) and `PRIVATE`, which holds three entries: `10.0.0.0/8`,
@@ -240,8 +241,10 @@ household's, untagged on VLAN 1, and the work network's, on VLAN 40. The
 household's moves here from the old household access point, which retires
 once the EAP723 is shown to cover the house. The IoT network keeps a radio
 of its own, an old TP-Link router (09-iot.md), so no IoT SSID goes on the
-EAP723. Its uplink is a trunk port on §6's switch, and a mis-set SSID puts
-its devices on the wrong network silently: §10 is run once per SSID.
+EAP723. It takes the main Wi-Fi router's place, a router port of its own
+(05-router.md §4), or a port on §6's switch. Either port is a trunk, VLAN 1
+untagged and VLAN 40 tagged. A mis-set SSID puts its devices on the wrong
+network silently, so §10 is run once per SSID.
 
 It takes 802.3at PoE+, from the switch or an injector, or a 12 V 1.5 A
 adapter. Neither comes in the box, and an 802.3af port is not enough.
@@ -261,38 +264,31 @@ adapter. Neither comes in the box, and an 802.3af port is not enough.
 
 ## 6. Ethernet: the work docks
 
-**The cabling** (05-router.md §4). The router's four LAN-capable ports hold
-the Pi, the Proxmox host and the two wall ports. Each wall port feeds an
-unmanaged switch, one of which feeds a third, and personal and work computers
-share them. An unmanaged switch has no VLANs: everything behind it is on the
-one network its wall port carries, and the computers' traffic to one another
-never reaches the router to be ruled on. So the work docks need one of two
-things.
+**The cabling** (05-router.md §4). Since 2026-11-23 the router's four
+LAN-capable ports hold the Pi, the Proxmox host, the main Wi-Fi router and
+the uplink of an Omada managed switch. The switch carries both work docks,
+beside PC 1, PC 2, the TV, the IoT network's access point and an unmanaged
+gigabit switch with the Steam Machine and the PlayStation 5. Until its VLANs
+are set, every port on it is on VLAN 1, and a docked work laptop is a LAN
+member with every grant of §1.
 
-**An 802.1Q switch where the work docks are (proposed)**, in place of that
-room's unmanaged switch:
+**The switch's ports** are set as 09-iot.md §6's table gives them, one
+switch for both networks. For the work network, that means:
 
 | Port | VLAN 1 | VLAN 40 | PVID |
 |---|---|---|---|
-| to the wall | untagged | tagged | 1 |
-| each work dock | not a member | untagged | 40 |
-| the EAP723 | untagged | tagged | 1 |
-| each household device | untagged | not a member | 1 |
-| the old unmanaged switch, carrying household devices alone | untagged | not a member | 1 |
+| the uplink, to the router | untagged | tagged | 1 |
+| work laptop 1's dock and work laptop 2's dock | not a member | untagged | 40 |
+| PC 1, PC 2, the TV and the unmanaged gigabit switch | untagged | not a member | 1 |
+| the IoT network's access point | not a member | not a member | 30 |
 | any spare | untagged, or disabled | not a member | 1 |
 
-The router port feeding that wall port becomes a trunk to match (§4.1,
-step 2): VLAN 1 untagged with PVID 1, VLAN 40 tagged, and never VLAN
-`${DMZ_VLAN_ID}`. The other wall port stays VLAN 1 alone. The IoT network's
-access point, the old TP-Link router, takes a port on the same switch,
-VLAN 30 untagged with PVID 30, the uplink then carrying VLAN 30 tagged as
-well (09-iot.md §6): one switch for both networks. Eight ports hold the
-uplink, two docks, the two access points and three household devices. The
-model is not chosen yet; 802.3at PoE on the EAP723's port spares an
-injector. The switch's own address belongs in VLAN 1, reserved on the
-router, behind a password of its own, and no work port reaches it (§10).
-Where work docks sit behind both wall ports, gather them behind one, or give
-each room a switch.
+The uplink's router port becomes a trunk to match (§4.1, step 2): VLAN 1
+untagged with PVID 1, VLAN 40 tagged, VLAN 30 tagged for the IoT network,
+and never VLAN `${DMZ_VLAN_ID}`. The main Wi-Fi router's port stays VLAN 1
+alone until the EAP723 takes it (§5). The switch's own address belongs in
+VLAN 1, reserved on the router, behind a password of its own, and no work
+port reaches it (§10).
 
 **A wall port for work alone** was the no-cost alternative, not chosen
 (§11, decision 2): every work dock behind one wall port, every household
@@ -441,9 +437,10 @@ rules (§2's table), then enable them and run everything once more.
 1. **Where work devices go**: decided on 2026-10-25, a network of their
    own. The alternatives were the IoT network as an interim, and the LAN
    with `TRUSTED_ADMIN_NARROW=1` as a mitigation.
-2. **Ethernet**: decided on 2026-10-25, one 802.1Q switch in place of the
-   unmanaged one where the work docks are, shared with the IoT access point
-   (§6). Its model is still to choose.
+2. **Ethernet**: decided on 2026-10-25, one 802.1Q switch where the work
+   docks are, shared with the IoT access point (§6). An Omada managed switch
+   went in on 2026-11-23, with both docks on it. Its VLANs are set as §6
+   gives them once the network is built.
 3. **Wi-Fi**: decided on 2026-10-26, a work SSID on the Omada EAP723,
    beside the household's (§5).
 4. **DNS**: public resolvers (proposed), or AdGuard, which needs the Pi and
@@ -469,12 +466,12 @@ rules (§2's table), then enable them and run everything once more.
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| On the router, VLAN 40 on one port alone, tagged: the one feeding §6's switch, which keeps VLAN 1 untagged with PVID 1. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1, and the EAP723's a trunk, VLAN 1 untagged and VLAN 40 tagged | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
+| On the router, VLAN 40 tagged on the Omada switch's uplink port, which keeps VLAN 1 untagged with PVID 1, and on the EAP723's port once it takes the main Wi-Fi router's place. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling, and any new LAN entry |
 | The three rules enabled and in order | the router's access control | a firmware update |
 | The segment's DHCP hands out the public resolvers | the Work network's DHCP | an adoption: controllers default to the gateway |
 | IPv6 off on the segment | the Work network | as for the LAN, 05-router.md §10 |
 | The EAP723's work SSID on VLAN 40 with SSID isolation on, its household SSID untagged, Guest Network off on both, cloud and remote management off, Layer-3 accessibility off | the EAP723 | each firmware update or reset of it: §10's first block, once per SSID |
-| The `WORK` labels match the ports | the switch, the docks, and both ends of that wall port's cable | any recabling |
+| The `WORK` labels match the ports | the switch, the docks, and both ends of the uplink's cable | any recabling |
 | The household passphrase has changed since the last work device left the LAN | the EAP723's household SSID | once, and again if a work device ever goes back |
 
 Export the router's configuration, encrypted, after the change

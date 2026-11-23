@@ -888,18 +888,19 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   backed up. docs/10-work-devices.md §5 holds the settings and §12 the
   re-checks; docs/06-segments.md §3 covers the downstream router until it
   retires.
-- **The IoT access point**, the old TP-Link router, and the 802.1Q switch it
-  shares with the EAP723 and the work docks, are two more: the access
-  point's mode and radio settings,
-  the switch's VLANs, and on the router the IoT network, its port membership
-  and its three rules. docs/09-iot.md is the procedure, §10 the proof and
-  §12 the re-checks.
+- **The IoT access point**, the spare Wi-Fi router (the old TP-Link), and
+  the Omada managed switch it hangs off, installed on 2026-11-23 with the
+  work docks, the PCs, the TV and the consoles, are two more. They hold the
+  access point's mode and radio settings, the switch's VLANs, and on the
+  router the IoT network, its port membership and its three rules.
+  docs/09-iot.md is the procedure, §10 the proof and §12 the re-checks.
 
 Physical prerequisite: a **managed switch** carrying VLAN 20 tagged to the Pi
-and the Proxmox host. Without it the DMZ is not a boundary — any host can
-assign itself a DMZ address. There is no software substitute. Here the ER7206
-is that switch, in standalone mode: the Pi and the Proxmox host hold two of
-its four LAN-capable ports, and the two wall ports the others, VLAN 1 alone,
-since each feeds an unmanaged switch (docs/05-router.md §4). A controller
-cannot hold VLAN 20 to two ports, so adopting the router waits for a managed
-switch beside it.
+and the Proxmox host. Without it the DMZ is not a boundary, because any host
+can assign itself a DMZ address, and there is no software substitute. Here
+the ER7206 is that switch, in standalone mode. The Pi and the Proxmox host
+hold two of its four LAN-capable ports, and the main Wi-Fi router and the
+Omada managed switch's uplink hold the others, neither of them ever a member
+of VLAN 20 (docs/05-router.md §4). A controller cannot hold VLAN 20 to two
+ports, so adopting the router still waits for a managed switch beside it.
+The Omada switch sits beyond the router and is not that switch.

@@ -321,9 +321,9 @@ switched and never enters the `forward` chain, so no rule in `gateway.nft` can
 separate a TV from `${DMZ_WEB_HOST}` and `${DMZ_API_HOST}`. The TV would reach
 `http://${DMZ_API_HOST}:8080` directly — no Traefik, no TLS, no rate limit, no
 CrowdSec, no AppSec, and for the `chain-authenticated` backend no Authentik.
-It would also make the TV bannable in CrowdSec, as every DMZ host is, and run
-VLAN 20 untagged to a living-room wall port and every device on its switch,
-moving the DMZ's physical perimeter out of the cupboard. `validate.sh` cannot
+It would also make the TV bannable in CrowdSec, as every DMZ host is, and
+carry VLAN 20 over the Omada switch's uplink to the TV's port, moving the
+DMZ's physical perimeter out of the cupboard. `validate.sh` cannot
 see any of this: invariant 3 checks that no route answers the internet, never
 who else shares the DMZ's VLAN.
 
@@ -474,11 +474,11 @@ ip -4 addr        # an address inside ${LAN_SUBNET} -> already bridged
 ip route          # default via the Wi-Fi box, on a foreign subnet -> router/NAT mode
 ```
 
-Also record what nobody has written down: its make and model, which wall
-port's switch it hangs off, and whether it is a mesh kit or the ISP's own box.
-The ER7206's four LAN-capable ports hold the Pi, Proxmox and the two wall
-ports, each feeding an unmanaged switch, so the access point takes whatever
-VLAN its wall port carries (05-router.md §4).
+Also record what nobody has written down: its make and model, and whether it
+is a mesh kit or the ISP's own box. Since 2026-11-23 the household's main
+Wi-Fi router has a router port of its own, beside the Pi, the Proxmox host
+and the Omada switch's uplink (05-router.md §4), so that port alone decides
+its VLAN: VLAN 1 untagged, and a member of nothing else.
 
 ### 3.2 The decision
 
@@ -756,8 +756,7 @@ translating or still relaying DNS.
   forgetting the network — so a reservation holds once made. It breaks on a
   factory reset, on "reset network settings", and on open or weak SSIDs, where
   Apple rotates the address every two weeks.
-- On the router, read the VLAN membership of the port feeding the AP's wall
-  port, and on an 802.1Q switch, if the AP hangs off one, of its own port:
+- On the router, read the VLAN membership of the main Wi-Fi router's port:
   untagged VLAN 1, not a member of VLAN `${DMZ_VLAN_ID}`. This is the one
   failure with no software mitigation.
 - **These will succeed, and that is the honest documentation of what LAN

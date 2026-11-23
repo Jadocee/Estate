@@ -564,9 +564,9 @@ through it. What surrounds it:
    booted; reboot it afterwards so it takes the reserved address before its
    firewall step makes that address static. Keep it, and `${DNS_VIP}`, outside
    the DHCP pool. Its port is untagged VLAN 1 and not in VLAN 20. The router's
-   ports are full, so it hangs off a wall port's switch: that wall port's
-   router port decides, and on an 802.1Q switch its own port as well
-   (docs/05-router.md §1 and §4).
+   ports are full, so it takes a port on the Omada switch. That port is VLAN 1
+   untagged and a member of nothing else, and the switch's uplink is not a
+   member of VLAN 20 either (docs/05-router.md §1 and §4).
 3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
    the Compose plugin **by hand, from Docker's Debian repository**. The
    standby's `host-prep.sh` prints the commands and never installs Docker
