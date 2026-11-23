@@ -13,7 +13,9 @@ shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
-Debian 13 (trixie) is what the scripts are written and tested against.
+Debian 13 (trixie) is what the scripts are written and tested against,
+and what the estate runs on every VM: the root's AGENTS.md, section 6, says
+why.
 
 The host this is written for is a desktop PC: an AMD Ryzen 5 2600 (Zen+, 6
 cores and 12 threads, AVX2 but no AVX-512, and no integrated graphics), 16 GB
@@ -65,10 +67,18 @@ DDR4, two 16 GB modules or two more 8 GB ones where the board has free slots,
 gives this VM its 8 GiB back and the personal VM its 4 GiB, with room to
 spare.
 
-Then, in the VM:
+In Debian's installer, give root a password, kept in your password
+manager. SSH refuses root once the OS baseline holds it to keys, so the
+password opens the VM's console alone, the way back in should sudo or SSH
+ever fail (section 5). Make your own account the first user: it is the
+operator. Under *Software selection*, tick *SSH server* and *standard
+system utilities* and untick the rest, so that no desktop is installed.
+
+Then, as root on the VM's console:
 
 ```bash
 apt install qemu-guest-agent sudo git make ca-certificates
+usermod -aG sudo <you>            # setup's root steps run through sudo
 # a static unit, never enabled: udev starts it at each boot while the
 # VM's Qemu Agent option is on
 systemctl start qemu-guest-agent

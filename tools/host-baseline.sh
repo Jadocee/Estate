@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The operating system under each host's stack: security updates applied
-# unattended, and SSH by key alone (docs/architecture-review.md, F2). The
-# containers are pinned and read release by release; this is what is under
-# them, which until 2026-11-06 was patched when someone remembered.
+# unattended, sudo-rs as sudo, and SSH by key alone
+# (docs/architecture-review.md, F2). The containers are pinned and read
+# release by release. This is what is under them, which until 2026-11-06 was
+# patched when someone remembered.
 #
 #   tools/host-baseline.sh <dir>            apply; each host-prep.sh runs it
 #   tools/host-baseline.sh <dir> --check    report; each smoke.sh reads it
@@ -20,12 +21,17 @@
 #   - the keys ADMIN_SSH_KEYS in <dir>/.env gives, public keys as a .pub file
 #     holds each, several separated by '|', added to the authorized_keys of
 #     the account that runs setup through sudo, if missing; none is removed.
+#   - sudo-rs as sudo, with the original kept beside it and no longer setuid
+#     (tools/sudo-rs.sh, 2026-11-23). It is switched only once sudo-rs reads
+#     the host's policy cleanly and lets every account that can sudo do so.
+#     Until then the original stays, the step goes on, and --check fails.
 #   - /etc/ssh/sshd_config.d/00-selfhost.conf: no passwords, no keyboard-
 #     interactive logins and no root. Written only while an account that can
 #     sudo holds a key in its authorized_keys, so it never locks its own
 #     operator out; until one does, it says so and --check fails.
 #
-# --check prints OK, FAIL and note lines, as the smoke tests do.
+# --check also names the system, Debian 13 (trixie) on every host, and prints
+# OK, FAIL and note lines, as the smoke tests do.
 set -uo pipefail
 
 dir="$(cd "${1:?usage: tools/host-baseline.sh <dir> [--check]}" && pwd)"
@@ -49,6 +55,7 @@ if [[ -n "${reboot_at}" && ! "${reboot_at}" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]
   exit 1
 fi
 
+TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DROPIN=/etc/ssh/sshd_config.d/00-selfhost.conf
 UUCONF=/etc/apt/apt.conf.d/52selfhost-unattended-upgrades
 STAMP=/var/lib/apt/periodic/upgrade-stamp
@@ -96,6 +103,22 @@ if [[ "${mode}" == --check ]]; then
   ok()   { printf 'OK    %s\n' "$1"; }
   bad()  { printf 'FAIL  %s\n' "$1"; }
   note() { printf 'note  %s\n' "$1"; }
+
+  # Debian 13 on every host: Debian itself on the VMs, and Raspberry Pi OS,
+  # which is Debian 13 with the Pi's own archive beside it, on the Pis (the
+  # estate's AGENTS.md, section 6). The floors, the baseline and Docker's
+  # packages are all trixie's.
+  os="$(. /etc/os-release 2>/dev/null && printf '%s|%s|%s' "${ID:-}" "${VERSION_CODENAME:-}" "${PRETTY_NAME:-}")"
+  IFS='|' read -r os_id os_codename os_name <<<"${os}"
+  if [[ "${os_id}" == debian && "${os_codename}" == trixie ]]; then
+    if raspberry_pi_os; then
+      ok "Raspberry Pi OS on Debian 13 (trixie), as the estate's Pis run"
+    else
+      ok "Debian 13 (trixie), as the estate's VMs run"
+    fi
+  else
+    bad "this host runs ${os_name:-a system /etc/os-release does not name}, where every host in the estate runs Debian 13 (trixie), whose packages, floors and Docker repository the scripts hold it to"
+  fi
 
   if [[ ! -x "${SSHD}" ]]; then
     note "no SSH server here, so there are no SSH logins to hold to a key"
@@ -155,6 +178,8 @@ if [[ "${mode}" == --check ]]; then
       note "${what}${reboot_at:+; due at ${reboot_at}}"
     fi
   fi
+
+  "${TOOLS}/sudo-rs.sh" --check
   exit 0
 fi
 
@@ -195,6 +220,17 @@ if [[ -n "${reboot_at}" ]]; then
 else
   echo "Security updates: daily and unattended; a reboot they need waits for a person (HOST_REBOOT_TIME)."
 fi
+
+# sudo-rs in sudo's place, before SSH, whose part can end the script early.
+# A policy sudo-rs cannot read cleanly leaves sudo as it is, and the step goes
+# on, as SSH waits below for a key. Only a switch that could not put the
+# original back stops it.
+"${TOOLS}/sudo-rs.sh"
+case $? in
+  0) ;;
+  1) echo "WARNING: make smoke fails until sudo is sudo-rs and reads the policy cleanly." >&2 ;;
+  *) exit 1 ;;
+esac
 
 if [[ ! -x "${SSHD}" ]]; then
   echo "No SSH server here: nothing to hold to a key."

@@ -985,3 +985,13 @@ docs/records.md; the rest are AGENTS.md's.
     found each as it was, and added nothing this Pi holds open but
     CrowdSec v1.8.2's `x/net/html`, a denial of service at worst, which its
     next release brings up (its finding 6; §7aj).
+45. **sudo-rs has not yet run on a host.** `tools/sudo-rs.sh` passed its 81
+    checks in a Debian 13 container (`tests/sudo-rs.sh`, §7al), but has not
+    run on a Pi, on Raspberry Pi OS, or on a VM under systemd and over SSH.
+    Each host's next `make reload`, or the standby's `make setup`, is its
+    first run there. If sudo-rs refuses the host's policy, the original
+    stays and `make smoke` fails with the reason. If sudo-rs misbehaves once
+    in place, `sudo tools/sudo-rs.sh --undo` puts the original back. If sudo
+    fails outright, a VM's root password at its console is the way in, and
+    so is `qm guest exec` on the Proxmox host. A Pi's root has no password,
+    so its way in is its SD card. Closes with a host's first run, recorded.

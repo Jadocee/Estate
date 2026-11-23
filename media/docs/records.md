@@ -4481,3 +4481,14 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM. Intro Skipper's analysis of an episode, and Tdarr's
   transcodes.
+- **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
+  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
+  sudo's place once it reads this VM's policy cleanly
+  (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
+  run as root through it gets the original's umask, so the files the steps
+  write keep their modes. docs/01-proxmox.md, section 1, now gives the
+  installer's choices: a root password, which only the console takes, the
+  operator as the first account and in the group `sudo`, and no software
+  but the SSH server and the standard utilities. Run in a Debian 13
+  container, as that section records. Not run: on this VM.

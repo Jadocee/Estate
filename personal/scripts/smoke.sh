@@ -900,8 +900,9 @@ except Exception:
 fi
 
 # --- the operating system -----------------------------------------------------
-# Security updates and SSH's policy, as tools/host-baseline.sh holds every
-# host to them: sshd -T, the upgrades' last run, and a reboot left waiting.
+# The system, security updates, sudo and SSH's policy, as
+# tools/host-baseline.sh holds every host to them: Debian 13, sshd -T, the
+# upgrades' last run, a reboot left waiting, and sudo-rs as sudo.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ -x "${baseline}" ]]; then
   checked=0

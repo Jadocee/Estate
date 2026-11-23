@@ -107,3 +107,18 @@ Ubuntu 26.04: exit 0, 19 OK, no FAIL; `gateway-failover`, comparing this
 copy of `render.sh` with the Pi's, passed.
 
 Not run: on the Zero itself, or on arm64.
+
+## 7. sudo-rs in sudo's place: what was run, 2026-11-23
+
+The owner asked for sudo to be replaced by sudo-rs on every host. The host
+step's OS baseline does it here as on the Pi, once sudo-rs reads this Pi's
+policy cleanly (`../tools/sudo-rs.sh`), and `make smoke` fails until it
+does. It sets aside raspberrypi-sys-mods' `/etc/sudoers.d/010_global-tty`,
+whose one setting sudo-rs 0.2.5 does not know, so that sudo asks in each
+terminal rather than once for all of them. The original sudo stays
+installed, without its setuid bit, as `rpi-eeprom` depends on it.
+
+Run as the gateway's docs/records.md §7al records, in a Debian 13 container
+with Raspberry Pi OS's four drop-ins and a first account granted sudo with
+no password, as `010_pi-nopasswd` grants it. Not run: on the Zero itself,
+or on arm64.

@@ -13,7 +13,8 @@ docs/01-proxmox.md gives the longer reason.
 
 ## 1. Create the VM
 
-Debian 13 (trixie) is what the scripts are written for.
+Debian 13 (trixie) is what the scripts are written for, and what the
+estate runs on every VM: the root's AGENTS.md, section 6, says why.
 
 In the web UI, **Create VM** (top right), with *Advanced* ticked at the foot
 of the wizard. On the OS tab, the Debian 13 netinst ISO the host downloaded
@@ -28,10 +29,18 @@ for itself (the gateway's docs/08-proxmox.md, section 10).
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address in the web UI; and a VM that stays off misses its Monday (section 7, item 3) |
 
-Then, in the VM:
+In Debian's installer, give root a password, kept in your password
+manager. SSH refuses root once the OS baseline holds it to keys, so the
+password opens the VM's console alone, the way back in should sudo or SSH
+ever fail (section 4). Make your own account the first user: it is the
+operator. Under *Software selection*, tick *SSH server* and *standard
+system utilities* and untick the rest, so that no desktop is installed.
+
+Then, as root on the VM's console:
 
 ```bash
 apt install qemu-guest-agent sudo git make ca-certificates
+usermod -aG sudo <you>            # setup's root steps run through sudo
 systemctl start qemu-guest-agent
 ```
 
