@@ -273,8 +273,8 @@ first signs in, and after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
-`make setup` and `make reload`). It pins release 12.0.6.0, a build for
-Jellyfin 12.2 and later in the 12 line, by SHA-256. It finds each episode's
+`make setup` and `make reload`). It pins release 12.0.8.0, a build for
+Jellyfin 12.4 and later in the 12 line, by SHA-256. It finds each episode's
 intro, recap, preview and credits by their audio, which it fingerprints with
 the Chromaprint in Jellyfin's FFmpeg, and by chapter names and black frames.
 

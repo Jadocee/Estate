@@ -596,7 +596,7 @@ docs/records.md; the rest are AGENTS.md's.
     any it can download as another list. A second run changes nothing. The
     sync never copies the Pi's blocklists to the standby
     (`FEATURES_FILTERS_BLACKLIST: "false"` in `stacks/dns.yaml`; adguardhome-sync
-    v0.9.6 `internal/sync/action-general.go` L106-L124 writes the replica's
+    v0.10.1 `internal/sync/action-general.go` L106-L124 writes the replica's
     blocklists only with that switch on), so the change stays on the Pi, and
     the standby still switches the same `filter_1` URL off for its memory
     budget. Operator: after the next `make adguard-filters` on the Pi, read

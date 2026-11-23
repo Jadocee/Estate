@@ -56,9 +56,10 @@ and for no later release than it. Jellyfin 12.4 loads the SSO plugin's
 compares builds for 10.11 until one is. Intro Skipper moves the same way, with
 `make plugins` in place of `make sso`, and `INTRO_SKIPPER_ABI` set to the later
 of the release its manifest names and the Jellyfin release whose assemblies it
-references: 12.0.6.0's manifest names 12.0, and it references 12.2's. A build
-may migrate the plugin's own databases as it loads, as 12.0.6.0 does, and the
-older build does not undo that, so `make backup` first: the archive holds them.
+references. 12.0.6.0's manifest named 12.0 while it referenced 12.2's. A
+build may migrate the plugin's own databases as it loads, as 12.0.8.0 does,
+and the older build does not undo that, so `make backup` first: the archive
+holds them.
 
 Homarr moves like any image, with two cautions. It migrates its database
 forward as it starts, and never back, so run `make backup` first: the archive
@@ -100,8 +101,8 @@ back. On a VM that runs 10.11:
 3. `make reload`. Its `stack` step pulls 12.4 and recreates Jellyfin, which
    migrates as it starts; its `sso` step converges the SSO plugin on 12.4;
    its `plugins` step replaces Intro Skipper 1.10.11.24, which 12.2 did
-   not load, with 12.0.6.0 and restarts Jellyfin; and its `transcode` step
-   proves the card on 12.4. Then `make smoke`.
+   not load, with the pinned release and restarts Jellyfin; and its
+   `transcode` step proves the card on 12.4. Then `make smoke`.
 
 Jellyfin 12 turns its legacy authorisation off as it upgrades. It then
 takes a key or token only as `Authorization: MediaBrowser ...` or

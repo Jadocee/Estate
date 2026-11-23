@@ -647,7 +647,7 @@ updates that row in the same commit.
   (Debian trixie ships 1:2.3.3-1; the package itself could not be read, so run
   `keepalived -v` on the target), with the gateway's template also run under
   2.2.7, bookworm's, built from its tag (§5), every adguardhome-sync variable
-  against v0.9.6's source, its trust store against Go 1.27.3's `crypto/x509`,
+  against v0.10.1's source, its trust store against Go 1.27.4's `crypto/x509`,
   every AdGuard API call the scripts make against v1.0.0's handlers and
   `openapi.yaml`, every key of the host bouncer's template against
   crowdsec-firewall-bouncer v0.0.36 and go-cs-bouncer v0.0.21, which
