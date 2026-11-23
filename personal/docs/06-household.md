@@ -11,10 +11,10 @@ purchases.
 
 - **Import every account's statement into your own budget at least once a
   week.** Choose OFX or QFX in your bank's download options where it offers
-  them; with a CSV file, match the bank's description column to **Payee** in
+  them. With a CSV file, match the bank's description column to **Payee** in
   Actual's import window.
 - **Put shared spending in a category under `Shared`**: groceries, rent,
-  bills. Do it at the import or days later; within 15 minutes your share
+  bills. Do it at the import or days later. Within 15 minutes your share
   stays in that category and the rest moves to `IOU <partner>`.
 - **Something wholly the other's**, their present or their bill: write
   `#theirs` in its notes.
@@ -23,7 +23,7 @@ purchases.
 - **Settle up by bank transfer**, with the reference you agreed, such as
   `IOU SETTLE`, in its description. Each of you imports your own statement,
   and both IOU accounts move.
-- **`IOU <partner>`'s balance**: positive, they owe you; negative, you owe
+- **`IOU <partner>`'s balance**: positive, they owe you. Negative, you owe
   them.
 - **Banking with Up?** Its feed can bring your transactions in for you
   (section 11): then import no statement for the accounts it feeds, and
@@ -57,7 +57,7 @@ reports a failure to `ALERT_URL`.
 In each partner's budget, `make household` creates and then keeps:
 
 - **An account `IOU <partner>`, on budget.** Its balance is what the partner
-  owes you: positive, they owe you; negative, you owe them. The two accounts
+  owes you: positive, they owe you. Negative, you owe them. The two accounts
   are the same debt seen from each side, so Alice's `IOU Bob` and Bob's
   `IOU Alice` always sum to zero, and the job checks that they do. On budget,
   because a transfer between two on-budget accounts needs no category and
@@ -81,7 +81,7 @@ In each partner's budget, `make household` creates and then keeps:
 rest: with 60, rule S keeps 60% in A's budget and 40% in B's. Each condition
 is there for a reason found in testing (section 7): the account test keeps
 the IOU account out, where a share entered there would otherwise be split
-into a transfer to itself; the `#theirs` test keeps S and G from both firing
+into a transfer to itself. The `#theirs` test keeps S and G from both firing
 on one purchase, which corrupts its lines.
 
 **Categorised after the import.** Actual runs rules on a transaction only as
@@ -93,15 +93,15 @@ categorised, or tagged `#theirs`, after their import, where S and G never
 see them. Every mirror run therefore first splits them itself, exactly as S
 or G would have: your percentage, rounded as Actual rounds it, or 0% for
 `#theirs`, stays in the category, and the rest becomes a transfer into
-`IOU <partner>` with the same note. It touches only a whole purchase - not
-one already split, a split's line, or a transfer - on an account
+`IOU <partner>` with the same note. It touches only a whole purchase (not
+one already split, a split's line, or a transfer) on an account
 `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, and
 writes through the batch Actual's interface saves a split with, so the
 transfer has its other end. A purchase already split is left alone, so a
 second run splits nothing. The test harness gives one purchase its category
 at import and its twin the same category after, and the two splits come out
 the same, in both budgets. **Run Rules** on selected transactions (the
-selection menu in Actual's register; read in the 26.10.0 interface, not
+selection menu in Actual's register, read in the 26.10.0 interface, not
 clicked) does the same at once, but never select a purchase already split: a
 split rule run again over one corrupts its lines (P3).
 
@@ -110,16 +110,15 @@ split rule run again over one corrupts its lines (P3).
 copies each share into the partner's IOU account, negated, as a row of its
 own: dated the same, in their `Shared` category of the same name, or any of
 that name if `Shared` has none, with the merchant as payee and a note
-"<you> paid: <merchant> - <your notes>". Actual lets two groups hold a
-category of one name, so a `Groceries` of your own beside `Shared`'s does
-not take the copies. Each copy's import ID is
-`mirror:<your budget's sync ID>:<the share's ID>`. In the IOU account, the
-job writes, changes and deletes only rows whose import ID starts with
-`mirror:`, dated on or after `HOUSEHOLD_SINCE`, besides the far end Actual
-gives the transfer of each split it makes. A settlement is never copied:
-each of you imports your own side of the bank transfer, and rule T moves both
-IOU accounts. Nor is a copy, which is no transfer, so nothing is ever copied
-back.
+`<you> paid: <merchant> - <your notes>`. Actual lets two groups hold a
+category of one name, so a `Groceries` of your own beside `Shared`'s does not
+take the copies. Each copy's import ID is `mirror:<your budget's sync ID>:<the
+share's ID>`. In the IOU account, the job writes, changes and deletes only
+rows whose import ID starts with `mirror:`, dated on or after
+`HOUSEHOLD_SINCE`, besides the far end Actual gives the transfer of each split
+it makes. A settlement is never copied: each of you imports your own side of
+the bank transfer, and rule T moves both IOU accounts. Nor is a copy, which is
+no transfer, so nothing is ever copied back.
 
 The job also gives the lines of each shared purchase's split an import ID,
 `<the purchase's import ID>#1` and `#2`, or its own ID for a purchase typed
@@ -130,7 +129,7 @@ and its own splits are all it writes into the budget a share came from.
 
 ## 2. A worked example
 
-Alice is A and Bob is B, with `HOUSEHOLD_SPLIT=60`; both settlement texts are
+Alice is A and Bob is B, with `HOUSEHOLD_SPLIT=60`. Both settlement texts are
 `IOU SETTLE`, the reference they type on every transfer between them.
 Amounts in Australian dollars.
 
@@ -171,8 +170,8 @@ sign in (docs/02-install.md).
    `personal`. Then make one for the job by hand: username `actual-bot`, in
    `personal`, with a password and the second factor every sign-in needs,
    enrolled in your own authenticator. It signs in once, below, and stays in
-   `personal` only until then; its email does not matter.
-2. **Actual, each partner.** Sign in at `https://budget.${DOMAIN}`; Actual
+   `personal` only until then. Its email does not matter.
+2. **Actual, each partner.** Sign in at `https://budget.${DOMAIN}`. Actual
    makes your account at that first sign-in (`ACTUAL_USER_CREATION_MODE=login`
    in `stacks/budget.yaml`), an ordinary one unless you are its owner. Create
    your budget, and the accounts your money is in. The budget's name and the
@@ -216,7 +215,7 @@ sign in (docs/02-install.md).
    why it can stay deactivated.
 4. **Access to both budgets.** Each partner opens their budget, chooses
    **User Access Management** from the menu at the top right, and adds
-   `actual-bot`. The job then reads and writes both; it has no other access.
+   `actual-bot`. The job then reads and writes both. It has no other access.
 5. **`.env`.** A and B are only names for the two sides: A is whoever
    `HOUSEHOLD_SPLIT` measures.
 
@@ -226,7 +225,7 @@ sign in (docs/02-install.md).
 | `HOUSEHOLD_SPLIT` | `60` | A's whole percentage of a shared purchase, 1 to 99, for rule S and the job's own splits alike |
 | `HOUSEHOLD_A_NAME` | `Alice` | A's name in notes, and in B's account `IOU Alice` |
 | `HOUSEHOLD_A_BUDGET` | `Alice personal` | A's budget, by name: found by name at every run, as its sync ID changes when its owner encrypts it or resets its sync |
-| `HOUSEHOLD_A_ACCOUNTS` | `Everyday,Credit card` | A's own accounts that shared purchases are paid from, comma-separated; never a joint account (section 4) |
+| `HOUSEHOLD_A_ACCOUNTS` | `Everyday,Credit card` | A's own accounts that shared purchases are paid from, comma-separated. Never a joint account (section 4) |
 | `HOUSEHOLD_A_SETTLE_MATCH` | `IOU SETTLE` | text in A's bank's description of a transfer to or from B, in any case: the reference you agree to type on every settlement, the same in both, rather than a name each bank prints its own way (section 4) |
 | `HOUSEHOLD_B_...` | | the same four for B |
 | `HOUSEHOLD_SINCE` | `2026-10-01` | the day the ledger starts: nothing dated earlier is split, copied, changed or deleted |
@@ -234,14 +233,14 @@ sign in (docs/02-install.md).
 
 6. **The model.** `make household` builds the job's image from
    `tools/household` and gives both budgets the IOU account, the `Shared`
-   group and the three rules; run it again whenever you change one of the
+   group and the three rules. Run it again whenever you change one of the
    values above or the categories list. `make household-check` says whether
-   both budgets still hold the model, and changes nothing; with
+   both budgets still hold the model, and changes nothing. With
    `HOUSEHOLD_MIRROR=true`, `make smoke` runs it daily and fails on what it
    reports. A rule the job made and someone changed is put back, keeping its
    ID, as long as it is still recognisably S, G or T. A rule that makes whole
    transactions transfers with `IOU <partner>` and is not T as the model has
-   it - T with a condition deleted, its stage moved or an action added - is
+   it (T with a condition deleted, its stage moved or an action added) is
    named by its ID instead: beside a T, as a note, and with none, as a
    failure, the job making no second T beside it, since the two would both
    take every settlement. Delete it in Actual if it was T, then
@@ -253,31 +252,31 @@ sign in (docs/02-install.md).
    category or carries `#theirs`, so `make mirror DRY_RUN=1` first, which
    counts them, then `make mirror` and `make settle`.
 8. **The timer.** `HOUSEHOLD_MIRROR=true`, then `make reload`, whose
-   `schedule` step installs `personal-household.timer`; `false` and
+   `schedule` step installs `personal-household.timer`. `false` and
    `make reload` remove it, and `make mirror` still runs the job by hand.
 
 The job keeps its copy of each budget in `CONFIG_ROOT/household/budgets`, so
-a run downloads only what changed; backups leave it out, and deleting it
+a run downloads only what changed. Backups leave it out, and deleting it
 costs one full download. `CONFIG_ROOT/household/household.lock` keeps two
 runs from working at once: a second waits up to five minutes for the first,
 and a lock its holder stopped refreshing two minutes ago, a run killed
 outright, is taken over.
 
 **Privacy.** The job downloads both budgets whole, so it can read all of
-both; so can Actual's owner, an administrator, who can open every budget on
+both, so can Actual's owner, an administrator, who can open every budget on
 the server (`ACTUAL_USER_CREATION_MODE=login` makes everyone else an
 ordinary user). For privacy between the two of you, neither need be the
 owner: before either partner signs in to Actual for the first time, a third
 Authentik account made for it, in `personal`, signs in once in a private
-window, which makes it the owner; close the window, then remove it from
+window, which makes it the owner. Close the window, then remove it from
 `personal` and deactivate it in Authentik, as for `actual-bot`, and both of
 you are ordinary users. Activate it, and add it to `personal`, only for
 administration, such as disabling a user. Whoever administers Authentik, or
-has root on the VM, can still reach both budgets; this keeps them from
+has root on the VM, can still reach both budgets. This keeps them from
 either partner's everyday account. End-to-end encryption would keep a
 budget from all of these, but the job then needs its password in `.env`
 (`HOUSEHOLD_A_E2E_PASSWORD`, `HOUSEHOLD_B_E2E_PASSWORD`), which on this VM
-is most of what the encryption protects against; the default is no
+is most of what the encryption protects against. The default is no
 encryption on the two budgets, with the disk and the encrypted backups doing
 that work. Turning encryption on changes the budget's sync ID: the job finds
 it by name and moves its copies' import IDs over at the next run, tested.
@@ -285,7 +284,7 @@ it by name and moves its copies' import IDs over at the next run, tested.
 ## 4. Habits
 
 - **Put shared purchases in a `Shared` category**, at the import or any
-  time after; the next run splits it. Actual's own payee rules then repeat
+  time after. The next run splits it. Actual's own payee rules then repeat
   the category for a merchant once three of its last five purchases are in
   it, but see P11. A purchase in a `Shared` category is always split: to
   keep one whole, give it a category outside `Shared`.
@@ -294,12 +293,12 @@ it by name and moves its copies' import IDs over at the next run, tested.
   0.00 line. Tag it before you give it a `Shared` category, or give it
   none: one already split by the ratio stays so, until you set its first
   line to 0.00 and its transfer line to the whole amount.
-- **Never type the other's share yourself.** The mirror has copied it; typed
+- **Never type the other's share yourself.** The mirror has copied it. Typed
   as well, it counts twice, and the next run fails (section 8). The rows in
   your IOU account whose notes start "<partner> paid:" are the mirror's:
   change the purchase in the payer's budget, not the copy. A copy changed by
   hand is put back at the next run, and one deleted comes back. A copy whose
-  category your budget lacks arrives uncategorised; the category you give it
+  category your budget lacks arrives uncategorised. The category you give it
   then stays.
 - **Edit a split in Actual's interface**, never by script (P4). If you change
   a purchase's amount after the split appeared, fix both lines, with
@@ -313,7 +312,7 @@ None of Actual's bank-sync providers serves an Australian bank, so every
 statement is a file each of you downloads from internet banking and imports
 (**Import** in the account's register), but for Up, whose own API can feed
 it instead (section 11). docs/plans/bank-feeds.md proposes CommBank and ANZ
-through open banking; that is not built.
+through open banking. That is not built.
 
 - **At least weekly**, every account in `HOUSEHOLD_<X>_ACCOUNTS`. A
   settlement one budget holds and the other has not matched for 14 days
@@ -325,7 +324,7 @@ through open banking; that is not built.
 - **A CSV file**: map its description column to **Payee** in the import
   window, which Actual then remembers for the account. Rule T matches the
   bank's description as the import's payee (`imported_payee`), and the
-  mirror names the merchant from it; mapped to Notes, settlements stay
+  mirror names the merchant from it. Mapped to Notes, settlements stay
   ordinary transactions. A CSV carries no ID, so Actual matches each row to
   an existing one of the same amount within a week either side: for a
   CSV-only bank, untick **Merge** in the preview for a matched row that is
@@ -346,18 +345,18 @@ would be split into one partner's IOU account as though that partner alone
 had paid. Record each deposit you make into it as your own spending, in a
 category of yours outside `Shared`, such as "Joint account": the money has
 left your budget, and what each of you puts in is how you share what it
-pays. Neither IOU account takes part; keep the settlement reference off
+pays. Neither IOU account takes part. Keep the settlement reference off
 those deposits.
 
 ### Another ratio for one purchase
 
-`HOUSEHOLD_SPLIT` is the one ratio for every shared purchase; rules S and G
+`HOUSEHOLD_SPLIT` is the one ratio for every shared purchase. Rules S and G
 and the job know no other. For one purchase at another ratio, split it by
 hand in Actual's interface before giving it a category: your part on a line
 in its category, a `Shared` one or not, the other's on a line whose payee is
 `IOU <partner>`. The mirror copies that line as it copies a rule's, with the
 category of the first line that is not the transfer, and gives the lines
-import IDs; the job splits nothing already split. Tested with a 70/30 split
+import IDs. The job splits nothing already split. Tested with a 70/30 split
 saved through the batch Actual's interface saves splits with, not clicked.
 On a purchase the job or a rule has split already, change the two lines'
 amounts instead.
@@ -368,12 +367,12 @@ Settle any time, any amount, by bank transfer, with the reference
 `HOUSEHOLD_<X>_SETTLE_MATCH` looks for. Each of you imports your own
 statement, and rule T turns each side into a transfer with the IOU account,
 so both move together with no copying. Until the second statement is
-imported, the mirror notes the settlement as pending; a settlement one
+imported, the mirror notes the settlement as pending. A settlement one
 budget holds and the other has not matched, at the opposite amount within a
 week either side, for 14 days fails the run, and `make settle` names it.
 The job reads settlements from the last 28 days, so the other side of one
-it judges, which the other bank may date a week earlier, is always in view;
-one still unmatched past 21 days is no longer named, and fails instead as
+it judges, which the other bank may date a week earlier, is always in view.
+One still unmatched past 21 days is no longer named, and fails instead as
 the difference between the two accounts (section 8).
 
 Settled in cash, or by calling it even: enter it in both budgets as a
@@ -391,22 +390,22 @@ The two sides match as a bank transfer's would.
 ## 7. Pitfalls
 
 Found by running each against actual-server 26.9.0 and the API at the same <!-- not a pin -->
-version, unless marked read; P1, P5 and P16 ran again against 26.10.0, and
+version, unless marked read. P1, P5 and P16 ran again against 26.10.0, and
 P5 and P16 against 26.11.0. The numbers are IDs, kept from the research
-behind the ledger so that a reference elsewhere stays right; the gaps are
+behind the ledger so that a reference elsewhere stays right. The gaps are
 deliberate.
 
 | | Pitfall | What happens | What to do |
 |---|---|---|---|
 | P1 | Two split rules match one purchase | its lines come out wrong: with a 50/50 rule and a `#split70` rule both matching -100.00, the lines were 0.00 and -30.00, both into the IOU account, and no longer added up to the purchase | keep rules S and G the only split rules. `make household` fails on any other rule that splits into a transfer, and creates neither S nor G beside one |
 | P2 | `transfer is false` as a condition | never matches a new or imported transaction, whose transfer is unset until it is saved, so the rule never fires | rule S tests the account instead |
-| P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter; leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
+| P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter. Leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
 | P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
 | P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase, and Up's feed every split line in a fed account before it imports. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
-| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run; from 26.11.0 it makes none where a rule naming the payee already sets that category) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
+| P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run, from 26.11.0 it makes none where a rule naming the payee already sets that category) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules and the job match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
 | P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.11.0 source) | section 3, Privacy |
-| P16 | A category or `#theirs` given after the import | no rule runs on a saved edit, so the purchase stays whole and is not shared | the job splits it at its next run, as S or G would; **Run Rules** on the selected purchase does it at once (P3) |
+| P16 | A category or `#theirs` given after the import | no rule runs on a saved edit, so the purchase stays whole and is not shared | the job splits it at its next run, as S or G would. **Run Rules** on the selected purchase does it at once (P3) |
 
 ## 8. When the mirror alerts
 
@@ -427,7 +426,7 @@ make settle
 | The job says | Meaning | What to do |
 |---|---|---|
 | `IOU Bob and IOU Alice disagree by more than any pending settlement explains` | a row in one IOU account the other lacks: a share typed by hand, a row dated before `HOUSEHOLD_SINCE`, an account's starting balance, a transfer to the IOU account that was not a split or a settlement, or a settlement the other side never matched, now more than 21 days old | `make settle` gives the difference. Find a row of that amount in either IOU account that is not a copy (no "<partner> paid:" note) and not a transfer from a split or a settlement, and delete or match it |
-| `... holds a settlement from <date> that ... has not matched in 14 days` | one of you has not imported the statement with the other side of a transfer, or the two amounts differ, by a fee say | import it; or correct one side's amount |
+| `... holds a settlement from <date> that ... has not matched in 14 days` | one of you has not imported the statement with the other side of a transfer, or the two amounts differ, by a fee say | import it, or correct one side's amount |
 | `... holds a settlement ... has not imported yet` (note) | the same, inside the 14 days | nothing yet |
 | `... split 2 shared purchases the rules left whole` | purchases categorised or tagged after their import, split as S or G would have | nothing |
 | `... has no account named ..., which HOUSEHOLD_<X>_ACCOUNTS lists` | an account was renamed or closed, so the job looked for missing splits on the others only | correct `HOUSEHOLD_<X>_ACCOUNTS`, then `make household` |
@@ -436,7 +435,7 @@ make settle
 | `cannot open the budget "...": ... encrypted` | its owner turned on end-to-end encryption | set `HOUSEHOLD_<X>_E2E_PASSWORD`, or turn it off (section 3, Privacy) |
 | `... has no on-budget account IOU ...` or `... has no category group Shared` | the account or group was renamed, closed or deleted | `make household`, which reports what is in its way |
 | `another run has held ... household.lock` | a run by hand outlasted the five-minute wait, or one is stuck | `docker ps` for a `personal-household-run-*` container |
-| `personal-actual is exited` (or `starting`, `unhealthy`) | Actual is down; the job never starts it | `make up` |
+| `personal-actual is exited` (or `starting`, `unhealthy`) | Actual is down. The job never starts it | `make up` |
 | `... shares changed during this run` (note) | someone edited the payer's budget mid-run | nothing: the next run copies it |
 
 What Up's feed says when it fails, and what to do, is in section 11.
@@ -452,7 +451,7 @@ migrations. Three pins therefore move together: the server's image in
 
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
-   which rewrites both files; on a machine without Node 26, run it in
+   which rewrites both files. On a machine without Node 26, run it in
    `node:26.13.1-alpine` with the directory mounted. Then `npm update`,
    which moves each package beneath the API only as far as the range
    declared for it allows, and read `git diff package-lock.json`: nothing
@@ -486,7 +485,7 @@ It moved there from Node 24 on 2026-10-30, as it had from 22 to 24 on
 2026-10-22: each time the image was built on the new line and step 4's tests
 run from source and through that image (`tools/household/README.md`) first
 (AGENTS.md section 8). The next even line becomes an LTS line a year after
-Node 26 did; an odd line never is one.
+Node 26 did. An odd line never is one.
 
 ## 10. Other ways to do it
 
@@ -503,14 +502,14 @@ losing anything: the budgets stay the household's either way.
 | The partner uses | Actual | Actual | Actual | Spliit's page, no account | SplitPro, with single sign-on | IHateMoney's dated page |
 | Fits Australian banks | yes | yes | yes | yes | its bank import is Plaid, which has no Australian banks | yes |
 
-- **No code.** `HOUSEHOLD_MIRROR=false` and `make reload` stop the timer; the
+- **No code.** `HOUSEHOLD_MIRROR=false` and `make reload` stop the timer. The
   model stays, and each of you enters your share of the other's purchases in
   your IOU account by hand, with its category. Rules S and G then split only
-  what is categorised at its import; **Run Rules** splits the rest.
+  what is categorised at its import. **Run Rules** splits the rest.
   `make settle` still says whether the two agree.
 - **Spliit** (`ghcr.io/spliit-app/spliit`), a split-expense page with no
   accounts, which must sit behind the gateway's forward authentication: for a
-  partner who will not use Actual. Rule S keeps your own budget right; the
+  partner who will not use Actual. Rule S keeps your own budget right. The
   two "owed" numbers are then reconciled by hand.
 - **SplitPro** signs in through Authentik and sends push notifications, but
   needs its own Postgres with pg_cron, and its bank import cannot reach an
@@ -523,7 +522,7 @@ losing anything: the budgets stay the household's either way.
 For a partner who banks with Up, the job can read their transactions from
 Up's own API instead of a statement they download, and import them into
 their own budget before every mirror run. CommBank and ANZ offer a household
-no such API; docs/plans/bank-feeds.md weighs open banking for them.
+no such API. docs/plans/bank-feeds.md weighs open banking for them.
 
 **Two containers, by what each holds.** `up-fetch` runs on
 `personal_direct`, which reaches the internet and nothing at home, Actual
@@ -554,11 +553,11 @@ a statement's would be, so your own rules and rules S, G and T run on it:
 
 - **Settled alone.** A hold often settles at another amount, fuel, a hotel
   or a foreign purchase, and Actual keeps a row's first amount at a later
-  import; split by then, the lines would no longer add up (P3). A purchase
+  import. Split by then, the lines would no longer add up (P3). A purchase
   appears once Up settles it, usually within a day or two.
 - **Each once.** A row whose Up ID the account holds is never imported
   again, even deleted: delete one and it stays deleted. Edit an imported row
-  freely; the feed never writes to it again.
+  freely. The feed never writes to it again.
 - **Typed first.** A purchase you typed by hand before Up settled it, at the
   same amount within a week, is taken as Up's: it gains Up's ID and is
   cleared, keeps what you typed, and is not doubled.
@@ -575,18 +574,18 @@ a statement's would be, so your own rules and rules S, G and T run on it:
 **Setting it up**, for each partner fed:
 
 1. In the Up app, under Data sharing, make a personal access token. It moves
-   no money; besides reading, it can change a transaction's category and tags
+   no money. Besides reading, it can change a transaction's category and tags
    in Up, and Up's webhooks, which the feed, sending GET requests alone, never
    asks.
-2. `.env`; `make validate` checks each value, and a partner is fed with all
+2. `.env`. `make validate` checks each value, and a partner is fed with all
    three of theirs or none.
 
 | Variable | Example | What it is |
 |---|---|---|
-| `HOUSEHOLD_UP` | `true` | fetch and import before every mirror run; `make feeds` runs it whatever this says |
-| `HOUSEHOLD_UP_TAGS` | `true` | Up's category as a tag in the notes; it chooses no category of yours |
+| `HOUSEHOLD_UP` | `true` | fetch and import before every mirror run. `make feeds` runs it whatever this says |
+| `HOUSEHOLD_UP_TAGS` | `true` | Up's category as a tag in the notes. It chooses no category of yours |
 | `HOUSEHOLD_A_UP_TOKEN` | `up:yeah:...` | A's token, from step 1 |
-| `HOUSEHOLD_A_UP_ACCOUNTS` | `Spending=Up Everyday,Bills=Up Bills` | `Up name=Actual name`, comma-separated: each Up account by its name in the app, and the account in A's budget it feeds; never an IOU account |
+| `HOUSEHOLD_A_UP_ACCOUNTS` | `Spending=Up Everyday,Bills=Up Bills` | `Up name=Actual name`, comma-separated: each Up account by its name in the app, and the account in A's budget it feeds. Never an IOU account |
 | `HOUSEHOLD_A_UP_SINCE` | `2026-11-01` | the cut-over: the day after the last Up statement A imported by hand. Nothing dated earlier is read or imported |
 | `HOUSEHOLD_B_UP_...` | | the same three for B |
 
@@ -594,26 +593,26 @@ a statement's would be, so your own rules and rules S, G and T run on it:
 4. `make feeds DRY_RUN=1`: it fetches, then says for each account how many
    transactions it would add and how many it would match to rows already
    there, imports nothing and leaves the files for the next run. A transfer
-   between two fed accounts counts as two additions here; the run itself
+   between two fed accounts counts as two additions here. The run itself
    matches the second side. Then `make feeds`.
-5. `HOUSEHOLD_UP=true`. The timer's next mirror run fetches first; no
+5. `HOUSEHOLD_UP=true`. The timer's next mirror run fetches first. No
    `make reload` is needed.
 
 A purchase dated before the cut-over that settled after your last statement
 was downloaded is in neither: type it by hand. The balance check finds it.
 
-**The balance check.** After each import, the job compares every fed
-account's balance in Actual with Up's, less what Up holds, and notes each
-account where they differ, never by how much. A transaction is then
-missing, deleted or from before the cut-over and never typed in; or doubled,
-typed by hand and not matched; or in Actual and not in Up. `make feeds`
-shows it at once.
+**The balance check.** After each import, the job compares every fed account's
+balance in Actual with Up's, less what Up holds, and notes each account where
+they differ, never by how much. A transaction is then missing, deleted or from
+before the cut-over and never typed in. Otherwise it is doubled, typed by hand
+and not matched, or it is in Actual and not in Up. `make feeds` shows it at
+once.
 
 **When it fails.** Each partner is fetched and imported apart: one failing
-leaves the other's to finish, and the mirror runs all the same on what
-earlier fetches brought. A failure fails the run, which alerts as in section
-8; while the timer runs the feed, `make smoke` fails when a partner's last
-fetch is more than six hours old or a file has waited a day.
+leaves the other's to finish, and the mirror runs all the same on what earlier
+fetches brought. A failure fails the run, which alerts as in section 8. While
+the timer runs the feed, `make smoke` fails when a partner's last fetch is
+more than six hours old or a file has waited a day.
 
 | The run says | Meaning | What to do |
 |---|---|---|
@@ -622,22 +621,22 @@ fetch is more than six hours old or a file has waited a day.
 | `Up has not answered for ... since ...` | out of reach for two hours or more | Up's own status, and the VM's internet |
 | `...'s Up has no account named ...: its accounts are ...` | an account renamed in the Up app | correct `HOUSEHOLD_<X>_UP_ACCOUNTS` |
 | `...'s Up has two accounts named ...` | two Up accounts share a name | rename one in the app |
-| `the budget "..." has no open account ... for Up's ...` | the Actual account was renamed or closed; the files wait | correct the account or `.env` |
-| `Up's answer differs from its published API at ...` | Up changed a field the feed reads; nothing was written | the job needs changing: tools/household/src/up.js |
-| `... is not a feed this job reads, at ...` | a file in `CONFIG_ROOT/household/feeds` is not one `up-fetch` wrote | delete it; the next fetch reads those days again |
+| `the budget "..." has no open account ... for Up's ...` | the Actual account was renamed or closed. The files wait | correct the account or `.env` |
+| `Up's answer differs from its published API at ...` | Up changed a field the feed reads. Nothing was written | the job needs changing: tools/household/src/up.js |
+| `... is not a feed this job reads, at ...` | a file in `CONFIG_ROOT/household/feeds` is not one `up-fetch` wrote | delete it. The next fetch reads those days again |
 | `... the balance in Actual differs from Up's without its holds` (note) | the balance check, above | find the transaction |
 | `... no longer in HOUSEHOLD_<X>_UP_ACCOUNTS: left out` (note) | an account taken out of `.env` while its files waited | nothing |
 
-**Revoking and stopping.** Revoke a token in the Up app at any time; the
+**Revoking and stopping.** Revoke a token in the Up app at any time. The
 next run then fails, naming it. Empty a partner's three values to stop
-feeding them; what was imported stays.
+feeding them. What was imported stays.
 
 **What it trusts.** `up-fetch` can read the fed partners' Up transactions,
 and reach the internet with them, but holds no way into Actual and mounts the
-feeds folder alone; the job, which holds Actual's token, reaches no
+feeds folder alone. The job, which holds Actual's token, reaches no
 internet. `make validate` holds the two apart: the images, networks, mounts
 and which secrets each is given. The tokens live in `.env`, mode 0600, with
-the job's own; neither container prints one, nor any amount or payee. Up
+the job's own. Neither container prints one, nor any amount or payee. Up
 calls its API beta, for personal use: `up-fetch` checks every field it reads
 against the published API, and fails naming the field, never its value, if
 one changes. Tested end to end against a stand-in for Up's API and

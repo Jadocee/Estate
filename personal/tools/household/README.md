@@ -3,8 +3,8 @@
 The household ledger's job: it converges both partners' Actual budgets on the
 shared model, imports Up's feed, splits the shared purchases the rules never
 saw, mirrors each partner's shares into the other's IOU account, and says who
-owes whom. docs/06-household.md is the whole of it for the people who use it;
-this file is for changing it.
+owes whom. docs/06-household.md is the whole of it for the people who use it.
+This file is for changing it.
 
 On the VM it runs only through `scripts/household.sh`, as the Compose service
 `household` in `stacks/budget.yaml`, image `personal-household:<version>`,
@@ -57,13 +57,13 @@ partner's token, and the job's `feeds` and `mirror` against a server of its
 own: the files and their modes, the windows and the long read, the
 requests, a refused token, Up out of reach within and past its grace, an
 answer unlike the published API, a next link to another host, unknown and
-doubled account names; then every kind of transaction imported once, as Up
+doubled account names. Then every kind of transaction imported once, as Up
 has it, the local day, a hold settling at another amount, a row typed by
 hand matched, split lines stamped before an import, a deleted row kept
 deleted, the balance check, a dry run, and the feed before the mirror.
 
 Both need Docker and Node 22 or later, 26 being the image's, and remove
-their containers when done, or when Ctrl-C or SIGTERM ends the run; `.npmrc`
+their containers when done, or when Ctrl-C or SIGTERM ends the run. `.npmrc`
 keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
 binary needs no build, so no Python or compiler is needed either:
 
@@ -73,7 +73,7 @@ cd tools/household && npm ci && npm test
 
 `HOUSEHOLD_TEST_IMAGE=personal-household:<version> npm test` runs each step
 in the built image instead, read-only, with every capability dropped, as
-Compose runs it; `up-fetch` there runs on the host's network, where the
+Compose runs it. `up-fetch` there runs on the host's network, where the
 stand-in listens. `HOUSEHOLD_TEST_SERVER_IMAGE` overrides the server's image,
 and `HOUSEHOLD_TEST_PREFIX` the test container's name.
 

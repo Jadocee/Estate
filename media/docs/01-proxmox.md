@@ -3,8 +3,8 @@
 The stack runs in a VM on the Proxmox host, not in a container on it and not
 on the host itself. The VM has its own kernel, so its nftables table and its
 Docker daemon are its own: a mistake in either cannot touch the hypervisor or
-the other guests, and the gateway's model - "an ordinary LAN member at
-`VM_MEDIA_HOST` that answers the Pi alone" - is literally true of it.
+the other guests, and the gateway's model ("an ordinary LAN member at
+`VM_MEDIA_HOST` that answers the Pi alone") is literally true of it.
 
 The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
 its address, gateway and resolver, the VLAN-aware bridge, and who may reach
@@ -23,8 +23,8 @@ of DDR4, and the GeForce GTX 1070 Ti that section 3 passes to this VM, which
 is also the card the host boots on. Its memory sets this VM's, below, and its
 lack of integrated graphics sets how the card is handed over (section 3).
 
-In the web UI, **Create VM** (top right) asks for these settings tab by tab;
-tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
+In the web UI, **Create VM** (top right) asks for these settings tab by tab.
+Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
 choose the Debian 13 netinst ISO, which the host downloads for itself (the
 gateway's docs/08-proxmox.md, section 10).
 
@@ -33,9 +33,9 @@ gateway's docs/08-proxmox.md, section 10).
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | PCIe passthrough, section 3, needs both |
 | CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 for the three LAN VMs, with the DMZ's, fit the host's 12 threads |
 | Memory (Memory) | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
-| OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata; the databases want low latency |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** in the VM's Options left off until section 3's passthrough is proven - the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing - then yes | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
+| OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** in the VM's Options left off until section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing), then yes | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
 
 **Memory.** This VM gets 6 GiB, and once the card is passed through all of
 it is pinned for the card's use, so none of it goes back to the host while
@@ -47,7 +47,7 @@ Linux sees it, the guests share:
 | Proxmox itself | about 2 GiB, the minimum Proxmox states for itself, with its root on `ext4` and the guests' disks on LVM-thin, `local-lvm` (the gateway's docs/08-proxmox.md, section 3): not ZFS, whose cache would take memory the guests need |
 | this VM | 6 GiB, pinned |
 | the personal VM | 3 GiB, ballooning down to 2 GiB (its own docs/01-proxmox.md) |
-| the apps VM | 2 GiB, ballooning down to 1 GiB; 3 GiB, down to 2 GiB, with its `convert` profile |
+| the apps VM | 2 GiB, ballooning down to 1 GiB. 3 GiB, down to 2 GiB, with its `convert` profile |
 | the Renovate VM | 1.5 GiB, ballooning down to 512 MiB (its own docs/01-proxmox.md) |
 | the DMZ's VMs | what remains, about 1 GiB each |
 
@@ -55,7 +55,7 @@ That is 14.5 GiB before the DMZ's VMs, 15.5 with `convert`, and 16.5 or
 17.5 with the DMZ's two: ballooning and KSM, which Proxmox runs by itself
 (`ksmtuned`), take back what the other guests are not using. The core and the default
 profiles should idle well under 6 GiB, since Jellyfin transcodes on the card
-rather than in memory; that is reckoned, not yet measured on the VM
+rather than in memory. That is reckoned, not yet measured on the VM
 (AGENTS.md section 7, item 38). The 8 GiB this VM was given before was an allowance for
 Tdarr, Dispatcharr and transcoding on the CPU, which a 16 GB host cannot give
 beside the other guests: turn on the `tdarr` or `iptv` profile only once the
@@ -87,13 +87,13 @@ systemctl start qemu-guest-agent
 Those clone the repository and run `make setup`, whose first step installs
 the rest, Docker included (docs/02-install.md, section 1).
 
-Give the VM a fixed address - `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
+Give the VM a fixed address: `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
 The gateway expects it there (its `.env` carries the same value), and the
 router reserves it outside its DHCP pool, as the gateway's docs/08-proxmox.md
 section 1 and docs/05-router.md section 1 set out. Set it in the VM itself as
 well, rather than leaving a lease to be renewed: Proxmox's firewall passes no
 DHCP (section 6), so a lease would lapse, and `make smoke` fails one. On
-Proxmox the virtio NIC is `ens18`; that is `LAN_IF`. Choose *Configure network
+Proxmox the virtio NIC is `ens18`. That is `LAN_IF`. Choose *Configure network
 manually* in the installer, or write `/etc/network/interfaces` afterwards:
 
 ```text
@@ -106,7 +106,7 @@ iface ens18 inet static
 Its resolver, `nameserver` in `/etc/resolv.conf`, is the one the containers
 use, `DNS_SERVERS`: the Pi's AdGuard, `192.168.0.2`, or the gateway's
 `DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS to
-those addresses and to no other at home. Reboot to apply both; `ip addr show
+those addresses and to no other at home. Reboot to apply both. `ip addr show
 ens18` then lists the address without the `dynamic` that marks a lease.
 
 ## 2. Storage for DATA_ROOT
@@ -137,8 +137,8 @@ that either disk's loss is recovered from the other:
 Three ways to give the VM that filesystem, in order of preference:
 
 **a. Pass a whole disk through.** The simplest and the fastest. The VM owns
-the disk outright; the host stops using it. On this host, it is the HDD you
-give the library; the other stays yours.
+the disk outright. The host stops using it. On this host, it is the HDD you
+give the library. The other stays yours.
 
 **1. Find the disk, and what it holds.** On the node, **Disks** lists each
 disk with its model, serial, size, usage and S.M.A.R.T. health. The disk for
@@ -147,7 +147,7 @@ on it. Then, in the node's Shell, get its stable name and its contents:
 
 ```bash
 ls -l /dev/disk/by-id/ | grep -v part   # ata-<model>_<serial> -> ../../sdb
-lsblk -f /dev/sdb                       # the name above; FSTYPE and LABEL: empty, or an old library?
+lsblk -f /dev/sdb                       # the name above. FSTYPE and LABEL: empty, or an old library?
 ```
 
 **2. Pass it to the VM.** The web UI has no field for a whole disk, so this
@@ -160,7 +160,7 @@ qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0
 
 `backup=0` keeps the multi-terabyte disk out of the host's weekly dump of
 the VM, which copies its OS disk alone (section 4). An HDD has no TRIM, so
-`discard=on` buys nothing here; add it for an SSD.
+`discard=on` buys nothing here. Add it for an SSD.
 
 **3. In the VM, the disk is `/dev/sdb`.** Give it two partitions: 200 GiB for
 the nightly archives, and the rest for the library. This erases the disk.
@@ -174,7 +174,7 @@ mkfs.ext4 -L media /dev/sdb2
 They are two filesystems on purpose. The \*arrs mount `DATA_ROOT` whole, and
 an archive holds every app's keys, so the archives stay outside it. 200 GiB
 leaves room for `BACKUP_KEEP`'s fourteen archives as Jellyfin's metadata
-grows; `df -h /srv/backup` shows how much is left.
+grows. `df -h /srv/backup` shows how much is left.
 
 A disk that already holds a library worth keeping, on ext4 or XFS, needs no
 formatting. Label its filesystem `media` instead (`e2label`, or
@@ -200,9 +200,9 @@ S.M.A.R.T. health in the same **Disks** list. Its notifications report a
 failing disk (the gateway's docs/08-proxmox.md, section 9). Inside the VM the
 disk is virtual, and reports no health of its own.
 
-**b. virtiofs**, when the host must keep the filesystem - a ZFS dataset, or a
+**b. virtiofs**, when the host must keep the filesystem: a ZFS dataset, or a
 disk another guest also reads. Proxmox VE 8.4 and later configure it in the
-web UI: Datacenter, Directory Mappings, add the host path; then the VM's
+web UI: Datacenter, Directory Mappings, add the host path. Then the VM's
 Hardware, Add, Virtiofs, choose the mapping.
 
 ```bash
@@ -212,7 +212,7 @@ mount /srv/media/data
 ```
 
 Hardlinks work within one virtiofs share. Keep `torrents/` and `media/` in the
-same mapping - two mappings are two filesystems again.
+same mapping: two mappings are two filesystems again.
 
 **c. NFS from a NAS.** Not with section 6's firewall, which this VM is meant
 to have: Proxmox then refuses the VM every address at home but
@@ -228,11 +228,11 @@ containers never reach the LAN costs nothing. The account's IDs, `PUID` and
 
 Optional. Without a GPU, Jellyfin and Tdarr transcode on the CPU, which is
 fine for direct play and one or two software transcodes. With one, add the
-matching file to `COMPOSE_FILE` in `.env` - and not before, because a
+matching file to `COMPOSE_FILE` in `.env`, and not before, because a
 `devices:` entry for an absent device stops the container starting at all.
 
 First, the host's firmware, in its setup screen as the PC starts (Del or F2
-on most boards). The names vary by board and firmware version; these are the
+on most boards). The names vary by board and firmware version. These are the
 usual ones on an AMD board such as this host's:
 
 - **SVM Mode** on: any VM needs it.
@@ -259,14 +259,14 @@ proxmox-boot-tool refresh
 printf 'vfio\nvfio_iommu_type1\nvfio_pci\n' > /etc/modules-load.d/vfio.conf
 update-initramfs -u -k all
 reboot
-dmesg | grep -e DMAR -e IOMMU -e AMD-Vi   # "IOMMU enabled"; on AMD, "AMD-Vi: Interrupt remapping enabled"
+dmesg | grep -e DMAR -e IOMMU -e AMD-Vi   # "IOMMU enabled", and on AMD "AMD-Vi: Interrupt remapping enabled"
 ```
 
 This host's root is `ext4`, not ZFS, so it boots with GRUB.
 
 ### Intel iGPU (Quick Sync)
 
-Pass the whole iGPU to the VM; the host then has no console on it. In the
+Pass the whole iGPU to the VM. The host then has no console on it. In the
 web UI: the VM's **Hardware > Add > PCI Device**, *Raw Device* `0000:00:02.0`,
 and under *Advanced*, **PCI-Express**. The same in the Shell:
 
@@ -275,7 +275,7 @@ qm set <vmid> --hostpci0 0000:00:02.0,pcie=1
 ```
 
 In the VM, `ls /dev/dri` should show `renderD128`. The containers carry their
-own media drivers; the VM's kernel needs the GPU firmware for low-power
+own media drivers. The VM's kernel needs the GPU firmware for low-power
 encoding (`apt install firmware-intel-graphics`, from the `non-free-firmware`
 component). Then:
 
@@ -286,7 +286,7 @@ COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml
 Sharing the iGPU between host and guests instead, through SR-IOV virtual
 functions on 12th-generation and later parts, needs an out-of-tree kernel
 module on both sides. It works, and it is a maintenance commitment every
-kernel update renews; whole-device passthrough has none.
+kernel update renews. Whole-device passthrough has none.
 
 ### NVIDIA: the GeForce GTX 1070 Ti
 
@@ -336,7 +336,7 @@ for one boot by hand. The firmware still drives the card until the kernel
 starts, so the GRUB menu shows (Esc as the host starts, if it does not):
 press `e` on the first entry, delete `initcall_blacklist=sysfb_init` from the
 line that begins `linux`, and press Ctrl-X. That boot has a console and no
-working passthrough; mend what kept the network away, then reboot as normal.
+working passthrough. Mend what kept the network away, then reboot as normal.
 This is why the VM's **Start at boot** stays off until passthrough is proven
 (section 1).
 
@@ -432,7 +432,7 @@ card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
 container, as its account, the way Jellyfin 12.4 does. A codec passes only if
 its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
-make a sample of it, and the step and `make smoke` say so; any other codec it
+make a sample of it, and the step and `make smoke` say so. Any other codec it
 cannot make a sample of fails. The step then sets Jellyfin's Dashboard,
 Playback, Transcoding page to NVENC with exactly those codecs. It names
 anything the card cannot do and sets nothing until the list is corrected,
@@ -446,7 +446,7 @@ play.
 | H.264 | yes | yes |
 | HEVC, 8- and 10-bit | yes | yes |
 | HEVC range extensions, 4:2:2 and 4:4:4 | no | - |
-| VP9, 8- and 10-bit; VP8; MPEG-2; VC-1 | yes | no |
+| VP9, 8- and 10-bit, VP8, MPEG-2 and VC-1 | yes | no |
 | MPEG-4 Part 2 (DivX, Xvid) | yes, up to 2048x1024 | no |
 | AV1 | no | no |
 
@@ -458,7 +458,7 @@ decoding here at all.
 
 The same file gives Tdarr and Dispatcharr the card. Each uses it as its own
 settings say: a Tdarr flow that encodes with `hevc_nvenc`, on a node given
-GPU workers; a Dispatcharr stream profile whose FFmpeg arguments use
+GPU workers. A Dispatcharr stream profile whose FFmpeg arguments use
 `h264_nvenc`.
 
 | What you see | What it means |
@@ -515,7 +515,7 @@ device", argues permission by permission:
   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
   `s3:BypassGovernanceRetention`.
 
-Each push leaves its probe, `.media-delete-probe-<time>`; retention is the
+Each push leaves its probe, `.media-delete-probe-<time>`. Retention is the
 provider's, set with another credential as lifecycle rules that expire old
 versions and the probes, since the push only ever adds. The read-back
 cannot show that a copy decrypts, since the private key is never on the
@@ -555,8 +555,8 @@ below restores it, for the nights since the dump. Without a dump:
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`;
-if you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
+If you did, the Proxmox console (the VM's Console tab) needs no network at all:
 
 ```bash
 nft delete table inet media      # Docker's own tables are untouched
@@ -623,14 +623,14 @@ option, would take reach away, never grant it.
    Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
    must print that line, and `pve-firewall compile >/dev/null` must print
    nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone; its daemon logs nothing of the kind.
+   it there alone. Its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
-   **Firewall** ticked and VLAN Tag `1`; section 1 creates the VM with both. A
+   **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both. A
    VM created before section 1 said so has no tag: set it here. If Hardware
    shows the change pending, in orange, shut the VM down and start it from
-   Proxmox; a reboot from inside the VM does not apply it. In the host's
+   Proxmox. A reboot from inside the VM does not apply it. In the host's
    Shell, `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then list VLAN 1
-   alone; `2-4094` beneath it is the VM still without its tag.
+   alone. `2-4094` beneath it is the VM still without its tag.
 5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
    the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,
    does not, and no IPv6 neighbour answers. From a LAN machine outside

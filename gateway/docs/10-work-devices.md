@@ -1,4 +1,4 @@
-# Work-issued devices — a network of their own (planned)
+# Work-issued devices: a network of their own (planned)
 
 Laptops and phones issued by an employer are household members' devices that
 the household does not manage. Someone else administers them, installs what
@@ -39,8 +39,8 @@ The short answers:
 
 ## 1. Why not the LAN
 
-A work device is the clearest case of 06-segments.md §1's question — *if
-this device were hostile, what could it reach?* — because two parties can
+A work device is the clearest case of 06-segments.md §1's question (*if
+this device were hostile, what could it reach?*), because two parties can
 make it hostile: whoever attacks the employer, and the employer's own tools.
 
 **What `${LAN_SUBNET}` grants it**, each from 06-segments.md §1's table:
@@ -115,7 +115,7 @@ flowchart TB
 
 | What | Value | Why |
 |---|---|---|
-| VLAN ID | 40 | not 1, the LAN; not `${DMZ_VLAN_ID}`, which the router only switches; not 30, the IoT network's |
+| VLAN ID | 40 | not 1, the LAN, nor `${DMZ_VLAN_ID}`, which the router only switches, nor 30, the IoT network's |
 | Subnet | `192.168.40.0/24` | outside every range in `.env` and the IoT network's. Check that no employer's VPN routes it: a tunnel that claims the device's own network leaves it unable to reach its gateway |
 | The router's address in it | `192.168.40.1` | the segment's gateway and DHCP server |
 | DHCP pool | `192.168.40.100`–`192.168.40.199` | room below it for fixed addresses |
@@ -127,8 +127,8 @@ What the segment can reach, and how many layers stand in the way:
 
 | From the work network to | The router | The Pi or the host | Layers |
 |---|---|---|---|
-| the internet | permitted | — | none, by design: it is what the devices need |
-| the LAN's devices: phones, laptops, the TV, printers | denied, rule 1 | — | **one, the router's** |
+| the internet | permitted | not in the path | none, by design: it is what the devices need |
+| the LAN's devices: phones, laptops, the TV, printers | denied, rule 1 | not in the path | **one, the router's** |
 | AdGuard, 53 on `${DNS_VIP}` or `${PI_LAN_IP}` | denied | answered: the container-bridge accept admits it (§8) | one |
 | the Pi's 22 and 51821 | denied | dropped: `trusted_admin` holds `${LAN_SUBNET}` at most | two |
 | the Pi's 80 and 443 | denied | dropped: callers outside `lan_nets` never reach Traefik | two |
@@ -136,10 +136,10 @@ What the segment can reach, and how many layers stand in the way:
 | `${PROXMOX_HOST}` | denied | its firewall admits `${ADMIN_SUBNET}` and `${PI_LAN_IP}` alone (08-proxmox.md §8) | two |
 | the standby | denied | its firewall answers nothing outside `${LAN_SUBNET}` but the IoT network's DNS | two |
 | the DMZ | denied | only `lan_nets` is let into `${DMZ_IF}` | two |
-| the IoT network | denied | — | **one** |
-| the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | — | one where the firmware limits it, otherwise none |
+| the IoT network | denied | not in the path | **one** |
+| the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | not in the path | one where the firmware limits it, otherwise none |
 | the EAP723's UI, on its LAN address | denied, rule 1 | refused: its Layer-3 accessibility, off as it ships, answers its own subnet alone (§5) | two |
-| another work device on the access point | never sees it: client isolation | — | the access point's |
+| another work device on the access point | never sees it: client isolation | not in the path | the access point's |
 
 Into the segment, the LAN is denied (rule 2) and the IoT network (rule 3).
 The DMZ's egress is internet-only and wg0's peers reach no private address,
@@ -151,7 +151,7 @@ from outside.
 | Option | Verdict | Why |
 |---|---|---|
 | **A network of their own, routed by the ER7206, closed both ways** | **proposed** | the boundary sits on the one device every packet crosses, each device keeps its own address, and nothing at home depends on it or is reached by it. The pattern is the IoT network's, which this repository has worked through and knows how to prove |
-| The IoT network | **the interim**, once it is built | the same router rules already keep it from the LAN and the DMZ. The costs: the devices share a segment with appliances, which the IoT access point's client isolation mitigates on Wi-Fi alone; their lookups go through AdGuard and its log; and they lose DNS whenever the Pi and the standby both do |
+| The IoT network | **the interim**, once it is built | the same router rules already keep it from the LAN and the DMZ. The costs: the devices share a segment with appliances, which the IoT access point's client isolation mitigates on Wi-Fi alone. Their lookups go through AdGuard and its log, and they lose DNS whenever the Pi and the standby both do |
 | The LAN, with `TRUSTED_ADMIN_NARROW=1` | a mitigation, not a place | narrowing takes sshd and wg-easy's API off the table (AGENTS.md §5, the `trusted_admin` row), and leaves the whitelist, `clientTrustedIPs`, `lan-only`, the DMZ, and the household within reach of the device's agent |
 | A guest SSID on the household access point | rejected | as for the IoT network (AGENTS.md §5): where a bridged guest network isolates anything it cannot be shown to here, and a checkbox label is not a boundary |
 | A router of its own, its WAN on the LAN | rejected | its WAN address is a LAN member with every grant above, and the NAT filters the direction nobody needed (06-segments.md §3.4) |
@@ -164,7 +164,7 @@ As in 09-iot.md §4, creating a *network*, a VLAN with its own subnet,
 gateway and DHCP scope, is required here and forbidden for VLAN
 `${DMZ_VLAN_ID}` on the same screen. Check the VLAN ID before saving. The
 labels are those of TP-Link's FAQs 3309, 4025, 4074 and 4279 and the ER7206
-user guide, read rather than seen on this unit; §10 proves what they must
+user guide, read rather than seen on this unit. §10 proves what they must
 achieve.
 
 ### 4.1 Standalone
@@ -229,7 +229,7 @@ This stays for a change of mind, which needs the switch beside the router of
    Rule 4 is the one the standalone router cannot express: TP-Link's FAQ 4074
    denies a network the gateway's own interface addresses with it. It drops
    every packet the segment sends to them, so after adding it confirm that a
-   device's lease still renews (§10); remove it if leases start lapsing.
+   device's lease still renews (§10). Remove it if leases start lapsing.
    Leave *Bi-Directional* unticked on each: every rule here is one-way on
    purpose, and States Type *Auto* already admits the replies.
 
@@ -251,16 +251,16 @@ adapter. Neither comes in the box, and an 802.3af port is not enough.
 
 | Setting | Value | Why |
 |---|---|---|
-| Mode | standalone; cloud and remote management off, where offered | no controller, by decision on 2026-10-25; remote management is a second way in, secured by someone else |
-| Its address | in `${LAN_SUBNET}`, reserved on the router, on the untagged VLAN; Management VLAN off | it holds no address in the work segment (06-segments.md §3.7) |
+| Mode | standalone. Cloud and remote management off, where offered | no controller, by decision on 2026-10-25. Remote management is a second way in, secured by someone else |
+| Its address | in `${LAN_SUBNET}`, reserved on the router, on the untagged VLAN. Management VLAN off | it holds no address in the work segment (06-segments.md §3.7) |
 | Layer-3 accessibility | off, as it ships | its UI then answers its own subnet alone, so a client of the work SSID is refused twice: here, and by rule 1 |
-| Work SSID | its own name, such as `home-work`; broadcast; VLAN 40 | not the household's, and not the IoT network's |
+| Work SSID | its own name, such as `home-work`, broadcast, on VLAN 40 | not the household's, and not the IoT network's |
 | Work SSID's bands | 5 GHz, with 2.4 GHz under the same name for range | conferencing wants the 5 GHz band's capacity, and work devices handle band steering |
-| Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2; a long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
+| Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2. A long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
 | SSID isolation | on for the work SSID | two work devices, perhaps two employers', have no reason to reach each other |
-| Household SSID | VLAN off, so untagged on VLAN 1; a new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
-| Guest Network | off on every SSID | Omada's guest mode blocks every private address; the boundary here is the router's rules, not a checkbox |
-| Admin account, firmware | a long random password; current firmware, checked against TP-Link's advisories | its UI holds both networks' settings, and answers every LAN host |
+| Household SSID | VLAN off, so untagged on VLAN 1. A new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
+| Guest Network | off on every SSID | Omada's guest mode blocks every private address. The boundary here is the router's rules, not a checkbox |
+| Admin account, firmware | a long random password. Current firmware, checked against TP-Link's advisories | its UI holds both networks' settings, and answers every LAN host |
 
 ## 6. Ethernet: the work docks
 
@@ -373,17 +373,17 @@ port terminates on the host, and the router forwards nothing else.
 | Practice | Why |
 |---|---|
 | Work devices join the work network alone, by Wi-Fi or the `WORK` port | every other place is the LAN |
-| Forget the household network on each work laptop, and rotate the passphrase once the last has moved | a docked laptop still joins any network it remembers (§6); and each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
+| Forget the household network on each work laptop, and rotate the passphrase once the last has moved | a docked laptop still joins any network it remembers (§6), and each one knew it, and so may the employer's device management. A device that knows it can rejoin the LAN with every grant of §1 (AGENTS.md §5, the guest-access row) |
 | No household WireGuard peer on a work device | a peer's key is a household credential with no second factor (AGENTS.md §5), on a device whose files the employer can read |
 | No household account on a work device: Authentik, Jellyfin, the personal VM's apps | the employer's tools may record the browser, and a session there outlives the visit |
 | No work device in `${ADMIN_SUBNET}`, and no household administration from one | the range is the household's administrative reach (05-router.md §1) |
 | No scanning tools on a work device: test with a personal laptop on the work network (§10) | `nmap` and `nc` sweeps on a managed laptop raise alerts with the employer's security team |
-| Print from a personal device, or over USB | a printer reachable from the segment is a hole in rule 1; one allow rule above it for the printer's address and 631 is the exception, priced in §11 |
+| Print from a personal device, or over USB | a printer reachable from the segment is a hole in rule 1. One allow rule above it for the printer's address and 631 is the exception, priced in §11 |
 | Present with a cable | casting and AirPlay discovery stop at every boundary here, by decision (AGENTS.md §5, the reflector row) |
-| A phone that is the household's, with a work profile, stays on the LAN | the profile's apps tunnel to the employer; the device is the household's |
+| A phone that is the household's, with a work profile, stays on the LAN | the profile's apps tunnel to the employer. The device is the household's |
 | Employer-supplied network hardware takes its WAN from a `WORK` port | §3: the same rules box it in |
-| Record each work device: owner, employer, MAC, how it connects | `make inventory` never sees them, since they use no AdGuard; the router's client list and this record are the only accounts of them |
-| Read the employer's remote-working policy before building | some ask for a separate network, a minimum Wi-Fi security, or a full-tunnel VPN; this design meets the usual ones, and the policy may decide §11's questions |
+| Record each work device: owner, employer, MAC, how it connects | `make inventory` never sees them, since they use no AdGuard. The router's client list and this record are the only accounts of them |
+| Read the employer's remote-working policy before building | some ask for a separate network, a minimum Wi-Fi security, or a full-tunnel VPN. This design meets the usual ones, and the policy may decide §11's questions |
 
 ## 10. Prove it
 
@@ -454,8 +454,8 @@ rules (§2's table), then enable them and run everything once more.
    LAN as the IoT network is. Nothing in the house needs to start a
    connection to a work device.
 7. **The Pi's second layer**: the drop of unnamed routed networks in §8
-   (proposed), which makes `IOT_SUBNET` required for the IoT network's DNS; a
-   variable for the work network alone; or nothing beyond the Pi's present
+   (proposed), which makes `IOT_SUBNET` required for the IoT network's DNS, or a
+   variable for the work network alone, or nothing beyond the Pi's present
    rules.
 8. **Printing**: no exception (proposed), or one allow rule for the
    printer's address on 631 above rule 1.
@@ -483,14 +483,14 @@ the password manager.
 - **Inspect the devices.** What a work device does on the internet is
   between it and its employer, and nothing here sees it: no AdGuard log, no
   Squid, no CrowdSec.
-- **Validate the router.** `make validate` cannot see VLAN 40 or its rules;
+- **Validate the router.** `make validate` cannot see VLAN 40 or its rules.
   §10 is the only proof, and only when re-run.
 - **Give the LAN's devices two layers.** As for the IoT network, the
   router's rules are all that stands between a work device and the
   household's phones, laptops and television.
 - **Keep a work device off the LAN.** A work laptop given the household
-  passphrase, or docked in a household port, is a LAN member again; the
+  passphrase, or docked in a household port, is a LAN member again. The
   passphrase rotation and the labels are the controls, and nothing enforces
   either.
-- **Protect the employer's data.** The employer's own controls do that; this
+- **Protect the employer's data.** The employer's own controls do that. This
   keeps the household out of their way, and them out of the household's.

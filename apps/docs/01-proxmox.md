@@ -3,8 +3,8 @@
 The stack runs in a VM on the Proxmox host, not in a container on it and not
 on the host itself. The VM has its own kernel, so its nftables table and its
 Docker daemon are its own: a mistake in either cannot touch the hypervisor or
-the other guests, and the gateway's model - "an ordinary LAN member at
-`VM_APPS_HOST` that answers the Pi alone" - is literally true of it.
+the other guests, and the gateway's model ("an ordinary LAN member at
+`VM_APPS_HOST` that answers the Pi alone") is literally true of it.
 
 The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
 its address, gateway and resolver, the VLAN-aware bridge, and who may reach
@@ -16,19 +16,19 @@ shell on the host use its **Shell** (the node, then Shell).
 Debian 13 (trixie) is what the scripts are written for, and what the
 estate runs on every VM: the root's AGENTS.md, section 6, says why.
 
-In the web UI, **Create VM** (top right) asks for these settings tab by tab;
-tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
+In the web UI, **Create VM** (top right) asks for these settings tab by tab.
+Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
 choose the Debian 13 netinst ISO, which the host downloads for itself (the
 gateway's docs/08-proxmox.md, section 10).
 
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through here, so either would run it; these are the media VM's, so the host has one kind of guest and one procedure |
+| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in the test, AGENTS.md section 8), and nothing else here is busy for long |
-| Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB); with the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
+| Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules; until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
+| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
 
 Leave the kernel's IPv6 alone during the install and after it: section 3.
 
@@ -52,14 +52,14 @@ systemctl start qemu-guest-agent
 Those clone the repository and run `make setup`, whose first step installs
 the rest, Docker included (docs/02-install.md, section 1).
 
-Give the VM a fixed address - `VM_APPS_HOST`, `192.168.0.21` in the examples -
+Give the VM a fixed address (`VM_APPS_HOST`, `192.168.0.21` in the examples)
 outside the router's DHCP pool. The gateway expects it there (its `.env`
 carries the same value), and the router reserves it, as the gateway's
 docs/08-proxmox.md section 1 and docs/05-router.md section 1 set out. Set it
 in the VM itself, `/etc/network/interfaces` on a netinst install, rather than
 leaving a lease to be renewed: section 6's firewall passes no DHCP, so a lease
 would lapse, and `make smoke` fails one. On Proxmox the virtio NIC is
-`ens18`; that is `LAN_IF`.
+`ens18`. That is `LAN_IF`.
 
 ## 2. Memory and disk
 
@@ -68,11 +68,11 @@ Measured on the stack with every profile on, after a minute's idle
 
 | Service | Memory at idle | Under load |
 |---|---|---|
-| SearXNG | 95 MiB | a search asks each engine at once; its caches are in a 64 MiB `/tmp` |
+| SearXNG | 95 MiB | a search asks each engine at once. Its caches are in a 64 MiB `/tmp` |
 | changedetection.io | 61 MiB | one fetch per watch as each falls due, without a browser |
 | PrivateBin | 29 MiB | - |
-| ConvertX | 27 MiB | 113 MiB for six documents through LibreOffice, one at a time (182 MiB two at a time); 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes; each with its page cache and `/tmp` |
-| CyberChef, IT-Tools, BentoPDF | 5, 5 and 3 MiB | each serves files; the work is in the browser |
+| ConvertX | 27 MiB | 113 MiB for six documents through LibreOffice, one at a time (182 MiB two at a time). 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes. Each with its page cache and `/tmp` |
+| CyberChef, IT-Tools, BentoPDF | 5, 5 and 3 MiB | each serves files. The work is in the browser |
 
 So the core needs little: 2 GiB leaves Debian, Docker and the page cache
 their share. ConvertX is the exception. Its converters run in the container,
@@ -84,16 +84,16 @@ it down and start it from Proxmox. The floor matters as much as the ceiling:
 the balloon may take a guest down to its minimum when the host runs short,
 and a tmpfs and a running LibreOffice are memory it cannot hand back.
 
-The images take the disk, unpacked: SearXNG 387 MB, BentoPDF 1.39 GB,
-upstream's 736 MB with the engines and fonts it serves itself, IT-Tools
-565 MB with My IP's data and CyberChef about 185 MB for the core; PrivateBin
-215 MB; changedetection.io 1.66 GB; ConvertX 5.59 GB on its own. Building
-BentoPDF's keeps some 0.6 GB of npm's packages, its fonts and its working
-copy in Docker's build cache, which `docker builder prune` frees and the
-next build takes back. An image a pin moved away from stays on the disk
-until removed (docs/05-operations.md). ConvertX also keeps each upload and
-its result in `CONFIG_ROOT/convertx` for a day, so a few large videos
-converted at once take gigabytes there; `df -h /` shows what is left.
+The images take the disk, unpacked. For the core, SearXNG takes 387 MB,
+BentoPDF 1.39 GB (upstream's is 736 MB, with the engines and fonts it serves
+itself), IT-Tools 565 MB with My IP's data, and CyberChef about 185 MB.
+PrivateBin takes 215 MB, changedetection.io 1.66 GB, and ConvertX 5.59 GB on
+its own. Building BentoPDF's keeps some 0.6 GB of npm's packages, its fonts
+and its working copy in Docker's build cache, which `docker builder prune`
+frees and the next build takes back. An image a pin moved away from stays on
+the disk until removed (docs/05-operations.md). ConvertX also keeps each
+upload and its result in `CONFIG_ROOT/convertx` for a day, so a few large
+videos converted at once take gigabytes there. `df -h /` shows what is left.
 
 ## 3. IPv6 stays in the kernel
 
@@ -105,7 +105,7 @@ refuse, so the kernel keeps IPv6 instead, and `host-prep.sh` refuses one
 without it. Nothing passes over it all the same: Proxmox's firewall for this
 VM (section 6) accepts no IPv6 either way, and `make smoke` fails if a LAN
 host answers the VM over it. That check was never run before release, as
-the test kernel had no IPv6; section 6, step 5 has you see it fail once.
+the test kernel had no IPv6. Section 6, step 5 has you see it fail once.
 
 If `host-prep.sh` says the kernel has no IPv6, the VM was booted with
 `ipv6.disable=1`. Remove that from `GRUB_CMDLINE_LINUX` (and
@@ -125,8 +125,8 @@ every night to `BACKUP_DEST` (docs/05-operations.md). That archive and this
 repository are everything the VM needs to be rebuilt.
 
 This VM has one disk, and the archives are on it, beside what they protect.
-They undo a mistake made in an app - a paste deleted, a watch broken - and
-the weekly drill proves each one restores; they do not outlive the disk. The
+They undo a mistake made in an app (a paste deleted, a watch broken), and
+the weekly drill proves each one restores. They do not outlive the disk. The
 copy that does is off the VM: with `BACKUP_OFFBOX_REMOTE` and
 `BACKUP_AGE_RECIPIENT` both set, `apps-backup-push.timer` encrypts each
 night's archive to the recipient and copies it to an rclone remote. Both are
@@ -143,7 +143,7 @@ rebuild, with the newest archive over it for the nights since the dump.
 **Setting up the off-box copy:**
 
 1. **A key pair, its private half off the VM.** On a machine of your own,
-   `age-keygen -o apps.key`; keep `apps.key` in your password manager, and
+   `age-keygen -o apps.key`. Keep `apps.key` in your password manager, and
    put the public key it prints, `age1...`, in `BACKUP_AGE_RECIPIENT`. The
    VM has `age` and `rclone` once setup's packages step has run.
 2. **A remote, named in root's configuration**: `sudo rclone config`, as the
@@ -153,7 +153,7 @@ rebuild, with the newest archive over it for the nights since the dump.
    and the journal.
 3. **A key that can write, list and read, and cannot delete.** Root on a
    compromised VM reads the same `rclone.conf`, so what keeps the copies is
-   a key that cannot remove them; the gateway's docs/01-install.md,
+   a key that cannot remove them. The gateway's docs/01-install.md,
    "Copying it off the device", argues each permission. On B2, an
    application key restricted to the bucket, with `listBuckets`,
    `listFiles`, `readFiles` and `writeFiles`, and none of `deleteFiles`,
@@ -164,7 +164,7 @@ rebuild, with the newest archive over it for the nights since the dump.
    `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
    `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. Each push
    writes a small probe, `.apps-delete-probe-<time>`, tries to delete it,
-   and fails if it can; the read-back twice a month needs the reads.
+   and fails if it can. The read-back twice a month needs the reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
    expire old versions and the probes, as the push only ever adds.
 5. `make reload`. Its `schedule` step installs the timer, and
@@ -208,8 +208,8 @@ since the dump. Without a dump:
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`;
-if you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
+If you did, the Proxmox console (the VM's Console tab) needs no network at all:
 
 ```bash
 nft delete table inet apps       # Docker's own tables are untouched
@@ -234,7 +234,7 @@ the VM's network device, outside the VM, where nothing the VM runs reaches.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 and its 3128 for Squid, which
   refuses every destination at home, and the public IPv4 internet, listed
   range by range. Every other address in the house, broadcast, multicast and
-  all of IPv6 are dropped. Nothing here signs in to Authentik; the Pi's 443
+  all of IPv6 are dropped. Nothing here signs in to Authentik. The Pi's 443
   is the control `make smoke` opens beside its canary on the Pi's 80.
 - **As itself**: only from `VM_APPS_HOST` and the VM's own MAC, and no DHCP,
   since the address is fixed (section 1).
@@ -272,13 +272,13 @@ grant it.
    Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
    must print that line, and `pve-firewall compile >/dev/null` must print
    nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone; its daemon logs nothing of the kind.
+   it there alone. Its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
-   **Firewall** ticked and VLAN Tag `1`; section 1 creates the VM with both.
+   **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both.
    If Hardware shows the change pending, in orange, shut the VM down and
-   start it from Proxmox; a reboot from inside the VM does not apply it. In
+   start it from Proxmox. A reboot from inside the VM does not apply it. In
    the host's Shell, `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then
-   list VLAN 1 alone; `2-4094` beneath it is the VM still without its tag.
+   list VLAN 1 alone. `2-4094` beneath it is the VM still without its tag.
 5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
    the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,
    does not, and no IPv6 neighbour answers. From a LAN machine outside
@@ -289,7 +289,7 @@ grant it.
    Firewall** to No, which lifts this layer at once while table inet apps
    stays in force, and run `sudo make smoke`: it must name the Pi's 80 and
    each LAN host that answered `ff02::1`. Set it back to Yes and run it
-   again. Linux answers a multicast ping by default; on a LAN where no host
+   again. Linux answers a multicast ping by default. On a LAN where no host
    does, none is named, and the IPv6 line proves nothing there.
 
 Proxmox does not read `.env`. When `VM_APPS_HOST`, `PI_LAN_IP`,

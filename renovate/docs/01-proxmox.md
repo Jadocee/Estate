@@ -8,7 +8,7 @@ nothing else the household runs (docs/decisions.md, its first row).
 The host itself is set up in the gateway's docs/08-proxmox.md: installing
 it, its address, the VLAN-aware bridge, and who may reach its web UI.
 Everything here is done in that web UI, as for the other three VMs, whose
-pages this one follows; where a setting is theirs, the apps VM's
+pages this one follows. Where a setting is theirs, the apps VM's
 docs/01-proxmox.md gives the longer reason.
 
 ## 1. Create the VM
@@ -24,10 +24,10 @@ for itself (the gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | the other VMs', so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
-| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | a lookup of the whole repository peaked at 688 MiB in Renovate's container (docs/records.md), and Debian and Docker take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short; section 2 |
-| OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Docker, Renovate's 2 GB image and its cache, with room for an image's move; section 2 |
+| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | a lookup of the whole repository peaked at 688 MiB in Renovate's container (docs/records.md), and Debian and Docker take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
+| OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Docker, Renovate's 2 GB image and its cache, with room for an image's move. Section 2 |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab; **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address in the web UI; and a VM that stays off misses its Monday (section 7, item 3) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address in the web UI, and a VM that stays off misses its Monday (section 7, item 3) |
 
 In Debian's installer, give root a password, kept in your password
 manager. SSH refuses root once the OS baseline holds it to keys, so the
@@ -47,19 +47,19 @@ systemctl start qemu-guest-agent
 Those clone the repository and run `make setup`, whose first step installs
 the rest, Docker included (docs/02-install.md, section 1).
 
-Give the VM a fixed address - `VM_RENOVATE_HOST`, `192.168.0.24` in the
-examples - outside the router's DHCP pool, and set it in the VM itself,
+Give the VM a fixed address (`VM_RENOVATE_HOST`, `192.168.0.24` in the
+examples) outside the router's DHCP pool, and set it in the VM itself,
 `/etc/network/interfaces` on a netinst install: section 5's firewall passes
-no DHCP. Nothing on the gateway names this address; reserve it on the
+no DHCP. Nothing on the gateway names this address. Reserve it on the
 router all the same (the gateway's docs/05-router.md, section 1), so that
-nothing else is given it. On Proxmox the virtio NIC is `ens18`; that is
+nothing else is given it. On Proxmox the virtio NIC is `ens18`. That is
 `LAN_IF`.
 
 ## 2. Memory and disk
 
 What was measured, on a test host (docs/records.md): Renovate's container
 peaked at 688 MiB and 13 processes over a 46-second lookup of the whole
-repository; its image is 2.01 GB. A run that clones the repository, makes
+repository. Its image is 2.01 GB. A run that clones the repository, makes
 branches and runs `tools/estate.py` after each move has not been measured,
 and may need more (section 7, item 2). Read the first one's peak where it
 shows whole: the VM's **Summary** in the web UI, its memory graph over the
@@ -88,8 +88,8 @@ disk that left the house is revoked in GitHub and made again first.
 ## 4. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`;
-if you did, the Proxmox console (the VM's Console tab) needs no network at
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
+If you did, the Proxmox console (the VM's Console tab) needs no network at
 all:
 
 ```bash

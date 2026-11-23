@@ -2,29 +2,29 @@
 
 ## Before you start
 
-These are yours to decide or supply; nothing here chooses them for you. The
+These are yours to decide or supply. Nothing here chooses them for you. The
 rest of `.env` has working defaults, or is generated.
 
 | Decide or supply | Why | Where it goes |
 |---|---|---|
-| The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it; Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`; the router (the gateway's docs/05-router.md, section 1); the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
-| The gateway's four client secrets | each app that signs in through Authentik refuses to start without its own; a running gateway does not generate them | its `.env`, then `<APP>_SSO_CLIENT_SECRET` here (section 2) |
+| The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`. The router (the gateway's docs/05-router.md, section 1). The VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
+| The gateway's four client secrets | each app that signs in through Authentik refuses to start without its own. A running gateway does not generate them | its `.env`, then `<APP>_SSO_CLIENT_SECRET` here (section 2) |
 | Whether Monica runs | it is on as shipped, unmaintained, and its PHP 8.2 loses security support on 2026-12-31 (README.md, What runs) | `COMPOSE_PROFILES`, and the gateway's `PERSONAL_PROFILES` |
-| Whether openGym runs, and a device for each of you that keeps passkeys | it is on as shipped; each profile signs in with its own passkey, and sign-up stays open until both profiles exist | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_INVITE_ONLY` (section 4, step 7) |
-| Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing; Actual's moves later only in lockstep with the household job | the stack files (section 3) |
-| Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`; Wallos and linkding find an account by its verified address; an administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
-| Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it; Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2; docs/06-household.md, section 3, Privacy) |
+| Whether openGym runs, and a device for each of you that keeps passkeys | it is on as shipped. Each profile signs in with its own passkey, and sign-up stays open until both profiles exist | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_INVITE_ONLY` (section 4, step 7) |
+| Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing. Actual's moves later only in lockstep with the household job | the stack files (section 3) |
+| Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`, Wallos and linkding find an account by its verified address, and an administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
+| Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it. Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2, docs/06-household.md, section 3, Privacy) |
 | Whose address the shared Wallos account is registered with | Wallos links the household's account to the partner whose verified address matches it | Wallos's first visit (section 4, step 3) |
-| A mail provider for Monica: its submission server, a user, an app password, and a From address it lets you send as, or none yet | reminders and invitations; with `log` they go to the log | `MONICA_MAIL_*` (section 4, step 6) |
-| Which of you is A, and each of your names | `HOUSEHOLD_SPLIT` is A's share; the names go into notes and into `IOU <name>` | `HOUSEHOLD_A_NAME`, `HOUSEHOLD_B_NAME` (docs/06-household.md, section 3) |
+| A mail provider for Monica: its submission server, a user, an app password, and a From address it lets you send as, or none yet | reminders and invitations. With `log` they go to the log | `MONICA_MAIL_*` (section 4, step 6) |
+| Which of you is A, and each of your names | `HOUSEHOLD_SPLIT` is A's share. The names go into notes and into `IOU <name>` | `HOUSEHOLD_A_NAME`, `HOUSEHOLD_B_NAME` (docs/06-household.md, section 3) |
 | A's percentage of every shared purchase | rule S and the job split every shared purchase by it | `HOUSEHOLD_SPLIT` |
-| The `Shared` categories, agreed between you | a purchase in one is shared, and a share finds its category in the other budget by name; the shipped list is a proposal | `config/static/household/categories.txt`, before `make household` |
+| The `Shared` categories, agreed between you | a purchase in one is shared, and a share finds its category in the other budget by name. The shipped list is a proposal | `config/static/household/categories.txt`, before `make household` |
 | Each budget's name, and the accounts each of you pays shared purchases from, never a joint account | the job finds each budget by name, and splits only what is paid from a listed account | `HOUSEHOLD_<X>_BUDGET`, `HOUSEHOLD_<X>_ACCOUNTS` (docs/06-household.md, section 4) |
-| One settlement reference you both type on every transfer between you, such as `IOU SETTLE` | rule T knows a settlement by it; each bank prints names its own way | both `HOUSEHOLD_<X>_SETTLE_MATCH` |
-| The day the ledger starts | its first run splits every whole purchase from that day on that is in a `Shared` category or tagged `#theirs`; nothing earlier is touched | `HOUSEHOLD_SINCE` |
+| One settlement reference you both type on every transfer between you, such as `IOU SETTLE` | rule T knows a settlement by it. Each bank prints names its own way | both `HOUSEHOLD_<X>_SETTLE_MATCH` |
+| The day the ledger starts | its first run splits every whole purchase from that day on that is in a `Shared` category or tagged `#theirs`. Nothing earlier is touched | `HOUSEHOLD_SINCE` |
 | An age key pair made on your own machine, its private half kept there and in your password manager | required: `.env` goes into every archive encrypted to it, and the copy off the VM whole | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) |
-| An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the copy off the VM is the only one that outlives the disk; `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 3) |
-| An ntfy topic both of you subscribe to | a failed backup, push, drill, smoke test or mirror is reported there; with one subscriber, only they hear that the ledger stopped | `ALERT_URL` |
+| An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the copy off the VM is the only one that outlives the disk. `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 3) |
+| An ntfy topic both of you subscribe to | a failed backup, push, drill, smoke test or mirror is reported there. With one subscriber, only they hear that the ledger stopped | `ALERT_URL` |
 
 The household job's own Authentik account is made when the ledger is set
 up, and docs/06-household.md, section 3, describes it.
@@ -39,7 +39,7 @@ installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
 [docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
 Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there;
+the key in `../tools/apt-keys/`, each at an exact version and held there,
 and Debian's own, nftables, Python, curl, sudo, the guest agent, age, rclone
 and the rest, each at least the release the list names, newer as
 unattended-upgrades brings it. `make reload` runs it again, so a pin moved
@@ -52,7 +52,7 @@ its containerd with it, only when you say so at the step's prompt.
 run by `make validate`, which otherwise notes that the scripts were only
 parsed.
 
-The operator - the account that runs `setup.sh` and owns `.env` - needs the
+The operator, the account that runs `setup.sh` and owns `.env`, needs the
 Docker socket. Membership of the `docker` group is root-equivalent, so nothing
 here grants it for you:
 
@@ -69,11 +69,11 @@ until all four are in `.env` here. On the Pi, as the gateway's PLAN.md,
 section 0, step 12, gives in full:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
-  here, which the gateway ships empty: while it is, the gateway routes
-  nothing here and watches none of it, so set it, then `make reload` there
-  (the gateway's docs/08-proxmox.md, section 13); `PERSONAL_PROFILES`, a
-  copy of `COMPOSE_PROFILES` here (`people,gym` as both ship); and the four
-  clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
+  here, which the gateway ships empty. While it is, the gateway routes nothing
+  here and watches none of it, so set it, then `make reload` there (the
+  gateway's docs/08-proxmox.md, section 13). It also holds
+  `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`people,gym` as both
+  ship), and the four clients' secrets, `ACTUAL_OIDC_CLIENT_SECRET`,
   `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
   `LINKDING_OIDC_CLIENT_SECRET`. A fresh gateway's setup generates the four
   when it first makes its `.env`, and never after. On a gateway already
@@ -112,10 +112,10 @@ section 0, step 12, gives in full:
   is known to be theirs, set `email_verified: true` in that account's
   attributes, there too. The clients' `Personal email`
   scope passes that attribute on, where Authentik's own sends `false` for
-  everyone; Wallos links its account by a verified address alone, and
+  everyone. Wallos links its account by a verified address alone, and
   linkding finds an account by address, so each partner needs one.
 - **The household job's account**, `actual-bot`, is made when the ledger is
-  set up, after the couple's budgets; docs/06-household.md, section 3,
+  set up, after the couple's budgets. docs/06-household.md, section 3,
   describes it.
 
 Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
@@ -136,7 +136,7 @@ make check-tags
 ```
 
 `make check-tags` needs no `.env`, and reports each pin that has moved
-upstream since it was set; five had on the day they were (AGENTS.md
+upstream since it was set. Five had on the day they were (AGENTS.md
 section 7, item 30). Decide on each now, while no app holds data: read its
 release notes and move its tag in the stack file, or leave it on purpose.
 Actual's pin moves only together with the household job's API and image
@@ -166,15 +166,15 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there; Debian's packages the VM needs at or above their floors; refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set; Compose 2.20+; the socket; and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
-| `env` | you | generates every empty secret; never one bound to a database that already holds data, which it asks root to look for |
+| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
+| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
+| `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
-| `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md); otherwise says there is nothing to prepare |
-| `schedule` | root | the backup, drill and smoke timers; the copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
+| `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
+| `schedule` | root | the backup, drill and smoke timers. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
 | `smoke` | root | proves the result |
 
@@ -198,27 +198,27 @@ section 4, then `sudo make smoke`.
 ## 4. First run, app by app
 
 The order below avoids doing anything twice. Every URL is the gateway's
-route, from any LAN device or WireGuard peer; each asks first for an
+route, from any LAN device or WireGuard peer. Each asks first for an
 Authentik session, which admits the group `personal` alone, then for the
 app's own sign-in. Each partner signs in through Authentik as themselves.
 
-1. **Actual** - `https://budget.${DOMAIN}`. The first account to sign in
+1. **Actual** at `https://budget.${DOMAIN}`. The first account to sign in
    owns the server, its administrator, so the partner meant to own it signs in
    first, at once, through Authentik, the only sign-in Actual offers. Actual
    makes the account at that sign-in. The other partner then signs in the same
    way and is made an ordinary user, as is anyone else Authentik admits
-   (`ACTUAL_USER_CREATION_MODE=login`); each makes their own budget. To share
+   (`ACTUAL_USER_CREATION_MODE=login`). Each makes their own budget. To share
    a budget, its owner opens it and adds the other under **User Access
    Management**. The household ledger keeps two private budgets and shares
    neither (step 8). The owner can open every budget on the server, the
    other partner's included. For privacy between the two of you, neither
    need own it: an Authentik account made for the purpose, in `personal`,
-   signs in first, in a private window, before either partner; then it is
+   signs in first, in a private window, before either partner. Then it is
    removed from `personal` and deactivated, and both of you are ordinary
    users (docs/06-household.md, section 3, Privacy).
 
-   If Actual started while Authentik did not answer it - the gateway still
-   coming up, a name that did not resolve - it has no sign-in method, and
+   If Actual started while Authentik did not answer it (the gateway still
+   coming up, a name that did not resolve), it has no sign-in method, and
    whoever reaches it first could set a password and own it. `make smoke`
    fails that: "Actual is not bootstrapped", or "holds no sign-in method".
    Before anyone has made a budget, start it afresh once Authentik answers,
@@ -237,17 +237,17 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    It then bootstraps OpenID as a first start does, and no password exists.
    With `.migrate` kept, Actual makes an empty account database, runs no
    migration on it, and answers every sign-in with an error while its health
-   check passes; `make smoke` says its account database has no tables.
+   check passes. `make smoke` says its account database has no tables.
    If budgets were made meanwhile, or `make smoke` finds a `password` row,
    export each budget from Actual's **Settings** first, start afresh as
    above, and import them as their owners. That export and import was not
    run here (AGENTS.md section 7).
-2. **Ghostfolio** - `https://wealth.${DOMAIN}`, signing in through
+2. **Ghostfolio** at `https://wealth.${DOMAIN}`, signing in through
    Authentik, its only sign-in offered. The first account is Ghostfolio's
    administrator: the partner meant to be signs in first. To count in
    Australian dollars, the administrator adds the currency under **Admin
    Control > Market Data**, `+`, **Add Currency**, `AUD`, and each partner
-   sets **My Ghostfolio > Settings > Base Currency** to AUD; each new account
+   sets **My Ghostfolio > Settings > Base Currency** to AUD. Each new account
    starts with one account of its own in US dollars, to rename and move to
    AUD. Once both partners have signed in, the administrator switches **User
    Signup** off under **Admin Control > Settings**: until then anyone who
@@ -255,7 +255,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    fails it open. That switch also stops new accounts through Authentik. Make
    no security token in an account's settings: the token sign-in is hidden,
    not removed, and takes one.
-3. **Wallos** - `https://subs.${DOMAIN}`. One account serves the two of you.
+3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of you.
    Before it exists, Wallos sends its first visitor to register it: register
    with the e-mail address of the partner whose Authentik account has
    `email_verified: true`, any username and a long password, which is never
@@ -268,9 +268,9 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    Authentik admitted would be refused. Never switch on **Disable Login** in
    its admin page: it signs every visitor in as that account, and
    `make smoke` fails it.
-4. **linkding** - `https://links.${DOMAIN}`, signing in through Authentik,
+4. **linkding** at `https://links.${DOMAIN}`, signing in through Authentik,
    the form being hidden. Each partner's account is made at their first
-   sign-in, named after their Authentik username, with no password; linkding
+   sign-in, named after their Authentik username, with no password. linkding
    then finds it by e-mail address. No account here may have a password: the
    hidden form still takes one, round Authentik, and `make smoke` fails any
    account that has one. linkding needs no administrator. If you want its
@@ -285,16 +285,16 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    ```
 
    linkding's browser extension and phone apps send an API token, which
-   forward auth refuses; the bookmarklet, a page of its own, works
+   forward auth refuses. The bookmarklet, a page of its own, works
    (AGENTS.md section 7).
-5. **Monica** (`people`) - `https://people.${DOMAIN}`. Register at once: the
+5. **Monica** (`people`) at `https://people.${DOMAIN}`. Register at once: the
    first account can always register, whatever `APP_DISABLE_SIGNUP` says, and
    after it `/register` answers 403, which `make smoke` checks. Then
    **Settings > Security**: turn on two-factor authentication, and add a
-   security key if you have one; Monica's own sign-in comes after Authentik's,
+   security key if you have one. Monica's own sign-in comes after Authentik's,
    and its second factor is its own. To bring the other partner into the same
    account, invite them by email from **Settings > Users**. Their link goes by
-   mail; with `MONICA_MAIL_MAILER=log` the mail is in
+   mail. With `MONICA_MAIL_MAILER=log` the mail is in
    `docker compose logs monica` instead, wrapped quoted-printable, so read the
    key from the database:
 
@@ -308,7 +308,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    checks (`routes/web.php`, `InvitationController::show`): the key alone
    opens it until it is used, run so here. The partner opens it, fills in
    their own name, address and password, and the inviter's address as the
-   check Monica asks for; they are then a second user of the same account,
+   check Monica asks for. They are then a second user of the same account,
    and each turns on their own second factor.
 6. **Monica's mail.** With `log`, reminders and invitations go to the log
    and the dashboard alone. To send them, in `.env`:
@@ -327,10 +327,10 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    The firewall lets Monica's two containers reach 465 and 587 on the
    internet and nowhere else, so `make validate` refuses another port, or a
    private address written as the host. It does not resolve a name, since
-   the VM's resolver may answer otherwise than the containers';
+   the VM's resolver may answer otherwise than the containers'.
    `make smoke` then opens the server from both, and fails one the
    firewall drops, a name that resolves to an address at home among them.
-7. **openGym** (`gym`) - `https://gym.${DOMAIN}`, each of you on your own
+7. **openGym** (`gym`) at `https://gym.${DOMAIN}`, each of you on your own
    phone or computer. Make your profile, and its passkey when asked: the
    passkey is bound to `gym.${DOMAIN}`, works there alone, and stays with
    the device, or with the password manager that syncs it. Once both
@@ -341,7 +341,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    outside the VM, so neither the rest timer's alert nor the workout-day
    reminder can arrive. A device that loses its passkey is given a recovery
    code on the VM (docs/05-operations.md).
-8. **The household ledger** - once both partners have their budgets in
+8. **The household ledger**, once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the
    `HOUSEHOLD_*` values and converges both budgets (section 5 below).
@@ -358,11 +358,11 @@ nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
 The ledger needs both partners' budgets in Actual, and is set up after
 them: docs/06-household.md, section 3, gives each step. In short, the job
 gets an Authentik account, `actual-bot`, which signs in to Actual once, and
-its session goes into `.env` as `HOUSEHOLD_TOKEN`; the account is then
-removed from `personal` and deactivated, and the session keeps working; each
-partner gives it access to their budget; the `HOUSEHOLD_*` values name the
+its session goes into `.env` as `HOUSEHOLD_TOKEN`. The account is then
+removed from `personal` and deactivated, and the session keeps working. Each
+partner gives it access to their budget. The `HOUSEHOLD_*` values name the
 two budgets, their accounts, the split, the settlement reference and the
-first day; `make household` gives both budgets the model, and
+first day. `make household` gives both budgets the model, and
 `HOUSEHOLD_MIRROR=true` with `make reload` installs the timer that, every
 fifteen minutes, splits what was categorised after its import and mirrors
 the shares. `make validate` checks each value's shape once it is set, and
@@ -380,11 +380,11 @@ through Docker's restart keeps the DNS servers it started with.
 After a `git pull` that moves a pin in `../tools/host-packages.txt`,
 `make reload` moves the package with it in its first step. Docker's engine
 moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets; across one, which Docker does not
+`live-restore` `host-prep.sh` sets. Across one, which Docker does not
 support it through, the step stops them first and starts them again after.
 `host-prep.sh` owns five keys of `/etc/docker/daemon.json`,
 `userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, and
-sets each whole; it merges them into what is there, keeping every other key,
+sets each whole. It merges them into what is there, keeping every other key,
 a registry mirror say, and names the keys it kept when it writes. The same
 settings in another layout are left alone and Docker is not restarted. A
 file it cannot read as one JSON object, or one naming a key twice, it

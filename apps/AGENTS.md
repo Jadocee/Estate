@@ -12,32 +12,32 @@ the sibling it is modelled on, and of the gateway's, which both serve.
 
 The household's utilities for one Proxmox VM on the LAN, behind the Raspberry
 Pi that runs gateway/. The Pi terminates TLS, authenticates and
-routes; this VM runs SearXNG, BentoPDF, IT-Tools and CyberChef, and,
+routes. This VM runs SearXNG, BentoPDF, IT-Tools and CyberChef, and,
 optionally, PrivateBin, ConvertX and changedetection.io.
 
-The gateway's design assumes things about the VM that only the VM can
-enforce: that it answers the Pi and nothing else, since most of these apps
-have no sign-in of their own and forward authentication is then the only
-lock; that no container reaches another, since nothing here talks to
-anything but the Pi, the web or nothing; and that only the two services that
-fetch from the web reach anything beyond the VM, and then the web alone.
-Each is enforced by the VM's own firewall; the first again by Proxmox's
-firewall around the VM, the second by Docker as well, and the third, where
-it keeps the LAN out, by Proxmox's too.
+The gateway's design assumes three things about the VM that only the VM can
+enforce. It answers the Pi and nothing else, since most of these apps have no
+sign-in of their own and forward authentication is then the only lock. No
+container reaches another, since nothing here talks to anything but the Pi,
+the web or nothing. Only the two services that fetch from the web reach
+anything beyond the VM, and then the web alone. Each is enforced by the VM's
+own firewall. The first again by Proxmox's firewall around the VM, the second
+by Docker as well, and the third, where it keeps the LAN out, by Proxmox's
+too.
 
 ### Definition of done
 
-- [x] SearXNG, BentoPDF, IT-Tools and CyberChef always; PrivateBin,
+- [x] SearXNG, BentoPDF, IT-Tools and CyberChef always. PrivateBin,
       ConvertX and changedetection.io each behind a Compose profile
 - [x] Published ports admitted from the Pi only, filtered in `forward`
 - [x] No container reaches another: inter-container communication off on
       both networks, and the firewall's drops within each bridge and between
-      the two, through a published port included; proven on scratch
+      the two, through a published port included. Proven on scratch
       networks (section 8)
 - [x] Egress for the two services that fetch from the web, and then TCP 80
       and 443 and UDP 443 to public addresses, with DNS through
-      `DNS_SERVERS` alone; none for the rest
-- [x] Declared networks with pinned bridge names; undeclared bridges dropped,
+      `DNS_SERVERS` alone. None for the rest
+- [x] Declared networks with pinned bridge names. Undeclared bridges dropped,
       and Docker's `docker0` held to DNS and the internet, never home
 - [x] table inet apps walked by `validate.sh` against the model section 3
       records, and loaded beside the running stack in a stand-in house
@@ -46,11 +46,11 @@ it keeps the LAN out, by Proxmox's too.
       every capability dropped and none added
 - [x] SearXNG's settings in git and its key in `.env`: limiter off, image
       proxy on, searches by GET, both locked
-- [x] Secrets generated when empty; neither is bound to stored state
+- [x] Secrets generated when empty. Neither is bound to stored state
 - [x] Nightly consistent backup, weekly non-destructive restore drill, and an
       optional age-encrypted copy off the VM by a key that cannot delete
 - [x] Proxmox's firewall around the VM, printed from `.env` and walked by
-      `validate.sh`; run on no Proxmox host (section 7)
+      `validate.sh`. Run on no Proxmox host (section 7)
 - [x] `validate.sh` and `smoke.sh`, each check seen to fail but those
       section 8 names
 - [x] Every route on the gateway's `chain-household`, each with a
@@ -77,13 +77,13 @@ Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, forwa
                      │         each bridge, between the two, and           │
                      │         through a published port                    │
                      ▼                                                     ▼
-   tcp 80 and 443, udp 443 to the internet;                     ✗ no egress at all
-   DNS to DNS_SERVERS; never the LAN
+   tcp 80 and 443, udp 443 to the internet,                     ✗ no egress at all
+   DNS to DNS_SERVERS, never the LAN
 ```
 
 | Network | Bridge | Subnet, dynamic range | ICC | Internal | Egress the firewall allows |
 |---|---|---|---|---|---|
-| `apps_direct` | `apps-direct` | `172.27.1.0/24`, `172.27.1.128/25` | off | no | TCP 80 and 443 and UDP 443 to public addresses; DNS to `DNS_SERVERS`; nothing at home |
+| `apps_direct` | `apps-direct` | `172.27.1.0/24`, `172.27.1.128/25` | off | no | TCP 80 and 443 and UDP 443 to public addresses, DNS to `DNS_SERVERS`, and nothing at home |
 | `apps_ingress` | `apps-ingress` | `172.27.2.0/24`, `172.27.2.128/25` | off | no | none: it exists so a container can publish a port |
 
 Both lie in `APPS_CONTAINER_RANGE`, `172.27.0.0/16`, which `scripts/lib.sh`
@@ -97,7 +97,7 @@ never an address at home, and to no container (section 5).
 
 ---
 
-## 3. Invariants - do not break these
+## 3. Invariants: do not break these
 
 1. **Every published port binds to `VM_APPS_HOST`**, and only the forward
    chain decides who reaches it. `validate.sh` fails a port on any other
@@ -113,9 +113,9 @@ never an address at home, and to no container (section 5).
    container other than the Pi's, DNAT'd, and any the VM would route from
    one LAN host to another.
 3. **No container reaches another.** Both networks are declared with icc
-   `false` in `APPS_NETWORKS`; `host-prep.sh` creates them with
+   `false` in `APPS_NETWORKS`. `host-prep.sh` creates them with
    `com.docker.network.bridge.enable_icc=false` and refuses an existing one
-   whose bridge, icc, subnet, range or internal flag differ; the template
+   whose bridge, icc, subnet, range or internal flag differ. The template
    drops what enters and leaves each bridge, and both directions between
    the two, which also closes a published port to a container. Traffic
    within a bridge meets either lock only through `br_netfilter`, so
@@ -124,7 +124,7 @@ never an address at home, and to no container (section 5).
    false that the template does not drop within, one with icc true that it
    does, any ordered pair of bridges without its drop, and any rule earlier
    in the forward chain, as nft lists it, that could accept or jump that
-   traffic first; and its walk of the table fails any flow from a container
+   traffic first, and its walk of the table fails any flow from a container
    to another, on its own bridge or across, by address or DNAT'd to a
    published port, a network with icc true exempt within itself alone.
    `smoke.sh` fails a network made with icc on or on another bridge, the
@@ -132,17 +132,17 @@ never an address at home, and to no container (section 5).
    that a probe on any network opens.
 4. **Only SearXNG and changedetection.io reach beyond the VM, and then the
    web alone.** `apps_direct` may send DNS to `DNS_SERVERS`, and TCP 80 and
-   443 and UDP 443 to addresses outside the private set; `apps_ingress` may
+   443 and UDP 443 to addresses outside the private set. `apps_ingress` may
    send nothing. `validate.sh` fails any other service on `apps_direct`
    (`EGRESS` in its invariants), and walks the rendered table, holding each
    declared network to its class in `smoke.sh`'s `EGRESS` and failing any
-   flow to the home ranges, of any protocol, whatever `@private` holds;
+   flow to the home ranges, of any protocol, whatever `@private` holds.
    `smoke.sh` fails `apps_direct` reaching 1.1.1.1's 53, an answer from
    1.1.1.1 directly, or the Pi's 443 or 80, and `apps_ingress` reaching the
    internet, the Pi, the resolvers or a name.
 5. **Networks are external, declared once** in `APPS_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
-   Every service declares its networks; Compose's project default network
+   Every service declares its networks. Compose's project default network
    is an undeclared bridge, and is dropped both ways. Docker's own
    `docker0`, where an ad hoc `docker run` or a `docker build` lands, may
    send DNS to `DNS_SERVERS` and anything to the internet, and nothing to an
@@ -150,7 +150,7 @@ never an address at home, and to no container (section 5).
    network that is not external or not declared, a declared bridge the
    template never names, one it names that nothing declares, and a row
    whose subnet leaves `APPS_CONTAINER_RANGE`, whose range leaves its
-   subnet, or that overlaps another; its walk fails a stand-in undeclared
+   subnet, or that overlaps another. Its walk fails a stand-in undeclared
    bridge that sends anything, or receives anything but the Pi's, and
    `docker0` reaching beyond what it may.
 6. **`userland-proxy: false`**, one of the five keys `host-prep.sh` sets in
@@ -167,7 +167,7 @@ never an address at home, and to no container (section 5).
    profile on, along with privileged mode, a host namespace, a device and an
    unconfined profile. An exception is made in its tables alone (`CAP_ADD`,
    `WRITABLE`, `AS_ROOT`, today all empty) and gets a row in section 5.
-8. **State lives in `CONFIG_ROOT/<service>` and nowhere else; configuration
+8. **State lives in `CONFIG_ROOT/<service>` and nowhere else. Configuration
    comes from `config/static/<service>`, read-only.** `validate.sh` fails a
    named volume, the Docker socket, a mount of another service's tree or of
    `CONFIG_ROOT` whole, a tree `apps_dirs` does not list or one it lists
@@ -183,11 +183,11 @@ never an address at home, and to no container (section 5).
    model** (`PINS` and `ABSENT` in `validate.sh`): SearXNG's and
    changedetection.io's bind address, changedetection.io's version check,
    `file://` and reserved addresses, and ConvertX's registration,
-   unauthenticated use and sharing and plain HTTP; and no `PUID` or `PGID`
+   unauthenticated use and sharing and plain HTTP, and no `PUID` or `PGID`
    given to ConvertX, whose entrypoint would stop on them. `validate.sh`
    fails each other value.
 10. **`.env` is never committed, never archived in plaintext**, and holds
-    plain `KEY=value` lines only; `load_env` parses it literally, never by
+    plain `KEY=value` lines only. `load_env` parses it literally, never by
     sourcing it, and `validate.sh` fails a line Compose and the scripts
     would read differently.
 11. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
@@ -206,11 +206,11 @@ never an address at home, and to no container (section 5).
     `validate.sh` walks it, at the ports and protocols its rules name as
     well as a fixed set that includes every published port, a second time
     with both policies read as ACCEPT, and holds its internet to the
-    complement of table inet apps' private set; `smoke.sh` fails while the
+    complement of table inet apps' private set. `smoke.sh` fails while the
     host does not enforce it (section 5).
 14. **The VM's kernel keeps IPv6, and nothing passes over it.** BentoPDF's,
     IT-Tools' and PrivateBin's nginx listen on `[::]:8080` and stop at start
-    without it; Proxmox's firewall for the VM accepts no IPv6 either way.
+    without it. Proxmox's firewall for the VM accepts no IPv6 either way.
     `host-prep.sh` refuses a kernel without `/proc/sys/net/ipv6`, and
     `smoke.sh` fails when a LAN host answers the VM on `ff02::1`, which
     `ping` hears only because the input chain accepts ICMPv6 echo replies on
@@ -219,7 +219,7 @@ never an address at home, and to no container (section 5).
 15. **The input chain drops by default, and admits SSH from `@ssh_from`
     alone, on `LAN_IF`**: the Pi and `ADMIN_SUBNET`. Beyond SSH it accepts
     established connections, loopback, the ICMP types it lists and DHCP's
-    answer; nothing else from the LAN, and nothing from a container,
+    answer. Nothing else from the LAN, and nothing from a container,
     reaches a service on the VM itself. `smoke.sh` cannot see this chain
     from the VM, and `firewall.sh` checks only the Pi's accept, so
     `validate.sh` walks it: it fails the chain's policy anything but drop,
@@ -236,11 +236,11 @@ never an address at home, and to no container (section 5).
 
 This VM is new. Until 2026-10-09 the gateway carried a placeholder
 for this VM, a route `apps.${DOMAIN}` on `chain-admin` to
-`${VM_APPS_HOST}:8080`; that route, its monitor, its tile and its Authentik
+`${VM_APPS_HOST}:8080`. That route, its monitor, its tile and its Authentik
 application are gone, replaced by a route per service here. The gateway
 points at this directory, as it does at media/, and compares what it
 must agree with from its own `validate.sh` whenever this directory sits
-beside it, as in a full clone (`APPS_REPO`, default `../apps`); an absent
+beside it, as in a full clone (`APPS_REPO`, default `../apps`). An absent
 directory or `.env` is a note there, naming what was not compared. This
 was a repository of its own from 2026-10-09 to 2026-11-06, when the owner
 chose one repository for the estate.
@@ -255,7 +255,7 @@ The contract, all of it:
   (`- ${VM_APPS_HOST:?...}:HOST:CONTAINER`): 8080 SearXNG, 8081 BentoPDF,
   8082 IT-Tools, 8083 CyberChef, 8084 PrivateBin, 8085 ConvertX, 8086
   changedetection.io. A port written any other way reads there as one this
-  VM does not publish; this repository's `validate.sh` fails one before the
+  VM does not publish. This repository's `validate.sh` fails one before the
   gateway does.
 - Each Compose service name here is the gateway's router, service and Uptime
   Kuma monitor key, and each health path its Traefik health check and
@@ -265,8 +265,8 @@ The contract, all of it:
   `validate.sh` compares the keys, paths, ports and profiles, and fails a
   monitor whose port belongs to another service.
 - SearXNG's `SEARXNG_BASE_URL` and changedetection.io's `BASE_URL` name
-  `search.${DOMAIN}` and `watch.${DOMAIN}`, the gateway's routes to them;
-  its `validate.sh` checks each app's own address against its route.
+  `search.${DOMAIN}` and `watch.${DOMAIN}`, the gateway's routes to them.
+  Its `validate.sh` checks each app's own address against its route.
 - Every route is on `chain-household`: headers, `lan-only`, compress and
   Authentik forward auth, with no rate limit. Each has a forward-auth
   provider and application of its own in the gateway's
@@ -288,7 +288,7 @@ The contract, all of it:
   destination at home (the gateway's `internal_dst`). `smoke.sh` proves
   Proxmox's firewall around this VM by the first, the Pi's 80 timing out
   for this VM alone, with the Pi's 443, which that firewall grants, as the
-  control; the firewall grants 3128 on the strength of the second.
+  control. The firewall grants 3128 on the strength of the second.
 - The gateway's recovery tools, Traefik's dashboard, AdGuard and wg-easy,
   answer the LAN with no second factor, and refuse `VM_APPS_HOST` by its
   address: its `recovery-refused` answers 418 at `traefik.`, `dns.` and
@@ -300,7 +300,7 @@ The contract, all of it:
 
 ---
 
-## 5. Decisions already made - do not silently revert
+## 5. Decisions already made: do not silently revert
 
 Each decision, why it stands and what a naive change would break is now
 [docs/decisions.md](docs/decisions.md), one row each, under this number, so
@@ -312,15 +312,16 @@ behaviour a row describes updates that row in the same commit.
 
 ## 6. Conventions
 
-- **Comments** convey intent; no narration of what a line obviously does.
-- **Australian English** in prose, and the media VM's typography: a
-  spaced hyphen, never an em dash, and "section N", never a section sign.
-- **Pins** are exact releases; `make check-tags` reports drift, a dated
+- **Comments** convey intent. No narration of what a line obviously does.
+- **Australian English** in prose, and the estate's typography (the root
+  AGENTS.md, section 5): no dash between clauses, a spaced hyphen
+  included, no semicolon, and "section N", never a section sign.
+- **Pins** are exact releases. `make check-tags` reports drift, a dated
   tag by its date (section 5), the smoke test's probe included, which it
   reads from `scripts/smoke.sh`'s `PROBE=` line. A tag that names only a
   line counts once that line has a release: the personal VM's Valkey
   `9.2-alpine` was a release candidate's alias. Holds live in `HELD` in <!-- not a pin -->
-  `check-tags.sh`, beside the pin and in section 5; there are none today,
+  `check-tags.sh`, beside the pin and in section 5. There are none today,
   SearXNG's over the builds of 2026-10-09 having ended with its move on
   2026-10-17. A hold names the newest tag it covers, a dated one by its day,
   so a release after it is reported again. Since 2026-10-23
@@ -333,13 +334,13 @@ behaviour a row describes updates that row in the same commit.
   memory. Each row above names the file it came from.
 - **Secrets** come from `.env` only, never a stack file, a template or
   `config/static`.
-- **Optional services** are Compose profiles, never commented out; a
+- **Optional services** are Compose profiles, never commented out. A
   service carries one profile at most, which the gateway's monitor waits
   for.
 - **Exceptions** are made in `validate.sh`'s tables alone, with a row in
   section 5.
-- **Scripts**: `setup.sh` is the install order and the only place it exists;
-  a script is either a step, a scheduled unit or listed in `validate.sh`'s
+- **Scripts**: `setup.sh` is the install order and the only place it exists.
+  A script is either a step, a scheduled unit or listed in `validate.sh`'s
   `outside` array.
 
 ### Workflow for any change
@@ -365,5 +366,5 @@ Read the open ones before changing what they name.
 The records of what was run and what it showed, from the first stand-in of
 the house to the pin moves of 2026-11-06, are now
 [docs/records.md](docs/records.md), verbatim and in the order they were
-written, so a reference to section 8 reads there. New records go at its end;
-this file keeps what is true now.
+written, so a reference to section 8 reads there. New records go at its end.
+This file keeps what is true now.

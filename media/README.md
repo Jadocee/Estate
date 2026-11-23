@@ -9,7 +9,7 @@ from outside the house, the stack is reached over WireGuard, under the private
 `${DOMAIN}`. Jellyfin signs its users in through the gateway's Authentik, with
 a second factor, and a television or phone app by Quick Connect.
 
-The gateway authenticates, terminates TLS and routes; this directory runs
+The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
 assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
 that the download side has no path to the internet but the tunnel.
@@ -18,7 +18,7 @@ that the download side has no path to the internet but the tunnel.
 
 | Service | Profile | Reaches the internet | Route on the gateway |
 |---|---|---|---|
-| gluetun | core | owns the tunnel | – |
+| gluetun | core | owns the tunnel | none |
 | qBittorrent | core | tunnel | `qbit.${DOMAIN}`, chain-admin |
 | Prowlarr | core | tunnel | `prowlarr.${DOMAIN}`, chain-admin |
 | Sonarr, Radarr | core | tunnel | `sonarr`, `radarr`, chain-admin |
@@ -30,8 +30,8 @@ that the download side has no path to the internet but the tunnel.
 | autobrr | `autobrr` | tunnel | `autobrr.${DOMAIN}`, chain-admin |
 | Dispatcharr | `iptv` | tunnel | `iptv.${DOMAIN}`, chain-admin |
 | Seerr | `requests` | direct, internet only | `requests.${DOMAIN}`, chain-internal |
-| Unpackerr, Decluttarr | `unpack`, `declutter` | none | – |
-| Janitorr | `janitorr` | none | – |
+| Unpackerr, Decluttarr | `unpack`, `declutter` | none | none |
+| Janitorr | `janitorr` | none | none |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
 | qui, a web interface for qBittorrent | `qui` | none | `qui.${DOMAIN}`, chain-admin |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
@@ -39,7 +39,7 @@ that the download side has no path to the internet but the tunnel.
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
 | Dozzle's agent, and its socket proxy | `logs` | none | none: the gateway's Dozzle dials it, at `logs.${DOMAIN}` |
 
-`COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
 
 ## How it fits together
@@ -168,7 +168,7 @@ make sso          # Jellyfin's sign-in through Authentik, once .env holds the ga
 make dashboard    # Homarr as config/static/homarr/dashboard.yaml declares it
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak
-make backup       # CONFIG_ROOT now; nightly on a timer
+make backup       # CONFIG_ROOT now, and nightly on a timer
 make drill        # prove the newest backup restores, touching nothing
 make check-tags   # report pins that have moved upstream
 ./scripts/check-tags.sh --min-age 3 --json   # the same, as the Pi's dashboard reads it
@@ -192,7 +192,7 @@ config/
   static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
   static/qui/             qui's configuration file, read-only
   templates/              rendered by scripts/render.sh from .env
-scripts/                  setup.sh owns the install order; each script says what it does
+scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
   01-proxmox.md           the VM: disks, storage, GPU passthrough, backups
   02-install.md           installing, and each app's first run
@@ -206,16 +206,16 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 The five repositories' architecture review, what holds, its findings
 ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md);
-those that reach this VM are AGENTS.md section 7, item 45.
+[docs/architecture-review.md](../docs/architecture-review.md).
+Those that reach this VM are AGENTS.md section 7, item 45.
 
 The gateway's routes and their chains are in the gateway's
 `config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
-`*.${DOMAIN}` to the Pi, in its AdGuard; its
+`*.${DOMAIN}` to the Pi, in its AdGuard. Its
 `make validate` compares the ports those routes use with the ones this stack
 publishes with this directory beside it, in the same repository, and its
 monitors' health paths and profiles with this stack's services. The two share
 four values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
-which Jellyfin and Authentik are found; and the gateway's `MEDIA_PROFILES` is
+which Jellyfin and Authentik are found, and the gateway's `MEDIA_PROFILES` is
 this `.env`'s `COMPOSE_PROFILES`.

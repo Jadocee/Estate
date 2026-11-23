@@ -4,31 +4,31 @@
 
 | Service | Container | Port | Egress | Sees of DATA_ROOT |
 |---|---|---|---|---|
-| gluetun | `media-gluetun` | publishes the namespace's ports | the tunnel, and only it | – |
+| gluetun | `media-gluetun` | publishes the namespace's ports | the tunnel, and only it | none |
 | qBittorrent | `media-qbittorrent` | 8080 | tunnel, bound to `wg0` | `torrents/` |
-| Prowlarr | `media-prowlarr` | 9696 | tunnel | – |
-| FlareSolverr | `media-flaresolverr` | 8191, loopback only | tunnel | – |
+| Prowlarr | `media-prowlarr` | 9696 | tunnel | none |
+| FlareSolverr | `media-flaresolverr` | 8191, loopback only | tunnel | none |
 | Sonarr | `media-sonarr` | 8989 | tunnel | all of it, at `/data` |
 | Radarr | `media-radarr` | 7878 | tunnel | all of it, at `/data` |
 | Lidarr | `media-lidarr` | 8686 | tunnel | all of it, at `/data` |
 | Bookshelf | `media-bookshelf` | 8787 | tunnel | all of it, at `/data` |
 | Bazarr | `media-bazarr` | 6767 | tunnel | `media/` |
-| autobrr | `media-autobrr` | 7474 | tunnel | – |
-| Dispatcharr | `media-dispatcharr` | 9191 | tunnel | – |
+| autobrr | `media-autobrr` | 7474 | tunnel | none |
+| Dispatcharr | `media-dispatcharr` | 9191 | tunnel | none |
 | Jellyfin | `media-jellyfin` | 8096 | internet only, and Authentik on the Pi's 443 | `media/`, read-only |
-| Seerr | `media-seerr` | 5055 | internet only | – |
-| Profilarr | `media-profilarr` | 6868 | internet only | – |
+| Seerr | `media-seerr` | 5055 | internet only | none |
+| Profilarr | `media-profilarr` | 6868 | internet only | none |
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
-| Jellystat | `media-jellystat` | 3000 | none | – |
-| Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | – |
+| Jellystat | `media-jellystat` | 3000 | none | none |
+| Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | none |
 | qui | `media-qui` | 7476 | none | `torrents/` |
-| Dozzle's agent | `media-dozzle-agent` | 7007 | none | – |
-| Unpackerr | `media-unpackerr` | – | none | `torrents/` |
-| Decluttarr | `media-decluttarr` | – | none | – |
-| Janitorr | `media-janitorr` | – | none | all of it, at `/data` |
-| Jellystat's Postgres | `media-jellystat-db` | – | none, `media_db` only | – |
-| config-render | `media-config-render` | – | no network at all | – |
-| the agent's socket proxy | `media-dozzle-socket-proxy` | – | no network at all | – |
+| Dozzle's agent | `media-dozzle-agent` | 7007 | none | none |
+| Unpackerr | `media-unpackerr` | none | none | `torrents/` |
+| Decluttarr | `media-decluttarr` | none | none | none |
+| Janitorr | `media-janitorr` | none | none | all of it, at `/data` |
+| Jellystat's Postgres | `media-jellystat-db` | none | none, `media_db` only | none |
+| config-render | `media-config-render` | none | no network at all | none |
+| the agent's socket proxy | `media-dozzle-socket-proxy` | none | no network at all | none |
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
 anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
@@ -38,34 +38,33 @@ sign-in, from its fixed address to the Pi's 443.
 ## Reaching one service from another
 
 Every service answers to its own name on `media_apps`, including the ones
-inside gluetun's namespace, which gluetun carries as aliases, but five:
-Tdarr, on `media_direct` alone, which nothing in the stack calls; Jellystat's
-Postgres, on `media_db`, which only Jellystat reaches; Dozzle's agent, on
-`media_ingress` alone, which only the Pi calls; and config-render and the
-agent's socket proxy, which have no network. So `http://<service>:<port>`
-works from anywhere in the stack, and is what every setting below uses unless
-noted. Never
+inside gluetun's namespace, which gluetun carries as aliases, but five. Tdarr
+is on `media_direct` alone, which nothing in the stack calls. Jellystat's
+Postgres is on `media_db`, which only Jellystat reaches. Dozzle's agent is on
+`media_ingress` alone, which only the Pi calls. config-render and the agent's
+socket proxy have no network. So `http://<service>:<port>` works from anywhere
+in the stack, and is what every setting below uses unless noted. Never
 `VM_MEDIA_HOST` and a published port: those are the Pi's way in, and the VM's
 firewall drops a container's connection to one, which would otherwise reach
 the app round the gateway's forward authentication (docs/04-security.md).
 
 | From | To | Address |
 |---|---|---|
-| any \*arr | qBittorrent | `localhost:8080` - same namespace, no name lookup |
+| any \*arr | qBittorrent | `localhost:8080`: same namespace, no name lookup |
 | any \*arr | Jellyfin | `jellyfin:8096` |
 | Prowlarr | an \*arr | `http://sonarr:8989`, and Prowlarr itself as `http://prowlarr:9696` |
-| Prowlarr | FlareSolverr | `http://localhost:8191` - loopback is the only way in |
+| Prowlarr | FlareSolverr | `http://localhost:8191`: loopback is the only way in |
 | Bazarr | Sonarr, Radarr | `localhost:8989`, `localhost:7878` |
-| autobrr | qBittorrent, Sonarr, Radarr | `localhost:8080`, `localhost:8989`, `localhost:7878` - same namespace |
+| autobrr | qBittorrent, Sonarr, Radarr | `localhost:8080`, `localhost:8989`, `localhost:7878`: same namespace |
 | Profilarr | Sonarr, Radarr | `http://sonarr:8989`, `http://radarr:7878` |
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
-| Homarr | Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr, Jellystat | `http://sonarr:8989`, `http://jellyfin:8096` and so on, each with its key from `.env` - set by `make dashboard` |
+| Homarr | Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr, Jellystat | `http://sonarr:8989`, `http://jellyfin:8096` and so on, each with its key from `.env`: set by `make dashboard` |
 | Homarr | each app it shows, for its status dot | the path the app's own healthcheck asks, by name |
 | Homarr | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/homarr/`, through the Pi: `extra_hosts` pins the name to `PI_LAN_IP` |
-| qui | qBittorrent | `http://qbittorrent:8080`, with `QBITTORRENT_API_KEY` - given once in qui's UI |
+| qui | qBittorrent | `http://qbittorrent:8080`, with `QBITTORRENT_API_KEY`: given once in qui's UI |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
 The rendered configurations list only what their profiles enable: Decluttarr
@@ -77,13 +76,13 @@ must be called `qBittorrent` in the \*arrs, which Decluttarr checks.
 
 **gluetun.** The WireGuard client and the namespace's firewall. DNS inside the
 namespace goes to gluetun's own resolver on 127.0.0.1 and from there over DNS
-over TLS through the tunnel; sibling names are answered by Docker's resolver,
+over TLS through the tunnel. Sibling names are answered by Docker's resolver,
 which gluetun forwards local names to. Its control server listens on loopback
 only, and `config/static/gluetun/auth.toml` grants nothing but the version
 route. `config/static/gluetun/post-rules.txt` keeps Dispatcharr's internal
 servers and FlareSolverr off `media_apps`.
 
-**Port forwarding.** Mullvad offers none; everything still works, seeding
+**Port forwarding.** Mullvad offers none. Everything still works, seeding
 less. A provider with a static port (AirVPN): set `FIREWALL_VPN_INPUT_PORTS`
 and `TORRENT_PORT` to it. qBittorrent takes it from its configuration file
 only, so on a running stack `make reload` stops at its `seed` step until, with
@@ -93,7 +92,7 @@ and gluetun hands each new port to qBittorrent through `qbittorrent-port.sh`
 and qBittorrent's API key.
 
 **qBittorrent 5.3.** Answers a login with 204 and no body where releases
-before 5.2 said "Ok."; Sonarr 4.0.20's client accepts it (tested). Its API
+before 5.2 said "Ok.". Sonarr 4.0.20's client accepts it (tested). Its API
 key (`QBITTORRENT_API_KEY`) opens the API but not the web UI. It keeps its
 web UI's settings, the account and key among them, in a `[WebUI]` section of
 their own, and moves an older configuration's there as it first starts on
@@ -107,10 +106,10 @@ default, so each torrent stops the moment it completes. Sonarr and Radarr
 then find it complete and past its limit: they import it by moving the file,
 a rename on the one filesystem, and, with Remove Completed on as it is by
 default, remove the torrent and whatever is left of it. A ratio of 1 would
-seed each torrent until it had uploaded its own size; empty seeds without
+seed each torrent until it had uploaded its own size. Empty seeds without
 limit. `make seeding` applies a change and `make smoke` compares it daily. On
 a running install, whatever was seeding stops within ten seconds, and the
-\*arrs then remove the torrents they grabbed; the library keeps its
+\*arrs then remove the torrents they grabbed. The library keeps its
 hardlinked copies.
 
 - **A public torrent never seeds.** Anyone can join its swarm, so with the
@@ -121,7 +120,7 @@ hardlinked copies.
   reaches a limit, or by a time limit matched as all, which keeps it seeding
   until that time too. `make seeding` holds the global matching at any, and
   fails too while an enabled public indexer in Prowlarr has a Seed Ratio,
-  which the \*arrs would hand each of its torrents; a semi-private indexer's
+  which the \*arrs would hand each of its torrents. A semi-private indexer's
   is noted, and so is a private tracker's torrent that seeds on.
 - **Private trackers** count seeding against the account, and a torrent that
   stops as it completes is a hit-and-run. Give each private indexer a Seed
@@ -157,14 +156,14 @@ hardlinked copies.
   for one synced from Prowlarr, and with no such indexer, none. Radarr and
   Lidarr were not read, and are presumed the same.
 - **A force-started torrent** ignores every share limit. Keep the \*arrs'
-  qBittorrent client at Initial State "Started"; the check fails while one
+  qBittorrent client at Initial State "Started". The check fails while one
   seeds.
 - **The time limits stay off**, and are switched off again if set in
   qBittorrent's options. The \*arrs pass only what an indexer sets, and never
   the inactive-seeding limit, so a global time limit would cut a private
   tracker's seeding short whatever its indexer says.
 - Uploading while a torrent downloads is how BitTorrent trades pieces, not
-  seeding; capping it would slow every download.
+  seeding. Capping it would slow every download.
 
 **qui**, with the `qui` profile, is autobrr's web interface for qBittorrent,
 at `qui.${DOMAIN}`: quicker than qBittorrent's own on a long list, with
@@ -183,7 +182,7 @@ turns off what it would fetch: its release check from api.autobrr.com, its
 self-update from GitHub and each tracker's icon from the tracker's site. Its
 configuration file is the repository's `config/static/qui/config.toml`,
 read-only, whose allow list names nothing that can exist, so its External
-Programs start nothing, by hand or from an automation; `make validate` holds
+Programs start nothing, by hand or from an automation. `make validate` holds
 all of it.
 
 It sees qBittorrent's downloads, `torrents/`, at qBittorrent's own path,
@@ -202,14 +201,14 @@ a forced start, as it judges any other client's (seeding, above).
 2025. It still reports itself as Readarr, which is what Decluttarr and
 Unpackerr expect.
 
-**Seerr** replaced Jellyseerr when Overseerr and Jellyseerr merged; a
+**Seerr** replaced Jellyseerr when Overseerr and Jellyseerr merged. A
 Jellyseerr configuration directory migrates in place.
 
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it a
 closed beta not ready for production.
 
 **Tdarr** runs with its own authentication on (`auth`), which it shipped
-without until 3.00.00; its internal node presents `TDARR_API_KEY`, which the
+without until 3.00.00. Its internal node presents `TDARR_API_KEY`, which the
 server is seeded with, or the server refuses it. Its administrator is `admin`,
 which it makes at its first start with that key as the password, and it takes
 no registration. It uses the FFmpeg 7 its image carries. The old stack's
@@ -227,15 +226,15 @@ jsDelivr first.
 **FlareSolverr** runs one too (images/flaresolverr): upstream's with
 Debian's current packages over it, Chromium among them, and a browser that
 checks certificates, where upstream's takes any. `make check-tags` names a
-newer Chromium in Debian's security archive; moving the Dockerfile's
+newer Chromium in Debian's security archive. Moving the Dockerfile's
 `CHROMIUM_FLOOR` to it rebuilds the image.
 
 **Janitorr** deletes media. Its policy is `config/templates/janitorr/`, in this
-repository, where a change is versioned; it runs in dry-run mode until
+repository, where a change is versioned. It runs in dry-run mode until
 `JANITORR_DRY_RUN=false`.
 
 **Invitations** are the gateway's, not a service here. Its `make invite`
-prints a link that works once and expires; the person who opens it chooses a
+prints a link that works once and expires. The person who opens it chooses a
 username and password, enrols a second factor, and becomes an Authentik
 account in `jellyfin-users`, which Jellyfin's sign-in admits and nothing
 else does. The link opens on the LAN or over WireGuard only, since nothing
@@ -252,9 +251,9 @@ Authentik" to the login page. The provider's settings are the script's: change
 them in `.env`, not on the plugin's page, where a rewrite would undo them. A
 rewrite carries the plugin's links from Authentik accounts to Jellyfin users
 with it, because the plugin replaces a provider's configuration whole.
-Browsers sign in through Authentik; television and phone apps by Quick
-Connect, approved from a signed-in browser; Seerr through Jellyfin, by the
-same Quick Connect.
+Browsers sign in through Authentik, and television and phone apps by Quick
+Connect, approved from a signed-in browser. Seerr signs in through Jellyfin,
+by the same Quick Connect.
 
 **Single-sign-on accounts** appear in Jellyfin as `sso-<username>`: the
 Authentik username, prefixed. The gateway's Authentik adds the prefix to the
@@ -264,7 +263,7 @@ sign-in. The prefix keeps a username chosen at an invitation from landing on
 the local administrator or on any other local account. So no local account may
 be named `sso-` anything, in upper or lower case: the person with the matching
 Authentik username would sign in as it, and keep it. `make sso` and the smoke
-test fail such an account by name; rename or delete it. The accounts the
+test fail such an account by name. Rename or delete it. The accounts the
 plugin makes refuse every password, an empty one included, so they sign in
 through Authentik or Quick Connect only. Saving one on its user page in the
 dashboard, a rename included, undoes that until `make sso` runs, and one made
@@ -286,7 +285,7 @@ the Chromaprint in Jellyfin's FFmpeg, and by chapter names and black frames.
   segments, and since Jellyfin 10.10 it changes nothing in Jellyfin's web
   pages. Each device skips, or offers a skip button, as its **Settings >
   Playback > Media Segment Actions** say. The default is *Ask to Skip* for
-  intros and credits; it is kept per device.
+  intros and credits. It is kept per device.
 - **Leaving a library out.** Untick Intro Skipper under the library's
   **Media segment providers**.
 - **Removing it.** `JELLYFIN_INTRO_SKIPPER=false`, then `make plugins`.
@@ -309,7 +308,7 @@ setting, held to Homarr's default where the file says nothing, its
 background jobs, held on and at Homarr's own schedules, and its assistant,
 held off, which Homarr seeds on, asking its own hosted model provider.
 `make dashboard` applies the file, as the `dashboard` step of `make setup` and
-`make reload` does; `make smoke` runs `homarr.sh --check`, which names every
+`make reload` does. `make smoke` runs `homarr.sh --check`, which names every
 difference in all of that and changes nothing. Trusted certificates, custom
 widgets, the assistant's other settings and uploaded images other than the
 header image are not read. A
@@ -317,26 +316,26 @@ change made in Homarr's own UI is undone by the next reload: to change a
 board, edit the file and run `make dashboard`. Positions are cells on a
 12-column layout, and a 3-column one for phones. `homarr.sh --expected` prints
 the file as it resolves with this `.env`'s profiles, and refuses one it could
-not converge; `make validate` runs it.
+not converge. `make validate` runs it.
 
 - **Who sees what.** Homarr takes each person's groups from Authentik at every
-  sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, a
-  calendar of what the \*arrs expect, Jellystat's count of the last 30
-  days' plays by kind, and what the server costs to run. `gateway-admins`
-  view it too, and land on the admin board: qBittorrent's downloads, which
-  they may pause, resume and remove; Prowlarr's indexers, which they may
-  test; the calendar and what is missing; who is watching what in Jellyfin,
-  and what it added last; everyone's requests in Seerr, which they may
-  approve or decline, and their counts; Bazarr's missing subtitles;
-  autobrr's pushes; and a link to every admin app the profiles enable.
-  Their group holds one permission, to act through every integration, and
-  no group holds another, so nobody changes a board, an app or an
-  integration from the UI. Requests are made in Seerr, as each person:
-  Homarr asks Seerr with its administrator key, so whatever is requested,
-  approved or declined through Homarr is done as Seerr's first user.
-  Whoever may view a board may read everything Homarr can ask of each
-  integration on it, through any widget, so Jellyfin and Seerr stay on the
-  admin board: `make validate` refuses either on a board anyone else views.
+  sign-in. `jellyfin-users` view the media board: Jellyfin, Seerr, a calendar
+  of what the \*arrs expect, Jellystat's count of the last 30 days' plays by
+  kind, and what the server costs to run. `gateway-admins` view it too, and
+  land on the admin board. It shows qBittorrent's downloads, which they may
+  pause, resume and remove, and Prowlarr's indexers, which they may test. It
+  shows the calendar and what is missing, who is watching what in Jellyfin,
+  and what it added last. It shows everyone's requests in Seerr, which they
+  may approve or decline, with their counts, Bazarr's missing subtitles and
+  autobrr's pushes, and it links every admin app the profiles enable. Their
+  group holds one permission, to act through every integration, and no group
+  holds another, so nobody changes a board, an app or an integration from the
+  UI. Requests are made in Seerr, as each person: Homarr asks Seerr with its
+  administrator key, so whatever is requested, approved or declined through
+  Homarr is done as Seerr's first user. Whoever may view a board may read
+  everything Homarr can ask of each integration on it, through any widget, so
+  Jellyfin and Seerr stay on the admin board: `make validate` refuses either
+  on a board anyone else views.
 - **Keys made in each app.** Jellyfin's, Seerr's, Jellystat's, autobrr's
   and Bazarr's keys exist only once each has started:
   `JELLYFIN_API_KEY`, `SEERR_API_KEY`, `JELLYSTAT_API_KEY`,
@@ -349,16 +348,16 @@ not converge; `make validate` runs it.
   in Jellyfin fails `make smoke`, and `make dashboard` stores `.env`'s
   again. Tdarr and gluetun are not read: Tdarr is on `direct` alone, and
   gluetun's control server answers on its own loopback.
-- **What it costs.** Under the calendar, the media board shows what the
-  server costs to run, in Australian dollars per month and per year:
-  electricity, from each device's average draw and the bill's tariff; the
-  subscriptions; and the hardware, spread over the years it is expected to
-  last. The figures are `costs:` in `config/static/homarr/dashboard.yaml`
-  and `homarr.sh` works the table out from them, so a change is a figure
-  there, `as_at` moved to the day, and `make dashboard`. A figure left
-  `null` shows as a dash and is left out of every total, and `make validate`
-  lists each one. Everyone who views the media board sees the table,
-  outside users included.
+- **What it costs.** Under the calendar, the media board shows what the server
+  costs to run, in Australian dollars per month and per year. It counts
+  electricity, from each device's average draw and the bill's tariff, the
+  subscriptions, and the hardware, spread over the years it is expected to
+  last. The figures are `costs:` in `config/static/homarr/dashboard.yaml` and
+  `homarr.sh` works the table out from them, so a change is a figure there,
+  `as_at` moved to the day, and `make dashboard`. A figure left `null` shows
+  as a dash and is left out of every total, and `make validate` lists each
+  one. Everyone who views the media board sees the table, outside users
+  included.
 - **Its look** is `config/static/homarr/custom.css`, Homarr's custom CSS,
   which `css:` in `dashboard.yaml` names: an aurora behind the page, a
   frosted header, glass cards that lift on hover inside a turning gradient
@@ -368,7 +367,7 @@ not converge; `make validate` runs it.
   included, so everyone sees it. To change the look, edit the file and run
   `make dashboard`. `make validate` refuses a file Homarr would not keep
   whole, over 16,384 characters, or one holding `</`, which could end its
-  `<style>` early; `make smoke` names a CSS changed in Homarr's settings by
+  `<style>` early. `make smoke` names a CSS changed in Homarr's settings by
   its length and the start of its SHA-256, which `sha256sum` prints for the
   file.
 - **Its header** is the household's purplecoral banner, across the top of each
@@ -379,7 +378,7 @@ not converge; `make validate` runs it.
   when it is uploaded, so `make dashboard` uploads it as one of
   `homarr-converge`'s own images, named for its content, ends the custom CSS
   with a rule naming that address, and removes the image it replaced once
-  Homarr holds the CSS that has moved off it; the banner rule in `custom.css`
+  Homarr holds the CSS that has moved off it. The banner rule in `custom.css`
   draws it, and draws nothing without that rule. To change it, replace the
   file, or name another PNG, JPEG, WebP, GIF or SVG of up to 32 MiB, and run
   `make dashboard`. Homarr cleans an SVG as it serves it, and keeps only the
@@ -402,7 +401,7 @@ not converge; `make validate` runs it.
   `make dashboard` fails on it, naming the remedy.
 - **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
   ends its session and the gateway's for `mediahub.${DOMAIN}`, and shows
-  Authentik's page, whose "Log out of authentik" ends Authentik's own; until
+  Authentik's page, whose "Log out of authentik" ends Authentik's own. Until
   then, the next visit signs straight back in. Someone removed from a group
   keeps that group's boards until their next sign-in, at most 12 hours
   later.
@@ -433,7 +432,7 @@ out, and run `make reload` on both, this VM first.
 
 **The LDAP outpost** is gone. Its binds used the bare username, while single
 sign-on's accounts are `sso-<username>`, so each person had two Jellyfin
-accounts; its provider and outpost were made by hand in Authentik, outside the
-gateway's blueprints; and a bind cannot enrol a second factor. Browsers sign
+accounts. Its provider and outpost were made by hand in Authentik, outside the
+gateway's blueprints, and a bind cannot enrol a second factor. Browsers sign
 in through the SSO plugin, and television and phone apps by Quick Connect.
 docs/05-operations.md says what to remove from a VM that ran it.

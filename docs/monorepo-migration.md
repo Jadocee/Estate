@@ -48,8 +48,8 @@ What a checkout holds that git does not, and that the move copies:
 
 | Host | Copied from the old checkout |
 |---|---|
-| the Pi | `.env`; `standby-adguard.crt`, when `STANDBY_ADGUARD_CERT` names it; and the three VMs' cut-down `.env` files from `/opt/selfhost-<vm>/.env` |
-| the Zero | `.env`; `tls/`, the certificate the Pi's sync trusts |
+| the Pi | `.env`, `standby-adguard.crt` when `STANDBY_ADGUARD_CERT` names it, and the three VMs' cut-down `.env` files from `/opt/selfhost-<vm>/.env` |
+| the Zero | `.env`. `tls/`, the certificate the Pi's sync trusts |
 | each VM | `.env` |
 
 `config/rendered/` on the Pi is rendered again by `make up`, and is not
@@ -75,8 +75,8 @@ copied.
 - Read the host's own `make validate` on the old checkout first. A host that
   fails it there will fail it here, and the move is no time to find out.
 
-Order: the Zero first, while the Pi holds `DNS_VIP`; then the VMs, in any
-order; the Pi last, with DNS handed to an already-moved standby.
+Order: the Zero first, while the Pi holds `DNS_VIP`, then the VMs, in any order,
+and the Pi last, with DNS handed to an already-moved standby.
 
 Each move is [`tools/migrate.sh`](../tools/migrate.sh), run as the account
 that owns the checkout. It copies what git does not hold, once, never over a
@@ -97,12 +97,13 @@ make migrate DRY_RUN=1    # the sparse clone at /opt/selfhost, then the plan
 make migrate
 ```
 
-It copies `.env` and `tls/`, the certificate the Pi's sync trusts, then
-runs, from `/opt/selfhost/standby`: `make validate`;
-`./scripts/setup.sh --only packages`, Docker and the rest at the pins in
-`tools/host-packages.txt`, which the smoke test now checks;
-`./scripts/setup.sh --only host`, the OS baseline it checks too; `make up`, which recreates `sb-unbound` on the new path;
-`make schedule`, after which every unit runs from the new checkout; and
+It copies `.env` and `tls/`, the certificate the Pi's sync trusts. From
+`/opt/selfhost/standby`, it then runs `make validate`, and
+`./scripts/setup.sh --only packages` for Docker and the rest at the pins in
+`tools/host-packages.txt`, which the smoke test now checks. It runs
+`./scripts/setup.sh --only host` for the OS baseline, which the smoke test
+checks too, and `make up`, which recreates `sb-unbound` on the new path. Last
+come `make schedule`, after which every unit runs from the new checkout, and
 `make smoke`.
 
 `make failover-status` on the Pi should still show the Pi holding `DNS_VIP`
@@ -126,12 +127,12 @@ changed `.env`: its packages step moves Docker and the rest to their pins,
 its schedule step rewrites every unit to run from the new checkout, and its
 firewall step leaves a ruleset that already matches alone.
 On the media VM it also recreates gluetun, so the VPN reconnects and the
-downloads pause for that long; `make heal` rejoins any namespace member left
+downloads pause for that long. `make heal` rejoins any namespace member left
 behind. The media VM's WireGuard key, Dozzle pair and qui's session secret
 are root's files under `/etc/selfhost-media/` and do not move.
 
 `make migrate` clones from the old checkout's own `origin`, with the
-repository's name changed, so it signs in as that checkout does; a host
+repository's name changed, so it signs in as that checkout does. A host
 whose access was a deploy key for its old repository alone needs one for
 this repository first, or `MONOREPO_URL=` naming an address it can reach.
 
@@ -144,18 +145,17 @@ git clone --branch dev https://github.com/Jadocee/selfhost-gateway.git /opt/self
 /opt/selfhost/tools/migrate.sh gateway
 ```
 
-It copies `.env`; the standby's certificate where `STANDBY_ADGUARD_CERT`
-names one in `/opt/gateway`, with that line moved to the copy; and the three
-VMs' cut-down `.env` files from `/opt/selfhost-<vm>/.env`. Then, from
-`/opt/selfhost/gateway`, it runs `make validate`, which should report each
-of `media`, `apps` and `personal` compared, and `standby` with failover on,
-with no `parity NOT checked`; `make handover`, with failover on;
-`make reload`,
-for the containers, wg-easy, the firewall, keepalived and the units;
-`make smoke`; and `make reclaim`. A move that stops after the handover
-leaves DNS with the standby and says so. For a standby that does not
-answer, `--no-handover` keeps `DNS_VIP` on the Pi, its DNS pausing while
-AdGuard and Unbound are recreated.
+It copies `.env` and the three VMs' cut-down `.env` files from
+`/opt/selfhost-<vm>/.env`. Where `STANDBY_ADGUARD_CERT` names a certificate in
+`/opt/gateway`, it copies that too, and moves the line to the copy. Then, from
+`/opt/selfhost/gateway`, it runs `make validate`, which should report each of
+`media`, `apps` and `personal` compared, and `standby` with failover on, with no
+`parity NOT checked`. With failover on, it runs `make handover`. Then come
+`make reload`, for the containers, wg-easy, the firewall, keepalived and the
+units, `make smoke` and `make reclaim`. A move that stops after the handover
+leaves DNS with the standby and says so. For a standby that does not answer,
+`--no-handover` keeps `DNS_VIP` on the Pi, its DNS pausing while AdGuard and
+Unbound are recreated.
 
 ## Afterwards
 
@@ -170,6 +170,6 @@ AdGuard and Unbound are recreated.
 - **On GitHub**, once `dev` carries this repository: archive the four old
   repositories, each with a notice in its README pointing here. To rename
   this one `selfhost`, first rename or delete the older `Jadocee/selfhost`,
-  which holds that name; GitHub then redirects the old address, and each
+  which holds that name. GitHub then redirects the old address, and each
   host's remote can be moved at leisure:
   `git -C /opt/selfhost remote set-url origin https://github.com/Jadocee/selfhost.git`.

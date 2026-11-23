@@ -1,4 +1,4 @@
-# The edge router — TP-Link ER7206
+# The edge router: TP-Link ER7206
 
 The router is part of this deployment, not context around it. Three of the
 gateway's properties depend on settings that live here and nowhere else: what
@@ -6,7 +6,7 @@ the internet can reach, whether LAN clients resolve names through AdGuard, and
 whether the DMZ is a boundary at all.
 
 This is written for the **ER7206** (1 SFP WAN, 1 RJ45 WAN, 2 changeable
-WAN/LAN, 2 LAN; 802.1Q throughout). Menu labels move between firmware releases
+WAN/LAN, 2 LAN, 802.1Q throughout). Menu labels move between firmware releases
 and differ again under an Omada controller, so each section states **what must
 be true** and how to prove it, with the setting named in the router's own
 vocabulary. If a click path has drifted, the verification still holds.
@@ -18,14 +18,14 @@ vocabulary. If a click path has drifted, the verification still holds.
 | Setting | Value | Why |
 |---|---|---|
 | LAN interface | `${ROUTER_IP}` on `${LAN_SUBNET}` | the Pi's `12-lan.network` sets this as its gateway |
-| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}`, the servers' fixed addresses `${PROXMOX_HOST}`, `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}`, **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy; a lease for any of the three is a slow-motion outage. A VM's address leased to another device makes that device the VM to the Pi: `recovery-refused` answers it 418 at the recovery tools and `input` drops it from SSH and wg-easy's API. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
+| DHCP pool | excluding `${PI_LAN_IP}`, `${STANDBY_LAN_IP}`, `${DNS_VIP}`, the servers' fixed addresses `${PROXMOX_HOST}`, `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}`, **and all of `${ADMIN_SUBNET}`** | the Pi and the standby are statically addressed, and `${DNS_VIP}` is held by whichever of them is healthy. A lease for any of the three is a slow-motion outage. A VM's address leased to another device makes that device the VM to the Pi: `recovery-refused` answers it 418 at the recovery tools and `input` drops it from SSH and wg-easy's API. Exclude the failover pair even while failover is off, if it may ever be turned on. `${ADMIN_SUBNET}` is what `chain-admin` enforces, so a lease inside it hands out administrative reach |
 | Address reservation | reserve `${PI_LAN_IP}` to the Pi's MAC | belt and braces, and it documents the address in the router's own UI |
-| Address reservation | reserve `${PROXMOX_HOST}` to the MAC of the host's `vmbr0`, and `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}` to their VMs' | the host is static from its installer; every route and monitor here names these addresses, and the firewall the VMs' (docs/08-proxmox.md §1) |
-| Address reservation | reserve `${STANDBY_LAN_IP}` to the standby's MAC — the Pi Zero 2 W's USB Ethernet adapter | the standby takes its first address from DHCP, before its `firewall-setup.sh` makes that address static, so the reservation is also what keeps an SSH session alive through the switch |
+| Address reservation | reserve `${PROXMOX_HOST}` to the MAC of the host's `vmbr0`, and `${VM_APPS_HOST}`, `${VM_MEDIA_HOST}` and `${VM_PERSONAL_HOST}` to their VMs' | the host is static from its installer. Every route and monitor here names these addresses, and the firewall the VMs' (docs/08-proxmox.md §1) |
+| Address reservation | reserve `${STANDBY_LAN_IP}` to the standby's MAC: the Pi Zero 2 W's USB Ethernet adapter | the standby takes its first address from DHCP, before its `firewall-setup.sh` makes that address static, so the reservation is also what keeps an SSH session alive through the switch |
 | `${DNS_VIP}` | excluded from the pool, and **never** reserved or bound to a MAC | it has no MAC of its own. keepalived answers ARP for it with the MAC of whichever node holds it and announces every move with gratuitous ARP (docs/07-standby.md). A reservation or an IP-MAC binding names one node's MAC and refuses the other's |
 
 Neither the Pi nor the standby uses DHCP once installed. Reserving an address
-does not configure it — it stops the router handing that address to something
+does not configure it: it stops the router handing that address to something
 else. Keep `${STANDBY_LAN_IP}` out of the pool even before the standby exists:
 once failover is on, the Pi's firewall and keepalived accept VRRP from that
 address, so whatever holds it can bid for `${DNS_VIP}`.
@@ -37,10 +37,10 @@ ARP inspection or IP source guard (DHCP-snooping features, under Omada: ARP
 Detection and IP Source Guard), all assume one address has one MAC.
 `${DNS_VIP}` deliberately has two, one at a time. So:
 
-- **no binding for `${DNS_VIP}`**, ever;
+- **no binding for `${DNS_VIP}`**, ever.
 - bind `${PI_LAN_IP}` and `${STANDBY_LAN_IP}` each to its own MAC if you use
   binding at all, and **never** set the defence to permit only packets that
-  match a binding: that drops the VIP's ARP from whichever node holds it;
+  match a binding: that drops the VIP's ARP from whichever node holds it.
 - on a switch doing ARP inspection or DHCP snooping, **trust both nodes'
   ports**, or give each a static binding. Both are statically addressed, so
   snooping never sees a lease to learn them from, and a gratuitous ARP for
@@ -51,7 +51,7 @@ seen on this unit's firmware. What must be true is that a gratuitous ARP from
 either node for `${DNS_VIP}` reaches and updates every client, and drill 5 in
 docs/07-standby.md is the test that shows it.
 
-### IPv6 — off on the LAN
+### IPv6: off on the LAN
 
 IPv6 is off end to end, by decision (AGENTS.md §5), and nothing in this
 deployment filters or resolves it: AdGuard publishes 53 on IPv4 addresses,
@@ -66,7 +66,7 @@ LAN's IPv6 setting has not been seen here.
 The Pi cannot tell whether this holds. From `make dmz` on it ignores the
 router's advertisements (`IPv6AcceptRA=no` in its `12-lan.network`), and its
 firewall, which admits no ICMPv6, drops them besides, so it takes no IPv6
-address or route whatever the router offers; `make smoke` checks only that the
+address or route whatever the router offers. `make smoke` checks only that the
 Pi forwards no IPv6. So it is checked from a client:
 `./scripts/client-check.sh` fails an IPv6 resolver beside the advertised one,
 and a prefix advertised without a resolver shows only by hand, on any LAN
@@ -77,13 +77,13 @@ ip -6 addr show scope global    # nothing: link-local fe80:: addresses are norma
 ip -6 route show default        # nothing
 ```
 
-## 2. DNS — advertise one resolver, and only one
+## 2. DNS: advertise one resolver, and only one
 
 Set the DHCP-advertised DNS server to `${DNS_VIP}` when failover is on, and to
 `${PI_LAN_IP}` while it is off, which is while `DNS_VIP` and `STANDBY_LAN_IP`
 are empty in `.env`. Leave the secondary **empty** either way. On a standalone
-ER7206 that is the LAN entry's DHCP Primary DNS, under **Network > LAN**; under
-a controller, the LAN network's DHCP **DNS Server**, set to *Manual* — *Auto*
+ER7206 that is the LAN entry's DHCP Primary DNS, under **Network > LAN**. Under
+a controller, the LAN network's DHCP **DNS Server**, set to *Manual*: *Auto*
 advertises the router itself. The labels are TP-Link's guides', as in §4.
 
 Make the change only once AdGuard answers: `make smoke` passes its DNS lines,
@@ -92,13 +92,13 @@ at all until its setup wizard is done (docs/01-install.md, Post-install), so
 every device that renews its lease before then is left with none.
 
 `${DNS_VIP}` is not a machine. keepalived keeps it on the Pi while the Pi's
-AdGuard, Unbound and clock pass their probes, and moves it to the standby — a
-Pi Zero 2 W at `${STANDBY_LAN_IP}` — when they do not. Clients never learn
+AdGuard, Unbound and clock pass their probes, and moves it to the standby, a
+Pi Zero 2 W at `${STANDBY_LAN_IP}`, when they do not. Clients never learn
 which node answered, which is the point of it. docs/07-standby.md has the
 mechanism.
 
 This is the setting most often "improved" into breaking the system. Adding
-`1.1.1.1`, or the router itself, as a secondary does not add redundancy —
+`1.1.1.1`, or the router itself, as a secondary does not add redundancy:
 clients pick between advertised resolvers freely, so roughly half of internal
 name lookups bypass AdGuard. Those miss the `*.${DOMAIN} → ${PI_LAN_IP}`
 rewrite, resolve to the public address instead, and hairpin or fail. The
@@ -114,41 +114,40 @@ and which share depends on each client's resolver selection. And how soon a
 client abandons an advertised resolver that has stopped answering is that
 client's own timeout, different on every operating system: the failover that
 one floating address makes identical for every device becomes per-device
-again. `${PI_LAN_IP}` alone still works, and has no failover — when the Pi's
+again. `${PI_LAN_IP}` alone still works, and has no failover: when the Pi's
 AdGuard stops, so does DNS on every device. With failover off that is the
 arrangement, chosen knowingly. With it on, `client-check.sh` fails all of
 these.
 
 **Switching an existing LAN over.** A client learns its DNS server when it
 renews its lease, so the change reaches each device on its own schedule. At
-least one full lease period before the switch, lower the lease time — an hour
-is plenty — so that every client is on the short lease when the advertised
+least one full lease period before the switch, lower the lease time (an hour
+is plenty) so that every client is on the short lease when the advertised
 server changes. Switch to `${DNS_VIP}`, wait an hour, and put the lease time
 back. Until a device renews it keeps `${PI_LAN_IP}`, which still answers, with
 no failover.
 
-**Any outbound DNS rule must exempt both nodes**, or the Pi alone while
-failover is off. If you ever add an ACL here
-that denies 53 and 853 to everything but the LAN's own resolvers — the
-enforcement docs/06-segments.md §2.2 discusses, unconfirmed on this unit
-(AGENTS.md §7.12) — it must exempt **both `${PI_LAN_IP}` and
-`${STANDBY_LAN_IP}`** as sources. Each node's Unbound recurses to the root
-servers from its own host address. Exempt only the Pi, and the standby's
-recursion dies silently: its keepalived probes are local, so it keeps its
-place in the election, and the first anyone hears of it is the whole LAN
-getting SERVFAIL during the next takeover. Its daily smoke test is the only
-thing that would say so first. Exempting `${DNS_VIP}` does nothing: no query
-to an outside resolver is ever sent from it, because keepalived adds it as a
+**Any outbound DNS rule must exempt both nodes**, or the Pi alone while failover
+is off. If you ever add an ACL here that denies 53 and 853 to everything but the
+LAN's own resolvers, the enforcement docs/06-segments.md §2.2 discusses and
+which is unconfirmed on this unit (AGENTS.md §7.12), it must exempt **both
+`${PI_LAN_IP}` and `${STANDBY_LAN_IP}`** as sources. Each node's Unbound
+recurses to the root servers from its own host address. Exempt only the Pi, and
+the standby's recursion dies silently: its keepalived probes are local, so it
+keeps its place in the election, and the first anyone hears of it is the whole
+LAN getting SERVFAIL during the next takeover. Its daily smoke test is the only
+thing that would say so first. Exempting `${DNS_VIP}` does nothing: no query to
+an outside resolver is ever sent from it, because keepalived adds it as a
 secondary address, which is never chosen as a source.
 
 Verify from a LAN client:
 
 ```bash
-nslookup traefik.${DOMAIN}      # Server: ${DNS_VIP} (${PI_LAN_IP} with failover off); the answer ${PI_LAN_IP}, not a public address
+nslookup traefik.${DOMAIN}      # Server: ${DNS_VIP} (${PI_LAN_IP} with failover off), and the answer ${PI_LAN_IP}, not a public address
 ./scripts/client-check.sh       # one advertised resolver, and with failover on the standby holds the rewrite
 ```
 
-## 3. Port forwarding — exactly one thing
+## 3. Port forwarding: exactly one thing
 
 Under the router's NAT / Virtual Server configuration, forward to
 `${PI_LAN_IP}`:
@@ -161,9 +160,9 @@ Nothing else, ever. Nothing on the gateway is published to the internet: every
 service answers the LAN and WireGuard peers only (AGENTS.md §5), and
 certificates come through DNS-01, which needs no open port. **Delete any
 forward of 80/tcp, 443/tcp or 443/udp** left from an earlier design. One put
-back by mistake publishes nothing by itself — `gateway.nft` drops callers from
-outside the LAN on their way to Traefik, and every route carries an allowlist
-— but it hands the internet a TLS handshake and a 403 where it now meets
+back by mistake publishes nothing by itself (`gateway.nft` drops callers from
+outside the LAN on their way to Traefik, and every route carries an allowlist),
+but it hands the internet a TLS handshake and a 403 where it now meets
 silence.
 
 Two router features must stay **off**:
@@ -178,7 +177,7 @@ Two router features must stay **off**:
 Also disable remote/WAN management of the router itself, and let its admin
 interface answer `${ADMIN_SUBNET}` alone (§11).
 
-## 4. VLAN 20 — the router must switch it, never route it
+## 4. VLAN 20: the router must switch it, never route it
 
 This is the section that decides whether the DMZ means anything.
 
@@ -188,8 +187,8 @@ flowchart TB
 
   subgraph RTR["TP-Link ER7206"]
     direction TB
-    WAN["WAN — routes, NATs, and forwards exactly<br/>${WG_PORT}/udp, WireGuard"]
-    L3["layer 3 — the LAN's default gateway.<br/>Ordinary LAN traffic leaves through here"]
+    WAN["WAN: routes, NATs, and forwards exactly<br/>${WG_PORT}/udp, WireGuard"]
+    L3["layer 3: the LAN's default gateway.<br/>Ordinary LAN traffic leaves through here"]
     SW["layer 2 only for VLAN ${DMZ_VLAN_ID}:<br/>port membership, no IP address, no DHCP scope"]
   end
 
@@ -198,22 +197,22 @@ flowchart TB
   L3 -->|"only ${DMZ_SUBNET}, and only because of the<br/>static route: ${DMZ_SUBNET} via ${PI_LAN_IP}"| ETH0
   WAN -->|"the one forwarded port,<br/>which terminates ON the Pi"| ETH0
 
-  subgraph PI["Raspberry Pi 4 — the only layer-3 device on VLAN ${DMZ_VLAN_ID}"]
+  subgraph PI["Raspberry Pi 4, the only layer-3 device on VLAN ${DMZ_VLAN_ID}"]
     direction TB
-    ETH0["${LAN_IF} — untagged, ${PI_LAN_IP}"]
-    VLIF["${DMZ_IF} — tagged, ${DMZ_PI_IP}<br/>gateway.nft's forward chain runs here"]
+    ETH0["${LAN_IF}: untagged, ${PI_LAN_IP}"]
+    VLIF["${DMZ_IF}: tagged, ${DMZ_PI_IP}<br/>gateway.nft's forward chain runs here"]
   end
 
   ETH0 --- VLIF
-  SW -.->|"tagged frames, switched — never routed"| VLIF
-  DMZH(["DMZ hosts — static addresses,<br/>${DMZ_PI_IP} as their gateway"]) --- SW
+  SW -.->|"tagged frames, switched, never routed"| VLIF
+  DMZH(["DMZ hosts: static addresses,<br/>${DMZ_PI_IP} as their gateway"]) --- SW
 
   SW -.->|"if the router is EVER given an address in<br/>${DMZ_SUBNET} it routes this itself,<br/>and every rule in gateway.nft is bypassed"| L3
 ```
 
 The division of labour is the whole section: the router **switches** VLAN
 `${DMZ_VLAN_ID}` and the Pi **routes** it. Two edges carry the consequences. The
-static route is what makes LAN→DMZ work at all — without it, administering a DMZ
+static route is what makes LAN→DMZ work at all: without it, administering a DMZ
 host from a LAN machine fails while the same thing from the Pi succeeds, which
 reads as a firewall problem and is not one. And the dashed edge back into the
 router's layer 3 is the failure this section exists to prevent: it is not an
@@ -221,7 +220,7 @@ error state the router reports, it is a working DMZ that has quietly stopped
 isolating.
 
 The ER7206 can carry VLAN 20 between the Pi and the Proxmox host, acting as the
-managed switch the design requires — in standalone mode, and only as a **layer
+managed switch the design requires, in standalone mode, and only as a **layer
 2** participant. It must have no IP address in `${DMZ_SUBNET}` and no DHCP
 server on that VLAN. Under an Omada controller it cannot confine the VLAN to
 two ports, and a managed switch has to carry it (step 1 below).
@@ -278,7 +277,7 @@ ports, and the uplink's trunk, are set as [09-iot.md](09-iot.md) §6 and
 | to the main Wi-Fi router | untagged | **not a member** |
 | to the Omada switch's uplink, and so to every device behind it | untagged | **not a member** |
 | to the standby (Pi Zero 2 W), wherever it is patched in | untagged | **not a member** |
-| to a physical DMZ device | — | untagged |
+| to a physical DMZ device | not a member | untagged |
 | everything else | untagged | not a member |
 
 The standby is named because copying the Pi's port settings for it is the
@@ -291,15 +290,15 @@ else.
 
 **If the router holds an address in `${DMZ_SUBNET}`, it will route between the
 DMZ and the LAN itself, and every rule in `gateway.nft` is bypassed.** The Pi
-drops DMZ→LAN; a DMZ host that can use the router as its gateway simply goes
-around the Pi. Nothing warns you — the DMZ keeps working, and stops isolating.
+drops DMZ→LAN. A DMZ host that can use the router as its gateway simply goes
+around the Pi. Nothing warns you: the DMZ keeps working, and stops isolating.
 
 So: create VLAN `${DMZ_VLAN_ID}` as port membership only. Do not create a LAN
 interface, IP address, or DHCP scope for it. DMZ hosts are statically addressed
 with `${DMZ_PI_IP}` as their gateway, which is the Pi.
 
-**This prohibition is specific to VLAN 20.** Creating a *network* — a VLAN ID
-with its own subnet, gateway address and DHCP scope — is the ordinary way to
+**This prohibition is specific to VLAN 20.** Creating a *network* (a VLAN ID
+with its own subnet, gateway address and DHCP scope) is the ordinary way to
 add a segment on this router, and it is what a segment for a television or for
 IoT devices would require. Same screen, same fields, opposite requirement: for
 those it is mandatory, for VLAN `${DMZ_VLAN_ID}` it silently voids every DMZ
@@ -341,12 +340,12 @@ switch's uplink and the router's own uplink. The Omada switch installed on
 Adopting the router into a controller replaces its standalone configuration,
 so settle the mode first.
 
-**2. The VLAN, as port membership only** — standalone ER7206:
+**2. The VLAN, as port membership only**, on a standalone ER7206:
 
 1. **Network > VLAN > VLAN**, *Add*: VLAN ID `${DMZ_VLAN_ID}`, a name such as
    `DMZ`, and exactly these member ports:
-   - the Pi's port, egress **TAG**;
-   - the Proxmox host's port, egress **TAG**;
+   - the Pi's port, egress **TAG**.
+   - the Proxmox host's port, egress **TAG**.
    - the port of a physical DMZ device, if there is one, egress **UNTAG**.
 
    Leave every other port out: the main Wi-Fi router's port and the Omada
@@ -388,7 +387,7 @@ it does not, connect nothing to the router's LAN ports but the switch's
 uplink, so the VLAN it floods there reaches nothing.
 
 **6. Proxmox.** On the node, **System > Network**, edit `vmbr0`, tick **VLAN
-aware**, then *Apply Configuration*; `/etc/network/interfaces` gains
+aware**, then *Apply Configuration*. `/etc/network/interfaces` gains
 `bridge-vlan-aware yes` and `bridge-vids 2-4094`. On each DMZ guest,
 **Hardware > Network Device** (a container's **Network**): bridge `vmbr0`,
 VLAN Tag `${DMZ_VLAN_ID}`. Inside the guest, static addressing, since nothing
@@ -400,14 +399,14 @@ serves DHCP on the DMZ:
 | gateway | `${DMZ_PI_IP}`, the Pi |
 | DNS | `${PI_LAN_IP}`, the only resolver the DMZ may use |
 
-The Proxmox host itself takes no address in VLAN `${DMZ_VLAN_ID}` — no
-`vmbr0.${DMZ_VLAN_ID}` interface — for the reason the router takes none. And
+The Proxmox host itself takes no address in VLAN `${DMZ_VLAN_ID}`, no
+`vmbr0.${DMZ_VLAN_ID}` interface, for the reason the router takes none. And
 every other guest on `vmbr0` takes VLAN Tag 1, never none: with no tag,
 Proxmox makes its port a member of VLAN `${DMZ_VLAN_ID}` as well, and root in
 it can join the DMZ past the Pi (docs/08-proxmox.md §5).
 
 **7. The Pi.** `make dmz` creates `${DMZ_IF}`, VLAN `${DMZ_VLAN_ID}` on
-`${LAN_IF}`, with `${DMZ_PI_IP}/24`, and loads the ruleset; type `keep` within
+`${LAN_IF}`, with `${DMZ_PI_IP}/24`, and loads the ruleset. Type `keep` within
 120 seconds. On a first run, and whenever `trusted_admin` changes, it first
 asks whether a fresh SSH login from another terminal succeeded, inside the same
 120 seconds, since the session that applied it proves nothing about the next
@@ -462,7 +461,7 @@ Then run §9's checklist.
 ## 5. Static route to the DMZ
 
 The Pi's firewall permits LAN→DMZ, but LAN clients send everything to their
-default gateway — the router — which has no idea where `${DMZ_SUBNET}` is
+default gateway, the router, which has no idea where `${DMZ_SUBNET}` is
 unless told. Add one static route:
 
 | Destination | Next hop | Interface |
@@ -470,7 +469,7 @@ unless told. Add one static route:
 | `${DMZ_SUBNET}` | `${PI_LAN_IP}` | LAN |
 
 Without it, administering DMZ hosts from a LAN machine fails while the same
-thing from the Pi succeeds — which reads as a firewall problem and is not one.
+thing from the Pi succeeds, which reads as a firewall problem and is not one.
 
 **Do not add a route for `${WG_SUBNET}`.** A peer reaches no LAN device:
 `gateway.nft` drops `wg0` to every private address, and what a peer sends to
@@ -482,14 +481,14 @@ reach the peers, which they cannot either. See docs/02-networking.md.
 
 - **Connection type** as your ISP requires. On **PPPoE, set the WAN MTU to
   1492**. The Pi clamps MSS in its `forward` chain, but that only covers
-  traffic the Pi forwards — DMZ and VPN. Ordinary LAN egress goes LAN → router
+  traffic the Pi forwards: DMZ and VPN. Ordinary LAN egress goes LAN → router
   → WAN and never touches the Pi, so its MTU handling is the router's problem
   alone.
 - **Bandwidth control**, set to roughly 90–95% of your measured line rate, is
   the crude bufferbloat control this router offers. If "the internet feels
   slow" under load, this changes more than any cache will: it moves the queue
   from the ISP's buffer, where you cannot manage it, to the router's, where you
-  can. Measure first — an incorrectly low cap is indistinguishable from a slow
+  can. Measure first: an incorrectly low cap is indistinguishable from a slow
   connection.
 - **Attack Defense / DoS protection** is safe to enable and complements
   CrowdSec rather than duplicating it: the router acts on packet rates, the Pi
@@ -497,12 +496,12 @@ reach the peers, which they cannot either. See docs/02-networking.md.
 
 Destination NAT preserves the source address, so CrowdSec sees real public
 addresses and bans them accurately. Do not put anything between the WAN and the
-Pi that rewrites source addresses — a proxy or ALG in that path makes every
+Pi that rewrites source addresses: a proxy or ALG in that path makes every
 attacker look like the router, and CrowdSec will eventually ban it.
 
 ## 7. Leave the router's VPN alone
 
-The ER7206 terminates IPsec, OpenVPN, L2TP, PPTP and — on current firmware —
+The ER7206 terminates IPsec, OpenVPN, L2TP, PPTP and, on current firmware,
 WireGuard. This deployment uses none of them. Remote access is wg-easy on the
 Pi, and the reason is not preference:
 
@@ -524,7 +523,7 @@ Not used: the household decided on 2026-10-25 against an Omada controller,
 for the router and for its switch and access points. This section stays for
 a change of mind.
 
-Everything above holds if the ER7206 is adopted by an Omada controller; only
+Everything above holds if the ER7206 is adopted by an Omada controller. Only
 the location changes. The settings worth re-checking after adoption, because
 controller defaults differ from standalone ones:
 
@@ -534,10 +533,10 @@ controller defaults differ from standalone ones:
   house's main Wi-Fi router and Omada switch hang off the router's ports, so
   a switch beside the router, holding them, comes before the adoption.
 - the DHCP DNS for the LAN network is still `${DNS_VIP}` alone, or
-  `${PI_LAN_IP}` alone with failover off, not "auto" — controllers commonly
-  default to advertising the gateway itself;
+  `${PI_LAN_IP}` alone with failover off, not "auto": controllers commonly
+  default to advertising the gateway itself.
 - the pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}`,
-  and no ARP defence the controller enables binds `${DNS_VIP}` (§1);
+  and no ARP defence the controller enables binds `${DNS_VIP}` (§1).
 - the controller's own management is now the router's: §11's account,
   HTTPS and `${ADMIN_SUBNET}` rules apply to the controller's UI and its host
   too.
@@ -551,7 +550,7 @@ Against a freshly configured router, all of these should hold:
 
 ```bash
 # From a LAN client
-nslookup traefik.${DOMAIN}          # Server: ${DNS_VIP}, or ${PI_LAN_IP} with failover off; -> ${PI_LAN_IP}
+nslookup traefik.${DOMAIN}          # Server: ${DNS_VIP} (${PI_LAN_IP} with failover off) -> ${PI_LAN_IP}
 dig +short traefik.${DOMAIN} @${STANDBY_LAN_IP}   # with failover on -> ${PI_LAN_IP}: the standby holds the same rewrite
 ip route get 10.20.0.11             # -> via ${ROUTER_IP}, which forwards to the Pi
 curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # -> 200/302, not a router login page
@@ -565,12 +564,12 @@ ping -c1 <any LAN device>           # -> no reply: DMZ->LAN is dropped
 nc -vz -w3 ${PI_LAN_IP} 22          # -> times out: dropped, not rejected
 nc -vz -w3 ${PI_LAN_IP} 3128        # -> times out: Squid is not offered to the DMZ
 
-# From outside (mobile data), WireGuard off — resolve the NAMES, not a
+# From outside (mobile data), WireGuard off: resolve the NAMES, not a
 # remembered address. A record going stale is the failure this catches.
 dig +short ${WG_HOST} @1.1.1.1          # must equal the current WAN address
 dig +short traefik.${DOMAIN} @1.1.1.1   # nothing: the private zone publishes no records
-nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 443   # times out — only WireGuard is forwarded
-nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out — SSH is never forwarded
+nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 443   # times out: only WireGuard is forwarded
+nc -vz -w3 "$(dig +short ${WG_HOST} @1.1.1.1)" 22    # times out: SSH is never forwarded
 
 # The same phone with WireGuard on
 curl -so /dev/null -w '%{http_code}\n' https://media.${DOMAIN}     # -> 200/302: through the tunnel, resolved by AdGuard
@@ -583,19 +582,19 @@ curl -skI https://${ROUTER_IP}/     # from the admin range: the login page, so a
 ```
 
 A Cloudflare anycast address for `${WG_HOST}` rather than your own means the
-record is proxied, which breaks WireGuard entirely — see docs/01-install.md's
+record is proxied, which breaks WireGuard entirely: see docs/01-install.md's
 post-install DNS step.
 
-The failures are the DMZ working; the two successes prove it is not merely
+The failures are the DMZ working. The two successes prove it is not merely
 unplugged. If a failure turns into a success, the router is routing VLAN
 `${DMZ_VLAN_ID}` and §4 has not been applied. If the two successes fail, the
-problem is the gateway rather than the router — the DMZ's DNS and Traefik
+problem is the gateway rather than the router: the DMZ's DNS and Traefik
 access is granted in the firewall's `forward` chain, because published
 container ports are DNAT'd and never reach `input`.
 
 **Pinging the Pi itself from the DMZ is not a test.** The `input` chain accepts
 `echo-request` on every interface, above the DMZ rules, so the Pi answers on
-any of its addresses — including `${PI_LAN_IP}`. That is deliberate, and it is
+any of its addresses, including `${PI_LAN_IP}`. That is deliberate, and it is
 not the DMZ leaking: those packets terminate on the Pi rather than crossing it.
 What must fail is traffic *through* the Pi to another LAN host, which the
 `forward` chain drops. Test with a LAN device, not the gateway.
@@ -606,28 +605,28 @@ What must fail is traffic *through* the Pi to another LAN host, which the
 
 Three of this deployment's properties depend on §2, §4 and §5. Anything you
 attach to the LAN adds settings here that nothing in this repository can render
-or validate either — and their failure mode is the same one §4 describes: it
+or validate either, and their failure mode is the same one §4 describes: it
 keeps working and stops enforcing.
 
 | Setting | Where | Re-check after |
 |---|---|---|
 | Address reservations for the Pi, the standby, the Proxmox host and its VMs, the TV, the main Wi-Fi router, the IoT access point and the Omada switch | DHCP | a firmware update or an Omada re-adoption |
-| The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same — a re-pushed pool is how a television becomes an administrator |
-| The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same — a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
-| DHCP pool size | DHCP | bridging an access point — every wireless device now takes a lease from here |
-| Advertised DNS, still `${DNS_VIP}` alone, or `${PI_LAN_IP}` alone with failover off | DHCP | any adoption; controllers default to advertising the gateway |
-| IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan — from a client, as §1 says: the Pi cannot see it |
-| No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature — §1 |
+| The DHCP pool still excludes `${ADMIN_SUBNET}` | DHCP | the same: a re-pushed pool is how a television becomes an administrator |
+| The DHCP pool still excludes `${PI_LAN_IP}`, `${STANDBY_LAN_IP}` and `${DNS_VIP}` | DHCP | the same: a lease on `${DNS_VIP}` is an ARP fight with whichever node holds it |
+| DHCP pool size | DHCP | bridging an access point: every wireless device now takes a lease from here |
+| Advertised DNS, still `${DNS_VIP}` alone, or `${PI_LAN_IP}` alone with failover off | DHCP | any adoption. Controllers default to advertising the gateway |
+| IPv6 still off on the LAN: no advertisements, no DHCPv6, no delegated prefix | the LAN's IPv6 setting, §1 | a firmware update, an Omada re-adoption, and any change of ISP or plan, from a client, as §1 says: the Pi cannot see it |
+| No reservation or IP-MAC binding for `${DNS_VIP}`, and no ARP defence set to permit matching entries only | DHCP, ARP defence | any adoption, and switching on any ARP or anti-spoofing feature: §1 |
 | Both nodes' switch ports trusted, or statically bound, wherever ARP inspection or DHCP snooping runs | the switch | any switch configuration change |
 | The main Wi-Fi router's port: VLAN 1 untagged with PVID 1, and a member of nothing else. The Omada switch's uplink port: VLAN 1 untagged with PVID 1, **not** a member of VLAN `${DMZ_VLAN_ID}`, and carrying the IoT and work VLANs tagged alone. Every device behind the switch takes its VLAN from that port and from its own port on the switch | port VLAN membership | recabling, and any switch configuration change |
 | The IoT network: its VLAN on one router port alone, the Omada switch's uplink, tagged, and on the access point's switch port alone, untagged with that PVID. Its DHCP hands out `${DNS_VIP}` alone, and its three rules are enabled and in order (09-iot.md §12) | Network > LAN, Network > VLAN, access control | a firmware update, an Omada re-adoption, any new LAN entry, and recabling |
 | The standby's port, here on the Omada switch: untagged VLAN 1 and a member of nothing else, behind an uplink that is **not** a member of VLAN `${DMZ_VLAN_ID}` | port VLAN membership | the same |
-| VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry — §4 |
-| Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one — §2 |
-| The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console — see below |
+| VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, and any new port or LAN entry: §4 |
+| Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one: §2 |
+| The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console: see below |
 | Bandwidth Control, if set | §6 | a change of line rate |
-| `${WG_HOST}`'s A record still points at the current WAN address, DNS-only, and `${DOMAIN}` still has no address records | the DNS provider, not the router | any WAN address change — `make smoke` notices both |
-| The web UI and SSH answer `${ADMIN_SUBNET}` alone; Telnet, SNMP, remote and cloud management off | System Tools > Admin Setup, §11 | a firmware update or an Omada adoption — `make smoke` notices what the Pi can see |
+| `${WG_HOST}`'s A record still points at the current WAN address, DNS-only, and `${DOMAIN}` still has no address records | the DNS provider, not the router | any WAN address change: `make smoke` notices both |
+| The web UI and SSH answer `${ADMIN_SUBNET}` alone. Telnet, SNMP, remote and cloud management off | System Tools > Admin Setup, §11 | a firmware update or an Omada adoption: `make smoke` notices what the Pi can see |
 | Block Ping from WAN on, and every unused ALG off | Attack Defense, ALG, §11 | a firmware update |
 | Firmware current for the hardware version | System Tools | each TP-Link advisory for the ER7206 |
 
@@ -646,7 +645,7 @@ Machine and the PlayStation 5, on the LAN behind the Omada switch. Neither
 has a forward, so both report a strict or moderate NAT type until the owner
 decides otherwise.
 
-Consumer devices — the television, a downstream Wi-Fi router, IoT — are worked
+Consumer devices (the television, a downstream Wi-Fi router, IoT) are worked
 through in [06-segments.md](06-segments.md), including what LAN membership
 grants and why a segment is not the first control to reach for. The
 appliances' own network is built in [09-iot.md](09-iot.md).
@@ -655,7 +654,7 @@ appliances' own network is built in [09-iot.md](09-iot.md).
 
 ## 11. The router itself
 
-§3 keeps the internet from coming in through the router; this keeps the
+§3 keeps the internet from coming in through the router. This keeps the
 router from being the way in. It sees every packet between the house and the
 internet, holds the WAN login and the one forward that is this deployment's
 whole public surface, and it is administered through a web page, which is
@@ -673,8 +672,8 @@ does, unless `${PI_LAN_IP}` is inside `${ADMIN_SUBNET}`.
 
 | What must hold | Why |
 |---|---|
-| The admin account is not named `admin`; its password is long, random, kept in a password manager and used nowhere else | the default name is the first guess, and a password shared with Authentik or `.env` turns one leak into two |
-| The web UI, and SSH where the firmware offers it, answer `${ADMIN_SUBNET}` alone; Telnet is off | administrators' machines are reserved into that range (§1), so nothing else needs the router's management. A WireGuard peer arrives as `${PI_LAN_IP}` and is refused as well: administer the router from home, from a machine in the range |
+| The admin account is not named `admin`. Its password is long, random, kept in a password manager and used nowhere else | the default name is the first guess, and a password shared with Authentik or `.env` turns one leak into two |
+| The web UI, and SSH where the firmware offers it, answer `${ADMIN_SUBNET}` alone. Telnet is off | administrators' machines are reserved into that range (§1), so nothing else needs the router's management. A WireGuard peer arrives as `${PI_LAN_IP}` and is refused as well: administer the router from home, from a machine in the range |
 | Remote (WAN) management and cloud access to the unit are off | §3. A cloud account is a second way in, secured by someone else |
 | The UI is served over HTTPS, with a session timeout of ten minutes or less | otherwise the password crosses the LAN in the clear, and a forgotten tab is a login that needs none |
 | SNMP is off | with the default community it reads out the configuration, and nothing here polls it |
@@ -685,7 +684,7 @@ does, unless `${PI_LAN_IP}` is inside `${ADMIN_SUBNET}`.
 
 TP-Link's ER7206 guide puts the account and remote management under
 **System Tools > Admin Setup**, and the flood and ping settings on its
-**Attack Defense** page; the ALGs sit with its NAT settings. Those labels
+**Attack Defense** page. The ALGs sit with its NAT settings. Those labels
 come from the guide's contents, not from this unit. How a given firmware
 limits its own UI to a subnet is not something this repository has seen.
 Where it has no such setting, a rule in the router's access control denying TCP

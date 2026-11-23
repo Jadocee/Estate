@@ -2,22 +2,20 @@
 
 Containerised edge gateway: Traefik (ingress), CrowdSec (IPS, with AppSec's
 virtual patches as a ban source, enforced both in Traefik and in the host's
-nftables), AdGuard Home + Unbound (DNS, with an optional standby on a Pi
-Zero 2 W that takes the LAN's resolver address
-when they fail — [docs/07-standby.md](docs/07-standby.md)),
-Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
-access — it does nothing for a device that stays at home; see
-[docs/02-networking.md](docs/02-networking.md)),
-Dozzle and Vector (live logs, the media VM's through Dozzle's agent there, and a
-durable archive), Uptime Kuma (every route,
-service and scheduled job watched, with its monitors declared in the
-repository), Homepage (the admin dashboard: every admin tool's link and live
-status, Dozzle's in its container tile, Uptime Kuma's tally, a Security group
-summarising CrowdSec, an Updates group naming the pins with a release three
-days old, every container's state, and the Pi's own figures, holding no
-credential), and docker-socket-proxy (no raw socket
-exposure), with narrower ones for the dashboard, the container list and its
-stats and nothing else, and for Dozzle, its reads and no write.
+nftables), AdGuard Home + Unbound (DNS, with an optional standby on a Pi Zero 2
+W that takes the LAN's resolver address when they fail,
+[docs/07-standby.md](docs/07-standby.md)), Authentik (SSO), Squid (egress
+proxy), WireGuard via wg-easy (inbound remote access, which does nothing for a
+device that stays at home, as [docs/02-networking.md](docs/02-networking.md)
+explains), Dozzle and Vector (live logs, the media VM's through Dozzle's agent
+there, and a durable archive), Uptime Kuma (every route, service and scheduled
+job watched, with its monitors declared in the repository), Homepage (the admin
+dashboard: every admin tool's link and live status, Dozzle's in its container
+tile, Uptime Kuma's tally, a Security group summarising CrowdSec, an Updates
+group naming the pins with a release three days old, every container's state,
+and the Pi's own figures, holding no credential), and docker-socket-proxy (no
+raw socket exposure), with narrower ones for the dashboard, the container list
+and its stats and nothing else, and for Dozzle, its reads and no write.
 
 Nothing is published to the internet but WireGuard. Every service, the DMZ's
 and the Proxmox host's included, answers the LAN under `${DOMAIN}`, a private
@@ -37,38 +35,38 @@ personal VM's four apps, and sign-up by single-use invitation alone.
 ```mermaid
 flowchart TB
   NET(["Internet"])
-  RTR["Edge router<br/>forwards ${WG_PORT}/udp — nothing else"]
+  RTR["Edge router<br/>forwards ${WG_PORT}/udp, nothing else"]
   LANC(["LAN clients<br/>route to the router, not to the Pi"])
 
-  subgraph PI["Raspberry Pi 4 — ${PI_LAN_IP}"]
+  subgraph PI["Raspberry Pi 4, ${PI_LAN_IP}"]
     direction TB
     PRE["netfilter prerouting<br/>Docker DNATs a published port here,<br/>which is why it is filtered in forward, never in input"]
-    CS{"table crowdsec — priority -20<br/>the host bouncer, hooked ahead of everything below"}
+    CS{"table crowdsec, priority -20<br/>the host bouncer, hooked ahead of everything below"}
     GW["table inet gateway<br/>input priority 0, forward priority -10, both policy drop"]
-    TFK["Traefik<br/>CrowdSec plugin in-process — sees HTTP, and only HTTP"]
-    WGE["wg-easy — host netns, so wg0 really terminates here"]
+    TFK["Traefik<br/>CrowdSec plugin in-process: sees HTTP, and only HTTP"]
+    WGE["wg-easy in the host netns, so wg0 really terminates here"]
     AG["AdGuard Home<br/>on ${PI_LAN_IP}:53 and ${DNS_VIP}:53"]
     UB["Unbound, 172.28.1.53"]
     SQ["Squid"]
-    KA["keepalived — host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
+    KA["keepalived on the host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
-  SBY["standby — Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>standby/: AdGuard and Unbound only"]
+  SBY["standby: Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>standby/: AdGuard and Unbound only"]
   DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
   ROOT(["Root servers"])
 
   NET --> RTR --> PRE
-  RTR -.->|"DHCP ADVERTISES ${DNS_VIP} as the only resolver —<br/>advertised, never enforced"| LANC
+  RTR -.->|"DHCP ADVERTISES ${DNS_VIP} as the only resolver:<br/>advertised, never enforced"| LANC
   LANC -->|"only what is addressed to the Pi:<br/>DNS on ${DNS_VIP} while the Pi holds it, Squid 3128,<br/>ingress 80/443, SSH and the wg-easy UI from @trusted_admin"| PRE
   LANC -.->|"DNS on ${DNS_VIP} while the standby holds it"| SBY
   PRE --> CS
   CS -->|"this source has a decision"| DROP
   CS -->|"no decision"| GW
-  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| TFK
-  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| AG
-  GW -->|"forward — oifname { the eight }<br/>ct status dnat"| SQ
-  GW -->|"input — udp ${WG_PORT}"| WGE
-  GW -->|"input — VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
+  GW -->|"forward: oifname { the eight }<br/>ct status dnat"| TFK
+  GW -->|"forward: oifname { the eight }<br/>ct status dnat"| AG
+  GW -->|"forward: oifname { the eight }<br/>ct status dnat"| SQ
+  GW -->|"input: udp ${WG_PORT}"| WGE
+  GW -->|"input: VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
   KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
   AG -->|"upstream 172.28.1.53:53"| UB --> ROOT
   AG -.->|"its rewrites, rules and clients, copied every<br/>15 minutes by gateway-standby-sync.timer"| SBY
@@ -79,7 +77,7 @@ Order is what the diagram's boxes cannot show: it decides what each table
 sees, and in which hook. The bouncer's `crowdsec` table hooks at priority
 `-20`, below the gateway table's own hooks, so a ban is the first verdict a
 packet meets. Being first keeps banned sources out of the gateway's counters
-and drop log; the ban itself would hold at any priority, since an accept hands
+and drop log. The ban itself would hold at any priority, since an accept hands
 the packet on to the next base chain and a drop is final. Because the bouncer
 hooks `forward` as well as `input`, one decision costs the source DNS and Squid
 too, not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
@@ -89,8 +87,8 @@ Traefik, AdGuard and Squid are granted in `forward` and a rule for them in
 `input` would never match (invariant 11).
 
 The Pi is not the LAN's default gateway. LAN clients route to the router, so
-the only LAN traffic in this picture is traffic addressed to the Pi on purpose
-— which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
+the only LAN traffic in this picture is traffic addressed to the Pi on purpose,
+which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
 only on the DMZ, the one segment the Pi actually routes.
 
 The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
@@ -104,7 +102,7 @@ keep resolving at `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
 Failover is optional, and off while `DNS_VIP` and `STANDBY_LAN_IP` are empty,
 as `.env.example` ships them. The router then advertises `${PI_LAN_IP}`, and
 there is no keepalived, no `${DNS_VIP}`, no standby and none of the firewall
-rules for one; nothing covers DNS while the Pi's AdGuard is down.
+rules for one. Nothing covers DNS while the Pi's AdGuard is down.
 
 
 | Network | Purpose | Internal |
@@ -114,9 +112,9 @@ rules for one; nothing covers DNS while the Pi's AdGuard is down.
 | `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik/Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
-| `gw_ddns` | the DDNS updater alone; `gateway.nft` lets it reach public addresses on 443 and 53 and nothing else | no |
+| `gw_ddns` | the DDNS updater alone. `gateway.nft` lets it reach public addresses on 443 and 53 and nothing else | no |
 | `gw_logs` | Traefik and Uptime Kuma to Dozzle, which asks no one to sign in, so nothing else is on it | yes |
-| `gw_dozzle` | Dozzle alone; `gateway.nft` lets it reach its agents and remote hosts on the VMs, on 7007 and 2375, and nothing else | no |
+| `gw_dozzle` | Dozzle alone. `gateway.nft` lets it reach its agents and remote hosts on the VMs, on 7007 and 2375, and nothing else | no |
 
 The table gives membership. Three things it cannot show are worth a picture,
 and drawing the full membership graph on top of them only produces crossings:
@@ -124,27 +122,27 @@ and drawing the full membership graph on top of them only produces crossings:
 ```mermaid
 flowchart LR
   SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>POST=0"]
-  DSP --- NS{{"gw_socket — internal"}}
+  DSP --- NS{{"gw_socket, internal"}}
   NS --- USERS["traefik, vector<br/>read Docker's API and cannot create a container"]
-  SOCK --> DASH["dashboard-socket-proxy<br/>no network; the container list and stats alone"]
+  SOCK --> DASH["dashboard-socket-proxy<br/>no network, the container list and stats alone"]
   DASH --- VOL[("gw_dashboard_socket<br/>a Unix socket")]
   VOL --- HP["homepage<br/>never sees an environment"]
-  SOCK --> DZP["dozzle-socket-proxy<br/>no network; reads alone, every write refused"]
+  SOCK --> DZP["dozzle-socket-proxy<br/>no network, reads alone, every write refused"]
   DZP --- DZV[("gw_dozzle_socket<br/>a Unix socket")]
   DZV --- DZ["dozzle<br/>asks no one to sign in"]
-  DZ --- NLOGS{{"gw_logs — internal"}}
+  DZ --- NLOGS{{"gw_logs, internal"}}
   NLOGS --- READERS["traefik, uptime-kuma<br/>the only containers that reach it"]
 
-  CS["crowdsec"] --- NSEC{{"gw_security — NOT internal"}}
+  CS["crowdsec"] --- NSEC{{"gw_security, NOT internal"}}
   NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
 
   SQ["squid"] --- NEDGE{{"gw_edge"}}
-  NEDGE -.->|"so Squid can reach every other container<br/>by address — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server,<br/>everything else on it"])
+  NEDGE -.->|"so Squid can reach every other container<br/>by address, which is why its own config<br/>denies internal_dst"| ANY(["authentik-server,<br/>everything else on it"])
 ```
 
 `gw_security` is deliberately not `internal`: sealing it would break detection
 rather than harden it. And Squid sitting on `gw_edge` is why its configuration
-has to deny `internal_dst` — without that deny a LAN client could proxy to
+has to deny `internal_dst`: without that deny a LAN client could proxy to
 a container's `gw_edge` address and arrive behind the Traefik chain that was
 supposed to authenticate them. Container names do not resolve through Squid:
 `dns_nameservers ${PI_LAN_IP}` replaces Docker's resolver, and AdGuard holds
@@ -165,7 +163,7 @@ matches the resolved address.
    cannot interpolate environment variables natively, so a throwaway
    `config-render` init container renders `config/templates/**/*.tmpl` into
    named volumes before the services start. One `.env` drives everything, and
-   `scripts/render.sh` is the only place that knows how — the host scripts use
+   `scripts/render.sh` is the only place that knows how: the host scripts use
    the same renderer, so the firewall and the proxy cannot disagree about what
    `LAN_SUBNET` means.
 3. **Split DNS, with an optional standby.** AdGuard is authoritative for the LAN,
@@ -186,26 +184,25 @@ matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 4. **Seven middleware chains, one per router, none open to the internet.**
-   `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, the
-   VMs refused, for the tools that must work while Authentik is down and so ask
-   for no second factor), `chain-authenticated` (the LAN and VPN, plus forward auth and a
-   rate limit), `chain-household` (the same without the rate limit, which a
-   single-page app's first load exceeds: Homarr and the apps VM's utilities,
+   `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, the VMs
+   refused, for the tools that must work while Authentik is down and so ask for
+   no second factor), `chain-authenticated` (the LAN and VPN, plus forward auth
+   and a rate limit), `chain-household` (the same without the rate limit, which
+   a single-page app's first load exceeds: Homarr and the apps VM's utilities,
    open to anyone who can sign in), `chain-personal` (the same again, its
-   applications bound to the group `personal` alone, the couple, which is
-   given by hand and never by invitation), `chain-identity` (Authentik's own
-   routes) and `chain-admin` (a narrower admin range, plus forward auth — a
-   television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
-   and the \*arr UIs refuse it, and of the peers only those in
-   `WG_ADMIN_SUBNET` are; a direct connection to `${PROXMOX_HOST}:8006` is
-   switched LAN traffic, which only the host's own firewall can refuse,
-   docs/08-proxmox.md §8).
-   Every router picks exactly one, and validation fails if any
-   router has none, or has one that would answer a caller from outside the LAN
-   and WireGuard — so a forward put back on the router would publish nothing.
+   applications bound to the group `personal` alone, the couple, which is given
+   by hand and never by invitation), `chain-identity` (Authentik's own routes)
+   and `chain-admin` (a narrower admin range, plus forward auth). A television
+   on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle and the
+   \*arr UIs refuse it, and of the peers only those in `WG_ADMIN_SUBNET` are. A
+   direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic, which
+   only the host's own firewall can refuse (docs/08-proxmox.md §8). Every router
+   picks exactly one, and validation fails if any router has none, or has one
+   that would answer a caller from outside the LAN and WireGuard, so a forward
+   put back on the router would publish nothing.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
-   hop on every request — material on a Pi 4. With nothing published it screens
+   hop on every request: material on a Pi 4. With nothing published it screens
    only callers from outside the trusted ranges: DMZ hosts, and the Pi's own
    containers, which reach Traefik from a bridge address. `lan-only`, next in
    the chain, refuses every one of them: a tripwire now, not the front door,
@@ -220,8 +217,8 @@ matches the resolved address.
    Squid as well, and nothing here can reach it either: its replies are dropped
    too. It enforces addresses, never ranges. The LAPI is published on loopback
    for it and nowhere else.
-7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
-   Traefik exposes nothing without an explicit router; admin interfaces carry a
+7. **Default-deny at every layer.** `input` and `forward` are both default-drop.
+   Traefik exposes nothing without an explicit router. Admin interfaces carry a
    source restriction regardless of whether authentication also protects them,
    and `chain-admin`'s is narrower than the LAN.
 8. **Modular Compose.** `compose.yaml` uses `include:` so stacks can be reasoned
@@ -249,7 +246,7 @@ matches the resolved address.
 
 ```
 .
-├── compose.yaml              project root; includes the six stacks
+├── compose.yaml              project root, including the six stacks
 ├── .env.example              single source of truth for all substitution
 ├── Makefile                  common operations
 ├── stacks/                   one Compose file per concern
@@ -260,32 +257,32 @@ matches the resolved address.
 │   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
 │   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard), and Dozzle's and Homepage's Docker proxies
 ├── config/
-│   ├── templates/            rendered from .env — never edit the output
+│   ├── templates/            rendered from .env, so never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
-│   │   ├── nftables/         host firewall policy; standby.nft, iot.nft and geo.nft only while failover, IOT_SUBNET and GEO_ALLOW are set
+│   │   ├── nftables/         host firewall policy, with standby.nft, iot.nft and geo.nft only while failover, IOT_SUBNET and GEO_ALLOW are set
 │   │   ├── network/          systemd-networkd VLAN units
 │   │   ├── keepalived/       the floating DNS address, with failover on: VRRP, probes, weights
 │   │   ├── squid/            forward proxy policy
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
-│   │   ├── uptime-kuma/      every monitor Uptime Kuma runs; host-side only
+│   │   ├── uptime-kuma/      every monitor Uptime Kuma runs, host-side only
 │   │   ├── security-txt/     security.txt (RFC 9116), from SECURITY_CONTACT and SECURITY_EXPIRES
-│   │   ├── homepage/         the admin dashboard's tiles, settings and the Pi's figures; no credential
+│   │   ├── homepage/         the admin dashboard's tiles, settings and the Pi's figures, with no credential
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line
-│   │   ├── keepalived/       dns-health.sh, the probes — byte-identical on the standby
+│   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor
-│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1; the dashboard's and Dozzle's policies
+│   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1, and the dashboard's and Dozzle's policies
 │   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
 │   │   ├── dozzle/           dozzle.yml, empty on purpose, so Dozzle never opens its setup wizard
 │   │   ├── nftables/         nftables.service's stop: the gateway's own tables, not flush ruleset
 │   │   └── crowdsec/         acquisition
-│   └── rendered/             gitignored; output that must be bind-mounted
+│   └── rendered/             gitignored: output that must be bind-mounted
 ├── scripts/
-│   ├── setup.sh              the install order — start here
-│   ├── gateway-ctl.sh        stop and start all of it; purge, or reinstall from a drilled backup
+│   ├── setup.sh              the install order: start here
+│   ├── gateway-ctl.sh        stop and start all of it, purge, or reinstall from a drilled backup
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
@@ -301,7 +298,7 @@ matches the resolved address.
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
 │   ├── schedule.sh           rotation, pruning, nightly backup and its off-box copy, weekly drill, daily smoke, the dashboard's summaries, standby sync, heartbeat, geoblock list
-│   ├── validate.sh           pre-flight checks — run before every change
+│   ├── validate.sh           pre-flight checks: run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
 │   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
@@ -310,7 +307,7 @@ matches the resolved address.
 │   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
 │   ├── updates-summary.sh    every checkout's pins with a release 3 days old, every 6 hours, for the dashboard's Updates group
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
-│   ├── check-tags.sh         registry drift for every pinned image; --min-age DAYS, --json
+│   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently, and the vacuum's rules
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest
@@ -351,8 +348,8 @@ as the media VM does under its `logs` profile, must be named in
 Dozzle's release here and holding this `.env`'s pair.
 
 Bring-up order: the gateway, then the Proxmox host
-([docs/08-proxmox.md](docs/08-proxmox.md)), whenever it comes, then — on a
-gateway already running — the `.env` lines of PLAN.md §0 step 12, then each
+([docs/08-proxmox.md](docs/08-proxmox.md)), whenever it comes, then, on a
+gateway already running, the `.env` lines of PLAN.md §0 step 12, then each
 VM from its own `docs/02-install.md`. The host and each of its guests are
 optional: while a VM's address is empty in `.env`, as `.env.example` ships
 it, nothing here routes to it, watches it or compares its directory, and
@@ -371,7 +368,7 @@ directory has no `.env`.
 
 | Document | Covers |
 |---|---|
-| [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps — read before changing anything |
+| [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps: read before changing anything |
 | [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, security.txt, forward auth, logging |
@@ -387,7 +384,7 @@ directory has no `.env`.
 ## Common operations
 
 ```bash
-make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
+make validate     # pre-flight checks: variables, rendering, Compose, nftables, invariants
 make smoke        # post-deployment: containers, DNS, certificates, bouncer, monitors, the router
                   # set ALERT_URL in .env to be told when a scheduled one fails
 make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
@@ -396,11 +393,11 @@ make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr, and api.<domain>
-make monitors     # Uptime Kuma made to hold exactly its declared monitors; CHECK=1 compares only
-make restart      # recreate everything; with failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
+make monitors     # Uptime Kuma made to hold exactly its declared monitors (CHECK=1 compares only)
+make restart      # recreate everything. With failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start
 make start        # bring all of it back after make stop: make reload, then make reclaim
-make reinstall    # back up, drill it, remove the install and install again; RESTORE=1 puts the data back
+make reinstall    # back up, drill it, remove the install and install again. RESTORE=1 puts the data back
 make purge        # remove what the install made, keeping .env, the backups and the certificate
 make render       # re-render config after editing a template
 make logs         # follow all logs
@@ -408,7 +405,7 @@ make failover-status  # who holds DNS_VIP, the handover flag, and whether the st
 make handover     # hand DNS_VIP to the standby for planned work, if it answers (FORCE=1 overrides)
 make reclaim      # take it back
 make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
-make ban IP=x     # add a CrowdSec decision; refuses a whitelisted address, and restarts the host
+make ban IP=x     # add a CrowdSec decision. It refuses a whitelisted address, and restarts the host
                   # bouncer when the address is already in its sets, so the longer ban holds
 make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
@@ -424,41 +421,40 @@ make setup                          # every step, in order, idempotent
 ./scripts/setup.sh --dry-run        # print what would run, change nothing
 ```
 
-The order matters — the bouncer cannot register before the LAPI is published,
+The order matters (the bouncer cannot register before the LAPI is published,
 keepalived cannot hear the standby before the firewall admits VRRP, and the
-schedule needs the volumes to exist — so it lives in one script rather than in
+schedule needs the volumes to exist), so it lives in one script rather than in
 prose. Validation fails if a script is added without being wired into it. The
-standby has an install order of its own, in its own directory;
+standby has an install order of its own, in its own directory.
 docs/07-standby.md §8 has what surrounds it.
 
 ## Sizing and alternatives
 
 Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
 further 100–400 MB with AppSec enabled (about 100 MB idle on amd64, more under
-load, not yet measured on the Pi), and Vector under 100 MB; an 8 GB Pi 4 is
+load, not yet measured on the Pi), and Vector under 100 MB. An 8 GB Pi 4 is
 comfortable, 4 GB is tight, 2 GB is not viable.
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
-makes authentication depend on Proxmox being up — including the route you use
+makes authentication depend on Proxmox being up, including the route you use
 to reach Proxmox when it is misbehaving. The gateway should not require the
 thing it is a gateway to. Budget for the 8 GB board.
 
 If genuinely constrained, turn AppSec off in three places at once, or CrowdSec
-will not start: delete the `source: appsec` document from
-`config/static/crowdsec/acquis.yaml`; move `crowdsecurity/appsec-virtual-patching`
-and `crowdsecurity/appsec-generic-rules` from `COLLECTIONS` to
-`DISABLE_COLLECTIONS` in `stacks/security.yaml`; and set
+will not start. Delete the `source: appsec` document from
+`config/static/crowdsec/acquis.yaml`, move
+`crowdsecurity/appsec-virtual-patching` and `crowdsecurity/appsec-generic-rules`
+from `COLLECTIONS` to `DISABLE_COLLECTIONS` in `stacks/security.yaml`, and set
 `crowdsecAppsecEnabled: "false"` in
 `config/templates/traefik/dynamic/crowdsec.yaml.tmpl`. CrowdSec v1.8.2 exits at
 start, its Local API with it, when the acquisition names an appsec-config that
 is not installed, and taking the collections out of `COLLECTIONS` alone
-uninstalls nothing from `gw_crowdsec_config`, so on an existing install it
-saves nothing. IP-based detection is retained. The saving is modest: about
-5 MiB idle and 25 MiB under load on amd64. Vector can be scaled down by
-archiving only the Traefik access log — remove the `container_stream` input
-from the archive sink.
+uninstalls nothing from `gw_crowdsec_config`, so on an existing install it saves
+nothing. IP-based detection is retained. The saving is modest: about 5 MiB idle
+and 25 MiB under load on amd64. Vector can be scaled down by archiving only the
+Traefik access log: remove the `container_stream` input from the archive sink.
 
 Every image carries an explicit tag, and `make check-tags` reports which have
-moved on upstream — including deliberately held pins and their reasons, so the
+moved on upstream, including deliberately held pins and their reasons, so the
 output stays actionable rather than perpetually noisy. The admin dashboard's
 Updates group shows the same for this Pi and each VM, a release only once it is
 three days old, and in its Host packages tile each of Debian's floors in

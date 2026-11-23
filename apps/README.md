@@ -9,7 +9,7 @@ from outside the house, the stack is reached over WireGuard, under the
 private `${DOMAIN}`. Every route asks for an Authentik session first, with
 its second factor, and behind it most of these apps ask for nothing more.
 
-The gateway authenticates, terminates TLS and routes; this directory runs
+The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM what the gateway's design assumes
 but cannot enforce from the Pi: that the VM answers the Pi alone, that no
 container here reaches another, and that only the two services that fetch
@@ -28,7 +28,7 @@ from the web reach anything beyond the VM, and then the web alone.
 | changedetection.io | `watch` | direct: the web, and DNS through `DNS_SERVERS` | `watch.${DOMAIN}`, chain-household |
 
 "The web" is TCP 80 and 443 and UDP 443 to public addresses, nothing else.
-`COMPOSE_PROFILES` in `.env` chooses the optional ones; Compose reads it from
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
 there, so a plain `docker compose up -d` and `make up` start the same set.
 The gateway's `.env` keeps a copy as `APPS_PROFILES`, so that its Uptime Kuma
 watches the optional services that run here and no others.
@@ -55,7 +55,7 @@ flowchart LR
   INGRESS -.->|"dropped: no egress"| HOME
 ```
 
-Three properties carry the design. The VM's own firewall enforces each;
+Three properties carry the design. The VM's own firewall enforces each.
 Proxmox enforces the first again, Docker the second, and Proxmox the third
 where it keeps the LAN out:
 
@@ -147,11 +147,11 @@ make up              # start what COMPOSE_PROFILES enables
 make reload          # apply a changed .env: secrets, host, firewall, containers, timers
 make update          # pull the pinned images and recreate what changed
 make smoke           # prove it works and does not leak
-make backup          # CONFIG_ROOT now; nightly on a timer
-make backup-push     # each new archive off the VM, encrypted; nightly once configured
+make backup          # CONFIG_ROOT now, and nightly on a timer
+make backup-push     # each new archive off the VM, encrypted, nightly once configured
 make drill           # prove the newest backup restores, touching nothing
 make firewall-check  # the firewall loaded, and at the next boot, against .env
-make check-tags      # report pins that have moved upstream; the Pi's dashboard runs
+make check-tags      # report pins that have moved upstream. The Pi's dashboard runs
                      # scripts/check-tags.sh --json --min-age 3 (docs/05-operations.md)
 ```
 
@@ -168,7 +168,7 @@ config/
   static/privatebin/      conf.php, mounted read-only
   static/convertx/        soffice, mounted read-only: LibreOffice one conversion at a time
   templates/nftables/     table inet apps, rendered by scripts/render.sh from .env
-scripts/                  setup.sh owns the install order; each script says what it does
+scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
   01-proxmox.md           the VM: its settings, memory and disk, IPv6, backups, Proxmox's firewall
   02-install.md           installing, and each app's first run
@@ -182,8 +182,8 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 The five repositories' architecture review, what holds, its findings
 ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md);
-those that reach this VM are AGENTS.md section 7, item 28.
+[docs/architecture-review.md](../docs/architecture-review.md).
+Those that reach this VM are AGENTS.md section 7, item 28.
 
 The gateway's routes, its health checks and its seven forward-auth providers
 are in the gateway's `config/templates/traefik/dynamic/apps.yaml.tmpl`
@@ -194,5 +194,5 @@ profiles they wait for with what this stack publishes, whenever this
 directory is beside it (`APPS_REPO`, by default
 `../apps`). The two share four values, spelled identically in both
 `.env` files: `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the
-gateway's private zone, under which every route here is found; and this
+gateway's private zone, under which every route here is found, and this
 `COMPOSE_PROFILES` is its `APPS_PROFILES`.

@@ -14,13 +14,13 @@ there it reaches its consumer one of two ways:
 - **In the environment.** The container's environment holds it, which
   `docker inspect` shows to root, the `docker` group, and anything reading
   the Docker socket through a proxy that allows container inspect: on the Pi
-  Traefik's Docker provider, Vector and Dozzle; on the media VM its Dozzle
+  Traefik's Docker provider, Vector and Dozzle. On the media VM its Dozzle
   agent. It is also in `/proc/<pid>/environ`, readable by root and the
   container's own user.
 
 The review's F11 ([architecture-review.md](architecture-review.md)) asked for
 the first wherever the application supports it. Since 2026-11-06 the Pi's most
-valuable secrets go that way; the rest stay in the environment because their
+valuable secrets go that way. The rest stay in the environment because their
 applications read them nowhere else. A secret below marked *file* is checked:
 the gateway's `make validate` fails a service whose environment carries its
 value, and `make smoke` fails a running container that does. `make validate`
@@ -35,15 +35,15 @@ value it fails in any key.
 | `.env` key | Read by | How | Rotating it |
 |---|---|---|---|
 | `AUTHENTIK_SECRET_KEY` | Authentik's server and worker | *file*: `/etc/selfhost-gateway/secrets/authentik/secret_key` | Every session and every token signed with it ends: the household signs in again. [Procedure A](#a-a-file-the-gateway-writes) |
-| `PG_PASS` | Authentik's Postgres, once, as it makes the cluster; Authentik's server and worker | *file*: `…/secrets/postgres/pg_pass` and `…/secrets/authentik/pg_pass` | The server keeps the password it was made with, so the role changes first. [Procedure B](#b-a-database-password) |
+| `PG_PASS` | Authentik's Postgres, once, as it makes the cluster. Authentik's server and worker | *file*: `…/secrets/postgres/pg_pass` and `…/secrets/authentik/pg_pass` | The server keeps the password it was made with, so the role changes first. [Procedure B](#b-a-database-password) |
 | `CF_DNS_API_TOKEN` | Traefik, for the ACME DNS challenge | *file*: `…/secrets/traefik/cf_dns_api_token`, through lego's `CF_DNS_API_TOKEN_FILE` | Make the new token in Cloudflare (Zone · DNS · Edit, on `DOMAIN`'s zone alone), then Procedure A for `traefik`, then revoke the old one |
-| `DOZZLE_AGENT_CERT`, `DOZZLE_AGENT_KEY` | Dozzle | *file*: `/etc/selfhost-gateway/dozzle-pair/` | `scripts/dozzle-pair.sh` makes a new pair; copy it to each agent's `.env` ([gateway/docs/01-install.md](../gateway/docs/01-install.md)) |
-| `CF_DDNS_API_TOKEN` | the DDNS updater | environment: `validate.sh` holds it to `CLOUDFLARE_API_TOKEN`, the one form verified against the pinned release | A token on `WG_HOST`'s zone alone, which can edit that zone and nothing else; new token in Cloudflare, `.env`, `make reload`, revoke the old |
-| `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`; CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `docker exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
-| `*_OIDC_CLIENT_SECRET` | Authentik's worker, for its blueprints' `!Env`; each VM's application | environment: Authentik's blueprints read no file | The same value in both `.env` files: the Pi's `make reload` re-applies the blueprints, then the VM's `make reload` |
+| `DOZZLE_AGENT_CERT`, `DOZZLE_AGENT_KEY` | Dozzle | *file*: `/etc/selfhost-gateway/dozzle-pair/` | `scripts/dozzle-pair.sh` makes a new pair. Copy it to each agent's `.env` ([gateway/docs/01-install.md](../gateway/docs/01-install.md)) |
+| `CF_DDNS_API_TOKEN` | the DDNS updater | environment: `validate.sh` holds it to `CLOUDFLARE_API_TOKEN`, the one form verified against the pinned release | A token on `WG_HOST`'s zone alone, which can edit that zone and nothing else. New token in Cloudflare, `.env`, `make reload`, revoke the old |
+| `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`. CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `docker exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
+| `*_OIDC_CLIENT_SECRET` | Authentik's worker, for its blueprints' `!Env`. Each VM's application | environment: Authentik's blueprints read no file | The same value in both `.env` files: the Pi's `make reload` re-applies the blueprints, then the VM's `make reload` |
 | `AUTHENTIK_BOOTSTRAP_PASSWORD` | Authentik's worker, on a database not yet set up | environment | Read once. After setup change `akadmin`'s password in Authentik and put a fresh random value here, so the worker's environment holds no password that works |
 | `WG_ADMIN_PASSWORD` | wg-easy, as `INIT_PASSWORD`, on its first start | environment | Read once, likewise: change the password in wg-easy, then a fresh random value here |
-| `UPTIME_KUMA_PASSWORD` | `scripts/uptime-kuma.sh`; the push tokens derive from it | `.env` alone | Change it in Kuma's settings first, or `.env` no longer opens Kuma; then `.env`, then `make reload`, which moves the push tokens with it |
+| `UPTIME_KUMA_PASSWORD` | `scripts/uptime-kuma.sh`. The push tokens derive from it | `.env` alone | Change it in Kuma's settings first, or `.env` no longer opens Kuma. Then `.env`, then `make reload`, which moves the push tokens with it |
 
 ## The standby (standby/)
 
@@ -55,17 +55,17 @@ and its `make standby-sync`.
 
 ## The VMs (media/, apps/, personal/)
 
-Already files: gluetun's WireGuard key and qui's session secret on the media
-VM (`/etc/selfhost-media/`). Every other secret is read from the
-environment, because the application reads it nowhere else at its pin:
-Jellystat, Homarr, Janitorr and the \*arr clients on the media VM; SearXNG and
-ConvertX on the apps VM; Ghostfolio, Monica, linkding, Wallos, Actual and the
-household job on the personal VM. A database server beside one of them could
-take its password from a file (`POSTGRES_PASSWORD_FILE`,
-`MARIADB_PASSWORD_FILE`), but the application beside it holds the same value
-in its own environment, so that alone would move nothing out of reach. What
-keeps them is each VM's firewall, Proxmox's around it, and that only the
-operator is in its `docker` group.
+Already files: gluetun's WireGuard key and qui's session secret on the media VM
+(`/etc/selfhost-media/`). Every other secret is read from the environment,
+because the application reads it nowhere else at its pin. That holds for
+Jellystat, Homarr, Janitorr and the \*arr clients on the media VM, for SearXNG
+and ConvertX on the apps VM, and for Ghostfolio, Monica, linkding, Wallos,
+Actual and the household job on the personal VM. A database server beside one of
+them could take its password from a file (`POSTGRES_PASSWORD_FILE`,
+`MARIADB_PASSWORD_FILE`), but the application beside it holds the same value in
+its own environment, so that alone would move nothing out of reach. What keeps
+them is each VM's firewall, Proxmox's around it, and that only the operator is
+in its `docker` group.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
@@ -84,7 +84,7 @@ nowhere else.
 
 | `.env` key | Read by | How | Rotating it |
 |---|---|---|---|
-| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it and `compose.yaml` names it as a bare key, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead: a new fine-grained token on this repository alone with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists; `.env`; `make smoke`; then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
+| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it and `compose.yaml` names it as a bare key, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead, make a new fine-grained token on this repository alone, with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists. Put it in `.env`, run `make smoke`, then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
 
 ## Procedures
 
@@ -110,7 +110,7 @@ changes first, from standard input, never an argument, which every local
 user can read in the process list:
 
 ```bash
-# Postgres, the Pi's Authentik as the example; the new value already in .env.
+# Postgres, with the Pi's Authentik as the example and the new value already in .env.
 # Read as written, as the scripts read .env: sourcing it runs whatever any
 # value holds after a blank. Single quotes are doubled for the SQL.
 pg_pass="$(sed -n 's/^PG_PASS=//p' .env | tail -n 1)"

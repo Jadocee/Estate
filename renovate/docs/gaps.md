@@ -1,10 +1,10 @@
 # 7. Known gaps
 
 An item keeps its number, so a reference such as "section 7, item 2" reads
-here. A gap closes here, struck through, with what closed it; a new one
+here. A gap closes here, struck through, with what closed it. A new one
 takes the next number. Section numbers are the briefing's: section 5
-docs/decisions.md, section 7 docs/gaps.md and section 8 docs/records.md;
-the rest are AGENTS.md's.
+docs/decisions.md, section 7 docs/gaps.md and section 8 docs/records.md.
+The rest are AGENTS.md's.
 
 1. **No run against GitHub has been made.** The VM was built and run in a
    test of Debian 13 under systemd, its run reaching a stand-in for GitHub,
@@ -14,7 +14,7 @@ the rest are AGENTS.md's.
    The first run with it is worth reading whole: `make run`, then
    `make logs`.
 2. **Its memory is reckoned, not measured on a run that pushes.** 1.5 GiB
-   comes from a lookup's 688 MiB in the container; a run that clones,
+   comes from a lookup's 688 MiB in the container. A run that clones,
    branches and runs `tools/estate.py` after each move may need more. With
    it, the guests' maxima pass the host's 16 GB by more than before, and
    their disks the thin pool's, which ballooning, KSM and thin provisioning
@@ -31,10 +31,10 @@ the rest are AGENTS.md's.
    failed run, smoke test or resources check.
 4. **Its checkout moves only when the operator pulls.** A merged move of
    Renovate's own pin, or of anything here, reaches the VM at its next
-   `git pull` and `make reload`, as on every host; until then it runs the
+   `git pull` and `make reload`, as on every host. Until then it runs the
    release it has.
 5. **The firewall is held to its text and order, not walked.** The apps
-   VM's `validate.sh` walks its table over every flow; this one checks that
+   VM's `validate.sh` walks its table over every flow. This one checks that
    the input chain accepts nothing but SSH from the Pi and the admin range,
    and that docker0's rules come in the order that refuses home before HTTPS
    is accepted. `make smoke` proves the same from docker0, against a
