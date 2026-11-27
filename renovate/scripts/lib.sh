@@ -25,35 +25,42 @@ render_trees() {
   local root="${1:?}" out="${2:?}"
   shift 2
   RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" \
-    sh "${root}/scripts/render.sh"
+    STACK_UID="${STACK_UID}" sh "${root}/scripts/render.sh"
 }
 
-# Docker's default bridge, where Renovate runs (compose.yaml). Nothing on the
-# LAN may lie inside it: the Pi or a resolver at an address in here would be
-# one this host routes to docker0 rather than to the LAN. host-prep.sh holds
-# daemon.json to it, so no other default can creep in.
-# shellcheck disable=SC2034  # read by validate.sh and host-prep.sh
-RENOVATE_BRIDGE_RANGE=172.17.0.0/16
+# The stack runs rootless, as the account renovate in its own session, its
+# units where Quadlet reads them and its environment kept apart
+# (../tools/podman.sh). Its UID and GID are fixed, 2000 as the apps and
+# personal VMs' accounts are by default, because the firewall polices the
+# account's sockets by UID: nft refuses a name it cannot resolve, so a
+# table that named it would not load before the account existed, nor parse
+# anywhere else.
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT=renovate STACK_ROOTLESS=1 STACK_ACCOUNT=renovate STACK_ENV_DIR=/etc/selfhost-renovate/env
+STACK_UID=2000
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
 
 # The values render.sh writes into table inet renovate as they stand, and nft
 # -c takes a range or a second address where one belongs. Their rules live
 # here alone, so validate.sh, which fails each line printed, and firewall.sh
 # and proxmox-firewall.sh, which refuse to render while there is one, cannot
 # drift apart. Reads the environment load_env exported. Prints nothing when
-# all hold. The apps VM's, with docker0's range in place of its networks'.
+# all hold. The apps VM's, less its networks.
 firewall_values() {
-  RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" python3 - <<'FWPY'
+  python3 - <<'FWPY'
 import ipaddress, os, re
 env, out = os.environ, []
-bridge = ipaddress.ip_network(env["RENOVATE_BRIDGE_RANGE"])
 def address(name, value, shown):
     try:
         a = ipaddress.IPv4Address(value)
     except ValueError:
         out.append(f"{shown} is not an IPv4 address")
         return
-    if a in bridge:
-        out.append(f"{name} {a} is inside {bridge}, Docker's default bridge, where Renovate runs")
     if not a.is_private:
         out.append(f"{name} {a} is not a private address")
     elif a.is_unspecified or a.is_loopback or a.is_link_local or a.is_reserved:

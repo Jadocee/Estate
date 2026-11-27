@@ -35,45 +35,38 @@ bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
 
-# --- Docker -----------------------------------------------------------------
-if ! docker info >/dev/null 2>&1; then
-  bad "Docker is not answering, so nothing below that runs a container was checked"
-  docker_ok=0
+# --- Podman ------------------------------------------------------------------
+# Renovate's Podman is the account renovate's, in a session that lingers so
+# that it is there at boot: rootless, with the settings the host step gives
+# it, and Renovate's image among its own.
+podman_ok=1
+home="$(getent passwd "${STACK_ACCOUNT}" | cut -d: -f6)"
+if [[ -z "${home}" ]]; then
+  bad "there is no account ${STACK_ACCOUNT}, which Renovate runs as: setup's host step makes it"
+  podman_ok=0
+elif [[ "$(loginctl show-user "${STACK_ACCOUNT}" -p Linger --value 2>/dev/null)" != yes ]]; then
+  bad "${STACK_ACCOUNT}'s session does not linger, so its Podman is not there at boot: setup's host step keeps it"
+  podman_ok=0
+elif [[ "$(pm info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" != true ]]; then
+  bad "Podman does not answer as ${STACK_ACCOUNT}, rootless, so nothing below that runs a container was checked"
+  podman_ok=0
 else
-  docker_ok=1
-  daemon="$(DNS_SERVERS="${DNS_SERVERS}" RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" python3 -I - <<'DAEMON'
-import ipaddress, json, os
-try:
-    have = json.load(open("/etc/docker/daemon.json"))
-except (OSError, ValueError) as e:
-    print("FAIL /etc/docker/daemon.json cannot be read (%s): setup's host step writes it" % e)
-    raise SystemExit
-bridge = ipaddress.ip_network(os.environ["RENOVATE_BRIDGE_RANGE"])
-want = {"userland-proxy": False, "live-restore": True,
-        "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
-        "bip": "%s/%d" % (next(bridge.hosts()), bridge.prefixlen)}
-wrong = ["%s is %s, not %s" % (k, json.dumps(have.get(k)), json.dumps(v)) for k, v in want.items() if have.get(k) != v]
-print("FAIL daemon.json differs from what host-prep.sh writes: " + "; ".join(wrong) if wrong
-      else "OK daemon.json resolves through DNS_SERVERS and keeps docker0 at %s" % bridge)
-DAEMON
-)"
-  case "${daemon}" in OK\ *) pass "${daemon#OK }" ;; *) bad "${daemon#FAIL }" ;; esac
-  bridge_addr="$(ip -4 -o addr show dev docker0 2>/dev/null | awk '{print $4}')"
-  if [[ "${bridge_addr}" == "${RENOVATE_BRIDGE_RANGE%.0.0/16}.0.1/16" ]]; then
-    pass "docker0 is ${bridge_addr}, as the firewall's values assume"
+  pass "Podman answers as ${STACK_ACCOUNT}, rootless, in a session that lingers"
+  if cmp -s <(stack_containers_conf) "${home}/.config/containers/containers.conf"; then
+    pass "${STACK_ACCOUNT}'s Podman resolves through DNS_SERVERS and logs to the journal, as the host step writes it"
   else
-    bad "docker0 is ${bridge_addr:-absent}, not the first address of ${RENOVATE_BRIDGE_RANGE}: restart Docker once daemon.json is right"
+    bad "${home}/.config/containers/containers.conf differs from what the host step writes: setup's host step, or make reload"
   fi
 fi
 
-image="$(docker compose --profile job config --images 2>/dev/null | head -n1)"
+image="$(COMPOSE_PROFILES=job python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --images 2>/dev/null | head -n1)"
 if [[ -z "${image}" ]]; then
-  bad "compose.yaml names no image Compose could resolve, so Renovate cannot run (make validate says why)"
-  docker_ok=0
-elif ! docker image inspect "${image}" >/dev/null 2>&1; then
+  bad "compose.yaml names no image that could be resolved, so Renovate cannot run (make validate says why)"
+  podman_ok=0
+elif (( podman_ok )) && ! pm image exists "${image}" 2>/dev/null; then
   bad "Renovate's image ${image} is not pulled here: setup's pull step, or make reload"
-  docker_ok=0
-else
+  podman_ok=0
+elif (( podman_ok )); then
   pass "Renovate's image is here as compose.yaml pins it"
 fi
 
@@ -84,16 +77,17 @@ else
   bad "table inet renovate differs from what .env renders, or does not load at boot: make firewall-check says how"
 fi
 
-# What Renovate's container reaches from docker0, as the template allows it:
-# the resolvers' 53, then HTTPS to public addresses, and nothing at home and
-# no other port. The controls first: without them, a probe that could reach
-# nothing would pass every refusal below.
+# What Renovate's container reaches through pasta, whose every connection is
+# the account's own, as the output chain allows it: the resolvers' 53, then
+# HTTPS to public addresses, and nothing at home and no other port. The
+# controls first: without them, a probe that could reach nothing would pass
+# every refusal below.
 probe() {
-  docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --network bridge \
+  pm run --rm --cap-drop ALL --security-opt no-new-privileges --network pasta \
     --entrypoint bash "${image}" -c "$1" 2>/dev/null | tail -n1
 }
 first_resolver="${DNS_SERVERS%%,*}"
-if (( docker_ok )); then
+if (( podman_ok )); then
   rc="$(probe 'getent hosts api.github.com >/dev/null; echo $?')"
   if [[ "${rc}" == 0 ]]; then
     pass "Renovate's container resolves api.github.com through DNS_SERVERS"
@@ -109,7 +103,7 @@ if (( docker_ok )); then
       read -r addr port what <<<"${target}"
       rc="$(probe "timeout 6 bash -c \"exec 3<>/dev/tcp/${addr}/${port}\"; echo \$?")"
       case "${rc}" in
-        0) bad "Renovate's container reached ${addr}:${port}, ${what}: the forward chain no longer refuses it" ;;
+        0) bad "Renovate's container reached ${addr}:${port}, ${what}: the output chain no longer refuses it" ;;
         '') bad "the probe for ${addr}:${port} did not run, so it was NOT checked" ;;
         *) pass "Renovate's container is refused ${addr}:${port}, ${what}" ;;
       esac

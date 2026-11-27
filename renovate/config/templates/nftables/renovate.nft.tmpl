@@ -1,8 +1,9 @@
 #!/usr/sbin/nft -f
 
-# Replaces its own table and nothing else. Docker keeps its rules in tables of
-# its own, which `nft flush ruleset` would empty too, so this file is applied
-# only by scripts/firewall.sh.
+# Replaces its own table and nothing else, so this file is applied only by
+# scripts/firewall.sh. Renovate runs rootless, on pasta, so no bridge of its
+# own reaches the forward hook: its containers' connections are its account's
+# sockets, which the output chain polices.
 
 table inet renovate
 delete table inet renovate
@@ -50,36 +51,23 @@ table inet renovate {
   }
 
   chain forward {
-    # Ahead of Docker's own rules, so a drop here is final and an accept only
-    # hands the packet on to them: this table narrows what Docker allows and
-    # never widens it.
-    type filter hook forward priority filter - 10; policy accept;
+    # Nothing on this VM routes, so nothing is forwarded.
+    type filter hook forward priority filter; policy drop;
+    counter comment "nothing is forwarded on this VM"
+  }
 
+  chain output {
+    # The account Renovate runs as, by its UID, reaches DNS through the
+    # resolvers and HTTPS on the internet over IPv4, and nothing at home, this
+    # VM's own loopback included, as on the apps VM. Its image pulls are its
+    # own HTTPS too. Every other account's traffic passes as before.
+    type filter hook output priority filter; policy accept;
     ct state established,related accept
-    ct state invalid drop
-
-    # Nothing publishes a port here, so nothing from the LAN is forwarded to
-    # a container, whatever Docker's own rules would allow.
-    iifname "${LAN_IF}" counter drop comment "nothing from the LAN reaches a container"
-
-    # Renovate runs on Docker's default bridge (compose.yaml), and so does an
-    # ad hoc `docker run`. It resolves through the resolvers, and every place
-    # it asks: GitHub's API and git, the registries, Debian's, Docker's and
-    # CrowdSec's package indexes, PyPI and Go's proxy: it asks over HTTPS.
-    # Nothing at home is any business of its: the router, the NAS, Proxmox and
-    # the other VMs are refused before the web is accepted, so a release of
-    # Renovate, or a package script it runs, that turned on the house would
-    # reach none of it. The web is TCP 443 alone: the one secret here, the
-    # token, is what a run carries out over it, and no other port to the
-    # internet carries anything Renovate needs.
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the resolvers"
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 egress is internet only"
-    iifname "docker0" oifname "${LAN_IF}" tcp dport 443 accept comment "HTTPS to the internet"
-    iifname "docker0" counter drop comment "docker0 reaches HTTPS on the internet and nothing else"
-
-    # Named, not br-*. A bridge Docker made for a network of Compose's or one
-    # made by hand sends nothing and receives nothing.
-    iifname != { "${LAN_IF}", "docker0" } counter drop comment "an undeclared bridge"
-    oifname != { "${LAN_IF}", "docker0" } counter drop comment "an undeclared bridge"
+    meta skuid != ${STACK_UID} accept
+    oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the resolvers"
+    meta nfproto ipv6 counter drop comment "the account has no IPv6"
+    ip daddr @private counter drop comment "the account's egress is internet only"
+    tcp dport 443 accept comment "HTTPS to the internet"
+    counter drop comment "Renovate's account reaches HTTPS on the internet and nothing else"
   }
 }

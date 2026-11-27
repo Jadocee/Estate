@@ -1,5 +1,4 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
 
 .PHONY: help setup packages reload validate run status logs pull smoke firewall firewall-check proxmox-firewall
 
@@ -9,7 +8,7 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env or checkout: host, firewall, image, timers
@@ -34,8 +33,8 @@ logs: ## Renovate's last run, whole
 	@sudo journalctl -u renovate-run.service -o cat --no-pager \
 	  _SYSTEMD_INVOCATION_ID="$$(systemctl show -p InvocationID --value renovate-run.service)"
 
-pull: ## Pull Renovate's image as compose.yaml pins it
-	$(COMPOSE) --profile job pull
+pull: ## Pull Renovate's image as compose.yaml pins it, as the account renovate
+	@./scripts/setup.sh --only pull
 
 smoke: ## Prove the VM is ready for its next run
 	@sudo ./scripts/smoke.sh

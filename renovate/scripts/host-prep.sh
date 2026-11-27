@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Prepares the VM for Renovate: Docker's daemon settings and the estate's
-# operating-system baseline. Safe to re-run. It changes only what differs,
-# and restarts Docker only when daemon.json does. The apps VM's, less what
-# this VM has none of: an account for containers, data trees, declared
-# networks and the bridge filtering they need.
+# Prepares the VM for Renovate: the account it runs as, rootless under
+# Podman, and the estate's operating-system baseline. Safe to re-run. It
+# changes only what differs. The apps VM's, less what this VM has none of:
+# data trees, declared networks and the rules they need.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,8 +11,13 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+if command -v dockerd >/dev/null; then
+  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
+  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
+  exit 1
+fi
 
-for tool in docker nft python3; do
+for tool in podman nft python3 loginctl; do
   command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
@@ -22,65 +26,16 @@ if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-a
   echo "      enable the agent in the VM's options."
 fi
 
-# --- the Docker daemon ------------------------------------------------------
-# The apps VM's five keys, and a sixth: bip holds Docker's default bridge,
-# where Renovate runs, to RENOVATE_BRIDGE_RANGE, the range lib.sh keeps the
-# Pi and the resolvers out of, rather than to whatever range Docker would
-# pick on a network that already uses that one. Renovate resolves through
-# DNS_SERVERS, the only LAN addresses the firewall lets docker0 reach.
-# Every other key in daemon.json is the owner's and is kept as it is. A file
-# that does not read as one JSON object is refused rather than replaced.
-mkdir -p /etc/docker
-candidate="$(mktemp)"
-merged="$(DNS_SERVERS="${DNS_SERVERS}" RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" \
-  python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
-import ipaddress, json, os, sys
-bridge = ipaddress.ip_network(os.environ["RENOVATE_BRIDGE_RANGE"])
-ours = {
-    "userland-proxy": False,
-    "live-restore": True,
-    "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
-    "log-driver": "json-file",
-    "log-opts": {"max-size": "10m", "max-file": "3"},
-    "bip": "%s/%d" % (next(bridge.hosts()), bridge.prefixlen),
-}
-def once(pairs):
-    keys = [k for k, _ in pairs]
-    twice = sorted({k for k in keys if keys.count(k) > 1})
-    if twice:
-        raise ValueError("it names " + ", ".join(twice) + " twice")
-    return dict(pairs)
-try:
-    with open(sys.argv[1], encoding="utf-8-sig") as fh:
-        text = fh.read()
-    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
-    if not isinstance(have, dict):
-        raise ValueError("it is not a JSON object")
-except FileNotFoundError:
-    have = {}
-except (OSError, ValueError) as e:
-    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys", file=sys.stderr)
-    print("in it that are not this script's cannot be kept. Correct it, or move it aside", file=sys.stderr)
-    print("if nothing in it is wanted, then run this again.", file=sys.stderr)
-    sys.exit(1)
-config = {**have, **ours}
-with open(sys.argv[2], "w") as fh:
-    json.dump(config, fh, indent=2)
-    fh.write("\n")
-same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
-print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
-DAEMON
-)" || { rm -f "${candidate}"; exit 1; }
-kept="${merged#*|}"
-if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct, not restarting."
-else
-  install -m 0644 "${candidate}" /etc/docker/daemon.json
-  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated. Restarting docker."
-  systemctl restart docker
-fi
-rm -f "${candidate}"
+# --- the account -------------------------------------------------------------
+# Renovate runs rootless, as the account renovate in a session of its own:
+# its images, its cache volume and its containers are that account's, under
+# its home, and nothing it runs is root on the VM. Its Podman resolves
+# through DNS_SERVERS, the only LAN addresses the firewall lets it reach.
+# The firewall knows it by STACK_UID, which lib.sh fixes (../tools/podman.sh).
+# Its home is a directory of its own under the run's state, which systemd
+# keeps root's (StateDirectory=, scripts/schedule.sh).
+install -d -m 0755 /var/lib/selfhost-renovate
+stack_account_prepare "${STACK_ACCOUNT}" /var/lib/selfhost-renovate/podman "${STACK_UID}" "${STACK_UID}"
 
 # --- the gateway's view ------------------------------------------------------
 # The gateway's dashboard reads this VM's state over SSH as renovate-status,

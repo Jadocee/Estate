@@ -44,20 +44,20 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
-# --- .env as Compose and the scripts both read it -----------------------------
-# Compose reads more than KEY=value, and load_env reads nothing else. A quoted
-# value, whitespace around it or around '=', a ' #' comment, a carriage return
-# or an 'export' is one value in every container and another, or none, in
-# every script: the gateway's validate.sh makes the same check for the same
-# reason. '$' is refused outright: Compose interpolates it and load_env does
-# not.
+# --- .env as the stacks and the scripts both read it --------------------------
+# The stacks read .env as Compose did (tools/quadlet.py), more than KEY=value,
+# and load_env reads nothing else. A quoted value, whitespace around it or
+# around '=', a ' #' comment, a carriage return or an 'export' is one value in
+# every container and another, or none, in every script: the gateway's
+# validate.sh makes the same check for the same reason. '$' is refused
+# outright: the stacks interpolate it and load_env does not.
 envsyntax="$(python3 -I - .env <<'ENVPY'
 import re, sys
 out = []
 for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     line = raw.rstrip("\n")
     if line.endswith("\r"):
-        out.append("line %d ends in a carriage return (CRLF): Compose drops it, the scripts keep it" % n)
+        out.append("line %d ends in a carriage return (CRLF): the stacks drop it, the scripts keep it" % n)
         line = line[:-1]
     if re.match(r"\s*(#|$)", line):
         continue
@@ -69,24 +69,24 @@ for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     skipped = [why for wrong, why in ((lead, "is indented"), (export, "starts with 'export'"),
                                       (gap, "has a space before '='")) if wrong]
     if skipped:
-        out.append("%s (line %d) %s: Compose reads it, the scripts skip the line" % (key, n, " and ".join(skipped)))
+        out.append("%s (line %d) %s: the stacks read it, the scripts skip the line" % (key, n, " and ".join(skipped)))
     elif value[:1] in ('"', "'"):
-        out.append("%s (line %d) is quoted: Compose strips the quotes, the scripts keep them" % (key, n))
+        out.append("%s (line %d) is quoted: the stacks strip the quotes, the scripts keep them" % (key, n))
     elif value != value.strip():
-        out.append("%s (line %d) has whitespace around its value: Compose trims it, the scripts keep it" % (key, n))
+        out.append("%s (line %d) has whitespace around its value: the stacks trim it, the scripts keep it" % (key, n))
     elif " #" in value:
-        out.append("%s (line %d) has ' #' in it: Compose reads the rest as a comment, the scripts as the value" % (key, n))
+        out.append("%s (line %d) has ' #' in it: the stacks read the rest as a comment, the scripts as the value" % (key, n))
     elif "$" in value:
-        out.append("%s (line %d) contains '$': Compose interpolates it, the scripts do not" % (key, n))
+        out.append("%s (line %d) contains '$': the stacks interpolate it, the scripts do not" % (key, n))
 print("\n".join(out) if out else "CLEAN")
 ENVPY
 )" || envsyntax=STOPPED
 if [[ "${envsyntax}" == CLEAN ]]; then
-  pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
+  pass ".env is plain KEY=value throughout, so the stacks and the scripts read the same values"
 elif [[ "${envsyntax}" == STOPPED ]]; then
   bad "the check of .env's lines stopped on the error above, so they were NOT checked"
 else
-  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
+  bad ".env has lines the stacks and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -101,8 +101,8 @@ fi
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
-values="$(FIREWALL_VALUES="${fw_values}" RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" \
-          RENOVATE_TOKEN_FORM="${RENOVATE_TOKEN_FORM}" python3 -I - .env .env.example <<'VALUES'
+values="$(FIREWALL_VALUES="${fw_values}" RENOVATE_TOKEN_FORM="${RENOVATE_TOKEN_FORM}" \
+          python3 -I - .env .env.example <<'VALUES'
 import ipaddress, os, re, sys
 
 env = {}
@@ -123,7 +123,6 @@ tz = env.get("TZ", "")
 if tz and not os.path.isfile(os.path.join("/usr/share/zoneinfo", tz)):
     note(f"TZ={tz} is not a zone in this host's /usr/share/zoneinfo")
 
-bridge = ipaddress.ip_network(os.environ["RENOVATE_BRIDGE_RANGE"])
 try:
     vm = ipaddress.IPv4Address(env.get("VM_RENOVATE_HOST", ""))
 except ValueError:
@@ -131,8 +130,6 @@ except ValueError:
 else:
     if not vm.is_private or vm.is_unspecified or vm.is_loopback or vm.is_link_local or vm.is_reserved:
         fail(f"VM_RENOVATE_HOST {vm} is not a LAN host's private address")
-    if vm in bridge:
-        fail(f"VM_RENOVATE_HOST {vm} is inside {bridge}, Docker's default bridge on this VM")
     if str(vm) == env.get("PI_LAN_IP"):
         fail("VM_RENOVATE_HOST is the Pi's address")
     if str(vm) in [s.strip() for s in env.get("DNS_SERVERS", "").split(",")]:
@@ -244,13 +241,14 @@ else
 fi
 
 # What the rendered table must say, in the order it must say it. The apps
-# VM walks its table over every flow. This one has two chains of a few
+# VM walks its table over every flow. This one has three chains of a few
 # rules, held to their text and order: the one service in is SSH from the
-# Pi and the admin range, and docker0 reaches the resolvers' 53, then
-# nothing at home, then HTTPS, then nothing.
+# Pi and the admin range, nothing is forwarded, and the account Renovate
+# runs as, by its UID, reaches the resolvers' 53, then nothing at home,
+# then HTTPS, then nothing, while every other account passes.
 if [[ -f "${nft_file}" ]]; then
-  rules="$(python3 -I - "${nft_file}" <<'RULES'
-import re, sys
+  rules="$(STACK_UID="${STACK_UID}" python3 -I - "${nft_file}" <<'RULES'
+import os, re, sys
 text = open(sys.argv[1]).read()
 out = []
 def chain(name):
@@ -268,9 +266,9 @@ def chain(name):
             rules.append(held)
             held = ""
     return rules
-inp, fwd = chain("input"), chain("forward")
-if inp is None or fwd is None:
-    print("FAIL the rendered table lacks its input or forward chain")
+inp, fwd, outp = chain("input"), chain("forward"), chain("output")
+if inp is None or fwd is None or outp is None:
+    print("FAIL the rendered table lacks its input, forward or output chain")
     sys.exit()
 if not inp[0].startswith("type filter hook input priority filter; policy drop;"):
     out.append("FAIL the input chain's policy is not drop")
@@ -283,26 +281,25 @@ for l in accepts:
         out.append("FAIL the input chain accepts more than SSH from the Pi and the admin range: " + l)
 if not any(re.match(allowed[-1], l) for l in inp):
     out.append("FAIL the input chain has no SSH accept for the Pi and the admin range, so setup would lock itself out")
-if not fwd[0].startswith("type filter hook forward priority filter - 10; policy accept;"):
-    out.append("FAIL the forward chain is not ahead of Docker's own, priority filter - 10")
-want = [r'iifname "[^"]+" counter drop comment "nothing from the LAN reaches a container"',
-        r'iifname "docker0" oifname "[^"]+" ip daddr @resolvers meta l4proto \{ tcp, udp \} th dport 53 accept',
-        r'iifname "docker0" oifname "[^"]+" ip daddr @private counter drop',
-        r'iifname "docker0" oifname "[^"]+" tcp dport 443 accept',
-        r'iifname "docker0" counter drop',
-        r'iifname != \{ "[^"]+", "docker0" \} counter drop',
-        r'oifname != \{ "[^"]+", "docker0" \} counter drop']
-at = [next((i for i, l in enumerate(fwd) if re.match(w, l)), None) for w in want]
-if None in at:
-    out.append("FAIL the forward chain lacks a rule it must have: " + want[at.index(None)])
-elif at != sorted(at):
-    out.append("FAIL the forward chain's rules are out of order: home must be refused before HTTPS is accepted")
-others = [l for i, l in enumerate(fwd) if i and i not in at and re.search(r"\baccept\b", l)
-          and not l.startswith("ct state established,related accept")]
-for l in others:
-    out.append("FAIL the forward chain accepts something else: " + l)
-print("\n".join(out) if out else "OK the firewall admits SSH from the Pi and the admin range alone, and gives docker0 "
-      "the resolvers' 53 and HTTPS to the internet, after refusing home")
+if not fwd[0].startswith("type filter hook forward priority filter; policy drop;"):
+    out.append("FAIL the forward chain's policy is not drop, and nothing on this VM routes")
+for l in fwd[1:]:
+    if re.search(r"\baccept\b", l):
+        out.append("FAIL the forward chain accepts something: " + l)
+uid = os.environ["STACK_UID"]
+want = [r"type filter hook output priority filter; policy accept;",
+        r"ct state established,related accept",
+        r"meta skuid != %s accept$" % re.escape(uid),
+        r'oifname "[^"]+" ip daddr @resolvers meta l4proto \{ tcp, udp \} th dport 53 accept',
+        r"meta nfproto ipv6 counter drop",
+        r"ip daddr @private counter drop",
+        r"tcp dport 443 accept",
+        r"counter drop"]
+got = [re.sub(r' comment "[^"]*"$', "", l) for l in outp]
+if len(got) != len(want) or not all(re.match(w, g) for w, g in zip(want, got)):
+    out.append("FAIL the output chain is not, in order: %s" % " | ".join(want))
+print("\n".join(out) if out else "OK the firewall admits SSH from the Pi and the admin range alone, forwards nothing, "
+      "and gives UID %s the resolvers' 53 and HTTPS to the internet, after refusing home" % uid)
 RULES
 )" || rules="FAIL the check of the table's rules stopped on the error above"
   report "the check of the table's rules" "${rules}"
@@ -344,18 +341,16 @@ PVE
 fi
 
 # --- compose.yaml -------------------------------------------------------------
-# The service as Compose resolves it, and the line that keeps the token out
-# of the file. Renovate needs no capability, no port, no Docker socket and no
-# file of the host's: its cache is a volume of its own, and its clone, which
-# carries the token, a tmpfs over the volume's repos/, never on the disk.
+# The service as the run resolves it (../tools/quadlet.py, which reads
+# compose.yaml as Compose did), and the line that keeps the token out of
+# the file. Renovate needs no capability, no port, no socket and no file of
+# the host's: its cache is a volume of its own, and its clone, which carries
+# the token, a tmpfs over the volume's repos/, never on the disk.
 if ! grep -qxE '      RENOVATE_TOKEN:' compose.yaml; then
   bad "compose.yaml does not take RENOVATE_TOKEN from run.sh's environment as a bare key, so the token would be written somewhere"
 fi
-if ! docker compose version >/dev/null 2>&1; then
-  note "docker compose is not installed: compose.yaml was NOT checked"
-else
-  if config="$(docker compose --profile job config --format json 2>&1)"; then
-    composecheck="$(python3 -I -c '
+if config="$(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile job --format json 2>&1)"; then
+  composecheck="$(python3 -I -c '
 import json, re, sys
 c = json.load(sys.stdin)
 out = []
@@ -367,9 +362,9 @@ image = s.get("image", "")
 if not re.fullmatch(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}", image):
     out.append("FAIL Renovate'"'"'s image %r is not pinned as name:tag@sha256:<index digest>" % image)
 if s.get("profiles") != ["job"]:
-    out.append("FAIL Renovate does not carry the job profile alone, so docker compose up would start it")
-if s.get("network_mode") != "bridge":
-    out.append("FAIL Renovate is not on Docker'"'"'s default bridge, the one the firewall names")
+    out.append("FAIL Renovate does not carry the job profile alone, so a start of the stacks would start it")
+if s.get("network_mode") != "pasta":
+    out.append("FAIL Renovate is not on pasta, whose connections are the account'"'"'s own, which the firewall polices")
 if "no-new-privileges:true" not in (s.get("security_opt") or []):
     out.append("FAIL Renovate lacks no-new-privileges")
 if s.get("cap_drop") != ["ALL"] or s.get("cap_add"):
@@ -396,20 +391,25 @@ if not clone_in_memory:
     out.append("FAIL Renovate'"'"'s clone, whose remote carries the token, is not on a tmpfs at /tmp/renovate/repos, so a run killed partway leaves the token on the disk")
 env = s.get("environment") or {}
 want = {"RENOVATE_PLATFORM": "github", "RENOVATE_ONBOARDING": "false", "RENOVATE_REQUIRE_CONFIG": "required",
-        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|sync-compose|facts --write)$\"]"}
-# Compose prints an escaped dollar as written, and gives the container one.
+        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|facts --write)$\"]"}
+# The model prints an escaped dollar as written, and the container gets one.
 for k, v in want.items():
     if (env.get(k) or "").replace("$$", "$") != v:
         out.append("FAIL Renovate'"'"'s %s is %r, not %r" % (k, env.get(k), v))
 if "RENOVATE_TOKEN" not in env:
     out.append("FAIL Renovate is not given RENOVATE_TOKEN")
-print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on docker0, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
+print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on pasta, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
 ' <<<"${config}" 2>&1)" || composecheck="FAIL the check of compose.yaml stopped: ${composecheck}"
-    report "the check of compose.yaml" "${composecheck}"
+  report "the check of compose.yaml" "${composecheck}"
+  if args="$(python3 -I "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" renovate --env-file /dev/null --rootless 2>&1 | tr '\0' ' ')" &&
+     [[ "${args}" == *"--network pasta "* ]]; then
+    pass "run.sh's podman run renders from compose.yaml, rootless, on pasta"
   else
-    bad "docker compose cannot read compose.yaml with this .env:"
-    printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
+    bad "run.sh's podman run does not render from compose.yaml: ${args:0:300}"
   fi
+else
+  bad "compose.yaml cannot be read with this .env:"
+  printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
 fi
 
 # --- the schedule -----------------------------------------------------------
@@ -489,9 +489,9 @@ if os.path.isfile(sys.argv[2]):
     if "renovate\\\\.yml" in j:
         out.append("FAIL renovate.json5 still has a manager for Renovate's image in renovate.yml")
     if "compose\\\\.yaml$/" not in j:
-        out.append("FAIL renovate.json5's Compose manager does not read compose.yaml, so Renovate would not move its own pin")
+        out.append("FAIL renovate.json5's docker-compose manager does not read compose.yaml, so Renovate would not move its own pin")
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
-        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|sync-compose|facts --write)", cmd):
+        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
 print("\n".join(out) if out else "OK the workflow runs by hand alone, through run.sh and compose.yaml, and "
       "renovate.json5 moves compose.yaml's pin and runs only the commands the run allows")

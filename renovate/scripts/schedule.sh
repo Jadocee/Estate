@@ -23,6 +23,9 @@ load_env "${ROOT}/.env"
 
 units=/etc/systemd/system
 tools="$(cd "${ROOT}/.." && pwd)/tools"
+# The account renovate's own systemd, which its Podman needs for each run:
+# a session that lingers, so it is there at boot without a login.
+uid="$(stack_uid)"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=renovate-alert@%n.service"
@@ -49,21 +52,21 @@ timer() {
   } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
 }
 
-# The weekly run. The workflow allowed a run 45 minutes, and so does this.
-# The job's bound, from its queueing, adds fifteen for Docker, whose unit
-# gives dockerd none of its own (the apps VM's schedule.sh says why). The
-# network must be up: Renovate does nothing but ask GitHub and the
-# registries. A run that ended well leaves a stamp, which smoke.sh and
-# alert.sh read for how long ago Renovate last ran to the end. Persistent=
-# runs a week the VM slept through at its next boot. Outside Monday's first
-# six hours that run proposes everything but the week's digests, which wait
-# for the next Monday.
+# The weekly run. The workflow allowed a run 45 minutes, and so does this. The
+# job's bound, from its queueing, adds fifteen for what the run waits on
+# first, the network and the account's session (the apps VM's schedule.sh says
+# why the job has a bound of its own). The network must be up: Renovate does
+# nothing but ask GitHub and the registries. A run that ended well leaves a
+# stamp, which smoke.sh and alert.sh read for how long ago Renovate last ran
+# to the end. Persistent= runs a week the VM slept through at its next boot.
+# Outside Monday's first six hours that run proposes everything but the week's
+# digests, which wait for the next Monday.
 install -T -m 0644 /dev/stdin "${units}/renovate-run.service" <<UNIT
 [Unit]
 Description=Run Renovate against the repository
 Wants=network-online.target
-After=network-online.target docker.service
-Requires=docker.service
+After=network-online.target user@${uid}.service
+Requires=user@${uid}.service
 JobTimeoutSec=45min 15min
 ${on_failure}
 
@@ -109,8 +112,8 @@ service() {
   install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
-After=docker.service
-Wants=docker.service
+After=user@${uid}.service
+Wants=user@${uid}.service
 JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
