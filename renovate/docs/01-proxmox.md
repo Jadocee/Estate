@@ -2,7 +2,7 @@
 
 Renovate runs in a VM of its own on the Proxmox host, not in a container on
 it and not on another guest. The VM has its own kernel, so its nftables
-table and its Docker daemon are its own, and the token it holds sits beside
+table and its containers are its own, and the token it holds sits beside
 nothing else the household runs (docs/decisions.md, its first row).
 
 The host itself is set up in the gateway's docs/08-proxmox.md: installing
@@ -24,8 +24,8 @@ for itself (the gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | the other VMs', so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
-| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | a lookup of the whole repository peaked at 688 MiB in Renovate's container (docs/records.md), and Debian and Docker take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
-| OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Docker, Renovate's 2 GB image and its cache, with room for an image's move. Section 2 |
+| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | a lookup of the whole repository peaked at 688 MiB in Renovate's container (docs/records.md), and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
+| OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, Renovate's 2 GB image and its cache, with room for an image's move. Section 2 |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address in the web UI, and a VM that stays off misses its Monday (section 7, item 3) |
 
@@ -45,7 +45,7 @@ systemctl start qemu-guest-agent
 ```
 
 Those clone the repository and run `make setup`, whose first step installs
-the rest, Docker included (docs/02-install.md, section 1).
+the rest, Podman included (docs/02-install.md, section 1).
 
 Give the VM a fixed address (`VM_RENOVATE_HOST`, `192.168.0.24` in the
 examples) outside the router's DHCP pool, and set it in the VM itself,
@@ -63,8 +63,8 @@ repository. Its image is 2.01 GB. A run that clones the repository, makes
 branches and runs `tools/estate.py` after each move has not been measured,
 and may need more (section 7, item 2). Read the first one's peak where it
 shows whole: the VM's **Summary** in the web UI, its memory graph over the
-hour of the run. Renovate runs in Docker's cgroup, not the unit's, so the
-unit's own count of its memory leaves the run out.
+hour of the run. Renovate runs in a cgroup of the account's own session, not
+the unit's, so the unit's own count of its memory leaves the run out.
 
 This VM's 1.5 GiB passes the host's 16 GB by more than the other guests'
 maxima already did, and ballooning carries it (the gateway's
@@ -93,7 +93,7 @@ If you did, the Proxmox console (the VM's Console tab) needs no network at
 all:
 
 ```bash
-nft delete table inet renovate      # Docker's own tables are untouched
+nft delete table inet renovate      # netavark's rules, in the account's namespace, are untouched
 ```
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
@@ -106,7 +106,7 @@ again, as section 5 says.
 ## 5. Proxmox's firewall around the VM
 
 table inet renovate is written by root on this VM, so whoever takes root
-here can rewrite it, and Docker's rules with it. Proxmox holds a second
+here can rewrite it, and the account's namespace with it. Proxmox holds a second
 firewall at the VM's network device, outside the VM. `make proxmox-firewall`
 prints it from `.env`:
 

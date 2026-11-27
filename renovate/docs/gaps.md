@@ -36,9 +36,9 @@ The rest are AGENTS.md's.
 5. **The firewall is held to its text and order, not walked.** The apps
    VM's `validate.sh` walks its table over every flow. This one checks that
    the input chain accepts nothing but SSH from the Pi and the admin range,
-   and that docker0's rules come in the order that refuses home before HTTPS
-   is accepted. `make smoke` proves the same from docker0, against a
-   control.
+   and that the output chain's rules for the account come in the order that
+   refuses home before HTTPS is accepted. `make smoke` proves the same
+   through pasta, against a control.
 6. **The token's Workflows permission is not checked.** GitHub's answer for
    the repository says whether the token may push, not whether it may
    change a workflow, which Renovate needs to move the Actions' pins. A

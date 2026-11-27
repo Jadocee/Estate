@@ -11,12 +11,12 @@ there it reaches its consumer one of two ways:
   the host step runs and so does everything that starts one of its consumers:
   `make up`, `render`, `restart` and `update`, the stack step, a restore and
   a reinstall's backup.
-- **In the environment.** The container's environment holds it, which
-  `docker inspect` shows to root, the `docker` group, and anything reading
-  the Docker socket through a proxy that allows container inspect: on the Pi
-  Traefik's Docker provider, Vector and Dozzle. On the media VM its Dozzle
-  agent. It is also in `/proc/<pid>/environ`, readable by root and the
-  container's own user.
+- **In the environment.** The container's environment holds it, which `podman
+  inspect` shows to root, to the stack's account on a rootless VM, and to
+  anything reading Podman's socket through a proxy that allows container
+  inspect: on the Pi Traefik's Docker provider, Vector and Dozzle. On the media
+  VM its Dozzle agent. It is also in `/proc/<pid>/environ`, readable by root and
+  the container's own user.
 
 The review's F11 ([architecture-review.md](architecture-review.md)) asked for
 the first wherever the application supports it. Since 2026-11-06 the Pi's most
@@ -24,7 +24,7 @@ valuable secrets go that way. The rest stay in the environment because their
 applications read them nowhere else. A secret below marked *file* is checked:
 the gateway's `make validate` fails a service whose environment carries its
 value, and `make smoke` fails a running container that does. `make validate`
-also fails one holding a `$`, which Compose, carrying them before, expanded
+also fails one holding a `$`, which the stacks, carrying them before, expanded
 and the file holds as written, so the container would be given another value,
 and Postgres keeps the password it was made with: such a value takes a new
 one, by the procedure its row names. Quotes, blanks and comments around a
@@ -39,7 +39,7 @@ value it fails in any key.
 | `CF_DNS_API_TOKEN` | Traefik, for the ACME DNS challenge | *file*: `…/secrets/traefik/cf_dns_api_token`, through lego's `CF_DNS_API_TOKEN_FILE` | Make the new token in Cloudflare (Zone · DNS · Edit, on `DOMAIN`'s zone alone), then Procedure A for `traefik`, then revoke the old one |
 | `DOZZLE_AGENT_CERT`, `DOZZLE_AGENT_KEY` | Dozzle | *file*: `/etc/selfhost-gateway/dozzle-pair/` | `scripts/dozzle-pair.sh` makes a new pair. Copy it to each agent's `.env` ([gateway/docs/01-install.md](../gateway/docs/01-install.md)) |
 | `CF_DDNS_API_TOKEN` | the DDNS updater | environment: `validate.sh` holds it to `CLOUDFLARE_API_TOKEN`, the one form verified against the pinned release | A token on `WG_HOST`'s zone alone, which can edit that zone and nothing else. New token in Cloudflare, `.env`, `make reload`, revoke the old |
-| `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`. CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `docker exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
+| `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`. CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `sudo podman exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
 | `*_OIDC_CLIENT_SECRET` | Authentik's worker, for its blueprints' `!Env`. Each VM's application | environment: Authentik's blueprints read no file | The same value in both `.env` files: the Pi's `make reload` re-applies the blueprints, then the VM's `make reload` |
 | `AUTHENTIK_BOOTSTRAP_PASSWORD` | Authentik's worker, on a database not yet set up | environment | Read once. After setup change `akadmin`'s password in Authentik and put a fresh random value here, so the worker's environment holds no password that works |
 | `WG_ADMIN_PASSWORD` | wg-easy, as `INIT_PASSWORD`, on its first start | environment | Read once, likewise: change the password in wg-easy, then a fresh random value here |
@@ -64,8 +64,9 @@ Actual and the household job on the personal VM. A database server beside one of
 them could take its password from a file (`POSTGRES_PASSWORD_FILE`,
 `MARIADB_PASSWORD_FILE`), but the application beside it holds the same value in
 its own environment, so that alone would move nothing out of reach. What keeps
-them is each VM's firewall, Proxmox's around it, and that only the operator is
-in its `docker` group.
+them is each VM's firewall, Proxmox's around it, and that only root, and on
+a rootless VM the stack's account, reads the containers' inspect: the
+operator through sudo.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
@@ -84,7 +85,7 @@ nowhere else.
 
 | `.env` key | Read by | How | Rotating it |
 |---|---|---|---|
-| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it and `compose.yaml` names it as a bare key, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead, make a new fine-grained token on this repository alone, with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists. Put it in `.env`, run `make smoke`, then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
+| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it, `compose.yaml` names it as a bare key, and `stack_run` writes the run's environment to a file of the account's alone for `podman run --env-file`, removed after, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead, make a new fine-grained token on this repository alone, with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists. Put it in `.env`, run `make smoke`, then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
 
 ## Procedures
 
@@ -93,14 +94,15 @@ nowhere else.
 ```bash
 # on the Pi, in gateway/: the new value in .env, then
 sudo ./scripts/secret-files.sh     # rewrites only the files that differ
-docker compose up -d --force-recreate authentik-server authentik-worker   # or: traefik
+../tools/stack.sh . restart authentik-server authentik-worker   # or: traefik
 make smoke
 ```
 
 `secret-files.sh` replaces each file by a rename, and the containers bind
-the directory, not the file, so a recreated container reads the new value.
-`make up` writes the files too, but recreates only a container whose Compose
-configuration changed, which a new value in a file is not.
+the directory, not the file, so a restarted container reads the new value.
+`make up` writes the files too, and restarts each running unit that binds a
+file written since it started, a directory bound whole among them
+(`stack_stale`, tools/podman.sh).
 
 ### B. A database password
 
@@ -115,9 +117,9 @@ user can read in the process list:
 # value holds after a blank. Single quotes are doubled for the SQL.
 pg_pass="$(sed -n 's/^PG_PASS=//p' .env | tail -n 1)"
 printf "ALTER ROLE authentik PASSWORD '%s';\n" "${pg_pass//\'/\'\'}" |
-  docker exec -i gw-authentik-postgres psql -U authentik -d authentik -q
+  sudo podman exec -i gw-authentik-postgres psql -U authentik -d authentik -q
 sudo ./scripts/secret-files.sh
-docker compose up -d --force-recreate authentik-postgres authentik-server authentik-worker
+../tools/stack.sh . restart authentik-postgres authentik-server authentik-worker
 ```
 
 On a VM the role, the container and the clients are the stack's own:

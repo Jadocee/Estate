@@ -15,7 +15,7 @@ it.
 An image's reference is `ghcr.io/jadocee/selfhost-gateway/<name>:<tag>-<inputs>`,
 where `<tag>` is the local tag, the upstream release, and `<inputs>` the first
 twelve hex digits of a SHA-256 over its Dockerfile's directory, file by file,
-its build arguments as Compose resolves them from `.env`, and the platform it
+its build arguments as the stacks resolve them from `.env`, and the platform it
 runs on. `tools/images.sh` works it out the same way in CI and on the host,
 so a host pulls only an image built from exactly the files it has and for its
 own domain. For any other, it builds the image itself, as before, and tags
@@ -46,8 +46,9 @@ is not checked out, they build as before.
   Until then those hosts build them.
 - **Each host** pulls with `GHCR_USER` and `GHCR_TOKEN` in its `.env`: a
   classic personal access token with `read:packages` and no other scope.
-  `tools/images.sh` hands it to `docker login` on stdin, and Docker keeps it
-  in the checkout owner's `~/.docker/config.json`. With none set, every
+  `tools/images.sh` hands it to `podman login` on stdin, and Podman keeps it
+  in its auth file under `/run`, root's or the stack's account's, which a
+  reboot empties, so each run logs in again. With none set, every
   image is built on the host, as before.
 
 ## What it does not do
