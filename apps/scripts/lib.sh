@@ -20,20 +20,51 @@ load_env() {
 }
 
 # Every substitution goes through scripts/render.sh, so firewall.sh and
-# validate.sh cannot drift apart on what a variable means.
+# validate.sh cannot drift apart on what a variable means. APPS_PORTS, the
+# ports the firewall admits the Pi to, comes from the stacks themselves.
 render_trees() {
-  local root="${1:?}" out="${2:?}"
+  local root="${1:?}" out="${2:?}" ports
   shift 2
-  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" \
+  ports="$(published_ports)" || return 1
+  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" APPS_PORTS="${ports}" \
     sh "${root}/scripts/render.sh"
+}
+
+# The stacks run rootless, as the account PUID names, in its own session:
+# each service a unit Quadlet makes from the one tools/quadlet.py renders,
+# its environment kept apart, and each unit with a network applying
+# STACK_NETNS_NFT inside the account's network namespace as it starts
+# (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT=apps STACK_ROOTLESS=1 STACK_ACCOUNT=apps STACK_ENV_DIR=/etc/selfhost-apps/env
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_NETNS_NFT=/etc/selfhost-apps/netns.nft
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
+
+# The TCP ports the stacks publish, comma-separated, from the model with
+# COMPOSE_PROFILES as .env has it. Rootless Podman's published ports are the
+# account's own listeners, so the Pi meets them in the input chain, and the
+# firewall admits it to these and to nothing else.
+published_ports() {
+  python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json | python3 -I -c '
+import json, sys
+m = json.load(sys.stdin)
+ports = sorted({int(p["published"]) for s in m["services"].values() for p in s.get("ports") or []
+                if p.get("protocol", "tcp") == "tcp" and p.get("published")})
+print(", ".join(map(str, ports)))'
 }
 
 # Every declared network below lies inside this range, and nothing on the LAN
 # may: the Pi or a resolver at an address in here could be one this host
 # routes to a bridge rather than to the LAN. One place, so firewall_values
-# and validate.sh cannot disagree on it. Docker's default pools skip a /16
-# that overlaps a network that exists, so an ad hoc network made once these
-# exist does not land here.
+# and validate.sh cannot disagree on it. Podman's own default network,
+# 10.88.0.0/16, and the 10.89 and later /24s it hands a network made without
+# a subnet lie outside it.
 # shellcheck disable=SC2034  # read by validate.sh
 APPS_CONTAINER_RANGE=172.27.0.0/16
 
@@ -171,28 +202,33 @@ backup_lock() {
 }
 
 # The declared networks: name | subnet | dynamic range | internal | bridge |
-# icc.
+# icc. Each is made in the account's Podman, so its bridge is in the
+# account's network namespace, not the VM's.
 #
-# The bridge name is pinned because the firewall accepts and drops container
-# traffic by interface name, and Docker's generated br-<hash> changes whenever
-# a network is recreated. The dynamic range leaves the bottom of each subnet
+# The bridge name is pinned because the table inside that namespace
+# (config/templates/nftables/apps-netns.nft.tmpl) accepts and drops container
+# traffic by interface name, and Podman's own podman<n> follows the order the
+# networks are made in. The dynamic range leaves the bottom of each subnet
 # for fixed addresses, as the media VM's does. Nothing here fixes one today,
 # since nothing here signs in to Authentik, but an exception the firewall
-# keyed on one could never fall to a container Docker addressed itself.
-# Names stay under 15 characters, the kernel's limit.
+# keyed on one could never fall to a container Podman addressed itself.
+# Names stay under 15 characters, the kernel's limit. Neither has a name
+# service of its own: no container here looks another up.
+#
+# internal true: no route out at all. Ingress starts nothing, so Podman gives
+# it none, and its ports are published all the same.
 #
 # icc false: no container may reach another on the same network. Nothing in
 # this stack talks to anything but the Pi, the internet or nothing, so a
 # compromised SearXNG has no business with changedetection.io's port, nor
-# BentoPDF with PrivateBin's. host-prep.sh creates such a network with
-# com.docker.network.bridge.enable_icc=false, and the firewall template drops
-# what enters and leaves the same bridge as well, so each is enforced twice.
-# validate.sh compares this list with the stacks and with the firewall
-# template.
+# BentoPDF with PrivateBin's. Podman has no such option, so the table inside
+# the namespace drops what enters and leaves the same bridge, with
+# br_netfilter loaded. validate.sh compares this list with the stacks and
+# with both firewall templates.
 # shellcheck disable=SC2034  # read by every script that sources this file
 APPS_NETWORKS=(
   "apps_direct|172.27.1.0/24|172.27.1.128/25|false|apps-direct|false"
-  "apps_ingress|172.27.2.0/24|172.27.2.128/25|false|apps-ingress|false"
+  "apps_ingress|172.27.2.0/24|172.27.2.128/25|true|apps-ingress|false"
 )
 
 # Every Compose profile a service carries. validate.sh refuses any other name
@@ -201,8 +237,8 @@ APPS_NETWORKS=(
 # shellcheck disable=SC2034  # read by validate.sh
 KNOWN_PROFILES="paste convert watch"
 
-# The trees every container expects to find. A bind-mount source that does not
-# exist is created by Docker as root, which the containers then cannot write.
+# The trees every container expects to find. Podman refuses a bind-mount
+# source that does not exist, so host-prep.sh makes each, the account's.
 # SearXNG and the three static tools keep nothing, so they have none.
 apps_dirs() {
   local app

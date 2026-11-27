@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Renders the VM firewall (table inet apps) from .env, checks it, applies it,
 # and puts the previous table back unless 'keep' is typed from a session that
-# still works. Any failure or signal before then also puts it back.
+# still works. Any failure or signal before then also puts it back. Then the
+# table inside the stack's account's network namespace (table inet
+# apps_netns), installed where each unit applies it from as it starts, and
+# applied at once while the namespace is there: it cannot shut anyone out,
+# so it is not held back for a 'keep'.
 #
-#   --check   render and check only. Exit 0 when it matches what is loaded
-#             and what the next boot loads
+#   --check   render and check only. Exit 0 when both match what is loaded
+#             and what the next boot and the next container start load
 #
-# Only table inet apps is ever touched. Docker's own tables sit beside it and
-# are never flushed, snapshotted or restored from here: a restore of the whole
-# ruleset would bring back Docker's rules as they were before the containers
-# it has since started.
+# Only these two tables are ever touched. Any other sits beside them and is
+# never flushed, snapshotted or restored from here, netavark's inside the
+# namespace among them: a restore of a whole ruleset would bring back such
+# rules as they were before the containers started since.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +46,32 @@ render_trees "${ROOT}" "${work}" nftables >/dev/null
 candidate="${work}/nftables/apps.nft"
 nft -c -f "${candidate}"
 
+# The namespace's table: on disk where the units read it, and, while a
+# container of the stack's has the namespace up, loaded in it as rendered.
+ns_candidate="${work}/nftables/apps-netns.nft"
+nft -c -f "${ns_candidate}"
+ns_on_disk=false
+cmp -s "${ns_candidate}" "${STACK_NETNS_NFT}" && ns_on_disk=true
+ns_up=false
+filters=()
+for entry in "${APPS_NETWORKS[@]}"; do filters+=(--filter "network=${entry%%|*}"); done
+[[ -n "$(pm ps -q "${filters[@]}" 2>/dev/null)" ]] && ns_up=true
+ns_in_force=true
+if ${ns_up}; then
+  ns_live="$(pm unshare --rootless-netns nft -s list table inet apps_netns 2>/dev/null || true)"
+  ns_want="$(unshare --net sh -c "nft -f '${ns_candidate}' && nft -s list table inet apps_netns")"
+  [[ -n "${ns_live}" && "${ns_live}" == "${ns_want}" ]] || ns_in_force=false
+fi
+if [[ "${mode}" == apply ]] && ! { ${ns_on_disk} && ${ns_in_force}; }; then
+  install -D -m 0644 -o root -g root "${ns_candidate}" "${STACK_NETNS_NFT}"
+  if ${ns_up}; then
+    pm unshare --rootless-netns nft -f "${STACK_NETNS_NFT}"
+    echo "Applied table inet apps_netns inside the stack's network namespace."
+  fi
+  echo "Installed ${STACK_NETNS_NFT}, which each unit with a network applies as it starts."
+  ns_on_disk=true ns_in_force=true
+fi
+
 loaded="$(nft list table inet apps 2>/dev/null || true)"
 
 # What is loaded is compared with what .env renders by loading the candidate
@@ -54,7 +84,7 @@ in_force=false
 [[ -n "${live_state}" && "${live_state}" == "${want_state}" ]] && in_force=true
 
 # The next boot loads the file only through an enabled nftables.service, and
-# without the drop-in its stop flushes Docker's tables too.
+# without the drop-in its stop flushes every other table too.
 on_disk=false
 cmp -s "${candidate}" /etc/nftables.conf && on_disk=true
 dropin=/etc/systemd/system/nftables.service.d/apps.conf
@@ -65,12 +95,18 @@ unit="$(systemctl is-enabled nftables 2>/dev/null || true)"
 at_boot=false
 [[ "${unit}" == enabled && "$(cat "${dropin}" 2>/dev/null)" == "${dropin_text}" ]] && at_boot=true
 
-if ${in_force} && ${on_disk} && ${at_boot}; then
-  echo "table inet apps is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot: nothing to do."
+if ${in_force} && ${on_disk} && ${at_boot} && ${ns_on_disk} && ${ns_in_force}; then
+  echo "table inet apps is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot;"
+  echo "${STACK_NETNS_NFT} matches, and $(${ns_up} && echo "the stack's namespace holds it" || echo "each container start applies it"): nothing to do."
   exit 0
 fi
 if [[ "${mode}" == "check" ]]; then
-  if [[ -z "${loaded}" ]]; then
+  if ! ${ns_on_disk}; then
+    echo "${STACK_NETNS_NFT} differs from what .env renders, or is missing, so the next container start applies something else."
+  elif ! ${ns_in_force}; then
+    echo "The table inet apps_netns loaded in the stack's namespace differs from what .env renders:"
+    diff -U1 <(printf '%s\n' "${ns_live}") <(printf '%s\n' "${ns_want}") | sed -n '3,80p' | sed 's/^/  /' || true
+  elif [[ -z "${loaded}" ]]; then
     echo "table inet apps is not loaded."
   elif ! ${in_force}; then
     echo "The loaded table inet apps differs from what .env renders:"
@@ -82,15 +118,14 @@ if [[ "${mode}" == "check" ]]; then
     [[ -n "${unit}" && "${unit}" != not-found ]] || unit="not installed"
     echo "nftables.service is ${unit}, not enabled, so the next boot loads no table inet apps."
   else
-    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes Docker's tables too."
+    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes every other table too."
   fi
   exit 1
 fi
 
-# Debian's unit stops with `nft flush ruleset`, which would also empty
-# Docker's tables and cut every container off until Docker restarted: on
-# nothing more than `systemctl restart nftables`. Stopping it removes this
-# table and only this table.
+# Debian's unit stops with `nft flush ruleset`, which would also empty every
+# other table: on nothing more than `systemctl restart nftables`. Stopping it
+# removes this table and only this table.
 persist() {
   install -d "$(dirname "${dropin}")"
   printf '%s\n' "${dropin_text}" >"${dropin}"
@@ -124,8 +159,8 @@ trap 'revert; cleanup; exit 1' ERR INT TERM HUP
 nft -f "${candidate}"
 # Captured, not piped: grep -q stops reading at its first match, nft takes
 # SIGPIPE, and under pipefail a ruleset that is right would read as wrong.
-forward="$(nft list chain inet apps forward)"
-grep -q 'ct status dnat ip saddr @pi accept' <<<"${forward}" || {
+input="$(nft list chain inet apps input)"
+grep -q 'ip saddr @pi ip daddr .* tcp dport .* accept' <<<"${input}" || {
   echo "The applied ruleset lacks the Pi's accept: refusing to keep it." >&2
   false
 }
@@ -134,7 +169,7 @@ echo "Applied. From ANOTHER session, confirm that you can still log in over SSH:
 echo "  ssh <you>@${VM_APPS_HOST}         (from the admin range or the Pi)"
 # On a first install the stack step comes after this one: with nothing
 # published, the Pi's route answers 502 or 503 whatever this table does.
-if [[ "$(docker inspect -f '{{.State.Running}}' apps-searxng 2>/dev/null)" == true ]]; then
+if [[ "$(pm inspect -f '{{.State.Running}}' apps-searxng 2>/dev/null)" == true ]]; then
   echo "and that the Pi still reaches the stack:"
   echo "  curl -sI https://search.${DOMAIN}   (from a LAN client, through the Pi)"
 fi

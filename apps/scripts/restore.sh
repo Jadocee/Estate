@@ -134,7 +134,7 @@ read -r -p "Type 'restore' to stop the stack and replace CONFIG_ROOT: " answer
 [[ "${answer}" == "restore" ]] || { echo "Not restored."; exit 1; }
 
 cd "${ROOT}"
-docker compose down
+"${ROOT}/../tools/stack.sh" "${ROOT}" down
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # From here until the tree is whole, a backup would archive whatever this
 # left, and the drill would pass it as the newest.
@@ -167,9 +167,5 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "${scratch}/static" -type f -print0)
 
-if [[ -n "${SUDO_USER:-}" ]] && command -v sudo >/dev/null; then
-  sudo -u "${SUDO_USER}" docker compose up -d
-else
-  docker compose up -d
-fi
+"${ROOT}/../tools/stack.sh" "${ROOT}" up
 echo "Restored. Check the apps, then remove ${aside} once satisfied."

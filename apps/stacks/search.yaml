@@ -20,7 +20,7 @@ services:
       context: ../images/searxng
     pull_policy: never
     container_name: apps-searxng
-    # Root in its image, with Docker's default capabilities, and its
+    # Root in its image, with the runtime's default capabilities, and its
     # entrypoint drops neither. 977 is the searxng account the image makes.
     # It writes nothing that outlives the container: its caches are SQLite
     # files in /tmp, and every preference lives in the browser's cookie.
@@ -30,7 +30,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=64m,uid=977,gid=977,mode=0700,noexec,nosuid,nodev
-      # Declared in the image as volumes, so Docker would make an anonymous
+      # Declared in the image as volumes, so Podman would make an anonymous
       # volume for each on every recreate. Nothing is written to the cache
       # directory unless a favicons.toml moves the favicon cache there, and
       # settings.yml is bound over the empty configuration directory as one

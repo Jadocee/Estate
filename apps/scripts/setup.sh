@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The install order, and the only place it exists. Run as the operator, not
 # as root: the steps that need root escalate one by one, so .env stays the
-# operator's and docker compose never runs as root.
+# operator's, and the stack is the service account's, rootless, never root's.
 #
 #   ./scripts/setup.sh                 every step, in order
 #   ./scripts/setup.sh --list          the steps
@@ -24,13 +24,13 @@ source "${ROOT}/../tools/progress.sh" ||
 # A first backup comes before the smoke test, which media's does not ask for.
 STEPS=(packages preflight env validate host firewall stack schedule backup smoke)
 declare -A WHAT=(
-  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
-  [preflight]="the tools, the docker group, and that .env describes this host"
+  [packages]="Podman and Debian's other packages at their floors (root)"
+  [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env"
   [validate]="scripts/validate.sh"
-  [host]="the account, the trees, bridge filtering, Docker's daemon.json, the networks and the OS baseline (root)"
+  [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet apps, with a 120-second revert unless kept (root)"
-  [stack]="pull the images, build BentoPDF's, and start everything COMPOSE_PROFILES enables"
+  [stack]="pull the images, build BentoPDF's, and start everything COMPOSE_PROFILES enables (root)"
   [schedule]="the backup, drill and smoke timers, and the off-box push once configured (root)"
   [backup]="the first archive, so the smoke test finds one (root)"
   [smoke]="prove the running stack works and does not leak (root)"
@@ -73,34 +73,11 @@ step_packages() {
 
 step_preflight() {
   local missing=()
-  for tool in docker nft python3 curl sudo ip; do
+  for tool in podman newuidmap nft python3 curl sudo ip runuser loginctl; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
     echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
-    return 1
-  fi
-  local v
-  v="$(docker compose version --short 2>/dev/null || true)"
-  if [[ -z "${v}" ]]; then
-    echo "docker compose (v2) is missing." >&2; return 1
-  fi
-  # compose.yaml is made of include: entries, each with its env_file, and
-  # 2.20.3 is the release Docker's guide to the include element names. Its
-  # Compose file reference gives 2.20.0.
-  if ! python3 - "${v}" <<'VER'
-import re, sys
-parts = [int(x) for x in re.findall(r"\d+", sys.argv[1])[:3]]
-sys.exit(0 if parts >= [2, 20, 3] else 1)
-VER
-  then
-    echo "docker compose ${v} is too old: compose.yaml's include needs 2.20.3." >&2
-    return 1
-  fi
-  if ! docker info >/dev/null 2>&1; then
-    echo "$(id -un) cannot reach the Docker socket. Membership of the docker group" >&2
-    echo "is root-equivalent, which is why nothing here grants it for you:" >&2
-    echo "  sudo usermod -aG docker $(id -un)   # then log in again" >&2
     return 1
   fi
   if [[ ! -f .env ]]; then
@@ -119,7 +96,7 @@ VER
     echo "Every port binds to VM_APPS_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2
     return 1
   fi
-  echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_APPS_HOST}."
+  echo "Preflight passed: $(podman --version), ${LAN_IF} holds ${VM_APPS_HOST}."
 }
 
 # Both secrets here sign something short-lived and are bound to nothing an
@@ -161,8 +138,9 @@ else:
     lines.append(f"{key}={value}")
 open(path, "w").write("\n".join(lines) + "\n")
 PUT
-    # load_env exported the empty value, and the stack step's Compose takes
-    # this process's environment over .env.
+    # load_env exported the empty value, and the model a later step reads in
+    # this process, validate.sh's, takes its environment over .env, as
+    # Compose did.
     export "${key}=${value}"
     changed=1
   }
@@ -189,51 +167,27 @@ step_firewall() {
 step_stack() {
   # Resumed with --from, no earlier step has read .env into this process.
   load_env .env
-  docker compose pull --quiet
+  local stack="${ROOT}/../tools/stack.sh"
+  as_root "${stack}" "${ROOT}" pull
   # The images made here over upstream's (images/): pulled from the estate's
   # registry where CI published them for exactly these files and this
-  # .env's DOMAIN, else built here (tools/images.sh), and built here where
-  # tools/ is not checked out. The pull above passes over them. Every time,
-  # not once: a tag names the upstream release, not the packages or the
-  # origin it was built with, and a pull or a build that nothing changed
-  # takes seconds.
-  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
-  # Compose counts a service whose profile is off as declared, not orphaned
-  # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
-  # container running on the configuration it last had. A service no stack
-  # file declares any more is an orphan, which --remove-orphans removes and
-  # rm refuses by name.
-  local enabled declared svc off=()
-  enabled="$(docker compose config --services)" || return 1
-  declared="$(docker compose --profile '*' config --services)" || return 1
-  while IFS= read -r svc; do
-    if grep -qxF "${svc}" <<<"${declared}" && ! grep -qxF "${svc}" <<<"${enabled}"; then off+=("${svc}"); fi
-  done < <(docker ps -a --filter label=com.docker.compose.project=apps \
-             --format '{{.Label "com.docker.compose.service"}}' | sort -u)
-  if (( ${#off[@]} )); then
-    echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
-    docker compose rm -s -f "${off[@]}"
-  fi
-  # Compose recreates whatever a changed .env or stack file touched. It
-  # cannot see daemon.json: a container live-restore kept running through
-  # host-prep's restart of Docker keeps the DNS servers it started with, which
-  # the firewall stops admitting once DNS_SERVERS changes.
-  local since name started stale=() recreate=()
-  since="$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 0)"
-  while read -r name started; do
-    if (( $(date -d "${started}" +%s) < since )); then stale+=("${name#/}"); fi
-  done < <(docker ps -q --filter name=^apps- | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}')
-  if (( ${#stale[@]} )); then
-    echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
-    recreate=(--force-recreate)
-  fi
-  docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
+  # .env's DOMAIN, else built here (tools/images.sh), into the account's
+  # own images. The pull above passes over them. Every time, not once: a tag
+  # names the upstream release, not the packages or the origin it was built
+  # with, and a pull or a build that nothing changed takes seconds.
+  as_root "${ROOT}/../tools/images.sh" "${ROOT}"
+  # The units, rendered from the stacks and .env into the account's: those of
+  # services COMPOSE_PROFILES no longer enables stopped and removed, the rest
+  # started, each restarted whose unit or environment changed, or that
+  # started before its Podman's settings last did, and each waited for until
+  # it is healthy (tools/stack.sh).
+  as_root "${stack}" "${ROOT}" up
   # ConvertX makes its first account for whoever opens it first and refuses
   # every one after (stacks/extras.yaml), so the window is said out loud
   # while it is open. Nothing claims it from here: the account's password
   # would then live in .env, and the gateway's sign-in already keeps the
   # page to the household. From this host the published port is reached
-  # without crossing the forward chain, and directly, as smoke.sh reaches it:
+  # through loopback's accept, and directly, as smoke.sh reaches it:
   # a proxy in the operator's environment. The Pi's Squid, say, set for apt -
   # would answer in ConvertX's place, and the window would pass unsaid.
   if profile_on convert; then

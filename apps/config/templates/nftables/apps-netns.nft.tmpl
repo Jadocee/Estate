@@ -1,0 +1,72 @@
+#!/usr/sbin/nft -f
+
+# The stack's networks, inside the network namespace of the account it runs
+# as, where Podman makes their bridges and netavark its own table. Each unit
+# with a network applies this file as its container starts (tools/quadlet.py,
+# ExecStartPost), since the namespace, every rule in it with it, goes with
+# the last container and comes back with the next. scripts/firewall.sh
+# installs it, rendered, at /etc/selfhost-apps/netns.nft, and applies it at
+# once while the namespace is there. The VM's own table holds the account to
+# the web as well, so each class is enforced twice.
+
+table inet apps_netns
+delete table inet apps_netns
+
+table inet apps_netns {
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain forward {
+    # Ahead of netavark's own forward chain, so a drop here is final. What
+    # the Pi reaches arrives through the account's relay, from inside this
+    # namespace, so it is never forwarded here.
+    type filter hook forward priority filter - 10; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # No container talks to another: each answers the Pi and nothing else.
+    # Podman has no option against it on one network, so this is the lock.
+    # Traffic between two ports of one bridge reaches this hook only through
+    # br_netfilter, which host-prep.sh loads and the namespace inherits.
+    # Between the two networks, the way left would be a published port, but
+    # a container asking for VM_APPS_HOST:8084 meets this namespace's own
+    # copy of that address, which pasta gives it, where nothing listens, and
+    # the VM's own table refuses the account every private address besides.
+    iifname "apps-direct" oifname "apps-direct" counter drop comment "no container reaches another on apps-direct"
+    iifname "apps-ingress" oifname "apps-ingress" counter drop comment "no container reaches another on apps-ingress"
+    iifname "apps-direct" oifname "apps-ingress" counter drop comment "no container reaches one on the other network"
+    iifname "apps-ingress" oifname "apps-direct" counter drop comment "no container reaches one on the other network"
+
+    # Direct egress is the web and never the LAN. SearXNG's image proxy
+    # fetches whatever image URL a search result names, following redirects,
+    # and checks none of them for a private address. changedetection.io
+    # fetches whatever page a member asks it to watch. 0.70.4 checks the
+    # address the watch names and each redirect before it connects
+    # (content_fetchers/requests.py), but it looks the name up again to
+    # connect, and its next release may check less. This is the check that
+    # holds whatever a DNS answer, a parser or a release does. So nothing on
+    # direct reaches the router at its LAN address, the NAS or Proxmox. The
+    # router's own public address is public to this set, as to Proxmox's:
+    # what refuses the VM there is the router's admin interface, which
+    # answers ADMIN_SUBNET alone (the gateway's docs/05-router.md, section
+    # 11). DNS reaches the resolvers and no other LAN host.
+    iifname "apps-direct" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
+    iifname "apps-direct" ip daddr @private counter drop comment "direct egress is internet only"
+    iifname "apps-direct" tcp dport { 80, 443 } accept comment "the web"
+    iifname "apps-direct" udp dport 443 accept comment "the web over HTTP/3"
+
+    # Ingress starts nothing: it exists so a container can publish a port,
+    # every tool on it runs in the browser, and Podman gives it no route out.
+    counter comment "direct's anything else, and everything from ingress or an undeclared bridge"
+  }
+}
