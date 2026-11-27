@@ -14,6 +14,8 @@
                                       labels, records and history aside, an
                                       em dash in any other file, and a
                                       semicolon between words in a comment
+    tools/estate.py parity            fail a file kept in several directories
+                                      whose copies no longer match
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -552,6 +554,30 @@ def code_typography():
 
 
 
+# Each VM keeps its own copy, so a VM's directory stands alone, and the copies
+# are one file: a change to one is a change to all three.
+PARITY = [("scripts/proxmox-firewall.sh", ("apps", "media", "personal"))]
+
+
+def cmd_parity():
+    found = 0
+    for rel, dirs in PARITY:
+        copies = {d: (ROOT / d / rel).read_bytes() for d in dirs if (ROOT / d / rel).is_file()}
+        missing = [d for d in dirs if d not in copies]
+        if missing:
+            found += 1
+            report("error", "%s/%s" % (missing[0], rel), 1, "missing, where %s keep it" % ", ".join(sorted(copies)))
+            continue
+        first = copies[dirs[0]]
+        apart = [d for d in dirs[1:] if copies[d] != first]
+        if apart:
+            found += 1
+            report("error", "%s/%s" % (apart[0], rel), 1, "differs from %s/%s, and the copies are one file: "
+                   "make the same change in each" % (dirs[0], rel))
+    if not found:
+        print("OK    %d %s kept in several directories, every copy alike"
+              % (len(PARITY), "file" if len(PARITY) == 1 else "files"))
+
 def cmd_sync_local_tags():
     pulled, built = inventory()
     changed = 0
@@ -997,7 +1023,7 @@ def cmd_sync_compose():
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "diagrams", "digests",
+    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
                                    "packages", "sync-local-tags", "sync-compose", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -1010,6 +1036,8 @@ def main(argv):
         cmd_links()
     if cmd in ("typography", "check"):
         cmd_typography()
+    if cmd in ("parity", "check"):
+        cmd_parity()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
     if cmd in ("digests", "check"):
