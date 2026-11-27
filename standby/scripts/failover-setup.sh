@@ -66,8 +66,8 @@ ERR
   exit 1
 fi
 
-# A broken third-party source: Docker's repository is the one this host has -
-# makes apt-get update fail for every source. That is no reason to stop while
+# A broken third-party source, one added by hand, makes apt-get update fail
+# for every source. That is no reason to stop while
 # the Debian archive can still supply these two.
 missing=()
 # iputils-arping, not another arping: standby-watch.sh's duplicate-VIP test

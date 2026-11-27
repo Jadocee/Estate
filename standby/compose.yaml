@@ -16,11 +16,11 @@ services:
       - ./config/static/unbound/gateway.conf:/etc/unbound/gateway.conf:ro
     networks:
       # The gateway's address on the gateway's subnet. AdGuard's upstream is an
-      # address, not the service name - it resolves an upstream hostname through
-      # its bootstrap servers (Cloudflare's by default from v1.0.0), never
-      # through Docker's DNS - and the gateway's sync mirrors that upstream
-      # here, so 172.28.1.53:53 has to be Unbound on both hosts. keepalived's
-      # unbound probe asks it directly.
+      # address, not the service name, since it resolves an upstream hostname
+      # through its bootstrap servers (Cloudflare's by default from v1.0.0),
+      # never through a network's name service, which sb_dns has none of. The
+      # gateway's sync mirrors that upstream here, so 172.28.1.53:53 has to be
+      # Unbound on both hosts. keepalived's unbound probe asks it directly.
       dns:
         ipv4_address: 172.28.1.53
     healthcheck:
@@ -54,8 +54,8 @@ services:
       # times the steady heap. GOGC 20 takes about a third off the peak, for
       # some CPU during the rebuild.
       GOGC: "20"
-    # DNS_VIP floats between the gateway and this host. Docker binds every
-    # published address even with userland-proxy off, so this needs
+    # DNS_VIP floats between the gateway and this host. Rootful Podman binds
+    # every published address, so that nothing else can take it, so this needs
     # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the gateway holds it.
     # Without it the bind fails and takes STANDBY_LAN_IP:53 down with the
     # container.
@@ -78,7 +78,7 @@ services:
       - "${STANDBY_LAN_IP:?STANDBY_LAN_IP must be set in .env}:3443:3443/tcp"
     # AdGuard warns at every start unless its work directory is 0700, and
     # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
-    # Docker would otherwise copy the image's own 0755 directory over it.
+    # Podman would otherwise copy the image's own 0755 directory over it.
     volumes:
       - type: volume
         source: adguard-work
@@ -88,13 +88,13 @@ services:
       - adguard-conf:/opt/adguardhome/conf
     networks:
       - dns
-    # A runaway rebuild must end as an OOM kill of this container, which Docker
+    # A runaway rebuild must end as an OOM kill of this container, which systemd
     # restarts, never as the kernel choosing keepalived or sshd on a 512 MB host.
     # Swap equal to memory means none: AdGuard pushed into zram slows until its
     # probe times out, which costs this node its priority anyway, only later and
     # less clearly than a restart.
     # Both need the memory controller host-prep.sh enables on the kernel command
-    # line. Without it Docker ignores them.
+    # line. Without it Podman discards them.
     mem_limit: 300m
     memswap_limit: 300m
     healthcheck:

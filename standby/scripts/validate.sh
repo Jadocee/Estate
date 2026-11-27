@@ -44,7 +44,7 @@ required=(
 )
 
 # Tested against the FILE, not the environment: an exported value would
-# otherwise satisfy this check while .env, the thing Compose reads, lacks it.
+# otherwise satisfy this check while .env, the thing the stacks read, lacks it.
 for var in "${required[@]}"; do
   if ! grep -qE "^[[:space:]]*${var}=." .env; then
     bad "${var} is missing or empty in .env"
@@ -64,12 +64,12 @@ if [[ -n "${ADGUARD_PASSWORD:-}" && ${#ADGUARD_PASSWORD} -lt 8 ]]; then
   bad "ADGUARD_PASSWORD is ${#ADGUARD_PASSWORD} characters. AdGuard's setup requires at least 8"
 fi
 # This account is copied into the gateway's .env as STANDBY_ADGUARD_*, and the
-# gateway's Compose interpolates '$' when it hands them to the sync, while the
+# gateway's stacks interpolate '$' when they hand them to the sync, while the
 # scripts on both hosts read them literally. The sync tool exits 0 on a refused
 # login, so the mismatch would be silent.
 for var in ADGUARD_USER ADGUARD_PASSWORD; do
   if [[ "${!var:-}" == *'$'* ]]; then
-    bad "${var} contains '\$': the gateway's Compose interpolates it into the sync and the scripts do not, so the two would log in with different values"
+    bad "${var} contains '\$': the gateway's stacks interpolate it into the sync and the scripts do not, so the two would log in with different values"
   fi
 done
 # Basic authentication splits user from password at the first colon.
@@ -234,12 +234,12 @@ if command -v ip >/dev/null && [[ -n "${STANDBY_LAN_IP:-}" ]] &&
   ON_TARGET=1
 fi
 
-# ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the Pi 4 holds
-# it: Docker binds every published address, and a failed bind stops the whole
-# container. STANDBY_LAN_IP:53 with it. On a fresh standby setup.sh runs this
-# before the host step that sets it, so a 0 is a failure only once host-prep.sh
-# has written its sysctl file. Before then make up still fails loudly, at that
-# bind, and smoke.sh fails a 0 whenever it runs.
+# ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the Pi 4 holds it:
+# rootful Podman binds every published address, and a failed bind stops the
+# whole container, STANDBY_LAN_IP:53 with it. On a fresh standby setup.sh runs
+# this before the host step that sets it, so a 0 is a failure only once
+# host-prep.sh has written its sysctl file. Before then make up still fails
+# loudly, at that bind, and smoke.sh fails a 0 whenever it runs.
 if [[ ${ON_TARGET} -eq 1 ]]; then
   nonlocal="$(cat /proc/sys/net/ipv4/ip_nonlocal_bind 2>/dev/null)"
   if [[ "${nonlocal}" == 1 ]]; then
@@ -259,32 +259,38 @@ else
   note "ip_nonlocal_bind and keepalived -t not checked: this is not the standby (${STANDBY_LAN_IP:-STANDBY_LAN_IP} is not assigned here)"
 fi
 
-# Compose strips a trailing ' # comment' and surrounding quotes from an
-# unquoted value. load_env deliberately does not, so that secrets survive
-# intact. A value where the two would disagree is rejected rather than
-# silently meaning different things to the validator and to the containers.
+# The stacks strip a trailing ' # comment' and surrounding quotes from an
+# unquoted value, as Compose did (tools/quadlet.py). load_env deliberately
+# does not, so that secrets survive intact. A value where the two would
+# disagree is rejected rather than silently meaning different things to the
+# validator and to the containers.
 while IFS= read -r line; do
   [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
   [[ "${line}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || continue
   value="${line#*=}"
   case "${value}" in
-    *' #'*)  bad "${line%%=*} contains ' #': Compose would truncate it there" ;;
-    '"'*'"') bad "${line%%=*} is double-quoted: Compose strips the quotes, this repo does not" ;;
-    "'"*"'") bad "${line%%=*} is single-quoted: Compose strips the quotes, this repo does not" ;;
+    *' #'*)  bad "${line%%=*} contains ' #': the stacks would truncate it there" ;;
+    '"'*'"') bad "${line%%=*} is double-quoted: the stacks strip the quotes, the scripts do not" ;;
+    "'"*"'") bad "${line%%=*} is single-quoted: the stacks strip the quotes, the scripts do not" ;;
   esac
 done < .env
 
 # ---------------------------------------------------------------------------
-# Compose. setup.sh's preflight insists on Docker before this runs. Run by hand
-# on a machine without it, the file cannot be read and this says so.
+# The stacks, as tools/quadlet.py reads compose.yaml, as Compose did, and the
+# units it renders them to.
 # ---------------------------------------------------------------------------
 RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2; exit 1; }
 [[ -d "${RENDERED}" ]] || { echo "FAIL  scratch directory missing" >&2; exit 1; }
 trap 'rm -rf "${RENDERED}"' EXIT
 
-# Compose inherits the shell environment, and load_env exported values that
-# Compose would otherwise read and unescape itself. Give it a clean one.
-compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
+# The model takes the shell environment over .env, as Compose's did, and
+# load_env exported values it would otherwise read and unescape itself. Give
+# it a clean one.
+compose() {
+  local sub="$1"
+  shift
+  env -i PATH="${PATH}" HOME="${HOME}" python3 -I "${STACK_TOOLS}/quadlet.py" "${sub}" "${ROOT}" "$@"
+}
 
 # Every image pulled is pinned by its tag and by the digest of the index that
 # tag named when it was chosen: the tag says which release, the digest that
@@ -294,25 +300,24 @@ undigested="$(grep -hE '^[[:space:]]+image:' compose.yaml |
               sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+#.*$//' |
               grep -vE '^sb-[a-z0-9-]+:' | grep -vE '@sha256:[0-9a-f]{64}$' | sort -u | xargs)"
 if [[ -n "${undigested}" ]]; then
-  bad "pulled with no digest: ${undigested}. Pin each as name:tag@sha256:<index digest>, as docker buildx imagetools inspect name:tag gives it"
+  bad "pulled with no digest: ${undigested}. Pin each as name:tag@sha256:<index digest>, the sha256 of what skopeo inspect --raw docker://name:tag prints"
 else
   pass "every image pulled is pinned by its tag and its index digest"
 fi
 
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  note "compose.yaml NOT checked: docker and its compose plugin are not installed (sudo ./scripts/host-prep.sh prints how)"
-elif ! compose config >/dev/null 2>&1; then
+if ! compose config >/dev/null 2>&1; then
   bad "compose configuration invalid:"
   compose config 2>&1 | sed 's/^/      /' | head -n 20
 else
   pass "compose configuration parses"
   # A port entry with no host address publishes on every address this host has,
-  # and Compose renders an empty `${DNS_VIP:-}:53:53/udp` exactly that way. The
+  # and the stacks render an empty `${DNS_VIP:-}:53:53/udp` exactly that way. The
   # firewall filters published ports in forward, but a wider publish is still a
   # wider publish. Unbound is AdGuard's upstream by address, the same address on
   # both hosts, because AdGuard resolves an upstream NAME through its public
-  # bootstrap servers and never through Docker's DNS. AdGuard's work volume
-  # needs both host-prep.sh's chmod 0700 and the nocopy mount that keeps it.
+  # bootstrap servers and never through a network's name service. AdGuard's work
+  # volume needs both host-prep.sh's chmod 0700 and the nocopy mount that keeps
+  # it.
   compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
   svc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
          python3 - "${RENDERED}/.compose.json" config/static/unbound/unbound.conf 2>&1 <<'SVCPY'
@@ -368,7 +373,7 @@ elif str(swap) != str(mem):
                     "zram and fail its probes slowly instead" % (swap, mem))
 work = [v for v in agh.get("volumes") or [] if v.get("target") == "/opt/adguardhome/work"]
 if not work or not (work[0].get("volume") or {}).get("nocopy"):
-    problems.append("sb-adguardhome mounts /opt/adguardhome/work without nocopy: on a fresh volume Docker "
+    problems.append("sb-adguardhome mounts /opt/adguardhome/work without nocopy: on a fresh volume Podman "
                     "copies the image's 0755 directory over the 0700 host-prep.sh sets, and AdGuard warns "
                     "about it at every start")
 if work:
@@ -413,13 +418,14 @@ SVCPY
   if [[ "${svc}" == CLEAN ]]; then
     pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, keeps its work volume's 0700, and Unbound sits at 172.28.1.53"
   elif [[ "${svc}" == UNREADABLE ]]; then
-    bad "could not read the services from 'docker compose config': their addresses and limits are unverified"
+    bad "could not read the services from the stacks' model: their addresses and limits are unverified"
   else
-    bad "the Compose services are wrong, or the check itself failed:"
+    bad "the services are wrong, or the check itself failed:"
     printf '%s\n' "${svc}" | sed 's/^/      /'
   fi
-  # Docker's default capabilities include NET_RAW, which crafts packets on
-  # every network a container shares. Neither service opens a raw socket.
+  # NET_RAW crafts packets on every network a container shares. Podman's
+  # defaults leave it out, but a containers.conf can grant it back, so each
+  # service drops it itself. Neither opens a raw socket.
   # Each has a PID limit, at most 2048, as every service on the Pi does.
   caps="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
 import json, sys
@@ -433,7 +439,7 @@ problems = []
 for name, svc in sorted(services.items()):
     caps = {key: {str(c).upper().removeprefix("CAP_") for c in svc.get(key) or []} for key in ("cap_drop", "cap_add")}
     if not caps["cap_drop"] & {"ALL", "NET_RAW"}:
-        problems.append("%s keeps NET_RAW, one of Docker's default capabilities: drop ALL, or NET_RAW" % name)
+        problems.append("%s keeps NET_RAW, which a containers.conf can grant: drop ALL, or NET_RAW" % name)
     for cap in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
         problems.append("%s adds %s, which reaches past the container into the network or the host" % (name, cap))
     if "no-new-privileges:true" not in (svc.get("security_opt") or []):
@@ -450,12 +456,19 @@ CAPSPY
   if [[ "${caps}" == CLEAN ]]; then
     pass "every service drops NET_RAW, adds no capability that reaches the network or the host, and has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${caps}" == UNREADABLE ]]; then
-    bad "could not read the services from 'docker compose config': their capabilities are unverified"
+    bad "could not read the services from the stacks' model: their capabilities are unverified"
   else
     bad "a service keeps or adds a capability it should not:"
     printf '%s\n' "${caps}" | sed 's/^/      /'
   fi
 fi
+
+units="$(stack_check_units)"
+case "${units}" in
+  "OK "*) pass "${units#OK }" ;;
+  "NOTE "*) note "${units#NOTE }" ;;
+  *) bad "${units#FAIL }" ;;
+esac
 
 # ---------------------------------------------------------------------------
 # Rendering. Every template is rendered to a scratch directory with the real
@@ -499,8 +512,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# What standby.nft must say, beyond parsing. Docker owns tables on this host
-# too, so the file may touch only its own. VRRP from the Pi is judged before
+# What standby.nft must say, beyond parsing. netavark owns a table on this
+# host too, so the file may touch only its own. VRRP from the Pi is judged before
 # conntrack, or the Pi's adverts ride this host's own outbound ones back in and
 # skip the source and TTL tests. A published port is DNAT'd before the routing
 # decision, so a forward rule naming DNS_VIP or STANDBY_LAN_IP as its
@@ -649,7 +662,7 @@ def read(path):
         if head in ("define", "redefine", "undefine"):
             continue
         if st[:2] == ["flush", "ruleset"]:
-            out.append("FAIL standby.nft flushes the ruleset: Docker's own tables would go with it, and every "
+            out.append("FAIL standby.nft flushes the ruleset: netavark's table would go with it, and every "
                        "published port and container route with them")
             TABLES.clear()
             continue
@@ -673,7 +686,7 @@ def read(path):
                 len(st) > 2 and st[1] in ("rule", "chain", "set", "map", "element") and \
                 target(st[2:]) != ("inet", "standby"):
             out.append("FAIL standby.nft runs '%s' on table %s %s: it may own only table inet standby. At boot, "
-                       "before Docker has made its tables, nft refuses the whole file for that command and leaves "
+                       "before netavark has made its table, nft refuses the whole file for that command and leaves "
                        "no table inet standby at all" % ((render(st),) + target(st[2:])))
         else:
             raise Unread("runs '%s' outside a table block, which this check does not model" % render(st))
@@ -801,7 +814,7 @@ for r in inp:
 
 for r in fwd:
     if r.endswith("accept") and (names(r, vip) or names(r, standby)):
-        out.append("FAIL forward grants by host destination, which after Docker's DNAT matches nothing: %s" % r)
+        out.append("FAIL forward grants by host destination, which after netavark's DNAT matches nothing: %s" % r)
 dnat = [r for r in fwd if "ct status dnat" in r and r.endswith("accept")]
 if "forward" in CHAINS and not any(dport(r, 53) for r in dnat):
     out.append("FAIL forward has no 'ct status dnat' accept for DNS (dport 53): the LAN cannot reach AdGuard")
@@ -1075,8 +1088,8 @@ def resolve(value):
     return assigned.get(m.group(1), value) if m else value
 
 # Rows of "name|subnet|bridge", or the gateway's "name|subnet|internal|bridge":
-# the bridge is the last field either way. A literal bridge.name= option counts
-# too. One that names a shell variable is the loop over those rows.
+# the bridge is the last field either way. A literal --interface-name option
+# counts too. One that names a shell variable is the loop over those rows.
 declared = set()
 block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
 if block:
@@ -1084,7 +1097,7 @@ if block:
         row = line.strip().strip('"')
         if row.count("|") in (2, 3):
             declared.add(resolve(row.split("|")[-1]))
-for m in re.finditer(r'com\.docker\.network\.bridge\.name=["\']?(\$\{?\w+\}?|[A-Za-z0-9_.-]+)', prep):
+for m in re.finditer(r'--interface-name[= ]["\']?(\$\{?\w+\}?|[A-Za-z0-9_.-]+)', prep):
     name = resolve(m.group(1))
     if not name.startswith("$"):
         declared.add(name)
@@ -1097,7 +1110,7 @@ named = {n for n in named if "${" not in n and n != "lo"}
 
 problems = []
 if not declared:
-    problems.append("no bridge name found in host-prep.sh (a NETWORKS row or com.docker.network.bridge.name=)")
+    problems.append("no bridge name found in host-prep.sh (a NETWORKS row or --interface-name)")
 if not named:
     problems.append("standby.nft.tmpl matches no bridge by name")
 for name in sorted(declared - named):
@@ -1115,7 +1128,7 @@ for cidr in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}\b", prep):
     except ValueError:
         pass
 if not any(ipaddress.ip_address("172.28.1.53") in n for n in nets):
-    problems.append("no subnet in host-prep.sh contains 172.28.1.53, so Docker cannot give sb-unbound its address")
+    problems.append("no subnet in host-prep.sh contains 172.28.1.53, so Podman cannot give sb-unbound its address")
 print("\n".join("      " + p for p in problems))
 print("COUNT=%d" % len(declared))
 BRIDGEPY

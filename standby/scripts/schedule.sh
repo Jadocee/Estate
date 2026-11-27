@@ -84,15 +84,16 @@ systemctl enable --now standby-watch.timer
 # quietly while nobody is looking. Persistent=false: a catch-up run at boot would
 # fire into a half-started stack and report the operator's own reboot. 07:40 plus
 # up to ten minutes keeps it clear of the gateway's :52 sync, whose user-rule
-# changes rebuild this AdGuard's filters. Wants=, not Requires=, docker: smoke.sh
-# then runs even when Docker failed to start, and fails saying what is down.
+# changes rebuild this AdGuard's filters. After the stack's target, which it
+# does not pull in: smoke.sh then runs even when a container failed to start,
+# and fails saying what is down, rather than starting the stack itself.
 # Requires= would fail the job as a dependency instead, which systemd 257 still
 # reports through OnFailure= (src/core/job.c), but with no smoke run behind it.
 cat >/etc/systemd/system/standby-smoke.service <<SMOKE
 [Unit]
 Description=Prove the standby resolver still works and can take over
-Wants=network-online.target docker.service
-After=network-online.target docker.service keepalived.service
+Wants=network-online.target
+After=network-online.target ${STACK_PROJECT}.target keepalived.service
 ${ONFAILURE}
 
 [Service]
@@ -214,8 +215,8 @@ if [[ -n "${ALERT_URL:-}" ]]; then
   cat >/etc/systemd/system/standby-alert@.service <<ALERT
 [Unit]
 Description=Report that %i failed
-# No Requires=docker.service: nothing this reports depends on Docker, and the
-# smoke test's most useful failure is that Docker is broken.
+# No Requires= of the stack's: nothing this reports depends on it, and the
+# smoke test's most useful failure is that the stack is down.
 Wants=network-online.target
 After=network-online.target
 # The handler is the one unit whose own start limit could silence this path.

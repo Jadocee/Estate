@@ -11,7 +11,7 @@
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
 # nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
 # script claims the wizard from the host itself, at STANDBY_LAN_IP:3000 -
-# host-originated traffic takes Docker's OUTPUT DNAT and never meets the
+# host-originated traffic takes netavark's OUTPUT DNAT and never meets the
 # forward chain, then proves it is closed.
 #
 # Two owners, one AdGuard. The gateway owns the DNS server settings, rewrites,
@@ -70,10 +70,11 @@ pi = os.environ["PI_LAN_IP"]
 rewrite = "*." + domain
 probes = ["vrrp-probe." + domain, "alive.gw-health"]
 # The gateway's values for what its sync mirrors: Unbound by address, because
-# AdGuard resolves an upstream hostname through its bootstrap servers, never
-# Docker's DNS. Rate limiting per client, where AdGuard's default /24 puts the
-# whole LAN in one bucket. No minimum TTL and no optimistic cache, so nothing
-# answers for an Unbound that has died. alive.gw-health's TTL of 0 stays 0.
+# AdGuard resolves an upstream hostname through its bootstrap servers, and
+# sb_dns has no name service of its own. Rate limiting per client, where
+# AdGuard's default /24 puts the whole LAN in one bucket. No minimum TTL and no
+# optimistic cache, so nothing answers for an Unbound that has died.
+# alive.gw-health's TTL of 0 stays 0.
 MIRRORED = {"upstream_dns": ["172.28.1.53:53"], "ratelimit_subnet_len_ipv4": 32,
             "cache_ttl_min": 0, "cache_optimistic": False}
 # The default list the wizard enables: about 183,000 rules the budget has no
@@ -194,7 +195,7 @@ def wizard_open():
 
 
 # --- the wizard ----------------------------------------------------------------
-# docker compose up returns before AdGuard listens.
+# The stack's units count as started before AdGuard listens.
 deadline = time.monotonic() + 90
 while True:
     try:
@@ -202,7 +203,7 @@ while True:
         break
     except (urllib.error.URLError, OSError) as exc:
         if time.monotonic() > deadline:
-            die("AdGuard does not answer at %s (%s): is the stack up? docker compose ps"
+            die("AdGuard does not answer at %s (%s): is the stack up? make ps"
                 % (base, getattr(exc, "reason", exc)))
         time.sleep(3)
 
@@ -220,10 +221,10 @@ if first_run:
         # Most likely the stack started before the firewall, so the fresh start
         # has to come after it, or the same window opens again.
         die("the wizard closed before this script completed it: something else claimed this "
-            "AdGuard. Check docker logs sb-adguardhome; to start again: docker compose down; "
-            "remove and recreate the sb_adguard_conf and sb_adguard_work volumes (docker volume "
-            "rm, then sudo ./scripts/host-prep.sh); load the firewall first (make firewall), then "
-            "./scripts/setup.sh --from stack")
+            "AdGuard. Check sudo podman logs sb-adguardhome; to start again: make down; "
+            "remove and recreate the sb_adguard_conf and sb_adguard_work volumes (sudo podman "
+            "volume rm, then sudo ./scripts/host-prep.sh); load the firewall first (make firewall), "
+            "then ./scripts/setup.sh --from stack")
     elif status == 422:
         die("AdGuard refused ADGUARD_PASSWORD as too weak: %s" % text(raw))
     elif status == 400:

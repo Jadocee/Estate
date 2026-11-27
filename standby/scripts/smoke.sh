@@ -65,21 +65,26 @@ RESTARTS=/var/lib/standby-alert/restart-counts
 RESTARTED=/var/lib/standby-alert/smoke-restart
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
 
-need docker || { echo "docker is not installed: run this on the standby, after 'make up'." >&2; exit 1; }
+need podman || { echo "podman is not installed: run this on the standby, after 'make up'." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # Both containers are up, healthy and have not been restarting. On a 512 MB
 # host the likeliest restart is the memory limit killing AdGuard during a filter
 # rebuild, and a restarted container reads as running to anything that only
-# asks whether it is there. RestartCount resets whenever the container is
-# recreated, so it is compared with the count this test last recorded for the
-# same container: a restart since then fails, an old one is noted.
+# asks whether it is there. Each container is a unit's, which systemd restarts
+# and counts (NRestarts), from zero again whenever the unit is started by
+# hand, so the count is compared with the one this test last recorded: a
+# restart since then fails, an old one is noted. Root's Podman holds the
+# containers, so they are asked as root, or through sudo -n.
 # ---------------------------------------------------------------------------
-docker_ok=1
-if ! docker info >/dev/null 2>&1; then
-  docker_ok=0
-  bad "the Docker daemon is not answering this user: it is down, or the user is not in the docker"
-  printf '      group. Neither container nor AdGuard'"'"'s settings can be checked\n'
+podman_ok=1
+if [[ ${EUID} -eq 0 ]]; then podq=(podman); elif sudo -n true 2>/dev/null; then podq=(sudo -n podman); else podq=(); fi
+if [[ ${#podq[@]} -eq 0 ]]; then
+  podman_ok=0
+  skip "the containers and AdGuard's settings: root's Podman holds them. Re-run with sudo"
+elif ! "${podq[@]}" info >/dev/null 2>&1; then
+  podman_ok=0
+  bad "Podman does not answer as root, so neither container nor AdGuard's settings can be checked"
 fi
 declare -A seen_count=()
 if [[ -r "${RESTARTS}" ]]; then
@@ -90,45 +95,47 @@ fi
 record=""
 restarted=0
 for name in "${CONTAINERS[@]}"; do
-  [[ ${docker_ok} -eq 1 ]] || break
-  if ! docker inspect "${name}" >/dev/null 2>&1; then
-    bad "${name} does not exist: start the stack with 'make up'"
+  [[ ${podman_ok} -eq 1 ]] || break
+  unit="${name}.service"
+  if [[ "$(systemctl show -p LoadState --value "${unit}" 2>/dev/null)" != loaded ]]; then
+    bad "${unit} does not exist: start the stack with 'make up', which installs it"
     continue
   fi
-  state="$(docker inspect -f '{{.State.Status}}' "${name}" 2>/dev/null)"
-  id="$(docker inspect -f '{{.Id}}' "${name}" 2>/dev/null)"
-  count="$(docker inspect -f '{{.RestartCount}}' "${name}" 2>/dev/null)"
+  state="$(systemctl show -p ActiveState --value "${unit}" 2>/dev/null)"
+  result="$(systemctl show -p Result --value "${unit}" 2>/dev/null)"
+  count="$(systemctl show -p NRestarts --value "${unit}" 2>/dev/null)"
   [[ "${count}" =~ ^[0-9]+$ ]] || count=0
-  health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${name}" 2>/dev/null)"
-  record+="${name} ${id} ${count}"$'\n'
-  if [[ "${state}" != running ]]; then
-    rc="$(docker inspect -f '{{.State.ExitCode}}' "${name}" 2>/dev/null)"
-    oom="$(docker inspect -f '{{.State.OOMKilled}}' "${name}" 2>/dev/null)"
-    bad "${name} is ${state:-unknown} (exit ${rc:-?})$([[ "${oom}" == true ]] && printf ', killed by its memory limit')"
+  health="$("${podq[@]}" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${name}" 2>/dev/null)"
+  record+="${name} ${unit} ${count}"$'\n'
+  if [[ "${state}" != active ]]; then
+    bad "${unit} is ${state:-unknown} (${result:-no result})$([[ "${result}" == oom-kill ]] && printf ', killed by its memory limit')"
     continue
   fi
   case "${health}" in
     healthy)   pass "${name} is running and healthy" ;;
-    unhealthy) bad "${name} is running but unhealthy: docker inspect ${name} shows the failing check" ;;
+    unhealthy) bad "${name} is running but unhealthy: sudo podman inspect ${name} shows the failing check" ;;
     starting)  skip "${name}'s health: its first healthcheck has not finished. Re-run in a minute" ;;
     *)         skip "${name}'s health: it has no healthcheck, so running is all that can be said" ;;
   esac
-  before="${seen_count["${name}|${id}"]:-}"
+  before="${seen_count["${name}|${unit}"]:-}"
+  # A count under the one recorded is a unit started by hand since: no count
+  # of its own to compare with.
+  [[ -n "${before}" && "${count}" -lt "${before}" ]] && before=""
   if [[ "${count}" -eq 0 ]]; then
     :
   elif [[ -z "${before}" ]]; then
     bad "${name} has restarted ${count} time(s), and there is no earlier count to compare with:"
-    printf '      a crash loop or the memory limit. docker logs %s, then dmesg | grep -i oom\n' "${name}"
+    printf '      a crash loop or the memory limit. journalctl -u %s, then dmesg | grep -i oom\n' "${unit}"
     restarted=1
   elif [[ "${count}" -gt "${before}" ]]; then
     bad "${name} restarted $((count - before)) time(s) since the last smoke run (${count} in all):"
-    printf '      a crash loop or the memory limit. docker logs %s, then dmesg | grep -i oom\n' "${name}"
+    printf '      a crash loop or the memory limit. journalctl -u %s, then dmesg | grep -i oom\n' "${unit}"
     restarted=1
   else
-    note "${name} restarted ${count} time(s) since it was created, none since the last smoke run"
+    note "${name} restarted ${count} time(s) since its unit was started, none since the last smoke run"
   fi
 done
-if [[ ${EUID} -eq 0 && ${docker_ok} -eq 1 && -d "$(dirname "${RESTARTS}")" ]]; then
+if [[ ${EUID} -eq 0 && ${podman_ok} -eq 1 && -d "$(dirname "${RESTARTS}")" ]]; then
   printf '%s' "${record}" >"${RESTARTS}" 2>/dev/null || true
   # With the new count recorded, tomorrow's run passes, so alert.sh's two-day
   # hold would swallow this restart. The marker has it reported on the first.
@@ -189,12 +196,12 @@ fi
 # and adguard-setup.sh logs in from this host too.
 # ---------------------------------------------------------------------------
 agh_ip=""
-if [[ ${docker_ok} -ne 1 ]]; then
+if [[ ${podman_ok} -ne 1 ]]; then
   :
 elif ! need curl; then
   skip "AdGuard's wizard and settings: curl is not installed"
 else
-  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "sb_dns").IPAddress}}' sb-adguardhome 2>/dev/null)"
+  agh_ip="$("${podq[@]}" inspect -f '{{(index .NetworkSettings.Networks "sb_dns").IPAddress}}' sb-adguardhome 2>/dev/null)"
   if [[ ! "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     bad "could not find sb-adguardhome's address on sb_dns: its wizard and settings were not checked"
     agh_ip=""
@@ -270,7 +277,7 @@ def check(ok, good, bad):
 check(dns.get("upstream_dns") == ["172.28.1.53:53"],
       "the upstream is Unbound by address, 172.28.1.53:53",
       "upstream_dns is %s, not [\"172.28.1.53:53\"] - AdGuard resolves an upstream name through its "
-      "public bootstrap servers, never Docker's DNS" % json.dumps(dns.get("upstream_dns")))
+      "public bootstrap servers, never a network's name service" % json.dumps(dns.get("upstream_dns")))
 check(dns.get("cache_ttl_min") == 0,
       "cache_ttl_min is 0, so the TTL-0 probes are never answered from cache",
       "cache_ttl_min is %r, not 0 - a dead Unbound would still pass keepalived's probe"
@@ -425,8 +432,8 @@ fi
 # The host. A 512 MB board with no RTC and a USB network adapter: memory, the
 # clock and the power supply are where it fails, and each of them fails quietly.
 # ---------------------------------------------------------------------------
-# Without the memory controller Docker accepts mem_limit and enforces nothing,
-# so a filter rebuild can take the whole host, keepalived included.
+# Without the memory controller Podman discards mem_limit with a warning, so
+# a filter rebuild can take the whole host, keepalived included.
 if [[ -r /sys/fs/cgroup/cgroup.controllers ]]; then
   if grep -qw memory /sys/fs/cgroup/cgroup.controllers; then
     pass "the memory cgroup controller is active, so sb-adguardhome's 300 MB limit is enforced"
@@ -509,8 +516,8 @@ print(" ".join(sorted(seen)))
 fi
 
 # Anything else on :53 either fails AdGuard's publish or, under ip_nonlocal_bind,
-# quietly answers in its place. docker-proxy there means userland-proxy is on,
-# which rewrites every client's source address to the bridge's.
+# quietly answers in its place. conmon holds the published addresses for
+# Podman, which never answers on them: netavark's DNAT carries the queries.
 if ! need ss; then
   skip "listeners on :53. Ss is not installed"
 else
@@ -520,16 +527,13 @@ else
   else
     listeners="$("${ssq[@]}" -Hlnptu 'sport = :53' 2>/dev/null)"
     owners="$(grep -oE 'users:\(\("[^"]+"' <<<"${listeners}" | sed 's/.*"\(.*\)"/\1/' | sort -u | tr '\n' ' ')"
-    others="$(tr ' ' '\n' <<<"${owners}" | grep -vx -e dockerd -e '' | tr '\n' ' ')"
+    others="$(tr ' ' '\n' <<<"${owners}" | grep -vx -e conmon -e '' | tr '\n' ' ')"
     if [[ -z "${listeners}" ]]; then
-      note "nothing listens on :53 on the host. Docker's DNAT carries the queries to sb-adguardhome"
-    elif [[ "${others}" == *docker-proxy* ]]; then
-      bad "docker-proxy listens on :53. userland-proxy is on, so every query reaches AdGuard from the"
-      printf '      bridge address and its per-client rate limit becomes one shared limit\n'
+      note "nothing listens on :53 on the host. netavark's DNAT carries the queries to sb-adguardhome"
     elif [[ -n "${others}" ]]; then
-      bad "something other than Docker listens on :53: ${others}. Stop it (host-prep.sh expects nothing else)"
+      bad "something other than Podman listens on :53: ${others}. Stop it (host-prep.sh expects nothing else)"
     else
-      pass "only dockerd holds :53 on the host"
+      pass "only Podman's conmon holds :53 on the host"
     fi
   fi
 fi
@@ -700,8 +704,9 @@ else
   fi
 fi
 
-# The table firewall-setup.sh loads. Docker owns the other tables here, so this
-# one is never flushed with them, and its absence is not visible any other way.
+# The table firewall-setup.sh loads. netavark owns the other table here, so
+# this one is never flushed with it, and its absence is not visible any other
+# way.
 if ! need nft; then
   skip "table inet standby: nft is not installed"
 else
@@ -777,8 +782,8 @@ else
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:
-# Docker's engine and plugins at their pins and held there, and
-# Debian's at their floors, which unattended-upgrades keeps them above.
+# Podman's and Debian's others at their floors, which unattended-upgrades
+# keeps them above, and no Docker beside them.
 pkgcheck="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
 if [[ -x "${pkgcheck}" ]]; then
   checked=0

@@ -9,8 +9,9 @@
 # Everything it changes auto-reverts after 120 seconds unless confirmed, as the
 # gateway's dmz-setup.sh does, with one difference that matters. The snapshot
 # and the revert cover `table inet standby` alone, never the whole ruleset:
-# Docker's rules live beside it, in tables Docker owns and writes through
-# iptables-nft, and a flush would take its DNAT and masquerade with it.
+# netavark's rules live beside it, in table inet netavark, which Podman writes
+# as each container starts, and a flush would take its DNAT and masquerade
+# with it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,21 +33,14 @@ ip link show dev "${LAN_IF}" >/dev/null 2>&1 ||
   { echo "There is no interface ${LAN_IF}: set LAN_IF in .env (ip -br link)." >&2; exit 1; }
 dns_clients || { echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2; exit 1; }
 
-# Docker writes its tables when it starts, not when a container does, so their
-# absence here means Docker is not running or is not using iptables-nft. Not a
-# reason to stop, this table does not depend on them, but worth knowing.
-if ! nft list table ip nat >/dev/null 2>&1; then
-  echo "note: there is no 'ip nat' table, so Docker's port publishing is not in place yet."
-fi
-
 echo "Current addressing on ${LAN_IF}:"
 ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
 cat <<WARN
 
 This will switch ${LAN_IF} to static ${STANDBY_LAN_IP}/24 via ${ROUTER_IP} under
 systemd-networkd, take it away from NetworkManager and cloud-init, and load a
-default-drop input and forward policy as table inet standby. Docker's own
-tables are not touched.
+default-drop input and forward policy as table inet standby. Podman's own
+table, inet netavark, is not touched.
 
 Run it from the console, or over SSH to ${STANDBY_LAN_IP} (the router's
 reservation for this host): a session on any other address ends when the
@@ -126,7 +120,7 @@ revert() {
   set +e
   echo
   echo "Reverting."
-  # This table only. Docker's are not ours to restore, and were never touched.
+  # This table only. netavark's is not ours to restore, and was never touched.
   if [[ "${HAD_TABLE}" -eq 1 ]]; then
     nft -f "${ROLLBACK}"
   else
@@ -229,14 +223,15 @@ if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
   trap - ERR INT TERM HUP
   # This table's definition and nothing else: no `flush ruleset`, which is
   # Debian's stock first line, so loading it at boot or on reload never
-  # touches Docker's tables.
+  # touches netavark's table.
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
   # Debian's unit stops by flushing the whole ruleset, so `systemctl restart
-  # nftables` would remove Docker's rules with no error. Stopping it removes
-  # this table instead.
+  # nftables` would remove netavark's rules with no error. Stopping it
+  # removes this table instead.
   mkdir -p /etc/systemd/system/nftables.service.d
   cat >/etc/systemd/system/nftables.service.d/60-standby.conf <<'DROPIN'
-# Written by scripts/firewall-setup.sh. Docker owns the rest of the ruleset.
+# Written by scripts/firewall-setup.sh. Podman's netavark owns the rest of the
+# ruleset.
 [Service]
 ExecStop=
 ExecStop=-/usr/sbin/nft delete table inet standby
@@ -265,5 +260,5 @@ Verify:
   nmcli device status                    ${LAN_IF} unmanaged
   nft list chain inet standby input      the VRRP accept from ${PI_LAN_IP} first
   nft list set inet standby dns_clients  ${DNS_CLIENTS}
-  nft list tables                        Docker's ip tables still beside inet standby
+  nft list tables                        inet netavark beside inet standby, once the stack runs
 VERIFY

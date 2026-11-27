@@ -38,8 +38,23 @@ require_root() {
   [[ $EUID -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 }
 
-# Resolves a Docker volume to its path on the host. Used by the log and restore
+# The stacks run under root's Podman, each service a unit Quadlet makes from
+# the one tools/quadlet.py renders, its environment kept apart
+# (../tools/podman.sh). This file is the gateway's and the standby's alike,
+# so the project is the one compose.yaml names.
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT="$(sed -n 's/^name: *//p' "${ROOT}/compose.yaml" 2>/dev/null)" STACK_ROOTLESS=0
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_ENV_DIR="/etc/selfhost-${STACK_PROJECT:?compose.yaml names no project}/env"
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
+
+# Resolves a volume to its path on the host. Used by the log and restore
 # tooling, which has to work on files the containers are not running for.
 volume_path() {
-  docker volume inspect --format '{{ .Mountpoint }}' "${1:?}"
+  pm volume inspect --format '{{ .Mountpoint }}' "${1:?}"
 }

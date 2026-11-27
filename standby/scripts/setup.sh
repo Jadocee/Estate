@@ -2,8 +2,9 @@
 # The standby's install order, in one place.
 #
 # Bringing the standby up means running eleven steps in an order that matters:
-# Docker's packages and the rest come first, at their pinned versions. Docker
-# and the sb_dns bridge must exist before the firewall names the bridge.
+# Podman and the rest of the packages come first, at their floors. Podman's
+# settings and the sb_dns bridge must exist before the firewall names the
+# bridge.
 # The firewall comes BEFORE the stack, the reverse of the gateway's order, so
 # that AdGuard's first-run setup wizard, which hands the resolver to whoever
 # completes it, with no login. Is never reachable from the LAN, and the
@@ -33,13 +34,13 @@ source "${ROOT}/../tools/progress.sh" ||
 
 # name|needs root|description
 STEPS=(
-  "packages|yes|Docker's engine and plugins at their pins, held, and Debian's packages at their floors (../tools/host-packages.sh)"
+  "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the AdGuard password"
-  "preflight|no|Check for docker, compose, python3, curl and openssl; warn if nft or dig is missing"
+  "preflight|no|Check for podman, python3, curl and openssl; warn if nft or dig is missing"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
-  "host|yes|Docker's settings, sysctls, memory cgroup, radios, resolver, sb_dns, the OS baseline (scripts/host-prep.sh)"
+  "host|yes|Podman's settings, sysctls, memory cgroup, radios, resolver, sb_dns, the OS baseline (scripts/host-prep.sh)"
   "firewall|yes|Static address and default-drop policy, auto-reverting (scripts/firewall-setup.sh)"
-  "stack|no|Start the containers over the loaded firewall (docker compose up -d)"
+  "stack|yes|Pull the images, then start the units over the loaded firewall (../tools/stack.sh)"
   "adguard|no|Close AdGuard's setup wizard and apply the standby's settings and certificate (scripts/adguard-setup.sh)"
   "failover|yes|keepalived: take DNS_VIP whenever the Pi 4 cannot hold it (scripts/failover-setup.sh)"
   "schedule|yes|Five-minute takeover watch, daily smoke test, alerts, heartbeat (scripts/schedule.sh)"
@@ -86,7 +87,7 @@ fi
 skip() { printf '    skipped: %s\n' "$1"; }
 
 # Root steps escalate individually rather than the whole script running as
-# root, so `docker compose` still runs as the user who owns the checkout.
+# root, so .env and the checkout stay the user's who owns them.
 as_root() {
   if [[ $EUID -eq 0 ]]; then
     "$@"
@@ -130,7 +131,7 @@ step_env() {
     return 0
   fi
 
-  # base64's alphabet has no '$', which the gateway's Compose would interpolate
+  # base64's alphabet has no '$', which the gateway's stacks would interpolate
   # when it sends this password in the sync, and 18 bytes give 24 characters,
   # well over AdGuard's minimum of 8.
   local password
@@ -179,24 +180,17 @@ NEXT
 
 step_preflight() {
   local missing=0 tool
-  for tool in docker python3 curl openssl; do
+  for tool in podman python3 curl openssl; do
     command -v "${tool}" >/dev/null || { echo "    missing: ${tool}"; missing=1; }
   done
-  docker compose version >/dev/null 2>&1 ||
-    { echo "    missing: docker compose (v2 plugin)"; missing=1; }
   # Needed by later steps rather than this one, so they are reported now
   # instead of failing halfway through a firewall change.
   command -v nft >/dev/null ||
     echo "    WARNING: nft absent. The firewall step needs it: sudo apt install nftables"
   command -v dig >/dev/null ||
     echo "    WARNING: dig absent. keepalived's probes need it (the failover step installs bind9-dnsutils)"
-  command -v docker >/dev/null && ! docker info >/dev/null 2>&1 &&
-    echo "    WARNING: cannot talk to the Docker daemon as this user (join the docker group, log in again)"
   if [[ ${missing} -ne 0 ]]; then
-    # Only from a package archive, never get.docker.com. host-prep.sh prints the
-    # commands for Docker's Debian repository when it finds no Docker.
-    echo "    Install the missing tools and re-run. For Docker Engine and the Compose plugin," >&2
-    echo "    'sudo ./scripts/host-prep.sh' prints the commands for Docker's Debian repository." >&2
+    echo "    Install the missing tools and re-run: ./scripts/setup.sh --only packages installs them." >&2
     return 1
   fi
   echo "    prerequisites present"
@@ -215,7 +209,8 @@ step_stack() {
     echo "    wizard would be open to the LAN. Run the firewall step first (--from firewall)." >&2
     return 1
   fi
-  run docker compose up -d
+  run as_root "${ROOT}/../tools/stack.sh" "${ROOT}" pull &&
+    run as_root "${ROOT}/../tools/stack.sh" "${ROOT}" up
 }
 
 step_adguard()  { run ./scripts/adguard-setup.sh; }
