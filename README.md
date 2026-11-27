@@ -4,10 +4,11 @@ One repository for the machines that serve the household: a Raspberry Pi 4
 at the boundary, three VMs on one Proxmox host and a fourth there for
 Renovate alone, and, if wanted, a Pi Zero 2 W that stands by for the Pi's
 DNS. Each machine's stack is a directory of its own, with its own Compose
-project, scripts, checks, documentation and records. What crosses between
-them, routes, sign-in clients, monitors, shared addresses and the
-resolver's pins, is held equal by the gateway's `make validate`, which reads
-each sibling directory beside it.
+files, run as systemd units under Podman ([docs/podman.md](docs/podman.md)),
+and its own scripts, checks, documentation and records. What crosses between
+them, routes, sign-in clients, monitors, shared addresses and the resolver's
+pins, is held equal by the gateway's `make validate`, which reads each sibling
+directory beside it.
 
 **The standby is optional.** The estate runs whole without it: failover is
 off while the gateway's `DNS_VIP` and `STANDBY_LAN_IP` are empty, as its
@@ -65,7 +66,8 @@ git -C /opt/selfhost sparse-checkout set <dir> tools
 Each directory's install page takes it from there. A host that ran from the
 five repositories of before 2026-11-06 moves with
 [docs/monorepo-migration.md](docs/monorepo-migration.md), keeping every
-volume, unit name and backup.
+volume, unit name and backup, and a host that ran under Docker moves to
+Podman with [docs/podman.md](docs/podman.md), keeping every volume.
 
 ## Changing it
 
@@ -105,6 +107,7 @@ volume, unit name and backup.
 | [docs/architecture-review.md](docs/architecture-review.md) | the review of 2026-11-06: what holds, twelve findings, the design to grow into, and what was decided |
 | [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving each host from its own repository's checkout to `/opt/selfhost` |
 | [docs/facts.md](docs/facts.md) | every image each directory pulls or builds, generated from the Compose files |
+| [docs/podman.md](docs/podman.md) | how the stacks run under Podman, what changed from Docker and why, and moving a host from Docker |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI into the private registry, pulled by the hosts that have their files |
 | [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it, which reach their containers as files, and how to rotate each |
 | [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, how CI checks it against each release, and the request that would retire it |
