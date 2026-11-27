@@ -278,7 +278,7 @@ stack_stale() {
       if [[ -f "${src}" ]]; then
         newest="$(stat -c %Y "${src}")"
       elif [[ -d "${src}" ]]; then
-        newest="$(find "${src}" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"
+        newest="$(find "${src}" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)" || newest=0
         newest="${newest%.*}"
       fi
       if (( ${newest:-0} > started )); then
@@ -317,7 +317,9 @@ stack_wait() {
     left=()
     failed=()
     for s in "${units[@]}"; do
-      unit="$(pm_ctl is-active "${s}.service" 2>/dev/null)"
+      # is-active fails for every state but active, which under set -e, as
+      # stack.sh runs, would end the wait at the first unit still starting.
+      unit="$(pm_ctl is-active "${s}.service" 2>/dev/null)" || true
       if [[ "${unit}" == failed ]]; then
         failed+=("${s}")
         continue
