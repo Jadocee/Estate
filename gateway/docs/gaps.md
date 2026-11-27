@@ -560,11 +560,10 @@ docs/records.md. The rest are AGENTS.md's.
     a connection to the internet, while one to a LAN host times out. From a DMZ
     host, `dig @${PI_LAN_IP} example.com` and `curl -sI https://www.${DOMAIN}`
     (403 from Traefik). `make smoke` sends nothing in from either. Then run
-    `docker version`, and `sudo nft list table ip raw`, which iptables-nft lists
-    with a counter in every rule: one `ip daddr … iifname != "gw-…" counter
-    packets … drop` per container on a non-internal network and `ip daddr
-    127.0.0.1 iifname != "lo" tcp dport 808 counter packets … drop`. Run
-    `make validate` and `make smoke`. Last, from an `${ADMIN_SUBNET}` host with
+    `podman version`. Under Docker, `sudo nft list table ip raw` listed
+    Docker's own drops of direct access, one per container on a non-internal
+    network and one for the LAPI's loopback port, which netavark has none of.
+    Run `make validate` and `make smoke`. Last, from an `${ADMIN_SUBNET}` host with
     `sudo ip route add ${DOCKER_SUBNET} via ${PI_LAN_IP}` for the duration, run
     `nc -zv -w 2` to `gw-docker-socket-proxy`'s address on port 2375. It must
     time out, now at `forward`: the `dropped-forward` counter in `sudo nft list
@@ -695,7 +694,7 @@ docs/records.md. The rest are AGENTS.md's.
     rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
     `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
     `cache.log`, and `tail` begins with the last ten lines of each. Every start
-    of the existing container, `docker restart`, a host reboot and Pebble's
+    of the container, a restart of its unit, a host reboot and Pebble's
     restart of a failed Squid among them, therefore puts up to ten access-log
     and ten `cache.log` lines into Dozzle and the archive again. The lines
     Squid writes while it stops reach Docker only through that repeat

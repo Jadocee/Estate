@@ -507,8 +507,9 @@ Pi, and the reason is not preference:
 
 - Peers must keep their `${WG_SUBNET}` addresses. Traefik's `lan-only`
   middleware and CrowdSec's `clientTrustedIPs` are both written against that
-  range, and the design goes to some trouble (host networking, `userland-proxy:
-  false`) to preserve it end to end.
+  range, and the design goes to some trouble (host networking for wg-easy,
+  and published ports that keep each client's address) to preserve it end to
+  end.
 - A router-terminated tunnel lands traffic directly on the LAN, behind nothing.
   It does not traverse `gateway.nft`, the firewall bouncer, or any Traefik
   chain, so remote access would be governed by a second policy that no part of
