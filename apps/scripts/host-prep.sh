@@ -133,9 +133,15 @@ fi
 # Made in the account's Podman, so their bridges are in its network
 # namespace, as APPS_NETWORKS says, and each that exists held to it: Podman
 # changes none of these on a network that has been made (../tools/podman.sh).
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${APPS_NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${APPS_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge _ <<<"${entry}"
-  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 # --- the operating system ----------------------------------------------------

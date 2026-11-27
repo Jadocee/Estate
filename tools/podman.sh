@@ -458,16 +458,33 @@ stack_unreadable_binds() {
   done < <(stack_checkout_binds)
 }
 
+# The metric of a network's default route: 100 and the network's place by
+# name among the names given, the host's declared networks. A container on
+# two networks that are not internal leaves by the lower. netavark gives each
+# 100 unless told, and the network set up last then wins (observed), where
+# Docker took the first by name, which the firewall rules were written for:
+# ranked by name, each container leaves as it did.
+stack_route_metric() {
+  local name="$1" n=0 other
+  shift
+  while IFS= read -r other; do
+    n=$((n + 1))
+    [[ "${other}" == "${name}" ]] && { echo $((100 + n)); return 0; }
+  done < <(printf '%s\n' "$@" | LC_ALL=C sort)
+  echo "${name} is not among the networks given" >&2
+  return 1
+}
+
 # How a network the stacks' Podman holds differs from its declaration, one
 # line each, nothing when it does not, and "absent" when there is none. Takes
 # its name, its subnet, the range it hands addresses out of (empty for all of
-# it), internal (true or false), its bridge's interface name and dns (true
-# for a name service of its own).
+# it), internal (true or false), its bridge's interface name, dns (true for a
+# name service of its own) and the metric of its default route, when given.
 stack_network_drift() {
-  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6"
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}"
   pm network exists "${name}" 2>/dev/null || { echo absent; return 0; }
   pm network inspect "${name}" | SUBNET="${subnet}" RANGE="${range}" INTERNAL="${internal}" \
-    BRIDGE="${bridge}" DNS="${dns}" python3 -I -c '
+    BRIDGE="${bridge}" DNS="${dns}" METRIC="${metric}" python3 -I -c '
 import ipaddress, json, os, sys
 n, w, out = json.load(sys.stdin)[0], os.environ, []
 if n.get("network_interface") != w["BRIDGE"]:
@@ -486,6 +503,9 @@ if bool(n.get("internal")) != (w["INTERNAL"] == "true"):
     out.append("internal is %s, not %s" % (str(bool(n.get("internal"))).lower(), w["INTERNAL"]))
 if bool(n.get("dns_enabled")) != (w["DNS"] == "true"):
     out.append("its name service is %s, not %s" % ("on" if n.get("dns_enabled") else "off", "on" if w["DNS"] == "true" else "off"))
+have = (n.get("options") or {}).get("metric")
+if w["METRIC"] and have != w["METRIC"]:
+    out.append("the metric of its default route is %s, not %s, so a container on another network too may leave by the wrong one" % (have or "the default, 100", w["METRIC"]))
 print("\n".join(out))'
 }
 
@@ -493,7 +513,7 @@ print("\n".join(out))'
 # held to it: Podman changes none of these on a network that has been made.
 # Takes what stack_network_drift does. Root.
 stack_network() {
-  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" wrong args
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}" wrong args
   wrong="$(stack_network_drift "$@")" || return 1
   if [[ "${wrong}" != absent ]]; then
     [[ -z "${wrong}" ]] && return 0
@@ -507,6 +527,7 @@ stack_network() {
   [[ -n "${range}" ]] && args+=(--ip-range "${range}")
   [[ "${internal}" == true ]] && args+=(--internal)
   [[ "${dns}" == true ]] || args+=(--disable-dns)
+  [[ -n "${metric}" ]] && args+=(-o "metric=${metric}")
   pm "${args[@]}" "${name}" >/dev/null || return 1
   echo "Created network ${name} on ${bridge}, ${subnet}$([[ -n "${range}" ]] && echo ", handing out ${range}")$([[ "${internal}" == true ]] && echo ", internal")."
 }

@@ -99,9 +99,15 @@ systemctl restart systemd-journald 2>/dev/null || true
 # Each network as NETWORKS says, and one that exists held to it: Podman
 # changes none of these on a network that has been made (../tools/podman.sh).
 # IPv4 alone: a network Podman makes has IPv6 only when asked.
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge <<<"$entry"
-  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 for vol in "${VOLUMES[@]}"; do

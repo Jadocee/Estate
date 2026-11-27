@@ -162,9 +162,15 @@ fi
 # Each as MEDIA_NETWORKS says, and one that exists held to it: Podman changes
 # none of these on a network that has been made (../tools/podman.sh). None
 # has a name service, for the reason scripts/lib.sh gives.
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${MEDIA_NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${MEDIA_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge <<<"${entry}"
-  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 # --- the Dozzle agent's pair --------------------------------------------------

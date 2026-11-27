@@ -155,9 +155,15 @@ modprobe br_netfilter
 #             Podman addresses itself can inherit one, and its exception with
 #             it
 #   internal  a network made without it reaches the internet
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${PERSONAL_NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${PERSONAL_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge _ <<<"${entry}"
-  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 # --- the operating system ----------------------------------------------------

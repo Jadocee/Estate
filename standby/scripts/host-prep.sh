@@ -236,9 +236,15 @@ VOLUMES=(
 # container on it cut off by standby.nft, or Unbound without its address, so
 # one that exists is held to them rather than left as a stack that looks
 # ready (../tools/podman.sh).
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${NETWORKS[@]}"; do
   IFS='|' read -r name subnet bridge <<<"$entry"
-  stack_network "${name}" "${subnet}" "" false "${bridge}" false
+  stack_network "${name}" "${subnet}" "" false "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 for vol in "${VOLUMES[@]}"; do
