@@ -32,6 +32,13 @@ mode="${2:-run}"
 [[ "${mode}" == run || "${mode}" == --check ]] ||
   { echo "usage: tools/host-health.sh <dir> [--check]" >&2; exit 2; }
 host="$(basename "${dir}")"
+# The host's Podman, as its lib.sh says it runs the stacks: root's, or the
+# service account's (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by the lib.sh sourced next
+ROOT="${dir}"
+stacks=0
+# shellcheck source=/dev/null
+[[ -f "${dir}/scripts/lib.sh" ]] && source "${dir}/scripts/lib.sh" && declare -F pm >/dev/null && stacks=1
 
 # The value .env gives a key, the last line's, as each host's load_env reads it.
 env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
@@ -101,13 +108,13 @@ fi
 # Every running container's tasks, threads included, against the PID limit
 # its stack gives it (each validate.sh holds one on every service): one held
 # there by a fork bomb or a thread leak keeps running, and can start nothing.
-if command -v docker >/dev/null; then
-  if mapfile -t ids < <(docker ps -q 2>/dev/null) && docker info >/dev/null 2>&1; then
+if (( stacks )) && command -v podman >/dev/null; then
+  if mapfile -t ids < <(pm ps -q 2>/dev/null) && pm info >/dev/null 2>&1; then
     declare -A pid_limit=()
     if (( ${#ids[@]} )); then
       while IFS=$'\t' read -r cname climit; do
         pid_limit["${cname#/}"]="${climit}"
-      done < <(docker inspect --format '{{.Name}}{{"\t"}}{{.HostConfig.PidsLimit}}' "${ids[@]}" 2>/dev/null)
+      done < <(pm inspect --format '{{.Name}}{{"\t"}}{{.HostConfig.PidsLimit}}' "${ids[@]}" 2>/dev/null)
     fi
     seen_pids=0
     near=0
@@ -119,10 +126,10 @@ if command -v docker >/dev/null; then
         bad "${cname} runs ${cpids} tasks, past ${pids_pct}% of its PID limit of ${climit}: a fork bomb, a thread leak, or a limit too low for it"
         near=1
       fi
-    done < <( (( ${#ids[@]} )) && docker stats --no-stream --format '{{.Name}}\t{{.PIDs}}' 2>/dev/null)
+    done < <( (( ${#ids[@]} )) && pm stats --no-stream --format '{{.Name}}\t{{.PIDs}}' 2>/dev/null)
     (( near )) || ok "${seen_pids} containers' tasks within ${pids_pct}% of their PID limits"
   else
-    note "Docker did not answer, so no container's tasks were read against its PID limit"
+    note "Podman did not answer, so no container's tasks were read against its PID limit"
   fi
 fi
 
