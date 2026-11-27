@@ -50,11 +50,15 @@ services:
     volumes:
       - wg-easy:/etc/wireguard
     cap_add:
-      # NET_ADMIN only. SYS_MODULE in the host network namespace is host root by
-      # another name: it can load an arbitrary kernel module. host-prep.sh loads
-      # wireguard and pins it in /etc/modules-load.d. 15.5.0 never calls modprobe,
-      # which is also why /lib/modules is no longer mounted.
+      # NET_ADMIN, and NET_RAW, which Podman's default set leaves out where
+      # Docker's held it: the image's hooks run legacy iptables, which opens a
+      # raw socket, in the host's namespace, where NET_ADMIN already reaches
+      # further. Nothing more. SYS_MODULE in the host network namespace is host
+      # root by another name: it can load an arbitrary kernel module.
+      # host-prep.sh loads wireguard and pins it in /etc/modules-load.d. 15.5.0
+      # never calls modprobe, which is also why /lib/modules is no longer mounted.
       - NET_ADMIN
+      - NET_RAW
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048

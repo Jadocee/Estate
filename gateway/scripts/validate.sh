@@ -2505,9 +2505,10 @@ fi
 
 # NET_RAW crafts packets on every network a container shares, ARP on gw_edge
 # among them. Podman's defaults leave it out, Docker's held it, and a drop
-# keeps it out whatever a containers.conf grants. wg-easy keeps it: its
-# hooks run legacy iptables, which opens a raw socket, in the host's namespace
-# where NET_ADMIN already reaches further (docs/decisions.md, its row). Every
+# keeps it out whatever a containers.conf grants. wg-easy adds it, and must:
+# its hooks run legacy iptables, which opens a raw socket, in the host's
+# namespace where NET_ADMIN already reaches further, and without it they fail
+# and WireGuard comes up masquerading nothing (docs/decisions.md, its row). Every
 # service has a PID limit, at most 2048, so a fork bomb or a thread leak in
 # one stops there rather than at the Pi's own (docs/decisions.md, its row).
 if command -v python3 >/dev/null; then
@@ -2525,8 +2526,11 @@ for name, svc in sorted(services.items()):
     if name != "wg-easy" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
         problems.append("%s keeps NET_RAW wherever its runtime's defaults hold it: drop ALL, or NET_RAW" % name)
     for cap in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
-        if (name, cap) != ("wg-easy", "NET_ADMIN"):
+        if (name, cap) not in (("wg-easy", "NET_ADMIN"), ("wg-easy", "NET_RAW")):
             problems.append("%s adds %s, which reaches past the container into the network or the host" % (name, cap))
+    if name == "wg-easy" and not {"NET_ADMIN", "NET_RAW"} <= caps["cap_add"] - caps["cap_drop"]:
+        problems.append("wg-easy does not add both NET_ADMIN and NET_RAW: its hooks run legacy iptables, which needs"
+                        " a raw socket, and Podman's default set holds no NET_RAW")
     if "no-new-privileges:true" not in (svc.get("security_opt") or []):
         problems.append("%s lacks no-new-privileges:true" % name)
     if svc.get("privileged"):
@@ -2539,7 +2543,7 @@ print("\n".join(problems) if problems else "CLEAN")
 CAPSPY
 )"
   if [[ "${capabilities}" == CLEAN ]]; then
-    pass "every service drops NET_RAW, wg-easy aside, none adds a capability that reaches the network or the host but wg-easy's NET_ADMIN, and each has no-new-privileges and a PID limit of at most 2048"
+    pass "every service drops NET_RAW, wg-easy aside, none adds a capability that reaches the network or the host but wg-easy's NET_ADMIN and NET_RAW, and each has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${capabilities}" == UNREADABLE ]]; then
     bad "could not read the services from the stacks' model: their capabilities are unverified"
   else
