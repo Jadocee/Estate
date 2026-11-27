@@ -5,15 +5,15 @@
 #
 # Guarded, per AGENTS.md §6: with ALERT_URL unset, schedule.sh installs neither
 # the template unit nor the OnFailure lines, and removes both if they are
-# already there. This script still refuses to run silently in that case — an
+# already there. This script still refuses to run silently in that case: an
 # alerting path that exits 0 having sent nothing is indistinguishable from one
 # that works, which is the failure §6 now names explicitly.
 #
 # It deliberately does NOT send the failed unit's log output. Traefik,
 # Authentik and CrowdSec logs carry tokens, hostnames and addresses, and a
 # third-party notification service is a weaker place to keep those than the
-# gateway — the same argument invariant 7 makes about .env in a backup
-# directory. The alert says what failed and how to look; you look on the Pi.
+# gateway: the same argument invariant 7 makes about .env in a backup
+# directory. The alert says what failed and how to look. You look on the Pi.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +25,7 @@ UNIT="${1:?usage: alert.sh <failed-unit-name>}"
 STATE_DIR=/var/lib/gateway-alert
 
 if [[ -z "${ALERT_URL:-}" ]]; then
-  logger -t gateway-alert "unit ${UNIT} failed but ALERT_URL is unset — nothing sent"
+  logger -t gateway-alert "unit ${UNIT} failed but ALERT_URL is unset: nothing sent"
   echo "ALERT_URL is unset; ${UNIT} failed and nobody was told." >&2
   exit 1
 fi
@@ -41,14 +41,14 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # reported. Everything else alerts immediately: the drill is weekly, so the
 # next signal would otherwise be seven days away.
 # The off-box push is bounded by a home upstream rather than by anything on the
-# Pi, so one failed night is a network blip; two in a row is the off-box copy
+# Pi, so one failed night is a network blip. Two in a row is the off-box copy
 # having stopped, which is worth waking up for.
 # The standby sync runs every 15 minutes against a second box: one miss is that
 # box rebooting or a `make restart` here, two in a row is a mirror that stopped.
 # After that it reminds hourly, not at every run: a standby that is off for a
 # day would otherwise send nearly a hundred alerts.
 # The heartbeat runs every five minutes and fails only when HEARTBEAT_URL could
-# not be told. One miss is a blip on the way out; two in a row is a ping that
+# not be told. One miss is a blip on the way out. Two in a row is a ping that
 # is not arriving, and a check that was deleted or mistyped never pages for
 # it, so the same hold and hourly reminder apply.
 # Each held unit's Uptime Kuma push monitor waits out the same hold
@@ -71,7 +71,7 @@ count=$(( $(cat "${counter}" 2>/dev/null || echo 0) + 1 ))
 echo "${count}" > "${counter}" 2>/dev/null || true
 
 if [[ "${count}" -lt "${threshold}" ]]; then
-  logger -t gateway-alert "${UNIT} failed (${count}/${threshold}) — holding"
+  logger -t gateway-alert "${UNIT} failed (${count}/${threshold}): holding"
   exit 0
 fi
 
@@ -92,7 +92,7 @@ fi
 # drill failure is: last night's failure with a good archive behind it is a
 # smaller thing than four days of silence.
 # A generation is a stamp-named directory with a MANIFEST, as backup.sh defines
-# it; '20*' let a stray folder of the operator's pass for the newest backup.
+# it. '20*' let a stray folder of the operator's pass for the newest backup.
 age="unknown"
 generation='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 mapfile -d '' generations < <(find "${BACKUP_DEST:-/srv/backup/gateway}" -mindepth 1 -maxdepth 1 -type d \
@@ -136,11 +136,11 @@ if printf 'url = "%s"\n' "${ALERT_URL}" |
     echo "${now}" > "${sent}" 2>/dev/null || true
   fi
 else
-  # Nothing watches the watcher — putting OnFailure= on this unit would recurse.
+  # Nothing watches the watcher: putting OnFailure= on this unit would recurse.
   # Exiting non-zero at least leaves gateway-alert@<unit>.service in the failed
   # state, so `systemctl list-units --failed 'gateway-*'` shows the alert path
   # broke rather than showing nothing at all.
-  logger -t gateway-alert "FAILED to report ${UNIT} failure — check ALERT_URL"
+  logger -t gateway-alert "FAILED to report ${UNIT} failure: check ALERT_URL"
   echo "could not reach ALERT_URL; ${UNIT} failed and the alert did not send." >&2
   exit 1
 fi

@@ -59,7 +59,7 @@ what="ended with result '${result}'"
 # only a start resets Result (service.c, service_start): it is then the
 # previous run's. The manager journals how each job ended, and one that ended
 # after the unit last changed state is what failed. --sync writes out what
-# journald has queued; _PID=1, as any local account can journal a JOB_RESULT=.
+# journald has queued. _PID=1, as any local account can journal a JOB_RESULT=.
 journalctl --sync 2>/dev/null
 record="$(journalctl -b -q -n 1 -o export --output-fields=JOB_RESULT _PID=1 UNIT="${unit}" JOB_TYPE=start 2>/dev/null)"
 job="$(sed -n 's/^JOB_RESULT=//p' <<<"${record}")"
@@ -97,7 +97,7 @@ code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
     -H "Title: Renovate VM: ${unit} failed" \
     -H "Tags: warning" \
     -d "$(hostname): ${unit} ${what}. Renovate last ran to the end: ${last_run}.")" || exit
-# -f fails only 400 and above; a redirect, which curl does not follow here,
+# -f fails only 400 and above. A redirect, which curl does not follow here,
 # delivered nothing.
 [[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }
 # Recorded only once delivered, so a send that failed is tried again at the

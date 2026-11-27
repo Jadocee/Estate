@@ -9,12 +9,12 @@
 #
 # All of it runs outside Docker because it has to. Rotating Traefik's access log
 # needs a USR1 signal to the container, which the socket proxy refuses by design
-# (POST=0); pruning the archive needs the volume's real path; and a backup that
+# (POST=0). Pruning the archive needs the volume's real path, and a backup that
 # depends on the stack being healthy is no use when it is not.
 set -euo pipefail
 # Every unit below is written by a redirection and read by root's systemd, so
 # a new one takes this process's umask, and a caller's 000 would leave it
-# writable by any local account; one already there keeps its mode, so each is
+# writable by any local account. One already there keeps its mode, so each is
 # set to 0644 once all are written. The VMs install theirs with an explicit
 # 0644.
 umask 022
@@ -38,7 +38,7 @@ command -v logrotate >/dev/null ||
 
 for vol in gw_traefik_logs gw_logs_archive; do
   docker volume inspect "${vol}" >/dev/null 2>&1 ||
-    { echo "Volume ${vol} does not exist — run scripts/host-prep.sh first." >&2; exit 1; }
+    { echo "Volume ${vol} does not exist: run scripts/host-prep.sh first." >&2; exit 1; }
 done
 
 TRAEFIK_LOGS="$(volume_path gw_traefik_logs)"
@@ -65,9 +65,9 @@ CLEARCOUNT="ExecStartPost=-/bin/rm -f /var/lib/gateway-alert/%n.failures /var/li
 KUMAPUSH="ExecStartPost=-${ROOT}/scripts/uptime-kuma.sh --push %N"
 
 # Rotation, not truncation: Traefik reopens its access log on USR1
-# (listenSignals and the access log's Rotate at v3.7.19), and copytruncate
+# (listenSignals and the access log's Rotate at v3.8.0), and copytruncate
 # loses whatever it writes between the copy and the truncation. Vector drains
-# the renamed file to its end; CrowdSec moves to the new file at the rename and
+# the renamed file to its end. CrowdSec moves to the new file at the rename and
 # never reads what Traefik writes there before the USR1, so the postrotate
 # stays short.
 cat >/etc/logrotate.d/gateway-traefik <<ROTATE
@@ -83,7 +83,7 @@ ${TRAEFIK_LOGS}/access.log {
     postrotate
         # Traefik reopens its access log on USR1. If the signal fails while the
         # container IS running, Traefik keeps writing to the rotated inode and
-        # every HTTP detection stops - so that case is logged rather than
+        # every HTTP detection stops, so that case is logged rather than
         # discarded. A container that is simply absent is not an error.
         # Each docker call is bounded: logrotate runs this synchronously and
         # saves its state only at the end, so a wedged daemon would otherwise
@@ -110,7 +110,7 @@ Description=Prune the gateway log archive beyond ${LOG_RETENTION_DAYS} days
 Type=oneshot
 ExecStart=/usr/bin/find ${ARCHIVE} -mindepth 1 -maxdepth 1 -type d -mtime +${LOG_RETENTION_DAYS} -exec rm -rf {} +
 # Type=oneshot disables TimeoutStartSec= by default, so without this a unit that
-# hangs never reaches the failed state - it sits in "activating" forever, the
+# hangs never reaches the failed state: it sits in "activating" forever, the
 # timer shows as running, and no OnFailure= can fire. Deliberately no alert on
 # this one: a failed prune costs disk, slowly, and is visible in the archive.
 TimeoutStartSec=10min
@@ -294,7 +294,7 @@ systemctl daemon-reload
 systemctl enable --now gateway-restore-drill.timer
 
 # Daily, because it is the only thing that can see a stale public DNS record
-# from inside the house (AGENTS.md §7.17) - certificates keep renewing and
+# from inside the house (AGENTS.md §7.17): certificates keep renewing and
 # AdGuard answers *.${DOMAIN} locally, so nothing else here notices.
 # Persistent=false on purpose: a catch-up run at boot would fire into a
 # half-started stack, fail the crash-loop check and report the operator's own
@@ -336,7 +336,7 @@ systemctl enable --now gateway-smoke.timer
 # Resources every five minutes, by the estate's tools/host-health.sh: each
 # filesystem's space and inodes, the memory available, the SoC's temperature
 # and the firmware's throttling, against .env's HEALTH_* thresholds. alert.sh
-# holds the first failure and reports the second, then hourly; each success
+# holds the first failure and reports the second, then hourly. Each success
 # tells Uptime Kuma, so a timer that stopped shows too. The Pi's clone is
 # whole, so tools/ is beside this directory.
 cat >/etc/systemd/system/gateway-health.service <<HEALTH
@@ -372,7 +372,7 @@ systemctl enable --now gateway-health.timer
 # The off-box copy, guarded on both variables it needs. §7.4: the local backup
 # survives a bad upgrade but not the SD card, and the drill verifies what is
 # there rather than where it is. Its own unit rather than a step inside
-# backup.sh - see the header of backup-push.sh for why that distinction is not
+# backup.sh: see the header of backup-push.sh for why that distinction is not
 # cosmetic. 03:45 leaves the 03:00 backup (plus its 15m jitter) time to finish,
 # and After= holds the order if a catch-up run ever queues both at once.
 if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" && -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
@@ -450,8 +450,8 @@ VERIFYTIMER
 
   systemctl daemon-reload
   systemctl enable --now gateway-offbox-verify.timer
-  # Not repeated when it is a connection string, which carries the credential;
-  # the push refuses one, and so the unit will fail until it is named.
+  # Not repeated when it is a connection string, which carries the credential.
+  # The push refuses one, and so the unit will fail until it is named.
   offbox_to="${BACKUP_OFFBOX_REMOTE}"
   [[ "${offbox_to}" == *:* && -n "${offbox_to%%:*}" && "${offbox_to%%:*}" != *[,=]* ]] ||
     offbox_to="a connection string, not shown, which backup-push.sh refuses"
@@ -474,7 +474,7 @@ fi
 # The standby's copy of this AdGuard's settings, guarded on failover being on
 # and on both accounts it logs in with. adguardhome-sync exits 0 whatever
 # happened, so the unit runs standby-sync.sh, which judges the push by reading
-# both AdGuards back; only then does OnFailure= mean anything. With --name, a
+# both AdGuards back. Only then does OnFailure= mean anything. With --name, a
 # run container left behind by the timeout would block every later run, so
 # ExecStopPost removes it, under standby-sync.sh's own lock: a run that lost
 # the lock to `make standby-sync FORCE=1` must not remove that run's container
@@ -590,7 +590,7 @@ fi
 # a reload. So gateway-geo-restore.service puts the last list back after each:
 # nftables.service wants it, so each start of that unit starts it too, and
 # RemainAfterExit= keeps it active, without which ReloadPropagatedFrom= would
-# pass it by; being active, it is restarted only through PartOf=. No
+# pass it by. Being active, it is restarted only through PartOf=. No
 # OnFailure= there: a list it cannot put back leaves every country admitted,
 # which make smoke fails.
 # The fetch is weekly although DB-IP publishes monthly: a week that finds the
@@ -613,7 +613,7 @@ RemainAfterExit=yes
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/geo-allow.sh --cached
 ExecReload=${ROOT}/scripts/geo-allow.sh --cached
-# A load takes seconds; a GEO_ALLOW changed since reads the kept download
+# A load takes seconds. A GEO_ALLOW changed since reads the kept download
 # whole, and another run may hold the lock for five minutes.
 TimeoutStartSec=10min
 
@@ -674,7 +674,7 @@ fi
 
 # The handler is a template so each failing unit gets its own instance. A single
 # shared handler named by several units makes systemd drop every MONITOR_*
-# variable - it cannot say which unit it is reporting on - which systemd's own
+# variable, it cannot say which unit it is reporting on, which systemd's own
 # documentation calls out and prescribes this exact pattern for.
 if [[ -n "${ALERT_URL:-}" ]]; then
   cat >/etc/systemd/system/gateway-alert@.service <<ALERT

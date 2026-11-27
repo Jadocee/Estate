@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, bridge
 # filtering, Docker's daemon settings and the declared networks. Safe to
-# re-run; it changes only what differs, and restarts Docker only when
+# re-run. It changes only what differs, and restarts Docker only when
 # daemon.json does.
 set -euo pipefail
 
@@ -35,7 +35,7 @@ if [[ ! -d /proc/sys/net/ipv6 ]]; then
 fi
 
 # --- the account ------------------------------------------------------------
-# --system only inside the system range, where it is meant; above it useradd
+# --system only inside the system range, where it is meant. Above it useradd
 # accepts the ID and warns about it.
 sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
 sys_user=(); (( PUID < 1000 )) && sys_user=(--system)
@@ -46,7 +46,7 @@ fi
 if ! getent passwd "${PUID}" >/dev/null; then
   useradd "${sys_user[@]}" --uid "${PUID}" --gid "${PGID}" --no-create-home \
     --home-dir /nonexistent --shell /usr/sbin/nologin apps
-  echo "Created service account apps (${PUID}) - no login, no home."
+  echo "Created service account apps (${PUID}): no login, no home."
 fi
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
@@ -60,14 +60,14 @@ fi
 # owner fits every tree, and restore.sh gives them all back to it. SearXNG and
 # the static tools have none: their writable places are tmpfs, and SearXNG's
 # one file is mounted read-only from config/static. media/ walks its
-# data tree by descriptor because many containers mount it whole; here each
+# data tree by descriptor because many containers mount it whole. Here each
 # container mounts its own tree and none mounts CONFIG_ROOT, so nothing that
 # runs as PUID can put a link where these paths lead.
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 while IFS= read -r dir; do
   install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
 done < <(apps_dirs)
-# backup.sh or restore.sh makes BACKUP_DEST at its first run; until then,
+# backup.sh or restore.sh makes BACKUP_DEST at its first run. Until then,
 # the nearest directory that exists is the filesystem it will land on. One
 # disk is this VM's design (docs/01-proxmox.md, section 4): the archives undo
 # a mistake made in an app, and only the off-box copy outlives the disk.
@@ -88,7 +88,7 @@ echo "Trees ready under ${CONFIG_ROOT}, owned by ${account}:${group}."
 # br_netfilter, while net.bridge.bridge-nf-call-iptables is 1. At 0 the
 # packet never reaches that drop, nor Docker's own for a network made with
 # inter-container communication off, which is a forward rule too. Docker
-# normally loads the module and sets this itself; the table does not rely on
+# normally loads the module and sets this itself. The table does not rely on
 # that. Persisted so a boot has it before Docker starts: systemd-sysctl runs
 # after systemd-modules-load, so the module is there when the setting is
 # applied.
@@ -116,8 +116,8 @@ fi
 # connection, which the firewall's one accept depends on. The containers that
 # egress directly resolve through DNS_SERVERS, the only LAN addresses the
 # firewall lets them reach on 53. These five keys are this script's, each
-# set whole; every other key in daemon.json is the owner's - a registry
-# mirror, say, to stay under Docker Hub's pull limit - and is kept as it is.
+# set whole. Every other key in daemon.json is the owner's: a registry
+# mirror, say, to stay under Docker Hub's pull limit, and is kept as it is.
 # A file that does not read as one JSON object is refused rather than
 # replaced, since whatever it holds would be lost with it.
 mkdir -p /etc/docker
@@ -166,11 +166,11 @@ DAEMON
 )" || { rm -f "${candidate}"; exit 1; }
 kept="${merged#*|}"
 if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct - not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated; restarting docker."
+  echo "Docker daemon configuration updated. Restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter name=^apps- 2>/dev/null)" ]]; then
     echo "Running apps-* containers keep their old DNS servers until recreated,"

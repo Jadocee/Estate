@@ -8,7 +8,7 @@
 # encrypted, with .env. Whoever holds it learns what the dashboard shows,
 # the runs' times and what Renovate proposes, and never Renovate's token.
 #
-#   renovate-key.sh          make a key where .env holds none; leave one alone
+#   renovate-key.sh          make a key where .env holds none. Leave one alone
 #   renovate-key.sh --show   print the public half, for the VM's .env
 #   renovate-key.sh --renew  replace it. The VM refuses this Pi until its .env
 #                            holds the new public half and its make reload has
@@ -36,7 +36,7 @@ current() { sed -n "s/^$1=//p" .env | tail -n 1; }
 COMMENT=gateway-renovate-status
 
 # The public half of the key given on standard input, base64 as .env holds it,
-# printed as an authorized_keys line takes it; exit 1, saying why, for
+# printed as an authorized_keys line takes it. Exit 1, saying why, for
 # anything but an unencrypted OpenSSH Ed25519 key.
 public_half() {
   python3 -I -c '

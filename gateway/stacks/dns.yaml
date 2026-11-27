@@ -20,7 +20,7 @@ services:
     healthcheck:
       # Options before operands: this drill is built on musl, whose getopt
       # stops at the first operand, so a trailing -p is read as a query name
-      # and dropped. Healthy means Unbound answered, SERVFAIL included;
+      # and dropped. Healthy means Unbound answered, SERVFAIL included.
       # make smoke proves recursion.
       test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
       interval: 60s
@@ -47,10 +47,10 @@ services:
       ADGUARD_HOME_DEFAULT_WEB_PORT: "3000"
     # DNS_VIP floats between this Pi and the standby. Docker binds a published
     # address even with userland-proxy off, so this needs
-    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it;
-    # without it the bind fails and takes PI_LAN_IP:53 down with the container.
+    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it.
+    # Without it the bind fails and takes PI_LAN_IP:53 down with the container.
     # With failover off DNS_VIP is empty, the last two repeat the first two, and
-    # Compose merges identical entries; make validate fails if it did not.
+    # Compose merges identical entries. make validate fails if it did not.
     ports:
       - "${PI_LAN_IP}:53:53/udp"
       - "${PI_LAN_IP}:53:53/tcp"
@@ -98,7 +98,7 @@ services:
   # tool exits 0 whatever happened. Every interpolation is ${VAR:-}: a `:?` here
   # would abort every Compose command on a Pi with no standby configured.
   #
-  # API_PORT 0 is what makes it exit; at the default it serves on 8080 forever.
+  # API_PORT 0 is what makes it exit. At the default it serves on 8080 forever.
   # Feature switches are global and literal: any REPLICA1_FEATURES_* variable,
   # even empty, turns every feature back on for that replica, and the doubled
   # names in the tool's README are never read. Never set LOG_LEVEL=debug or

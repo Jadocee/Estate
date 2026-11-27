@@ -5,7 +5,7 @@ services:
     command: ["sh", "/render.sh"]
     restart: "no"
     # It substitutes variables into bind-mounted templates and writes the result
-    # to volumes; it never opens a socket. Without this Compose gives it the
+    # to volumes. It never opens a socket. Without this Compose gives it the
     # project's default network, and that network is a sixth Docker bridge -
     # one host-prep.sh does not create, validate.sh cannot see (it checks only
     # `external: true` networks) and the firewall used to accept blindly
@@ -68,13 +68,13 @@ services:
       - ../config/rendered/homepage:/out/homepage
 
   docker-socket-proxy:
-    # Upstream tags carry a v from v0.4.0 on; the unprefixed 0.3 line stopped
+    # Upstream tags carry a v from v0.4.0 on. The unprefixed 0.3 line stopped
     # at HAProxy 2.2, which docker-library no longer builds.
     image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
     container_name: gw-docker-socket-proxy
     restart: unless-stopped
     environment:
-      # At warning the proxy records no denied request; raise this to info to
+      # At warning the proxy records no denied request. Raise this to info to
       # see which call a client was refused.
       LOG_LEVEL: warning
       # gw_socket is IPv4-only. Without this the listener is [::]:2375 v4v6,
@@ -87,7 +87,7 @@ services:
       CONTAINERS: 1
       # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
       # a proxy of its own now, and only Traefik's Swarm provider, not run
-      # here, lists networks (pkg/provider/docker/pswarm.go at v3.7.19).
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.8.0).
       NETWORKS: 0
       INFO: 0
       IMAGES: 0
@@ -118,13 +118,13 @@ services:
   traefik:
     # Exact, not the floating v3.7: a cached older 3.7 patch would keep running
     # under it. v3.7.13 is the floor for its own fixes (h2c upgrade smuggling,
-    # rootless request-targets; AGENTS.md §5), and it drops request trailer
+    # rootless request-targets, AGENTS.md §5), and it drops request trailer
     # values (CVE-2026-88004), which only a body read ahead of the proxy fills
     # in. Here that read is CrowdSec AppSec's, and it runs only for sources
-    # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12; older
+    # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12. Older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:

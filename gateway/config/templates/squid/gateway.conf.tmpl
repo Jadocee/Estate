@@ -5,11 +5,11 @@ acl lan src ${LAN_SUBNET}
 acl containers src ${DOCKER_SUBNET}
 
 # Squid sits on gw_edge, the network Traefik and every routed service share, so
-# it can reach containers directly by address; not by name, since
+# it can reach containers directly by address. Not by name, since
 # dns_nameservers below replaces Docker's resolver. Without this deny, a LAN
 # client could proxy to gw-dozzle's or authentik-server's address and arrive
 # behind the Traefik chain that is supposed to authenticate them. This proxy
-# exists to cache packages from the internet; private destinations are never
+# exists to cache packages from the internet. Private destinations are never
 # its job. Each VM's Proxmox firewall, as media/, apps/ and
 # personal/ print it, grants that VM 3128 on the strength of this
 # deny, and nothing else of the house.
@@ -85,9 +85,9 @@ pinger_enable off
 shutdown_lifetime 3 seconds
 
 # Logging is left at the package default, which writes to /var/log/squid/.
-# That file is what the image's entrypoint tails into Pebble - and on to
-# `docker logs`, with PEBBLE_VERBOSE set - and what cache-report.sh reads, so
+# That file is what the image's entrypoint tails into Pebble, and on to
+# `docker logs`, with PEBBLE_VERBOSE set, and what cache-report.sh reads, so
 # pointing access_log at /dev/stdout would leave the report nothing to read. In the 26.04 rock Squid
-# starts as _daemon_ and never changes identity; in the 24.04 image it started
+# starts as _daemon_ and never changes identity. In the 24.04 image it started
 # as root and dropped to `proxy` before opening its logs (main.cc:1110 before
 # 1171), so /dev/stdout, a root-owned pipe, was a fatalf() and a crash loop.

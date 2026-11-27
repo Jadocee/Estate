@@ -19,7 +19,7 @@ export async function balance(config) {
   const stateA = await readIou((await openIou(a)).iouId, window);
   const stateB = await readIou((await openIou(b)).iouId, window);
 
-  // A's balance is what B owes A; B's is what A owes B. Each budget's own
+  // A's balance is what B owes A. B's is what A owes B. Each budget's own
   // answer, then whether they are the same answer.
   const says = (p, cents) => (cents === 0 ? `${p.name}'s budget: neither owes the other` : cents > 0
     ? `${p.name}'s budget: ${p.other.name} owes ${p.name} ${money(cents)}`

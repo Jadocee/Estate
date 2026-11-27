@@ -5,7 +5,7 @@ services:
     # check. Upstream's 'latest' still points at v14.
     #
     # v15 keeps its configuration in /etc/wireguard/wg-easy.db. INIT_* is applied
-    # once, on the first start against an empty volume, and ignored afterwards;
+    # once, on the first start against an empty volume, and ignored afterwards.
     # scripts/wg-easy-config.sh, which make reload runs, applies a later change
     # through the API, and make smoke reports every value that disagrees. The
     # masquerade device and the default keepalive have no INIT_* variable, and
@@ -29,7 +29,7 @@ services:
       # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
       # peer's own edits.
       DISABLE_IPV6: "true"
-      # The in-app release check fetches api.github.com from the host namespace;
+      # The in-app release check fetches api.github.com from the host namespace.
       # make check-tags already watches this pin.
       DISABLE_VERSION_CHECK: "true"
       # All four of username, password, host and port, or setup is never marked
@@ -51,8 +51,8 @@ services:
       - wg-easy:/etc/wireguard
     cap_add:
       # NET_ADMIN only. SYS_MODULE in the host network namespace is host root by
-      # another name - it can load an arbitrary kernel module. host-prep.sh loads
-      # wireguard and pins it in /etc/modules-load.d; 15.5.0 never calls modprobe,
+      # another name: it can load an arbitrary kernel module. host-prep.sh loads
+      # wireguard and pins it in /etc/modules-load.d. 15.5.0 never calls modprobe,
       # which is also why /lib/modules is no longer mounted.
       - NET_ADMIN
     security_opt:
@@ -61,10 +61,10 @@ services:
 
   squid:
     # Canonical's chiselled rock on the 26.04 LTS base, rebuilt every few days
-    # from a commit-pinned recipe; _edge is the only risk this track publishes.
+    # from a commit-pinned recipe. _edge is the only risk this track publishes.
     # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
     # written by the 24.04 image belongs to proxy (13) and must be recreated.
-    image: ubuntu/squid:7.2-26.04_edge@sha256:42decc7f79b4e1044f4fe9b3a855af2cbfc76652f3191694726e21058443edc9
+    image: ubuntu/squid:7.2-26.04_edge@sha256:87b9c6914ee08e7ca7b25a375e71ae84786035a86e689372d00e523a15c415e9
     container_name: gw-squid
     restart: unless-stopped
     depends_on:
@@ -73,7 +73,7 @@ services:
     environment:
       TZ: ${TZ}
       # Pebble keeps a service's output in its own buffer unless told
-      # otherwise; without this Squid is absent from docker logs, Dozzle and
+      # otherwise. Without this Squid is absent from docker logs, Dozzle and
       # the Vector archive, with no error anywhere.
       PEBBLE_VERBOSE: "1"
     ports:
@@ -135,7 +135,7 @@ services:
     read_only: true
     labels:
       # Its tile in the admin dashboard's container list, read from Docker,
-      # since the container exists only while ddns is in COMPOSE_PROFILES; a
+      # since the container exists only while ddns is in COMPOSE_PROFILES. A
       # tile declared in config/templates/homepage would read "not found" the
       # rest of the time. Weighted to follow every declared tile.
       homepage.group: Containers

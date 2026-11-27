@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Seeds what two applications need before their first start and cannot take
 # from an environment variable:
-#   qBittorrent - the WebUI account and API key from .env, the save path, the
+#   qBittorrent. The WebUI account and API key from .env, the save path, the
 #                 binding to gluetun's wg0, and the Pi as its trusted proxy
 #   Jellyfin    - the Pi as a known proxy, so sessions show the real client
 #
 # A file that already exists belongs to its application and is left alone.
 # qBittorrent's account and key are still compared with .env, because the
 # consumers read them from there, and so is a static forwarded port, which
-# reaches qBittorrent no other way; --converge rewrites just those keys, and
+# reaches qBittorrent no other way. --converge rewrites just those keys, and
 # only while the container is stopped, since qBittorrent rewrites its own file
 # on exit.
 set -euo pipefail
@@ -65,7 +65,7 @@ if re.search(os.environ["QBT_USER_REFUSED"], user):
     sys.exit("FAIL     qBittorrent.conf would not keep QBITTORRENT_USER as written: use no comma, semicolon, "
              "equals sign, quote, backslash or control character, no leading @, and no space at either end")
 
-# qBittorrent 5.3.0, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
+# qBittorrent 5.3.1, src/base/utils/password.cpp: PBKDF2-HMAC-SHA512, 100000
 # iterations, a 16-byte salt and a 64-byte key, stored as base64(salt):base64(key).
 ITERATIONS, KEY_LEN = 100000, 64
 
@@ -172,7 +172,7 @@ TrustedReverseProxiesList={pi}
 qbt_text = read(qbt_conf)
 if qbt_text is None:
     if mode == "check":
-        problems.append(f"{qbt_conf} does not exist yet; setup.sh seeds it before the first start")
+        problems.append(f"{qbt_conf} does not exist yet. setup.sh seeds it before the first start")
     else:
         write(qbt_conf, SEEDED_QBT.replace("{hash}", hash_line()), 0o600)
         print(f"seeded   {qbt_conf}")
@@ -190,7 +190,7 @@ else:
     except ValueError:
         moved = False
     # Each WebUI key where qBittorrent reads it at its next start: [WebUI] once
-    # the file has moved; until then, [Preferences]' where there is one, which
+    # the file has moved. Until then, [Preferences]' where there is one, which
     # the move carries over [WebUI]'s.
     def webui(name):
         old = ("Preferences", "WebUI\\" + name)
@@ -243,7 +243,7 @@ SEEDED_NET = f"""<?xml version="1.0" encoding="utf-8"?>
 jf_text = read(jf_net)
 if jf_text is None:
     if mode == "check":
-        problems.append(f"{jf_net} does not exist yet; setup.sh seeds it before the first start")
+        problems.append(f"{jf_net} does not exist yet. setup.sh seeds it before the first start")
     else:
         write(jf_net, SEEDED_NET, 0o640)
         print(f"seeded   {jf_net}")

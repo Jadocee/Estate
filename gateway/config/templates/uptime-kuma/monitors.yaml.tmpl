@@ -88,10 +88,10 @@ monitors:
   certificate:
     name: Certificate for ${DOMAIN}
     group: gateway
-    # Through Traefik on purpose, for the certificate it presents; 403 is
+    # Through Traefik on purpose, for the certificate it presents. 403 is
     # lan-only refusing this bridge address, after the handshake. The name is
     # pinned to PI_LAN_IP in stacks/observability.yaml. expiry warns before
-    # the wildcard lapses; domain_expiry before the registration does, which
+    # the wildcard lapses. domain_expiry before the registration does, which
     # would end every renewal, where the registry for the TLD answers RDAP.
     url: https://auth.${DOMAIN}/
     accepted: ["403"]
@@ -247,7 +247,7 @@ monitors:
     url: http://${VM_MEDIA_HOST}:7476/health
     routers: [qui]
   # Dozzle's agent answers only a client holding the pair, so this asks that
-  # it accepts connections, as Squid's does; make smoke asks it with the pair.
+  # it accepts connections, as Squid's does. make smoke asks it with the pair.
   dozzle-agent:
     name: Dozzle agent
     group: media
@@ -362,7 +362,7 @@ monitors:
   # end block
 
   # Each job reports here when it succeeds, from its unit's ExecStartPost
-  # (scripts/schedule.sh). A failure already alerts through ALERT_URL; these
+  # (scripts/schedule.sh). A failure already alerts through ALERT_URL. These
   # catch the job that stopped running at all. The interval is the job's
   # period with a margin: a push monitor is down once that long passes silent,
   # and pages at once, since uptime-kuma.sh gives it no retries. alert.sh holds

@@ -2,14 +2,14 @@
 # The standby's install order, in one place.
 #
 # Bringing the standby up means running eleven steps in an order that matters:
-# Docker's packages and the rest come first, at their pinned versions; Docker
-# and the sb_dns bridge must exist before the firewall names the bridge;
-# the firewall comes BEFORE the stack, the reverse of the gateway's order, so
-# that AdGuard's first-run setup wizard - which hands the resolver to whoever
-# completes it, with no login - is never reachable from the LAN, and the
-# adguard step completes it host-locally straight after; keepalived must not
+# Docker's packages and the rest come first, at their pinned versions. Docker
+# and the sb_dns bridge must exist before the firewall names the bridge.
+# The firewall comes BEFORE the stack, the reverse of the gateway's order, so
+# that AdGuard's first-run setup wizard, which hands the resolver to whoever
+# completes it, with no login. Is never reachable from the LAN, and the
+# adguard step completes it host-locally straight after. keepalived must not
 # advertise for DNS_VIP until this AdGuard carries the rewrite and upstream it
-# will serve; and the schedule watches all of it.
+# will serve, and the schedule watches all of it.
 #
 # Every step is idempotent and re-runnable. Run the whole thing, or one step:
 #
@@ -122,7 +122,7 @@ step_packages() {
 
 step_env() {
   if [[ -f .env ]]; then
-    skip ".env already exists — not touching it"
+    skip ".env already exists, not touching it"
     return 0
   fi
   if [[ ${DRY_RUN} -eq 1 ]]; then
@@ -187,13 +187,13 @@ step_preflight() {
   # Needed by later steps rather than this one, so they are reported now
   # instead of failing halfway through a firewall change.
   command -v nft >/dev/null ||
-    echo "    WARNING: nft absent — the firewall step needs it: sudo apt install nftables"
+    echo "    WARNING: nft absent. The firewall step needs it: sudo apt install nftables"
   command -v dig >/dev/null ||
-    echo "    WARNING: dig absent — keepalived's probes need it (the failover step installs bind9-dnsutils)"
+    echo "    WARNING: dig absent. keepalived's probes need it (the failover step installs bind9-dnsutils)"
   command -v docker >/dev/null && ! docker info >/dev/null 2>&1 &&
     echo "    WARNING: cannot talk to the Docker daemon as this user (join the docker group, log in again)"
   if [[ ${missing} -ne 0 ]]; then
-    # Only from a package archive, never get.docker.com; host-prep.sh prints the
+    # Only from a package archive, never get.docker.com. host-prep.sh prints the
     # commands for Docker's Debian repository when it finds no Docker.
     echo "    Install the missing tools and re-run. For Docker Engine and the Compose plugin," >&2
     echo "    'sudo ./scripts/host-prep.sh' prints the commands for Docker's Debian repository." >&2
@@ -231,7 +231,7 @@ step_smoke() {
   # waits for a reboot, the clock waits for NTP, or the blocklists are still
   # downloading. The install has already happened by this point either way.
   ./scripts/smoke.sh ||
-    echo "    smoke test not clean — reboot if host-prep.sh asked for one, then 'make smoke'"
+    echo "    smoke test not clean: reboot if host-prep.sh asked for one, then 'make smoke'"
   return 0
 }
 
@@ -261,7 +261,7 @@ for entry in "${SELECTED[@]}"; do
 
   if [[ ${rc} -eq 10 ]]; then
     progress_end "paused after ${name}"
-    echo "Stopping here — the next step needs your input."
+    echo "Stopping here: the next step needs your input."
     exit 0
   fi
   if [[ ${rc} -ne 0 ]]; then

@@ -8,7 +8,7 @@
 # bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
-  [[ -f "${file}" ]] || { echo "Missing ${file} — copy .env.example" >&2; exit 1; }
+  [[ -f "${file}" ]] || { echo "Missing ${file}: copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "${line}" == *=* ]] || continue
@@ -33,7 +33,7 @@ render_trees() {
 # switch, another host admitted to every published port and to SSH. Their
 # rules live here alone, so validate.sh, which fails each line printed, and
 # firewall.sh, which refuses to render while there is one, cannot drift
-# apart. Reads the environment load_env exported; prints nothing when all
+# apart. Reads the environment load_env exported. Prints nothing when all
 # five hold.
 firewall_values() {
   python3 - <<'FWPY'
@@ -81,7 +81,7 @@ FWPY
 # cannot parse falls back to its default, and policy_out's is ACCEPT, so the
 # rules end in a drop each way as well as both policies saying so. IPv6 has
 # no accept at all. Reads the environment load_env exported, once
-# firewall_values passed; prints the reason and fails on a value it cannot use.
+# firewall_values passed. Prints the reason and fails on a value it cannot use.
 proxmox_firewall() {
   python3 - <<'PVEFW'
 import ipaddress, os, sys
@@ -140,20 +140,20 @@ MEDIA_ARCHIVE='media-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-
 # that inherited it runs, a tar outliving its killed script included, so a
 # file found while holding it is no live run's. Under /run, at 0700, where
 # only root can make anything: an account that could open the file could
-# hold the lock. Waits up to $1 minutes for the run that holds it; 0 refuses
+# hold the lock. Waits up to $1 minutes for the run that holds it. 0 refuses
 # at once.
 backup_lock() {
   local minutes="$1" dir=/run/selfhost-media f why
   local -a left
   install -d -m 0700 "${dir}" 2>/dev/null ||
-    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share; nothing was written." >&2; exit 1; }
+    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share. Nothing was written." >&2; exit 1; }
   exec 8>"${dir}/backup.lock"
   if ! flock -n 8; then
     (( minutes > 0 )) ||
-      { echo "A backup, a drill or another restore holds ${dir}/backup.lock; try again once it has finished." >&2; exit 1; }
-    echo "A backup, a drill or a restore holds ${dir}/backup.lock; waiting up to ${minutes} minutes for it to finish."
+      { echo "A backup, a drill or another restore holds ${dir}/backup.lock. Try again once it has finished." >&2; exit 1; }
+    echo "A backup, a drill or a restore holds ${dir}/backup.lock. Waiting up to ${minutes} minutes for it to finish."
     flock -w $(( minutes * 60 )) 8 ||
-      { echo "${dir}/backup.lock is still held after ${minutes} minutes; nothing was written." >&2; exit 1; }
+      { echo "${dir}/backup.lock is still held after ${minutes} minutes. Nothing was written." >&2; exit 1; }
   fi
   [[ -d "${BACKUP_DEST}" ]] || return 0
   mapfile -d '' -t left < <(find "${BACKUP_DEST}" -mindepth 1 -maxdepth 1 \
@@ -172,7 +172,7 @@ backup_lock() {
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
 # for fixed addresses, so no container Docker addresses itself can inherit
-# one - the firewall's Authentik exceptions are keyed on Jellyfin's
+# one: the firewall's Authentik exceptions are keyed on Jellyfin's
 # 172.30.1.96 and Homarr's 172.30.2.75. Names stay under 15 characters, the
 # kernel's limit. validate.sh compares this list with the stacks and with the
 # firewall template.
@@ -202,7 +202,7 @@ MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshel
 KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
-# Python pattern; seed.sh says why. Here so that validate.sh, the gate, refuses
+# Python pattern. seed.sh says why. Here so that validate.sh, the gate, refuses
 # what the seed step refuses in every mode.
 # shellcheck disable=SC2034  # read by validate.sh and seed.sh
 QBT_USER_REFUSED='[,;="\\\x00-\x1f]|^[@\s]|\s$'
@@ -334,7 +334,7 @@ jellyfin_plugin() {
   if ! curl -fsSL --max-time 120 -o "${tmp}/plugin.zip" "${url}"; then
     echo "FAIL  the ${name} plugin ${version} could not be downloaded from ${url}" >&2
   elif ! printf '%s  %s\n' "${sha256}" "${tmp}/plugin.zip" | sha256sum -c --status; then
-    echo "FAIL  the ${name} plugin download does not match the pinned SHA-256; nothing was installed" >&2
+    echo "FAIL  the ${name} plugin download does not match the pinned SHA-256. Nothing was installed" >&2
   elif python3 - "${tmp}/plugin.zip" "${tmp}/plugin" "${dll}" <<'PY'
 import sys, zipfile
 archive = zipfile.ZipFile(sys.argv[1])
@@ -342,7 +342,7 @@ for name in archive.namelist():
     if name.startswith("/") or ".." in name.split("/"):
         sys.exit("FAIL  refusing to extract %s" % name)
 if sys.argv[3] not in archive.namelist():
-    sys.exit("FAIL  the archive holds no %s; nothing was installed" % sys.argv[3])
+    sys.exit("FAIL  the archive holds no %s. Nothing was installed" % sys.argv[3])
 archive.extractall(sys.argv[2])
 PY
   then
@@ -359,7 +359,7 @@ PY
     # write. It starts in the plugins directory's parent, so it needs no way
     # through the directories above. A step that fails takes the half-copied
     # plugin with it, since the next run takes the DLL's presence as the
-    # install; and as the callers test this function's status, errexit is
+    # install, and as the callers test this function's status, errexit is
     # off in here.
     chown -R "${PUID}:${PGID}" "${tmp}"
     chmod -R u=rwX,g=rX,o= "${tmp}/plugin"

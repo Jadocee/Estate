@@ -56,11 +56,11 @@ if [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
     systemctl daemon-reload
   fi
   if [[ ${#removed[@]} -gt 0 ]]; then
-    echo "Failover is off; removed what an earlier run installed:"
+    echo "Failover is off. Removed what an earlier run installed:"
     printf '  %s\n' "${removed[@]}"
     echo "The keepalived package stays installed ('apt remove keepalived' drops it)."
   else
-    echo "Failover is off (DNS_VIP and STANDBY_LAN_IP are empty in .env); nothing to install."
+    echo "Failover is off (DNS_VIP and STANDBY_LAN_IP are empty in .env). Nothing to install."
   fi
   cat <<'OFF'
 
@@ -78,7 +78,7 @@ fi
 
 for var in DNS_VIP STANDBY_LAN_IP LAN_IF PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] ||
-    { echo "${var} is unset in .env; failover needs DNS_VIP and STANDBY_LAN_IP both, or neither." >&2; exit 1; }
+    { echo "${var} is unset in .env. Failover needs DNS_VIP and STANDBY_LAN_IP both, or neither." >&2; exit 1; }
 done
 
 PROBE_NAMES="vrrp-probe.${DOMAIN} alive.gw-health"
@@ -100,7 +100,7 @@ command -v unshare >/dev/null ||
 # Without the VRRP accept the standby's adverts get in only as replies to this
 # Pi's own, so each node would take the other for dead and both would claim
 # DNS_VIP. That rule comes from the firewall step, never from here, and sits in
-# standby_vrrp, which input jumps to; it is read in place of the jump, as nft
+# standby_vrrp, which input jumps to. It is read in place of the jump, as nft
 # evaluates it. Only the first VRRP rule counts: a drop above the accept takes
 # every advert.
 table="$(nft list table inet gateway 2>/dev/null)" || table=""
@@ -137,8 +137,8 @@ ERR
   exit 1
 fi
 
-# A broken third-party source - packagecloud's empty trixie index is the one
-# seen here (AGENTS.md §8) - makes apt-get update fail for every source. That
+# A broken third-party source: packagecloud's empty trixie index is the one
+# seen here (AGENTS.md §8): makes apt-get update fail for every source. That
 # is no reason to stop while the Debian archive can still supply these two.
 missing=()
 # iputils-arping, not another arping: smoke.sh's duplicate-VIP test relies on
@@ -149,7 +149,7 @@ for pkg in keepalived bind9-dnsutils iputils-arping; do
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
   if ! apt-get update; then
-    echo "WARNING: apt-get update reported errors; continuing if ${missing[*]} can still be installed." >&2
+    echo "WARNING: apt-get update reported errors. Continuing if ${missing[*]} can still be installed." >&2
   fi
   for pkg in "${missing[@]}"; do
     candidate="$(apt-cache policy "${pkg}" 2>/dev/null | sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p')"
@@ -230,7 +230,7 @@ fi
 
 # A reload keeps each script's last result and this Pi's state, so a changed
 # configuration costs nothing. A restart releases DNS_VIP for a few seconds and
-# resets the handover flag; it happens only when keepalived is not running, or
+# resets the handover flag. It happens only when keepalived is not running, or
 # when the drop-in changed, which applies only to a new process.
 systemctl enable --quiet keepalived
 since="$(date +%s)"
@@ -242,10 +242,10 @@ elif [[ ${conf_changed} -eq 1 || ${health_changed} -eq 1 ]]; then
   echo "keepalived reloaded with the new configuration."
 else
   # Nothing changed, but its start-up lines may have rotated out of the journal
-  # since; a reload re-runs the script checks and logs them again. It keeps the
+  # since. A reload re-runs the script checks and logs them again. It keeps the
   # handover flag, which only a start resets.
   systemctl reload keepalived
-  echo "keepalived already running this configuration; reloaded to re-check its track scripts."
+  echo "keepalived already running this configuration. Reloaded to re-check its track scripts."
 fi
 sleep 5
 
@@ -335,7 +335,7 @@ for kind, required in (("querylog", ("enabled", "anonymize_client_ip", "interval
     current = call("GET", "/control/%s/config" % kind)
     absent = [k for k in required if current.get(k) is None]
     if absent:
-        sys.exit("/control/%s/config lacks %s; not writing a partial configuration"
+        sys.exit("/control/%s/config lacks %s. Not writing a partial configuration"
                  % (kind, ", ".join(absent)))
     ignored = list(current.get("ignored") or [])
     have = {n.lower() for n in ignored}
@@ -355,7 +355,7 @@ for kind, required in (("querylog", ("enabled", "anonymize_client_ip", "interval
 IGNOREPY
   if [[ ${agh_rc} -eq 3 ]]; then
     # setup.sh runs this step before the operator can reach the wizard, so a
-    # fresh install must not stop here; the lists are applied on the next run.
+    # fresh install must not stop here. The lists are applied on the next run.
     echo "NOTE  AdGuard's wizard is not done yet, so the probe names are not yet kept out"
     echo "      of its query log. Re-run 'make failover' after the wizard."
   elif [[ ${agh_rc} -ne 0 ]]; then

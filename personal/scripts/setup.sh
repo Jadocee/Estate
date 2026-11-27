@@ -142,7 +142,7 @@ GEN
   }
   put() {
     local key="$1" value="$2"
-    # In the environment, which /proc shows only to this account and root; as
+    # In the environment, which /proc shows only to this account and root. As
     # an argument, every local account could read it while python ran.
     PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
 import os, sys
@@ -170,7 +170,7 @@ PUT
     answer="$(as_root sh -c "if $1; then echo yes; else echo no; fi" sh "$2")" || true
     case "${answer}" in
       yes|no) echo "${answer}" ;;
-      *) echo "sudo failed, so whether $2 holds state is unknown; nothing was generated over it." >&2
+      *) echo "sudo failed, so whether $2 holds state is unknown. Nothing was generated over it." >&2
          return 1 ;;
     esac
   }
@@ -183,7 +183,7 @@ PUT
     held="$(state '[ -n "$(ls -A "$1" 2>/dev/null)" ]' "${CONFIG_ROOT}/${dir}")" || return 1
     if [[ "${held}" == yes ]]; then
       echo "${CONFIG_ROOT}/${dir} holds a database, and ${key} is empty: ${why}" >&2
-      echo "Put the old value back from the .env it was made with; each archive holds one, encrypted" >&2
+      echo "Put the old value back from the .env it was made with. Each archive holds one, encrypted" >&2
       echo "(docs/05-operations.md, Backups). Or remove that directory to start the database afresh." >&2
       return 1
     fi
@@ -228,7 +228,7 @@ step_firewall() {
 }
 step_stack() {
   docker compose pull --quiet
-  # The household job's image is built here from tools/household; no registry
+  # The household job's image is built here from tools/household. No registry
   # holds it, so the pull passes over it. Every time, not once: its tag names
   # the server it was built for, not the job's own code, and a cached build
   # that nothing changed takes seconds. Otherwise the timer would build it in
@@ -272,7 +272,7 @@ step_stack() {
   docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
 }
 # The mirror copies each partner's shares through rules and accounts the
-# converge made; on budgets without them it has nothing right to copy. The
+# converge made. On budgets without them it has nothing right to copy. The
 # check changes nothing, and make household, which does, is the owner's to
 # run: it writes into both partners' budgets.
 step_household() {
@@ -289,7 +289,7 @@ step_household() {
        return 1 ;;
     *) echo "The mirror needs both budgets to hold the shared model, and the check above says they do" >&2
        echo "not, or could not ask. make household makes what is missing in both and corrects the" >&2
-       echo "rules it owns, deleting nothing; make household-check then says whether they agree." >&2
+       echo "rules it owns, deleting nothing. make household-check then says whether they agree." >&2
        return 1 ;;
   esac
 }

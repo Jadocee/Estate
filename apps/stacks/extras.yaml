@@ -13,7 +13,7 @@ x-hardening: &hardening
 services:
   privatebin:
     <<: *hardening
-    image: docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:023fe5d30c67aa1f015b4007a644d65474a300bf908725a10c8d0d64abe0086a
+    image: docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:2e2674fa2f8b18a263fe5577841a6959c5954cd09b9a5476d80a422c277f5a1a
     container_name: apps-privatebin
     profiles: [paste]
     # The image runs as nobody:www-data, 65534:82. nginx, php-fpm and the s6
@@ -61,7 +61,7 @@ services:
     container_name: apps-convertx
     profiles: [convert]
     # Its entrypoint starts as root, renumbers its convertx account to PUID
-    # in /etc/passwd, chowns its trees and drops to it with gosu - which
+    # in /etc/passwd, chowns its trees and drops to it with gosu, which
     # needs a writable root and root's capabilities to chown and change
     # account. Started as the stack's account instead, with PUID unset, the
     # entrypoint only applies UMASK and executes the server (entrypoint.sh
@@ -88,7 +88,7 @@ services:
       # (src/services/user.ts at v0.20.0).
       JWT_SECRET: ${CONVERTX_JWT_SECRET:?CONVERTX_JWT_SECRET must be set in .env}
       # Local accounts, behind the gateway's sign-in as well. The first
-      # account is made at /setup whatever this says; this refuses every one
+      # account is made at /setup whatever this says. This refuses every one
       # after it, so the first member to open the page should be the one
       # who means to keep it (docs/02-install.md).
       ACCOUNT_REGISTRATION: "false"
@@ -118,11 +118,11 @@ services:
       - ../config/static/convertx/soffice:/usr/local/bin/soffice:ro
     ports:
       - ${VM_APPS_HOST}:8085:3000
-    # Everything it converts arrives from the browser; nothing it does goes
+    # Everything it converts arrives from the browser. Nothing it does goes
     # out.
     networks:
       - ingress
-    # / sends anyone not signed in to its sign-in page; /healthcheck answers
+    # / sends anyone not signed in to its sign-in page, and /healthcheck answers
     # without one.
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:3000/healthcheck"]
@@ -190,7 +190,7 @@ services:
     # that needs JavaScript would need a Playwright browser beside it, which
     # this stack does not run. Upstream's fetcher takes any HTTPS page's
     # certificate at 0.70.4 (verify=False in content_fetchers/requests.py,
-    # which no setting changes); the image built here checks it against its
+    # which no setting changes). The image built here checks it against its
     # own CA bundle, so a page served by anyone on the path, or by whatever
     # answers for the site's name, is refused rather than recorded and
     # notified as the site's (images/changedetection).

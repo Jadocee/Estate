@@ -7,7 +7,7 @@
 # told to dial, the port wg0 listens on, and the DNS server peers are given. It
 # also sets two values that have no INIT_* variable, whose database defaults
 # would otherwise stand: masquerade device eth0 - on a Pi whose LAN interface is
-# not eth0, peer traffic is then never source-NATed and reaches nothing - and
+# not eth0, peer traffic is then never source-NATed and reaches nothing, and
 # peer keepalive 0.
 #
 # The tunnel's CIDR is compared, and changed only with --renumber: wg-easy then
@@ -16,7 +16,7 @@
 #
 # Idempotent: the database is read first, and when it already agrees with .env
 # nothing is written and no login is needed, which is what keeps this working
-# once TOTP is on - wg-easy refuses Basic authentication for a TOTP account.
+# once TOTP is on. Wg-easy refuses Basic authentication for a TOTP account.
 # Otherwise each value is read through the API and written only if it differs,
 # unless the database shows admin's TOTP on: then it names what to set in the
 # UI instead of asking. Run it before the first peer is created: a peer copies
@@ -24,13 +24,13 @@
 # only. Turn TOTP on after its first run, then change the password in the UI
 # and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md, Post-install).
 #
-#   --check     compare only, and change nothing; what make smoke runs. It
+#   --check     compare only, and change nothing. What make smoke runs. It
 #               also fails while an admin account that has a password has no
 #               TOTP (AGENTS.md §5)
 #   --check-password
 #               ask wg-easy's password login, changing nothing, whether a
 #               password Dozzle and Vector can read still opens admin's
-#               account; make smoke runs it too (AGENTS.md §5)
+#               account. make smoke runs it too (AGENTS.md §5)
 #   --renumber  move the tunnel to WG_SUBNET as well
 set -uo pipefail
 
@@ -61,7 +61,7 @@ KEEPALIVE=25
 # Compares wg-easy's database with .env, read-only: one line per value that
 # disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not, 3 when it
 # does not and admin has TOTP on, so a login would be refused, 4 when it cannot
-# be read, and 2 when it cannot be looked at from here - the volume is Docker's,
+# be read, and 2 when it cannot be looked at from here: the volume is Docker's,
 # so reading it needs root, or a sudo that does not ask. Converging from a
 # terminal, sudo may ask: with TOTP on, this read is the only way a run can
 # succeed. Two of the lines are worse than drift: a setup_step other than 0
@@ -82,7 +82,7 @@ db_check() {
     echo "Reading wg-easy's database needs root. If it already agrees with .env, no login is needed." >&2
     sudo -v || { echo "sudo refused, so the volume was not read"; return 2; }
     py=(sudo -n python3)
-  else echo "reading the volume needs root; re-run with sudo to check it"; return 2
+  else echo "reading the volume needs root. Re-run with sudo to check it"; return 2
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
   "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
@@ -131,7 +131,7 @@ if str(ka) != keepalive:
 # Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
 # seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
 if "ip6tables" in (post_up or ""):
-    out.append("PostUp still carries an ip6tables masquerade - DISABLE_IPV6 was unset at some start; wg-easy strips it as it"
+    out.append("PostUp still carries an ip6tables masquerade: DISABLE_IPV6 was unset at some start. Wg-easy strips it as it"
                " starts with DISABLE_IPV6 \"true\": docker compose up -d --force-recreate wg-easy. If it survives that, it was"
                " edited: delete it from PostUp and PostDown in Admin > Hooks")
 if mode == "check":
@@ -146,7 +146,7 @@ if mode == "check":
 # address, and Server Allowed IPs, a site-to-site range (server/utils/
 # wgHelper.ts, generateServerPeer). The firewall drops anything on wg0 from
 # outside WG_SUBNET, so a range outside it carries nothing, which is noted, and
-# only a range inside it is a disguise - another peer's address, an
+# only a range inside it is a disguise: another peer's address, an
 # administrator's in WG_ADMIN_SUBNET among them, which admin-only takes as the
 # credential (AGENTS.md §5).
 notes = []
@@ -195,7 +195,7 @@ WGPY
 # account, and TOTP_REQUIRED or success to the right one
 # (api/auth/password.post.ts, UserService.login). Its session is a sealed
 # cookie, dropped here, so asking leaves nothing behind. Prints one line per
-# password that opens the account or could not be asked about; returns 0 when
+# password that opens the account or could not be asked about. Returns 0 when
 # neither opens it, 1 when one does, 4 when it cannot tell.
 password_check() {
   local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how i open=0 unknown=0
@@ -289,7 +289,7 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
 # The credential goes to curl on a file descriptor, never in argv, where every
 # local user could read it from the process list. Quotes and backslashes are
-# escaped for curl's config syntax; a generated password contains neither.
+# escaped for curl's config syntax. A generated password contains neither.
 CRED="admin:${WG_ADMIN_PASSWORD//\\/\\\\}"
 CRED="${CRED//\"/\\\"}"
 api() {
@@ -305,7 +305,7 @@ for _ in $(seq 1 60); do
   if curl -fsS -o /dev/null "${API}/information" 2>/dev/null; then up=1; break; fi
   sleep 2
 done
-[[ ${up} -eq 1 ]] || { echo "wg-easy is not answering on ${API} — is gw-wg-easy running?" >&2; exit 1; }
+[[ ${up} -eq 1 ]] || { echo "wg-easy is not answering on ${API}: is gw-wg-easy running?" >&2; exit 1; }
 
 # field prints a string as it is and anything else as JSON, so a port, a list
 # and a string each compare against the form written below.
@@ -507,14 +507,14 @@ fi
 if [[ ${#notes[@]} -gt 0 && -n "${peers}" ]]; then
   echo
   echo "Every device below imported its configuration before this change and still"
-  echo "holds the old values. Import each again - download it, or scan its QR code,"
+  echo "holds the old values. Import each again: download it, or scan its QR code,"
   echo "at https://vpn.${DOMAIN:-<DOMAIN>} - and remove the old tunnel on the device:"
   printf '%s\n' "${peers}"
   printf '%s\n' "${notes[@]}"
 fi
 if [[ "${was_host}" != "${WG_HOST}" ]]; then
   echo
-  echo "${WG_HOST} must resolve publicly to this WAN address, DNS-only; make smoke checks it."
+  echo "${WG_HOST} must resolve publicly to this WAN address, DNS-only. make smoke checks it."
 fi
 if [[ "${was_listen}" != "${WG_PORT}" ]]; then
   echo

@@ -7,7 +7,7 @@
 // would match it by that ID and keep its amount and date (reconcileTransactions
 // at @actual-app/api 26.10.0), so a hold imported at one amount would keep
 // it after settling at another, and a shared purchase's lines would no
-// longer add up (P3); and it would fill in what the row lacks, as a split
+// longer add up (P3), and it would fill in what the row lacks, as a split
 // purchase's category, which Actual shows on its lines and never on the
 // purchase, written again on every run. Each side of a transfer between two
 // of the partner's fed accounts carries the other account's transfer payee:
@@ -18,7 +18,7 @@
 // the mirror gives the lines of shares (ledger.js).
 //
 // A file is deleted once its transactions are in and synced, and kept,
-// failing the run, while they are not; a file is a trust boundary, read here
+// failing the run, while they are not. A file is a trust boundary, read here
 // as strictly as up-fetch read Up. Every line printed is a count, a date or
 // a name the household chose.
 

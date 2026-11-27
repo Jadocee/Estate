@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reports a failed unit to ALERT_URL. Called by personal-alert@.service, which
-# is every scheduled unit's OnFailure= handler - a notifier that ran inside
+# is every scheduled unit's OnFailure= handler: a notifier that ran inside
 # the stack would be down in exactly the failures worth hearing about.
 #
 # The message names the unit, its result and the age of the newest backup,
@@ -19,9 +19,9 @@ unit="${1:?usage: alert.sh UNIT}"
 [[ -n "${ALERT_URL:-}" ]] || exit 0
 
 # The household mirror runs every fifteen minutes. One failure is most often
-# the server being recreated under it by make update; two in a row is the
-# mirror stopped, and a mirror that stays stopped - the two IOU accounts
-# disagreeing until someone looks - would otherwise report nearly a hundred
+# the server being recreated under it by make update. Two in a row is the
+# mirror stopped, and a mirror that stays stopped: the two IOU accounts
+# disagreeing until someone looks: would otherwise report nearly a hundred
 # times a day. So its first failure is held, the second reported, and then a
 # reminder hourly. Its unit's ExecStartPost= clears both files on a success
 # (schedule.sh), as the gateway's alert.sh does for its standby sync. The
@@ -63,7 +63,7 @@ what="ended with result '${result}'"
 # only a start resets Result (service.c, service_start): it is then the
 # previous run's. The manager journals how each job ended, and one that ended
 # after the unit last changed state is what failed. --sync writes out what
-# journald has queued; _PID=1, as any local account can journal a JOB_RESULT=.
+# journald has queued. _PID=1, as any local account can journal a JOB_RESULT=.
 journalctl --sync 2>/dev/null
 record="$(journalctl -b -q -n 1 -o export --output-fields=JOB_RESULT _PID=1 UNIT="${unit}" JOB_TYPE=start 2>/dev/null)"
 job="$(sed -n 's/^JOB_RESULT=//p' <<<"${record}")"
@@ -104,7 +104,7 @@ code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
     -H "Title: personal VM: ${unit} failed" \
     -H "Tags: warning" \
     -d "$(hostname): ${unit} ${what}. Newest backup: ${age}.")" || exit
-# -f fails only 400 and above; a redirect, which curl does not follow here,
+# -f fails only 400 and above. A redirect, which curl does not follow here,
 # delivered nothing.
 [[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }
 # Recorded only once delivered, so a send that failed is tried again at the

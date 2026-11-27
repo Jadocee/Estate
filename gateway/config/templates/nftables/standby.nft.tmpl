@@ -7,7 +7,7 @@
 
 table inet gateway {
   # Unicast adverts leave with TTL 255, so a forged one that was routed here -
-  # by a VPN peer, a container - fails the test. This is the only VRRP accept.
+  # by a VPN peer, a container: fails the test. This is the only VRRP accept.
   chain standby_vrrp {
     iifname "${LAN_IF}" ip saddr ${STANDBY_LAN_IP} ip daddr ${PI_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the standby resolver"
   }
@@ -20,8 +20,8 @@ table inet gateway {
     ip saddr ${STANDBY_LAN_IP} tcp dport { 22, 51821 } drop comment "the standby is not an administrator"
   }
 
-  # Anything this Pi forwards leaves with PI_LAN_IP as its source - VPN peers
-  # and the gw-* containers are masqueraded - so the standby cannot tell them
+  # Anything this Pi forwards leaves with PI_LAN_IP as its source: VPN peers
+  # and the gw-* containers are masqueraded, so the standby cannot tell them
   # from the Pi. These keep its SSH to the Pi itself (ssh -J), at its own
   # address and at DNS_VIP while it holds that, and its AdGuard API, HTTPS on
   # 3443, to gw_dns (the sync, AdGuard and Unbound), which is what its own
@@ -33,7 +33,7 @@ table inet gateway {
     ip daddr ${STANDBY_LAN_IP} tcp dport 3000 drop comment "the standby's AdGuard API is HTTPS on 3443; nothing forwarded speaks plain HTTP to it"
     ip daddr ${STANDBY_LAN_IP} tcp dport 3443 iifname != "gw-dns" drop comment "only gw_dns (the sync, AdGuard and Unbound) reaches the standby's AdGuard API"
     # Post-DNAT, so these match the ports Traefik publishes one to one. The
-    # input chain keeps the standby off wg-easy directly; without these it
+    # input chain keeps the standby off wg-easy directly. Without these it
     # would reach the same login through Traefik's lan-only routes.
     ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets tcp dport { 80, 443 } drop comment "the standby reaches nothing behind Traefik"
     ip saddr ${STANDBY_LAN_IP} ip daddr @docker_nets udp dport 443 drop

@@ -3,7 +3,7 @@
 # Rendered by scripts/failover-setup.sh into /etc/keepalived/, and only while
 # failover is configured. Options checked against keepalived v2.3.3, the Debian
 # trixie package, and run under v2.2.7, bookworm's. docs/07-standby.md has the
-# reasoning; the standby's template must agree on vrrp_version, VRID,
+# reasoning. The standby's template must agree on vrrp_version, VRID,
 # advert_int, the scripts and the VIP, which make validate compares.
 
 global_defs {
@@ -20,8 +20,8 @@ global_defs {
 
 # Weights, never FAULT: a lone node always keeps DNS_VIP, so a probe that
 # misfires cannot take the LAN's DNS away when there is nowhere to move it.
-# With both nodes up, a healthy Pi (150) beats any standby (at most 100); a Pi
-# whose Unbound or clock is failing (90) loses to a healthy standby; a shared
+# With both nodes up, a healthy Pi (150) beats any standby (at most 100). A Pi
+# whose Unbound or clock is failing (90) loses to a healthy standby. A shared
 # clock or Unbound fault keeps the Pi ahead (90 against 40).
 vrrp_script adguard {
     script "/etc/keepalived/dns-health.sh adguard ${PI_LAN_IP} vrrp-probe.${DOMAIN} ${PI_LAN_IP}"

@@ -13,7 +13,7 @@
 #
 # A live database file is not copied with the rest. Read in one pass while the
 # application writes, it collects pages from different transactions and can
-# restore to something that does not open - or, worse, to something that
+# restore to something that does not open, or, worse, to something that
 # opens and is wrong.
 set -euo pipefail
 
@@ -26,7 +26,7 @@ load_env "${ROOT}/.env"
 # The timer runs this without validate.sh, and to the prune at the end 0 or
 # an empty value would mean keeping no archive, tonight's included.
 [[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||
-  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep; nothing was written." >&2; exit 1; }
+  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep. Nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # A recipient asks for .env in every archive. Without age, each would leave it
 # out and the run would still succeed, so nothing would report it.
@@ -37,7 +37,7 @@ python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is requi
 # TimeoutStartSec (schedule.sh), and the stamp is taken once it has the lock.
 backup_lock 60
 if [[ -e "${APPS_RESTORE_MARKER}" ]]; then
-  echo "A restore has not finished ($(head -n 1 "${APPS_RESTORE_MARKER}")); refusing to archive what it left." >&2
+  echo "A restore has not finished ($(head -n 1 "${APPS_RESTORE_MARKER}")). Refusing to archive what it left." >&2
   echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${APPS_RESTORE_MARKER}." >&2
   exit 1
 fi
@@ -113,7 +113,7 @@ for dirpath, dirnames, filenames, dirfd in os.fwalk(src_root, follow_symlinks=Fa
         # live.list is one tar pattern a line: tar 1.35 reads it on newlines
         # even with --null (src/names.c), and gnulib's add_exclude_fp trims
         # white space from each line's end. The part of a name after a newline
-        # would leave out every file of that name, in every directory; a name
+        # would leave out every file of that name, in every directory. A name
         # trimmed would archive the live database and leave out a file of the
         # shorter name.
         if "\n" in rel or rel != rel.rstrip(" \t\n\v\f\r"):
@@ -177,12 +177,12 @@ for e in "${EXCLUDES[@]}"; do
     tar_excludes+=("--exclude=${e}")
   fi
 done
-# The live database files are left out by exact path - exactly the ones the
+# The live database files are left out by exact path: exactly the ones the
 # snapshot step found, so a *.db file that is not SQLite is still archived.
 # Nothing is stopped, so a plain file can change, shrink or go while tar reads
 # it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
 # and a file that shrank as what it had read, padded with zeros to the size it
-# began with. That is the copy this backup means to take; 2 is a failure.
+# began with. That is the copy this backup means to take. 2 is a failure.
 # PrivateBin writes each paste once, and changedetection.io replaces its
 # JSON by renaming a whole new file over it (save_json_atomic,
 # store/file_saving_datastore.py at 0.70.4), so neither is read half-written.
@@ -194,7 +194,7 @@ tar -C "${CONFIG_ROOT}" "${tar_excludes[@]}" \
 rm -f "${stage}/live.list"
 
 # What the drill holds the archive to. The profiles say which databases it
-# must contain; the owners, that restore.sh's chown of every tree to PUID:PGID
+# must contain. The owners, that restore.sh's chown of every tree to PUID:PGID
 # gives each tree back the owner it had, as every container with state runs
 # as that account.
 printf 'COMPOSE_PROFILES=%s\n' "${COMPOSE_PROFILES:-}" > "${stage}/PROFILES"
@@ -204,17 +204,17 @@ printf 'COMPOSE_PROFILES=%s\n' "${COMPOSE_PROFILES:-}" > "${stage}/PROFILES"
 } > "${stage}/OWNERS"
 
 # The settings SearXNG and PrivateBin read from the checkout. git holds what
-# was committed; this is what ran, an edit never committed included.
+# was committed. This is what ran, an edit never committed included.
 cp -R --preserve=mode,timestamps "${ROOT}/config/static" "${stage}/static"
 
 # .env holds every credential in the stack. With an age recipient it travels
-# encrypted; without one, only the variable names are recorded, so a restore
+# encrypted. Without one, only the variable names are recorded, so a restore
 # knows what it has to supply.
 if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   age -r "${BACKUP_AGE_RECIPIENT}" -o "${stage}/env.age" "${ROOT}/.env"
 else
   grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
-  echo "note: .env NOT included - set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
+  echo "note: .env NOT included. Set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
 fi
 
 (cd "${stage}" && find . -type f ! -name MANIFEST -print0 | sort -z | xargs -0 sha256sum > MANIFEST)

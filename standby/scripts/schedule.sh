@@ -6,12 +6,12 @@
 # The watch is the reason this exists. A Pi 4 that is off cannot say so, and
 # the standby quietly answering the LAN in its place looks, from any client,
 # exactly like everything working. standby-watch.sh fails while this host holds
-# DNS_VIP, and OnFailure= turns that into an alert; alert.sh holds the first
+# DNS_VIP, and OnFailure= turns that into an alert. alert.sh holds the first
 # failure, so a Pi `make restart` does not page anyone.
 set -euo pipefail
 # Every unit below is written by a redirection and read by root's systemd, so
 # a new one takes this process's umask, and a caller's 000 would leave it
-# writable by any local account; one already there keeps its mode, so each is
+# writable by any local account. One already there keeps its mode, so each is
 # set to 0644 once all are written. The VMs install theirs with an explicit
 # 0644.
 umask 022
@@ -162,7 +162,7 @@ fi
 
 # The off-site heartbeat, guarded on HEARTBEAT_URL: a ping every five minutes
 # that says this standby could take DNS over, or what is wrong, so that silence
-# from it - this host off, a power cut, the WAN down - is an alert raised
+# from it (this host off, a power cut, the WAN down) is an alert raised
 # outside the house. Its own check, never the gateway's. At a minute past the
 # watch's, and clear of the gateway's sync at :07, :22, :37 and :52, which
 # rebuilds this AdGuard's filters. Persistent=false: a missed run is simply the

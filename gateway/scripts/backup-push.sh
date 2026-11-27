@@ -8,8 +8,8 @@
 # step at the end of backup.sh, for three reasons that all bite:
 #
 #   - A failed push inside backup.sh fails gateway-backup.service, and alert.sh
-#     would then report "gateway-backup.service failed / newest backup: 0h old"
-#     — a contradiction the operator has to untangle before they can act. As
+#     would then report "gateway-backup.service failed / newest backup: 0h old".
+# A contradiction the operator has to untangle before they can act. As
 #     separate units the two failures say different things: the backup exists,
 #     the copy off the device did not happen.
 #   - backup.sh's ERR trap deletes the staging directory. A push inside that
@@ -41,11 +41,11 @@ done
 # Guarded like ALERT_URL (AGENTS.md §6): with the remote unset, schedule.sh
 # installs neither the unit nor its timer and removes both if they were there.
 # Reaching this script with nothing configured is therefore a mistake, and it
-# says so rather than exiting 0 having copied nothing — an off-box backup that
+# says so rather than exiting 0 having copied nothing. An off-box backup that
 # silently does nothing is indistinguishable from one that works right up until
 # the day the SD card dies.
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
-  echo "BACKUP_OFFBOX_REMOTE is unset — there is nowhere to push to." >&2
+  echo "BACKUP_OFFBOX_REMOTE is unset: there is nowhere to push to." >&2
   exit 1
 fi
 
@@ -57,7 +57,7 @@ fi
 # thing this script will do, so the recipient is required rather than optional.
 if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   echo "BACKUP_OFFBOX_REMOTE is set but BACKUP_AGE_RECIPIENT is not." >&2
-  echo "A backup is entirely credentials — the wildcard private key, the" >&2
+  echo "A backup is entirely credentials: the wildcard private key, the" >&2
   echo "WireGuard peer keys, the LAPI credentials and AdGuard's admin hash." >&2
   echo "Refusing to push it in the clear. Set BACKUP_AGE_RECIPIENT." >&2
   exit 1
@@ -65,7 +65,7 @@ fi
 
 for tool in rclone age; do
   command -v "${tool}" >/dev/null ||
-    { echo "${tool} is not installed — apt install ${tool}" >&2; exit 1; }
+    { echo "${tool} is not installed: apt install ${tool}" >&2; exit 1; }
 done
 
 # A named remote and a path, never a connection string. ':s3,…,secret_…=…:b'
@@ -88,12 +88,12 @@ fi
 # exists while this holds the lock was left by a push killed outright.
 LOCK_DIR=/run/gateway
 install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
-  { echo "Cannot create ${LOCK_DIR} as $(id -un) — run with sudo (make backup-push does)." >&2; exit 1; }
+  { echo "Cannot create ${LOCK_DIR} as $(id -un): run with sudo (make backup-push does)." >&2; exit 1; }
 exec 8>"${LOCK_DIR}/push.lock"
-flock -n 8 || { echo "Another push is running; try again once it has finished." >&2; exit 1; }
+flock -n 8 || { echo "Another push is running. Try again once it has finished." >&2; exit 1; }
 find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name '.push-*.tar.age' -delete
 
-# backup.sh's definition of a generation; see there.
+# backup.sh's definition of a generation. See there.
 GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 mapfile -d '' generations < <(find "${DEST}" -mindepth 1 -maxdepth 1 -type d -name "${GENERATION}" \
                                 -exec test -f '{}/MANIFEST' ';' -print0 | sort -rz)
@@ -105,7 +105,7 @@ MARKER="${NEWEST}/.pushed-offbox"
 # A typo in the remote's name otherwise only shows up as a transfer failure
 # several minutes in. Captured, not piped into grep -q: under pipefail grep
 # exits at the first match, rclone takes SIGPIPE, and the pipeline reports
-# failure — so a remote that DOES exist would read as missing.
+# failure, so a remote that DOES exist would read as missing.
 remotes="$(rclone listremotes)"
 if ! grep -qx -- "${REMOTE_NAME}:" <<<"${remotes}"; then
   echo "rclone has no remote named '${REMOTE_NAME}'." >&2
@@ -117,7 +117,7 @@ fi
 # Asked of the remote, not assumed: a probe is written beside the backups and
 # this credential tries to delete it for good. --b2-hard-delete, because B2's
 # default is to hide, which any key that can write may do and which keeps the
-# version; whether the key can destroy one is the question. The probe must
+# version. Whether the key can destroy one is the question. The probe must
 # still be listed afterwards.
 #
 # A new name every run. rclone 1.60.1's hard delete removes the newest version
@@ -129,7 +129,7 @@ fi
 # versioned B2 stand-in). Each run therefore leaves one probe of a few bytes,
 # which the bucket's lifecycle rules can expire.
 #
-# What it asks: on B2, b2_delete_file_version, which needs deleteFiles; on S3,
+# What it asks: on B2, b2_delete_file_version, which needs deleteFiles. On S3,
 # a DeleteObject with no version id (backend/s3/s3.go, Remove). B2's
 # writeBuckets, which could set a lifecycle rule that deletes on the key's
 # behalf, and S3's DeleteObjectVersion are not exercised. docs/01-install.md
@@ -199,11 +199,11 @@ sha="$(sha256sum "${STAGE}" | cut -d' ' -f1)"
 
 echo "Uploading ${bytes} bytes to ${TARGET}"
 # copyto, never sync. sync makes the remote mirror this host, which means a
-# wrong Pi deletes every off-box copy — the one thing an off-box copy exists to
+# wrong Pi deletes every off-box copy: the one thing an off-box copy exists to
 # survive. That stops this script deleting anything, and nothing more: root on
 # a compromised Pi reads the same rclone.conf. What keeps the copies is a
 # credential that cannot delete, with retention set on the far side by another
-# one; the probe after the upload asks the remote whether that is so.
+# one. The probe after the upload asks the remote whether that is so.
 rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
   --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
   --stats-one-line --stats 5m
@@ -214,7 +214,7 @@ rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
 # prevent, and it must be able to fail.
 # The || is not decoration: rclone exits 3 on a missing object, which under
 # set -e would abort here with rclone's message and never reach the comparison
-# below. Its stderr still shows; the check gets to state the actual problem.
+# below. Its stderr still shows. The check gets to state the actual problem.
 remote_bytes="$(rclone lsf --format s "${TARGET}" | tr -d '[:space:]')" || remote_bytes=""
 if [[ "${remote_bytes}" != "${bytes}" ]]; then
   echo "Uploaded ${bytes} bytes but the remote reports '${remote_bytes:-nothing}'." >&2

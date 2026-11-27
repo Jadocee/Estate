@@ -7,7 +7,7 @@
 # limit stays up while it can start nothing.
 #
 #   tools/host-health.sh <dir>            what <host>-health.timer runs
-#   tools/host-health.sh <dir> --check    the same, and the timer itself; each
+#   tools/host-health.sh <dir> --check    the same, and the timer itself. Each
 #                                         smoke.sh reads it
 #
 # The timer runs it every five minutes, and a breach fails the unit, which
@@ -15,7 +15,7 @@
 # with the breach named, then reminds hourly. On the Pi each success also
 # reaches Uptime Kuma's push monitor, so a timer that stopped shows too.
 # Thresholds, in <dir>/.env, each with the review's default when empty:
-#   HEALTH_DISK_PCT=85    a filesystem's space or inodes used, per cent; then
+#   HEALTH_DISK_PCT=85    a filesystem's space or inodes used, per cent. Then
 #                         any mount=per-cent pairs, such as /srv/media=95
 #   HEALTH_MEM_PCT=10     memory available, per cent of the total, at least
 #   HEALTH_TEMP_C=80      the hottest thermal zone, in degrees Celsius
@@ -51,7 +51,7 @@ for pair in "${disk_spec[@]:1}"; do
 done
 for value in "${disk_pct}" "${mem_pct}" "${temp_c}" "${pids_pct}"; do
   [[ "${value}" =~ ^[0-9]{1,3}$ ]] ||
-    { echo "HEALTH_DISK_PCT, HEALTH_MEM_PCT, HEALTH_TEMP_C and HEALTH_PIDS_PCT take whole numbers; one is '${value}'." >&2; exit 2; }
+    { echo "HEALTH_DISK_PCT, HEALTH_MEM_PCT, HEALTH_TEMP_C and HEALTH_PIDS_PCT take whole numbers. One is '${value}'." >&2; exit 2; }
 done
 
 breaches=()
@@ -165,7 +165,7 @@ if [[ "${mode}" == --check ]]; then
         "$(systemctl is-enabled "${host}-health.timer" 2>/dev/null)" == enabled ]]; then
     ok "${host}-health.timer checks these every five minutes"
   else
-    bad "${host}-health.timer is not running, so a disk filling or memory running out is seen only by this test - setup's schedule step installs it"
+    bad "${host}-health.timer is not running, so a disk filling or memory running out is seen only by this test: setup's schedule step installs it"
   fi
   exit 0
 fi

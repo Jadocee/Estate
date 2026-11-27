@@ -37,7 +37,7 @@ context:
     # (authRequestHeaders, and the outpost router leaving out /auth/).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
-    # through with no session at all; a cookie domain hands this host's
+    # through with no session at all. A cookie domain hands this host's
     # session to every name under it, the DMZ's included.
     skip_path_regex: ""
     cookie_domain: ""
@@ -46,7 +46,7 @@ entries:
     # Not Authentik's bootstrap blueprint, which akadmin comes from: applied,
     # it makes a deleted or renamed akadmin again, a superuser with
     # AUTHENTIK_BOOTSTRAP_PASSWORD. The worker runs it as it starts, before it
-    # takes any task, so akadmin exists before this file is first applied;
+    # takes any task, so akadmin exists before this file is first applied.
     # authentik-blueprints.sh keeps its instance disabled after that.
     - model: authentik_blueprints.metaapplyblueprint
       attrs:
@@ -63,7 +63,7 @@ entries:
         identifiers:
           name: System - OAuth2 Provider - Scopes
         required: true
-    # A proxy provider takes its scopes once, when it is saved; one saved
+    # A proxy provider takes its scopes once, when it is saved. One saved
     # before these exist sends the applications no X-authentik-* headers.
     - model: authentik_blueprints.metaapplyblueprint
       attrs:
@@ -84,7 +84,7 @@ entries:
         users: !If [!Find [authentik_core.user, [username, akadmin]], [!Find [authentik_core.user, [username, akadmin]]], []]
     # Jellyfin's SSO plugin admits both and makes jellyfin-admins
     # administrators. The media repository's JELLYFIN_SSO_*_GROUP must name
-    # them; make validate compares the two when it can see both.
+    # them. make validate compares the two when it can see both.
     - model: authentik_core.group
       id: jellyfin-users
       identifiers:
@@ -99,7 +99,7 @@ entries:
     # hand in Authentik, never by an invitation, whose group is
     # jellyfin-users: a leaked link then opens the household's apps at most.
     # akadmin is not put in it, since administering the network is no reason
-    # to read the budget; an administrator who is one of the couple is added
+    # to read the budget. An administrator who is one of the couple is added
     # by hand like the other. No users here, so an apply never changes who is
     # in it. A binding admits the members of the bound group's descendants as
     # well (User.all_groups), so personal sits under no group, which would
@@ -367,7 +367,7 @@ entries:
   jellyfin:
     # Upstream's profile scope, but preferred_username is sso-<username>. The
     # SSO plugin signs that claim in as whichever Jellyfin account bears the
-    # name, ignoring case, and links the two for good; the bare username would
+    # name, ignoring case, and links the two for good. The bare username would
     # let an invitee who chose the name of the media VM's local administrator
     # sign in as it. No local account may be called sso-anything.
     # The rest is upstream's code verbatim, its comment included, and
@@ -439,7 +439,7 @@ entries:
         external_host: !Format [https://mediahub.%s, !Context domain]
     # Until 2026-10-05 Homarr was at home.DOMAIN, and this provider's
     # application was home. An application holds its provider alone, so the
-    # old one goes before the new one takes it; where it never existed, this
+    # old one goes before the new one takes it. Where it never existed, this
     # does nothing. Remove this entry before another application takes the
     # slug home.
     - model: authentik_core.application
@@ -488,7 +488,7 @@ entries:
     # with it. Its provider, Apps VM, is not declared absent: the comparison in
     # authentik-blueprints.sh counts every provider entry as declared, whatever
     # its state, and would look for its router. The outpost drops it at the
-    # next apply, since its list is replaced, so it serves nothing; delete it
+    # next apply, since its list is replaced, so it serves nothing. Delete it
     # by hand under Applications, Providers. Remove this entry before another
     # application takes the slug apps.
     - model: authentik_core.application
@@ -620,7 +620,7 @@ entries:
     # <slug>/, and its discovery document below that, which the personal VM's
     # .env names: rename neither without the other. Every client exchanges one
     # code per sign-in and keeps its own session after it, so authorize offers
-    # nothing but authorization_code; each has the signing key, since Actual
+    # nothing but authorization_code. Each has the signing key, since Actual
     # checks the ID token's signature and linkding checks it against the JWKS.
     - model: authentik_providers_proxy.proxyprovider
       id: provider-budget
@@ -821,7 +821,7 @@ entries:
       attrs: {order: 0}
 
   outpost:
-    # authentik_host is where the outpost sends a browser to sign in; empty,
+    # authentik_host is where the outpost sends a browser to sign in. Empty,
     # the embedded one sends it to http://localhost. Both attributes are
     # replaced rather than merged, so a provider attached here by hand is
     # dropped at the next apply: a new route's provider belongs above. Last,

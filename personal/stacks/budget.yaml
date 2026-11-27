@@ -40,9 +40,9 @@ services:
       ACTUAL_OPENID_CLIENT_SECRET: ${ACTUAL_SSO_CLIENT_SECRET:?ACTUAL_SSO_CLIENT_SECRET must be set in .env}
       ACTUAL_OPENID_SERVER_HOSTNAME: https://budget.${DOMAIN}
       ACTUAL_OPENID_PROVIDER_NAME: Authentik
-      # The first account to sign in owns the server; anyone else Authentik
-      # lets through - the gateway binds this client to the personal group
-      # alone - is made an ordinary user at their first sign-in, and sees
+      # The first account to sign in owns the server. Anyone else Authentik
+      # lets through: the gateway binds this client to the personal group
+      # alone: is made an ordinary user at their first sign-in, and sees
       # only the budgets shared with them.
       ACTUAL_USER_CREATION_MODE: login
       # A session never expires: the household job signs in with one, made
@@ -71,7 +71,7 @@ services:
       apps: {}
     # The bundled scripts/health-check.js asks the same URL, but names it
     # nowhere the gateway's validate.sh can read the path its monitor must
-    # ask; this says it, and fails the same way unless the answer is UP.
+    # ask. This says it, and fails the same way unless the answer is UP.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5006/health').then(r => r.json()).then(j => process.exit(j.status === 'UP' ? 0 : 1), () => process.exit(1))"]
       interval: 30s
@@ -91,7 +91,7 @@ services:
     # Built here from a lock file that pins @actual-app/api to the server's
     # own version: the API runs the budget engine itself, and one release
     # apart it can refuse the server's migrations. The tag says which server
-    # it was built for; bump the server's pin, the lock file and this tag
+    # it was built for. Bump the server's pin, the lock file and this tag
     # together.
     build:
       context: ../tools/household
@@ -116,7 +116,7 @@ services:
       ACTUAL_SERVER_URL: http://actual:5006
       HOUSEHOLD_DATA_DIR: /data
       HOUSEHOLD_CONFIG_DIR: /config
-      # Empty while HOUSEHOLD_MIRROR is false; validate.sh checks each one's
+      # Empty while HOUSEHOLD_MIRROR is false. validate.sh checks each one's
       # shape once it is set.
       HOUSEHOLD_TOKEN: ${HOUSEHOLD_TOKEN:-}
       HOUSEHOLD_SINCE: ${HOUSEHOLD_SINCE:-}
@@ -163,7 +163,7 @@ services:
   # internet, and no address at home, Actual's included.
   up-fetch:
     image: personal-household:26.11.0
-    # Built by make household, as the job's; never fetched from a registry,
+    # Built by make household, as the job's. Never fetched from a registry,
     # where no image of this name is the household's.
     pull_policy: never
     container_name: personal-up-fetch

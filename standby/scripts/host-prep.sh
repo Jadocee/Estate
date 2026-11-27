@@ -78,7 +78,7 @@ echo "Compose: $(docker compose version --short 2>/dev/null || docker compose ve
 # configuration actually changes. These four keys are this script's, at the
 # gateway's values, each set whole: log-opts belongs to the log driver, and an
 # option of another driver's would stop Docker starting. Every other key in
-# daemon.json is the owner's - a data-root on a USB disk, say - and is kept as
+# daemon.json is the owner's: a data-root on a USB disk, say, and is kept as
 # it is: writing the file whole would drop it, and Docker would restart on an
 # empty /var/lib/docker. A file that does not read as one JSON object, or
 # names a key twice, is refused rather than replaced: what it holds would be
@@ -104,7 +104,7 @@ def once(pairs):
 try:
     # Docker decodes the file by its byte order mark, if it has one, as UTF-8
     # or as UTF-16 either way round (moby docker-v29.8.1 daemon/config/
-    # config.go:528-553); a mark it reads is no reason to refuse the file.
+    # config.go:528-553). A mark it reads is no reason to refuse the file.
     # Without one, the file is UTF-8. It is written back as UTF-8.
     with open(sys.argv[1], "rb") as fh:
         raw = fh.read()
@@ -131,11 +131,11 @@ DAEMON
 )" || { rm -f "${candidate}"; exit 1; }
 kept="${merged#*|}"
 if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct — not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated; restarting docker."
+  echo "Docker daemon configuration updated. Restarting docker."
   systemctl restart docker
 fi
 rm -f "${candidate}"
@@ -150,11 +150,11 @@ docker info >/dev/null 2>&1 ||
   { echo "The Docker daemon is not answering: systemctl status docker" >&2; exit 1; }
 backend="$(docker info --format '{{.FirewallBackend.Driver}}' 2>/dev/null)" || backend=""
 if [[ -z "${backend}" || "${backend}" == "<no value>" ]]; then
-  echo "note: this Docker does not report its firewall backend; it predates the nftables"
+  echo "note: this Docker does not report its firewall backend. It predates the nftables"
   echo "      backend, so iptables is the only one it has."
 elif [[ "${backend}" != iptables ]]; then
   echo "Docker's firewall backend is '${backend}', not iptables. standby.nft assumes" >&2
-  echo "iptables; remove any firewall-backend setting and any firewalld, then re-run." >&2
+  echo "iptables. Remove any firewall-backend setting and any firewalld, then re-run." >&2
   exit 1
 else
   echo "Docker's firewall backend: iptables."
@@ -170,14 +170,14 @@ fi
 echo "iptables: ${iptables_version}."
 
 # ip_forward is set here rather than left to Docker, which sets its FORWARD
-# policy to DROP only when it is the one to turn forwarding on; the outcome
+# policy to DROP only when it is the one to turn forwarding on. The outcome
 # should not depend on which ran first after a boot.
 #
 # ip_nonlocal_bind is load-bearing: AdGuard publishes on DNS_VIP, which the
 # gateway holds whenever this host is not MASTER, and Docker binds every
-# published address. Without it that bind fails and the container - and
-# STANDBY_LAN_IP:53 with it - does not start. The cost is that a mistyped
-# address in a publish no longer fails loudly; make smoke checks that
+# published address. Without it that bind fails and the container, and
+# STANDBY_LAN_IP:53 with it. Does not start. The cost is that a mistyped
+# address in a publish no longer fails loudly. make smoke checks that
 # STANDBY_LAN_IP is really on LAN_IF.
 #
 # The socket-buffer ceilings are the gateway's, so the same Unbound is granted
@@ -211,7 +211,7 @@ elif [[ -f "${CMDLINE}" ]]; then
     [[ " ${kept[*]} " == *" ${opt} "* ]] || kept+=("${opt}")
   done
   if [[ "${kept[*]}" != "${words[*]}" ]]; then
-    # One line, as the firmware requires; the original stays beside it.
+    # One line, as the firmware requires. The original stays beside it.
     cp "${CMDLINE}" "${CMDLINE}.$(date +%Y%m%d%H%M%S).bak"
     printf '%s\n' "${kept[*]}" >"${CMDLINE}.new"
     mv -f "${CMDLINE}.new" "${CMDLINE}"
@@ -253,17 +253,17 @@ else
 fi
 
 # rpi-swap's zram is what the rest of the host leans on while AdGuard, held to
-# its limit, rebuilds; the memory budget assumed it.
+# its limit, rebuilds. The memory budget assumed it.
 if swapon --show=NAME --noheadings 2>/dev/null | grep -qx /dev/zram0; then
   echo "zram swap: /dev/zram0 active."
 else
   echo "WARNING: /dev/zram0 is not an active swap device. Raspberry Pi OS trixie" >&2
-  echo "         provides it through rpi-swap (/etc/rpi/swap.conf); without it a" >&2
+  echo "         provides it through rpi-swap (/etc/rpi/swap.conf). Without it a" >&2
   echo "         filter rebuild leaves the rest of the host less headroom." >&2
 fi
 
 # --- resolver and clock ------------------------------------------------------
-# Raspberry Pi OS Lite does not ship systemd-resolved; if it is here, its stub
+# Raspberry Pi OS Lite does not ship systemd-resolved. If it is here, its stub
 # listener would hold 127.0.0.53:53.
 if [[ -n "$(systemctl list-unit-files --no-legend systemd-resolved.service 2>/dev/null)" ]]; then
   mkdir -p /etc/systemd/resolved.conf.d
@@ -282,7 +282,7 @@ if [[ -d /etc/NetworkManager ]]; then
   systemctl reload NetworkManager 2>/dev/null || true
 fi
 
-# This host resolves through its own AdGuard, then a public resolver - never
+# This host resolves through its own AdGuard, then a public resolver, never
 # the gateway: the standby must not depend on the thing it stands in for. The
 # public line is load-bearing, not optional: before the stack exists this host
 # cannot pull the images that would answer it, and after a long power cut a
@@ -298,7 +298,7 @@ RESOLV
 
 # NTP by address, so the clock recovers without DNS: Unbound validates DNSSEC,
 # and after a long power-off its signatures fail against the stale clock until
-# NTP has run - and the clock is one of keepalived's probes. The gateway's
+# NTP has run, and the clock is one of keepalived's probes. The gateway's
 # addresses: time.cloudflare.com and time.google.com, resolved 2026-09-26.
 mkdir -p /etc/systemd/timesyncd.conf.d
 cat >/etc/systemd/timesyncd.conf.d/60-standby.conf <<'NTP'
@@ -318,7 +318,7 @@ systemctl restart systemd-journald 2>/dev/null || true
 
 # --- nothing else may hold :53 ------------------------------------------------
 # dockerd binds the published addresses itself, so it is expected here. Anything
-# else on port 53 - a resolver stub, dnsmasq, avahi - makes AdGuard's bind fail
+# else on port 53 - a resolver stub, dnsmasq, avahi: makes AdGuard's bind fail
 # with EADDRINUSE, and the container with it.
 others="$(ss -H -lnptu 'sport = :53' 2>/dev/null | grep -v '"dockerd"' || true)"
 if [[ -n "${others}" ]]; then
@@ -351,7 +351,7 @@ for entry in "${NETWORKS[@]}"; do
   if docker network inspect "$name" >/dev/null 2>&1; then
     # A bridge name and a subnet are fixed at creation, and Docker changes
     # neither. A network made otherwise would leave every container on it cut
-    # off by standby.nft, or Unbound without its address - so this refuses
+    # off by standby.nft, or Unbound without its address, so this refuses
     # rather than leaving a stack that looks ready.
     have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$name" 2>/dev/null)"
     have_subnet="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$name" 2>/dev/null)"
@@ -375,7 +375,7 @@ done
 # AdGuard checks its work directory at every start and warns unless it is 0700
 # (v1.0.0 internal/permcheck), but never tightens it on a fresh install.
 # compose.yaml mounts the volume with nocopy so that this survives the first
-# start; on a volume made before that, this is the repair. The gateway's
+# start. On a volume made before that, this is the repair. The gateway's
 # host-prep.sh does the same for gw_adguard_work.
 chmod 0700 "$(volume_path sb_adguard_work)"
 

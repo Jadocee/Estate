@@ -2,11 +2,11 @@
 # The packages each host runs outside its containers, at the versions
 # tools/host-packages.txt gives them: Docker's engine and plugins, and the
 # gateway's CrowdSec firewall bouncer, each at an exact version from its
-# vendor's repository and held there; Debian's own at or above a floor, which
+# vendor's repository and held there. Debian's own at or above a floor, which
 # unattended-upgrades keeps them above (tools/host-baseline.sh).
 #
-#   tools/host-packages.sh <dir>                  apply; each setup.sh's packages step
-#   tools/host-packages.sh <dir> --check          report; each smoke.sh reads it
+#   tools/host-packages.sh <dir>                  apply. Each setup.sh's packages step
+#   tools/host-packages.sh <dir> --check          report. Each smoke.sh reads it
 #   tools/host-packages.sh <dir> --pin <package>  print the version it is pinned at
 #
 # <dir> is a host's directory: its name, gateway, standby, media, apps or
@@ -31,7 +31,7 @@
 #
 # Refused: Debian's own Docker, docker.io and the packages beside it, which
 # Docker's replace, unless confirmed at a terminal, which then removes them
-# first; and a pinned package that is newer than its pin, which wants the pin
+# first, and a pinned package that is newer than its pin, which wants the pin
 # moved, not a downgrade nobody chose.
 #
 # --check prints OK, FAIL and note lines, as the smoke tests do, and needs no
@@ -119,7 +119,7 @@ codename="$(. /etc/os-release 2>/dev/null && echo "${VERSION_CODENAME:-}")"
 arch="$(dpkg --print-architecture 2>/dev/null)"
 
 # A package's installed version, in have, empty unless it is installed and
-# configured; held is 1 while dpkg holds it.
+# configured, and held is 1 while dpkg holds it.
 pkg_state() {
   local st
   st="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)"
@@ -180,14 +180,14 @@ if [[ "${mode}" == --check ]]; then
   for src in "${vendors[@]}"; do
     source_def "${src}"
     if [[ ! -e "${KEYRING}" ]]; then
-      bad "${KEYRING}, ${LABEL}'s key, is missing - make packages installs it from tools/apt-keys/${src}.asc"
+      bad "${KEYRING}, ${LABEL}'s key, is missing: make packages installs it from tools/apt-keys/${src}.asc"
     elif ! cmp -s "${KEYS}/${src}.asc" "${KEYRING}"; then
-      bad "${KEYRING} is not the key tools/apt-keys/${src}.asc holds, so apt checks ${LABEL} against another - make packages installs it"
+      bad "${KEYRING} is not the key tools/apt-keys/${src}.asc holds, so apt checks ${LABEL} against another: make packages installs it"
     elif ! cmp -s <(source_text) "${SRCFILE}"; then
       bad "${SRCFILE} is not the source tools/host-packages.sh writes for ${LABEL} - make packages writes it"
     fi
     while IFS= read -r f; do
-      bad "${f} names ${LABEL} as well as ${SRCFILE}: apt fails on one repository under two keys, and warns of one listed twice - make packages moves it aside"
+      bad "${f} names ${LABEL} as well as ${SRCFILE}: apt fails on one repository under two keys, and warns of one listed twice. Make packages moves it aside"
     done < <(other_sources)
   done
 
@@ -197,7 +197,7 @@ if [[ "${mode}" == --check ]]; then
     pkg_state "${pkg}"
     if [[ "${rel}" == ge ]]; then
       if [[ -z "${have}" ]]; then
-        bad "${pkg} is not installed, and tools/host-packages.txt asks for ${ver} or later - make packages installs it"
+        bad "${pkg} is not installed, and tools/host-packages.txt asks for ${ver} or later: make packages installs it"
       elif ! dpkg --compare-versions "${have}" ge "${ver}"; then
         bad "${pkg} is ${have}, under its floor in tools/host-packages.txt, ${ver} - make packages upgrades it"
       else
@@ -280,7 +280,7 @@ update_lists() {
   log="$(mktemp)"
   echo "Fetching apt's package lists"
   if ! apt-get update -q >"${log}" 2>&1 || grep -qE '^(E|W):' "${log}"; then
-    echo "apt-get update reported problems; going on with what it could fetch:" >&2
+    echo "apt-get update reported problems. Going on with what it could fetch:" >&2
     grep -E '^(E|W):' "${log}" | sed 's/^/  /' >&2
   fi
   rm -f "${log}"
@@ -288,7 +288,7 @@ update_lists() {
 (( need_update )) && update_lists
 
 # Each Debian package missing or under its floor, and each vendor package not
-# at its pin; a pin a package has moved past is refused before anything runs.
+# at its pin. A pin a package has moved past is refused before anything runs.
 declare -A floor=()
 debian_want=() vendor_want=() moves=() newer=() hold=()
 for e in "${entries[@]}"; do
@@ -338,7 +338,7 @@ if [[ " ${vendor_want[*]}" == *" docker-ce="* ]]; then
 fi
 if (( ${#debian_docker[@]} )); then
   echo "Debian's own Docker packages are installed: ${debian_docker[*]}. Docker's replace them,"
-  echo "keeping /var/lib/docker and its volumes; every container restarts on the new engine."
+  echo "keeping /var/lib/docker and its volumes. Every container restarts on the new engine."
   reply=n
   [[ -t 0 ]] && read -r -p "Remove Debian's and install Docker's at their pins? [y/N] " reply
   [[ "${reply}" == [yY] ]] || { echo "Nothing was installed." >&2; exit 1; }
@@ -392,7 +392,7 @@ for want in "${vendor_want[@]}"; do
       echo "${pkg} moves from ${have} to ${want#*=}, across a minor release, which live-restore does not"
       echo "hold containers through: stopping the ${#stopped[@]} running, to start them again after it."
       docker stop "${stopped[@]}" >/dev/null ||
-        echo "WARNING: docker stop did not stop them all; going on with the upgrade." >&2
+        echo "WARNING: docker stop did not stop them all. Going on with the upgrade." >&2
     fi
   fi
 done

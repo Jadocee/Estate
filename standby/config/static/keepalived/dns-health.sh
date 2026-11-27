@@ -6,7 +6,7 @@
 #
 # Every probe answers without the WAN: the rewrite is AdGuard's own answer and
 # alive.gw-health is a TTL-0 local-data record in Unbound. A WAN outage fails
-# both nodes alike and must never move DNS_VIP; smoke reports it instead.
+# both nodes alike and must never move DNS_VIP, so smoke.sh reports it instead.
 #
 # TCP, because AdGuard rate-limits UDP only, and a probe that the limiter drops
 # would read as a dead resolver.

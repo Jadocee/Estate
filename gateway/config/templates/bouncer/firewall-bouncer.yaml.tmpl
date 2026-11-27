@@ -1,6 +1,6 @@
 # Host bouncer: enforces CrowdSec decisions in nftables, so a banned address
 # loses DNS, WireGuard, SSH and Squid as well as HTTP. Installed by
-# scripts/bouncer-setup.sh; the LAPI is published on loopback only, on a port
+# scripts/bouncer-setup.sh. The LAPI is published on loopback only, on a port
 # below 1024 that no local account but root can take while CrowdSec is down.
 # bouncer-setup.sh and smoke.sh read the port from api_url.
 mode: nftables
@@ -30,7 +30,7 @@ nftables:
     table: crowdsec
     chain: crowdsec-chain
     priority: -20
-  # Off with IPv6 itself (AGENTS.md §7.2); until it is on, a v6 decision is
+  # Off with IPv6 itself (AGENTS.md §7.2). Until it is on, a v6 decision is
   # not enforced here.
   ipv6:
     enabled: false

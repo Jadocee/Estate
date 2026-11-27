@@ -3,7 +3,7 @@
 #
 # Modelled on the gateway's validate.sh, and held to its rule: every check here
 # enforces something recorded in AGENTS.md or has caught a real failure. Do not
-# disable a check to make a change pass; change the check, and say why.
+# disable a check to make a change pass. Change the check, and say why.
 #
 # What it cannot see from here is the gateway. That the image pins, gateway.conf,
 # dns-health.sh, lib.sh, render.sh and the VRRP parameters match the Pi 4's is
@@ -44,7 +44,7 @@ required=(
 )
 
 # Tested against the FILE, not the environment: an exported value would
-# otherwise satisfy this check while .env - the thing Compose reads - lacks it.
+# otherwise satisfy this check while .env, the thing Compose reads, lacks it.
 for var in "${required[@]}"; do
   if ! grep -qE "^[[:space:]]*${var}=." .env; then
     bad "${var} is missing or empty in .env"
@@ -61,7 +61,7 @@ done
 # AdGuard's setup refuses a password under 8 characters (422), so adguard-setup.sh
 # would stop with the wizard still open.
 if [[ -n "${ADGUARD_PASSWORD:-}" && ${#ADGUARD_PASSWORD} -lt 8 ]]; then
-  bad "ADGUARD_PASSWORD is ${#ADGUARD_PASSWORD} characters; AdGuard's setup requires at least 8"
+  bad "ADGUARD_PASSWORD is ${#ADGUARD_PASSWORD} characters. AdGuard's setup requires at least 8"
 fi
 # This account is copied into the gateway's .env as STANDBY_ADGUARD_*, and the
 # gateway's Compose interpolates '$' when it hands them to the sync, while the
@@ -74,12 +74,12 @@ for var in ADGUARD_USER ADGUARD_PASSWORD; do
 done
 # Basic authentication splits user from password at the first colon.
 if [[ "${ADGUARD_USER:-}" == *:* ]]; then
-  bad "ADGUARD_USER contains ':' — HTTP basic authentication cannot carry it, so no script could log in"
+  bad "ADGUARD_USER contains ':'. HTTP basic authentication cannot carry it, so no script could log in"
 fi
 
 # ---------------------------------------------------------------------------
 # The addresses. These must agree with the gateway's .env, which applies the
-# same rules from its side; a collision with a host that already exists is an
+# same rules from its side. A collision with a host that already exists is an
 # ARP fight rather than an error, so what can be proved is proved here.
 # ---------------------------------------------------------------------------
 if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" \
@@ -109,7 +109,7 @@ elif lan.version != 4 or lan.prefixlen != 24:
 
 admin = network("ADMIN_SUBNET")
 if admin is None:
-    out.append("FAIL ADMIN_SUBNET %r is not a network - the firewall's SSH grant names it"
+    out.append("FAIL ADMIN_SUBNET %r is not a network: the firewall's SSH grant names it"
                % env.get("ADMIN_SUBNET", ""))
 
 addr = {}
@@ -121,19 +121,19 @@ for name in ("STANDBY_LAN_IP", "DNS_VIP", "PI_LAN_IP", "ROUTER_IP"):
         out.append("FAIL %s %r is not an address" % (name, raw))
         continue
     if a.version != 4:
-        out.append("FAIL %s is %s - IPv6 is disabled end to end" % (name, a))
+        out.append("FAIL %s is %s: IPv6 is disabled end to end" % (name, a))
         continue
     addr[name] = a
     if lan is not None:
         if a not in lan:
-            out.append("FAIL %s %s is outside LAN_SUBNET %s - it must be reachable on the link, with no "
+            out.append("FAIL %s %s is outside LAN_SUBNET %s: it must be reachable on the link, with no "
                        "router in the path" % (name, a, lan))
         elif a in (lan.network_address, lan.broadcast_address):
             out.append("FAIL %s %s is the network or broadcast address of %s" % (name, a, lan))
     # PI_LAN_IP stands for every WireGuard peer and every masqueraded container
     # on the Pi as well as the Pi itself, so it must never carry admin trust.
     if name != "ROUTER_IP" and admin is not None and a in admin:
-        out.append("FAIL %s %s is inside ADMIN_SUBNET %s - membership of that range is the credential "
+        out.append("FAIL %s %s is inside ADMIN_SUBNET %s: membership of that range is the credential "
                    "for SSH here and chain-admin on the gateway, and no node is an administrator"
                    % (name, a, admin))
 
@@ -141,7 +141,7 @@ names = [n for n in ("STANDBY_LAN_IP", "DNS_VIP", "PI_LAN_IP", "ROUTER_IP") if n
 for i, a in enumerate(names):
     for b in names[i + 1:]:
         if addr[a] == addr[b]:
-            out.append("FAIL %s and %s are the same address (%s) - two hosts answering ARP for one address "
+            out.append("FAIL %s and %s are the same address (%s): two hosts answering ARP for one address "
                        "is an outage, not an error" % (a, b, addr[a]))
 
 # The gateway's IoT network, when it has one (its docs/09-iot.md): the router
@@ -160,7 +160,7 @@ if iot:
 if net is not None:
     rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
     if net.version != 4:
-        out.append("FAIL IOT_SUBNET is %s - IPv6 is disabled end to end" % net)
+        out.append("FAIL IOT_SUBNET is %s: IPv6 is disabled end to end" % net)
     elif not any(net.subnet_of(r) for r in rfc1918):
         out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 - the "
                    "router's segment is private, and a public range is somebody's internet" % net)
@@ -226,7 +226,7 @@ else
 fi
 
 # Some checks answer only about the machine they run on. They run on the
-# standby itself - STANDBY_LAN_IP assigned here - and say "not checked"
+# standby itself, STANDBY_LAN_IP assigned here, and say "not checked"
 # anywhere else rather than failing for reasons that say nothing about the files.
 ON_TARGET=0
 if command -v ip >/dev/null && [[ -n "${STANDBY_LAN_IP:-}" ]] &&
@@ -236,7 +236,7 @@ fi
 
 # ip_nonlocal_bind is what lets AdGuard publish DNS_VIP while the Pi 4 holds
 # it: Docker binds every published address, and a failed bind stops the whole
-# container - STANDBY_LAN_IP:53 with it. On a fresh standby setup.sh runs this
+# container. STANDBY_LAN_IP:53 with it. On a fresh standby setup.sh runs this
 # before the host step that sets it, so a 0 is a failure only once host-prep.sh
 # has written its sysctl file. Before then make up still fails loudly, at that
 # bind, and smoke.sh fails a 0 whenever it runs.
@@ -245,22 +245,22 @@ if [[ ${ON_TARGET} -eq 1 ]]; then
   if [[ "${nonlocal}" == 1 ]]; then
     pass "net.ipv4.ip_nonlocal_bind is 1, so AdGuard can publish DNS_VIP while the Pi 4 holds it"
   elif [[ -n "$(ip -4 -o addr show to "${DNS_VIP:-}" 2>/dev/null)" ]]; then
-    note "this standby holds DNS_VIP now, but net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable} —"
-    printf '      sb-adguardhome will fail to start once the Pi 4 takes it back; run scripts/host-prep.sh\n'
+    note "this standby holds DNS_VIP now, but net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable}:"
+    printf '      sb-adguardhome will fail to start once the Pi 4 takes it back. Run scripts/host-prep.sh\n'
   elif [[ ! -f /etc/sysctl.d/99-standby.conf ]]; then
-    note "net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable}; host-prep.sh (the host step, next) sets it —"
+    note "net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable}. host-prep.sh (the host step, next) sets it:"
     printf '      required before make up\n'
   else
-    bad "net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable} and DNS_VIP is not on this host — the next"
+    bad "net.ipv4.ip_nonlocal_bind is ${nonlocal:-unreadable} and DNS_VIP is not on this host: the next"
     printf '      start of sb-adguardhome fails to bind it and takes %s:53 down too.\n' "${STANDBY_LAN_IP}"
     printf '      Run scripts/host-prep.sh before make up\n'
   fi
 else
-  note "ip_nonlocal_bind and keepalived -t not checked — this is not the standby (${STANDBY_LAN_IP:-STANDBY_LAN_IP} is not assigned here)"
+  note "ip_nonlocal_bind and keepalived -t not checked: this is not the standby (${STANDBY_LAN_IP:-STANDBY_LAN_IP} is not assigned here)"
 fi
 
 # Compose strips a trailing ' # comment' and surrounding quotes from an
-# unquoted value; load_env deliberately does not, so that secrets survive
+# unquoted value. load_env deliberately does not, so that secrets survive
 # intact. A value where the two would disagree is rejected rather than
 # silently meaning different things to the validator and to the containers.
 while IFS= read -r line; do
@@ -275,7 +275,7 @@ while IFS= read -r line; do
 done < .env
 
 # ---------------------------------------------------------------------------
-# Compose. setup.sh's preflight insists on Docker before this runs; run by hand
+# Compose. setup.sh's preflight insists on Docker before this runs. Run by hand
 # on a machine without it, the file cannot be read and this says so.
 # ---------------------------------------------------------------------------
 RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2; exit 1; }
@@ -294,13 +294,13 @@ undigested="$(grep -hE '^[[:space:]]+image:' compose.yaml |
               sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+#.*$//' |
               grep -vE '^sb-[a-z0-9-]+:' | grep -vE '@sha256:[0-9a-f]{64}$' | sort -u | xargs)"
 if [[ -n "${undigested}" ]]; then
-  bad "pulled with no digest: ${undigested} — pin each as name:tag@sha256:<index digest>, as docker buildx imagetools inspect name:tag gives it"
+  bad "pulled with no digest: ${undigested}. Pin each as name:tag@sha256:<index digest>, as docker buildx imagetools inspect name:tag gives it"
 else
   pass "every image pulled is pinned by its tag and its index digest"
 fi
 
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  note "compose.yaml NOT checked — docker and its compose plugin are not installed (sudo ./scripts/host-prep.sh prints how)"
+  note "compose.yaml NOT checked: docker and its compose plugin are not installed (sudo ./scripts/host-prep.sh prints how)"
 elif ! compose config >/dev/null 2>&1; then
   bad "compose configuration invalid:"
   compose config 2>&1 | sed 's/^/      /' | head -n 20
@@ -345,13 +345,13 @@ for p in ports:
     host = p.get("host_ip") or ""
     have.add((host, int(p.get("target") or 0), p.get("protocol") or "tcp"))
     if host in ("", "0.0.0.0", "::"):
-        problems.append("sb-adguardhome publishes %s/%s on every host address - each entry must name "
+        problems.append("sb-adguardhome publishes %s/%s on every host address, each entry must name "
                         "STANDBY_LAN_IP or DNS_VIP" % (p.get("published"), p.get("protocol")))
     elif host not in (standby, vip):
         problems.append("sb-adguardhome publishes %s/%s on %s, which is neither STANDBY_LAN_IP nor DNS_VIP"
                         % (p.get("published"), p.get("protocol"), host))
     if int(p.get("target") or 0) in (3000, 3443) and host != standby:
-        problems.append("sb-adguardhome's admin port %s is published on %s - only STANDBY_LAN_IP, where "
+        problems.append("sb-adguardhome's admin port %s is published on %s, only STANDBY_LAN_IP, where "
                         "the firewall admits the Pi to 3443 alone" % (p.get("target"), host or "every address"))
 for want in ((standby, 53, "udp"), (standby, 53, "tcp"), (vip, 53, "udp"), (vip, 53, "tcp"),
              (standby, 3000, "tcp"), (standby, 3443, "tcp")):
@@ -362,13 +362,13 @@ for want in ((standby, 53, "udp"), (standby, 53, "tcp"), (vip, 53, "udp"), (vip,
 # probe times out, rather than being killed and restarted.
 mem, swap = agh.get("mem_limit"), agh.get("memswap_limit")
 if not mem:
-    problems.append("sb-adguardhome has no mem_limit - a filter rebuild can take the whole host, keepalived included")
+    problems.append("sb-adguardhome has no mem_limit: a filter rebuild can take the whole host, keepalived included")
 elif str(swap) != str(mem):
-    problems.append("sb-adguardhome's memswap_limit (%s) differs from mem_limit (%s) - it would swap into "
+    problems.append("sb-adguardhome's memswap_limit (%s) differs from mem_limit (%s): it would swap into "
                     "zram and fail its probes slowly instead" % (swap, mem))
 work = [v for v in agh.get("volumes") or [] if v.get("target") == "/opt/adguardhome/work"]
 if not work or not (work[0].get("volume") or {}).get("nocopy"):
-    problems.append("sb-adguardhome mounts /opt/adguardhome/work without nocopy - on a fresh volume Docker "
+    problems.append("sb-adguardhome mounts /opt/adguardhome/work without nocopy: on a fresh volume Docker "
                     "copies the image's 0755 directory over the 0700 host-prep.sh sets, and AdGuard warns "
                     "about it at every start")
 if work:
@@ -384,10 +384,10 @@ if work:
 nets = unbound.get("networks") or {}
 got = [(n or {}).get("ipv4_address") for n in nets.values()]
 if UNBOUND not in got:
-    problems.append("sb-unbound's address is %r, not %s - AdGuard's upstream (%s:53, mirrored from the "
+    problems.append("sb-unbound's address is %r, not %s: AdGuard's upstream (%s:53, mirrored from the "
                     "gateway) and keepalived's probe both name that address" % (got, UNBOUND, UNBOUND))
 if unbound.get("ports"):
-    problems.append("sb-unbound publishes ports - it answers only AdGuard, never the LAN")
+    problems.append("sb-unbound publishes ports: it answers only AdGuard, never the LAN")
 
 # unbound.conf includes gateway.conf by its path inside the container, so the
 # include and the mount have to name the same file.
@@ -413,13 +413,13 @@ SVCPY
   if [[ "${svc}" == CLEAN ]]; then
     pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, keeps its work volume's 0700, and Unbound sits at 172.28.1.53"
   elif [[ "${svc}" == UNREADABLE ]]; then
-    bad "could not read the services from 'docker compose config' — their addresses and limits are unverified"
+    bad "could not read the services from 'docker compose config': their addresses and limits are unverified"
   else
     bad "the Compose services are wrong, or the check itself failed:"
     printf '%s\n' "${svc}" | sed 's/^/      /'
   fi
   # Docker's default capabilities include NET_RAW, which crafts packets on
-  # every network a container shares; neither service opens a raw socket.
+  # every network a container shares. Neither service opens a raw socket.
   # Each has a PID limit, at most 2048, as every service on the Pi does.
   caps="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
 import json, sys
@@ -450,7 +450,7 @@ CAPSPY
   if [[ "${caps}" == CLEAN ]]; then
     pass "every service drops NET_RAW, adds no capability that reaches the network or the host, and has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${caps}" == UNREADABLE ]]; then
-    bad "could not read the services from 'docker compose config' — their capabilities are unverified"
+    bad "could not read the services from 'docker compose config': their capabilities are unverified"
   else
     bad "a service keeps or adds a capability it should not:"
     printf '%s\n' "${caps}" | sed 's/^/      /'
@@ -471,7 +471,7 @@ else
   sed 's/^/      /' "${RENDERED}/.err"
 fi
 for out in keepalived/keepalived.conf nftables/standby.nft network/12-lan.network; do
-  [[ -s "${RENDERED}/${out}" ]] || bad "${out} did not render — the step that installs it has nothing to install"
+  [[ -s "${RENDERED}/${out}" ]] || bad "${out} did not render: the step that installs it has nothing to install"
 done
 
 # `nft -c` opens a netlink socket, so it needs root even to parse. setup.sh
@@ -491,11 +491,11 @@ elif command -v nft >/dev/null; then
   fi
   case "${nft_rc}" in
     0)   pass "standby.nft parses" ;;
-    200) note "standby.nft syntax NOT checked — nft -c needs root and passwordless sudo is unavailable; run 'sudo ./scripts/validate.sh' to include it" ;;
+    200) note "standby.nft syntax NOT checked: nft -c needs root and passwordless sudo is unavailable. Run 'sudo ./scripts/validate.sh' to include it" ;;
     *)   bad "standby.nft is invalid:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
 else
-  note "standby.nft syntax NOT checked — nft is not installed"
+  note "standby.nft syntax NOT checked: nft is not installed"
 fi
 
 # ---------------------------------------------------------------------------
@@ -517,12 +517,12 @@ pi, standby, vip, lan_if = (os.environ[k] for k in ("PI_LAN_IP", "STANDBY_LAN_IP
 out = []
 
 # The file as nftables 1.0.9 reads it, through the gateway's scanner: a quoted
-# string runs to the next double quote, newlines included; `#` outside one
-# comments to the end of the line; a backslash before a newline joins two
-# lines; a newline or `;` ends a statement, except inside braces, where a set
+# string runs to the next double quote, newlines included. `#` outside one
+# comments to the end of the line. A backslash before a newline joins two
+# lines. A newline or `;` ends a statement, except inside braces, where a set
 # may run over several lines. Each rule is judged as the one statement nft
-# loads, however it is laid out. A statement this does not model - a command
-# outside a table block, an include, a variable - leaves every result below
+# loads, however it is laid out. A statement this does not model: a command
+# outside a table block, an include, a variable: leaves every result below
 # unverified, which fails.
 class Unread(Exception):
     pass
@@ -564,13 +564,13 @@ def words(group):
 
 def render(items):
     def group(g):
-        # A set's members run on after a comma; an anonymous chain's rules do not.
+        # A set's members run on after a comma. An anonymous chain's rules do not.
         sep = " " if all(str(st[-1]).endswith(",") for st in g[:-1]) else "; "
         return "{ %s }" % sep.join(render(st) for st in g)
     return " ".join(group(x) if isinstance(x, Group) else x for x in items).replace(" ,", ",")
 
 def elements(group):
-    # A set's members, comma-separated; one with more than a value (a
+    # A set's members, comma-separated. One with more than a value (a
     # concatenation, a per-element timeout) stays whole and fails to parse.
     return [e.strip().strip('"') for e in " ".join(words(group)).replace(" ,", ",").split(",")
             if e.strip()]
@@ -649,7 +649,7 @@ def read(path):
         if head in ("define", "redefine", "undefine"):
             continue
         if st[:2] == ["flush", "ruleset"]:
-            out.append("FAIL standby.nft flushes the ruleset - Docker's own tables would go with it, and every "
+            out.append("FAIL standby.nft flushes the ruleset: Docker's own tables would go with it, and every "
                        "published port and container route with them")
             TABLES.clear()
             continue
@@ -672,7 +672,7 @@ def read(path):
         elif head in ("add", "insert", "replace", "delete", "flush", "create", "destroy", "reset") and \
                 len(st) > 2 and st[1] in ("rule", "chain", "set", "map", "element") and \
                 target(st[2:]) != ("inet", "standby"):
-            out.append("FAIL standby.nft runs '%s' on table %s %s - it may own only table inet standby; at boot, "
+            out.append("FAIL standby.nft runs '%s' on table %s %s: it may own only table inet standby. At boot, "
                        "before Docker has made its tables, nft refuses the whole file for that command and leaves "
                        "no table inet standby at all" % ((render(st),) + target(st[2:])))
         else:
@@ -693,7 +693,7 @@ except (IndexError, OSError) as e:
 if not touched:
     out.append("FAIL standby.nft declares no table")
 for family, name in sorted(touched - {("inet", "standby")}):
-    out.append("FAIL standby.nft touches table %s %s - it may own only table inet standby" % (family, name))
+    out.append("FAIL standby.nft touches table %s %s: it may own only table inet standby" % (family, name))
 
 own = TABLES.get(("inet", "standby"), dict(chains={}, sets={}))
 CHAINS = own["chains"]
@@ -712,7 +712,7 @@ def first(rules, pred):
 
 def number(v):
     # As nft's scanner reads one: hex after 0x, octal after any other leading
-    # 0, decimal else; None for a name.
+    # 0, decimal else. None for a name.
     if re.fullmatch(r"0[xX][0-9a-fA-F]+", v):
         return int(v, 16)
     if re.fullmatch(r"0[0-7]*|[1-9]\d*", v):
@@ -721,7 +721,7 @@ def number(v):
 
 def vrrp(r):
     # A protocol match that takes VRRP, however nft is given it - 112, 0x70,
-    # 0160 or vrrp, alone or in a set - and does not negate it.
+    # 0160 or vrrp, alone or in a set, and does not negate it.
     for m in re.finditer(r"\b(?:ip protocol|meta l4proto)\s+(?:(!=\s*|ne\s+)|(?:==\s*|eq\s+))?(\{[^}]*\}|\S+)", r):
         if not m.group(1) and any(v == "vrrp" or number(v) == 112 for v in re.split(r"[\s,{}]+", m.group(2)) if v):
             return True
@@ -763,7 +763,7 @@ def only_to(r, addr):
 inp, fwd = chain("input"), chain("forward")
 for label in ("input", "forward"):
     if label in CHAINS and CHAINS[label]["policy"] != "drop":
-        out.append("FAIL chain %s has no 'policy drop' - every exception below it is advisory" % label)
+        out.append("FAIL chain %s has no 'policy drop': every exception below it is advisory" % label)
 # The checks below read the chains named input and forward, so each must be
 # the one base chain on its namesake's hook: nft runs every base chain on a
 # hook, and a drop in one this check does not read, such as of VRRP, is final.
@@ -804,7 +804,7 @@ for r in fwd:
         out.append("FAIL forward grants by host destination, which after Docker's DNAT matches nothing: %s" % r)
 dnat = [r for r in fwd if "ct status dnat" in r and r.endswith("accept")]
 if "forward" in CHAINS and not any(dport(r, 53) for r in dnat):
-    out.append("FAIL forward has no 'ct status dnat' accept for DNS (dport 53) - the LAN cannot reach AdGuard")
+    out.append("FAIL forward has no 'ct status dnat' accept for DNS (dport 53): the LAN cannot reach AdGuard")
 for r in dnat:
     if 'iifname "%s"' % lan_if not in r:
         out.append("FAIL a published-port grant is not scoped iifname \"%s\": %s" % (lan_if, r))
@@ -835,7 +835,7 @@ if want:
     for r in dnat:
         got = sources(r) if dport(r, 53) else want
         if got != want:
-            out.append("FAIL forward admits DNS from %s, not %s alone - scripts/dns-clients.sh derives whom "
+            out.append("FAIL forward admits DNS from %s, not %s alone: scripts/dns-clients.sh derives whom "
                        "AdGuard answers, as the set dns_clients: %s"
                        % (", ".join(map(str, sorted(got))) if got else "any source",
                           " and ".join(map(str, sorted(want))), r))
@@ -908,7 +908,7 @@ for r in fwd:
         out.append("FAIL forward admits AdGuard's plain-HTTP port 3000, where the sync's Basic "
                    "authentication would cross the LAN in clear: %s" % r)
 if "forward" in CHAINS and not any(dport(r, 3443) and "ip saddr %s " % pi in r + " " for r in dnat):
-    out.append("FAIL forward has no 'ct status dnat' accept for tcp dport 3443 from %s - the gateway's "
+    out.append("FAIL forward has no 'ct status dnat' accept for tcp dport 3443 from %s: the gateway's "
                "sync cannot reach AdGuard's API" % pi)
 
 # SSH from PI_LAN_IP means a jump through the Pi, which names STANDBY_LAN_IP.
@@ -920,7 +920,7 @@ for r in inp:
     if any(e.endswith("accept") and covers(e, 22) and tcp(e) and matches(e, r"ct state", ["new"]) and
            matches(e, r"iif(?:name)?", [lan_if]) and admits(e, pi) and not only_to(e, standby)
            for e in entries(r)):
-        out.append("FAIL input admits SSH from %s at more than 'ip daddr %s' - at DNS_VIP that source is "
+        out.append("FAIL input admits SSH from %s at more than 'ip daddr %s': at DNS_VIP that source is "
                    "every VPN peer and container the Pi masquerades: %s" % (pi, standby, r))
 print("\n".join(out))
 NFTPY
@@ -938,7 +938,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # keepalived.conf: what this standby's instance must say that the gateway's does
-# not. The shared parameters are compared from the gateway; these are the ones
+# not. The shared parameters are compared from the gateway. These are the ones
 # that would make this node fight the Pi rather than stand behind it.
 # ---------------------------------------------------------------------------
 KA_CONF="${RENDERED}/keepalived/keepalived.conf"
@@ -1011,11 +1011,11 @@ fi
 if [[ ! -s "${KA_CONF}" ]]; then
   :
 elif [[ ${ON_TARGET} -ne 1 ]]; then
-  note "keepalived.conf NOT tested with keepalived -t — that runs only on the standby itself"
+  note "keepalived.conf NOT tested with keepalived -t: that runs only on the standby itself"
 elif ! command -v keepalived >/dev/null; then
-  note "keepalived.conf NOT tested — keepalived is not installed yet (make failover installs it)"
+  note "keepalived.conf NOT tested: keepalived is not installed yet (make failover installs it)"
 elif [[ ! -f /etc/keepalived/dns-health.sh ]]; then
-  note "keepalived.conf NOT tested — keepalived -t needs /etc/keepalived/dns-health.sh (make failover installs it)"
+  note "keepalived.conf NOT tested: keepalived -t needs /etc/keepalived/dns-health.sh (make failover installs it)"
 else
   ka_out=""
   if [[ $EUID -eq 0 ]]; then
@@ -1027,23 +1027,23 @@ else
   fi
   case "${ka_rc}" in
     0)   pass "keepalived accepts the rendered keepalived.conf, interface and script security included" ;;
-    200) note "keepalived.conf NOT tested — its script-security test needs root and passwordless sudo is unavailable" ;;
+    200) note "keepalived.conf NOT tested: its script-security test needs root and passwordless sudo is unavailable" ;;
     *)   bad "keepalived rejects the rendered keepalived.conf (exit ${ka_rc}):"
          printf '%s\n' "${ka_out}" | sed 's/^/      /' | head -n 20 ;;
   esac
-  # The installed probe is the one keepalived runs; the checkout's is the one
+  # The installed probe is the one keepalived runs. The checkout's is the one
   # the gateway proves identical to its own.
   if cmp -s config/static/keepalived/dns-health.sh /etc/keepalived/dns-health.sh; then
     pass "the installed dns-health.sh is the checkout's"
   else
-    bad "/etc/keepalived/dns-health.sh differs from the checkout's — run make failover"
+    bad "/etc/keepalived/dns-health.sh differs from the checkout's: run make failover"
   fi
 fi
 
 NETWORKD="${RENDERED}/network/12-lan.network"
 if [[ -s "${NETWORKD}" ]]; then
   if ! grep -qx 'KeepConfiguration=static' "${NETWORKD}"; then
-    bad "12-lan.network lacks KeepConfiguration=static — networkd deletes DNS_VIP whenever it reconfigures ${LAN_IF}"
+    bad "12-lan.network lacks KeepConfiguration=static: networkd deletes DNS_VIP whenever it reconfigures ${LAN_IF}"
   elif ! grep -qx "Address=${STANDBY_LAN_IP}/24" "${NETWORKD}"; then
     bad "12-lan.network does not give ${LAN_IF} Address=${STANDBY_LAN_IP}/24"
   else
@@ -1076,7 +1076,7 @@ def resolve(value):
 
 # Rows of "name|subnet|bridge", or the gateway's "name|subnet|internal|bridge":
 # the bridge is the last field either way. A literal bridge.name= option counts
-# too; one that names a shell variable is the loop over those rows.
+# too. One that names a shell variable is the loop over those rows.
 declared = set()
 block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
 if block:
@@ -1106,7 +1106,7 @@ for name in sorted(named - declared):
     problems.append("%s is matched in standby.nft.tmpl but host-prep.sh creates no such bridge" % name)
 for name in sorted(declared):
     if len(name) > 15:
-        problems.append("%s is %d characters; the kernel caps an interface name at 15" % (name, len(name)))
+        problems.append("%s is %d characters. The kernel caps an interface name at 15" % (name, len(name)))
 
 nets = []
 for cidr in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}\b", prep):
@@ -1133,11 +1133,11 @@ fi
 # The files the containers and keepalived read as they are, never rendered.
 # ---------------------------------------------------------------------------
 # A malformed line drops that list silently: AdGuard simply never blocks what it
-# would have blocked. Five lists is a ceiling for 512 MB; the rule budget itself
+# would have blocked. Five lists is a ceiling for 512 MB. The rule budget itself
 # is measured by smoke.sh once the lists have downloaded.
 FILTERS=config/static/adguard/filters.tsv
 if [[ ! -f "${FILTERS}" ]]; then
-  bad "${FILTERS} is missing — adguard-setup.sh has no blocklists to apply, and the standby blocks nothing"
+  bad "${FILTERS} is missing: adguard-setup.sh has no blocklists to apply, and the standby blocks nothing"
 else
   filter_problems="$(awk -F'\t' '
     /^[[:space:]]*(#|$)/ { next }
@@ -1150,9 +1150,9 @@ else
     bad "${FILTERS} has malformed entries:"
     printf '%s\n' "${filter_problems}"
   elif (( lists == 0 )); then
-    bad "${FILTERS} lists no blocklists — the standby would block nothing"
+    bad "${FILTERS} lists no blocklists: the standby would block nothing"
   elif (( lists > 5 )); then
-    bad "${FILTERS} lists ${lists} blocklists; at most 5 fit this standby's memory, and each is rebuilt in full"
+    bad "${FILTERS} lists ${lists} blocklists. At most 5 fit this standby's memory, and each is rebuilt in full"
   else
     pass "${lists} AdGuard blocklist(s) well formed, within the standby's limit of 5"
   fi
@@ -1160,7 +1160,7 @@ fi
 
 HEALTH=config/static/keepalived/dns-health.sh
 if [[ ! -f "${HEALTH}" ]]; then
-  bad "${HEALTH} is missing — failover-setup.sh installs it as every keepalived probe"
+  bad "${HEALTH} is missing: failover-setup.sh installs it as every keepalived probe"
 elif [[ ! -x "${HEALTH}" ]]; then
   bad "${HEALTH} is not executable"
 else
@@ -1168,29 +1168,29 @@ else
 fi
 for conf in config/static/unbound/gateway.conf config/static/unbound/unbound.conf; do
   if [[ ! -r "${conf}" ]]; then
-    bad "${conf} is missing or unreadable — sb-unbound mounts it"
+    bad "${conf} is missing or unreadable: sb-unbound mounts it"
   fi
 done
 if [[ -r config/static/unbound/gateway.conf ]] &&
    ! grep -q 'alive\.gw-health\. 0 IN A 127\.0\.0\.53' config/static/unbound/gateway.conf; then
-  bad "config/static/unbound/gateway.conf has no TTL-0 alive.gw-health record — keepalived's Unbound probe always fails"
+  bad "config/static/unbound/gateway.conf has no TTL-0 alive.gw-health record: keepalived's Unbound probe always fails"
 elif [[ -r config/static/unbound/gateway.conf ]]; then
   pass "gateway.conf carries the TTL-0 alive.gw-health record the Unbound probe asks for"
 fi
 
 # ---------------------------------------------------------------------------
-# ALERT_URL usually carries its own credential - an ntfy topic is the password.
+# ALERT_URL usually carries its own credential: an ntfy topic is the password.
 # Over http that is readable by anything on the path, and the alert exists for
 # the moment the Pi 4 is already down.
 # ---------------------------------------------------------------------------
 if [[ -n "${ALERT_URL:-}" ]]; then
   case "${ALERT_URL}" in
     https://*) pass "ALERT_URL is https" ;;
-    *) bad "ALERT_URL is not https — it usually carries a topic or token, which"
+    *) bad "ALERT_URL is not https: it usually carries a topic or token, which"
        printf '      would be sent in clear\n' ;;
   esac
 else
-  note "ALERT_URL unset — a takeover of DNS_VIP, and a failed smoke test, tell nobody"
+  note "ALERT_URL unset: a takeover of DNS_VIP, and a failed smoke test, tell nobody"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1200,7 +1200,7 @@ fi
 # (healthchecks v4.4 hc/api/urls.py), and hands it to curl's config on stdin
 # inside quotes, where a quote or '#' in the host sends every ping to the
 # server's root instead. An '@' is refused only before the path, where it
-# would make what follows it the host; in the path curl sends it as path.
+# would make what follows it the host. In the path curl sends it as path.
 #
 # It is the alert that does not depend on the house, so its host must not be in
 # it (invariant 4): a name under DOMAIN is AdGuard's rewrite to the gateway,
@@ -1252,9 +1252,9 @@ HOMEPY
 )"
 fi
 if [[ -z "${HEARTBEAT_URL:-}" ]]; then
-  note "HEARTBEAT_URL unset — this standby off, a power cut and a WAN outage tell nobody"
+  note "HEARTBEAT_URL unset: this standby off, a power cut and a WAN outage tell nobody"
 elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
-  bad "HEARTBEAT_URL is not https — the check's UUID would cross the internet in clear, and"
+  bad "HEARTBEAT_URL is not https: the check's UUID would cross the internet in clear, and"
   printf '      anyone on the path could report this standby healthy with it\n'
 elif [[ ! "${HEARTBEAT_URL}" =~ ${heartbeat_shape} ]]; then
   bad "HEARTBEAT_URL is not a ping URL heartbeat.sh can extend: it needs a path with no empty segment,"
@@ -1263,7 +1263,7 @@ elif [[ "${HEARTBEAT_URL%/}" =~ /(fail|start|log|[0-9]+)$ ]]; then
   bad "HEARTBEAT_URL ends in /${BASH_REMATCH[1]}, a healthchecks endpoint: give the check's own URL,"
   printf '      to which heartbeat.sh adds /fail and /log itself\n'
 elif [[ "${heartbeat_home}" != outside ]]; then
-  bad "HEARTBEAT_URL's host ${heartbeat_home:-could not be read} — a check in the house goes"
+  bad "HEARTBEAT_URL's host ${heartbeat_home:-could not be read}: a check in the house goes"
   printf '      down with the gateway, the power and the WAN it is there to report (invariant 4)\n'
 else
   pass "HEARTBEAT_URL is an https ping URL, which standby-heartbeat.timer pings every five minutes"
@@ -1365,7 +1365,7 @@ for body in re.findall(r"<<'?[A-Z]+'?\n(.*?)\n[A-Z]+\n", text, re.S):
         elif (line.startswith("OnFailure=") or line == "${ONFAILURE}") and section != "[Unit]":
             problems.append("OnFailure appears in %s, where systemd ignores it" % (section or "no section"))
 if not units:
-    problems.append("no unit in schedule.sh carries OnFailure - the scan is broken, or nothing alerts")
+    problems.append("no unit in schedule.sh carries OnFailure: the scan is broken, or nothing alerts")
 print("\n".join(problems))
 ONFAILPY
 )"
@@ -1381,7 +1381,7 @@ fi
 # not deliberately outside it, is a step someone will forget to run.
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced or called by other scripts, and the
-# work the timers run - standby-watch.sh from standby-watch.timer, heartbeat.sh
+# work the timers run. standby-watch.sh from standby-watch.timer, heartbeat.sh
 # from standby-heartbeat.timer, alert.sh from standby-alert@.service. smoke.sh
 # and validate.sh are steps of their own.
 outside=(lib.sh dns-clients.sh render.sh setup.sh alert.sh standby-watch.sh heartbeat.sh)

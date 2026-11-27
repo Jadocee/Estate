@@ -3,7 +3,7 @@
 # and puts the previous table back unless 'keep' is typed from a session that
 # still works. Any failure or signal before then also puts it back.
 #
-#   --check   render and check only; exit 0 when it matches what is loaded
+#   --check   render and check only. Exit 0 when it matches what is loaded
 #             and what the next boot loads
 #
 # Only table inet media is ever touched. Docker's own tables sit beside it and
@@ -30,7 +30,7 @@ command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2
 refused="$(firewall_values)"
 if [[ -n "${refused}" ]]; then
   printf '%s\n' "${refused}" >&2
-  echo "These go into table inet media as written - correct .env. Nothing was changed." >&2
+  echo "These go into table inet media as written: correct .env. Nothing was changed." >&2
   exit 1
 fi
 
@@ -66,7 +66,7 @@ at_boot=false
 [[ "${unit}" == enabled && "$(cat "${dropin}" 2>/dev/null)" == "${dropin_text}" ]] && at_boot=true
 
 if ${in_force} && ${on_disk} && ${at_boot}; then
-  echo "table inet media is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot - nothing to do."
+  echo "table inet media is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot: nothing to do."
   exit 0
 fi
 if [[ "${mode}" == "check" ]]; then
@@ -88,7 +88,7 @@ if [[ "${mode}" == "check" ]]; then
 fi
 
 # Debian's unit stops with `nft flush ruleset`, which would also empty
-# Docker's tables and cut every container off until Docker restarted - on
+# Docker's tables and cut every container off until Docker restarted: on
 # nothing more than `systemctl restart nftables`. Stopping it removes this
 # table and only this table.
 persist() {
@@ -96,7 +96,7 @@ persist() {
   printf '%s\n' "${dropin_text}" >"${dropin}"
   systemctl daemon-reload
   systemctl enable --quiet nftables
-  echo "Persisted to /etc/nftables.conf; nftables.service loads it at boot."
+  echo "Persisted to /etc/nftables.conf. nftables.service loads it at boot."
 }
 # The table in force is already this one, so there is nothing to keep or
 # revert: only the boot side is missing.
@@ -126,17 +126,17 @@ nft -f "${candidate}"
 # SIGPIPE, and under pipefail a ruleset that is right would read as wrong.
 forward="$(nft list chain inet media forward)"
 grep -q 'ct status dnat ip saddr @pi accept' <<<"${forward}" || {
-  echo "The applied ruleset lacks the Pi's accept - refusing to keep it." >&2
+  echo "The applied ruleset lacks the Pi's accept: refusing to keep it." >&2
   false
 }
 # Below the Pi's accept, and unconditional: nothing but its counter, as nft
 # lists it, between the match and the drop. Above the accept it would drop
-# the Pi's connections too; narrowed to one interface, it would let every
+# the Pi's connections too. Narrowed to one interface, it would let every
 # other bridge's containers into the apps round the gateway's forward
 # authentication.
 below_pi="$(sed -n '/ct status dnat ip saddr @pi accept/,$p' <<<"${forward}")"
 grep -qE '^[[:space:]]*ct status dnat counter packets [0-9]+ bytes [0-9]+ drop( comment .*)?$' <<<"${below_pi}" || {
-  echo "The applied ruleset lacks the drop of a container's connection to a published port, below the Pi's accept - refusing to keep it." >&2
+  echo "The applied ruleset lacks the drop of a container's connection to a published port, below the Pi's accept: refusing to keep it." >&2
   false
 }
 

@@ -8,7 +8,7 @@
 #       add --no-standby                      ...even when no standby can take DNS
 #
 # The drill is the point. An untested backup is a belief, not a recovery plan,
-# and the failure it hides — an Authentik dump that cannot be replayed — is
+# and the failure it hides, an Authentik dump that cannot be replayed, is
 # only discovered on the day it is needed. Run it from a timer, weekly.
 #
 # A real restore stops AdGuard, so it hands DNS_VIP to the standby first and
@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-# backup.sh's definition of a generation; see there.
+# backup.sh's definition of a generation. See there.
 GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 LOCK_DIR=/run/gateway
 # Present from the moment a real restore sets the live database aside until
@@ -64,7 +64,7 @@ if [[ -z "${FROM}" ]]; then
   # from the off-box copy, BACKUP_DEST does not exist yet.
   [[ -d "${DEST}" ]] || { echo "No backup directory at ${DEST}." >&2; exit 1; }
   if [[ ! -r "${DEST}" || ! -x "${DEST}" ]]; then
-    echo "Cannot read ${DEST} as $(id -un) — the backup tree is root-owned." >&2
+    echo "Cannot read ${DEST} as $(id -un): the backup tree is root-owned." >&2
     echo "Run this with sudo (make backup, make drill and make restore all do)." >&2
     exit 1
   fi
@@ -81,15 +81,15 @@ fi
 # the field quoted for a path that holds a comma.
 from_arg="${FROM}"
 FROM="$(realpath -e -- "${from_arg}" 2>/dev/null)" && [[ -d "${FROM}" ]] || {
-  echo "No backup directory at ${from_arg}, or none $(id -un) can reach — run with sudo." >&2
+  echo "No backup directory at ${from_arg}, or none $(id -un) can reach: run with sudo." >&2
   exit 1
 }
 FROM_MOUNT="type=bind,\"src=${FROM//\"/\"\"}\",dst=/backup,readonly"
 if [[ ! -r "${FROM}" ]]; then
-  echo "Cannot read ${FROM} as $(id -un) — run with sudo." >&2
+  echo "Cannot read ${FROM} as $(id -un): run with sudo." >&2
   exit 1
 fi
-[[ -f "${FROM}/MANIFEST" ]] || { echo "${FROM} has no MANIFEST — not a backup." >&2; exit 1; }
+[[ -f "${FROM}/MANIFEST" ]] || { echo "${FROM} has no MANIFEST, not a backup." >&2; exit 1; }
 
 # A drill waits for another drill: both name the same throwaway container and
 # volume, and each removed the other's at its start, failing a sound backup at
@@ -97,16 +97,16 @@ fi
 # dump never runs against a database half way through being replaced. Under
 # /run, where only root can create it.
 install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
-  { echo "Cannot create ${LOCK_DIR} as $(id -un) — run with sudo." >&2; exit 1; }
+  { echo "Cannot create ${LOCK_DIR} as $(id -un): run with sudo." >&2; exit 1; }
 if [[ ${DRILL} -eq 1 ]]; then
   exec 8>"${LOCK_DIR}/drill.lock"
   if ! flock -n 8; then
-    echo "Another drill is running; waiting up to 20 minutes for it to finish."
+    echo "Another drill is running. Waiting up to 20 minutes for it to finish."
     flock -w 1200 8 || { echo "The other drill still holds ${LOCK_DIR}/drill.lock." >&2; exit 1; }
   fi
 else
   exec 8>"${LOCK_DIR}/backup.lock"
-  flock -n 8 || { echo "A backup or another restore is running; try again once it has finished." >&2; exit 1; }
+  flock -n 8 || { echo "A backup or another restore is running. Try again once it has finished." >&2; exit 1; }
 fi
 
 # Every MANIFEST value is data the backup supplied: off the device, whoever could
@@ -114,7 +114,7 @@ fi
 # characters stripped before it reaches a terminal, and none is evaluated or
 # used as a path. A number is checked as one before any comparison, because
 # [[ -gt ]] evaluates its operands as arithmetic and so runs a $(...) inside
-# them, as root - shown with a forged postgres_major and a forged count(*).
+# them, as root: shown with a forged postgres_major and a forged count(*).
 manifest() {
   awk -v key="$1=" 'index($0, key) == 1 { print substr($0, length(key) + 1); exit }' "${FROM}/MANIFEST" |
     tr -d '\000-\010\013-\037\177'
@@ -145,7 +145,7 @@ step "Verifying checksums"
 if (cd "${FROM}" && sha256sum --quiet -c SHA256SUMS); then
   ok "every artefact matches SHA256SUMS"
 else
-  err "checksum mismatch — the backup is damaged"
+  err "checksum mismatch: the backup is damaged"
   exit 1
 fi
 
@@ -154,7 +154,7 @@ fi
 # backups before 2026-08-30 listed. Read from backup.sh's own list, not
 # restated. A pattern alone passed gw_authentik_db_prerestore, so a forged
 # MANIFEST could overwrite the copy a restore keeps as its way back (shown with
-# one); '/etc' would have bound the host's /etc and emptied it.
+# one). '/etc' would have bound the host's /etc and emptied it.
 mapfile -t BACKED_UP < <(sed -n '/^VOLUMES=(/,/^)/s/^[[:space:]]*\(gw_[a-z0-9_]*\)[[:space:]]*$/\1/p' \
                            "${ROOT}/scripts/backup.sh")
 [[ ${#BACKED_UP[@]} -gt 0 ]] || err "cannot read the volume list from scripts/backup.sh, so no volume is taken"
@@ -168,7 +168,7 @@ step "Checking each volume archive is readable"
 RESTORE_VOLUMES=()
 for vol in "${VOLUMES[@]}"; do
   if ! known_volume "${vol}"; then
-    err "the MANIFEST names '${vol//[^a-z0-9_]/?}', a volume backup.sh does not write; refusing it"
+    err "the MANIFEST names '${vol//[^a-z0-9_]/?}', a volume backup.sh does not write. Refusing it"
     continue
   fi
   archive="${FROM}/${vol}.tar.gz"
@@ -178,7 +178,7 @@ for vol in "${VOLUMES[@]}"; do
   fi
   # The listing is captured rather than piped. `tar tzf ... | grep -q PATTERN`
   # inverts under pipefail: grep exits at the first match, tar takes SIGPIPE and
-  # exits 141, and the pipeline reports failure - so an archive that DOES carry
+  # exits 141, and the pipeline reports failure, so an archive that DOES carry
   # the thing being looked for reads as clean. That is the wrong way round for
   # every assertion below.
   #
@@ -186,7 +186,7 @@ for vol in "${VOLUMES[@]}"; do
   # archives as './' alone, and gw_authentik_templates is one on a default
   # install, since nothing writes Authentik's /templates.
   if ! listing="$(tar tzf "${archive}")" || [[ -z "${listing}" ]]; then
-    err "${vol}: tar cannot list the archive, or finds nothing in it — the backup is damaged"
+    err "${vol}: tar cannot list the archive, or finds nothing in it. The backup is damaged"
     continue
   fi
   mapfile -t members <<<"${listing}"
@@ -200,14 +200,14 @@ for vol in "${VOLUMES[@]}"; do
   # An older backup listed the Postgres data directory. Its archive is torn by
   # construction, so it is checked as a file and never restored: the dump is.
   if [[ "${vol}" == gw_authentik_db ]]; then
-    note "${vol}: never restored from an archive; the dump below replaces it"
+    note "${vol}: never restored from an archive. The dump below replaces it"
     continue
   fi
   RESTORE_VOLUMES+=("${vol}")
 
   # backup.sh excludes each live SQLite database from its archive and snapshots
   # it separately. If an exclusion is ever dropped, the archive silently goes
-  # back to carrying a torn copy that restores and is wrong - so the absence is
+  # back to carrying a torn copy that restores and is wrong, so the absence is
   # asserted here rather than trusted.
   sqlite_in_volume=""
   case "${vol}" in
@@ -220,7 +220,7 @@ for vol in "${VOLUMES[@]}"; do
       if [[ "${member}" == *"${sqlite_in_volume}"* ]]; then hot=1; break; fi
     done
     if [[ "${hot}" -eq 1 ]]; then
-      err "${vol}: archive carries a hot copy of ${sqlite_in_volume} — see backup.sh"
+      err "${vol}: archive carries a hot copy of ${sqlite_in_volume}. See backup.sh"
     else
       ok "${vol}: no hot copy of ${sqlite_in_volume} in the archive"
     fi
@@ -236,14 +236,14 @@ done
 step "Checking the CrowdSec database snapshot"
 manifest_db="$(manifest crowdsec_db)"
 if [[ -z "${manifest_db}" ]]; then
-  err "MANIFEST has no crowdsec_db line — this backup predates the snapshot and"
+  err "MANIFEST has no crowdsec_db line: this backup predates the snapshot and"
   printf '      its gw_crowdsec_data archive contains an unverifiable hot copy\n'
 elif [[ "${manifest_db}" == absent* ]]; then
   ok "no CrowdSec database existed when this backup was taken"
 elif [[ ! -f "${FROM}/crowdsec.db" ]]; then
   err "MANIFEST records '${manifest_db}' but crowdsec.db is not in the backup"
 # 2>&1 because every verdict below is reported through sys.exit(), which writes
-# to stderr - without it a failing check would set fail=1 and print no reason.
+# to stderr, without it a failing check would set fail=1 and print no reason.
 elif ! summary="$(python3 - "${FROM}/crowdsec.db" 2>&1 <<'VERIFY'
 import sqlite3, sys
 
@@ -293,7 +293,7 @@ fi
 step "Checking the wg-easy database snapshot"
 manifest_wg="$(manifest wg_easy_db)"
 if [[ -z "${manifest_wg}" ]]; then
-  ok "no wg_easy_db line — this backup predates wg-easy 15, whose state was a JSON file in the archive"
+  ok "no wg_easy_db line: this backup predates wg-easy 15, whose state was a JSON file in the archive"
 elif [[ "${manifest_wg}" == absent* ]]; then
   ok "no wg-easy database existed when this backup was taken"
 elif [[ ! -f "${FROM}/wg-easy.db" ]]; then
@@ -315,7 +315,7 @@ try:
     users = con.execute("select count(*) from users_table").fetchone()[0]
     step = con.execute("select setup_step from general_table").fetchone()[0]
     clients = con.execute("select count(*) from clients_table").fetchone()[0]
-    # The migration seeds '---default---'; Startup() replaces it with a real
+    # The migration seeds '---default---'. Startup() replaces it with a real
     # key only after setup has been marked done.
     keyed = con.execute("select count(*) from interfaces_table where name = 'wg0' "
                         "and private_key not in ('', '---default---') and length(private_key) = 44").fetchone()[0]
@@ -323,10 +323,10 @@ except sqlite3.Error as exc:
     sys.exit(f"{type(exc).__name__}: {exc}")
 
 # A database whose setup never finished restores a wizard that creates the
-# administrator for whoever reaches it first; one with no server key restores
+# administrator for whoever reaches it first. One with no server key restores
 # a tunnel no peer can reach.
 if users == 0 or step != 0:
-    sys.exit(f"setup incomplete (setup_step {step}, {users} users) - it would restore an open setup wizard")
+    sys.exit(f"setup incomplete (setup_step {step}, {users} users): it would restore an open setup wizard")
 if keyed == 0:
     sys.exit("no interface private key")
 print(f"{users} user(s), {clients} peer(s), server key present")
@@ -337,7 +337,7 @@ else
   ok "wg-easy.db: ${wg_summary}"
 fi
 
-# .env's half cannot be opened here - the age key is not on the Pi - so what can
+# .env's half cannot be opened here, the age key is not on the Pi, so what can
 # be proved is that env.age is the file backup.sh wrote. A backup taken before it
 # was checksummed says so rather than passing in silence.
 step "Checking the .env half of the backup"
@@ -351,14 +351,14 @@ if [[ "${manifest_env}" == encrypted* ]]; then
     note "env.age is outside SHA256SUMS: this backup predates its checksum, so damage to it goes unseen"
   fi
 else
-  note ".env is not in this backup (${manifest_env:-no env line}); keep it somewhere deliberately"
+  note ".env is not in this backup (${manifest_env:-no env line}). Keep it somewhere deliberately"
 fi
 
 # A real restore compares this with the image's major before it stops anything,
 # so a value it would refuse fails the drill too.
 dump_pg="$(manifest postgres_major)"
 if [[ -n "${dump_pg}" ]] && ! is_number "${dump_pg}"; then
-  err "MANIFEST's postgres_major is not a number; backup.sh never writes one like it"
+  err "MANIFEST's postgres_major is not a number. backup.sh never writes one like it"
 fi
 
 # ---------------------------------------------------------------------------
@@ -415,7 +415,7 @@ pg_verify() {
   elif (( tables > 50 )); then
     ok "${tables} tables present"
   else
-    err "only ${tables} tables restored — expected the full Authentik schema"
+    err "only ${tables} tables restored: expected the full Authentik schema"
   fi
 
   for name in authentik_core_user authentik_core_application authentik_flows_flow; do
@@ -469,7 +469,7 @@ throwaway_replay() {
   if pg_replay "${THROWAWAY_CONTAINER}"; then
     ok "dump replayed without error, in one transaction"
   else
-    err "the dump could not be replayed — this backup would not restore"
+    err "the dump could not be replayed: this backup would not restore"
     return 1
   fi
 
@@ -507,7 +507,7 @@ fi
 # key, every drop before it already committed and the stack down (reproduced on
 # 18.6), and without one, the next migrate met a relation that already existed.
 # So it is copied aside, emptied for the image to initialise, and the dump goes
-# into that - the drill's path. The copy is the way back if the replay fails,
+# into that. The drill's path. The copy is the way back if the replay fails,
 # and is never overwritten: one already there is either an earlier restore's,
 # kept until someone removes it, or this restore's own from an attempt that did
 # not finish, which is the one to keep.
@@ -516,7 +516,7 @@ fi
 # as absent would skip the copy and then empty a volume that exists.
 volume_exists() {
   local names
-  names="$(docker volume ls -q)" || { echo "Cannot list Docker's volumes; nothing has been changed." >&2; exit 1; }
+  names="$(docker volume ls -q)" || { echo "Cannot list Docker's volumes. Nothing has been changed." >&2; exit 1; }
   grep -qx -- "$1" <<<"${names}"
 }
 DB_EXISTS=0
@@ -542,7 +542,7 @@ else
   db_plan="There is no current database to keep."
 fi
 
-# Docker must be able to bind the backup before anything stops; a path it
+# Docker must be able to bind the backup before anything stops. A path it
 # cannot see used to fail at the first volume, with the stack already down.
 if ! docker run --rm --network none --mount "${FROM_MOUNT}" alpine:3.24 test -f /backup/MANIFEST; then
   echo "Docker cannot read ${FROM}. Nothing has been stopped." >&2
@@ -567,8 +567,8 @@ fi
 
 # A dump taken from a newer Authentik than the one about to receive it is not
 # restorable: upstream supports no downgrade, and nothing else here would stop
-# it - the replay itself succeeds and leaves the schema ahead of the code.
-# Same or older is fine; the container migrates forward on start. The drill
+# it. The replay itself succeeds and leaves the schema ahead of the code.
+# Same or older is fine. The container migrates forward on start. The drill
 # replays into a throwaway Postgres and never meets this, so it gates only a
 # real restore.
 dump_tag="$(manifest authentik_tag)"
@@ -588,7 +588,7 @@ wg_pin="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\(
           "${ROOT}/stacks/access.yaml" | head -n1)"
 wg_dump="$(manifest wg_easy_tag)"
 if [[ -f "${FROM}/wg-easy.db" && -z "${wg_pin}" ]]; then
-  echo "Cannot read the wg-easy tag from stacks/access.yaml; refusing rather than skipping the downgrade check." >&2
+  echo "Cannot read the wg-easy tag from stacks/access.yaml. Refusing rather than skipping the downgrade check." >&2
   exit 1
 fi
 if [[ -n "${wg_dump}" && -n "${wg_pin}" && "${wg_dump}" != "${wg_pin}" &&
@@ -634,13 +634,13 @@ restore_exit() {
   local rc=$?
   if [[ ${rc} -ne 0 && -f "${RESTORE_STATE}" ]]; then
     echo >&2
-    # Only for the message; nothing is decided on this inspect.
+    # Only for the message. Nothing is decided on this inspect.
     if docker volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
       echo "The restore stopped part way. The database from before it is in ${PRERESTORE}." >&2
     else
       echo "The restore stopped part way. There was no database before it to keep." >&2
     fi
-    echo "Fix the cause, then run it again; it keeps that copy and starts the database from empty:" >&2
+    echo "Fix the cause, then run it again. It keeps that copy and starts the database from empty:" >&2
     echo "  sudo ./scripts/restore.sh --from ${FROM} --yes" >&2
     echo "To go back to the old database instead: docs/01-install.md, Backup and restore." >&2
   fi
@@ -649,14 +649,14 @@ restore_exit() {
   fi
 }
 trap restore_exit EXIT
-# Killed by a signal, bash runs that trap with $? 0 and so says nothing; exiting
+# Killed by a signal, bash runs that trap with $? 0 and so says nothing. Exiting
 # with the signal's own code says it (Ctrl-C, a lost session, a stop).
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Stopping the stack takes AdGuard with it. Handed over, the standby answers the
-# LAN throughout; if anything below fails, it keeps answering, and the exit
+# LAN throughout. If anything below fails, it keeps answering, and the exit
 # message says how to take DNS back once this Pi is sound.
 FAILOVER=1
 [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]] && FAILOVER=0
@@ -666,7 +666,7 @@ if [[ ${FAILOVER} -eq 0 ]]; then
   echo "Failover is off, so no standby takes DNS: LAN DNS is down until the stack is back."
 elif [[ ${NO_STANDBY} -eq 1 ]]; then
   echo
-  echo "--no-standby: DNS_VIP is not handed over; LAN DNS is down until the stack is back."
+  echo "--no-standby: DNS_VIP is not handed over. LAN DNS is down until the stack is back."
 else
   step "Handing DNS to the standby"
   if ! "${ROOT}/scripts/failover-ctl.sh" handover; then
@@ -722,7 +722,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
 
   # Likewise Authentik's. A backup taken before stacks/identity.yaml mounted it
   # nocopy holds the media link copied in from the image, which would put
-  # uploads back in the container's own layer; the repair is host-prep.sh's.
+  # uploads back in the container's own layer. The repair is host-prep.sh's.
   if [[ "${vol}" == gw_authentik_media ]]; then
     docker run --rm -v "${vol}:/data" alpine:3.24 \
       sh -c 'if [ -L /data/media ]; then rm -f /data/media; fi && chown 1000:1000 /data'
@@ -731,7 +731,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   # The archive above deliberately has no crowdsec.db in it, so putting the
   # snapshot back is part of restoring this volume rather than an extra. Without
   # it the agent starts on an empty database: every ban is gone and every
-  # bouncer - the Traefik plugin and the host firewall bouncer both - has to be
+  # bouncer, the Traefik plugin and the host firewall bouncer both, has to be
   # re-registered by hand before anything is enforced again.
   if [[ "${vol}" == gw_crowdsec_data && -f "${FROM}/crowdsec.db" ]]; then
     docker run --rm \
@@ -758,18 +758,18 @@ done
 step "Restoring the Authentik database"
 (cd "${ROOT}" && compose up -d authentik-postgres)
 if ! pg_ready gw-authentik-postgres; then
-  err "Postgres never became ready — the volumes are restored but the database is not."
+  err "Postgres never became ready: the volumes are restored but the database is not."
   echo "      Investigate with: docker compose logs authentik-postgres" >&2
   exit 1
 fi
 if ! pg_replay gw-authentik-postgres; then
-  err "the dump could not be replayed; nothing of it was committed"
+  err "the dump could not be replayed. Nothing of it was committed"
   exit 1
 fi
 ok "dump replayed in one transaction"
 pg_verify gw-authentik-postgres
 if [[ ${fail} -ne 0 ]]; then
-  echo "The restored database fails the drill's own checks; the gateway stays down." >&2
+  echo "The restored database fails the drill's own checks. The gateway stays down." >&2
   exit 1
 fi
 
@@ -780,7 +780,7 @@ rm -f "${RESTORE_STATE}"
 if [[ ${NO_STANDBY} -eq 0 ]]; then
   step "Taking DNS back from the standby"
   "${ROOT}/scripts/failover-ctl.sh" reclaim ||
-    echo "      Could not clear the handover flag; run 'make reclaim'." >&2
+    echo "      Could not clear the handover flag. Run 'make reclaim'." >&2
 fi
 
 cat <<'DONE'

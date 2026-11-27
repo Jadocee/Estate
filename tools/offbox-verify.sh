@@ -7,7 +7,7 @@
 #
 # Run monthly by each host's <host>-offbox-verify.timer, which its schedule.sh
 # installs beside the push, and by make backup-verify in each directory. The
-# push checks the size the remote reports just after its upload; this asks
+# push checks the size the remote reports just after its upload. This asks
 # again weeks later and reads every byte, as only a restore otherwise would.
 # An object expired by a lifecycle rule, replaced or truncated, and a key that
 # can no longer read, fail here, not on the day the archive is needed.
@@ -26,14 +26,14 @@ host="$(basename "${dir}")"
 # The value .env gives a key, the last line's, as each host's load_env reads it.
 env_value() { sed -n "s/^$1=//p" "${dir}/.env" | tail -n1; }
 
-# The gateway's backup.sh defaults it; each VM's validate.sh requires it.
+# The gateway's backup.sh defaults it. Each VM's validate.sh requires it.
 dest="$(env_value BACKUP_DEST)"
 dest="${dest:-/srv/backup/${host}}"
 if [[ -z "$(env_value BACKUP_OFFBOX_REMOTE)" ]]; then
   echo "BACKUP_OFFBOX_REMOTE is unset in ${dir}/.env: nothing is pushed, so nothing can be read back." >&2
   exit 1
 fi
-command -v rclone >/dev/null || { echo "rclone is not installed - apt install rclone" >&2; exit 1; }
+command -v rclone >/dev/null || { echo "rclone is not installed: apt install rclone" >&2; exit 1; }
 [[ -d "${dest}" ]] || { echo "No backup directory at ${dest}." >&2; exit 1; }
 
 # The marker each push writes: beside its archive on a VM, in its
@@ -43,7 +43,7 @@ newest="$(find "${dest}" -mindepth 1 -maxdepth 2 -type f -regextype posix-extend
   -printf '%T@ %p\n' | sort -n | tail -n1)"
 if [[ -z "${newest}" ]]; then
   echo "Nothing in ${dest} has been pushed yet, so there is nothing to read back."
-  echo "make smoke fails while that is so; the push's next run makes the first copy."
+  echo "make smoke fails while that is so. The push's next run makes the first copy."
   exit 0
 fi
 marker="${newest#* }"
@@ -63,7 +63,7 @@ if [[ "${remote}" != *:* || -z "${name}" || "${name}" == *[,=]* ]] ||
 fi
 
 echo "Reading back ${remote}, pushed ${pushed:-at an unrecorded time}, ${bytes} bytes"
-# rclone exits 3 for a missing object, and lists none; either is a copy gone.
+# rclone exits 3 for a missing object, and lists none. Either is a copy gone.
 listed="$(rclone lsf --format s "${remote}" --contimeout 60s --timeout 5m | tr -d '[:space:]')" || listed=""
 if [[ "${listed}" != "${bytes}" ]]; then
   echo "The remote lists ${listed:-nothing} for ${remote}, not the ${bytes} bytes pushed." >&2

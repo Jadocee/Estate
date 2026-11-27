@@ -7,7 +7,7 @@ x-hardening: &hardening
 services:
   seerr:
     <<: *hardening
-    # Overseerr and Jellyseerr merged into Seerr; Jellyseerr's last release was
+    # Overseerr and Jellyseerr merged into Seerr. Jellyseerr's last release was
     # 2.7.3. Seerr migrates a Jellyseerr configuration directory in place.
     image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     container_name: media-seerr

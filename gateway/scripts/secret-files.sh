@@ -15,7 +15,7 @@
 # stack step, make up, render, restart and update, the restore, and the
 # reinstall's backup. Without its directory the container is not created at
 # all, since the bind is create_host_path false and Docker makes no empty one
-# in its place; on a file older than .env, Authentik and Traefik start on the
+# in its place. On a file older than .env, Authentik and Traefik start on the
 # value .env used to hold.
 set -euo pipefail
 

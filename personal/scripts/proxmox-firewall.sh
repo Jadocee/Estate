@@ -14,7 +14,7 @@ load_env "${ROOT}/.env"
 refused="$(firewall_values)"
 if [[ -n "${refused}" ]]; then
   printf '%s\n' "${refused}" >&2
-  echo "These go into Proxmox's firewall for this VM as written - correct .env. Nothing was printed." >&2
+  echo "These go into Proxmox's firewall for this VM as written: correct .env. Nothing was printed." >&2
   exit 1
 fi
 

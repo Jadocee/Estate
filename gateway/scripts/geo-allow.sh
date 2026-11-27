@@ -11,10 +11,10 @@
 #
 # With GEO_ALLOW empty it admits every country, until make dmz removes geo.nft.
 #
-# gateway-geo.timer runs it weekly; gateway-geo-restore.service runs --cached
+# gateway-geo.timer runs it weekly. gateway-geo-restore.service runs --cached
 # each time nftables.service loads or reloads the ruleset, which declares the
 # set as every address. scripts/schedule.sh installs both while GEO_ALLOW is
-# set and runs the first once; dmz-setup.sh runs --cached after `keep`.
+# set and runs the first once. dmz-setup.sh runs --cached after `keep`.
 #
 # The list is DB-IP's IP to Country Lite, published monthly under CC BY 4.0:
 # IP geolocation by DB-IP, https://db-ip.com. It places addresses where they
@@ -69,7 +69,7 @@ if ! nft -t list set inet gateway geo_allow >/dev/null 2>&1; then
   exit 1
 fi
 
-# The boot's restore and a weekly fetch can meet; each finishes what it read.
+# The boot's restore and a weekly fetch can meet. Each finishes what it read.
 install -d -m 0755 "${STATE_DIR}"
 exec 9>"${STATE_DIR}/lock"
 flock -w 300 9 || { echo "Another geo-allow.sh has held ${STATE_DIR}/lock for five minutes." >&2; exit 1; }
@@ -218,7 +218,7 @@ if [[ ${FORCE} -eq 0 && "$(state countries)" == "${countries}" && "${before}" =~
 fi
 
 # Written beside, then renamed over, so a power cut leaves the old file or the
-# new one; a state that names another checksum leaves neither loaded.
+# new one. A state that names another checksum leaves neither loaded.
 load "${WORK}/geo_allow.nft"
 install -m 0644 "${WORK}/geo_allow.nft" "${LIST}.new"
 mv -f "${LIST}.new" "${LIST}"
@@ -244,5 +244,5 @@ mv -f "${STATE}.new" "${STATE}"
 echo "geo_allow: ${prefixes} prefixes, ${addresses} addresses, DB-IP's for ${month} (${source_name}):"
 sed -n 's/^country /  /p' "${WORK}/summary"
 echo "WireGuard's port now answers a new handshake from these and the private ranges alone."
-# The boot's restore loads what it has; how old that is, the fetch reports.
+# The boot's restore loads what it has. How old that is, the fetch reports.
 if [[ "${MODE}" != cached ]] && stale; then exit 1; fi

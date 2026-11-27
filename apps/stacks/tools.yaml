@@ -14,13 +14,13 @@ x-hardening: &hardening
     - no-new-privileges:true
   pids_limit: 2048
 
-# Each is nginx on nginx-unprivileged's base, already uid 101 in its image;
-# pinned here as well, so a later image that started as root would still not
+# Each is nginx on nginx-unprivileged's base, already uid 101 in its image.
+# Pinned here as well, so a later image that started as root would still not
 # run as one. Read-only, with /tmp, where these images keep nginx's pid and
 # temporary files, as the one writable place. The tmpfs belongs to 101: a
 # root-owned one leaves nginx unable to start. BentoPDF and IT-Tools listen
-# on [::]:8080 as well, which stops nginx at start on a kernel without IPv6;
-# their entrypoints would take the line out, and a read-only root refuses
+# on [::]:8080 as well, which stops nginx at start on a kernel without IPv6.
+# Their entrypoints would take the line out, and a read-only root refuses
 # them, so the VM keeps IPv6 in its kernel (docs/01-proxmox.md), with
 # nothing over it allowed in or out by Proxmox.
 x-static: &static
@@ -99,7 +99,7 @@ services:
 
   cyberchef:
     <<: [*hardening, *static]
-    # GCHQ publishes the image on GHCR alone; Docker Hub has rebuilds by
+    # GCHQ publishes the image on GHCR alone. Docker Hub has rebuilds by
     # third parties only.
     image: ghcr.io/gchq/cyberchef:11.6.0@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14
     container_name: apps-cyberchef

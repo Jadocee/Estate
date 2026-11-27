@@ -7,7 +7,7 @@
 # is never reachable from the LAN.
 #
 # Everything it changes auto-reverts after 120 seconds unless confirmed, as the
-# gateway's dmz-setup.sh does - with one difference that matters. The snapshot
+# gateway's dmz-setup.sh does, with one difference that matters. The snapshot
 # and the revert cover `table inet standby` alone, never the whole ruleset:
 # Docker's rules live beside it, in tables Docker owns and writes through
 # iptables-nft, and a flush would take its DNAT and masquerade with it.
@@ -27,14 +27,14 @@ for var in LAN_IF STANDBY_LAN_IP ROUTER_IP PI_LAN_IP LAN_SUBNET ADMIN_SUBNET; do
 done
 command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2; exit 1; }
 command -v networkctl >/dev/null ||
-  { echo "networkctl is missing; systemd-networkd is needed for the static address." >&2; exit 1; }
+  { echo "networkctl is missing. systemd-networkd is needed for the static address." >&2; exit 1; }
 ip link show dev "${LAN_IF}" >/dev/null 2>&1 ||
   { echo "There is no interface ${LAN_IF}: set LAN_IF in .env (ip -br link)." >&2; exit 1; }
 dns_clients || { echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2; exit 1; }
 
 # Docker writes its tables when it starts, not when a container does, so their
 # absence here means Docker is not running or is not using iptables-nft. Not a
-# reason to stop - this table does not depend on them - but worth knowing.
+# reason to stop, this table does not depend on them, but worth knowing.
 if ! nft list table ip nat >/dev/null 2>&1; then
   echo "note: there is no 'ip nat' table, so Docker's port publishing is not in place yet."
 fi
@@ -85,7 +85,7 @@ systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLE
 
 # Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
 # the two fight over its addresses, and NetworkManager's reapply deletes any
-# address it did not add - DNS_VIP among them.
+# address it did not add: DNS_VIP among them.
 NM_CONF=/etc/NetworkManager/conf.d/90-standby-unmanaged.conf
 NM_PRESENT=0
 [[ -d /etc/NetworkManager ]] && NM_PRESENT=1
@@ -165,15 +165,15 @@ revert() {
   rm -rf "${BACKUP}"
   echo "table inet standby, network units, NetworkManager, cloud-init and netplan files,"
   echo "and systemd-networkd restored to their previous state."
-  echo "Review .env - particularly LAN_IF, STANDBY_LAN_IP and ROUTER_IP - and retry."
+  echo "Review .env (particularly LAN_IF, STANDBY_LAN_IP and ROUTER_IP) and retry."
 }
 
-# From here on, ANY failure or interruption reverts - a hang-up included, since
+# From here on, ANY failure or interruption reverts: a hang-up included, since
 # the likeliest way to lose the terminal is the address change itself.
 trap 'revert; exit 1' ERR INT TERM HUP
 
 # The file is written whenever NetworkManager is installed, so it already
-# applies if someone starts it again; only a running one is reloaded, and a
+# applies if someone starts it again. Only a running one is reloaded, and a
 # reload that fails there still reverts.
 if [[ "${NM_PRESENT}" -eq 1 ]]; then
   mkdir -p /etc/NetworkManager/conf.d
@@ -190,13 +190,13 @@ for unit in "${STAGE}"/network/*; do
   install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
 systemctl enable --now systemd-networkd
-# enable --now leaves an already-running networkd on the old files; reload
+# enable --now leaves an already-running networkd on the old files. Reload
 # applies changed ones (KeepConfiguration among them) inside the 120 s window.
 networkctl reload
 
-# networkd's own address has an infinite lifetime; one still left from a DHCP
+# networkd's own address has an infinite lifetime. One still left from a DHCP
 # lease does not. A file that lost to another .network for ${LAN_IF} - netplan
-# renders them too - would leave the lease in place, so this waits for the
+# renders them too: would leave the lease in place, so this waits for the
 # static address and route rather than trusting the reload.
 applied=0
 for _ in $(seq 1 20); do
@@ -227,8 +227,8 @@ echo "SSH to ${STANDBY_LAN_IP} from ADMIN_SUBNET, and that this host still reach
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
   trap - ERR INT TERM HUP
-  # This table's definition and nothing else - no `flush ruleset`, which is
-  # Debian's stock first line - so loading it at boot or on reload never
+  # This table's definition and nothing else: no `flush ruleset`, which is
+  # Debian's stock first line, so loading it at boot or on reload never
   # touches Docker's tables.
   install -m 0644 "${CANDIDATE}" /etc/nftables.conf
   # Debian's unit stops by flushing the whole ruleset, so `systemctl restart
@@ -245,7 +245,7 @@ DROPIN
   systemctl enable nftables
   rm -f "${CANDIDATE}"
   rm -rf "${BACKUP}"
-  echo "Ruleset persisted to /etc/nftables.conf; network units kept."
+  echo "Ruleset persisted to /etc/nftables.conf. Network units kept."
 else
   trap - ERR INT TERM HUP
   revert

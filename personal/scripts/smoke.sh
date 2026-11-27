@@ -11,8 +11,8 @@
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
 # never cross the forward chain. docs/04-security.md has that check, to run
-# from a LAN client. Nor what stands in front on the Pi - the forward
-# authentication bound to the personal group - which the gateway's make
+# from a LAN client. Nor what stands in front on the Pi: the forward
+# authentication bound to the personal group, which the gateway's make
 # validate holds to its blueprint.
 set -uo pipefail
 
@@ -43,7 +43,7 @@ esac
 probe_out() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
 # Runs every LABEL=COMMAND at once in one probe container on NET and prints
 # "LABEL STATUS" for each as it ends. The status is read inside the
-# container, so a probe that never started - a missing network, say - prints
+# container, so a probe that never started (a missing network, say) prints
 # nothing, which no caller reads as a block. Labels hold no space.
 #   probe_each NET LABEL=COMMAND...
 probe_each() {
@@ -62,7 +62,7 @@ running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == t
 # Its arguments as one comma-separated list.
 listed() { printf '%s, ' "$@" | sed 's/, $//'; }
 # The base URL at which VM_PERSONAL_HOST serves a running container's PORT,
-# as Docker publishes it now; nothing, and a failure, when it does not.
+# as Docker publishes it now. Nothing, and a failure, when it does not.
 #   app_url CONTAINER PORT
 app_url() {
   local published
@@ -85,7 +85,7 @@ for name, service in sorted(json.load(sys.stdin)["services"].items()):
         print(name)
 ' 2>/dev/null)
 if (( ${#services[@]} == 0 )); then
-  bad "docker compose config lists no services - the checks below did not run"
+  bad "docker compose config lists no services: the checks below did not run"
   exit 1
 fi
 for svc in "${services[@]}"; do
@@ -93,19 +93,19 @@ for svc in "${services[@]}"; do
   # Docker restarts a container that ran ten seconds or more at once
   # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
   # running, and mostly as healthy. RestartCount counts Docker's own
-  # restarts; any other start, by hand, by Compose or at boot, sets it back
+  # restarts. Any other start, by hand, by Compose or at boot, sets it back
   # to 0.
   read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "personal-${svc}" 2>/dev/null)
   if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
      && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
-    bad "personal-${svc} exited and was restarted within five minutes (restart count ${restarts}) - docker compose logs ${svc}"
+    bad "personal-${svc} exited and was restarted within five minutes (restart count ${restarts}): docker compose logs ${svc}"
     continue
   fi
   case "${state}" in
     "running healthy") pass "personal-${svc} is running and healthy" ;;
     "running none") pass "personal-${svc} is running (no healthcheck)" ;;
-    "running starting") bad "personal-${svc} is running but not yet healthy - run this again once it has settled" ;;
-    "") bad "personal-${svc} does not exist - docker compose up -d" ;;
+    "running starting") bad "personal-${svc} is running but not yet healthy: run this again once it has settled" ;;
+    "") bad "personal-${svc} does not exist: docker compose up -d" ;;
     *) bad "personal-${svc} is ${state}" ;;
   esac
 done
@@ -160,7 +160,7 @@ done
 
 # The servers that hold an app's data, or its cache, and answer that app
 # alone: container | port | network=address... Each must sit on internal
-# networks only and publish nothing; its own network reaches it, every other
+# networks only and publish nothing. Its own network reaches it, every other
 # reaches none of its addresses.
 backends=()
 # A backend that publishes a port has failed for it here, and its pass below,
@@ -231,7 +231,7 @@ direct_ip="$(probe_out "${INTERNET}" "wget -q -T 10 -O - ${TRACE}" | trace_ip)"
 if [[ -z "${direct_ip}" ]]; then
   bad "a probe on ${INTERNET} could not reach ${TRACE}, so every egress test below lacks its control"
 else
-  pass "${INTERNET} reaches the internet (${direct_ip}) - the probes' control"
+  pass "${INTERNET} reaches the internet (${direct_ip}): the probes' control"
   home=("${PI_LAN_IP}:443" "${PI_LAN_IP}:3128" "${PI_LAN_IP}:80")
   for entry in "${PERSONAL_NETWORKS[@]}"; do
     IFS='|' read -r net _ _ _ _ icc <<<"${entry}"
@@ -271,7 +271,7 @@ else
       answers["${label}"]="${status}"
     done < <(probe_each "${net}" "${checks[@]}")
     if (( ${#answers[@]} == 0 )); then
-      bad "no probe ran on ${net}, so nothing about what it reaches is verified - docker network inspect ${net}"
+      bad "no probe ran on ${net}, so nothing about what it reaches is verified: docker network inspect ${net}"
       continue
     fi
 
@@ -279,7 +279,7 @@ else
       if [[ "${answers[dns]:-}" == 0 ]]; then
         pass "${net} resolves through DNS_SERVERS"
         # Proxmox lets this VM open the Pi's 443 and 3128, so table inet
-        # personal alone refuses them to a dynamic address; the 80 both do,
+        # personal alone refuses them to a dynamic address. The 80 both do,
         # and the Pi answers it to every other LAN host.
         all_closed "${net} reaches no host at home from a dynamic address: not the Pi's 443, 3128 or 80" \
           "${net} opened, from a dynamic address, a connection into the LAN" "${home[@]}"
@@ -373,7 +373,7 @@ for svc in actual linkding wallos ghostfolio; do
       case "${body}" in *"$2"*) echo reached ;; *) echo "answered without its issuer" ;; esac
     ' _ "${issuer}.well-known/openid-configuration" "${issuer}" 2>/dev/null)"
   fi
-  # curl follows a certificate failure with several lines of advice; its
+  # curl follows a certificate failure with several lines of advice. Its
   # first line says what failed, and keeping that line alone keeps the
   # result to one tagged line.
   got="${got%%$'\n'*}"
@@ -386,8 +386,8 @@ for svc in actual linkding wallos ghostfolio; do
   esac
 done
 
-# Actual's address may open the Pi's 443 and nothing else beyond its bridge;
-# its reaching Authentik, above, is the control.
+# Actual's address may open the Pi's 443 and nothing else beyond its bridge.
+# Its reaching Authentik, above, is the control.
 if [[ -z "${actual_reached:-}" ]]; then
   running personal-actual &&
     bad "Actual's address reached nothing, so whether the internet is closed to it is unverified"
@@ -486,11 +486,11 @@ else:
     }
   ' 2>/dev/null)"
   if [[ "${methods}" == "no tables" ]]; then
-    bad "Actual's account database has no tables, so its /account/needs-bootstrap and every sign-in fail while /health answers: account.sqlite was removed and CONFIG_ROOT/actual/.migrate kept - start it afresh with both removed (docs/02-install.md, section 4, step 1)"
+    bad "Actual's account database has no tables, so its /account/needs-bootstrap and every sign-in fail while /health answers: account.sqlite was removed and CONFIG_ROOT/actual/.migrate kept. Start it afresh with both removed (docs/02-install.md, section 4, step 1)"
   else
     case "${verdict}" in
       openid) pass "Actual is bootstrapped, with OpenID its only sign-in and every user its own" ;;
-      "not bootstrapped") bad "Actual is not bootstrapped: whoever reaches /account/bootstrap first sets a password and becomes its administrator - it could not reach Authentik at its first start (docs/02-install.md)" ;;
+      "not bootstrapped") bad "Actual is not bootstrapped: whoever reaches /account/bootstrap first sets a password and becomes its administrator. It could not reach Authentik at its first start (docs/02-install.md)" ;;
       *) bad "Actual's /account/needs-bootstrap reports ${verdict}, not OpenID alone" ;;
     esac
     case "${methods}" in
@@ -533,7 +533,7 @@ if url="$(app_url personal-ghostfolio 3333)"; then
   [[ "${code}" == 200 ]] && pass "Ghostfolio answers /api/v1/health: its database and cache answer it" \
     || bad "Ghostfolio's /api/v1/health answered ${code}"
   # Sign-up stays open until both partners have signed in through Authentik,
-  # whose first sign-in makes each account; after that, it is how anyone past
+  # whose first sign-in makes each account. After that, it is how anyone past
   # the forward authentication makes another account without Authentik
   # (docs/02-install.md).
   verdict="$(curl -s -m 15 "${url}/api/v1/info" | python3 -c '
@@ -554,11 +554,11 @@ fi
 
 # Wallos's sign-in page, as a stranger opens it. With no account yet it sends
 # them to register one, and the first registration is the account both
-# partners share; with Disable Login on in its admin page it signs them in as
+# partners share. With Disable Login on in its admin page it signs them in as
 # that account. Otherwise it offers what it accepts: Authentik alone shows as
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
-# is refused for want of an account's password either way; from 5.8.2, and
+# is refused for want of an account's password either way. From 5.8.2, and
 # at 5.11.3, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof.
@@ -567,7 +567,7 @@ if url="$(app_url personal-wallos 80)"; then
   location="$(sed -n 's/^[Ll]ocation: *//p' <<<"${page}" | head -n1)"
   case "$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<<"${page}"):${location}" in
     30?:*registration.php*)
-      bad "Wallos has no account yet: whoever reaches it first registers the account you both share - register it now (docs/02-install.md)" ;;
+      bad "Wallos has no account yet: whoever reaches it first registers the account you both share. Register it now (docs/02-install.md)" ;;
     30?:*) bad "Wallos sent a stranger on to '${location}' rather than asking them to sign in: Disable Login is on in its admin page" ;;
     200:)
       if [[ "${page}" == *'name="password"'* ]]; then
@@ -587,7 +587,7 @@ if url="$(app_url personal-wallos 80)"; then
   if ! docker exec personal-wallos test -s "${wallos_search}" 2>/dev/null; then
     bad "Wallos has no ${wallos_search} to read"
   elif docker exec personal-wallos grep -q 'cdn\.jsdelivr\.net' "${wallos_search}"; then
-    bad "Wallos's logo search asks jsDelivr - it runs an image not built from tools/wallos: make build, then make up"
+    bad "Wallos's logo search asks jsDelivr: it runs an image not built from tools/wallos: make build, then make up"
   else
     pass "Wallos's logo search asks GitHub, not jsDelivr"
   fi
@@ -636,7 +636,7 @@ if profile_on people; then
     fi
     case "$(curl -s -o /dev/null -w '%{http_code}' -m 20 "${url}/register")" in
       403) pass "Monica's sign-up is closed: its first account exists, and no other can register" ;;
-      200) bad "Monica's /register is open: it has no account yet, and whoever registers first owns it - register yours now (docs/02-install.md)" ;;
+      200) bad "Monica's /register is open: it has no account yet, and whoever registers first owns it. Register yours now (docs/02-install.md)" ;;
       *) bad "Monica's /register answered neither 403 nor 200, so whether sign-up is closed is unverified" ;;
     esac
   else
@@ -684,7 +684,7 @@ held="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -F " ${VM_PERSONAL
 if [[ -z "${held}" ]]; then
   bad "${LAN_IF} does not hold ${VM_PERSONAL_HOST}, the address Proxmox's firewall lets this VM send from"
 elif grep -qw dynamic <<<"${held}"; then
-  bad "${VM_PERSONAL_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew - fix the address (docs/01-proxmox.md, section 1)"
+  bad "${VM_PERSONAL_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew. Fix the address (docs/01-proxmox.md, section 1)"
 else
   pass "${VM_PERSONAL_HOST} is fixed on ${LAN_IF}, as Proxmox's firewall for this VM requires"
 fi
@@ -704,7 +704,7 @@ if ! ip link show dev "${LAN_IF}" >/dev/null 2>&1; then
 elif [[ -z "${own6}" ]]; then
   pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
 elif ! command -v ping >/dev/null; then
-  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"
+  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified: apt install iputils-ping"
 else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
@@ -735,13 +735,13 @@ done
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
 else
-  pass "no docker-proxy - published ports keep the source address"
+  pass "no docker-proxy: published ports keep the source address"
 fi
 if nft list table inet personal >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
     pass "table inet personal is loaded and matches .env, as does /etc/nftables.conf, which nftables.service loads at boot"
   else
-    bad "the firewall, as loaded or as persisted, is not what .env renders - sudo ./scripts/firewall.sh:"
+    bad "the firewall, as loaded or as persisted, is not what .env renders: sudo ./scripts/firewall.sh:"
     printf '%s\n' "${fw_out}" | sed 's/^/      /'
   fi
 else
@@ -764,28 +764,28 @@ fi
 # may be some two hours older before a night is missing.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name 'personal-*.tar.gz' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n1)"
 if [[ -z "${newest}" ]]; then
-  bad "${BACKUP_DEST} holds no archive: nothing here has ever been backed up - sudo make backup"
+  bad "${BACKUP_DEST} holds no archive: nothing here has ever been backed up. sudo make backup"
 else
   hours=$(( ($(date +%s) - ${newest%%.*}) / 3600 ))
   if (( hours < 26 )); then
     pass "the newest archive, ${newest#* }, is ${hours}h old"
   else
-    bad "the newest archive, ${newest#* }, is ${hours}h old: last night's backup did not run, or failed - systemctl status personal-backup.service"
+    bad "the newest archive, ${newest#* }, is ${hours}h old: last night's backup did not run, or failed. systemctl status personal-backup.service"
   fi
 fi
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
-  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk and goes with it - the owner's decision (docs/05-operations.md, Backups)"
+  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk and goes with it. The owner's decision (docs/05-operations.md, Backups)"
 else
   marker="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name 'personal-*.tar.gz.pushed' -printf '%f\n' 2>/dev/null | sort | tail -n1)"
   if [[ -z "${marker}" ]]; then
-    bad "no archive has been copied off the VM - sudo make backup-push"
+    bad "no archive has been copied off the VM: sudo make backup-push"
   else
     made="$(stat -c %Y "${BACKUP_DEST}/${marker%.pushed}" 2>/dev/null || stat -c %Y "${BACKUP_DEST}/${marker}")"
     hours=$(( ($(date +%s) - made) / 3600 ))
     if (( hours < 28 )); then
       pass "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old"
     else
-      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed - systemctl status personal-backup-push.service"
+      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed. systemctl status personal-backup-push.service"
     fi
   fi
 fi
@@ -836,28 +836,28 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
   ended="${last[ExecMainExitTimestamp]:-}"
   ended="${ended#@}"
   if [[ ! "${last[ExecMainStartTimestamp]:-}" =~ ^@[0-9]+$ ]]; then
-    bad "${unit} has not run since boot, so whether the household mirror works is unverified - systemctl list-timers personal-household.timer"
+    bad "${unit} has not run since boot, so whether the household mirror works is unverified: systemctl list-timers personal-household.timer"
   elif [[ "${last[ActiveState]:-}" == activating ]]; then
-    bad "${unit} is still running after eleven minutes - journalctl -u ${unit}"
+    bad "${unit} is still running after eleven minutes: journalctl -u ${unit}"
   elif [[ "${last[Result]:-}" != success ]]; then
-    bad "the household mirror's last run ended '${last[Result]:-unknown}' (status ${last[ExecMainStatus]:-unknown}) - journalctl -u ${unit}, and docs/06-household.md, section 8"
+    bad "the household mirror's last run ended '${last[Result]:-unknown}' (status ${last[ExecMainStatus]:-unknown}): journalctl -u ${unit}, and docs/06-household.md, section 8"
   elif [[ ! "${ended}" =~ ^[0-9]+$ ]]; then
-    bad "${unit} records no end to its last run, so whether the household mirror works is unverified - journalctl -u ${unit}"
+    bad "${unit} records no end to its last run, so whether the household mirror works is unverified: journalctl -u ${unit}"
   elif (( $(date +%s) - ended > 3600 )); then
-    bad "the household mirror last ran $(( ($(date +%s) - ended) / 60 )) minutes ago, though its timer runs it every fifteen - systemctl list-timers personal-household.timer"
+    bad "the household mirror last ran $(( ($(date +%s) - ended) / 60 )) minutes ago, though its timer runs it every fifteen: systemctl list-timers personal-household.timer"
   else
     pass "the household mirror's last run, $(( ($(date +%s) - ended) / 60 )) minutes ago, succeeded, and both IOU accounts agreed"
   fi
   # The model the mirror copies through. It copies whatever the rules split,
-  # so a rule changed in Actual - a percentage, the settlement text - leaves
+  # so a rule changed in Actual (a percentage, the settlement text) leaves
   # both IOU accounts agreeing on the wrong shares, and every run above a
-  # success. The check changes nothing; what it prints carries no amount.
+  # success. The check changes nothing. What it prints carries no amount.
   model_rc=0
   model="$(./scripts/household.sh check 2>&1)" || model_rc=$?
   case "${model_rc}" in
     0) pass "both budgets hold the household's model: the IOU accounts, the Shared group and rules S, G and T" ;;
-    75) bad "a mirror run held the household job's lock throughout, so whether both budgets hold its model is unverified - journalctl -u ${unit}" ;;
-    *) bad "the budgets differ from the household's model, or could not be read - make household puts back what is the job's, and reports the rest (docs/06-household.md, section 3, step 6):"
+    75) bad "a mirror run held the household job's lock throughout, so whether both budgets hold its model is unverified: journalctl -u ${unit}" ;;
+    *) bad "the budgets differ from the household's model, or could not be read: make household puts back what is the job's, and reports the rest (docs/06-household.md, section 3, step 6):"
        grep -E '^(FAIL|note) ' <<<"${model}" | sed 's/^/      /' ;;
   esac
 fi
@@ -884,16 +884,16 @@ except Exception:
     print("")
 ' "${feeds}/${p}/.state.json" 2>/dev/null)"
     if [[ -z "${age}" ]]; then
-      bad "${!name:-partner ${p}}'s Up feed has never fetched - make feeds, and journalctl -u personal-household.service"
+      bad "${!name:-partner ${p}}'s Up feed has never fetched: make feeds, and journalctl -u personal-household.service"
     elif (( age > 360 )); then
-      bad "${!name:-partner ${p}}'s Up feed last fetched $(( age / 60 )) hours ago - journalctl -u personal-household.service"
+      bad "${!name:-partner ${p}}'s Up feed last fetched $(( age / 60 )) hours ago: journalctl -u personal-household.service"
     else
       pass "${!name:-partner ${p}}'s Up feed last fetched ${age} minutes ago"
     fi
   done
   waiting="$(find "${feeds}" -name 'up-*.json' -mmin +1440 2>/dev/null | wc -l)"
   if (( waiting )); then
-    bad "${waiting} Up feed file(s) have waited more than a day to be imported - journalctl -u personal-household.service"
+    bad "${waiting} Up feed file(s) have waited more than a day to be imported: journalctl -u personal-household.service"
   else
     pass "no Up feed file has waited more than a day to be imported"
   fi
@@ -931,7 +931,7 @@ if [[ -x "${baseline}" ]]; then
     (( checked )) || bad "tools/host-health.sh --check printed nothing, so the host's resources are unchecked"
   fi
 else
-  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked - git -C ${ROOT}/.. sparse-checkout add tools"
+  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked: git -C ${ROOT}/.. sparse-checkout add tools"
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:

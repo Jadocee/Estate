@@ -30,7 +30,7 @@ table inet standby {
     # VRRP is judged per packet, ahead of conntrack: the Pi's adverts would
     # otherwise ride this host's own outbound adverts back in as "established"
     # and skip the source and TTL tests. Unicast adverts leave with TTL 255, so a
-    # forged one that was routed here - by a VPN peer, a container - fails it.
+    # forged one that was routed here (by a VPN peer, a container) fails it.
     iifname "${LAN_IF}" ip saddr ${PI_LAN_IP} ip daddr ${STANDBY_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the gateway"
     ip protocol 112 drop comment "VRRP from anywhere else"
 
@@ -41,7 +41,7 @@ table inet standby {
     ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
 
     # DNS and AdGuard's admin ports are published container ports, so their
-    # traffic is DNATed and forwarded and never reaches this chain; see forward.
+    # traffic is DNATed and forwarded and never reaches this chain. See forward.
     # sshd is the one host service offered. The gateway drops what it forwards
     # to port 22 at STANDBY_LAN_IP and at DNS_VIP, so PI_LAN_IP as a source is a
     # session jumped through the Pi itself (ssh -J), not a VPN peer or container
@@ -64,11 +64,11 @@ table inet standby {
     # Published ports: Docker DNATs them in prerouting, so by here the
     # destination is the container, and only `ct status dnat` tells a published
     # port from a packet routed straight at the bridge's subnet. That one shape
-    # covers STANDBY_LAN_IP and DNS_VIP alike; a rule naming `ip daddr` of
+    # covers STANDBY_LAN_IP and DNS_VIP alike. A rule naming `ip daddr` of
     # either would never match.
     iifname "${LAN_IF}" oifname "sb-dns" ct status dnat meta l4proto { tcp, udp } th dport 53 ip saddr @dns_clients accept comment "the LAN, and any IoT network, resolve through AdGuard"
-    # PI_LAN_IP is also every VPN peer and container the gateway masquerades;
-    # the gateway forwards nothing to this port but gw_dns traffic, where its
+    # PI_LAN_IP is also every VPN peer and container the gateway masquerades.
+    # The gateway forwards nothing to this port but gw_dns traffic, where its
     # sync runs, so here the source is that network or the gateway host. HTTPS
     # only: nothing admits AdGuard's plain-HTTP port 3000 from the LAN.
     iifname "${LAN_IF}" oifname "sb-dns" ct status dnat tcp dport 3443 ip saddr ${PI_LAN_IP} accept comment "the gateway's sync reaches AdGuard's API over HTTPS"

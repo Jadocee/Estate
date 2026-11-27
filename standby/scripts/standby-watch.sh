@@ -6,8 +6,8 @@
 # anyone the Pi 4 is off: the Pi cannot report its own absence.
 #
 # It fails, with one line saying why, when:
-#   - this host holds DNS_VIP: the Pi 4 is down, unhealthy or handed over;
-#     while the Pi still answers the rewrite probe at PI_LAN_IP, the line says
+#   - this host holds DNS_VIP: the Pi 4 is down, unhealthy or handed over.
+#     While the Pi still answers the rewrite probe at PI_LAN_IP, the line says
 #     which: a split-brain confirmed by a second ARP reply for DNS_VIP, the
 #     Pi's Unbound failing, or else its clock, a handover or VRRP not arriving;
 #   - keepalived is not active, is in FAULT, or has dropped a track script,
@@ -17,7 +17,7 @@
 # Hysteresis lives in alert.sh, not here: a first failure is held and only a
 # second consecutive one is reported. A Pi 4 `make restart` or `make update`
 # hands DNS_VIP here for a minute or two and is seen by at most one run, so it
-# pages nobody; a takeover is reported once it has lasted five to ten minutes.
+# pages nobody. A takeover is reported once it has lasted five to ten minutes.
 # keepalived's own fall/rise counts already damp a flapping probe.
 #
 # Deliberately not a keepalived notify script: keepalived kills its notify
@@ -33,21 +33,21 @@ require_root
 load_env "${ROOT}/.env"
 
 for var in DNS_VIP LAN_IF PI_LAN_IP DOMAIN; do
-  [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env — nothing can be watched." >&2; exit 1; }
+  [[ -n "${!var:-}" ]] || { echo "${var} is unset in .env: nothing can be watched." >&2; exit 1; }
 done
 # load_env keeps a trailing space or CR, and ip matches nothing with one, nor
 # on an interface that is not there: either would read as DNS_VIP not held.
 [[ "${DNS_VIP}" =~ ^((0|[1-9][0-9]{0,2})\.){3}(0|[1-9][0-9]{0,2})$ ]] ||
-  { echo "DNS_VIP '${DNS_VIP}' in .env is not a dotted quad — it cannot be watched." >&2; exit 1; }
+  { echo "DNS_VIP '${DNS_VIP}' in .env is not a dotted quad: it cannot be watched." >&2; exit 1; }
 ip link show "${LAN_IF}" >/dev/null 2>&1 ||
-  { echo "LAN_IF '${LAN_IF}' is not an interface here — DNS_VIP on it cannot be watched." >&2; exit 1; }
+  { echo "LAN_IF '${LAN_IF}' is not an interface here: DNS_VIP on it cannot be watched." >&2; exit 1; }
 
 STATE_DIR=/var/lib/standby-alert
 SINCE="${STATE_DIR}/vip-since"
 mkdir -p "${STATE_DIR}"
 chmod 0700 "${STATE_DIR}"
 
-# The installed copy is the one keepalived runs; the checkout's is identical and
+# The installed copy is the one keepalived runs. The checkout's is identical and
 # serves before failover-setup.sh has installed it.
 HEALTH=/etc/keepalived/dns-health.sh
 [[ -x "${HEALTH}" ]] || HEALTH="${ROOT}/config/static/keepalived/dns-health.sh"
@@ -62,7 +62,7 @@ reasons=()
 journal="its journal clean"
 
 if ! systemctl is-active --quiet keepalived 2>/dev/null; then
-  reasons+=("keepalived is not active on this standby — it cannot take DNS_VIP if the Pi 4 fails (make failover)")
+  reasons+=("keepalived is not active on this standby: it cannot take DNS_VIP if the Pi 4 fails (make failover)")
 else
   # Only the running process counts: a line from before the last restart
   # describes a configuration that is no longer loaded.
@@ -74,7 +74,7 @@ else
   # make failover reloads, so a complaint it has since fixed would otherwise
   # page every hour until a restart. The VRRP child logs a bare "Reloading" and
   # then reads the whole configuration again (keepalived 2.3.3
-  # keepalived/vrrp/vrrp_daemon.c:824); the parent's own "Reloading ..." is no
+  # keepalived/vrrp/vrrp_daemon.c:824). The parent's own "Reloading ..." is no
   # boundary, since a change it refuses reaches no child. The state is kept
   # across a reload, so it is read from the whole run. The lines are kept by
   # index: appending each to one string is quadratic under mawk, Debian's awk.
@@ -84,9 +84,9 @@ else
     ka_loaded="$(awk '$0 == "Reloading" { n = 0 } { kept[++n] = $0 } END { for (i = 1; i <= n; i++) print kept[i] }' <<<"${ka_log}")"
   fi
   if [[ -z "${ka_log}" ]]; then
-    # journald's size cap can rotate the start-up lines away on a long run; that
+    # journald's size cap can rotate the start-up lines away on a long run. That
     # leaves nothing to judge, which is said rather than counted as clean.
-    echo "note: keepalived's journal for its current run is empty or rotated — its start-up checks were not re-read"
+    echo "note: keepalived's journal for its current run is empty or rotated. Its start-up checks were not re-read"
     journal="its journal not re-read"
   else
     dropped="$(grep -E "${KA_DROPPED}" <<<"${ka_loaded}" | sort -u | head -n 1)"
@@ -94,7 +94,7 @@ else
       reasons+=("keepalived is active but dropped part of its configuration and runs on without it: ${dropped}")
     state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     [[ "${state}" == FAULT ]] &&
-      reasons+=("keepalived is in FAULT — ${LAN_IF} is down or the instance cannot run, so this standby cannot hold DNS_VIP")
+      reasons+=("keepalived is in FAULT: ${LAN_IF} is down or the instance cannot run, so this standby cannot hold DNS_VIP")
   fi
 fi
 
@@ -127,19 +127,19 @@ if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; the
     if [[ ${confirmed} -eq 1 ]]; then
       reasons+=("split-brain CONFIRMED: this standby holds DNS_VIP ${DNS_VIP} (${held}) and ${macs:-another host }also answers ARP for it")
     elif ! sh "${HEALTH}" unbound "${PI_LAN_IP}"; then
-      reasons+=("standby is serving DNS: the Pi 4's AdGuard answers at ${PI_LAN_IP} but its Unbound does not (alive.gw-health), so it yielded — DNS_VIP ${DNS_VIP} held here ${held}")
+      reasons+=("standby is serving DNS: the Pi 4's AdGuard answers at ${PI_LAN_IP} but its Unbound does not (alive.gw-health), so it yielded. DNS_VIP ${DNS_VIP} held here ${held}")
     else
       reasons+=("this standby holds DNS_VIP ${DNS_VIP} (${held}) while the Pi 4 answers at ${PI_LAN_IP}: its clock probe is failing, it handed over (make handover), or VRRP is not reaching it (split-brain not confirmed)")
     fi
   else
-    reasons+=("standby is serving DNS: the Pi 4 is down, unhealthy or handed over — DNS_VIP ${DNS_VIP} is held here ${held}")
+    reasons+=("standby is serving DNS: the Pi 4 is down, unhealthy or handed over. DNS_VIP ${DNS_VIP} is held here ${held}")
   fi
 else
   rm -f "${SINCE}"
 fi
 
 if [[ ${#reasons[@]} -eq 0 ]]; then
-  echo "OK: DNS_VIP is not held here; keepalived is active, ${journal}, ready to take it"
+  echo "OK: DNS_VIP is not held here. keepalived is active, ${journal}, ready to take it"
   exit 0
 fi
 printf '%s\n' "${reasons[@]}"

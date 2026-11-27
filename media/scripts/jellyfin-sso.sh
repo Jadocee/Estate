@@ -55,7 +55,7 @@ if [[ -z "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
 fi
 for var in JELLYFIN_SSO_CLIENT_ID JELLYFIN_SSO_CLIENT_SECRET JELLYFIN_API_KEY \
            JELLYFIN_SSO_USER_GROUP JELLYFIN_SSO_ADMIN_GROUP; do
-  [[ -n "${!var:-}" ]] || { echo "${var} is empty; single sign-on needs it (docs/02-install.md)" >&2; exit 1; }
+  [[ -n "${!var:-}" ]] || { echo "${var} is empty. Single sign-on needs it (docs/02-install.md)" >&2; exit 1; }
 done
 # Bash reads a variable's value as an expression in arithmetic, a command
 # substituted in a subscript included, and a leading 0 as octal.
@@ -91,7 +91,7 @@ esac
 
 # --- what Jellyfin has made of it ------------------------------------------------
 # The plugin's Add replaces a provider's whole configuration, CanonicalLinks
-# included - the map from each Authentik account to its Jellyfin user - so a
+# included, the map from each Authentik account to its Jellyfin user, so a
 # rewrite carries the links it read, or every user would sign in as a stranger.
 api_out="$(API="http://${VM_MEDIA_HOST}:8096" KEY="${JELLYFIN_API_KEY}" MODE="${mode}" \
   GUID="${SSO_GUID}" VERSION="${SSO_VERSION}" PROVIDER="${SSO_PROVIDER}" JELLYFIN="${JELLYFIN_PROVIDER}" ENDPOINT="${endpoint}" \
@@ -128,7 +128,7 @@ def call(method, path, body=None):
             if time.monotonic() > deadline:
                 raise
         if not said:
-            print("      Jellyfin is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+            print("      Jellyfin is not answering yet. Waiting up to two minutes for its API", file=sys.stderr)
             said = True
         time.sleep(5)
 
@@ -139,7 +139,7 @@ def drift(text):
     global failed
     if check:
         failed = True
-        say("FAIL", "%s - make sso" % text)
+        say("FAIL", "%s: make sso" % text)
         return False
     return True
 
@@ -207,9 +207,9 @@ def seal(user, policy, has):
     # Gives a linked account without a password of its own a random one, then
     # marks it as the plugin's. Jellyfin sets a password only through the
     # account's current provider, so for that moment it names Jellyfin's. A
-    # password nobody knows outlasts a later save on the user page; setting it
+    # password nobody knows outlasts a later save on the user page. Setting it
     # signs out the account's devices, any an empty password let in among them.
-    # Sealed means the database then holds a password; whatever happens, the
+    # Sealed means the database then holds a password. Whatever happens, the
     # account ends marked.
     try:
         if has is False:
@@ -296,10 +296,10 @@ def converge():
         # not linked is a local account it would hand over. A linked one lacks
         # the mark if made or taken over before it, and loses it when saved on
         # the dashboard's user page, which writes Jellyfin's default provider
-        # back; renamed there, it keeps its link. Without a password of its own
+        # back. Renamed there, it keeps its link. Without a password of its own
         # it then takes an empty one, and the plugin makes each without one.
         # A converge therefore gives each linked account without one a random
-        # password, read from Jellyfin's database; one it cannot read is never
+        # password, read from Jellyfin's database. One it cannot read is never
         # called sealed, and fails --check. A linked account with a password
         # and another name may be the administrator, linked on the plugin's page.
         linked = {uid(v) for v in (have.get("canonicallinks") or {}).values()}
@@ -428,8 +428,8 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 [[ "${api_out}" == *RESULT=ok* ]] || fail=1
 
 # --- Authentik, from where Jellyfin sits --------------------------------------------
-# The browser only carries the redirect; the code is exchanged server to server,
-# so Jellyfin itself must reach Authentik through the Pi - the firewall's
+# The browser only carries the redirect. The code is exchanged server to server,
+# so Jellyfin itself must reach Authentik through the Pi: the firewall's
 # exception for its fixed address. Discovery is what it asks first.
 #
 # On an install the gateway may still be coming up, or Authentik still running
@@ -496,7 +496,7 @@ if [[ "${result}" == ok ]]; then
 else
   echo "FAIL  Jellyfin cannot read ${endpoint}.well-known/openid-configuration: ${result#* }"
   if [[ "${result}" == wait* && "${mode}" != check ]]; then
-    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m; make sso tries again"
+    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m. make sso tries again"
   fi
   fail=1
 fi

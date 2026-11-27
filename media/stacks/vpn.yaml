@@ -130,7 +130,7 @@ services:
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/qbittorrent:5.3.0@sha256:afed7399d0f336ee22d6d011b3c8c50a44e3810f0af6e3c4083d79e566f1677a
+    image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:1fa2f9692501f27ce51c4fffd771d63ec38f1163cb648941c324344b7c5a3915
     container_name: media-qbittorrent
     environment:
       <<: *lsio-env
@@ -149,7 +149,7 @@ services:
 
   prowlarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/prowlarr:3.0.2@sha256:45117ba8439e2337a92ffe38a451a4dafc0be771754d05d88cdf102419d09646
+    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48
     container_name: media-prowlarr
     environment:
       <<: *lsio-env
@@ -236,7 +236,7 @@ services:
 
   lidarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:8fb40ada166dd1880cb1b166df5bcbb081107523f20ab60df05c313e2052a467
+    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:c4285344c994b34e1ae7db8d57c1702dcfe88b8e10c98a0cdf0f74aba8b58b9c
     container_name: media-lidarr
     profiles: [music]
     environment:
@@ -253,7 +253,7 @@ services:
       # from any GitHub repository for whoever holds its key: Homarr,
       # Unpackerr and Decluttarr among them (src/NzbDrone.Host/Bootstrap.cs
       # at v3.1.6.5079). Empty and read-only, it has nothing to load and
-      # nowhere to write one; PUID's, so the image's chown at start passes it
+      # nowhere to write one. PUID's, so the image's chown at start passes it
       # by.
       - /config/plugins:ro,uid=${PUID},gid=${PGID}
     healthcheck:
@@ -265,7 +265,7 @@ services:
 
   bookshelf:
     <<: [*hardening, *lsio-caps, *namespace]
-    # Readarr was retired upstream in 2025; Bookshelf is its maintained fork.
+    # Readarr was retired upstream in 2025. Bookshelf is its maintained fork.
     # The softcover tags take metadata from Goodreads, hardcover from Hardcover.
     image: ghcr.io/pennydreadful/bookshelf:softcover-v0.4.21.182@sha256:23defe59522d0591ade31b2a59c674648f43be47fae769d93d32bb1e038c7170
     container_name: media-bookshelf
@@ -304,7 +304,7 @@ services:
       - ${CONFIG_ROOT}/bazarr:/config
       - ${DATA_ROOT}/media:/data/media
     # Under Basic authentication, which make smoke accepts, Bazarr answers /
-    # with 401; under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
+    # with 401. Under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
     healthcheck:
       test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://localhost:6767/ | grep -qxE '200|401'"]
       interval: 30s
@@ -341,7 +341,7 @@ services:
     container_name: media-dispatcharr
     profiles: [iptv]
     # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
-    # v0.34.1), keeps Docker's other default capabilities; NET_RAW would let
+    # v0.34.1), keeps Docker's other default capabilities. NET_RAW would let
     # it craft packets in the namespace.
     cap_drop:
       - NET_RAW

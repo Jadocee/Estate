@@ -6,7 +6,7 @@
 // this passes only while the loop runs, the database answers and Monica's
 // own code works, and a minute after a start, which runs every job never
 // recorded. The database is read with the scheduler's own settings, from
-// its environment; nothing is written.
+// its environment. Nothing is written.
 //
 // Laravel stores last_run in UTC (config/app.php, timezone), so it is read
 // against the database's own UTC clock rather than PHP's.

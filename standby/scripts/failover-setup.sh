@@ -66,7 +66,7 @@ ERR
   exit 1
 fi
 
-# A broken third-party source - Docker's repository is the one this host has -
+# A broken third-party source: Docker's repository is the one this host has -
 # makes apt-get update fail for every source. That is no reason to stop while
 # the Debian archive can still supply these two.
 missing=()
@@ -78,7 +78,7 @@ for pkg in keepalived bind9-dnsutils iputils-arping; do
 done
 if [[ ${#missing[@]} -gt 0 ]]; then
   if ! apt-get update; then
-    echo "WARNING: apt-get update reported errors; continuing if ${missing[*]} can still be installed." >&2
+    echo "WARNING: apt-get update reported errors. Continuing if ${missing[*]} can still be installed." >&2
   fi
   for pkg in "${missing[@]}"; do
     candidate="$(apt-cache policy "${pkg}" 2>/dev/null | sed -n 's/^[[:space:]]*Candidate:[[:space:]]*//p')"
@@ -150,7 +150,7 @@ fi
 
 # A reload keeps each script's last result and this host's state, so a changed
 # configuration costs nothing. A restart gives DNS_VIP back for a few seconds if
-# this host holds it; it happens only when keepalived is not running, or when
+# this host holds it. It happens only when keepalived is not running, or when
 # the drop-in changed, which applies only to a new process.
 systemctl enable --quiet keepalived
 since="$(date +%s)"
@@ -165,7 +165,7 @@ else
   # 32M journal long since. A reload re-runs the script checks and logs them
   # afresh, at no cost to this host's state.
   systemctl reload keepalived
-  echo "keepalived already running this configuration; reloaded to re-check its track scripts."
+  echo "keepalived already running this configuration. Reloaded to re-check its track scripts."
 fi
 sleep 5
 

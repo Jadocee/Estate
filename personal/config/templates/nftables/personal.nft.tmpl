@@ -49,7 +49,7 @@ table inet personal {
     # Host services only. A published container port never arrives here:
     # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
     # is where the stack's own ports are guarded. Containers reach no host
-    # service either; nothing in the stack needs one.
+    # service either. Nothing in the stack needs one.
     iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
 
     limit rate 5/minute log prefix "personal-input-drop " level info
@@ -69,7 +69,7 @@ table inet personal {
     # time it arrives, and the Pi is the only source admitted to any of them:
     # that is what makes the gateway's forward authentication, bound to the
     # couple, a gate rather than a detour. There is no port list to keep in
-    # step - a port published later is refused the same way. The Pi also
+    # step: a port published later is refused the same way. The Pi also
     # stands for every WireGuard peer, which wg-easy masquerades to PI_LAN_IP,
     # so the apps keep their own sign-in behind it (AGENTS.md section 5).
     iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
@@ -79,14 +79,14 @@ table inet personal {
     # the app's, and Docker accepts that from any bridge: it would reach the
     # app without the gateway's forward authentication. The Pi's connections
     # were accepted above and the rest of the LAN's dropped, so a DNAT'd
-    # packet that is still here is a container's - docker0's included, ahead
+    # packet that is still here is a container's: docker0's included, ahead
     # of its accepts below.
     ct status dnat counter drop comment "no container reaches a published port"
 
     # Direct egress is the internet and never the LAN: a compromised Wallos
     # or linkding can reach no host in the house but the resolvers, and the
     # Pi's 443 for Authentik from the three fixed addresses of the apps that
-    # sign in through it there - where each is one more LAN client, admitted
+    # sign in through it there, where each is one more LAN client, admitted
     # only to the routes every LAN device already reaches.
     iifname "pers-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
     iifname "pers-direct" oifname "${LAN_IF}" ip saddr { 172.29.1.11, 172.29.1.12, 172.29.1.13 } ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: linkding's, Wallos's and Ghostfolio's single sign-on"
@@ -94,7 +94,7 @@ table inet personal {
 
     # Ingress starts nothing but three things, each from a fixed address:
     # Actual's single sign-on, its code exchange with Authentik on the Pi's
-    # 443; and Monica's mail, the web container's invitations and password
+    # 443, and Monica's mail, the web container's invitations and password
     # resets and the scheduler's reminders, sent by SMTP submission to a
     # server on the internet, with the DNS that finds it. Docker's resolver
     # asks DNS_SERVERS from inside the container when the daemon names them,
@@ -106,7 +106,7 @@ table inet personal {
     iifname { "pers-apps", "pers-folio", "pers-people", "pers-gym" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
 
     # No container on the two outward networks reaches its neighbour there.
-    # host-prep.sh creates both with Docker's icc off; this holds the line for
+    # host-prep.sh creates both with Docker's icc off. This holds the line for
     # a network recreated without it. Wallos's php-fpm answers FastCGI on 9000
     # to anything beside it, which is code execution for whoever can send it.
     iifname "pers-direct" oifname "pers-direct" counter drop comment "no container on pers-direct reaches another"
@@ -124,8 +124,8 @@ table inet personal {
     iifname "docker0" accept comment "an ad hoc docker run, for troubleshooting, or the household job's build"
     oifname "docker0" accept
 
-    # Named, not br-*. A bridge Docker made for an undeclared network - a
-    # Compose default network, a hand-made one - sends and receives nothing.
+    # Named, not br-*. A bridge Docker made for an undeclared network: a
+    # Compose default network, a hand-made one: sends and receives nothing.
     iifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people", "pers-gym" } counter drop comment "an undeclared bridge"
     oifname != { "${LAN_IF}", "pers-direct", "pers-ingress", "pers-apps", "pers-folio", "pers-people", "pers-gym" } counter drop comment "an undeclared bridge"
   }

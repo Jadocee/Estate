@@ -10,7 +10,7 @@
 #
 #   - A failed push inside backup.sh fails personal-backup.service, and
 #     alert.sh would then report "personal-backup.service failed. Newest
-#     backup: 0h old" - a contradiction to untangle before acting. As separate
+#     backup: 0h old". A contradiction to untangle before acting. As separate
 #     units the two failures say different things: the archive exists, the
 #     copy off the VM did not happen.
 #   - backup.sh's EXIT trap removes its staging directory. A push inside its
@@ -42,15 +42,15 @@ require_root
 # With the remote unset, schedule.sh installs neither the unit nor its timer
 # and removes both if they were there. Reaching this script with nothing
 # configured is therefore a mistake, and it says so rather than exiting 0
-# having copied nothing - an off-VM copy that silently does nothing cannot be
+# having copied nothing: an off-VM copy that silently does nothing cannot be
 # told from one that works, right up until the day the disk dies.
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
-  echo "BACKUP_OFFBOX_REMOTE is unset - there is nowhere to push to." >&2
+  echo "BACKUP_OFFBOX_REMOTE is unset: there is nowhere to push to." >&2
   exit 1
 fi
 
-# An archive is the household's finances - the budgets, the portfolio, the
-# address book - and .env inside it is encrypted, but the rest is not.
+# An archive is the household's finances: the budgets, the portfolio, the
+# address book, and .env inside it is encrypted, but the rest is not.
 # Third-party storage is not a place this script will put that in the clear,
 # so the recipient is required, as validate.sh requires it anyway.
 if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
@@ -62,7 +62,7 @@ fi
 
 for tool in rclone age; do
   command -v "${tool}" >/dev/null ||
-    { echo "${tool} is not installed - apt install ${tool}" >&2; exit 1; }
+    { echo "${tool} is not installed: apt install ${tool}" >&2; exit 1; }
 done
 
 # A named remote and a path, never a connection string.
@@ -89,22 +89,22 @@ DEST="${BACKUP_DEST}"
 LOCK_DIR=/run/selfhost-personal
 install -d -m 0700 "${LOCK_DIR}"
 exec 8>"${LOCK_DIR}/push.lock"
-flock -n 8 || { echo "Another push is running; try again once it has finished." >&2; exit 1; }
+flock -n 8 || { echo "Another push is running. Try again once it has finished." >&2; exit 1; }
 find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name '.push-*.tar.gz.age' -delete
 
-# A backup still running - a late night, a slow dump - would leave tonight's
+# A backup still running (a late night, a slow dump) would leave tonight's
 # archive to tomorrow's push, so this waits for the backup lock to be free,
 # up to an hour, and lets go of it at once: it holds no lock a backup or a
 # drill could wait on while it uploads.
 exec 9>"${LOCK_DIR}/backup.lock"
 if ! flock -s -n 9; then
-  echo "A backup, a drill or a restore holds ${LOCK_DIR}/backup.lock; waiting up to 60 minutes for it to finish."
+  echo "A backup, a drill or a restore holds ${LOCK_DIR}/backup.lock. Waiting up to 60 minutes for it to finish."
   flock -s -w 3600 9 ||
-    echo "It is still held after 60 minutes; pushing the newest archive finished before it."
+    echo "It is still held after 60 minutes. Pushing the newest archive finished before it."
 fi
 exec 9>&-
 
-# backup.sh names each archive by its stamp; the newest stamp is the newest.
+# backup.sh names each archive by its stamp. The newest stamp is the newest.
 ARCHIVE="$(find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name 'personal-*.tar.gz' -printf '%f\n' | sort | tail -n1)"
 [[ -n "${ARCHIVE}" ]] || { echo "No backup found under ${DEST} to push." >&2; exit 1; }
 MARKER="${DEST}/${ARCHIVE}.pushed"
@@ -112,7 +112,7 @@ MARKER="${DEST}/${ARCHIVE}.pushed"
 # A typo in the remote's name otherwise only shows up as a transfer failure
 # several minutes in. Captured, not piped into grep -q: under pipefail grep
 # exits at the first match, rclone takes SIGPIPE, and the pipeline reports
-# failure - so a remote that DOES exist would read as missing.
+# failure, so a remote that DOES exist would read as missing.
 remotes="$(rclone listremotes)"
 if ! grep -qx -- "${REMOTE_NAME}:" <<<"${remotes}"; then
   echo "rclone has no remote named '${REMOTE_NAME}'." >&2
@@ -124,7 +124,7 @@ fi
 # Asked of the remote, not assumed: a probe is written beside the archives and
 # this credential tries to delete it for good. --b2-hard-delete, because B2's
 # default is to hide, which any key that can write may do and which keeps the
-# version; whether the key can destroy one is the question. The probe must
+# version. Whether the key can destroy one is the question. The probe must
 # still be listed afterwards.
 #
 # A new name every run. rclone's hard delete removes the newest version alone
@@ -136,7 +136,7 @@ fi
 # against a versioned B2 stand-in). Each run therefore leaves one probe of a
 # few bytes, which the bucket's lifecycle rules can expire.
 #
-# What it asks: on B2, b2_delete_file_version, which needs deleteFiles; on S3,
+# What it asks: on B2, b2_delete_file_version, which needs deleteFiles. On S3,
 # a DeleteObject with no version id (backend/s3/s3.go, Remove). B2's
 # writeBuckets, which could set a lifecycle rule that deletes on the key's
 # behalf, and S3's DeleteObjectVersion are not exercised. docs/05-operations.md
@@ -205,11 +205,11 @@ sha="$(sha256sum "${STAGE}" | cut -d' ' -f1)"
 
 echo "Uploading ${bytes} bytes to ${TARGET}"
 # copyto, never sync. sync makes the remote mirror this host, which means a
-# wrong VM deletes every off-VM copy - the one thing an off-VM copy exists to
+# wrong VM deletes every off-VM copy: the one thing an off-VM copy exists to
 # survive. That stops this script deleting anything, and nothing more: root on
 # a compromised VM reads the same rclone.conf. What keeps the copies is a
 # credential that cannot delete, with retention set on the far side by another
-# one; the probe after the upload asks the remote whether that is so.
+# one. The probe after the upload asks the remote whether that is so.
 rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
   --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
   --stats-one-line --stats 5m

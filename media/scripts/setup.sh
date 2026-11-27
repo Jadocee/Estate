@@ -121,7 +121,7 @@ VER
     echo "Every port binds to VM_MEDIA_HOST and the firewall filters LAN_IF, so both must be this VM's." >&2
     return 1
   fi
-  [[ -c /dev/net/tun ]] || { echo "/dev/net/tun is missing; gluetun needs it." >&2; return 1; }
+  [[ -c /dev/net/tun ]] || { echo "/dev/net/tun is missing. gluetun needs it." >&2; return 1; }
   if [[ "${COMPOSE_FILE}" == *gpu-intel* && ! -e /dev/dri/renderD128 ]]; then
     echo "COMPOSE_FILE names compose.gpu-intel.yaml, and /dev/dri/renderD128 does not exist (docs/01-proxmox.md)." >&2
     return 1
@@ -141,7 +141,7 @@ VER
 
 # A secret bound to state an app has already written is never replaced: the
 # consumers were configured with the old one. An *arr's key is adopted from
-# its config.xml instead; anything else stops, naming the way out.
+# its config.xml instead. Anything else stops, naming the way out.
 step_env() {
   load_env .env
   local changed=0
@@ -164,7 +164,7 @@ GEN
   }
   put() {
     local key="$1" value="$2"
-    # In the environment, which /proc shows only to this account and root; as
+    # In the environment, which /proc shows only to this account and root. As
     # an argument, every local account could read it while python ran.
     PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
 import os, sys
@@ -192,7 +192,7 @@ PUT
     answer="$(as_root sh -c "if $1; then echo yes; else echo no; fi" sh "$2")" || true
     case "${answer}" in
       yes|no) echo "${answer}" ;;
-      *) echo "sudo failed, so whether $2 holds state is unknown; nothing was generated over it." >&2
+      *) echo "sudo failed, so whether $2 holds state is unknown. Nothing was generated over it." >&2
          return 1 ;;
     esac
   }
@@ -207,7 +207,7 @@ PUT
     if [[ "${held}" == yes ]]; then
       existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')"
       if [[ -z "${existing}" ]]; then
-        echo "${file} exists and holds no API key this can adopt; set ${key} by hand." >&2
+        echo "${file} exists and holds no API key this can adopt. Set ${key} by hand." >&2
         return 1
       fi
       put "${key}" "${existing}"
@@ -263,7 +263,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     fi
   fi
 
-  # Postgres takes its password once, at initdb; a new one would not open the
+  # Postgres takes its password once, at initdb. A new one would not open the
   # database the old one created.
   for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
     app="${pair%%:*}" key="${pair#*:}"
@@ -277,7 +277,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     put "${key}" "$(gen 32)"
     echo "generated ${key}"
   done
-  # Homarr encrypts its integration secrets with this key; a new one would not
+  # Homarr encrypts its integration secrets with this key. A new one would not
   # open the ones its database holds.
   if [[ -z "${HOMARR_SECRET_ENCRYPTION_KEY:-}" ]]; then
     held="$(state '[ -e "$1" ]' "${CONFIG_ROOT}/homarr/db/db.sqlite")" || return 1
@@ -290,7 +290,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     put HOMARR_SECRET_ENCRYPTION_KEY "$(gen hex32)"
     echo "generated HOMARR_SECRET_ENCRYPTION_KEY"
   fi
-  # qui encrypts what it stores with a key taken from this; a new one would
+  # qui encrypts what it stores with a key taken from this. A new one would
   # not open qBittorrent's API key in its database.
   if [[ -z "${QUI_SESSION_SECRET:-}" ]]; then
     held="$(state '[ -e "$1" ]' "${CONFIG_ROOT}/qui/qui.db")" || return 1
@@ -307,7 +307,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # Only the first password of qui's account: qui-account.sh leaves one that
   # exists alone.
   [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
-  # Seeded into Tdarr's configuration once; a later one is simply a new key.
+  # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
 
   chmod 600 .env
@@ -334,7 +334,7 @@ step_stack() {
   # The images made here over upstream's (images/): pulled from the estate's
   # registry where CI published them for exactly these files and this
   # .env's DOMAIN, else built here (tools/images.sh), and built here where
-  # tools/ is not checked out; the pull above passes over them. Every time,
+  # tools/ is not checked out. The pull above passes over them. Every time,
   # not once: a tag names the upstream release, not the icons it was built
   # with, and a pull or a build that nothing changed takes seconds.
   if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
@@ -359,7 +359,7 @@ step_stack() {
     echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
     docker compose rm -s -f "${off[@]}"
   fi
-  # Compose recreates whatever a changed .env or stack file touched; the
+  # Compose recreates whatever a changed .env or stack file touched. The
   # namespace members follow gluetun through depends_on restart: true.
   # It cannot see daemon.json: a container live-restore kept running through
   # host-prep's restart of Docker keeps the DNS servers it started with, which

@@ -16,7 +16,7 @@ services:
   # everything. It runs on every `up` that starts one of the three services
   # that read its output, before them, and carries their profiles: `up --wait`
   # fails on a one-shot that has exited unless an enabled service waits for it
-  # to complete (getDependencyCondition, pkg/compose/start.go at v5.3.1).
+  # to complete (getDependencyCondition, pkg/compose/start.go at v5.8.1).
   config-render:
     image: docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     container_name: media-config-render
@@ -85,7 +85,7 @@ services:
     container_name: media-decluttarr
     profiles: [declutter]
     # A client that does not answer at start sits out the first cycle, so it
-    # waits for each; required: false covers the ones whose profile is off.
+    # waits for each, and required: false covers the ones whose profile is off.
     depends_on:
       config-render:
         condition: service_completed_successfully
@@ -124,7 +124,7 @@ services:
     container_name: media-profilarr
     profiles: [profilarr]
     # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
-    # capabilities; NET_RAW would let it craft packets on media_direct and
+    # capabilities. NET_RAW would let it craft packets on media_direct and
     # media_apps.
     cap_drop:
       - NET_RAW
@@ -148,23 +148,23 @@ services:
     # gluetun alias with qBittorrent's API key, given once in its UI
     # (docs/02-install.md), and nothing else: on ingress and apps alone, it
     # has no way out, and what it would fetch from the internet is off.
-    image: ghcr.io/autobrr/qui:v1.36.1@sha256:83399374ea680d2c2790b4552c2a2c732837611710bcb5e4f7b63d79cfcae416
+    image: ghcr.io/autobrr/qui:v1.37.0@sha256:73e662791712a01dd1f7565b21792a406e3478f7257937e9e0bb110614cc4075
     container_name: media-qui
     profiles: [qui]
     # As the stack's account, its entrypoint runs the binary itself: no
-    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.36.1).
+    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.37.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
       - ALL
     # Where it unpacks a backup it is asked to import
-    # (internal/api/handlers/backups.go at v1.36.1).
+    # (internal/api/handlers/backups.go at v1.37.0).
     tmpfs:
       - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
     # Its configuration file is the repository's, read-only, and its database
     # stays in /config. It writes the file only when it is missing, and here
     # saves nothing to it but a log setting changed in its UI, which fails
-    # (internal/config/persist.go at v1.36.1).
+    # (internal/config/persist.go at v1.37.0).
     command: ["serve", "--config-dir", "/etc/qui/config.toml"]
     environment:
       TZ: ${TZ}
@@ -175,28 +175,28 @@ services:
       # qBittorrent's API key among them, is encrypted with. Read from the
       # file host-prep.sh writes from .env, never from the environment, which
       # inspect hands to whoever reads Docker (bindOrReadFromFile,
-      # internal/config/config.go at v1.36.1).
+      # internal/config/config.go at v1.37.0).
       QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
       QUI__HOST: 0.0.0.0
       QUI__PORT: "7476"
       # Its default is DEBUG.
       QUI__LOG_LEVEL: INFO
       # Its release check asks api.autobrr.com, and a self-update fetches
-      # from GitHub; make check-tags watches this pin instead.
+      # from GitHub. make check-tags watches this pin instead.
       QUI__CHECK_FOR_UPDATES: "false"
       QUI__DISABLE_SELF_UPDATE: "true"
       # Each tracker's icon would be fetched from the tracker's own site.
       QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
       # Its Report a problem sends a report, logs and all, to
-      # bin.getqui.com at a click, once an experimental switch is on; off,
+      # bin.getqui.com at a click, once an experimental switch is on. Off,
       # every report route answers 403 (internal/api/handlers/
-      # problem_reports.go at v1.36.1).
+      # problem_reports.go at v1.37.0).
       QUI__PROBLEM_REPORTS: "false"
       # Served through the gateway's HTTPS, so its cookie travels over HTTPS
       # alone.
       QUI__SESSION_COOKIE_SECURE: "true"
       # Any other Host is answered 400, which stops a DNS rebinding
-      # (allowedHosts in its configuration reference); this VM's address is
+      # (allowedHosts in its configuration reference). This VM's address is
       # the gateway's monitor's.
       QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
     volumes:
@@ -270,14 +270,14 @@ services:
     # Compose never pulls it by this name: make build and setup's stack step
     # take it from the estate's registry where CI built it from these files,
     # or build it (../tools/images.sh), in seconds when nothing changed.
-    image: media-tdarr:3.09.00
+    image: media-tdarr:3.10.00
     build:
       context: ../images/tdarr
     pull_policy: never
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default
-    # capabilities; NET_RAW would let it craft packets on media_direct.
+    # capabilities. NET_RAW would let it craft packets on media_direct.
     cap_drop:
       - NET_RAW
     environment:
@@ -293,8 +293,8 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.09.00);
-      # sign in with it after the first start (docs/02-install.md).
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.10.00).
+      # Sign in with it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
       apiKey: ${TDARR_API_KEY}

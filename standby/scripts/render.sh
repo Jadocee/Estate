@@ -17,7 +17,7 @@ VARS='DOMAIN
 LAN_IF LAN_SUBNET PI_LAN_IP STANDBY_LAN_IP DNS_VIP ROUTER_IP ADMIN_SUBNET DNS_CLIENTS'
 
 # Derived here, never set in .env: the VMs whose addresses are set, for what
-# names every VM at once - the gateway's nft set of them and Traefik's
+# names every VM at once. The gateway's nft set of them and Traefik's
 # refusal of them. Each VM is optional (the gateway's docs/08-proxmox.md
 # §13), so either list can be empty, as it always is on the standby, and what
 # uses it then renders nothing that names one. A new VM joins this loop as
@@ -37,8 +37,8 @@ export VM_HOSTS VM_CLIENT_IPS
 # because Squid drops privileges and could not read a root-owned 0600 file.
 is_secret() {
   # This is the gateway's render.sh. Only VARS and this function may differ
-  # from it - the gateway's make validate compares the rest byte for byte -
-  # so the header above still names the gateway's callers; here they are
+  # from it: the gateway's make validate compares the rest byte for byte -
+  # so the header above still names the gateway's callers. Here they are
   # firewall-setup.sh, failover-setup.sh and validate.sh. Nothing the standby
   # renders carries a credential.
   return 1

@@ -14,10 +14,10 @@ services:
       # with any docker acquisition, per invariant 1.
       # crowdsecurity/linux must stay. Its syslog-logs carries the s00-raw node
       # crowdsecurity/non-syslog, which sets evt.Parsed.program from the
-      # acquisition's type label; traefik-logs and appsec-logs filter on that
+      # acquisition's type label. traefik-logs and appsec-logs filter on that
       # field, and without it every Traefik and AppSec line stops at s00-raw,
       # counted as unparsed and never logged. linux also brings the date and
-      # GeoIP enrichers and whitelist-good-actors; its sshd parsers read
+      # GeoIP enrichers and whitelist-good-actors. Its sshd parsers read
       # nothing, since no host log is acquired (AGENTS.md §5). The image
       # installs linux at build time, so this entry records it rather than
       # installing it, and DISABLE_COLLECTIONS naming it removes all of the
@@ -48,7 +48,7 @@ services:
       # and with context sharing on (docker_start.sh and cscli console enroll
       # at v1.8.2): a console that refuses the key or errors keeps the LAPI and
       # AppSec down, and every alert it is sent carries its requests' query
-      # strings. Enrol once by hand instead (docs/03-security.md); the
+      # strings. Enrol once by hand instead (docs/03-security.md). The
       # enrolment lasts in gw_crowdsec_config.
       DISABLE_ONLINE_API: "false"
     ports:

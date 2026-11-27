@@ -12,10 +12,10 @@
 # nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
 # script claims the wizard from the host itself, at STANDBY_LAN_IP:3000 -
 # host-originated traffic takes Docker's OUTPUT DNAT and never meets the
-# forward chain - then proves it is closed.
+# forward chain, then proves it is closed.
 #
 # Two owners, one AdGuard. The gateway owns the DNS server settings, rewrites,
-# rules, allowlists, clients and the filtering switches; its sync pushes them
+# rules, allowlists, clients and the filtering switches. Its sync pushes them
 # here every 15 minutes. This script seeds the ones the standby needs with the
 # gateway's own values, only until the *.${DOMAIN} rewrite exists (from this
 # script or from the sync), so the standby answers correctly before the first
@@ -24,7 +24,7 @@
 #
 # It also owns the certificate the sync pins. The sync reaches this AdGuard over
 # HTTPS on STANDBY_LAN_IP:3443, with a self-signed certificate made here for that
-# address alone; only its public half, tls/adguard.crt, goes to the gateway, and
+# address alone. Only its public half, tls/adguard.crt, goes to the gateway, and
 # its key exists only inside AdGuard. A run makes a new one when there is none,
 # when it names another address, within 30 days of its expiry, or with RENEW=1.
 #
@@ -43,7 +43,7 @@ done
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
 command -v openssl >/dev/null ||
-  { echo "openssl is not installed; it makes the certificate the gateway's sync pins." >&2; exit 1; }
+  { echo "openssl is not installed. It makes the certificate the gateway's sync pins." >&2; exit 1; }
 
 # No prompt: the account made here is the one the gateway's .env must name, so
 # it has to be written down before it exists.
@@ -71,22 +71,22 @@ rewrite = "*." + domain
 probes = ["vrrp-probe." + domain, "alive.gw-health"]
 # The gateway's values for what its sync mirrors: Unbound by address, because
 # AdGuard resolves an upstream hostname through its bootstrap servers, never
-# Docker's DNS; rate limiting per client, where AdGuard's default /24 puts the
-# whole LAN in one bucket; no minimum TTL and no optimistic cache, so nothing
-# answers for an Unbound that has died - alive.gw-health's TTL of 0 stays 0.
+# Docker's DNS. Rate limiting per client, where AdGuard's default /24 puts the
+# whole LAN in one bucket. No minimum TTL and no optimistic cache, so nothing
+# answers for an Unbound that has died. alive.gw-health's TTL of 0 stays 0.
 MIRRORED = {"upstream_dns": ["172.28.1.53:53"], "ratelimit_subnet_len_ipv4": 32,
             "cache_ttl_min": 0, "cache_optimistic": False}
 # The default list the wizard enables: about 183,000 rules the budget has no
 # room for beside filters.tsv.
 FILTER_1 = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
 # Six hours of query log keeps a takeover's queries inspectable without a
-# 90-day file on the SD card; statistics keep AdGuard's own 24 hours.
+# 90-day file on the SD card. Statistics keep AdGuard's own 24 hours.
 OWNED = {"querylog": {"enabled": True, "anonymize_client_ip": False, "interval": 6 * 3600 * 1000},
          "stats": {"enabled": True, "interval": 24 * 3600 * 1000}}
 # HTTPS for the gateway's sync, on a port of its own: AdGuard v1.0.0 refuses
 # port_https equal to its web port (internal/home/web.go validatePorts). No
 # DNS-over-TLS, -QUIC or DNSCrypt, no server_name, and no forced redirect, which
-# would answer only after the credentials had crossed in plain HTTP; port 3000
+# would answer only after the credentials had crossed in plain HTTP. Port 3000
 # stays plain, for this host alone. serve_plain_dns is sent, never left to
 # AdGuard's carry-over, because port 53 is what this host is for.
 standby = os.environ["STANDBY_LAN_IP"]
@@ -122,7 +122,7 @@ def die(msg):
 
 problems = []
 if len(password) < 8:
-    problems.append("ADGUARD_PASSWORD has %d characters; AdGuard refuses fewer than 8" % len(password))
+    problems.append("ADGUARD_PASSWORD has %d characters. AdGuard refuses fewer than 8" % len(password))
 for name, value in (("ADGUARD_USER", user), ("ADGUARD_PASSWORD", password)):
     if "$" in value:
         problems.append("%s contains '$': the gateway passes it through Compose, which would "
@@ -170,7 +170,7 @@ def call(method, path, body=None, timeout=30):
     except (urllib.error.URLError, OSError) as exc:
         die("%s %s: %s" % (method, path, getattr(exc, "reason", exc)))
     if status in (401, 403, 429):
-        die("%s %s: HTTP %d - AdGuard refused ADGUARD_USER/ADGUARD_PASSWORD. After five failed "
+        die("%s %s: HTTP %d. AdGuard refused ADGUARD_USER/ADGUARD_PASSWORD. After five failed "
             "logins it blocks the source for 15 minutes, so fix .env before retrying" % (method, path, status))
     if status != 200:
         die("%s %s: HTTP %d %s" % (method, path, status, text(raw)))
@@ -202,7 +202,7 @@ while True:
         break
     except (urllib.error.URLError, OSError) as exc:
         if time.monotonic() > deadline:
-            die("AdGuard does not answer at %s (%s) - is the stack up? docker compose ps"
+            die("AdGuard does not answer at %s (%s): is the stack up? docker compose ps"
                 % (base, getattr(exc, "reason", exc)))
         time.sleep(3)
 
@@ -219,7 +219,7 @@ if first_run:
     elif status == 403:
         # Most likely the stack started before the firewall, so the fresh start
         # has to come after it, or the same window opens again.
-        die("the wizard closed before this script completed it - something else claimed this "
+        die("the wizard closed before this script completed it: something else claimed this "
             "AdGuard. Check docker logs sb-adguardhome; to start again: docker compose down; "
             "remove and recreate the sb_adguard_conf and sb_adguard_work volumes (docker volume "
             "rm, then sudo ./scripts/host-prep.sh); load the firewall first (make firewall), then "
@@ -234,7 +234,7 @@ if first_run:
     else:
         die("POST /control/install/configure: HTTP %d %s" % (status, text(raw)))
 else:
-    note("setup wizard already completed; logging in")
+    note("setup wizard already completed. Logging in")
 
 # force_https, which nothing here sets, makes AdGuard redirect every plain
 # request, this script's included. The certificate it pinned still opens HTTPS,
@@ -283,10 +283,10 @@ if first_run or not ours:
                 if str(r.get("domain", "")).lower().rstrip(".") == rewrite.lower()]
 else:
     # The gateway's now. A difference here is its sync's to correct, or the
-    # gateway's to fix; changing it here would only be pushed over.
+    # gateway's to fix. Changing it here would only be pushed over.
     for key, want in MIRRORED.items():
         if dns.get(key) != want:
-            note("%s is %s, not %s - mirrored from the gateway; change it there"
+            note("%s is %s, not %s: mirrored from the gateway. Change it there"
                  % (key, json.dumps(dns.get(key)), json.dumps(want)))
 
 # Without these three the standby answers every internal name with a public
@@ -297,19 +297,19 @@ if ours and not wrong:
 elif not ours:
     fail("there is no %s rewrite after adding it" % rewrite)
 else:
-    fail("%s is rewritten to %s, not %s alone and enabled - the gateway owns rewrites: fix it "
+    fail("%s is rewritten to %s, not %s alone and enabled: the gateway owns rewrites: fix it "
          "there and its sync corrects this one" % (rewrite, ", ".join(
              "%s%s" % (r.get("answer"), "" if r.get("enabled") is not False else " (disabled)")
              for r in ours), pi))
 if (call("GET", "/control/rewrite/settings") or {}).get("enabled") is True:
     ok("rewrites are enabled")
 else:
-    fail("rewrites are disabled; the gateway's sync mirrors this switch, so enable it there")
+    fail("rewrites are disabled. The gateway's sync mirrors this switch, so enable it there")
 filtering = call("GET", "/control/filtering/status")
 if filtering.get("enabled") is True:
     ok("filtering is enabled")
 else:
-    fail("filtering is disabled, which also switches rewrites off; the gateway's sync mirrors "
+    fail("filtering is disabled, which also switches rewrites off. The gateway's sync mirrors "
          "this switch, so enable it there")
 
 # --- what the standby owns: set on every run ------------------------------------
@@ -337,7 +337,7 @@ for kind, want in OWNED.items():
 
 for f in filtering.get("filters") or []:
     if f.get("url") == FILTER_1 and f.get("enabled"):
-        # Each filter write rebuilds every engine; this one shrinks them.
+        # Each filter write rebuilds every engine. This one shrinks them.
         call("POST", "/control/filtering/set_url",
              {"url": FILTER_1, "whitelist": False,
               "data": {"name": f.get("name") or "AdGuard DNS filter", "url": FILTER_1, "enabled": False}},
@@ -448,14 +448,14 @@ if replace:
     cert_pem, key_pem = new_pair()
     body = dict(TLS, certificate_chain=b64(cert_pem), private_key=b64(key_pem), private_key_saved=False)
 elif drift:
-    note("AdGuard's TLS settings differ in %s; putting them back with the same certificate" % ", ".join(drift))
+    note("AdGuard's TLS settings differ in %s. Putting them back with the same certificate" % ", ".join(drift))
     body = dict(TLS, certificate_chain=tls["certificate_chain"], private_key="", private_key_saved=True)
 else:
     body = None
 if body:
     # AdGuard v1.0.0 starts HTTPS on config.TLS.PortHTTPS (web.go L481-L494),
     # which the configure handler writes only in a deferred call, after it has
-    # set the restart going (web.go L831-L835, L894-L902; config.go L707-L709).
+    # set the restart going (web.go L831-L835, L894-L902, config.go L707-L709).
     # Turning HTTPS on, or moving it, can so bind the port it had before, 443 on
     # a fresh install, while reporting the new one: observed on 2 of 26 fresh
     # installs. The same settings sent disabled first put the port in place
@@ -535,7 +535,7 @@ else:
     ok("the setup wizard is closed")
 
 if failures:
-    print("\n%d problem(s) above; AdGuard is not ready to stand in for the gateway." % len(failures))
+    print("\n%d problem(s) above. AdGuard is not ready to stand in for the gateway." % len(failures))
     sys.exit(1)
 print("\nThe standby's AdGuard is ready. On the gateway, set STANDBY_ADGUARD_USER and\n"
       "STANDBY_ADGUARD_PASSWORD to this .env's ADGUARD_USER and ADGUARD_PASSWORD, copy\n"

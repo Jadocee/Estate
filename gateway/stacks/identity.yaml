@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
-      # Read once, as the cluster is made; the server keeps it after that,
+      # Read once, as the cluster is made. The server keeps it after that,
       # so a rotation is an ALTER ROLE as well (docs/secrets.md).
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_pass
       TZ: ${TZ}
@@ -44,7 +44,7 @@ services:
     # Pinned here, as every other image is, and the worker at the same pin:
     # backup.sh records it in each archive's MANIFEST, and restore.sh reads it
     # from this line to refuse a dump from a newer Authentik.
-    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: gw-authentik-server
     restart: unless-stopped
     command: server
@@ -72,7 +72,7 @@ services:
       AUTHENTIK_LOG_LEVEL: info
       # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
       # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
-      # 2026.8.6), which bind nothing on a kernel booted without IPv6: the
+      # 2026.8.7), which bind nothing on a kernel booted without IPv6: the
       # server then answers nothing, and the worker stops as it starts.
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
@@ -116,7 +116,7 @@ services:
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.8.6@sha256:da89d8338a3b1889800eb033fd61f8d43f7aa9a1c5a042cb5e03d891b1f0c56c
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     container_name: gw-authentik-worker
     restart: unless-stopped
     command: worker

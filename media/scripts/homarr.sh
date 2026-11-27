@@ -3,7 +3,7 @@
 # declares it, through Homarr's API:
 #   the account      - homarr-converge, the only local one, made with its API
 #                      key on a one-off that publishes nothing, before Homarr
-#                      first serves anyone; its password is never kept
+#                      first serves anyone. Its password is never kept
 #   settings         - the server's, its custom CSS from its own file, its
 #                      background jobs, its search engine, its assistant off,
 #                      and no invite or other key
@@ -12,7 +12,7 @@
 #                      ends the custom CSS
 #   apps             - the links on the boards, and what Homarr pings for each
 #   integrations     - the services the boards read, each with its key from
-#                      .env; one whose key is made in its own app waits for it
+#                      .env. One whose key is made in its own app waits for it
 #   groups           - Authentik's, one of them acting through every integration
 #   boards           - private, their items, who may view them, home boards
 #   costs            - the cost summary a board's notebook shows, worked out
@@ -20,7 +20,7 @@
 #   sign-in          - Authentik alone, and its discovery document as Homarr
 #                      reaches it
 #
-#   ./scripts/homarr.sh               converge; makes the account first if Homarr's database needs it
+#   ./scripts/homarr.sh               converge. Makes the account first if Homarr's database needs it
 #   ./scripts/homarr.sh --bootstrap   only make the account and its key, if Homarr's database needs it
 #   ./scripts/homarr.sh --check       report drift, change nothing
 #   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Docker
@@ -84,7 +84,7 @@ def drift(text):
     global failed
     if mode == "check":
         failed = True
-        say("FAIL", "%s - make dashboard" % text)
+        say("FAIL", "%s: make dashboard" % text)
         return False
     return True
 
@@ -102,7 +102,7 @@ def changed(noun, done, gone):
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
 # (widget-integration-map.ts). A notebook takes none, and holds only what this
-# script writes from costs; a stats widget shows every figure its
+# script writes from costs. A stats widget shows every figure its
 # integrations' providers offer (packages/integrations/src/stats/providers).
 KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "bazarr", "autobrr", "jellyfin", "seerr",
          "jellystat"}
@@ -123,7 +123,7 @@ SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_
            "QBITTORRENT_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY", "SEERR_API_KEY",
            "JELLYSTAT_API_KEY"}
 # The keys that exist only in each app, after its first start, and where to
-# get them; setup.sh generates the rest. While one is empty, its integration
+# get them. setup.sh generates the rest. While one is empty, its integration
 # waits for it, with every widget it leaves with none, and says so rather
 # than fails.
 LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
@@ -152,14 +152,14 @@ DEFAULTS = {"analytics": {"enableGeneral": True},
 # (packages/validation/src/theme.ts, apps/nextjs/src/theme/branding.ts).
 THEME = lambda css: {"preset": "default", "theme": {}, "customCss": css}
 # The background jobs an administrator may switch off or reschedule, with the
-# schedules Homarr gives them (packages/cron-jobs/src/jobs; cron-jobs-core/
+# schedules Homarr gives them (packages/cron-jobs/src/jobs, cron-jobs-core/
 # src/expressions.ts): ping lights the apps' status on the boards, and the
 # icon updater does nothing with NO_EXTERNAL_CONNECTION. analytics, hidden,
 # is listed by no call.
 JOBS = {"iconsUpdater": "0 0 * * 1", "ping": "* * * * *"}
 LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCount": 3, "breakpoint": 0}}
 # A board's settings as createBoard left them up to v2.12.0 (packages/db/
-# schema/sqlite.ts, boards; definitions/src/board.ts for the background's).
+# schema/sqlite.ts, boards, definitions/src/board.ts for the background's).
 # From v2.13.0 it leaves the colours and the item radius unset, to follow the
 # theme, whose radius is md, and keeps them on the boards it finds
 # (migrations/sqlite/0054_board_theme_inheritance.sql): every board is held to
@@ -181,7 +181,7 @@ def js_len(s):
     return len(s.encode("utf-16-le")) // 2
 
 # The images Homarr takes as a media, by the type the upload names, and the
-# most it takes (packages/validation/src/media.ts); nginx in front allows
+# most it takes (packages/validation/src/media.ts). nginx in front allows
 # more (client_max_body_size 256M). The type is read from a file's first
 # bytes, never its name.
 MEDIA_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/svg+xml": "svg"}
@@ -203,7 +203,7 @@ def image_type(data):
     return None
 
 # What Homarr's sanitiser keeps of an SVG as it serves it: DOMPurify's svg and
-# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts;
+# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts,
 # dompurify 3.4.11, src/tags.ts). Every other element goes, <use> among them,
 # which Illustrator's symbols, Figma's image fills and cairo's glyphs draw
 # through, and a banner drawn so comes out an empty box.
@@ -263,7 +263,7 @@ def load():
             if k == "public":
                 bad("%s sets public: no board is public, which would show it to anyone, signed in or not" % where)
             elif k == "permissions":
-                bad("%s sets permissions: no group holds one of its own; what each may see is a board's" % where)
+                bad("%s sets permissions: no group holds one of its own. What each may see is a board's" % where)
             elif keys is not None and k not in keys:
                 bad("%s has %r, which homarr.sh does not know" % (where, k))
         for k in required:
@@ -449,15 +449,15 @@ def load():
         where = "integrations.%s" % key
         i = mapping(where, i, {"profile", "name", "kind", "url", "secret", "app", "interact"}, ("name", "kind", "url", "secret"))
         if "interact" in i:
-            bad("%s sets interact: give the group interact: true - homarr.sh grants nothing on an integration, which"
+            bad("%s sets interact: give the group interact: true. homarr.sh grants nothing on an integration, which"
                 " up to v2.6.0 Homarr counted for anyone who named it (packages/api/src/middlewares/integration.ts)" % where)
         p = profile(where, i)
         names.setdefault(i.get("name"), []).append(key)
         if i.get("kind") not in KINDS:
-            bad("%s has the kind %r; homarr.sh knows %s" % (where, i.get("kind"), listed(KINDS)))
+            bad("%s has the kind %r. homarr.sh knows %s" % (where, i.get("kind"), listed(KINDS)))
         text(where + ".url", i.get("url"), r"https?://\S+")
         if i.get("secret") not in SECRETS:
-            bad("%s takes its key from %r; a secret names one of %s" % (where, i.get("secret"), listed(SECRETS)))
+            bad("%s takes its key from %r. A secret names one of %s" % (where, i.get("secret"), listed(SECRETS)))
         if "app" in i:
             if i["app"] not in apps:
                 bad("%s links the app %r, which apps does not declare" % (where, i["app"]))
@@ -505,7 +505,7 @@ def load():
                 bad("%s.integrations is not a list" % ww)
                 names = []
             if w.get("kind") not in WIDGETS:
-                bad("%s has the kind %r; homarr.sh places %s" % (ww, w.get("kind"), listed(WIDGETS)))
+                bad("%s has the kind %r. homarr.sh places %s" % (ww, w.get("kind"), listed(WIDGETS)))
             elif w["kind"] == "notebook" and w.get("content") != "costs":
                 bad("%s is a notebook, which shows only what homarr.sh works out from costs: give it content: costs" % ww)
             elif w["kind"] == "notebook" and "costs" not in top:
@@ -532,7 +532,7 @@ def load():
                 position("%s.%s" % (ww, layout), w.get(layout), layout)
     for item, wheres in item_ids.items():
         if len(wheres) > 1:
-            bad("the item %s is declared %d times; Homarr keeps one item per ID" % (item, len(wheres)))
+            bad("the item %s is declared %d times. Homarr keeps one item per ID" % (item, len(wheres)))
     for name, g in groups.items():
         home = (g or {}).get("home") if isinstance(g, dict) else None
         if home is not None and home not in boards:
@@ -778,7 +778,7 @@ class Homarr:
                 if time.monotonic() > deadline:
                     raise
             if not self.said:
-                print("      Homarr is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+                print("      Homarr is not answering yet. Waiting up to two minutes for its API", file=sys.stderr)
                 self.said = True
             time.sleep(5)
 
@@ -903,7 +903,7 @@ def bootstrap():
         api.m("apiKeys.delete", {"apiKeyId": key["id"]})
     # A key that writes, as the converge does. From v2.11 the call takes an
     # object or nothing, and refuses the null a call without one sends
-    # (packages/api/src/router/apiKeys.ts at v2.14.0); before, it took none.
+    # (packages/api/src/router/apiKeys.ts at v2.14.0). Before, it took none.
     key = (api.m("apiKeys.create", {"readOnly": False}) or {}).get("apiKey", "")
     if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
         fail("Homarr made no API key of the form it should")
@@ -1074,7 +1074,7 @@ def jobs_part(api):
         return out
     have = read()
     if set(have) != set(JOBS):
-        fail("Homarr's background jobs are %s; homarr.sh knows %s" % (listed(have), listed(JOBS)))
+        fail("Homarr's background jobs are %s. homarr.sh knows %s" % (listed(have), listed(JOBS)))
         return
     off = wrong(have)
     if not off:
@@ -1364,7 +1364,7 @@ def groups_part(api, want):
                  " (Manage, Users), and any Authentik group named credentials-admin" % (listed(members), ACCOUNT))
     off = wrong(have)
     if not off:
-        say("OK", "the groups are as declared: %s; credentials-admin holds admin for %s alone"
+        say("OK", "the groups are as declared: %s. credentials-admin holds admin for %s alone"
             % ("; ".join("%s holds %s" % (n, listed(holds[n])) for n in declared), ACCOUNT))
         return {n: g["id"] for n, g in have.items()}
     for _, _, text in off:
@@ -1389,7 +1389,7 @@ def groups_part(api, want):
         for _, _, text in kept:
             fail("Homarr did not keep the groups: %s" % text)
     else:
-        say("SET", "the groups as declared; they differed: %s" % "; ".join(text for _, _, text in off))
+        say("SET", "the groups as declared. They differed: %s" % "; ".join(text for _, _, text in off))
     return {n: g["id"] for n, g in have.items()}
 
 def board_items(board, want, app_ids, integration_ids):
@@ -1497,7 +1497,7 @@ def boards_part(api, want, app_ids, integration_ids, group_ids):
         if kept:
             fail("Homarr did not keep the %s board: %s" % (name, "; ".join(kept)))
         else:
-            say("SET", "the %s board as declared; it differed: %s" % (name, "; ".join(off)))
+            say("SET", "the %s board as declared. It differed: %s" % (name, "; ".join(off)))
     return ids
 
 def permissions_part(api, what, entity, want, label):
@@ -1565,7 +1565,7 @@ def homes_part(api, want, board_ids):
         for _, _, text in kept:
             fail("Homarr did not keep: %s" % text)
     else:
-        say("SET", "the home boards and the groups' order as declared; they differed: %s" % "; ".join(text for _, _, text in off))
+        say("SET", "the home boards and the groups' order as declared. They differed: %s" % "; ".join(text for _, _, text in off))
 
 def keys_part(api):
     mine = env["KEY"].split(".")[0]
@@ -1582,7 +1582,7 @@ def keys_part(api):
             say("SET", "removed the API keys %s" % listed(k["id"] for k in others))
 
 # Homarr refuses every invitation call, and registration with one, while
-# credentials sign-in is off (router/invite/checks.ts); the one-off, which has
+# credentials sign-in is off (router/invite/checks.ts). The one-off, which has
 # it on, removes any there are.
 def invites_part(api):
     try:
@@ -1611,7 +1611,7 @@ def users_part(api):
         elif not (provider == "credentials" and u.get("name") == ACCOUNT):
             others.append("%s (%s)" % (u.get("name"), provider))
     if others:
-        fail("users who sign in around Authentik: %s - delete them in Homarr (Manage, Users)" % listed(others))
+        fail("users who sign in around Authentik: %s. Delete them in Homarr (Manage, Users)" % listed(others))
     else:
         say("OK", "no user but %s signs in without Authentik; %d through it so far" % (ACCOUNT, oidc))
 
@@ -1648,7 +1648,7 @@ def converge(want):
         return
     step = (api.q("onboard.currentStep") or {}).get("current")
     if step != "finish":
-        fail("Homarr's onboarding is at %s, not finished: this database was not made by homarr.sh - sudo rm -r %s/homarr,"
+        fail("Homarr's onboarding is at %s, not finished: this database was not made by homarr.sh. sudo rm -r %s/homarr,"
              " then make dashboard; everything in it is declared" % (step, env["CONFIG_ROOT"]))
         return
     say("OK", "Homarr's onboarding is finished")
@@ -1743,7 +1743,7 @@ bootstrap() {
     sleep 5
   done
   if ! curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null; then
-    echo "FAIL  the one-off Homarr did not answer ${BOOT}/api/health/live within five minutes; its last lines:" >&2
+    echo "FAIL  the one-off Homarr did not answer ${BOOT}/api/health/live within five minutes. Its last lines:" >&2
     docker logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
     exit 1
   fi
@@ -1763,8 +1763,8 @@ bootstrap() {
 # by the image's own node (node:sqlite, Node 24) in a container with no
 # network: "absent" without one. Homarr's every write locks the whole file
 # (journal mode delete), so the read waits up to five seconds for one, as
-# Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js);
-# node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
+# Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js),
+# where node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
 onboarding() {
   local image
   image="$(docker compose config --images homarr 2>/dev/null)" || return 1
@@ -1813,7 +1813,7 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 [[ "${api_out}" == *RESULT=ok* ]] || fail=1
 
 # --- Authentik, from where Homarr sits -------------------------------------------------
-# The browser carries only the redirect; Homarr exchanges the code with
+# The browser carries only the redirect. Homarr exchanges the code with
 # Authentik server to server, by the name extra_hosts pins, through the
 # firewall's exception for its address and with Node's own trust store: the
 # path Auth.js takes. Discovery is what it asks first.
@@ -1827,7 +1827,7 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 discovery() {
   local out
   # A timeout rejects with a DOMException, whose code is the number 23 and
-  # whose name is TimeoutError; Node's own errors carry a string code.
+  # whose name is TimeoutError. Node's own errors carry a string code.
   # shellcheck disable=SC2016  # JavaScript, not the shell's
   out="$(timeout -k 10 30 docker exec -e ENDPOINT="${endpoint}" media-homarr node -e '
     fetch(process.env.ENDPOINT + ".well-known/openid-configuration", { signal: AbortSignal.timeout(10000), redirect: "manual" })
@@ -1877,7 +1877,7 @@ if [[ "${result}" == ok ]]; then
 else
   echo "FAIL  Homarr cannot read ${endpoint}.well-known/openid-configuration: ${result#* }"
   if [[ "${result}" == wait* && "${mode}" != check ]]; then
-    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m; make dashboard tries again"
+    echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m. make dashboard tries again"
   fi
   fail=1
 fi

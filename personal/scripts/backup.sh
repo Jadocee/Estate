@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Backs up CONFIG_ROOT to BACKUP_DEST, without stopping anything:
 #   every SQLite database through SQLite's online backup API: Actual's
-#   accounts and budgets, Wallos's and linkding's;
+#   accounts and budgets, Wallos's and linkding's.
 #   Ghostfolio's Postgres through pg_dump, and Monica's MariaDB through
-#   mariadb-dump, each read in one transaction;
-#   the rest of the tree as files, each with the owner it had;
+#   mariadb-dump, each read in one transaction.
+#   The rest of the tree as files, each with the owner it had,
 #   .env, encrypted to BACKUP_AGE_RECIPIENT.
 #
 # The archive stays on the VM's own disk, for undoing a mistake made in an
-# app; backup-push.sh copies it off the VM, which is what survives the disk
+# app. backup-push.sh copies it off the VM, which is what survives the disk
 # (docs/05-operations.md, Backups).
 #
 # A live database file is not copied with the rest. Read in one pass while the
 # application writes, it collects pages from different transactions and can
-# restore to something that does not open - or, worse, to something that
+# restore to something that does not open, or, worse, to something that
 # opens and is wrong.
 set -euo pipefail
 
@@ -26,14 +26,14 @@ load_env "${ROOT}/.env"
 # The timer runs this without validate.sh, and to the prune at the end 0 or
 # an empty value would mean keeping no archive, tonight's included.
 [[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||
-  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep; nothing was written." >&2; exit 1; }
+  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep. Nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # .env goes into every archive encrypted, and only so: it holds the single
 # sign-on secrets and the keys that open Monica's and Ghostfolio's data, and
 # validate.sh fails an empty recipient, or one age would refuse. The timer
 # runs without validate.sh, though, and a night without an archive is worse
-# than one without .env, so a run that cannot encrypt it - no recipient, no
-# age, or a recipient age refuses - still writes the archive, with only the
+# than one without .env, so a run that cannot encrypt it: no recipient, no
+# age, or a recipient age refuses: still writes the archive, with only the
 # variable names, and then fails, saying why.
 env_left_out=""
 if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
@@ -51,7 +51,7 @@ backup_lock 60
 # would become the newest and, night by night, prune the good ones.
 RESTORE_STATE=/var/lib/selfhost-personal/restore-unfinished
 if [[ -f "${RESTORE_STATE}" ]]; then
-  echo "A restore has not finished ($(tr '\n' ' ' < "${RESTORE_STATE}")); nothing was backed up." >&2
+  echo "A restore has not finished ($(tr '\n' ' ' < "${RESTORE_STATE}")). Nothing was backed up." >&2
   echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${RESTORE_STATE}." >&2
   exit 1
 fi
@@ -67,12 +67,12 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres" "${stage}/mariadb"
 
 # Directories whose contents are caches, logs or made again on demand:
 # Monica's framework/ holds Laravel's compiled views and file cache, and its
-# logs/ nothing while it logs to stderr; household/budgets is the household
+# logs/ nothing while it logs to stderr. household/budgets is the household
 # job's copy of the two budgets, which it downloads again from Actual, whose
-# own copy is archived; household/feeds holds Up transactions waiting to be
+# own copy is archived. household/feeds holds Up transactions waiting to be
 # imported, which the next fetch reads from Up again. The two database data
 # directories are here because they are dumped instead. A bare name is left
-# out at any depth; one with a / only where it stands under CONFIG_ROOT.
+# out at any depth. One with a / only where it stands under CONFIG_ROOT.
 EXCLUDES=(cache Cache logs log ghostfolio-db monica-db monica/framework household/budgets household/feeds)
 
 # Each snapshot's owner and mode go into OWNERS, one line each, so a restore
@@ -132,7 +132,7 @@ for dirpath, dirnames, filenames, dirfd in os.fwalk(src_root, follow_symlinks=Fa
         # live.list is one tar pattern a line: tar 1.35 reads it on newlines
         # even with --null (src/names.c), and gnulib's add_exclude_fp trims
         # white space from each line's end. The part of a name after a newline
-        # would leave out every file of that name, in every directory; a name
+        # would leave out every file of that name, in every directory. A name
         # trimmed would archive the live database and leave out a file of the
         # shorter name. OWNERS is read a line at a time as well.
         if "\n" in rel or rel != rel.rstrip(" \t\n\v\f\r"):
@@ -209,13 +209,13 @@ for row in "${PERSONAL_DATABASES[@]}"; do
       ;;
     mariadb)
       # One transaction, so the tables agree with each other as InnoDB had
-      # them at its start; nothing is locked against Monica meanwhile.
+      # them at its start. Nothing is locked against Monica meanwhile.
       # shellcheck disable=SC2016  # expanded inside the container, by its sh
       docker exec "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb-dump -u "$1" \
           --single-transaction --routines --events --triggers --default-character-set=utf8mb4 "$2"' \
         sh "${user}" "${db}" > "${stage}/mariadb/${name}.sql" ||
         { echo "FAIL mariadb-dump in ${container} failed" >&2; exit 1; }
-      # Its last line, written once every table is out; a dump cut short
+      # Its last line, written once every table is out. A dump cut short
       # loads without complaint and is missing the rest.
       [[ "$(tail -n 1 "${stage}/mariadb/${name}.sql")" == "-- Dump completed"* ]] ||
         { echo "FAIL the dump of ${container} stops short of its end" >&2; exit 1; }
@@ -234,15 +234,15 @@ for e in "${EXCLUDES[@]}"; do
     tar_excludes+=("--exclude=${e}")
   fi
 done
-# The live database files are left out by exact path - exactly the ones the
+# The live database files are left out by exact path: exactly the ones the
 # snapshot step found, so a *.db file that is not SQLite is still archived.
 # Nothing is stopped, so a plain file can change, shrink or go while tar reads
 # it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
 # and a file that shrank as what it had read, padded with zeros to the size it
-# began with. That is the copy this backup means to take; 2 is a failure. One
+# began with. That is the copy this backup means to take. 2 is a failure. One
 # such file here is a budget's snapshot, Actual's file-*.blob, which it
 # rewrites in place, though only when a budget is made, reset or uploaded
-# whole, never as it syncs; the next night's is whole.
+# whole, never as it syncs. The next night's is whole.
 #
 # Owners by number: they are the containers' accounts, 33 among them, which
 # this host may name differently or not at all.

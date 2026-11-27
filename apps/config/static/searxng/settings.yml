@@ -5,7 +5,7 @@
 # relies on, the latter spelled out so that an upstream change of default
 # cannot quietly undo it.
 # Option names are the pinned release's (searx/settings_defaults.py and
-# searx/settings.yml at 2026.11.21-c6ee3e9fd).
+# searx/settings.yml at 2026.11.26-b5605b8f2).
 #
 # No secret lives here. server.secret_key comes from SEARXNG_SECRET and
 # server.base_url from SEARXNG_BASE_URL, which Compose sets from .env and
@@ -29,7 +29,7 @@ outgoing:
   # contact Wikimedia's policy asks for, and SearXNG puts it in the
   # User-Agent of every engine that names itself unless this suffix is set,
   # taking the suffix first and then stripping it (searxng_useragent in
-  # searx/utils.py at 2026.11.21-c6ee3e9fd). Set to a space, those engines,
+  # searx/utils.py at 2026.11.26-b5605b8f2). Set to a space, those engines,
   # Marginalia, BASE, Unsplash, Photon, Sourcehut, the Arch wiki, Reader
   # Funded and Keenable, send SearXNG's name and version alone, as before
   # 2026.11.12, and the contact reaches Wikipedia and Wikidata alone, whose
@@ -39,7 +39,7 @@ outgoing:
 
 search:
   # 0 none, 1 moderate, 2 strict. Each browser can choose its own in
-  # Preferences; add safesearch to preferences.lock below to make this the
+  # Preferences. Add safesearch to preferences.lock below to make this the
   # household's for every browser.
   safe_search: 0
   # Off, where upstream's default is DuckDuckGo: SearXNG would send each
@@ -62,7 +62,7 @@ server:
   # Authentik session reach this one, and the limiter would answer the
   # gateway's health checks and any script with 429 and need a Valkey of its
   # own. Off, SearXNG still warns at start that /etc/searxng/limiter.toml is
-  # missing; it reads nothing from it.
+  # missing. It reads nothing from it.
   limiter: false
   public_instance: false
   # Thumbnails are fetched by SearXNG, never by the household's browsers, so
@@ -88,7 +88,7 @@ ui:
 # chosen here or in Preferences turns the Open Access DOI rewrite on, so every
 # paper among the results would link through oadoi.org, which would learn
 # each one a member opens. With none, a paper links to its own site, as it
-# did before; a member may choose a resolver in Preferences for their own
+# did before. A member may choose a resolver in Preferences for their own
 # browser.
 default_doi_resolver: ""
 

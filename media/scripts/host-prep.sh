@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, Docker's
 # daemon settings, the declared networks, and the secrets containers read as
-# root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run; it
+# root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run. It
 # changes only what differs, and restarts Docker only when daemon.json does.
 set -euo pipefail
 
@@ -22,7 +22,7 @@ if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-a
 fi
 
 # --- the account ------------------------------------------------------------
-# --system only inside the system range, where it is meant; above it useradd
+# --system only inside the system range, where it is meant. Above it useradd
 # accepts the ID and warns about it.
 sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
 sys_user=(); (( PUID < 1000 )) && sys_user=(--system)
@@ -33,7 +33,7 @@ fi
 if ! getent passwd "${PUID}" >/dev/null; then
   useradd "${sys_user[@]}" --uid "${PUID}" --gid "${PGID}" --no-create-home \
     --home-dir /nonexistent --shell /usr/sbin/nologin media
-  echo "Created service account media (${PUID}) - no login, no home."
+  echo "Created service account media (${PUID}): no login, no home."
 fi
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
@@ -44,7 +44,7 @@ fi
 
 # --- the trees --------------------------------------------------------------
 # setgid on the data tree so everything created under it keeps the stack's
-# group, whichever account creates it; with UMASK=002 that keeps it writable.
+# group, whichever account creates it. With UMASK=002 that keeps it writable.
 # That account can replace anything inside DATA_ROOT, so below it the tree is
 # walked by file descriptor and never through a link: a chown by path would
 # follow one, and hand that account whatever directory it names.
@@ -108,7 +108,7 @@ if [[ "$(stat -c %d "${DATA_ROOT}")" == "$(stat -c %d /)" ]]; then
   echo "note: DATA_ROOT is on the VM's root filesystem. A full library then fills"
   echo "      the disk the OS and the databases need."
 fi
-# backup.sh makes BACKUP_DEST at its first run; until then, the nearest
+# backup.sh makes BACKUP_DEST at its first run. Until then, the nearest
 # directory that exists is the filesystem it will land on.
 backup_on="${BACKUP_DEST}"
 until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
@@ -126,8 +126,8 @@ echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${g
 #
 # These five keys are this script's, each set whole: log-opts belongs to the
 # log driver, and an option of another driver's would stop Docker starting.
-# Every other key in daemon.json is the owner's - a registry mirror, say, to
-# stay under Docker Hub's pull limit - and is kept as it is, where writing
+# Every other key in daemon.json is the owner's. A registry mirror, say, to
+# stay under Docker Hub's pull limit, and is kept as it is, where writing
 # the file whole would drop it. A file that does not read as one JSON object,
 # or names a key twice, is refused rather than replaced: what it holds would
 # be lost.
@@ -153,7 +153,7 @@ def once(pairs):
 try:
     # Docker decodes the file by its byte order mark, if it has one, as UTF-8
     # or as UTF-16 either way round, which Windows' Notepad and PowerShell
-    # write; a mark it reads is no reason to refuse the file. Without one, the
+    # write. A mark it reads is no reason to refuse the file. Without one, the
     # file is UTF-8, as Docker reads it. It is written back as UTF-8.
     with open(sys.argv[1], "rb") as fh:
         raw = fh.read()
@@ -180,11 +180,11 @@ DAEMON
 )" || { rm -f "${candidate}"; exit 1; }
 kept="${merged#*|}"
 if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct - not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated; restarting docker."
+  echo "Docker daemon configuration updated. Restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter name=^media- 2>/dev/null)" ]]; then
     echo "Running media-* containers keep their old DNS servers until recreated,"
@@ -274,7 +274,7 @@ PAIR
 # gluetun's environment, which container inspect hands to whoever reads Docker,
 # the gateway's Dozzle through the agent among them. Replaced by a rename, and
 # only when it differs, so its date tells setup.sh's stack step when gluetun
-# has to be recreated to read it; without a key it goes, and Compose refuses to
+# has to be recreated to read it. Without a key it goes, and Compose refuses to
 # create gluetun rather than start a tunnel with none.
 key_file=/etc/selfhost-media/wireguard_private_key
 install -d -o root -g root -m 0755 "$(dirname "${key_file}")"

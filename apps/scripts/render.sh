@@ -4,7 +4,7 @@
 # Runs on the host, from firewall.sh and validate.sh through render_trees in
 # scripts/lib.sh, so the list of variables a template may use exists in
 # exactly one place. media/ runs the same script inside a
-# config-render container as well; nothing on this VM needs a rendered file
+# config-render container as well. Nothing on this VM needs a rendered file
 # inside a container, so there is no such service here, and no default for
 # where the templates are or where the output goes.
 #

@@ -5,7 +5,7 @@ http:
         crowdsec:
           enabled: "true"
           # At INFO the plugin logs no ban and no AppSec refusal, only AppSec
-          # errors and outages; DEBUG, briefly, says why a request was refused.
+          # errors and outages. DEBUG, briefly, says why a request was refused.
           logLevel: INFO
           crowdsecMode: stream
           crowdsecLapiScheme: http
@@ -47,7 +47,7 @@ http:
           # The trade-off is deliberate and matches crowdsecAppsecUnreachableBlock
           # above: when CrowdSec is down this gateway keeps serving on stale
           # decisions rather than refusing everything. Both halves of the
-          # middleware now fail the same way on an outage; a LAPI that stalls
+          # middleware now fail the same way on an outage. A LAPI that stalls
           # while AppSec has no key cached is the exception (AGENTS.md §5, the
           # fail-open row). Availability is the priority
           # because LAPI and AppSec are the same container, so one outage takes
@@ -60,19 +60,19 @@ http:
           # twice in Traefik's memory before asking AppSec (bouncer.go:886-896
           # at plugin v1.8.2). At the default, 50 parallel 10 MiB uploads from
           # one DMZ address took Traefik to 2.2 GB and CrowdSec to 1.1 GB before
-          # lan-only refused them. The rest of a body goes on uninspected; the
+          # lan-only refused them. The rest of a body goes on uninspected. The
           # engine drops only a body longer than its own 10485760, so it never
           # did at the default either. 0 sends AppSec the headers alone.
           crowdsecAppsecBodyLimit: "65536"
-          # defaultDecisionSeconds is live-mode only; it does not bound the
+          # defaultDecisionSeconds is live-mode only. It does not bound the
           # stream-mode cache, and is kept explicit so a reader does not assume
           # it does.
           defaultDecisionSeconds: "60"
           httpTimeoutSeconds: "10"
           # forwardedHeadersTrustedIPs is deliberately absent. No entry point
           # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
-          # caller before any middleware runs (forwarded_header.go:117-120 at
-          # v3.7.19) and the plugin judges the TCP peer, as lan-only does. From
+          # caller before any middleware runs (forwarded_header.go:123-126 at
+          # v3.8.0) and the plugin judges the TCP peer, as lan-only does. From
           # plugin v1.8.2 the option names the peers whose header the plugin
           # reads, and absent it reads every peer's, taking the rightmost entry
           # (trustsPeer, GetRemoteIP and getIP, pkg/ip/ip.go:96-143 at v1.8.2):

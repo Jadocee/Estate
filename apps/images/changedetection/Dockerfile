@@ -11,7 +11,7 @@
 # F12). Its requests fetcher, the only one here, passes verify=False on each
 # request and each redirect it follows (content_fetchers/requests.py, lines
 # 114 and 134 at 0.70.4), so whatever answered for a watched site's name was
-# recorded and notified as that site; it now checks the certificate against
+# recorded and notified as that site. It now checks the certificate against
 # the image's own CA bundle, and a page that fails says why. And a fresh
 # datastore no longer starts watching news.ycombinator.com and upstream's
 # CHANGELOG.txt: include_default_watches, which only a URL given with -u
@@ -20,7 +20,7 @@
 # release upstream names: move the two together.
 FROM docker.io/dgtlmoon/changedetection.io:0.70.4@sha256:b6aae2572a0bf1a671b1b202365ddcfe16a31fa8a60be89df606705731b55f8b AS upstream
 
-# The site stage rewrites; the image is upstream's with only the files that
+# The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
 FROM upstream AS site
 

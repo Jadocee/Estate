@@ -5,12 +5,12 @@
 #   the rest of the tree as files.
 #
 # Never the library. It is re-obtainable, and too large to copy nightly beside
-# the rest; nothing else copies it either, as this host keeps no Proxmox
+# the rest. Nothing else copies it either, as this host keeps no Proxmox
 # backups (docs/01-proxmox.md section 4).
 #
 # A live database file is not copied with the rest. Read in one pass while the
 # application writes, it collects pages from different transactions and can
-# restore to something that does not open - or, worse, to something that
+# restore to something that does not open, or, worse, to something that
 # opens and is wrong.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ load_env "${ROOT}/.env"
 # The timer runs this without validate.sh, and to the prune at the end 0 or
 # an empty value would mean keeping no archive, tonight's included.
 [[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||
-  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep; nothing was written." >&2; exit 1; }
+  { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep. Nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # A recipient asks for .env in every archive. Without age, each would leave it
 # out and the run would still succeed, so nothing would report it.
@@ -107,7 +107,7 @@ for dirpath, dirnames, filenames, dirfd in os.fwalk(src_root, follow_symlinks=Fa
         # live.list is one tar pattern a line: tar 1.35 reads it on newlines
         # even with --null (src/names.c), and gnulib's add_exclude_fp trims
         # white space from each line's end. The part of a name after a newline
-        # would leave out every file of that name, in every directory; a name
+        # would leave out every file of that name, in every directory. A name
         # trimmed would archive the live database and leave out a file of the
         # shorter name.
         if "\n" in rel or rel != rel.rstrip(" \t\n\v\f\r"):
@@ -181,12 +181,12 @@ for e in "${EXCLUDES[@]}"; do
     tar_excludes+=("--exclude=${e}")
   fi
 done
-# The live database files are left out by exact path - exactly the ones the
+# The live database files are left out by exact path: exactly the ones the
 # snapshot step found, so a *.db file that is not SQLite is still archived.
 # Nothing is stopped, so a plain file can change, shrink or go while tar reads
 # it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
 # and a file that shrank as what it had read, padded with zeros to the size it
-# began with. That is the copy this backup means to take; 2 is a failure.
+# began with. That is the copy this backup means to take. 2 is a failure.
 tar_rc=0
 tar -C "${CONFIG_ROOT}" "${tar_excludes[@]}" \
     --no-wildcards --exclude-from="${stage}/live.list" \
@@ -195,9 +195,9 @@ tar -C "${CONFIG_ROOT}" "${tar_excludes[@]}" \
 rm -f "${stage}/live.list"
 
 # .env holds every credential in the stack. With an age recipient it travels
-# encrypted; without one, only the variable names are recorded, so a restore
-# knows what it has to supply. A recipient age refuses - a character mistyped,
-# the private key's line pasted - records the names too, and the run fails
+# encrypted. Without one, only the variable names are recorded, so a restore
+# knows what it has to supply. A recipient age refuses: a character mistyped,
+# the private key's line pasted: records the names too, and the run fails
 # once the archive is written, rather than here under set -e with every
 # database snapshotted and no archive at all. validate.sh checks the
 # recipient, but the timer runs this without it.
@@ -210,7 +210,7 @@ if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || ${env_refused}; then
   grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
 fi
 [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] ||
-  echo "note: .env NOT included - set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
+  echo "note: .env NOT included. Set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
 
 (cd "${stage}" && find . -type f ! -name MANIFEST -print0 | sort -z | xargs -0 sha256sum > MANIFEST)
 tar -C "${stage}" -czf "${archive}.partial" .
@@ -235,6 +235,6 @@ done < <(find "${BACKUP_DEST}" -maxdepth 1 -name "${MEDIA_ARCHIVE}.pushed" -prin
 # age's own error, above, says what it refused.
 if ${env_refused}; then
   echo "FAIL .env is NOT in ${archive##*/}, only its variable names: age could not encrypt it to BACKUP_AGE_RECIPIENT." >&2
-  echo "     A restore from it needs .env from elsewhere. Correct the recipient; make validate checks it." >&2
+  echo "     A restore from it needs .env from elsewhere. Correct the recipient. make validate checks it." >&2
   exit 1
 fi

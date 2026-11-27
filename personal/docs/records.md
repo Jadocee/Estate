@@ -2133,3 +2133,14 @@ every run.
   operator as the first account and in the group `sudo`, and no software
   but the SSH server and the standard utilities. Run in a Debian 13
   container, as that section records. Not run: on this VM.
+
+- **Valkey 9.2.1 and Monica's rebuild, on 2026-11-27**, with the round of
+  the gateway's docs/records.md, section 7am: Valkey from 9.2.0, its notes
+  read against the stack's flags, which hold (docs/decisions.md, its row),
+  and Monica's `4.1.2-apache` rebuilt under its tag, Monica 4.1.2 still, on
+  PHP 8.2.36 and Apache 2.4.71. Run, on a test host's Docker, removed
+  afterwards, as the stack runs each: Valkey 9.2.1 healthy after 1 second,
+  a key set and read with the password and refused without it. Monica's
+  rebuild was read for its versions alone. `validate.sh --strict --pull`
+  under Compose 5.8.1 in Ubuntu 26.04: exit 0, 16 OK, no FAIL. Not run:
+  on this VM, or with Monica's or Ghostfolio's data.

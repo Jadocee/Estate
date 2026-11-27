@@ -9,7 +9,7 @@
 # release upstream names: move the two together.
 FROM docker.io/bellamy/wallos:5.11.3@sha256:84c3b218e144a1292b2be6ad2f0b9d620277e860d307c3cfa5aff3ee629aae17 AS upstream
 
-# The site stage rewrites; the image is upstream's with only the file that
+# The site stage rewrites. The image is upstream's with only the file that
 # stage changed copied over it.
 FROM upstream AS site
 

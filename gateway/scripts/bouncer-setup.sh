@@ -2,8 +2,8 @@
 # Installs the CrowdSec firewall bouncer on the Pi itself, and makes sure the
 # LAPI holds both bouncer keys in .env, Traefik's as well as its own.
 #
-# The Traefik plugin only sees HTTP. Everything else the gateway offers — DNS,
-# WireGuard, SSH, Squid — is untouched by a decision until the ruleset enforces
+# The Traefik plugin only sees HTTP. Everything else the gateway offers: DNS,
+# WireGuard, SSH, Squid: is untouched by a decision until the ruleset enforces
 # it, which a container cannot do on the host's behalf. This closes that gap.
 #
 # Idempotent: safe to re-run after changing a key or moving the package's pin.
@@ -30,7 +30,7 @@ command -v ss >/dev/null ||
 
 # The bouncer merges ${BOUNCER_CONF}.local over the file this script writes
 # (cfg.MergedConfig at v0.0.36), so a key left there by a hand install, or by
-# upstream's documented override, silently replaces the rendered one - api_url
+# upstream's documented override, silently replaces the rendered one: api_url
 # included, which would undo the privileged port (AGENTS.md §5). Refused before
 # anything is registered, installed or restarted, since the package's postinst
 # starts the bouncer too (debian/*.postinst at v0.0.36).
@@ -41,7 +41,7 @@ if [[ -e "${BOUNCER_CONF}.local" ]]; then
 fi
 
 # The bouncer's own api_url, so this script and the bouncer cannot disagree on
-# where the LAPI is; validate.sh compares it with what stacks/security.yaml
+# where the LAPI is. validate.sh compares it with what stacks/security.yaml
 # publishes.
 LAPI="$(sed -n 's|^api_url: http://\(127\.0\.0\.1:[0-9]\{1,5\}\)/$|\1|p' \
           "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl")"
@@ -50,9 +50,9 @@ LAPI="$(sed -n 's|^api_url: http://\(127\.0\.0\.1:[0-9]\{1,5\}\)/$|\1|p' \
 LAPI_PORT="${LAPI##*:}"
 
 # The bouncer runs as root, speaks plain HTTP, sends its key on every pull and
-# enforces whatever decisions come back; nothing authenticates the server. So
-# whoever holds this port while gw-crowdsec does not - at boot, during a
-# recreate or a restore - is the LAPI to it. Below ip_unprivileged_port_start
+# enforces whatever decisions come back. Nothing authenticates the server. So
+# whoever holds this port while gw-crowdsec does not: at boot, during a
+# recreate or a restore: is the LAPI to it. Below ip_unprivileged_port_start
 # only root can take it (AGENTS.md §5).
 unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || true)"
 if [[ ! "${unpriv}" =~ ^[0-9]+$ ]] || (( unpriv <= LAPI_PORT )); then
@@ -153,7 +153,7 @@ converge_key() {  # converge_key NAME VARIABLE
   # add.go at v1.8.2), as CrowdSec's own entrypoint passes it, so for the
   # moment cscli runs it is in an argv that every local account can read in
   # the host's /proc. That happens only when a key is registered again, and
-  # the key reads decisions; it cannot change them (AGENTS.md §5).
+  # the key reads decisions. It cannot change them (AGENTS.md §5).
   CS_BOUNCER_KEY="${key}" docker exec -e CS_BOUNCER_KEY gw-crowdsec \
     sh -c 'cscli bouncers add "$1" -k "${CS_BOUNCER_KEY}" >/dev/null' sh "${name}"
   code="$(lapi_status "${key}")" || true
@@ -185,8 +185,8 @@ cmp -s "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}" 2>/dev/null &&
 install -m 0600 -o root -g root "${STAGE}/bouncer/firewall-bouncer.yaml" "${BOUNCER_CONF}"
 
 # The release is the one ../tools/host-packages.txt pins, which validate.sh
-# holds the template's keys to, moved only once that release's source is read;
-# held there, so that neither unattended-upgrades nor an upgrade by hand moves
+# holds the template's keys to, moved only once that release's source is read,
+# and held there, so that neither unattended-upgrades nor an upgrade by hand moves
 # it. Installed here rather than in the packages step, once the LAPI is up, the
 # .local refused and the configuration written, because the postinst starts
 # the bouncer. The packages step adds CrowdSec's repository.
@@ -209,7 +209,7 @@ if [[ "${installed}" != "ii  ${PIN}" && "${installed}" != "hi  ${PIN}" ]] ||
   # A source written by an earlier packages step means nothing to apt-cache
   # until its index has been fetched.
   if ! apt-cache show "${PACKAGE}=${PIN}" >/dev/null 2>&1; then
-    apt-get update || echo "WARNING: apt-get update reported errors; looking for ${PACKAGE} ${PIN} anyway." >&2
+    apt-get update || echo "WARNING: apt-get update reported errors. Looking for ${PACKAGE} ${PIN} anyway." >&2
   fi
   if ! apt-cache show "${PACKAGE}=${PIN}" >/dev/null 2>&1; then
     cat >&2 <<NOSOURCE
@@ -247,20 +247,20 @@ fi
 # not for a re-run that changes nothing.
 systemctl enable "${SERVICE}"
 # The unit is Type=notify and tests its configuration in ExecStartPre, so a
-# bad configuration or a refused first pull fails the restart itself; under
+# bad configuration or a refused first pull fails the restart itself. Under
 # errexit that would end the script before the bouncer's own log is shown.
 restart_rc=0
 if [[ ${CHANGED} -eq 1 || ${REREGISTERED} -eq 1 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
   systemctl restart "${SERVICE}" || restart_rc=$?
   sleep 3
 else
-  echo "Bouncer configuration unchanged and the bouncer running; not restarting it."
+  echo "Bouncer configuration unchanged and the bouncer running. Not restarting it."
 fi
 
 if [[ ${restart_rc} -ne 0 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
   echo "The bouncer did not start. Recent log:" >&2
   journalctl -u "${SERVICE}" -n 30 --no-pager >&2
-  # With log_mode file only fatal lines reach the journal; the rest, the
+  # With log_mode file only fatal lines reach the journal. The rest, the
   # reason it gave up included, is in its own file.
   if [[ -f /var/log/crowdsec/crowdsec-firewall-bouncer.log ]]; then
     echo "Its own log:" >&2
@@ -271,7 +271,7 @@ fi
 
 echo "Bouncer running. Registered bouncers according to the LAPI:"
 docker exec gw-crowdsec cscli bouncers list 2>/dev/null || {
-  echo "  (could not reach the container; check 'docker compose ps crowdsec')"
+  echo "  (could not reach the container, check 'docker compose ps crowdsec')"
 }
 
 echo
@@ -284,6 +284,6 @@ gateway-smoke.timer run does: it adds a two-minute decision for a documentation
 address, finds it in the bouncer's set and that set's drop rules, and forges a
 datagram from it that must be dropped (docs/03-security.md).
 
-Never flush the whole ruleset to reload the gateway policy — dmz-setup.sh
+Never flush the whole ruleset to reload the gateway policy: dmz-setup.sh
 replaces only the gateway tables, which leaves active bans in place.
 NOTE

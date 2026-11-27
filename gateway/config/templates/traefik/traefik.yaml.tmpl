@@ -40,7 +40,7 @@ ping:
   entryPoint: ping
 
 # aliasHeadersStrategy: delete on every entry point. Go treats X-Auth-User,
-# X_Auth_User and X.Auth.User as three headers; CGI, WSGI and PHP
+# X_Auth_User and X.Auth.User as three headers. CGI, WSGI and PHP
 # backends read all three as HTTP_X_AUTH_USER. ForwardAuth overwrites only the
 # dashed form of the X-authentik-* identity headers, so without this a client
 # could send X_authentik_username past forward auth and have such a backend
@@ -50,7 +50,7 @@ entryPoints:
   ping:
     address: ":8081"
     # Asked by Traefik's own health check every 30 seconds, and by Homepage's
-    # status and Uptime Kuma's monitor besides; addInternals above would log
+    # status and Uptime Kuma's monitor besides. addInternals above would log
     # each of them.
     observability:
       accessLogs: false

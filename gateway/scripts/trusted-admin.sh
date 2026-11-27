@@ -19,7 +19,7 @@ trusted_admin_lan() {
 # .env never holds: WG_ADMIN_SUBNET, the administrators' WireGuard devices, or
 # with none ADMIN_SUBNET again, so no peer reaches chain-admin. config-render
 # gets it from Compose, spelt the same way in stacks/core.yaml, and validate.sh
-# holds the two equal; this is for the scripts that render traefik on the host.
+# holds the two equal. This is for the scripts that render traefik on the host.
 admin_peers() {
   export ADMIN_PEERS="${WG_ADMIN_SUBNET:-${ADMIN_SUBNET:-}}"
 }

@@ -15,8 +15,8 @@
 # The push and its read-back are installed only with BACKUP_OFFBOX_REMOTE
 # and BACKUP_AGE_RECIPIENT both set, and removed when either is not.
 #
-# With ALERT_URL set, each service names media-alert@%n.service in OnFailure=;
-# with it unset, the handler is removed and no unit refers to it.
+# With ALERT_URL set, each service names media-alert@%n.service in OnFailure=,
+# and with it unset, the handler is removed and no unit refers to it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,7 +47,7 @@ else
 fi
 
 # Type=oneshot has no start timeout by default, so a wedged docker or a hung
-# dump would sit in 'activating' forever and never reach 'failed' - and so
+# dump would sit in 'activating' forever and never reach 'failed', and so
 # never alert. Each gets a bound.
 #
 # That bound starts with the unit, which never starts behind a Docker that
@@ -111,7 +111,7 @@ timers=(media-heal media-backup media-drill media-smoke)
 # Resources every five minutes, by the estate's tools/host-health.sh: each
 # filesystem's space and inodes and the memory available, against .env's
 # HEALTH_* thresholds. alert.sh holds its first failure and reports the
-# second, then hourly, so a moment's spike pages nobody; a success clears
+# second, then hourly, so a moment's spike pages nobody. A success clears
 # the count. It needs neither Docker nor the network.
 if [[ -x "${tools}/host-health.sh" ]]; then
   install -T -m 0644 /dev/stdin "${units}/media-health.service" <<UNIT
@@ -164,7 +164,7 @@ UNIT
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
   # marker: what the push checked as it uploaded, asked again weeks later.
-  # In the day, when no backup or push runs here; twice a month, as on the
+  # In the day, when no backup or push runs here. Twice a month, as on the
   # Pi, where Uptime Kuma waits for its own and can wait 24 days at most.
   if [[ -x "${tools}/offbox-verify.sh" ]]; then
     install -T -m 0644 /dev/stdin "${units}/media-offbox-verify.service" <<UNIT
@@ -203,7 +203,7 @@ else
     echo "      is installed: backup-push.sh sends nothing off the VM in the clear."
   else
     echo "note: no off-box copy. The archives share the Proxmox host's HDD, and outlive nothing that"
-    echo "      takes the host; BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT add one (docs/01-proxmox.md, section 4)."
+    echo "      takes the host. BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT add one (docs/01-proxmox.md, section 4)."
   fi
 fi
 

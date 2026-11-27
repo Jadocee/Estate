@@ -39,7 +39,7 @@ esac
 
 VOLUME=gw_dashboard_security
 OUT="$(volume_path "${VOLUME}" 2>/dev/null)" ||
-  { echo "Volume ${VOLUME} does not exist — run scripts/host-prep.sh first." >&2; exit 1; }
+  { echo "Volume ${VOLUME} does not exist: run scripts/host-prep.sh first." >&2; exit 1; }
 FILE="${OUT}/crowdsec.json"
 # Homepage reads the directory as nobody.
 chmod 0755 "${OUT}"
@@ -138,7 +138,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 # Bounded, as everything a timer runs here is, and fed no terminal. The last
 # day's alerts carry their source and kind, and simulated ones are included,
-# flagged; the metrics carry the active decisions by origin.
+# flagged. The metrics carry the active decisions by origin.
 if ! timeout 60 docker exec gw-crowdsec cscli alerts list -o json -l 0 --since 24h \
        </dev/null >"${work}/alerts.json" 2>"${work}/err" ||
    ! timeout 60 docker exec gw-crowdsec cscli metrics show decisions -o json \

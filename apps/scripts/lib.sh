@@ -4,7 +4,7 @@
 # .env is a Compose env file, not a shell script. Sourcing it would execute
 # anything it contains and expand a doubled '$$' into a process ID, so every
 # script parses it literally through here. media/scripts/lib.sh
-# carries the same function; the gateway's lacks the test for '=', so it
+# carries the same function. The gateway's lacks the test for '=', so it
 # still exports a bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
@@ -43,7 +43,7 @@ APPS_CONTAINER_RANGE=172.27.0.0/16
 # on 53. Their rules live here alone, so validate.sh, which fails each line
 # printed, and firewall.sh and proxmox-firewall.sh, which refuse to render
 # while there is one, cannot drift apart. Reads the environment load_env
-# exported; prints nothing when all four hold. The media VM's has a fifth,
+# exported. Prints nothing when all four hold. The media VM's has a fifth,
 # the VPN's endpoint port, which nothing here has.
 firewall_values() {
   APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" python3 - <<'FWPY'
@@ -89,7 +89,7 @@ FWPY
 # a VM is the same for every one: nothing here signs in to Authentik, but the
 # Pi's 443 is the control smoke.sh opens beside its canary on the Pi's 80,
 # and 3128 is the Squid the host fetches its packages through. Reads the
-# environment load_env exported, once firewall_values passed; prints the
+# environment load_env exported, once firewall_values passed. Prints the
 # reason and fails on a value it cannot use.
 proxmox_firewall() {
   python3 - <<'PVEFW'
@@ -144,20 +144,20 @@ require_root() {
 # that inherited it runs, a tar outliving its killed script included, so a
 # file found while holding it is no live run's. Under /run, at 0700, where
 # only root can make anything: an account that could open the file could
-# hold the lock. Waits up to $1 minutes for the run that holds it; 0 refuses
+# hold the lock. Waits up to $1 minutes for the run that holds it. 0 refuses
 # at once.
 backup_lock() {
   local minutes="$1" dir=/run/selfhost-apps f why
   local -a left
   install -d -m 0700 "${dir}" 2>/dev/null ||
-    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share; nothing was written." >&2; exit 1; }
+    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share. Nothing was written." >&2; exit 1; }
   exec 8>"${dir}/backup.lock"
   if ! flock -n 8; then
     (( minutes > 0 )) ||
-      { echo "A backup, a drill or another restore holds ${dir}/backup.lock; try again once it has finished." >&2; exit 1; }
-    echo "A backup, a drill or a restore holds ${dir}/backup.lock; waiting up to ${minutes} minutes for it to finish."
+      { echo "A backup, a drill or another restore holds ${dir}/backup.lock. Try again once it has finished." >&2; exit 1; }
+    echo "A backup, a drill or a restore holds ${dir}/backup.lock. Waiting up to ${minutes} minutes for it to finish."
     flock -w $(( minutes * 60 )) 8 ||
-      { echo "${dir}/backup.lock is still held after ${minutes} minutes; nothing was written." >&2; exit 1; }
+      { echo "${dir}/backup.lock is still held after ${minutes} minutes. Nothing was written." >&2; exit 1; }
   fi
   [[ -d "${BACKUP_DEST}" ]] || return 0
   mapfile -d '' -t left < <(find "${BACKUP_DEST}" -mindepth 1 -maxdepth 1 \
@@ -176,7 +176,7 @@ backup_lock() {
 # The bridge name is pinned because the firewall accepts and drops container
 # traffic by interface name, and Docker's generated br-<hash> changes whenever
 # a network is recreated. The dynamic range leaves the bottom of each subnet
-# for fixed addresses, as the media VM's does; nothing here fixes one today,
+# for fixed addresses, as the media VM's does. Nothing here fixes one today,
 # since nothing here signs in to Authentik, but an exception the firewall
 # keyed on one could never fall to a container Docker addressed itself.
 # Names stay under 15 characters, the kernel's limit.
@@ -222,14 +222,14 @@ profile_on() {
 # A finished archive: apps-<date>-<time>.tar.gz, named by backup.sh only once
 # it is whole. backup.sh's prune, restore.sh, backup-push.sh and alert.sh all
 # find the newest by this name, so a file of the operator's beside them -
-# the gateway's backups once took a stray 2099-notes as the newest - is never
+# the gateway's backups once took a stray 2099-notes as the newest: is never
 # one. A find -name pattern, or a glob.
 # shellcheck disable=SC2034  # read by backup.sh, restore.sh, backup-push.sh and alert.sh
 APPS_ARCHIVE='apps-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz'
 
 # The SQLite databases an archive must hold while the profile that runs
 # their app is on: profile | path under CONFIG_ROOT. backup.sh finds every
-# database by its header and snapshots it; this list is what makes one it did
+# database by its header and snapshots it. This list is what makes one it did
 # not find a failure, not a quiet archive without it. With every optional
 # profile off, an archive holds no database at all, and is still whole.
 # PrivateBin and changedetection.io keep plain files, which tar archives.

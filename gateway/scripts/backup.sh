@@ -5,8 +5,8 @@
 # by hand, so the Postgres dump is the artefact that matters most. Everything
 # written here is verified by scripts/restore.sh --drill.
 # -E: the ERR trap below must fire inside sqlite_snapshot() too, or a failed
-# snapshot leaves a .partial directory - every volume, the wildcard key
-# included - that no prune ever matches.
+# snapshot leaves a .partial directory. Every volume, the wildcard key
+# included. That no prune ever matches.
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,12 +21,12 @@ DEST="${1:-${BACKUP_DEST:-/srv/backup/gateway}}"
 # discovering a missing interpreter after ten minutes of tarring means the ERR
 # trap deletes the whole run for a reason that was knowable at the start.
 python3 -c 'import sqlite3' 2>/dev/null || {
-  echo "python3 with the sqlite3 module is required — apt install python3" >&2
-  echo "It takes the CrowdSec and wg-easy database snapshots; a tar of either is not restorable." >&2
+  echo "python3 with the sqlite3 module is required: apt install python3" >&2
+  echo "It takes the CrowdSec and wg-easy database snapshots. A tar of either is not restorable." >&2
   exit 1
 }
 
-# One backup or real restore at a time; restore.sh takes the same lock. A dump
+# One backup or real restore at a time. restore.sh takes the same lock. A dump
 # taken while a restore replays its own is a generation that passes the drill
 # and holds none of the restored data. The drill and the off-box push read only
 # finished generations and lock separately, so a long upload never fails a
@@ -34,16 +34,16 @@ python3 -c 'import sqlite3' 2>/dev/null || {
 # /run/lock any account could make the file first and hold it.
 LOCK_DIR=/run/gateway
 install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
-  { echo "Cannot create ${LOCK_DIR} as $(id -un) — run with sudo (make backup does)." >&2; exit 1; }
+  { echo "Cannot create ${LOCK_DIR} as $(id -un): run with sudo (make backup does)." >&2; exit 1; }
 exec 8>"${LOCK_DIR}/backup.lock"
-flock -n 8 || { echo "A backup or a restore is already running; try again once it has finished." >&2; exit 1; }
+flock -n 8 || { echo "A backup or a restore is already running. Try again once it has finished." >&2; exit 1; }
 
 # restore.sh writes this when it sets the live database aside and removes it
 # once the gateway is back up. In between, a failed replay may have left an
 # empty database, whose dump would become the newest generation.
 RESTORE_STATE=/var/lib/gateway-restore/unfinished
 if [[ -f "${RESTORE_STATE}" ]]; then
-  echo "A restore has not finished ($(tr '\n' ' ' < "${RESTORE_STATE}")); refusing to back up what it left." >&2
+  echo "A restore has not finished ($(tr '\n' ' ' < "${RESTORE_STATE}")). Refusing to back up what it left." >&2
   echo "Run it again to finish it. If the gateway is known good without that, remove ${RESTORE_STATE}." >&2
   exit 1
 fi
@@ -56,8 +56,8 @@ GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0
 mkdir -p "${DEST}"
 chmod 700 "${DEST}"
 # Only the lock holder writes a staging directory, so one that exists now was
-# left by a run killed outright - systemd's SIGKILL at TimeoutStartSec runs no
-# trap - and is a plaintext copy of every volume that no prune matches.
+# left by a run killed outright: systemd's SIGKILL at TimeoutStartSec runs no
+# trap, and is a plaintext copy of every volume that no prune matches.
 find "${DEST}" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf -- {} +
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -101,7 +101,7 @@ VOLUMES=(
 )
 
 # What tar must not pick up, per volume. gw_crowdsec_data holds a live SQLite
-# database; see the snapshot below for why copying it here is worse than not
+# database. See the snapshot below for why copying it here is worse than not
 # copying it at all. The pattern is unanchored so both busybox tar (which walks
 # every path component) and GNU tar match it, and the '*' covers the journal and
 # any -wal/-shm alongside it: restoring a journal without its database, or a
@@ -123,13 +123,13 @@ done
 
 # CrowdSec's SQLite database is the first of two artefacts here that a tar cannot copy
 # safely, and the reason is specific to how it is configured: the agent IMAGE's
-# own config file (upstream build/docker/config.yaml, use_wal: false - not the
+# own config file (upstream build/docker/config.yaml, use_wal: false, not the
 # software default, which turns WAL on for a local filesystem) puts the
 # database in rollback-journal mode, that line is copied into
 # gw_crowdsec_config on first start and never overwritten after, and so the
 # writer edits the main file in place. A tar reading it while the LAPI writes
 # catches pages from two different transactions. That was measured rather than
-# assumed — five of six hot copies of a live database were unopenable, while
+# assumed: five of six hot copies of a live database were unopenable, while
 # every online-backup snapshot was clean.
 #
 # The failure this closes is not "the database is lost", it is worse: a torn
@@ -140,7 +140,7 @@ done
 # _busy_timeout=100000, so a writer arriving mid-copy waits rather than erroring.
 #
 # Both databases are taken through SQLite's online backup API, from the host
-# against the volume's real path - neither image carries a sqlite3 binary.
+# against the volume's real path, neither image carries a sqlite3 binary.
 sqlite_snapshot() {
   python3 - "$1" "$2" <<'SNAPSHOT'
 import sqlite3, sys
@@ -149,7 +149,7 @@ src_path, dst_path = sys.argv[1], sys.argv[2]
 
 # mode=rw, not sqlite3.connect(path). The plain form CREATES a missing file, so
 # a wrong path would produce a valid, empty database that passes every check the
-# drill makes — the exact class of silent pass this snapshot exists to remove.
+# drill makes: the exact class of silent pass this snapshot exists to remove.
 # rw rather than ro because only a writable open may replay a hot journal.
 src = sqlite3.connect(f"file:{src_path}?mode=rw", uri=True, timeout=180)
 dst = sqlite3.connect(dst_path)
@@ -169,7 +169,7 @@ SNAPSHOT
 }
 
 EXTRA_ARTEFACTS=()
-CROWDSEC_DB_STATE='absent — no database in gw_crowdsec_data at backup time'
+CROWDSEC_DB_STATE='absent: no database in gw_crowdsec_data at backup time'
 CROWDSEC_DATA="$(volume_path gw_crowdsec_data)"
 if [[ -f "${CROWDSEC_DATA}/crowdsec.db" ]]; then
   sqlite_snapshot "${CROWDSEC_DATA}/crowdsec.db" "${OUT}/crowdsec.db"
@@ -182,7 +182,7 @@ fi
 # (observed at 15.4.0), so the CrowdSec argument above applies unchanged: a tar
 # passing through it while wg-easy writes collects pages from two transactions.
 # The tag is recorded because its schema migrates forward only.
-WG_EASY_DB_STATE='absent — no database in gw_wg_easy at backup time'
+WG_EASY_DB_STATE='absent: no database in gw_wg_easy at backup time'
 WG_EASY_TAG="$(sed -n 's/^[[:space:]]*image:[[:space:]]*ghcr\.io\/wg-easy\/wg-easy:\([^@[:space:]]*\)\(@sha256:[0-9a-f]\{64\}\)\{0,1\}$/\1/p' \
                "${ROOT}/stacks/access.yaml" | head -n1)"
 WG_EASY_DATA="$(volume_path gw_wg_easy)"
@@ -199,7 +199,7 @@ docker exec gw-authentik-postgres \
   pg_dump --clean --if-exists -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
 
 # The major that wrote the dump. pg_dump output replays forward, never back -
-# 18's sets transaction_timeout, which 16 rejects - so restore.sh can refuse a
+# 18's sets transaction_timeout, which 16 rejects, so restore.sh can refuse a
 # dump from a newer major before it stops anything.
 pg_version="$(docker exec gw-authentik-postgres psql -tAX -U authentik -d authentik -c 'show server_version_num')"
 if [[ ! "${pg_version}" =~ ^[0-9]+$ ]]; then
@@ -222,7 +222,7 @@ if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] && command -v age >/dev/null; then
 else
   sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${ROOT}/.env" > "${OUT}/env.variables"
   EXTRA_ARTEFACTS+=(./env.variables)
-  env_state="omitted — only variable names recorded"
+  env_state="omitted: only variable names recorded"
   echo "WARNING: .env was not archived. Set BACKUP_AGE_RECIPIENT (and install age)" >&2
   echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
 fi

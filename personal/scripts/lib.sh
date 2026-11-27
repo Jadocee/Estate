@@ -23,7 +23,7 @@ load_env() {
 
 # Every substitution goes through scripts/render.sh, so firewall.sh and
 # validate.sh cannot drift apart on what a variable means. Renders the named
-# trees of config/templates into OUT; exits non-zero when a template does not
+# trees of config/templates into OUT. Exits non-zero when a template does not
 # render, render.sh having said which and why.
 #   render_trees ROOT OUT TREE...
 render_trees() {
@@ -34,7 +34,7 @@ render_trees() {
 }
 
 # The address space of the stack's own networks, every PERSONAL_NETWORKS
-# subnet inside it. One VM's kernel holds it, so it may repeat another VM's;
+# subnet inside it. One VM's kernel holds it, so it may repeat another VM's.
 # 172.29.0.0/16 keeps it apart from the media VM's 172.30.0.0/16 all the
 # same, so that an address read in a log or a rule says which VM it is. No LAN
 # address may fall inside it: Docker would route that address to a bridge
@@ -48,7 +48,7 @@ PERSONAL_RANGE=172.29.0.0/16
 # container may reach. Their rules live here alone, so validate.sh, which
 # fails each line printed, and firewall.sh and proxmox-firewall.sh, which
 # refuse to render while there is one, cannot drift apart. Reads the
-# environment load_env exported; prints one reason per line, and nothing when
+# environment load_env exported. Prints one reason per line, and nothing when
 # all four hold.
 firewall_values() {
   PERSONAL_RANGE="${PERSONAL_RANGE}" python3 - <<'FWPY'
@@ -91,7 +91,7 @@ FWPY
 # cannot parse falls back to its default, and policy_out's is ACCEPT, so the
 # rules end in a drop each way as well as both policies saying so. IPv6 has
 # no accept at all. Reads the environment load_env exported, once
-# firewall_values passed; prints the file on stdout, or the reason on stderr
+# firewall_values passed. Prints the file on stdout, or the reason on stderr
 # and fails on a value it cannot use.
 proxmox_firewall() {
   python3 - <<'PVEFW'
@@ -147,21 +147,21 @@ require_root() {
 # that inherited it runs, a tar outliving its killed script included, so a
 # file found while holding it is no live run's. Under /run, at 0700, where
 # only root can make anything: an account that could open the file could
-# hold the lock. Waits up to $1 minutes for the run that holds it; 0 refuses
+# hold the lock. Waits up to $1 minutes for the run that holds it. 0 refuses
 # at once. Holds the lock on file descriptor 8 until the caller exits.
 #   backup_lock MINUTES
 backup_lock() {
   local minutes="$1" dir=/run/selfhost-personal f why
   local -a left
   install -d -m 0700 "${dir}" 2>/dev/null ||
-    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share; nothing was written." >&2; exit 1; }
+    { echo "Cannot create ${dir} for the lock a backup, a drill and a restore share. Nothing was written." >&2; exit 1; }
   exec 8>"${dir}/backup.lock"
   if ! flock -n 8; then
     (( minutes > 0 )) ||
-      { echo "A backup, a drill or another restore holds ${dir}/backup.lock; try again once it has finished." >&2; exit 1; }
-    echo "A backup, a drill or a restore holds ${dir}/backup.lock; waiting up to ${minutes} minutes for it to finish."
+      { echo "A backup, a drill or another restore holds ${dir}/backup.lock. Try again once it has finished." >&2; exit 1; }
+    echo "A backup, a drill or a restore holds ${dir}/backup.lock. Waiting up to ${minutes} minutes for it to finish."
     flock -w $(( minutes * 60 )) 8 ||
-      { echo "${dir}/backup.lock is still held after ${minutes} minutes; nothing was written." >&2; exit 1; }
+      { echo "${dir}/backup.lock is still held after ${minutes} minutes. Nothing was written." >&2; exit 1; }
   fi
   [[ -d "${BACKUP_DEST}" ]] || return 0
   mapfile -d '' -t left < <(find "${BACKUP_DEST}" -mindepth 1 -maxdepth 1 \
@@ -195,7 +195,7 @@ backup_lock() {
 # each joins an app to its own database or to the job that reads it.
 #
 # validate.sh compares this list with the stacks, with each network Docker
-# holds and with the firewall template; smoke.sh probes each by its class.
+# holds and with the firewall template. smoke.sh probes each by its class.
 # shellcheck disable=SC2034  # read by every script that sources this file
 PERSONAL_NETWORKS=(
   "personal_direct|172.29.1.0/24|172.29.1.128/25|false|pers-direct|false"
@@ -216,7 +216,7 @@ PERSONAL_NETWORKS=(
 #   monica, monica-scheduler               their mail, SMTP submission on
 #                                          465 and 587 and the DNS to find
 #                                          the server
-# validate.sh ties this list to the stacks and to the template both ways; an
+# validate.sh ties this list to the stacks and to the template both ways. An
 # address the template names that no service fixes is an exception waiting
 # for whichever container gets it next.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
@@ -247,7 +247,7 @@ RUN_ONLY_PROFILES="jobs"
 # drill load: container | engine | user | database | dump name | profile.
 # A database server whose profile is on, or that has none, and that is not
 # running fails the backup: its data directory is excluded from the archive,
-# so the archive would hold nothing of it. Postgres trusts its own socket;
+# so the archive would hold nothing of it. Postgres trusts its own socket.
 # MariaDB's password is read inside its container, from the environment
 # Compose gave it, so it never reaches a command line on the host.
 # shellcheck disable=SC2034  # read by backup.sh and restore.sh
@@ -275,7 +275,7 @@ personal_dirs() {
 # container out of its own state until it next starts, or for good:
 #   linkding   its bootstrap, run as root, chowns its data to www-data (33)
 #              at every start, and uWSGI and the task worker then write as
-#              33; the image reads no PUID (bootstrap.sh at 1.47.0)
+#              33. The image reads no PUID (bootstrap.sh at 1.47.0)
 #   monica     runs as 33 from the start: its entrypoint chowns storage to
 #              www-data under set -e, which fails as any other account
 #              (entrypoint.sh in monica:4.1.2-apache). app/public is bound

@@ -3455,3 +3455,103 @@ VMs 16 each, and `renovate/` 13.
 
 Not run: on a Pi, on Raspberry Pi OS, on a VM under systemd and over SSH,
 or on arm64 (docs/gaps.md, item 45).
+
+## 7am. Every pin a seventh time, a check for the pages' typography, and the estate cleaned up: what was run, 2026-11-27
+
+The owner asked on 2026-11-27 for everything to be updated, and for
+everything to be cleaned up and optimised.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`,
+Renovate's own lookup and `tools/estate.py floors`, found nine releases newer
+than their pins, six pins rebuilt under their tags, Debian's Chromium for
+FlareSolverr, and Docker Engine 29.10.1 and Compose 5.8.1 for every host.
+Debian's 24 floors, the bouncer, the one Action and ShellCheck were current.
+Each was read, moved and run as each directory's records say. Here:
+- **Traefik v3.8.0**, the first of its line, read from its changelog, its
+  migration notes and the diff of every file cited here (§5, its row), and
+  eleven citations moved to new lines. Run beside v3.7.19 on this tree's
+  rendered configuration: the same 45 routers, 39 services and 20
+  middlewares, every one enabled, the plugin loaded from the registry, every
+  ban, AppSec refusal, forwarded header and path answered alike, SearXNG's
+  router still writing no line, and the same error and warning lines.
+- **Authentik 2026.8.7**, a security release of eleven advisories, three of
+  which reach every deployment (§5, its row). Run from empty with this
+  stack's variables: healthy in 157 seconds, the blueprints converged in 242
+  and then matched, `--check` naming only `akadmin`'s missing second factor,
+  and the outpost check sending all thirty-two hosts to sign in all three
+  ways.
+- **Squid's rebuild** under `7.2-26.04_edge`, Squid 7.7 as before, beside the
+  build it replaces, each parsing the configuration rendered from
+  `tests/fixtures/gateway.env`: exit 0 and the same eleven warnings, the four
+  ranges the fixture's subnets overlap, `Via` off, and the test container's
+  name, which resolves to nothing without a network.
+- **Docker Engine 29.10.1**, read from `docker-v29.10.0..docker-v29.10.1`:
+  libnetwork's store refusing stale writes, `docker cp` staging its mounts in
+  a private directory, BuildKit v0.35.1, and uploads that send `Expect:
+  100-continue` fixed. Its `dockerd --validate` passed each host's
+  `daemon.json` as that host's `host-prep.sh` merges it from nothing: the
+  Pi's, the standby's, the three VMs' and Renovate's.
+- **Compose 5.8.1**, read from `v5.8.0..v5.8.1`: one precedence for a
+  project's name, `--project-name`, then `COMPOSE_PROJECT_NAME`, then the
+  file's `name:`, which every directory here sets and nothing overrides,
+  `restart` and `wait` refusing a service the model lacks, and fixes to
+  `pre_stop` hooks, which nothing here uses. CI's Compose moved with the
+  hosts' by `tools/estate.py sync-compose`.
+
+**A check for the pages' typography.** `tools/estate.py typography`, which
+`check` runs, and CI with it, fails an em dash, a semicolon or a spaced dash
+in a page's prose or a diagram's labels, outside the records and
+docs/history. Code, links, URLs and comments are not prose to it. On a copy
+of the tree it caught six faults planted in prose, a table and a diagram's
+label, and passed a planted code span, range, URL, shell block and record.
+It passes the 68 pages as they stand.
+
+**The scripts' comments and messages.** Every comment and printed message in
+the estate's scripts and configuration now follows the owner's rule, as its
+pages have since §7ak. A rewriter read each file's comments and the strings
+given to a message call, and nothing else, and kept every file's line count,
+so a citation by line still holds. It changed 1,384 em dashes and spaced
+hyphens standing for dashes, and 1,335 semicolons, in 216 files. A semicolon
+list, code that begins a sentence and a word that was code or English by its
+place, 57 of them, were rewritten by hand. A second reading, apart from the
+first, found every changed line's code byte for byte as it was outside its
+strings and comments, and every script still parses. `tests/validate.sh`
+counts a note that says something is absent as a skipped check whatever
+punctuation follows the word, as it counted a dash before, and matches the
+same 31 notes. `tools/estate.py typography` now also fails an em dash in any
+file and a semicolon between words in a comment, and caught each fault
+planted on a copy while passing shell, quoted code and `;;`.
+
+**Dead code and copies.** No shell or Python function in the tree goes
+uncalled once `setup.sh`'s steps and `failover-ctl.sh`'s actions are counted
+as their dispatchers name them, every template is rendered, every monitor is
+loaded, and no file is a stray. The three VMs' `scripts/proxmox-firewall.sh`
+are one file kept three times, and `tools/estate.py parity` now fails the
+copies apart. It caught one copy changed on a scratch tree.
+
+**Faster checks.** This directory's `validate.sh` rendered its Compose model
+nine times a run, the same model each time, and renders it once now. Timed
+in the CI container below, its three runs took 14, 13 and 12 seconds where
+they took 16, 15 and 13, with the same checks passing. The rest was measured
+and left: the VMs' runs already render each variant once, CI already cancels
+a run its pull request has superseded, and the images build only on a merge
+into `main`. ShellCheck over every script took 34 seconds, and the apt step
+74 through this session's proxy.
+
+**Left to the owner.** Five branches that `dev` holds in full,
+`ccr-057796fc-nmlgbw`, `ccr-62698136-0x3sli`,
+`claude/dependency-version-updates-1g4i8h`, `claude/proxmox-media-stack-f96a3w`
+and `claude/self-hosted-gateway-rpi-le0g6y`, can be deleted. `main` is 498
+commits behind `dev` and none ahead. And the four repositories the estate
+came from can be archived once nothing reads them.
+
+**CI on Ubuntu 26.04**, as §7aj ran it, with Compose installed inside the
+container from its release and checked against its checksum, as the
+workflow installs it. ShellCheck was clean,
+`tools/estate.py check` passed every check, and `tests/validate.sh --strict
+--pull` exited 0 with no FAIL in all eight runs under Compose 5.8.1. This
+directory had 106 OK with failover off, 119 with it on and 80 with no Proxmox
+host. The standby had 19, the media VM 17, the apps and personal VMs 16 and
+16, and `renovate/` 13.
+
+Not run: on the Pi, the Zero or the VMs, or on arm64.

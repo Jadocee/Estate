@@ -11,7 +11,7 @@ services:
   # pair asked, start, stop, remove, exec, pull and prune among it, and
   # checked nothing itself. From v11.4.3 it refuses actions and the shell
   # from any hub once DOZZLE_ENABLE_ACTIONS and DOZZLE_ENABLE_SHELL are set
-  # to false, as below; left unset, the hub still decides
+  # to false, as below. Left unset, the hub still decides
   # (internal/cli/agent_command.go and internal/container/agent/server.go at
   # v11.5.0). It still reaches Docker through dozzle-socket-proxy alone,
   # which refuses every write whatever the agent would do.
@@ -23,7 +23,7 @@ services:
     profiles: [logs]
     command: ["agent"]
     # Root in its image, which is all Docker's socket and the pair's files
-    # need; it holds no capability.
+    # need. It holds no capability.
     cap_drop:
       - ALL
     read_only: true
@@ -31,7 +31,7 @@ services:
       # The address file its healthcheck reads.
       - /tmp
       # The notification and Cloud settings the hub sends it, kept until a
-      # restart; the hub sends them again when it reconnects.
+      # restart. The hub sends them again when it reconnects.
       - /data
     environment:
       TZ: ${TZ:?TZ must be set in .env}

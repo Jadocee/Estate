@@ -27,7 +27,7 @@ LOG_REMOTE_URL LOG_REMOTE_TOKEN
 SECURITY_CONTACT SECURITY_EXPIRES'
 
 # Derived here, never set in .env: the VMs whose addresses are set, for what
-# names every VM at once - the gateway's nft set of them and Traefik's
+# names every VM at once. The gateway's nft set of them and Traefik's
 # refusal of them. Each VM is optional (the gateway's docs/08-proxmox.md
 # §13), so either list can be empty, as it always is on the standby, and what
 # uses it then renders nothing that names one. A new VM joins this loop as

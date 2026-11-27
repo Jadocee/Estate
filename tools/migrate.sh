@@ -108,7 +108,7 @@ say "Moving ${DIR} from ${FROM} to ${NEW}, at $(git -C "${ROOT}" log -1 --format
 
 # Copied once, never over a copy already there: on a second run that copy may
 # hold the edit that let the first get further. Each is written aside and
-# renamed into place, so an interrupted copy is never taken for a whole one;
+# renamed into place, so an interrupted copy is never taken for a whole one.
 # '.tmp' is ignored in every directory.
 place() {
   install -m "$3" "$1" "$2.tmp"
@@ -210,7 +210,7 @@ stop_at() {
   printf '\nStopped at %s, in %s.\n' "$1" "${NEW}" >&2
   printf '%s\n' "${FROM} is as it was. Fix the cause, then run the move again:" "  ${RESUME}" >&2
   if [[ ${HANDED} -eq 1 ]]; then
-    echo "DNS is with the standby until then; make reclaim in ${NEW} once this Pi is sound." >&2
+    echo "DNS is with the standby until then. make reclaim in ${NEW} once this Pi is sound." >&2
   fi
   if [[ "${DIR}" == standby ]]; then
     echo "To go back instead: make up, then make schedule, in ${FROM}." >&2
@@ -267,7 +267,7 @@ from_re="$(printf '%s' "${FROM}" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
 stale="$(grep -rlE -- "${from_re}(/|[[:space:]\"']|\$)" /etc 2>/dev/null || true)"
 say "Moved: ${NEW} runs this host"
 if [[ -n "${stale}" ]]; then
-  note "These still name ${FROM}, and ${NEW} does not rewrite them; each needs" \
+  note "These still name ${FROM}, and ${NEW} does not rewrite them. Each needs" \
        "moving or removing before ${FROM} goes:"
   while IFS= read -r path; do note "  ${path}"; done <<<"${stale}"
 fi

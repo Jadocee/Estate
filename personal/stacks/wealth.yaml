@@ -16,7 +16,7 @@ services:
     # As upstream's own Compose file runs it: tini as PID 1 reaps whatever
     # the entrypoint's npx leaves and hands the stop signal on. From 3.79.0
     # Node also handles SIGTERM itself, letting open requests and the queue's
-    # running jobs finish (main.ts at 3.100.0); a minute for that, as upstream
+    # running jobs finish (main.ts at 3.100.0). A minute for that, as upstream
     # asks, where Docker's ten seconds would end a long job in SIGKILL.
     init: true
     stop_grace_period: 1m
@@ -41,7 +41,7 @@ services:
       # Hashes each user's security token: another value refuses every token
       # made under this one. Never generated over a database that exists.
       ACCESS_TOKEN_SALT: ${GHOSTFOLIO_ACCESS_TOKEN_SALT:?GHOSTFOLIO_ACCESS_TOKEN_SALT must be set in .env}
-      # Signs the session tokens, valid 180 days; another value signs every
+      # Signs the session tokens, valid 180 days. Another value signs every
       # session out and loses nothing else.
       JWT_SECRET_KEY: ${GHOSTFOLIO_JWT_SECRET:?GHOSTFOLIO_JWT_SECRET must be set in .env}
       ROOT_URL: https://wealth.${DOMAIN:?DOMAIN must be set in .env}
@@ -101,7 +101,7 @@ services:
       ghostfolio-cache:
         condition: service_healthy
     # 200 only when its database answers and a write to the cache reads
-    # back; 503 otherwise.
+    # back. 503 otherwise.
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3333/api/v1/health"]
       interval: 30s
@@ -147,7 +147,7 @@ services:
   # written, so a restart starts it empty and Ghostfolio fills it again.
   ghostfolio-cache:
     <<: *hardening
-    image: docker.io/valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882
+    image: docker.io/valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
     container_name: personal-ghostfolio-cache
     user: ${PUID}:${PGID}
     read_only: true

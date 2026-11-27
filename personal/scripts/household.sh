@@ -11,7 +11,7 @@
 #                                              differs from it, change nothing
 #   ./scripts/household.sh mirror [--dry-run]  copy each partner's shares into
 #                                              the other's IOU account, then
-#                                              check the two agree; while
+#                                              check the two agree. While
 #                                              HOUSEHOLD_UP is true, fetch
 #                                              and import Up's feed first
 #   ./scripts/household.sh feeds [--dry-run]   fetch each fed partner's Up
@@ -20,14 +20,14 @@
 #   ./scripts/household.sh balance             say who owes whom
 #
 # make household, make household-check, make mirror, make feeds and make
-# settle run these; personal-household.timer runs mirror every 15 minutes
+# settle run these. personal-household.timer runs mirror every 15 minutes
 # while HOUSEHOLD_MIRROR is true (scripts/schedule.sh), and a failure, the two
 # IOU accounts disagreeing included, reaches ALERT_URL through
 # personal-alert@.service.
 #
 # Up's feed is two containers, by what each holds (docs/06-household.md,
 # section 11): up-fetch, on personal_direct with the Up tokens and no Actual
-# token, writes CONFIG_ROOT/household/feeds; then the job, on personal_apps
+# token, writes CONFIG_ROOT/household/feeds. Then the job, on personal_apps
 # with Actual's token and no Up token, imports what is there. A fetch that
 # fails is reported in the exit status, and the import and the mirror run all
 # the same on what earlier fetches brought.
@@ -67,15 +67,15 @@ if [[ "${command}" == build ]]; then
   # Docker pulls the base image itself. npm ci, a step of the build, fetches
   # the lock file's packages from npm's registry, better-sqlite3's prebuilt
   # binary inside its own, over docker0, which table inet personal holds to
-  # personal_direct's rule - DNS_SERVERS and the internet, no other host at
-  # home - and Proxmox's firewall grants the internet like any egress.
+  # personal_direct's rule: DNS_SERVERS and the internet, no other host at
+  # home, and Proxmox's firewall grants the internet like any egress.
   exec docker compose --profile jobs build household
 fi
 
 # What each command needs, as the job itself checks it, so that a missing
 # value is named here without starting a container. Every command opens both
-# budgets by name with the bot's token; converge builds the rules, which name
-# the accounts, the split and the settlement text; the mirror starts at the
+# budgets by name with the bot's token. Converge builds the rules, which name
+# the accounts, the split and the settlement text. The mirror starts at the
 # cut-over date, and first splits what the rules left whole on those accounts
 # by that split. The job then checks each value's shape.
 need=(HOUSEHOLD_TOKEN HOUSEHOLD_A_NAME HOUSEHOLD_A_BUDGET HOUSEHOLD_B_NAME HOUSEHOLD_B_BUDGET)
@@ -110,7 +110,7 @@ fi
 
 fetched=0
 if [[ "${fetch}" == true ]]; then
-  # host-prep.sh makes the feeds' tree; this makes it for an install from
+  # host-prep.sh makes the feeds' tree. This makes it for an install from
   # before the feed, as the stack's account, which up-fetch writes as.
   feeds="${CONFIG_ROOT}/household/feeds"
   if [[ ! -d "${feeds}" ]]; then

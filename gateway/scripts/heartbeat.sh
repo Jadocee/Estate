@@ -13,10 +13,10 @@
 # So a ping has to mean healthy, not merely powered. The success ping is sent
 # only when all of these hold, each bounded and none needing the WAN:
 #   - AdGuard answers the *.DOMAIN rewrite on PI_LAN_IP:53, and Unbound its
-#     TTL-0 alive.gw-health behind it, asked with keepalived's probe script;
-#   - Traefik answers HTTPS on PI_LAN_IP:443;
+#     TTL-0 alive.gw-health behind it, asked with keepalived's probe script,
+#   - Traefik answers HTTPS on PI_LAN_IP:443,
 #   - Traefik's CrowdSec plugin and the host bouncer pulled decisions within
-#     the last two minutes;
+#     the last two minutes,
 #   - Uptime Kuma recorded a check within the last five minutes, so its own
 #     alerts through ALERT_URL are still being made.
 # Otherwise the reasons go to HEARTBEAT_URL/fail, which alerts at once. A first
@@ -42,7 +42,7 @@ require_root
 load_env "${ROOT}/.env"
 
 if [[ -z "${HEARTBEAT_URL:-}" ]]; then
-  echo "HEARTBEAT_URL is unset; nothing was sent, and nothing off the Pi expects it." >&2
+  echo "HEARTBEAT_URL is unset. Nothing was sent, and nothing off the Pi expects it." >&2
   exit 1
 fi
 
@@ -57,7 +57,7 @@ reasons=()
 # Over TCP, which AdGuard does not rate-limit, and with answers that need no
 # WAN: the rewrite is AdGuard's own and alive.gw-health is Unbound's local data.
 # keepalived's probe names, which failover-setup.sh keeps out of AdGuard's query
-# log and statistics only with failover on; with it off, both are logged at
+# log and statistics only with failover on. With it off, both are logged at
 # every run (docs/01-install.md).
 if ! command -v dig >/dev/null 2>&1; then
   reasons+=("dig is not installed, so AdGuard could not be asked (apt install bind9-dnsutils)")
@@ -76,7 +76,7 @@ code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
 
 # Registered is not pulling, as smoke.sh reads it: a pull within two minutes
 # proves the bouncer runs and the LAPI accepts its key. The plugin polls every
-# 15 s and the host bouncer every 10 s; the LAPI files a pull from a new address
+# 15 s and the host bouncer every 10 s. The LAPI files a pull from a new address
 # under name@address, so the newest counts.
 BOUNCERS_PY="$(cat <<'PY'
 import json, re, sys
@@ -114,7 +114,7 @@ fi
 # newest heartbeat is read from its database, which the stack pins to SQLite
 # (stacks/observability.yaml). Every check stores a row stamped in UTC as
 # 'YYYY-MM-DD HH:mm:ss.SSS' (uptime-kuma 2.5.12 server/model/monitor.js
-# L458-L460 and L1069; redbean-node 0.3.3 isoDateTimeMillis), and its monitors
+# L458-L460 and L1069, redbean-node 0.3.3 isoDateTimeMillis), and its monitors
 # check every minute, so a newest row five minutes old is a Kuma that stopped
 # checking: wedged, stopped, or with every monitor paused.
 KUMA_PY="$(cat <<'PY'
@@ -158,7 +158,7 @@ send() {  # send ENDPOINT BODY
 if [[ ${#reasons[@]} -eq 0 ]]; then
   rm -f "${counter}"
   if send "" ""; then
-    echo "OK: AdGuard, Unbound, Traefik, both bouncers and Uptime Kuma answered; HEARTBEAT_URL told"
+    echo "OK: AdGuard, Unbound, Traefik, both bouncers and Uptime Kuma answered. HEARTBEAT_URL told"
     exit 0
   fi
   echo "healthy, but HEARTBEAT_URL could not be told" >&2

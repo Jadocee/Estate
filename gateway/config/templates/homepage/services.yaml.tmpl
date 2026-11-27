@@ -24,7 +24,7 @@
 # its last run and what it proposes, from that VM, through the same file.
 #
 # Then every container the gateway runs, by its Compose service, with its
-# state from Docker through dashboard-socket-proxy; select a state for its
+# state from Docker through dashboard-socket-proxy. Select a state for its
 # figures. The DDNS updater's tile comes from its own labels instead, since it
 # exists only while its profile is on. make validate fails a container left
 # out, one listed twice, and one the stacks do not run.
@@ -53,7 +53,7 @@
           type: uptimekuma
           url: http://uptime-kuma:3001
           slug: gateway
-    # No status: Dozzle is on gw_logs, which Homepage is not; its tile in
+    # No status: Dozzle is on gw_logs, which Homepage is not. Its tile in
     # Containers shows its health, and Uptime Kuma watches it.
     - Dozzle:
         href: https://logs.${DOMAIN}/
@@ -134,7 +134,7 @@
     # One tile per VM, each its service that runs under no profile, so its
     # status means the VM is up and not that an option is off. The personal
     # VM's link answers the personal group alone, which an administrator is
-    # not in unless added by hand; its status is measured all the same.
+    # not in unless added by hand. Its status is measured all the same.
     # block requires: VM_APPS_HOST
     - SearXNG:
         href: https://search.${DOMAIN}/

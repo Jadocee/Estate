@@ -8,7 +8,7 @@
 # DER on one line. host-prep.sh writes it out for Dozzle, and each VM that runs
 # an agent holds a copy in its own .env.
 #
-#   dozzle-pair.sh          make a pair where .env holds none; leave one alone
+#   dozzle-pair.sh          make a pair where .env holds none. Leave one alone
 #   dozzle-pair.sh --renew  replace the pair. Every agent then refuses this
 #                           hub until its VM's .env holds the new one and its
 #                           make reload has run

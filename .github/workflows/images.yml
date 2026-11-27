@@ -2,7 +2,7 @@
 # published to this repository's packages on GHCR, private as the repository
 # is, under references their inputs give (tools/images.sh). A host pulls one
 # only when it has exactly the files and the domain it was built from, and
-# builds it itself otherwise, as before; a reference is written once.
+# builds it itself otherwise, as before. A reference is written once.
 #
 # Only a push to main publishes: the merge of a pull request into main, which
 # CI checked. That pull request builds the same images with a token that
@@ -11,13 +11,13 @@
 # then find published and every host would pull
 # (docs/security-audit-2026-11-16.md, finding 3). No other push or pull
 # request starts it, since Actions minutes are counted (2026-11-17, the
-# owner's; AGENTS.md §6); a build can be started by hand on any other branch.
+# owner's, AGENTS.md §6). A build can be started by hand on any other branch.
 # The hosts deploy dev, so a host whose files main has not published since
 # builds that image itself, as before 2026-11-06.
 #
 # Homarr's and BentoPDF's images carry the household's own origin, so they are
 # published only once the repository variable ESTATE_DOMAIN holds DOMAIN as
-# the hosts' .env files have it; until then the hosts build those two.
+# the hosts' .env files have it. Until then the hosts build those two.
 name: Images
 
 on:

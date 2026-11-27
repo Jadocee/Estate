@@ -241,7 +241,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2), storage
     off the SSD for the whole-VM backup (F5), and the requests that would
     retire the four images' patches (F8).
-29. **PrivateBin's PHP and IT-Tools' nginx are behind**
+29. ~~**PrivateBin's PHP and IT-Tools' nginx are behind**
     (../docs/security-audit-2026-11-21.md, findings 4 and 5). PrivateBin
     2.1.1's image runs PHP 8.5.12, whose 8.5.13 fixes four CRITICAL
     advisories, and IT-Tools 2026.10.25's runs nginx 1.30.5, whose 1.30.6
@@ -253,6 +253,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `latest`, already runs PHP 8.5.13, and its `2.1.1` tag moves once its
     maintainers tag that rebuild, which Renovate's Monday digest group then
     proposes. IT-Tools' next release brings its nginx. The page gives the
-    options for either sooner.
-    **Closed for IT-Tools on 2026-11-23**: 2026.11.22 runs nginx 1.31.9
-    (docs/decisions.md, its row). PrivateBin's PHP stays open.
+    options for either sooner.~~ **Closed for IT-Tools on 2026-11-23**:
+    2026.11.22 runs nginx 1.31.9 (docs/decisions.md, its row). **Closed for
+    PrivateBin on 2026-11-27**: upstream tagged its rebuild on PHP 8.5.13,
+    `2.1.1-alpine3.24-php8.5.13`, which `2.1.1` names and the pin took
+    (docs/decisions.md, its row).

@@ -171,8 +171,9 @@ docs/records.md. The rest are AGENTS.md's.
    at v11.3.5 (§7q), the agent, Dozzle and Vector at v1.8.2, v11.4.0 and 0.61.0
    (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and Traefik and
    Dozzle at v3.7.18 and v11.4.2 (§7z), Traefik, Dozzle and the plugin at
-   v3.7.19, v11.4.3 and v1.8.2 (§7aa), Vector at 0.62.0 (§7ae), and Dozzle at
-   v11.5.0 (§7ah). `check-tags.sh` watches each for its next stable release.
+   v3.7.19, v11.4.3 and v1.8.2 (§7aa), Vector at 0.62.0 (§7ae), Dozzle at
+   v11.5.0 (§7ah), and Traefik at v3.8.0 (§7am). `check-tags.sh` watches each
+   for its next stable release.
    Three findings were confirmed against primary source and fixed:
    `crowdsecLapiKeyFile` exists (see §5), `dns_v4_first` is `TYPE: obsolete` in
    Squid 6.6, and Vector's default fingerprinting is `checksum`. The host

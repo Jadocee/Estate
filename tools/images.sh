@@ -14,14 +14,14 @@
 # is a hash of its Dockerfile's directory, file by file, its build arguments as
 # Compose resolves them from .env, and the platform it runs on. The same inputs
 # give the same reference wherever it is worked out, so a host pulls only what
-# CI built from the files the host has; anything else is built here. A
-# reference is written once, by CI on main, and never replaced; a pull
+# CI built from the files the host has. Anything else is built here. A
+# reference is written once, by CI on main, and never replaced. A pull
 # request into main builds what it would publish, so a release that breaks a
 # patch fails there.
 #
 # .env may set IMAGE_REGISTRY (ghcr.io/jadocee/selfhost-gateway unless it
 # does), and GHCR_USER and GHCR_TOKEN, a token that reads packages and nothing
-# else; with no token, every image is built here. The token goes to docker
+# else. With no token, every image is built here. The token goes to docker
 # login on stdin, never in an argument.
 set -euo pipefail
 
@@ -41,7 +41,7 @@ case "$(basename "${dir}")" in
 esac
 
 # Every service Compose would build: with --push or --build all of them,
-# every profile on; otherwise those COMPOSE_PROFILES enables. One line each:
+# every profile on. Otherwise those COMPOSE_PROFILES enables. One line each:
 # service, local image, reference, context, then the build arguments as
 # KEY=VALUE.
 profiles=()
@@ -86,14 +86,14 @@ if [[ "${mode}" == --list ]]; then
 fi
 
 if [[ "${mode}" == --push || "${mode}" == --build ]]; then
-  # The domain an image is built for is in its build arguments; one built for
+  # The domain an image is built for is in its build arguments. One built for
   # the fixtures' would never be pulled by a host, so it is not published.
   publish=(--push)
   [[ "${mode}" == --build ]] && publish=()
   status=0
   while IFS=$'\t' read -r name local ref context args; do
     if [[ "${args}" == *fixture.test* ]]; then
-      echo "skip ${name}: its build arguments name the fixtures' domain; set ESTATE_DOMAIN to $([[ "${mode}" == --push ]] && echo publish || echo build) it"
+      echo "skip ${name}: its build arguments name the fixtures' domain. Set ESTATE_DOMAIN to $([[ "${mode}" == --push ]] && echo publish || echo build) it"
       continue
     fi
     if docker buildx imagetools inspect "${ref}" >/dev/null 2>&1; then

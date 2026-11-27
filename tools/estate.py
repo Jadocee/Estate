@@ -9,6 +9,13 @@
                                       beside an image's name, on a page of
                                       current state that is not its pin
     tools/estate.py links             fail a relative link to nothing
+    tools/estate.py typography        fail an em dash, a semicolon or a spaced
+                                      dash in a page's prose or a diagram's
+                                      labels, records and history aside, an
+                                      em dash in any other file, and a
+                                      semicolon between words in a comment
+    tools/estate.py parity            fail a file kept in several directories
+                                      whose copies no longer match
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -451,6 +458,126 @@ def cmd_links():
 LOCKSTEP = {"personal-household": "docker.io/actualbudget/actual-server"}
 
 
+# The owner's rule (AGENTS.md section 5): no em dash and no semicolon in a
+# sentence a person reads, and no spaced hyphen or en dash standing for a dash.
+# Pages only: a record keeps its words. Code is not prose, so a fenced block is
+# read only for a diagram's quoted labels, and inline code, link targets, URLs,
+# HTML comments and tags, and entities are masked before anything is read.
+TYPOGRAPHY_SKIP = re.compile(r"(^|/)docs/records\.md$|^docs/history/")
+TYPOGRAPHY_MASKS = [re.compile(p, re.S) for p in (
+    r"(`+)(?:(?!\1).)+?\1",
+    r"<!--.*?-->",
+    r"<https?://[^>]+>",
+    r"</?[A-Za-z][^>\n]*>",
+    r"\]\([^)\s]*(?:\s+\"[^\"]*\")?\)",
+    r"https?://[^\s)>\]|]+",
+    r"&#?\w+;",
+    r"\\[|*_`\\\[\]()#.!-]",
+)]
+TYPOGRAPHY_FOUND = [
+    ("an em dash", re.compile("\u2014")),
+    ("a semicolon", re.compile(";")),
+    ("a spaced en dash", re.compile(r"(?<=\S) \u2013 (?=\S)")),
+    ("a spaced hyphen standing for a dash", re.compile(r"(?<=[A-Za-z)\"'\u2019*]) - (?=[A-Za-z(\"'*])")),
+]
+
+
+def cmd_typography():
+    pages = [p for p in tracked("*.md") if not TYPOGRAPHY_SKIP.search(p)]
+    found = 0
+    for page in pages:
+        prose, labels, fence = [], [], None
+        for n, line in enumerate((ROOT / page).read_text(encoding="utf-8").split("\n"), 1):
+            if fence:
+                if re.match(r"^\s*%s{%d,}\s*$" % (re.escape(fence[0][0]), len(fence[0])), line):
+                    fence = None
+                elif fence[1] == "mermaid":
+                    labels.extend((n, label) for label in re.findall(r'"([^"]*)"', line))
+                continue
+            m = re.match(r"^\s*(`{3,}|~{3,})(\S*)", line)
+            if m:
+                fence = (m.group(1), m.group(2))
+                continue
+            prose.append((n, line))
+        text = "\n".join(line for _, line in prose)
+        for rx in TYPOGRAPHY_MASKS:
+            text = rx.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+        cells = [(n, re.sub(r"\|\s*-\s*(?=\|)", "|", line)) for (n, _), line in zip(prose, text.split("\n"))]
+        for n, line, where in [c + ("prose",) for c in cells] + [l + ("a diagram's label",) for l in labels]:
+            for what, rx in TYPOGRAPHY_FOUND:
+                m = rx.search(line)
+                if m:
+                    found += 1
+                    report("error", page, n, "%s in %s, which the owner's rule keeps out (AGENTS.md "
+                           "section 5): ...%s..." % (what, where, line[max(0, m.start() - 40):m.end() + 40].strip()))
+    if not found:
+        print("OK    %d pages' prose and diagram labels hold no em dash, semicolon or spaced dash" % len(pages))
+    code_typography()
+
+
+TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/history/|^tests/fixtures/")
+TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|;(?=\s))\s?(.*)$")
+TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);\s+(?=[A-Za-z])")
+TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}
+
+
+def code_typography():
+    """The rest of the tree: an em dash anywhere, a semicolon between words in a comment."""
+    files = [f for f in tracked() if not TYPOGRAPHY_CODE_SKIP.search(f)]
+    found = 0
+    for f in files:
+        try:
+            lines = (ROOT / f).read_text(encoding="utf-8").split("\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        ini = f.endswith((".ini", ".php"))
+        for n, line in enumerate(lines, 1):
+            if "\u2014" in line:
+                found += 1
+                report("error", f, n, "an em dash, which the owner's rule keeps out of comments and "
+                       "messages as well (AGENTS.md section 5): %s" % line.strip()[:100])
+                continue
+            m = TYPOGRAPHY_COMMENT.match(line)
+            if not m or (line.lstrip().startswith(";") and not ini):
+                continue
+            text = re.sub(r"`[^`]*`|'[^'\s]{1,20}'|\"[^\"]*\"", " ", m.group(1))
+            for s in TYPOGRAPHY_CODE_SEMI.finditer(text):
+                near = text[:s.start()].split()[-1:] + text[s.end():].split()[:1]
+                if not ini and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in near):
+                    continue
+                found += 1
+                report("error", f, n, "a semicolon in a comment, which the owner's rule keeps out "
+                       "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
+                break
+    if not found:
+        print("OK    %d other files hold no em dash, and their comments no semicolon between words" % len(files))
+
+
+
+# Each VM keeps its own copy, so a VM's directory stands alone, and the copies
+# are one file: a change to one is a change to all three.
+PARITY = [("scripts/proxmox-firewall.sh", ("apps", "media", "personal"))]
+
+
+def cmd_parity():
+    found = 0
+    for rel, dirs in PARITY:
+        copies = {d: (ROOT / d / rel).read_bytes() for d in dirs if (ROOT / d / rel).is_file()}
+        missing = [d for d in dirs if d not in copies]
+        if missing:
+            found += 1
+            report("error", "%s/%s" % (missing[0], rel), 1, "missing, where %s keep it" % ", ".join(sorted(copies)))
+            continue
+        first = copies[dirs[0]]
+        apart = [d for d in dirs[1:] if copies[d] != first]
+        if apart:
+            found += 1
+            report("error", "%s/%s" % (apart[0], rel), 1, "differs from %s/%s, and the copies are one file: "
+                   "make the same change in each" % (dirs[0], rel))
+    if not found:
+        print("OK    %d %s kept in several directories, every copy alike"
+              % (len(PARITY), "file" if len(PARITY) == 1 else "files"))
+
 def cmd_sync_local_tags():
     pulled, built = inventory()
     changed = 0
@@ -680,7 +807,7 @@ def cmd_packages():
                "CI runs Compose %s, and the hosts' docker-compose-plugin is pinned at %s: python3 tools/estate.py "
                "sync-compose" % (have or "from nowhere", plugin["ver"]))
     if len(problems) == before:
-        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here; CI's Compose is the hosts'"
+        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. CI's Compose is the hosts'"
               % (rel, len(entries), sum(1 for e in entries if e["rel"] == "=")))
 
 
@@ -859,7 +986,7 @@ def cmd_floors(write, as_json, cache):
         print("%-6s  %-18s %s -> %s" % ("raised" if write else "behind", n, b["ver"], b["archive"]))
     where = "%s on %s" % (", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES))
     if write and behind:
-        print("OK    %s: %d floors raised to the archive's newest build in %s; make reload on each host "
+        print("OK    %s: %d floors raised to the archive's newest build in %s. make reload on each host "
               "installs them" % (rel, len(names), where))
     elif behind:
         print("OK    %s: %d of Debian's %d floors under the archive's newest build in %s: python3 "
@@ -896,8 +1023,8 @@ def cmd_sync_compose():
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "diagrams", "digests", "packages",
-                                   "sync-local-tags", "sync-compose", "floors", "check"):
+    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
+                                   "packages", "sync-local-tags", "sync-compose", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -907,6 +1034,10 @@ def main(argv):
         cmd_citations()
     if cmd in ("links", "check"):
         cmd_links()
+    if cmd in ("typography", "check"):
+        cmd_typography()
+    if cmd in ("parity", "check"):
+        cmd_parity()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
     if cmd in ("digests", "check"):

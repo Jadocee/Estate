@@ -6,7 +6,7 @@
 # every script parses it literally through here.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
-  [[ -f "${file}" ]] || { echo "Missing ${file} — copy .env.example" >&2; exit 1; }
+  [[ -f "${file}" ]] || { echo "Missing ${file}: copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
     key="${line%%=*}"

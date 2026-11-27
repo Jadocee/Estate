@@ -17,12 +17,12 @@
 # A page at any other slug is left alone.
 #
 #   (none)      converge
-#   --check     compare only, and change nothing; what make smoke runs.
+#   --check     compare only, and change nothing. What make smoke runs.
 #               Exits 1 when Kuma differs, 2 when it could not be read or
 #               refused the password
 #   --expected  print the declared monitors as JSON, without Docker or
-#               secrets; what validate.sh reads
-#   --push JOB  report JOB's success to its push monitor; the ExecStartPost
+#               secrets. What validate.sh reads
+#   --push JOB  report JOB's success to its push monitor. The ExecStartPost
 #               of each unit scripts/schedule.sh writes
 set -uo pipefail
 
@@ -159,7 +159,7 @@ PY
 )"
 
 # The client, run with node inside the container. It reads its input on
-# stdin and prints one KEY=value line per finding; see the case below.
+# stdin and prints one KEY=value line per finding. See the case below.
 CLIENT_JS="$(cat <<'JS'
 const { io } = require("socket.io-client");
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -208,7 +208,7 @@ function payload(d, parent, notificationID) {
     return p;
 }
 
-// What the file owns in a monitor; anything else is Kuma's or the UI's.
+// What the file owns in a monitor. Anything else is Kuma's or the UI's.
 function differences(have, want) {
     const keys = Object.keys(want).filter((k) => k !== "description");
     return keys.filter((k) => {
@@ -225,7 +225,7 @@ async function main() {
     // event sent on connect alone is dropped unanswered.
     await new Promise((resolve, reject) => { socket.once("info", resolve); socket.on("connect_error", reject); });
     let drift = 0;
-    // A check says what differs; a converge says what it did.
+    // A check says what differs, and a converge says what it did.
     const change = async (differs, did, apply) => {
         drift += 1;
         if (input.check) { say("DRIFT", differs); return null; }
@@ -295,7 +295,7 @@ async function main() {
     };
 
     // Kuma looks a registration up over RDAP, which some registries do not
-    // answer; on for one of theirs it would log a warning at every check.
+    // answer. On for one of theirs, it would log a warning at every check.
     for (const d of Object.values(input.monitors).filter((d) => d.domain_expiry)) {
         const res = await call("checkDomain", { type: d.type, url: d.url });
         if (!res.ok) {

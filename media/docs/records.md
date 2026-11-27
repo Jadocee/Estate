@@ -4492,3 +4492,53 @@ model `COMPOSE_FILE` starts.
   operator as the first account and in the group `sudo`, and no software
   but the SSH server and the standard utilities. Run in a Debian 13
   container, as that section records. Not run: on this VM.
+
+- **Every pin at its newest release a seventh time, on 2026-11-27**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7am:
+  qui to v1.37.0, a security fix among its 166 commits, qBittorrent to
+  5.3.1, Prowlarr to 3.1.0, Tdarr to 3.10.00, FlareSolverr's Chromium floor
+  to 156.0.8078.108-1~deb12u1, and Jellyfin, Lidarr 3.1.6 and Bazarr 1.6.2
+  each rebuilt under its tag. Docker Engine 29.10.1 and Compose 5.8.1 come
+  with the VM's next `make reload`, which stops and starts its containers
+  once. Read: each release's changes against the files cited here, which
+  hold (docs/decisions.md, their rows), and every citation here moved.
+  Prowlarr's three at v3.0.2.5780 were found by hand, as `tools/estate.py
+  citations` reads no version of four parts, and Compose's two at v5.3.1
+  were read again at v5.8.1. Run, on a test host's Docker, removed
+  afterwards, each with the stack's flags:
+  - qui v1.37.0 with this stack's file and environment: healthy in 2
+    seconds, `create-user` as `qui-account.sh` runs it, the setup page then
+    requiring none, sign-in 200, another Host 400, and the problem report
+    route 403, as at v1.36.1.
+  - qBittorrent 5.3.1, linuxserver's build ls490 on libtorrent 2.1.3, from
+    an empty `/config`: the healthcheck as the stack runs it passed after 2
+    seconds, and no error was logged.
+  - Prowlarr 3.1.0.5799 on .NET 10.0.15, and Lidarr 3.1.6.5079's new build
+    on .NET 8.0.27, each from an empty `/config` with the stack's
+    capabilities, account and Forms authentication: healthy in 4 and 5
+    seconds, 401 without the key and with a wrong one, 200 with it, a
+    browser's `/` sent to `/login`, and an XHR without a session answered
+    401. Each logged errors only for its own servers, whose certificates
+    this test host's proxy replaces.
+  - Jellyfin's new build with Intro Skipper 12.0.8.0 in its plugins, from an
+    empty `/config`: healthy in 3 seconds, the plugin loaded, its
+    `meta.json` written as Active with targetAbi 12.4.0.0, and no error
+    naming it.
+  - Bazarr's new build, under the image built here, from an empty
+    `/config`: healthy in 15 seconds, its files the stack's account's, and
+    no error.
+  - Tdarr 3.10.00 as built here: the build's own checks passed, upstream's
+    page still asking jsDelivr for Monaco 0.36.1, this one asking
+    `/monaco/vs` and no jsDelivr, and Monaco's loader answered as
+    JavaScript. Run from empty with the stack's flags, it refused anonymous
+    API calls with 401, took the key, reported its Rust server `good` at
+    3.10.00, and logged the same five errors as 3.09.00 did here, the test's
+    own refused call and its plugin updater refusing this test host's proxy
+    certificate.
+  - FlareSolverr as built here over the new floor: Chromium and ChromeDriver
+    156.0.8078.108, a plain page and a trusted one loaded, and a forged
+    certificate refused with `ERR_CERT_AUTHORITY_INVALID`.
+  - `validate.sh --strict --pull` under Compose 5.8.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 17 OK, no FAIL.
+  Not run: on this VM, its card or its disks. Prowlarr against its indexers
+  or through FlareSolverr, and Tdarr's transcodes.

@@ -3,9 +3,9 @@
 # bumping a tag is a decision, recorded in AGENTS.md, not a chore.
 #
 # Ported from media/scripts/check-tags.sh, which adapted the
-# gateway's: the platform asserted is linux/amd64, which the VM is; GHCR tag
-# lists are paged; a candidate on GHCR counts only once its image is dated
-# newer than the pin's; and on linuxserver only its build tags count. Three
+# gateway's: the platform asserted is linux/amd64, which the VM is. GHCR tag
+# lists are paged. A candidate on GHCR counts only once its image is dated
+# newer than the pin's, and on linuxserver only its build tags count. Three
 # differences here:
 #   - the household job's base image, the FROM line of tools/household's
 #     Dockerfile, is a pin like any in the stacks, and the job's own image,
@@ -24,15 +24,15 @@
 # results (AGENTS.md section 5):
 #   --min-age DAYS  a newer release counts only once it was published DAYS
 #                   days ago: Docker Hub's tag_last_pushed, else its
-#                   last_updated; on GHCR the OCI annotation
+#                   last_updated. On GHCR the OCI annotation
 #                   org.opencontainers.image.created, else the image config's
 #                   created. The candidates are dated newest first, ten at
-#                   most, and the first old enough is the update; a pin whose
+#                   most, and the first old enough is the update. A pin whose
 #                   newer releases are all younger is reported as waiting,
 #                   not behind, and one whose candidate has no date as
 #                   unverified.
 #   --json          one JSON document on stdout and nothing else, then exit
-#                   0 whatever it found; non-zero only for a usage error or a
+#                   0 whatever it found. Non-zero only for a usage error or a
 #                   crash.
 # With neither, what it prints and its exit status are as they always were.
 set -uo pipefail
@@ -147,7 +147,7 @@ def fetch(url, headers=None):
 
 # A pin is written name:tag@sha256:<index digest>. What its tag names now is
 # what Docker Hub lists with the tag, or what GHCR answers a manifest request
-# with; a tag that names another image than the pinned one was rebuilt under
+# with. A tag that names another image than the pinned one was rebuilt under
 # the same name, which the weekly digest refresh takes and no release does.
 DIGEST_ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -185,7 +185,7 @@ def ghcr_tags(repo):
         if len(page) < 1000:
             return tags
         last = page[-1]
-    raise RuntimeError("more than 50000 tags; the list was not read to its end")
+    raise RuntimeError("more than 50000 tags. The list was not read to its end")
 
 
 def hub_tags(repo, needle):
@@ -383,13 +383,13 @@ for line in (l.strip() for l in sys.stdin):
     if line.startswith("FROM ") and ":" not in image and "/" not in image:
         continue
     if "${" in image or "@" in image:
-        say("  ?  %-52s not a plain tag - not checked" % image)
+        say("  ?  %-52s not a plain tag, not checked" % image)
         record(image, "unverified", note="not a plain tag: an unresolved variable or a digest")
         behind += 1
         continue
     registry, _, rest = image.partition("/")
     # No registry host: in a stack file, an image Compose builds here, which
-    # no registry holds; in a Dockerfile, a pin that names none, which Docker
+    # no registry holds. In a Dockerfile, a pin that names none, which Docker
     # would read as Docker Hub and validate.sh refuses in a stack.
     if not rest or "." not in registry:
         if line.startswith("FROM "):
@@ -397,12 +397,12 @@ for line in (l.strip() for l in sys.stdin):
             record(image, "unverified", note="names no registry: write docker.io/ before it")
             behind += 1
         elif image.startswith("personal-wallos:"):
-            say("  -- %-52s built here, on no upstream registry; its FROM line is checked" % image)
-            record(image, "current", note="built here, on no upstream registry; its tag moves with the release"
+            say("  -- %-52s built here, on no upstream registry. Its FROM line is checked" % image)
+            record(image, "current", note="built here, on no upstream registry. Its tag moves with the release"
                                           " tools/wallos/Dockerfile builds from, which validate.sh holds it to")
         else:
-            say("  -- %-52s built here, on no upstream registry; see the lockstep line below" % image)
-            built_here.append(record(image, "current", note="built here, on no upstream registry; its tag moves with"
+            say("  -- %-52s built here, on no upstream registry. See the lockstep line below" % image)
+            built_here.append(record(image, "current", note="built here, on no upstream registry. Its tag moves with"
                                                             " actual-server, as the household lockstep checks"))
         continue
     repo, _, tag = rest.rpartition(":")
@@ -442,7 +442,7 @@ for line in (l.strip() for l in sys.stdin):
     # would be reported for ever, so leading versions are compared across
     # shapes as well, pre-releases aside, and the alias of a line with them
     # while that line holds nothing else. The leading version orders them,
-    # so the digits of a suffix never outrank a third component; the build
+    # so the digits of a suffix never outrank a third component. The build
     # breaks a tie.
     pin = lead(tag)
     cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
@@ -450,7 +450,7 @@ for line in (l.strip() for l in sys.stdin):
                     and released(t, tags, pin)
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
-    # A held pin is judged within its line alone; what lies beyond it is
+    # A held pin is judged within its line alone. What lies beyond it is
     # shown, not counted.
     line_of, why = HELD.get(name, ("", ""))
     beyond = [c for c in newer + cross if not release(c).startswith(line_of)]

@@ -20,7 +20,7 @@ labels:
 # Authentik is reached only through chain-identity, whose lan-only admits the
 # LAN and wg0, and those ranges and the Docker bridges are whitelisted
 # (AGENTS.md §7.6). Failed logins against the IdP remain visible in Dozzle and
-# in the Vector archive; they simply do not produce bans.
+# in the Vector archive. They simply do not produce bans.
 #
 # Nor is the host's auth.log, which read as SSH detection and could ban no one:
 # only trusted_admin reaches sshd, and every address in it is whitelisted.

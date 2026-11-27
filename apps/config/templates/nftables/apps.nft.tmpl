@@ -55,7 +55,7 @@ table inet apps {
     # Host services only. A published container port never arrives here:
     # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
     # is where the stack's own ports are guarded. Containers reach no host
-    # service either; nothing in the stack needs one.
+    # service either. Nothing in the stack needs one.
     iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
 
     limit rate 5/minute log prefix "apps-input-drop " level info
@@ -76,7 +76,7 @@ table inet apps {
     # that is what makes the gateway's forward authentication a gate rather
     # than a detour, and it matters more here than on the media VM, since
     # most of these apps have no sign-in of their own. There is no port list
-    # to keep in step - a port published later is refused the same way. The
+    # to keep in step: a port published later is refused the same way. The
     # Pi also stands for every WireGuard peer, which wg-easy masquerades to
     # PI_LAN_IP.
     iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
@@ -84,8 +84,8 @@ table inet apps {
 
     # No container talks to another: each answers the Pi and nothing else.
     # On its own network Docker drops this too, as each is created with
-    # inter-container communication off (APPS_NETWORKS in scripts/lib.sh);
-    # this is the second lock, here where a network recreated without the
+    # inter-container communication off (APPS_NETWORKS in scripts/lib.sh).
+    # This is the second lock, here where a network recreated without the
     # option still meets it. Traffic between two ports of one bridge reaches
     # this hook only through br_netfilter, with
     # net.bridge.bridge-nf-call-iptables at 1, as Docker's own rule needs it
@@ -102,7 +102,7 @@ table inet apps {
     # Direct egress is the web and never the LAN. SearXNG's image proxy
     # fetches whatever image URL a search result names, following redirects,
     # and checks none of them for a private address. changedetection.io
-    # fetches whatever page a member asks it to watch; 0.70.4 checks the
+    # fetches whatever page a member asks it to watch. 0.70.4 checks the
     # address the watch names and each redirect before it connects
     # (content_fetchers/requests.py), but it looks the name up again to
     # connect, and its next release may check less. This is the check that
@@ -139,8 +139,8 @@ table inet apps {
     iifname "docker0" oifname "${LAN_IF}" accept comment "an ad hoc docker run or a build, to the internet"
     iifname "docker0" counter drop comment "docker0 reaches no container"
 
-    # Named, not br-*. A bridge Docker made for an undeclared network - a
-    # Compose default network, a hand-made one - sends nothing, and neither it
+    # Named, not br-*. A bridge Docker made for an undeclared network: a
+    # Compose default network, a hand-made one: sends nothing, and neither it
     # nor docker0 receives anything new but the Pi's, accepted above.
     iifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
     oifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"

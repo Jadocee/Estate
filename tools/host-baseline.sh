@@ -5,8 +5,8 @@
 # release by release. This is what is under them, which until 2026-11-06 was
 # patched when someone remembered.
 #
-#   tools/host-baseline.sh <dir>            apply; each host-prep.sh runs it
-#   tools/host-baseline.sh <dir> --check    report; each smoke.sh reads it
+#   tools/host-baseline.sh <dir>            apply. Each host-prep.sh runs it
+#   tools/host-baseline.sh <dir> --check    report. Each smoke.sh reads it
 #
 # Applied:
 #   - unattended-upgrades, installed if it is not, with Debian's own origins:
@@ -15,12 +15,12 @@
 #     kernel and firmware. Docker's packages are in none of them: an upgrade
 #     of the engine restarts every container, so it waits for a person.
 #   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
-#     (HH:MM, local time); empty, the host waits for a person, and --check
+#     (HH:MM, local time). Empty, the host waits for a person, and --check
 #     says so, and fails once a week has passed. A .env with no such line at
 #     all, as one made before the key existed, takes .env.example's value.
 #   - the keys ADMIN_SSH_KEYS in <dir>/.env gives, public keys as a .pub file
 #     holds each, several separated by '|', added to the authorized_keys of
-#     the account that runs setup through sudo, if missing; none is removed.
+#     the account that runs setup through sudo, if missing. None is removed.
 #   - sudo-rs as sudo, with the original kept beside it and no longer setuid
 #     (tools/sudo-rs.sh, 2026-11-23). It is switched only once sudo-rs reads
 #     the host's policy cleanly and lets every account that can sudo do so.
@@ -28,7 +28,7 @@
 #   - /etc/ssh/sshd_config.d/00-selfhost.conf: no passwords, no keyboard-
 #     interactive logins and no root. Written only while an account that can
 #     sudo holds a key in its authorized_keys, so it never locks its own
-#     operator out; until one does, it says so and --check fails.
+#     operator out. Until one does, it says so and --check fails.
 #
 # --check also names the system, Debian 13 (trixie) on every host, and prints
 # OK, FAIL and note lines, as the smoke tests do.
@@ -44,7 +44,7 @@ mode="${2:-apply}"
 env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
 reboot_at="$(env_value HOST_REBOOT_TIME)"
 # A .env made before the key existed has no line for it, and takes the
-# example's choice; a line left empty is a choice too, and keeps it.
+# example's choice. A line left empty is a choice too, and keeps it.
 reboot_from=.env
 if ! grep -q '^HOST_REBOOT_TIME=' "${dir}/.env" 2>/dev/null; then
   reboot_at="$(sed -n 's/^HOST_REBOOT_TIME=//p' "${dir}/.env.example" 2>/dev/null | tail -n1)"
@@ -69,7 +69,7 @@ raspberry_pi_os() {
 # Owned by the account or root, and writable by neither group nor others:
 # sshd's StrictModes refuses a key whose file, .ssh or home others can write,
 # and a key it refuses is no key at all. Debian's sshd also takes a file the
-# owner's private group can write; this does not, and errs to leaving
+# owner's private group can write. This does not, and errs to leaving
 # passwords on.
 private_to() {
   local u="$1" path owner
@@ -123,7 +123,7 @@ if [[ "${mode}" == --check ]]; then
   if [[ ! -x "${SSHD}" ]]; then
     note "no SSH server here, so there are no SSH logins to hold to a key"
   elif ! effective="$("${SSHD}" -T 2>/dev/null)"; then
-    bad "sshd -T could not read the SSH server's configuration, so how it lets anyone in is unknown - sshd -t says why"
+    bad "sshd -T could not read the SSH server's configuration, so how it lets anyone in is unknown: sshd -t says why"
   else
     wrong=()
     for want in "passwordauthentication no" "kbdinteractiveauthentication no" "permitrootlogin no"; do
@@ -134,25 +134,25 @@ if [[ "${mode}" == --check ]]; then
     if (( ${#wrong[@]} == 0 )); then
       ok "SSH takes keys alone: no passwords, no keyboard-interactive logins and no root (sshd -T)"
     elif [[ ! -e "${DROPIN}" ]] && ! keyed_account >/dev/null; then
-      bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it - put yours in ADMIN_SSH_KEYS in .env, then setup's host step again"
+      bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it. Put yours in ADMIN_SSH_KEYS in .env, then setup's host step again"
     else
-      bad "SSH still takes ${taken} - an earlier file in /etc/ssh/sshd_config.d or a Match block decides it; sshd -T shows which"
+      bad "SSH still takes ${taken} - an earlier file in /etc/ssh/sshd_config.d or a Match block decides it. Sshd -T shows which"
     fi
   fi
 
   if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
-    bad "unattended-upgrades is not installed: security updates wait for a person - make setup's host step installs it"
+    bad "unattended-upgrades is not installed: security updates wait for a person. Make setup's host step installs it"
   else
     eval "$(apt-config shell lists APT::Periodic::Update-Package-Lists runs APT::Periodic::Unattended-Upgrade)"
     if [[ "${lists:-0}" == 0 || "${runs:-0}" == 0 ]]; then
-      bad "unattended-upgrades is installed and switched off (APT::Periodic::Unattended-Upgrade '${runs:-0}') - make setup's host step switches it on"
+      bad "unattended-upgrades is installed and switched off (APT::Periodic::Unattended-Upgrade '${runs:-0}'). Make setup's host step switches it on"
     elif [[ "$(systemctl is-enabled apt-daily-upgrade.timer 2>/dev/null)" != enabled ]]; then
-      bad "apt-daily-upgrade.timer, which runs unattended-upgrades, is not enabled - systemctl enable --now apt-daily.timer apt-daily-upgrade.timer"
+      bad "apt-daily-upgrade.timer, which runs unattended-upgrades, is not enabled: systemctl enable --now apt-daily.timer apt-daily-upgrade.timer"
     elif [[ ! -e "${STAMP}" ]]; then
       if [[ -e "${UUCONF}" && $(( $(date +%s) - $(stat -c %Y "${UUCONF}") )) -lt 172800 ]]; then
         note "unattended-upgrades has not finished a run yet, and was set up less than two days ago"
       else
-        bad "unattended-upgrades has never finished a run - journalctl -u apt-daily-upgrade.service says why"
+        bad "unattended-upgrades has never finished a run: journalctl -u apt-daily-upgrade.service says why"
       fi
     else
       hours=$(( ($(date +%s) - $(stat -c %Y "${STAMP}")) / 3600 ))
@@ -161,7 +161,7 @@ if [[ "${mode}" == --check ]]; then
       if (( hours < 50 )); then
         ok "unattended-upgrades last finished a run ${hours}h ago"
       else
-        bad "unattended-upgrades last finished a run ${hours}h ago: security updates have stopped - journalctl -u apt-daily-upgrade.service says why"
+        bad "unattended-upgrades last finished a run ${hours}h ago: security updates have stopped. journalctl -u apt-daily-upgrade.service says why"
       fi
     fi
   fi
@@ -171,9 +171,9 @@ if [[ "${mode}" == --check ]]; then
     pkgs="$(sort -u /run/reboot-required.pkgs 2>/dev/null | paste -sd ' ')"
     what="a reboot has been needed for ${days} day(s), for ${pkgs:-an upgrade}"
     if [[ -n "${reboot_at}" ]] && (( days >= 2 )); then
-      bad "${what}, and HOST_REBOOT_TIME (${reboot_at}) has passed without one - journalctl -u unattended-upgrades says why"
+      bad "${what}, and HOST_REBOOT_TIME (${reboot_at}) has passed without one: journalctl -u unattended-upgrades says why"
     elif [[ -z "${reboot_at}" ]] && (( days >= 7 )); then
-      bad "${what}: what it fixed is not running until the host restarts - reboot it, or set HOST_REBOOT_TIME"
+      bad "${what}: what it fixed is not running until the host restarts. Reboot it, or set HOST_REBOOT_TIME"
     else
       note "${what}${reboot_at:+; due at ${reboot_at}}"
     fi
@@ -193,7 +193,7 @@ if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok 
 fi
 
 # After the package's 50unattended-upgrades and the 20auto-upgrades its
-# configuration writes, so what is set here holds; an origin listed here is
+# configuration writes, so what is set here holds. An origin listed here is
 # added to the package's, which apt.conf(5) keeps when a scope is reopened.
 reboot=false
 [[ -n "${reboot_at}" ]] && reboot=true
@@ -216,9 +216,9 @@ mv -f "${tmp}" "${UUCONF}"
 systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 ||
   echo "note: could not enable apt-daily-upgrade.timer, which runs unattended-upgrades" >&2
 if [[ -n "${reboot_at}" ]]; then
-  echo "Security updates: daily and unattended; a reboot they need at ${reboot_at} (HOST_REBOOT_TIME, from ${reboot_from})."
+  echo "Security updates: daily and unattended. A reboot they need at ${reboot_at} (HOST_REBOOT_TIME, from ${reboot_from})."
 else
-  echo "Security updates: daily and unattended; a reboot they need waits for a person (HOST_REBOOT_TIME)."
+  echo "Security updates: daily and unattended. A reboot they need waits for a person (HOST_REBOOT_TIME)."
 fi
 
 # sudo-rs in sudo's place, before SSH, whose part can end the script early.
@@ -292,7 +292,7 @@ if ! account="$(keyed_account)"; then
   echo "WARNING: no account that can sudo has an SSH key sshd would take, in a" >&2
   echo "         ~/.ssh/authorized_keys that only it can write, so password logins stay on" >&2
   echo "         rather than lock you out. Put your public key in ADMIN_SSH_KEYS in .env, or" >&2
-  echo "         ssh-copy-id it, then run setup's host step again; make smoke fails until then." >&2
+  echo "         ssh-copy-id it, then run setup's host step again. make smoke fails until then." >&2
   exit 0
 fi
 tmp="$(mktemp "${DROPIN}.XXXXXX")"
@@ -325,5 +325,5 @@ fi
 rm -f "${err}" "${old}"
 # A reload keeps every session open, this one included.
 systemctl try-reload-or-restart ssh.service >/dev/null 2>&1 ||
-  echo "note: ssh.service did not reload; the new policy holds from its next start" >&2
-echo "SSH: keys alone now - no passwords, no keyboard-interactive logins, no root (${account} holds a key)."
+  echo "note: ssh.service did not reload. The new policy holds from its next start" >&2
+echo "SSH: keys alone now. No passwords, no keyboard-interactive logins, no root (${account} holds a key)."

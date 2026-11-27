@@ -2,8 +2,8 @@
 // feeds and mirror against a real actual-server at the pinned version, with
 // two budgets made through the API as household.test.mjs makes them. The
 // fake serves what Up publishes (github.com/up-banking/api): listings two to
-// a page, followed by their next links, behind each partner's bearer token;
-// settled and held transactions, a hold settling at another amount,
+// a page, followed by their next links, behind each partner's bearer token.
+// Settled and held transactions, a hold settling at another amount,
 // transfers and Round Ups between the owner's accounts, cashback, a foreign
 // amount, a note and a message. The steps run in order and build on each
 // other, as the household's own use would. Each check that guards something
@@ -523,7 +523,7 @@ test('feeds imports each settled transaction once, as Up has it, and the balance
   const woolies = await b.up('Up Spending', 'a-woolies');
   assert.deepEqual(woolies.subtransactions.map((s) => [s.amount, !!s.transfer_id, b.categoryName(s.category)]),
     [[-3000, false, 'Groceries'], [-2000, true, null]]);
-  // Cashback, paid in as a row of its own; a foreign purchase, at what Up
+  // Cashback, paid in as a row of its own. A foreign purchase, at what Up
   // charged, with the foreign amount and the owner's note in its notes.
   const cashback = (await b.rows('Up Spending')).find((t) => t.imported_id === 'up:a-cash:cashback');
   assert.deepEqual([cashback.date, cashback.amount, b.payeeName(cashback.payee)], [day(7), 100, 'Perk-up']);
