@@ -3,18 +3,18 @@
 ## Forwarding to Proxmox
 
 Each backend on the Proxmox host has a routes file of its own under
-`config/templates/traefik/dynamic/`: `proxmox.yaml.tmpl` for the host's own
-UI, `pve`, and one per VM, `media.yaml.tmpl`, `apps.yaml.tmpl` and
-`personal.yaml.tmpl`. After editing one, re-run
-`docker compose up -d --force-recreate config-render traefik`, or
-`make reload`. Each backend is a router plus a service, with an active health
-check on every route but the media VM's, where only Jellyfin's has one.
-`serversTransport: insecure` is applied only to Proxmox itself, which serves
-a self-signed certificate on 8006.
+`config/templates/traefik/dynamic/`: `proxmox.yaml.tmpl` for the host's own UI,
+`pve`, and one per VM, `media.yaml.tmpl`, `apps.yaml.tmpl` and
+`personal.yaml.tmpl`. After editing one, re-run `../tools/stack.sh . restart
+config-render traefik`, or `make reload`. Each backend is a router plus a
+service, with an active health check on every route but the media VM's, where
+only Jellyfin's has one. `serversTransport: insecure` is applied only to Proxmox
+itself, which serves a self-signed certificate on 8006.
 
 A route to a VM that exists is four edits. The first is the router and service
-in that VM's file, both named for the sibling's Compose service, on the chain
-the VM's routes use. The second is its provider, application and binding in
+in that VM's file, both named for the sibling's service as its stacks name
+it, on the chain the VM's routes use. The second is its provider, application
+and binding in
 `config/static/authentik/blueprints/access.yaml`, with the provider added to the
 outpost's list there, bound as its chain requires (`gateway-admins` alone on
 `chain-admin`, `personal` alone on `chain-personal`, none on `chain-household`).
@@ -150,7 +150,7 @@ flowchart TB
 | Homarr's client | `access.yaml` declares it (client ID `homarr`, the redirect to `mediahub.${DOMAIN}/api/auth/callback/oidc`, upstream's `openid` and `profile` scopes and no e-mail, `jellyfin-users` and `gateway-admins`) with `HOMARR_OIDC_CLIENT_SECRET` as its secret | `HOMARR_SSO_CLIENT_SECRET` holds the same value, `config/static/homarr/dashboard.yaml` names the same two groups, and `AUTH_OIDC_ISSUER` the application `homarr`. The gateway's `make validate` compares all three |
 | Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks. An optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies, and the monitors are keyed by its service names |
 | Dashboard | the Jellyfin tile under Servers, asking what its monitor asks: Jellyfin runs under no profile, so its status is the VM's, and the Media VM tile under Updates, its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
-| Live logs | Dozzle reads the VM's containers through its agent at `${VM_MEDIA_HOST}:7007`, which `DOZZLE_REMOTE_AGENTS` names while `MEDIA_PROFILES` names `logs`. It dials from `gw_dozzle`, whose only way out is the VMs' 7007 and 2375, and the two authenticate each other with the pair in `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`. The `dozzle-agent` monitor asks its port | `dozzle-agent`, under the `logs` profile, on the gateway's Dozzle release, holding the same pair in its `.env`, and reaching Docker through a socket proxy that refuses every write |
+| Live logs | Dozzle reads the VM's containers through its agent at `${VM_MEDIA_HOST}:7007`, which `DOZZLE_REMOTE_AGENTS` names while `MEDIA_PROFILES` names `logs`. It dials from `gw_dozzle`, whose only way out is the VMs' 7007 and 2375, and the two authenticate each other with the pair in `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`. The `dozzle-agent` monitor asks its port | `dozzle-agent`, under the `logs` profile, on the gateway's Dozzle release, holding the same pair in its `.env`, and reaching Podman's API through a socket proxy that refuses every write |
 | Shared values | `DOMAIN`, `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
@@ -180,7 +180,7 @@ address, so the apps VM at `${VM_APPS_HOST}`, the personal VM at
 `${VM_PERSONAL_HOST}`, and any VM added later, are held the same way without a
 line of their own.
 
-The optional services are Compose profiles on the VM, which this repository
+The optional services are profiles of the VM's stacks, which this repository
 cannot see, so every one has its route here. A route whose service is off
 answers 502, or 503 where a health check has failed, rather than reaching
 anything else. Its monitor is another matter: one watching a service that is
@@ -237,7 +237,7 @@ sign in passes, and `make invite` names them among the routes an invitation
 opens. Most have no sign-in of their own, so forward auth is what keeps them
 from every appliance on the LAN (AGENTS.md §4).
 
-| Router, monitor and Compose service | Host | Published (host:container) | Health path | Profile |
+| Router, monitor and service | Host | Published (host:container) | Health path | Profile |
 |---|---|---|---|---|
 | `searxng` | `search.${DOMAIN}` | `8080:8080` | `/healthz` | none |
 | `bentopdf` | `pdf.${DOMAIN}` | `8081:8080` | `/` | none |
@@ -287,7 +287,7 @@ a first visitor (Actual's password bootstrap, Ghostfolio's sign-up and token
 sign-in, Wallos's first registration, Monica's first account, openGym's sign-up
 until it is invite-only) is reached only through it.
 
-| Router, monitor and Compose service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
+| Router, monitor and service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
 |---|---|---|---|---|---|
 | `actual` | `budget.${DOMAIN}` | `5006:5006` | `/health` | none | client `actual`, returning to `/openid/callback` |
 | `ghostfolio` | `wealth.${DOMAIN}` | `3333:3333` | `/api/v1/health` | none | client `ghostfolio`, returning to `/api/auth/oidc/callback` |
@@ -385,7 +385,7 @@ checkout of its repository beside this one (`../media`,
   `:HOST:CONTAINER`. Any other form, long syntax, a `:-` default or a literal
   address, fails, since the check cannot read it. The host ports, an agent's
   apart (below), are exactly the ports this VM's routes file forwards to.
-- **Monitors.** Each of the VM's monitors is named for a Compose service
+- **Monitors.** Each of the VM's monitors is named for a service of its stacks
   there, which runs under at most one profile, the monitor's. The monitor
   asks a port that service publishes, or the one whose network it shares,
   and the path its healthcheck asks, written

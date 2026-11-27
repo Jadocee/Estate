@@ -630,7 +630,7 @@ keeps working and stops enforcing.
 | Block Ping from WAN on, and every unused ALG off | Attack Defense, ALG, §11 | a firmware update |
 | Firmware current for the hardware version | System Tools | each TP-Link advisory for the ER7206 |
 
-**Only what you export is backed up.** `backup.sh` archives Docker volumes,
+**Only what you export is backed up.** `backup.sh` archives Podman volumes,
 the Authentik dump and `.env`, and of the router only the newest export you
 have put, encrypted, in `${BACKUP_DEST}/router/` (§11). Export after any
 change, or this checklist is the only record of what the correct state was.

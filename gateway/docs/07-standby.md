@@ -64,7 +64,7 @@ AdGuard, and that is not worth an exception in their rules:
 | WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi, and moving the value would mean every existing peer importing its `.conf` again. `make smoke` asserts the value |
 | Squid | `dns_nameservers ${PI_LAN_IP}` | it runs on the Pi |
 | The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` while failover is on, then `1.1.1.1` | two named resolvers, without depending on keepalived (AGENTS.md §5) |
-| The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from `daemon.json` | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (AGENTS.md §5) |
+| The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from Podman's settings | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (AGENTS.md §5) |
 | The probes | the address under test | `make smoke`, `client-check.sh` and keepalived each ask a specific node on purpose |
 
 Proxmox and the VMs are configured in their guests, outside this repository.
@@ -348,12 +348,12 @@ trust that file alone. Each step can fail the unit:
    it has nothing to protect. A record from before blocklists were recorded
    has none of them, so the script says so and compares them from that push
    on.
-3. **The run.** `docker compose --profile standby-sync run --rm --no-deps -T
-   --name gw-adguardhome-sync adguardhome-sync` runs under `env -i`, so the
-   credentials reach the container through Compose's own interpolation of
-   `.env`. The log fails the run on any line at `ERROR`, `DPANIC`, `PANIC` or
-   `FATAL`, on any `Versions do not match`, or if no `Sync done` appears at
-   `INFO`.
+3. **The run.** `../tools/stack.sh . run adguardhome-sync`, named
+   `gw-adguardhome-sync`, runs under `env -i`, so the credentials reach the
+   container through the stacks' own interpolation of `.env`
+   (`tools/quadlet.py`), as Compose's did. The log fails the run on any line at
+   `ERROR`, `DPANIC`, `PANIC` or `FATAL`, on any `Versions do not match`, or if
+   no `Sync done` appears at `INFO`.
 4. **Record.** The standby is read back straight after the run, before
    anything is judged, and its state, its blocklists included, goes to
    `last.json`, at mode 0600, written atomically. A push that wrote and then
@@ -424,7 +424,7 @@ residual risk is a LAN host that forges TTL-255 adverts from a spoofed source,
 which sits at exactly the trust level every LAN host already has.
 
 **`${PI_LAN_IP}` as a source is more than the Pi.** wg-easy masquerades every
-VPN peer to it, and Docker masquerades every container on a non-internal
+VPN peer to it, and netavark masquerades every container on a non-internal
 bridge to it. The standby accepts SSH from `${PI_LAN_IP}`, addressed to
 `${STANDBY_LAN_IP}` only, and AdGuard's HTTPS on :3443 from `${PI_LAN_IP}`
 alone. Its plain-HTTP :3000 from nothing on the LAN. So the Pi's `forward`
@@ -496,8 +496,8 @@ channel is all that protects `STANDBY_ADGUARD_PASSWORD` and the push itself:
 - **It is a dedicated password** that opens only the standby's AdGuard, and
   the standby holds it. `make validate` fails if it equals `ADGUARD_PASSWORD`,
   and so does every sync (§6). `make validate` also refuses a `$` in any
-  AdGuard credential, because Compose would interpolate it and the scripts
-  would not.
+  AdGuard credential, because the stacks would interpolate it, as Compose
+  did, and the scripts would not.
 - Its blast radius is the resolver the LAN uses during a takeover. A change
   someone makes with it to a compared section (§5), or to the standby's
   blocklists, fails the next sync rather than being pushed over. Any other
@@ -567,10 +567,9 @@ through it. What surrounds it:
    ports are full, so it takes a port on the Omada switch. That port is VLAN 1
    untagged and a member of nothing else, and the switch's uplink is not a
    member of VLAN 20 either (docs/05-router.md §1 and §4).
-3. **The Zero.** Install 64-bit Raspberry Pi OS Lite, then Docker Engine and
-   the Compose plugin **by hand, from Docker's Debian repository**. The
-   standby's `host-prep.sh` prints the commands and never installs Docker
-   itself. Clone `standby/` and run `make setup`. It stops
+3. **The Zero.** Install 64-bit Raspberry Pi OS Lite. Clone `standby/` and
+   run `make setup`, whose `packages` step installs Podman from Debian's own
+   packages, at the floors in `tools/host-packages.txt`. It stops
    after creating `.env`. `DOMAIN`, `LAN_SUBNET`, `ROUTER_IP`, `PI_LAN_IP`,
    `STANDBY_LAN_IP`, `DNS_VIP`, `ADMIN_SUBNET`, `IOT_SUBNET` and `TZ` can be
    copied from this Pi's `.env`, and the first eight must match it exactly,
@@ -691,9 +690,10 @@ standby. That is expected, and it is the same alert a real outage sends.
 
 ### 9.2 Restart, update, restore, reboot
 
-- **`make restart` and `make update` wrap it.** They hand over, run Compose,
-  and reclaim. The reclaim is an `EXIT` trap in the shell that runs Compose,
-  so it runs when Compose fails, on a Ctrl-C and when the SSH session drops,
+- **`make restart` and `make update` wrap it.** They hand over, run the
+  stack's units, and reclaim. The reclaim is an `EXIT` trap in the shell that
+  runs them, so it runs when a unit fails, on a Ctrl-C and when the SSH
+  session drops,
   and `failover-ctl.sh` puts the flag back itself if it is interrupted during
   its 15 s wait. The Pi is left demoted only if the reclaim's `sudo` cannot
   run, and then the command says to run `make reclaim`. A refused handover is
@@ -706,7 +706,7 @@ standby. That is expected, and it is the same alert a real outage sends.
   back through the failover step, whose start resets the flag, then
   reclaims. `make reinstall` stops the same way, and the standby answers the
   LAN until the reinstalled AdGuard answers again.
-- **`restore.sh` hands over before `docker compose down`, and refuses** if the
+- **`restore.sh` hands over before it stops the stack, and refuses** if the
   standby does not take the address. `--no-standby` accepts the outage instead:
 
   ```bash
@@ -893,14 +893,14 @@ in its `.env`, `make schedule` there installs `standby-heartbeat.timer`.
 | The sync says "the standby was changed since the last push" | Someone edited a compared setting on the standby (§5), or changed its blocklists. Make the same change on the Pi, or discard it with `make standby-sync FORCE=1` (§9.3). A blocklist change is never pushed over, and once it is known to be yours the same `FORCE=1` records it. Or the standby was rebuilt, or its `sb_adguard_*` volumes were recreated, since the last push. A standby holding only `adguard-setup.sh`'s seeds is recognised as freshly built and pushed without this message, provided the last push left more. It is still refused when its blocklists differ from the last push's, when only part of its settings was lost, or when this Pi holds nothing beyond the seeds either and a DNS setting or the filtering interval differs from a fresh install's. Then `make standby-sync FORCE=1` is the expected first push. `sudo rm /var/lib/gateway-standby-sync/last.json` beforehand does the same |
 | The sync fails on "Versions do not match" or the AdGuard version | A pin bump is half done (§9.4) |
 | Internal names resolve publicly, but only during a takeover | The standby's rewrite, its rewrite switch or its filtering switch was changed on the standby itself, for example during a takeover, and the sync has not repaired it. Either it is refusing on the divergence guard or it is not running: see `systemctl status gateway-standby-sync.timer` and `journalctl -u gateway-standby-sync.service -n 60`. A change on the Pi cannot cause this, because the sync holds any push while the Pi itself lacks the rewrite. `client-check.sh` asks the standby directly |
-| `sb-adguardhome` restarts, its RestartCount climbs, and Docker reports `OOMKilled` | A filter rebuild hit its 300 MB limit. The lists grew (the standby's smoke fails above 380,000 rules), a list was added, the Pi's mirrored cache size was raised, or a push landed during the daily refresh. If the memory controller is inactive (a reboot pending after its `host-prep.sh`), the limit is not enforced at all. The kernel then picks the victim, and keepalived is protected from being it (`OOMScoreAdjust=-900`). The standby's daily smoke reports a restart on the first run that sees it, without the usual hold for a second failing day |
+| `sb-adguardhome` restarts, its unit's `NRestarts` climbs, and `journalctl -k` shows `Memory cgroup out of memory: Killed process` for AdGuardHome | A filter rebuild hit its 300 MB limit. The lists grew (the standby's smoke fails above 380,000 rules), a list was added, the Pi's mirrored cache size was raised, or a push landed during the daily refresh. systemd restarts it, since each container's unit delegates its cgroup and so keeps running through an OOM kill (`OOMPolicy=continue`, systemd.service(5)). If the memory controller is inactive (a reboot pending after its `host-prep.sh`), the limit is not enforced at all. The kernel then picks the victim, and keepalived is protected from being it (`OOMScoreAdjust=-900`). The standby's daily smoke reports a restart on the first run that sees it, without the usual hold for a second failing day |
 | `gw-adguardhome` or `sb-adguardhome` reports unhealthy once its setup wizard is done, and every smoke run fails on it | The healthcheck asked `/control/status`, which answers 401 once the wizard has made the account. Both now ask `/login.html`, which needs no login, so an older `stacks/dns.yaml` or standby `compose.yaml` is in play, or the container predates it: `make up` recreates it |
 | After a power cut, both nodes fail signed names and both clock probes fail | Neither board has a real-time clock, so both booted with a stale clock and Unbound rejects the signatures. The Pi keeps `${DNS_VIP}`, 90 against 40. timesyncd reaches its `FallbackNTP=` addresses without DNS, so it recovers once the WAN is up. Check with `timedatectl` |
 | A sub-second `Entering BACKUP STATE` then `Entering MASTER STATE` on the holder, at a network change | Something deleted `${DNS_VIP}` and keepalived put it back. Either `KeepConfiguration=static` is missing from `12-lan.network` (an older render: `make dmz` on the Pi, `make firewall` on the standby), NetworkManager manages `${LAN_IF}` because its unmanaged-devices file is gone, or someone ran `nmcli con up`, `con down` or `device reapply` on that interface |
 | keepalived is active, yet `${DNS_VIP}` never leaves a Pi whose AdGuard is down | keepalived dropped a track script and runs on without it: `journalctl -u keepalived -b` shows `Disabling track script`, `Unable to set default user` or `not executable for uid`. Permissions that are too open never show here: keepalived 2.3.3 checks a script for them only when it would run it as root, never as `keepalived_script`. `make failover` refuses to finish with any of those, and `make smoke` fails on them |
 | `make failover` stops at "rejected the rendered configuration" | The line names keepalived's version and the test's exit status, and keepalived's own complaint follows it. Exit 143 with nothing printed is keepalived before 2.2.8, bookworm's 2.2.7 among them, killing its own config test whenever a script runs as `script_user`. `failover-setup.sh` now runs the test in a PID namespace of its own, which avoids that on every version, so an older copy of the script is in play |
 | `make smoke` notes that keepalived's start-up lines have rotated out of the journal | Expected on a long-running Pi: a healthy keepalived logs almost nothing after it starts, and the journal's size cap eventually drops those lines. The dropped-script check then has nothing to read, so it is a note rather than a pass, and the state is taken from the last surviving transition or from where `${DNS_VIP}` sits. `make failover` reloads keepalived, which re-runs and re-logs the script checks |
-| `gw-adguardhome` does not start after `make up`, and `${PI_LAN_IP}:53` goes with it | `net.ipv4.ip_nonlocal_bind` is 0 while the standby holds `${DNS_VIP}`, so Docker's bind of the VIP fails and takes the whole container down. Run `sudo ./scripts/host-prep.sh`. `make validate` checks this on the gateway |
+| `gw-adguardhome` does not start after `make up`, and `${PI_LAN_IP}:53` goes with it | `net.ipv4.ip_nonlocal_bind` is 0 while the standby holds `${DNS_VIP}`, so Podman's bind of the VIP fails and the container does not start, `${PI_LAN_IP}:53` with it. Run `sudo ./scripts/host-prep.sh`. `make validate` checks this on the gateway |
 | `make handover` refuses | The standby failed a probe, and the output names which |
 | `make handover` gives up after 15 s | The standby answers DNS but did not take the address. Its keepalived is stopped, or its firewall does not admit VRRP from `${PI_LAN_IP}`. The flag is back at 0 |
 | `gateway-smoke.service` fails every day with nothing broken | Under `--strict` a skipped check is a failure. The usual cause is an `arping` that is missing or is not iputils' (`failover-setup.sh` installs `iputils-arping`, re-run it). `ADGUARD_*` or `STANDBY_ADGUARD_*` unset is a note, not a skip, and does not fail the run |
@@ -936,23 +936,24 @@ while :; do
 done
 ```
 
-**Record on first bring-up, on both hosts:** `docker version`,
-`docker compose version`, `docker info --format '{{.FirewallBackend.Driver}}'`
-(it must say `iptables`), `iptables -V` (it must say `nf_tables`) and
+**Record on first bring-up, on both hosts:** `podman version`,
+`sudo podman info --format '{{.Host.NetworkBackend}}'` (it must say
+`netavark`), `sudo nft list tables` (it must name `inet netavark`) and
 `keepalived -v`.
 
-1. **AdGuard, then Unbound, dies on the Pi.** Run `docker stop gw-adguardhome`.
-   *Pass:* within about 10 s the standby logs `Entering MASTER STATE` and the
-   Pi logs `Entering BACKUP STATE`, each once. `nslookup traefik.${DOMAIN}
-   ${DNS_VIP}` answers `${PI_LAN_IP}`, and a domain on the standby's lean list
-   is blocked. Then run `docker start gw-adguardhome`. *Pass:* the Pi reclaims
-   once, about 45 s after its AdGuard answers again (rise 10 s, then
-   `preempt_delay`). Repeat with `docker stop gw-unbound`. *Pass:* a
-   single takeover within about 20 s. Until it, `alive.gw-health` through
-   `${DNS_VIP}` fails, because it is TTL 0 and never cached (§4). From the
-   takeover on it answers `127.0.0.53` without a break, through the reclaim
-   after `docker start gw-unbound`. The standby's watch, if it runs in
-   between, blames the Pi's Unbound rather than a split-brain.
+1. **AdGuard, then Unbound, dies on the Pi.** Run `sudo systemctl stop
+   gw-adguardhome`. *Pass:* within about 10 s the standby logs `Entering MASTER
+   STATE` and the Pi logs `Entering BACKUP STATE`, each once. `nslookup
+   traefik.${DOMAIN} ${DNS_VIP}` answers `${PI_LAN_IP}`, and a domain on the
+   standby's lean list is blocked. Then run `sudo systemctl start
+   gw-adguardhome`. *Pass:* the Pi reclaims once, about 45 s after its AdGuard
+   answers again (rise 10 s, then `preempt_delay`). Repeat with `sudo systemctl
+   stop gw-unbound`. *Pass:* a single takeover within about 20 s. Until it,
+   `alive.gw-health` through `${DNS_VIP}` fails, because it is TTL 0 and never
+   cached (§4). From the takeover on it answers `127.0.0.53` without a break,
+   through the reclaim after `sudo systemctl start gw-unbound`. The standby's
+   watch, if it runs in between, blames the Pi's Unbound rather than a
+   split-brain.
 2. **The Pi reboots while the standby is MASTER.** Run `make handover`, then
    `sudo reboot`. *Pass:* the Pi's log for the new boot shows BACKUP until it
    reclaims, at least 30 s after its probes pass. At no instant do both
@@ -985,7 +986,7 @@ done
 8. **The standby rebuilds its filters while serving.** Run `make handover`.
    On the standby, watch
    `grep MemAvailable /proc/meminfo` and
-   `docker inspect -f '{{.RestartCount}}' sb-adguardhome` every second, and
+   `systemctl show -p NRestarts --value sb-adguardhome` every second, and
    force a refresh:
 
    ```bash
@@ -996,14 +997,14 @@ done
      -d '{"whitelist":false,"force":true}' "http://${STANDBY_LAN_IP}:3000/control/filtering/refresh"
    ```
 
-   *Pass:* MemAvailable stays above 50 MiB, the RestartCount does not move,
+   *Pass:* MemAvailable stays above 50 MiB, `NRestarts` does not move,
    and the query loop shows no failure. Record the lowest MemAvailable, then
    `make reclaim`.
 9. **Before migrating an existing Pi's upstream.** Read what the Pi's AdGuard
    actually has, before the upstream becomes `172.28.1.53:53`:
 
    ```bash
-   agh="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome)"
+   agh="$(sudo podman inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome)"
    read -r -p 'AdGuard user: ' U; read -rs -p 'password: ' P; echo
    for ep in dns_info filtering/status; do
      printf 'user = "%s:%s"\n' "$U" "$P" | curl -sS -K - "http://${agh}:3000/control/${ep}" |
@@ -1036,7 +1037,7 @@ done
     `/opt/selfhost/gateway`, with the other certificate still named:
 
     ```bash
-    docker compose --profile standby-sync run --rm --no-deps adguardhome-sync
+    ../tools/stack.sh . run adguardhome-sync
     ```
 
     *Pass:* `Error getting replica status` with `x509: certificate signed by

@@ -89,7 +89,7 @@ The module path is worth checking if you ever edit it. This repository
 previously named `maxlanternier/...`, which does not exist: it 404s on the Go
 module proxy and is absent from the Traefik plugin catalogue. Traefik downloads
 the plugin at every start, and `traefik.yaml` sets `abortOnPluginFailure:
-true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
+true`, so a path it cannot fetch stops Traefik, which systemd restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
@@ -129,13 +129,13 @@ profile, AGENTS.md §5) unless the decision is deleted sooner.
 ### Operating it
 
 ```bash
-docker compose exec crowdsec cscli metrics
-docker compose exec crowdsec cscli decisions list
-docker compose exec crowdsec cscli alerts list
-docker compose exec crowdsec cscli decisions delete --ip 203.0.113.10
-docker compose exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 24h
-docker compose exec crowdsec cscli bouncers list
-docker compose exec crowdsec cscli hub list
+../tools/stack.sh . exec crowdsec cscli metrics
+../tools/stack.sh . exec crowdsec cscli decisions list
+../tools/stack.sh . exec crowdsec cscli alerts list
+../tools/stack.sh . exec crowdsec cscli decisions delete --ip 203.0.113.10
+../tools/stack.sh . exec crowdsec cscli decisions add --ip 203.0.113.10 --duration 24h
+../tools/stack.sh . exec crowdsec cscli bouncers list
+../tools/stack.sh . exec crowdsec cscli hub list
 ```
 
 `BOUNCER_KEY_traefik` registers the bouncer on start from
@@ -164,10 +164,10 @@ blocklists subscribed there and, on a paid plan, the console's power to add and
 delete decisions on this LAPI (AGENTS.md §5). It is a hand step, made once:
 
 ```bash
-docker compose exec crowdsec cscli console enroll --disable context \
+../tools/stack.sh . exec crowdsec cscli console enroll --disable context \
   --name pi-gateway --tags raspberry-pi --tags gateway --tags traefik <key>
 # accept it in the console, then:
-docker compose restart crowdsec
+../tools/stack.sh . restart crowdsec
 ```
 
 Not through the environment: the image's entrypoint enrols again at every
@@ -261,7 +261,7 @@ the package. Three things make it work:
   the decision API off every real interface, which matters because that API can
   add and delete bans. The port is below 1024 because the bouncer, as root,
   enforces whatever answers there: while CrowdSec is down only root can take
-  it, and the script sends no key unless `ss` says Docker holds it.
+  it, and the script sends no key unless `ss` says Podman's conmon holds it.
 - **Its own key.** `CROWDSEC_FIREWALL_BOUNCER_KEY` is separate from the Traefik
   plugin's, registered from `BOUNCER_KEY_firewall`, so revoking one bouncer
   does not disarm the other. `bouncer-setup.sh` checks the key with the LAPI
@@ -296,8 +296,8 @@ alert stays in `cscli alerts list`. The forward chain is read, not exercised,
 and nothing forged crosses a wire. The same by hand:
 
 ```bash
-docker compose exec crowdsec cscli bouncers list
-docker compose exec crowdsec cscli decisions add --ip 203.0.113.250 --duration 2m
+../tools/stack.sh . exec crowdsec cscli bouncers list
+../tools/stack.sh . exec crowdsec cscli decisions add --ip 203.0.113.250 --duration 2m
 
 # Not the `inet` family the gateway's own table uses: the bouncer makes one
 # table per address family, and a set and a rule per decision origin, so a
@@ -306,7 +306,7 @@ sudo nft list tables                 # expect a 'crowdsec' table alongside 'gate
 sudo nft list table ip crowdsec      # the address in the set, and a drop on it in
                                      # crowdsec-chain-input and crowdsec-chain-forward
 
-docker compose exec crowdsec cscli decisions delete --ip 203.0.113.250
+../tools/stack.sh . exec crowdsec cscli decisions delete --ip 203.0.113.250
 ```
 
 If `nft list tables` shows no `crowdsec` table at all, the bouncer is not
@@ -318,14 +318,13 @@ The repository fixes the bouncer's version as well as its name:
 `bouncer-setup.sh` installs that release from CrowdSec's distribution-neutral
 source, which the packages step writes under the key committed in
 `../tools/apt-keys/`, and holds it there, so no `apt upgrade` moves it. Renovate
-proposes each new release from packagecloud's arm64 index. Its option names
-and its first pull are read against the template before the pin moves, and
-`make smoke` fails any other release installed, or one not held. The same list
-holds the host's other packages: Docker's engine, containerd and plugins at
-exact versions, held, and Debian's, nftables, keepalived, logrotate, sshd and
-the rest, at their floors, the archive's newest builds when last raised,
-newer as unattended-upgrades brings them. The dashboard's Host packages tile
-names each floor the archive has passed (below). The estate's
+proposes each new release from packagecloud's arm64 index. Its option names and
+its first pull are read against the template before the pin moves, and `make
+smoke` fails any other release installed, or one not held. The same list holds
+the host's other packages, Debian's, Podman, nftables, keepalived, logrotate,
+sshd and the rest, at their floors, the archive's newest builds when last
+raised, newer as unattended-upgrades brings them. The dashboard's Host packages
+tile names each floor the archive has passed (below). The estate's
 [docs/facts.md](../../docs/facts.md) lists every one.
 
 ## Geoblocking WireGuard
@@ -531,7 +530,7 @@ Two consequences to plan for:
   `./scripts/authentik-blueprints.sh` alone, applies it again.
 - **A lost device locks its owner out, the administrator included.** Keep
   recovery codes, and know the way back in that bypasses every flow:
-  `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
+  `../tools/stack.sh . exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
   2026.8.7). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
@@ -670,19 +669,21 @@ a browser runs it, and no one outside the house can resolve its name.
 ## Capabilities
 
 Every container runs with `no-new-privileges`, and none keeps `NET_RAW`, the
-capability in Docker's default set that crafts packets on every network a
-container shares, but wg-easy, whose legacy iptables opens a raw socket in the
-host's namespace (§5). Traefik, Dozzle and the main `docker-socket-proxy`
-drop every capability, Traefik keeping `NET_BIND_SERVICE` for 80 and 443. The
-other two socket proxies, Homepage, Uptime Kuma, the DDNS updater, security.txt
-and adguardhome-sync already did. AdGuard Home, Unbound, CrowdSec, Vector,
-Postgres and `config-render` run as root on the rest of Docker's set, which
-their entrypoints use, and Authentik and Squid run unprivileged. `make
-validate` holds the rule service by service (§5, §7ab for the runs).
+capability that crafts packets on every network a container shares, which
+Podman's default set leaves out besides, but wg-easy, whose legacy iptables
+opens a raw socket in the host's namespace (§5). Traefik, Dozzle and the main
+`docker-socket-proxy` drop every capability, Traefik keeping `NET_BIND_SERVICE`
+for 80 and 443. The other two socket proxies, Homepage, Uptime Kuma, the DDNS
+updater, security.txt and adguardhome-sync already did. AdGuard Home, Unbound,
+CrowdSec, Vector, Postgres and `config-render` run as root on the rest of
+Podman's default set, which their entrypoints use, and which lacks Docker's
+`MKNOD` and `AUDIT_WRITE` too (docs/gaps.md), and Authentik and Squid run
+unprivileged. `make validate` holds the rule service by service (§5, §7ab for
+the runs).
 
 Every container also has a PID limit of 2048, its processes and threads
 together, so a fork bomb or a thread leak in one stops there rather than at
-the Pi's own limit, where sshd, Docker and DNS could start nothing more.
+the Pi's own limit, where sshd, systemd and DNS could start nothing more.
 `make validate` holds it on every service, and `gateway-health.timer` names
 any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit (§5, §7ac).
 
@@ -716,9 +717,13 @@ Two conditions make that true rather than merely intended:
    every published port belongs to a container, the \*arrs and Jellyfin as
    much as Actual or SearXNG, so its traffic is DNAT'd and **forwarded**,
    never reaching `input`. Filtering it in `input` looks right and enforces
-   nothing. Each VM's ruleset therefore drops non-Pi traffic to a published
-   port in `forward`, hooked ahead of Docker's own rules, and uses `input`
-   only for the host services (SSH) that genuinely terminate there.
+   nothing. The media VM's ruleset therefore drops non-Pi traffic to a
+   published port in `forward`, hooked ahead of netavark's own chain, and
+   uses `input` only for the host services (SSH) that genuinely terminate
+   there. The apps and personal VMs run their stacks rootless, where each
+   published port is the account's own relay on the VM, which does
+   terminate in `input`, so there `input` admits the Pi to those ports
+   alone and nothing is forwarded at all.
    WireGuard peers are the case the VM cannot judge: masqueraded, they
    arrive as `${PI_LAN_IP}`, so `gateway.nft` stops them on the Pi instead,
    at every private address, every VM included, on every port, SSH among
@@ -798,14 +803,15 @@ and the admin apps behind `chain-admin` open from away only on an
 administrator's own device, inside `WG_ADMIN_SUBNET`, after Authentik
 (docs/02-networking.md, Administering from away).
 
-Step 3 is the fragile one, and it has now been made deterministic:
-`userland-proxy` is set to `false` in `/etc/docker/daemon.json`. With the
-userland proxy enabled, the default on many installs, Docker can rewrite the
-source of traffic entering a published port to the bridge gateway, at which
-point every VPN peer looks like `172.28.0.1`, `lan-only` denies the request, and
-CrowdSec cannot distinguish one client from another. This is a quiet failure
-that only appears under specific kernel and Docker combinations, so it is
-pinned rather than hoped for.
+Step 3 is the fragile one, and it is deterministic: root's Podman publishes
+each port by netavark's DNAT, and nothing relays it, so a VPN peer reaches
+Traefik as its own `10.8.0.x` (the estate's docs/podman.md). A relay in the
+path, Docker's userland proxy, which this gateway turned off while it ran
+Docker, or the `rootlessport` a rootless Podman puts in front of each port,
+rewrites the source of traffic entering a published port, at which point
+every VPN peer looks like one address, `lan-only` denies the request, and
+CrowdSec cannot distinguish one client from another. So the Pi runs its
+stacks as root, and `make smoke` fails a `rootlessport` running here.
 
 MSS clamping (`tcp option maxseg size set rt mtu`) is applied in the forward
 chain. Without it, a PPPoE or otherwise reduced-MTU uplink combined with the
@@ -829,7 +835,7 @@ range or an administrator's peer, *and* an Authentik session. Logs contain reque
 and occasionally tokens. The panel is treated as an admin surface, not a
 convenience.
 
-It reads Docker through a proxy of its own, `dozzle-socket-proxy`, which
+It reads Podman's API through a proxy of its own, `dozzle-socket-proxy`, which
 serves the reads it makes and refuses every write, with
 `DOZZLE_ENABLE_ACTIONS: "false"` as well, so the viewer cannot start, stop or
 restart anything, and it sits on a network only Traefik and Uptime Kuma share
@@ -852,7 +858,7 @@ adds two steps that no variable locks: attaching a remote agent, which has
 Dozzle dial whatever address it is given and keep it, and minting an agent
 certificate with its private key. Anyone who reaches Dozzle is Traefik's
 callers past `chain-admin` and Uptime Kuma, the one other container on
-`gw_logs`, and no process on the Pi but root's, through Docker, since
+`gw_logs`, and no process on the Pi but root's, through Podman, since
 `gateway.nft` drops this host's own traffic to its port. Until 2026-10-17 it
 was every container on `gw_edge` and `gw_socket`, and every local account,
 as well. Upstream's guarantee that "a reboot or an
@@ -889,7 +895,7 @@ still leaves to anyone past `chain-admin` is Dozzle Cloud linking, exactly as
 v11.0 did, and Dozzle's own bridge reaches no internet to link through.
 
 Two things it would do on its own are off. The image-update check that arrived
-in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`. Its first Docker call is
+in v10.9 is not gated by `DOZZLE_ENABLE_ACTIONS`. Its first API call is
 `GET /images/{id}/json`, which its proxy refuses (`dozzle.cfg` allows no image
 path), so at its default it fails on every container view.
 `DOZZLE_IMAGE_CHECK_MODE: "off"` removes the endpoint and the UI affordances.
@@ -934,9 +940,11 @@ list, which only Traefik's Swarm provider asks for: Traefik and Vector call
 §7h).
 
 `CONTAINERS=1` is the larger one, and it used to be recorded as less than it
-was. Upstream's rule allows every `GET` under `/containers`, and Docker serves
-`archive` and `export` there (any file in any container, volumes and bind
-mounts included) and `attach/ws`, a stdin into one. The proxy runs upstream's
+was. Upstream's rule allows every `GET` under `/containers`, and Podman's API
+serves `archive` and `export` there (any file in any container, volumes and
+bind mounts included), `changes` and `top`, each answered unconfined
+(observed on Podman 5.4.2), where Docker's served `attach/ws` as well, a
+stdin into one. The proxy runs upstream's
 own template with one block added, refusing everything under `/containers` but
 the list and a container's `json` and `logs`, which is all Traefik and Vector
 call. `make validate` holds the rest of the template to upstream's, and
@@ -958,13 +966,13 @@ it shares a network with nothing but what must reach it:
   `gw_edge` as before.
 - **`gw_dozzle`** holds Dozzle alone, for dialling its agents and remote hosts.
   `gateway.nft` lets it reach the VMs' addresses on 7007, an agent's port, and
-  2375, a remote Docker API's, and nothing else: no internet, so no Dozzle
+  2375, a remote engine API's, and nothing else: no internet, so no Dozzle
   Cloud and no notification leaving the house, no other LAN host, and no DNS,
   since every address it dials is a VM's, written out. `make validate` fails
   an agent or remote host anywhere else.
 - **`dozzle-socket-proxy`**, with no network, answers it on a Unix socket on
   `gw_dozzle_socket`, which the two of them alone mount: the container list, a
-  container's `json`, `logs` and `stats`, the event stream, and the daemon's
+  container's `json`, `logs` and `stats`, the event stream, and the API's
   ping, version and info, and 403 for everything else
   (`config/static/socket-proxy/dozzle.cfg`). So Dozzle is off `gw_socket`,
   where Traefik, Vector and the shared proxy are, and that proxy serves it
@@ -974,8 +982,9 @@ it shares a network with nothing but what must reach it:
   it and failed Dozzle's health check (observed).
 - **This host's own traffic** to Dozzle's port on either bridge is dropped in
   `gateway.nft`'s output chain. wg-easy, in the host's namespace, and any local
-  account would otherwise open it at Dozzle's address: Docker's isolation
-  covers forwarded traffic alone. Root still reaches it through Docker.
+  account would otherwise open it at Dozzle's address: the drops between
+  bridges cover forwarded traffic alone. Root still reaches it through
+  Podman.
 
 Until 2026-10-17 Dozzle sat on `gw_edge` and `gw_socket`, where Squid, AdGuard,
 Authentik's server, Vector, Homepage, security.txt and the shared proxy reached
@@ -1015,19 +1024,19 @@ would read the key through container inspect. A new pair changes Dozzle's
 files. `make dozzle-pair RENEW=1` makes one, and every agent refuses this Pi
 until its VM's `.env` has the new pair and its `make reload` has run.
 
-**An agent that can only read.** The agent does whatever a hub holding the
-pair asks: start, stop, remove, update, exec, attach and prune are each one
-call, carried out as asked (from v11.3.3 each is logged as an `agent audit`
-line with the caller's address and certificate hash, and still allowed), and
-Dozzle's actions and shell switches live in the hub. So the agent reaches
-Docker through a socket proxy whose own policy allows the reads it makes and
-refuses everything else. A hub with actions
-on, holding the pair, was refused a stop, a restart, a remove and an update on
-the media VM. That VM's firewall admits only `${PI_LAN_IP}` to 7007 and drops
-what the agent's network sends out of the VM, so the Cloud link a hub hands its
-agents reaches nothing from there, and a notification webhook, which Dozzle
-sends to any private address, reaches only Homarr and Jellystat on that
-network, whose ports the Pi's containers reach already.
+**An agent that can only read.** The agent does whatever a hub holding the pair
+asks: start, stop, remove, update, exec, attach and prune are each one call,
+carried out as asked (from v11.3.3 each is logged as an `agent audit` line with
+the caller's address and certificate hash, and still allowed), and Dozzle's
+actions and shell switches live in the hub. So the agent reaches Podman's API
+through a socket proxy whose own policy allows the reads it makes and refuses
+everything else. A hub with actions on, holding the pair, was refused a stop, a
+restart, a remove and an update on the media VM. That VM's firewall admits only
+`${PI_LAN_IP}` to 7007 and drops what the agent's network sends out of the VM,
+so the Cloud link a hub hands its agents reaches nothing from there, and a
+notification webhook, which Dozzle sends to any private address, reaches only
+Homarr and Jellystat on that network, whose ports the Pi's containers reach
+already.
 
 `DOZZLE_REMOTE_AGENTS` names each agent, as `address:7007` and an optional
 `|name`, for the media VM `${VM_MEDIA_HOST}:7007|media` written out. With the
@@ -1052,15 +1061,16 @@ VM's containers' logs as it reads the Pi's, and pushes notification rules its
 agent runs: the administrators past `chain-admin` and Uptime Kuma, no other
 container, and no process on the Pi but root's ("Dozzle's network", above,
 AGENTS.md §7.41).
-`DOZZLE_REMOTE_HOSTS`, a remote Docker API, stays for a host that cannot run
-an agent, and offers none of this: no credential, and every call Docker
+`DOZZLE_REMOTE_HOSTS`, a remote engine API, stays for a host that cannot run
+an agent, and offers none of this: no credential, and every call the engine
 serves.
 
 ## Vector: the archive Dozzle is not
 
-Dozzle is a live view over the Docker API. It stores nothing, so a container
-recreated at 03:00 takes its history with it, and the Traefik access log grows
-until the disk objects. Vector fills both gaps and does nothing else:
+Dozzle is a live view over the containers' API. It stores nothing, and each unit
+runs its container afresh at every start, so a container restarted at 03:00
+shows nothing from before, which the journal alone keeps, and the Traefik access
+log grows until the disk objects. Vector fills both gaps and does nothing else:
 
 - it tails the same `/var/log/traefik/access.log` CrowdSec parses, read-only,
   and collects container logs through the socket proxy (all `GET`, so `POST=0`
@@ -1068,7 +1078,7 @@ until the disk objects. Vector fills both gaps and does nothing else:
 - it passes each container line once: `docker_logs` sends a followed
   container's last line again and again as it exits, and `container_once`
   drops a line it has already passed from the same container, stream and
-  Docker stamp.
+  stamp.
 - it writes compressed, day-partitioned NDJSON to `gw_logs_archive`, one file
   per stream.
 - with `LOG_REMOTE_URL` and `LOG_REMOTE_TOKEN` set it also ships off-box. That
@@ -1086,19 +1096,20 @@ Pi beside Authentik nor the Proxmox host's 16 GB has to give (AGENTS.md §5,
 which says what would change that, and how they would go in).
 
 Rotation of the live access log is a host job, installed by
-`scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its
-access log on `SIGUSR1`, and the only way to send that signal is
-`docker kill --signal=USR1`, which the socket proxy refuses (`POST=0`), as it
-should. `copytruncate` would avoid the host dependency, but it exists for a
-program that cannot be told to reopen its log, and it loses whatever is written
-between the copy and the truncation. Traefik appends, so a truncated file stays
-dense. It is that window, not a sparse file, that rules it out.
+`scripts/schedule.sh`, for a reason worth knowing: Traefik reopens its access
+log on `SIGUSR1`, and the only way to send that signal is `podman kill
+--signal=USR1 gw-traefik`, as root on the host, which the socket proxy refuses
+to anything through it (`POST=0`), as it should. `copytruncate` would avoid the
+host dependency, but it exists for a program that cannot be told to reopen its
+log, and it loses whatever is written between the copy and the truncation.
+Traefik appends, so a truncated file stays dense. It is that window, not a
+sparse file, that rules it out.
 
 Vector reads the renamed file to its end before letting go, so it keeps every
 line. CrowdSec does not: its tailer (nxadm/tail v1.4.11, `ReOpen`) closes the
 file at the rename and waits for the new `access.log`, so its log scenarios
 never see what Traefik writes between logrotate's rename and the postrotate's
-`USR1`, the time of two docker calls, once a day. AppSec is unaffected, since
+`USR1`, the time of two podman calls, once a day. AppSec is unaffected, since
 it sees each request from the bouncer rather than from the log. The loss is
 accepted: having CrowdSec also read `access.log.1` would make it read a whole
 day again at the next rotation. The same happens, more widely, at every start
@@ -1116,7 +1127,7 @@ detection depends on both.
 
 To see a Proxmox VM's containers in Dozzle, run Dozzle's agent there
 ("Dozzle's agents", above): the media VM has one, its `logs` profile. A
-remote Docker API remains for a host that cannot run an agent, with none of
+remote engine API remains for a host that cannot run an agent, with none of
 the agent's credential or limits. For that, run a socket proxy on the VM,
 listening on 2375, the one port besides an agent's 7007 that Dozzle's bridge
 reaches on a VM ("Dozzle's network", above), and set:
@@ -1125,7 +1136,7 @@ reaches on a VM ("Dozzle's network", above), and set:
 DOZZLE_REMOTE_HOSTS=tcp://192.168.0.21:2375|apps,tcp://192.168.0.23:2375|personal
 ```
 
-Only do this over a trusted segment. An unauthenticated Docker API on the LAN is
+Only do this over a trusted segment. An unauthenticated engine API on the LAN is
 a full host compromise waiting to happen, so the VM-side proxy must be bound to
 the VM address and firewalled to the Pi exactly as the service ports already
 are. Confine it the way the Pi's is: with the image's own template,
@@ -1192,7 +1203,7 @@ monitor paused in the UI stays paused.
   `ExecStartPost`, and the monitor goes down once the job's period and a margin
   pass in silence: `OnFailure=` reports a job that fails, this one that stopped
   running. The token is derived from `UPTIME_KUMA_PASSWORD` and the unit's name
-  rather than stored, and reaches Kuma through `docker compose exec` on stdin,
+  rather than stored, and reaches Kuma through `podman exec` on stdin,
   never in an argument. It lets its holder mark that one job done and nothing
   else, and Kuma publishes no port, so only the Pi or a container on `gw_edge`
   could present one.
@@ -1259,7 +1270,7 @@ summaries Homepage serves itself (below). `make validate` fails any other
 widget, and any key in the tree named for a credential. The Pi's figures come
 from the resources widget, which needs none: inside the container, `/proc`, the
 root filesystem and `/sys/class/thermal` are the host's, so it shows the Pi's
-CPU, memory and uptime, the disk Docker keeps its data on, and the SoC's
+CPU, memory and uptime, the disk Podman keeps its data on, and the SoC's
 temperature.
 
 **The Security group, from a summary.** CrowdSec's own widget signs in to the
@@ -1337,7 +1348,7 @@ suite does not publish (`renovate.json5`).
 - **Each check runs as its checkout's owner.** check-tags.sh asks public
   registries and parses what they answer, so it runs with no more than the
   rights of the user who owns that checkout, whose code it is: `setpriv` sets
-  that user and group, drops every supplementary group, Docker's among them,
+  that user and group, drops every supplementary group,
   and sets `no_new_privs`, under `env -i` with a bare `PATH`. Root alone writes
   the summary, from what each check printed. A checkout owned by root is
   checked as root, as `make check-tags` run there would be.
@@ -1358,25 +1369,24 @@ old, two runs missed.
 
 **Containers, read narrowly.** The Containers group has a tile for every
 container the stacks keep running, with its state, and its CPU, memory and
-traffic when the state is selected. Homepage asks Docker for them through
-`dashboard-socket-proxy`, never `docker-socket-proxy`, which serves
-`GET /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`,
-which serves it to Dozzle, and its `Config.Env`
-is every container's environment, secrets included. Homepage v2.8.0 needs only
-the container list, whose health filters give each state, and one-shot stats. So
-the dashboard's proxy answers `GET /containers/json` and
-`GET /containers/{id}/stats?stream=false` and 403 to everything else
-(`config/static/socket-proxy/dashboard.cfg`), matched on the raw path, so an
-escaped one is refused too. It has no network at all: it answers on a Unix
-socket in `gw_dashboard_socket`, a volume Homepage alone mounts beside it,
-read-only. It runs as root, which Docker's socket requires, with every
+traffic when the state is selected. Homepage asks Podman's API for them through
+`dashboard-socket-proxy`, never `docker-socket-proxy`, which serves `GET
+/containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`, which
+serves it to Dozzle, and its `Config.Env` is every container's environment,
+secrets included. Homepage v2.8.0 needs only the container list, whose health
+filters give each state, and one-shot stats. So the dashboard's proxy answers
+`GET /containers/json` and `GET /containers/{id}/stats?stream=false` and 403 to
+everything else (`config/static/socket-proxy/dashboard.cfg`), matched on the raw
+path, so an escaped one is refused too. It has no network at all: it answers on
+a Unix socket in `gw_dashboard_socket`, a volume Homepage alone mounts beside
+it, read-only. It runs as root, which Podman's socket requires, with every
 capability dropped, a read-only root and `no-new-privileges`. `make validate`
 holds its policy line for line and fails another service mounting the volume, or
-Docker's socket or a directory above it. `make smoke` asks it, from inside
+Podman's socket or a directory above it. `make smoke` asks it, from inside
 Homepage, for the list and stats, and for inspect, logs, streamed stats,
 archive, create, images and info, each of which must answer 403. The DDNS
-updater's tile comes from its own Docker labels, since its container exists only
-with its profile. Every other tile is declared, and `make validate` fails a
+updater's tile comes from its own container labels, since its container exists
+only with its profile. Every other tile is declared, and `make validate` fails a
 container left out, one listed twice, and one the stacks do not run.
 
 **Links and statuses that cannot drift.** A tile's status is Homepage's own

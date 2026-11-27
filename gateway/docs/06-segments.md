@@ -160,13 +160,14 @@ been run (AGENTS.md §7.9).
 **What is configured.** The router advertises `${DNS_VIP}` and only
 `${DNS_VIP}` (05-router.md §2). That is one address, held by the Pi while its
 AdGuard, Unbound and clock are healthy and by the standby resolver otherwise
-(docs/07-standby.md). With failover off it advertises `${PI_LAN_IP}` alone. On the Pi, the TV's query is DNAT'd by Docker in
-prerouting into a `gw_*` bridge, so it is filtered in the `forward` chain by
-the `oifname` accept for the container bridges and never reaches `input`:
-invariant 11. Because
-`userland-proxy` is `false` and the only masquerade in `table ip gateway_nat`
-matches `${DMZ_SUBNET}`, AdGuard records the TV's own address rather than the
-Pi's. The standby runs the same Docker settings, so during a takeover its
+(docs/07-standby.md). With failover off it advertises `${PI_LAN_IP}` alone.
+On the Pi, the TV's query is DNAT'd by netavark in prerouting into a `gw_*`
+bridge, so it is filtered in the `forward` chain by the accept of what
+netavark translated for a published port, and never reaches `input`:
+invariant 11. Because a published port keeps its client's address and the
+only masquerade in `table ip gateway_nat` matches `${DMZ_SUBNET}`, AdGuard
+records the TV's own address rather than the Pi's. The standby runs the
+same Podman settings, so during a takeover its
 AdGuard records the TV's address too, in its own six-hour query log. Split
 horizon then rewrites `*.${DOMAIN}` to `${PI_LAN_IP}` on either node, which is
 the TV's only route to Jellyfin: the media VM's ruleset admits its published
@@ -647,7 +648,7 @@ answer in this repository today:
 
 - **Who administers it, and where does its password live?** There is no place.
   `.env` is the only secret store and it belongs to the Pi. `backup.sh`
-  archives Docker volumes, the Authentik dump and `.env`, and nothing
+  archives the Podman volumes, the Authentik dump and `.env`, and nothing
   router- or AP-side at all.
 - **Firmware updates re-verify nothing automatically.** An update or a factory
   reset can restore router mode and its DHCP server, and the failure is silent:
