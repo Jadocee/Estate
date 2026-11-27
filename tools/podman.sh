@@ -282,20 +282,37 @@ stack_stale() {
   return 0
 }
 
+# The command that reads one unit's own journal, where Podman says why its
+# container did not start, which the container's log never holds.
+stack_unit_journal() {
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    printf 'sudo journalctl _SYSTEMD_USER_UNIT=%s.service\n' "$1"
+  else
+    printf 'sudo journalctl -u %s.service\n' "$1"
+  fi
+}
+
 # Every unit up and every container with a healthcheck healthy, as docker
 # compose up --wait waited: up to $1 seconds, 600 unless given, then those
 # that are not are named. The units given after it, or every one. A
-# oneshot's unit stays active once its container has finished and gone.
+# oneshot's unit stays active once its container has finished and gone. A
+# failed unit is one systemd has given up restarting, so the wait ends once
+# the rest are up, rather than at the limit, naming it and its journal.
 stack_wait() {
-  local limit="${1:-600}" deadline s unit state left
+  local limit="${1:-600}" deadline s unit state left failed
   local -a units
   shift || true
   if (( $# )); then units=("$@"); else mapfile -t units < <(stack_services); fi
   deadline=$(( $(date +%s) + limit ))
   while :; do
     left=()
+    failed=()
     for s in "${units[@]}"; do
       unit="$(pm_ctl is-active "${s}.service" 2>/dev/null)"
+      if [[ "${unit}" == failed ]]; then
+        failed+=("${s}")
+        continue
+      fi
       if [[ "${unit}" != active ]]; then
         left+=("${s} (${unit:-unknown})")
         continue
@@ -303,9 +320,12 @@ stack_wait() {
       state="$(pm inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${s}" 2>/dev/null)" || state=none
       [[ "${state}" == healthy || "${state}" == none ]] || left+=("${s} (${state})")
     done
-    (( ${#left[@]} )) || return 0
-    if (( $(date +%s) >= deadline )); then
-      echo "Not up and healthy after ${limit} seconds: ${left[*]}" >&2
+    if (( ${#left[@]} == 0 || $(date +%s) >= deadline )); then
+      (( ${#left[@]} == 0 )) || echo "Not up and healthy after ${limit} seconds: ${left[*]}" >&2
+      for s in "${failed[@]}"; do
+        echo "${s} failed, and systemd has stopped restarting it: $(stack_unit_journal "${s}") says why." >&2
+      done
+      (( ${#left[@]} + ${#failed[@]} == 0 )) && return 0
       return 1
     fi
     sleep 5
