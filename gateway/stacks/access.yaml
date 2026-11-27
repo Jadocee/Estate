@@ -73,16 +73,18 @@ services:
     environment:
       TZ: ${TZ}
       # Pebble keeps a service's output in its own buffer unless told
-      # otherwise. Without this Squid is absent from docker logs, Dozzle and
-      # the Vector archive, with no error anywhere.
+      # otherwise. Without this Squid is absent from its log, Dozzle and the
+      # Vector archive, with no error anywhere.
       PEBBLE_VERBOSE: "1"
     ports:
       - "${PI_LAN_IP:?PI_LAN_IP must be set in .env}:3128:3128"
     volumes:
       - squid-conf:/etc/squid/conf.d:ro
       - squid-cache:/var/spool/squid
+    # Fixed, where Uptime Kuma's hosts lines find it.
     networks:
-      - edge
+      edge:
+        ipv4_address: 172.28.0.16
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -134,7 +136,7 @@ services:
       - ALL
     read_only: true
     labels:
-      # Its tile in the admin dashboard's container list, read from Docker,
+      # Its tile in the admin dashboard's container list, read from the API,
       # since the container exists only while ddns is in COMPOSE_PROFILES. A
       # tile declared in config/templates/homepage would read "not found" the
       # rest of the time. Weighted to follow every declared tile.

@@ -49,8 +49,10 @@
 #   --force     apply all of them whether or not it differs
 #   --check     compare only, and change nothing. What make smoke runs.
 #               Exits 1 when Authentik differs, 2 when it could not be read
-#   --expected  print what the blueprints declare, as JSON, without Docker.
+#   --expected  print what the blueprints declare, as JSON, without Podman.
 #               What validate.sh reads
+#
+# Root, but for --expected: the stack is root's Podman.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -78,6 +80,7 @@ case "${1:-}" in
   --expected) MODE=expected ;;
   *) echo "Usage: $0 [--force | --check | --expected]" >&2; exit 1 ;;
 esac
+[[ ${MODE} == expected ]] || require_root
 
 # What the blueprints declare, and how Authentik differs from it. Only the
 # tags these files use are understood, and each only as far as the comparison
@@ -510,13 +513,13 @@ def compare(want, have, check=False):
         if have.get("akadmin") != "usable":
             out.append(("-", "Authentik has not finished its setup and akadmin has no password, so %s/ offers "
                              "anyone who opens it, any lan-only client, akadmin's password and a superuser's "
-                             "session. Set AUTHENTIK_BOOTSTRAP_PASSWORD in .env, then: docker compose up -d "
-                             "--force-recreate authentik-worker, whose start records the setup; then "
-                             "docker compose exec authentik-worker ak create_recovery_key 15 akadmin, to set "
+                             "session. Set AUTHENTIK_BOOTSTRAP_PASSWORD in .env, then: sudo ../tools/stack.sh . "
+                             "restart authentik-worker, whose start records the setup; then sudo "
+                             "../tools/stack.sh . exec authentik-worker ak create_recovery_key 15 akadmin, to set "
                              "akadmin's password from the link it prints" % auth))
         else:
             out.append(("-", "Authentik has not recorded its setup, so %s/ sends everyone to its initial-setup "
-                             "flow: docker compose up -d --force-recreate authentik-worker records it" % auth))
+                             "flow: sudo ../tools/stack.sh . restart authentik-worker records it" % auth))
     wb, hb = want["bootstrap"], have.get("bootstrap") or {}
     # Only a person can put this right, by editing the file: applying it is
     # exactly what makes akadmin again.
@@ -991,13 +994,13 @@ declared_py() { BLUEPRINT_DIR="${BLUEPRINT_DIR}" python3 -c "${DECLARED_PY}" "$@
 # Bounded twice. Against a database that accepts and never answers, ak shell
 # waits for ever, and so would the wait below and every make smoke. The outer
 # timeout frees this script, the inner one ends ak shell itself, which a
-# killed docker client leaves running in the worker. stdin is /dev/null
+# killed podman exec leaves running in the worker. stdin is /dev/null
 # because timeout puts its command outside the terminal's foreground group,
-# and docker compose exec reads stdin: from a terminal it is stopped by
-# SIGTTIN until killed, so every probe would last its whole bound.
+# where a reader of the terminal is stopped by SIGTTIN until killed, so every
+# probe would last its whole bound.
 # The subshell keeps bash's own report of a killed probe off the terminal.
 live_state() {
-  ( timeout -k 10 200 docker compose exec -T authentik-worker timeout -k 5 180 ak shell -c "${LIVE_PY}" \
+  ( timeout -k 10 200 podman exec gw-authentik-worker timeout -k 5 180 ak shell -c "${LIVE_PY}" \
       </dev/null 2>"$1.err" | sed -n 's/^STATE=//p' | tail -n1 > "$1" ) 2>/dev/null
   [[ -s "$1" ]]
 }
@@ -1039,16 +1042,26 @@ fi
 # READY_TIMEOUT only bounds the whole.
 AUTHENTIK_SERVICES=(authentik-postgres authentik-server authentik-worker)
 
-# "<status> <restarts>" of a service's container, or "absent".
+# "<status> <restarts>" of a service's container, or "absent". systemd
+# restarts a unit whose container exits, each time a container of its own,
+# so the restarts are its unit's, and a container gone while its unit is
+# activating again is restarting, as Docker said of one.
 container_state() {
-  local id
-  id="$(docker compose ps -a -q "$1" 2>/dev/null | head -n1)"
-  [[ -n "${id}" ]] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${id}" 2>/dev/null || echo absent
+  local status restarts
+  restarts="$(systemctl show -p NRestarts --value "gw-$1.service" 2>/dev/null)"
+  status="$(pm inspect -f '{{.State.Status}}' "gw-$1" 2>/dev/null)"
+  if [[ -z "${status}" ]]; then
+    case "$(systemctl is-active "gw-$1.service" 2>/dev/null)" in
+      activating|reloading) status=restarting ;;
+      *) status=absent ;;
+    esac
+  fi
+  echo "${status} ${restarts:-0}"
 }
 
 # Migrations applied so far. Empty until Postgres answers and the table exists.
 migrations() {
-  ( timeout -k 10 30 docker compose exec -T -e PGCONNECT_TIMEOUT=10 authentik-postgres \
+  ( timeout -k 10 30 podman exec -e PGCONNECT_TIMEOUT=10 gw-authentik-postgres \
       psql -U authentik -d authentik -tAc 'select count(*) from django_migrations' </dev/null |
       tr -d '[:space:]' ) 2>/dev/null
 }
@@ -1083,8 +1096,8 @@ gave_up() {
   local svc
   echo "    Authentik will not finish starting: $1" >&2
   for svc in "${@:2}"; do
-    echo "    from docker compose logs ${svc}:" >&2
-    docker compose logs --no-log-prefix --tail 300 "${svc}" 2>&1 | python3 -c "${LOG_PY}" | sed 's/^/      /' >&2
+    echo "    from the log of ${svc}:" >&2
+    pm logs --tail 300 "gw-${svc}" 2>&1 | python3 -c "${LOG_PY}" | sed 's/^/      /' >&2
   done
   exit 1
 }
@@ -1105,8 +1118,8 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   for svc in "${AUTHENTIK_SERVICES[@]}"; do
     read -r status count <<<"$(container_state "${svc}")"
     case "${status}" in
-      absent) gave_up "${svc} has no container; docker compose up -d starts it" ;;
-      created) gave_up "${svc} was created and never started; docker compose up -d starts it" ;;
+      absent) gave_up "${svc} has no container; make up starts it" ;;
+      created) gave_up "${svc} was created and never started; make up starts it" ;;
       exited|dead) gave_up "${svc} has stopped" "${svc}" ;;
     esac
     if (( count - ${restarted[${svc}]} >= 2 )); then
@@ -1182,7 +1195,7 @@ if [[ ${#paths[@]} -eq 0 && ${disable} -eq 0 ]]; then
   exit 1
 fi
 if [[ ${disable} -eq 1 ]]; then
-  disabled="$( ( timeout -k 10 200 docker compose exec -T authentik-worker timeout -k 5 180 ak shell -c "${DISABLE_PY}" \
+  disabled="$( ( timeout -k 10 200 podman exec gw-authentik-worker timeout -k 5 180 ak shell -c "${DISABLE_PY}" \
                    </dev/null 2>"${state}.err" | sed -n 's/^DISABLED=//p' | tail -n1 ) 2>/dev/null )"
   if [[ -z "${disabled}" ]]; then
     echo "    could not disable Authentik's bootstrap blueprint: $(unread)" >&2
@@ -1199,7 +1212,7 @@ fi
 # would otherwise hold the step for ever, saying it is still applying.
 apply() {
   local out="${state}.apply" began=${SECONDS} said=${SECONDS} bound=$(( APPLY_TIMEOUT + 30 )) pid
-  ( timeout -k 10 "${bound}" docker compose exec -T -e BLUEPRINTS="${paths[*]}" authentik-worker \
+  ( timeout -k 10 "${bound}" podman exec -e BLUEPRINTS="${paths[*]}" gw-authentik-worker \
       timeout -k 5 "${APPLY_TIMEOUT}" ak shell -c "${APPLY_PY}" </dev/null 2>"${out}.err" |
       grep -E '^(APPLIED|REFUSED|REASON)=' > "${out}" ) 2>/dev/null &
   pid=$!

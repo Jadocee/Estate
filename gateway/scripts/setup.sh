@@ -41,21 +41,21 @@ source "${ROOT}/../tools/progress.sh" ||
 
 # name|needs root|description
 STEPS=(
-  "packages|yes|Docker's engine and plugins at their pins, held, and Debian's packages at their floors (../tools/host-packages.sh)"
+  "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the secrets it needs"
-  "preflight|no|Check the tools, Docker access without sudo, a 64-bit Docker, and that .env is private and describes this LAN"
+  "preflight|no|Check the tools, a 64-bit host, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
-  "host|yes|Networks, volumes, sysctls, Docker daemon, the OS baseline (scripts/host-prep.sh)"
-  "stack|no|Start the containers, and recreate any still running on an older render or config/static file"
-  "authentik|no|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
-  "monitors|no|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
-  "vpn|no|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
+  "host|yes|Networks, volumes, sysctls, Podman's settings and socket, the OS baseline (scripts/host-prep.sh)"
+  "stack|yes|Start the containers, and restart any still running on an older render or config/static file"
+  "authentik|yes|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
+  "monitors|yes|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
+  "vpn|yes|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
   "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists, and the robot vacuum's rules (scripts/adguard-filters.sh)"
-  "smoke|no|Prove the running deployment actually works (scripts/smoke.sh)"
+  "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
 DRY_RUN=0
@@ -112,7 +112,8 @@ resume_at() {
 skip() { printf '    skipped: %s\n' "$1"; }
 
 # Root steps escalate individually rather than the whole script running as
-# root, so `docker compose` still runs as the user who owns the checkout.
+# root, so .env and the checkout stay the user's who owns them. The stack is
+# root's Podman, run by systemd (../tools/stack.sh).
 as_root() {
   if [[ $EUID -eq 0 ]]; then
     "$@"
@@ -134,7 +135,7 @@ run() {
 
 # --- steps ------------------------------------------------------------------
 
-# First: the env step asks Docker for an earlier install's volumes, and every
+# First: the env step asks Podman for an earlier install's volumes, and every
 # step after it runs something this installs. A changed pin moves at the next
 # make reload (../tools/host-packages.txt).
 step_packages() {
@@ -157,26 +158,21 @@ step_env() {
   # to that install's: wg-easy's account to its WG_ADMIN_PASSWORD, Postgres's
   # role to its PG_PASS, CrowdSec's bouncers to its two keys, Uptime Kuma's
   # account to its UPTIME_KUMA_PASSWORD. Each would refuse the new value later,
-  # in a step that cannot see why. The volumes outlive 'docker volume prune'
-  # without -a and 'docker system prune --volumes', which leave named volumes
-  # alone, and 'docker compose down -v', which never removes an external one.
-  # Unable to ask Docker is not the same as Docker having none, so Docker
-  # access comes first here, offered as the preflight offers it.
+  # in a step that cannot see why. The volumes outlive 'podman volume prune'
+  # without -a and 'podman system prune --volumes', which leave named volumes
+  # alone, and the stack's down, which never removes one. Unable to ask
+  # Podman is not the same as Podman having none, so a refusal stops here.
   local vol vols kept=()
-  if ! vols="$(docker volume ls -q 2>/dev/null)"; then
-    docker_access_ok env || return $?
-    if ! vols="$(docker volume ls -q 2>/dev/null)"; then
-      if [[ ${DRY_RUN} -eq 1 ]]; then
-        printf '    would stop: Docker is not answering, so volumes from an earlier install cannot be looked for\n'
-        return 0
-      fi
-      cat >&2 <<'NODOCKER'
-    Docker is not answering, so whether an earlier install's volumes survive
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    vols="$(as_root podman volume ls -q 2>/dev/null)" ||
+      { printf '    would stop: Podman did not answer, so volumes from an earlier install cannot be looked for\n'; return 0; }
+  elif ! vols="$(as_root podman volume ls -q 2>/dev/null)"; then
+    cat >&2 <<'NOPODMAN'
+    Podman did not answer, so whether an earlier install's volumes survive
     cannot be checked, and secrets generated over them would be refused later.
-    Install or start Docker ('systemctl status docker'), then run this step again.
-NODOCKER
-      return 1
-    fi
+    Install it (./scripts/setup.sh --only packages), then run this step again.
+NOPODMAN
+    return 1
   fi
   for vol in gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma; do
     grep -qx "${vol}" <<<"${vols}" && kept+=("${vol}")
@@ -196,8 +192,8 @@ NODOCKER
 
     or remove them and run this step again:
 
-      docker ps -aq --filter name=^gw- | xargs -r docker rm -f
-      docker volume rm ${kept[*]}
+      sudo podman rm -f --filter name=^gw-
+      sudo podman volume rm ${kept[*]}
 
     Only these need to go. Keeping gw_traefik_acme keeps the certificate, which
     Let's Encrypt reissues for the same names only five times a week.
@@ -313,11 +309,9 @@ NEXT
 step_preflight() {
   local missing=0 tool
   env_private || return 1
-  for tool in docker python3; do
+  for tool in podman python3; do
     command -v "${tool}" >/dev/null || { echo "    missing: ${tool}"; missing=1; }
   done
-  docker compose version >/dev/null 2>&1 ||
-    { echo "    missing: docker compose (v2 plugin)"; missing=1; }
   if command -v python3 >/dev/null && ! python3 -c 'import yaml' 2>/dev/null; then
     echo "    missing: PyYAML, which the validate, authentik and monitors steps read YAML with: sudo apt install python3-yaml"
     missing=1
@@ -338,8 +332,7 @@ step_preflight() {
   fi
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
-  docker_access_ok || return $?
-  docker_arch_ok || return 1
+  arch_ok || return 1
   lan_matches_env
 }
 
@@ -363,69 +356,21 @@ env_private() {
   fi
 }
 
-# Every step that runs docker does so as this user, and so do the make targets
-# after the install. A fresh install run under sudo instead creates .env, at
-# mode 600, owned by root, and every later command as this user cannot read it.
-# The way in is the socket's group, which Docker documents as root-equivalent,
-# so it is offered, never assumed, and membership reaches only sessions that
-# start after it, which is why the run stops once it is granted, saying to
-# resume at the step that asked.
-docker_access_ok() {
-  local from="${1:-preflight}" sock=/var/run/docker.sock me grp reply
-  docker info >/dev/null 2>&1 && return 0
-  if [[ ! -S "${sock}" ]]; then
-    echo "    WARNING: the Docker daemon is not answering on ${sock}; 'systemctl status docker'"
-    return 0
-  fi
-  if [[ -w "${sock}" ]]; then
-    echo "    WARNING: ${sock} is open to this user, but the daemon did not answer; 'docker info' says why"
-    return 0
-  fi
-  me="$(id -un)"
-  grp="$(stat -c %G "${sock}")"
-  if [[ "${grp}" == root || "${grp}" == UNKNOWN ]]; then
-    echo "    ${sock} belongs to group ${grp}, which is not one to join. Docker from its" >&2
-    echo "    own Debian repository makes it root:docker, mode 660." >&2
-    return 1
-  fi
-  if [[ " $(id -nG "${me}") " == *" ${grp} "* ]]; then
-    echo "    ${me} is in the ${grp} group, but this session began before it was. Log out and"
-    echo "    back in, or run 'newgrp ${grp}', then resume: $(resume_at "${from}")"
-    return 10
-  fi
-  if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would offer: usermod -aG %s %s\n' "${grp}" "${me}"
-    return 0
-  fi
-  echo "    ${me} cannot reach ${sock}, which is open to the ${grp} group only."
-  echo "    Membership is root-equivalent: whatever runs as ${me} can then drive Docker,"
-  echo "    and through it the host, with no sudo password and no sudo log."
-  read -r -p "    Add ${me} to the ${grp} group? [y/N] " reply || reply=""
-  if [[ "${reply}" != [yY] ]]; then
-    echo "    Not added. The stack step and every make target that runs docker need it." >&2
-    return 1
-  fi
-  as_root usermod -aG "${grp}" "${me}" || return 1
-  echo "    Added. It reaches sessions that start from now: log out and back in, or run"
-  echo "    'newgrp ${grp}', then resume: $(resume_at "${from}")"
-  return 10
-}
-
 # Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
-# for 32-bit ARM. Docker on a 32-bit OS asks for linux/arm/v7, and the pull then
-# fails as "no match for platform in manifest: not found", which reads as a
+# for 32-bit ARM. Podman on a 32-bit OS asks for linux/arm/v7, and the pull then
+# fails as "no image found in manifest list for architecture", which reads as a
 # wrong image name rather than the wrong operating system.
-docker_arch_ok() {
+arch_ok() {
   local arch
-  arch="$(docker version --format '{{.Server.Arch}}' 2>/dev/null)"
+  arch="$(podman info --format '{{.Host.Arch}}' 2>/dev/null)"
   case "${arch}" in
     arm64|amd64)
-      echo "    Docker pulls linux/${arch} images" ;;
+      echo "    Podman pulls linux/${arch} images" ;;
     "")
-      echo "    WARNING: Docker's architecture not checked. The daemon did not answer" ;;
+      echo "    WARNING: the host's architecture not checked. podman info did not answer" ;;
     *)
-      echo "    Docker runs as linux/${arch}. wg-easy 15 and Authentik publish only arm64" >&2
-      echo "    and amd64 images, so their pulls fail with 'not found' whatever the tag." >&2
+      echo "    Podman runs as linux/${arch}. wg-easy 15 and Authentik publish only arm64" >&2
+      echo "    and amd64 images, so their pulls fail whatever the tag." >&2
       echo "    Install the 64-bit Raspberry Pi OS." >&2
       return 1 ;;
   esac
@@ -436,7 +381,7 @@ docker_arch_ok() {
 # .env that agrees with itself but describes another LAN: the example's, or a
 # router's before it was renumbered: passes there, and fails later as image
 # pulls that cannot resolve their registry. A subshell, so the values never
-# reach the environment 'docker compose' inherits in later steps.
+# reach the environment later steps inherit.
 lan_matches_env() {
   (
     load_env "${ROOT}/.env"
@@ -489,36 +434,36 @@ step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
 
-step_authentik() { run ./scripts/authentik-blueprints.sh; }
-step_monitors()  { run ./scripts/uptime-kuma.sh; }
+step_authentik() { run as_root ./scripts/authentik-blueprints.sh; }
+step_monitors()  { run as_root ./scripts/uptime-kuma.sh; }
 
 step_vpn() {
   if [[ ${RENUMBER} -eq 1 ]]; then
-    run ./scripts/wg-easy-config.sh --renumber
+    run as_root ./scripts/wg-easy-config.sh --renumber
   else
-    run ./scripts/wg-easy-config.sh
+    run as_root ./scripts/wg-easy-config.sh
   fi
 }
 
-# config-render rewrites every file on each 'up', but 'up' recreates only the
-# services whose own Compose configuration changed. The others go on with what
+# config-render rewrites every file on each up, but an up restarts only the
+# services whose own unit or environment changed. The others go on with what
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
 # Traefik with its static file and, for its decision stream, the LAPI key. Its
 # routes it watches, and each rebuild of them re-reads the key for AppSec alone
 # (bouncer.go at plugin v1.8.2 starts the stream once per process). So a
 # changed .env or template reached the routes and nothing else, and after a
-# plain 'make up' it still does. The stack step recreates each reader whose
+# plain 'make up' it still does. The stack step restarts each reader whose
 # files now differ from what it started with. That is recorded in READ_RECORD
 # at the end of every stack step, against the container and the moment it
 # started. A reader started since by anything else: a reboot, 'make up',
 # 'make restart': read what its files held just before this 'up', provided
 # nothing rewrote them after it started. Otherwise what it read is not known,
-# and it is recreated. Each tree is named after the service that reads it.
+# and it is restarted. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
 READ_RECORD="${ROOT}/config/rendered/.readers"
 # Each file a service mounts from config/static, as service|path under it.
-# Read at the service's start like a render, and no 'up' recreates it for a
-# changed one, since a bind mount's contents are not part of Compose's model:
+# Read at the service's start like a render, and no up restarts it for a
+# changed one, since a bind mount's contents are no part of its unit:
 # acquis.yaml changed by a 'git pull' reached CrowdSec only at its next
 # restart, and so did the socket proxies' configurations and Unbound's. Each
 # counts as part of its service's tree, which makes that service a reader
@@ -547,7 +492,7 @@ done
 # config-render could not be read, so the caller's check of that still holds.
 rendered_state() {
   local out
-  out="$(docker compose run --rm --no-deps -T config-render sh -c '
+  out="$(as_root "${ROOT}/../tools/stack.sh" "${ROOT}" run config-render sh -c '
     cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort > /tmp/files &&
       xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null)"
   [[ -n "${out}" ]] || return 0
@@ -582,11 +527,13 @@ record_readers() {
   done <<<"$1"
 }
 
+# Each reader's container and the nanosecond it started, a new one at each
+# start of its unit.
 reader_state() {
-  local svc id
+  local svc state
   for svc in "${TRACKED[@]}"; do
-    id="$(docker compose ps -a -q "${svc}" 2>/dev/null)"
-    [[ -n "${id}" ]] && printf '%s %s\n' "${svc}" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "${id}" 2>/dev/null)"
+    state="$(as_root podman inspect -f '{{.Id}} {{.State.StartedAt.UnixNano}}' "gw-${svc}" 2>/dev/null)"
+    [[ -n "${state}" ]] && printf '%s %s\n' "${svc}" "${state}"
   done
 }
 
@@ -601,13 +548,13 @@ bridges_unknown() {
   loaded="$(as_root nft list table inet gateway 2>/dev/null)" || return 0
   while IFS= read -r bridge; do
     grep -qF "\"${bridge}\"" <<<"${loaded}" || echo "${bridge}"
-  done < <(sed -n 's/^  "[^|]*|[^|]*|[^|]*|\([^"]*\)"$/\1/p' scripts/host-prep.sh)
+  done < <(sed -n 's/^  "[^|]*|[^|]*|[^|]*|[^|]*|\([^"]*\)"$/\1/p' scripts/host-prep.sh)
 }
 
 step_stack() {
-  local before after state_before state_after line svc seen start_ns active stale=() why=() unknown
+  local before after state_before state_after line svc seen start_ns stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: scripts/secret-files.sh, docker compose up -d, then recreate any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
+    printf '    would run: scripts/secret-files.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
   fi
   # The host step writes them too, but --only stack and --from stack leave it out.
@@ -619,25 +566,23 @@ step_stack() {
   fi
   before="$(rendered_state)"
   state_before="$(reader_state)"
+  as_root "${ROOT}/../tools/stack.sh" "${ROOT}" pull || return 1
   # Uptime Kuma's image is made from images/uptime-kuma: pulled from the
   # estate's registry where CI published it for exactly these files, else
-  # built here (tools/images.sh), and built here where tools/ is not checked
-  # out. Every time, not once: its tag names the upstream release, not the
-  # Dockerfile, and a pull or a build that nothing changed takes seconds.
-  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}" || return 1; else docker compose build --quiet || return 1; fi
-  docker compose up -d || return 1
-  # Compose leaves a container running when its profile is switched off, down
-  # included, so a DDNS updater whose token was cleared would go on writing
-  # WG_HOST with it.
-  active="$(docker compose config --services 2>/dev/null)" || active=""
-  if [[ -n "${active}" ]] && ! grep -qx cloudflare-ddns <<<"${active}" &&
-     docker inspect gw-cloudflare-ddns >/dev/null 2>&1; then
-    echo "    removing gw-cloudflare-ddns: COMPOSE_PROFILES no longer names ddns"
-    docker rm -f gw-cloudflare-ddns >/dev/null || return 1
-  fi
+  # built here (tools/images.sh). Every time, not once: its tag names the
+  # upstream release, not the Dockerfile, and a pull or a build that nothing
+  # changed takes seconds.
+  as_root "${ROOT}/../tools/images.sh" "${ROOT}" || return 1
+  # The units, rendered from the stacks and .env: those of services
+  # COMPOSE_PROFILES no longer enables stopped and removed, the DDNS updater
+  # whose token was cleared among them, config-render run again, the rest
+  # started, each restarted whose unit or environment changed, or that
+  # started before Podman's settings or a secret file it binds last did, and
+  # each waited for until it is healthy (../tools/stack.sh).
+  as_root "${ROOT}/../tools/stack.sh" "${ROOT}" up || return 1
   after="$(rendered_state)"
   if [[ -z "${after}" ]]; then
-    echo "    could not read what config-render wrote: docker compose run --rm config-render ls -R /out" >&2
+    echo "    could not read what config-render wrote: sudo ../tools/stack.sh . run config-render ls -R /out" >&2
     return 1
   fi
   state_after="$(reader_state)"
@@ -647,7 +592,7 @@ step_stack() {
     [[ -z "${line}" || "${line}" != "$(grep "^${svc} " <<<"${state_before}")" ]] && continue
     seen="$(awk -v k="${line}" '$1 " " $2 " " $3 == k {print $4}' "${READ_RECORD}" 2>/dev/null)"
     if [[ -z "${seen}" && -n "${before}" ]]; then
-      start_ns="$(date -d "${line##* }" +%s%N 2>/dev/null)"
+      start_ns="${line##* }"
       if [[ "${start_ns}" =~ ^[0-9]{19}$ && "$(tree_written "${before}" "${svc}")" -le ${start_ns} ]]; then
         seen="$(tree_hash "${before}" "${svc}")"
       fi
@@ -662,8 +607,8 @@ step_stack() {
     echo "    every service that reads a render or a file from config/static has read the current one"
   else
     printf '    %s\n' "${why[@]}"
-    echo "    recreating ${stale[*]}"
-    docker compose up -d --force-recreate --no-deps "${stale[@]}" || return 1
+    echo "    restarting ${stale[*]}"
+    as_root "${ROOT}/../tools/stack.sh" "${ROOT}" restart "${stale[@]}" || return 1
     state_after="$(reader_state)"
   fi
   if ! { record_readers "${state_after}" "${after}" > "${READ_RECORD}.new" &&
@@ -706,8 +651,9 @@ firewall_current() {
         same=0
       fi
     done
-    # Without nftables.service's own stop, an nftables upgrade flushes Docker's
-    # tables and every ban. An install from before dmz-setup.sh wrote it lacks it.
+    # Without nftables.service's own stop, an nftables upgrade flushes
+    # netavark's table and every ban. An install from before dmz-setup.sh
+    # wrote it lacks it.
     for f in "gateway-stop.nft|/etc/nftables-gateway-stop.nft" \
              "nftables.service.d/gateway.conf|/etc/systemd/system/nftables.service.d/gateway.conf"; do
       if ! cmp -s "${ROOT}/config/static/nftables/${f%%|*}" "${f#*|}"; then
@@ -719,7 +665,8 @@ firewall_current() {
       echo "    the installed ruleset matches, but table inet gateway is not loaded"
       same=0
     fi
-    # A DROP dockerd left on iptables' FORWARD policy is dmz-setup.sh's to set back.
+    # A DROP Docker's engine left on iptables' FORWARD policy, which outlives it
+    # until a reboot, is dmz-setup.sh's to set back.
     if [[ ${same} -eq 1 ]] && grep -qx -- '-P FORWARD DROP' <<<"$(as_root iptables -S FORWARD 2>/dev/null)"; then
       echo "    the installed ruleset is loaded, but iptables' FORWARD policy is DROP, which drops the DMZ's forwarded traffic"
       same=0
@@ -749,9 +696,9 @@ step_firewall() {
   # the reload that first loads gw-ddns's rules, a first cycle that reached
   # nothing, and its next is five minutes away, after the smoke step reads it.
   # Restarted, it runs one now.
-  if [[ ${DRY_RUN} -eq 0 && "$(docker inspect -f '{{.State.Running}}' gw-cloudflare-ddns 2>/dev/null)" == true ]]; then
+  if [[ ${DRY_RUN} -eq 0 && "$(systemctl is-active gw-cloudflare-ddns.service 2>/dev/null)" == active ]]; then
     echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
-    docker restart gw-cloudflare-ddns >/dev/null || return 1
+    as_root "${ROOT}/../tools/stack.sh" "${ROOT}" restart cloudflare-ddns >/dev/null || return 1
   fi
 }
 
@@ -778,7 +725,7 @@ step_filters() {
 
 step_smoke() {
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: ./scripts/smoke.sh\n'
+    printf '    would run: sudo ./scripts/smoke.sh\n'
     return 0
   fi
   # Advisory, not fatal: several of its checks depend on the post-install
@@ -788,7 +735,7 @@ step_smoke() {
   # which needs a code from the operator's authenticator, so no script here
   # turns it on, and which goes on only after the vpn step above. The install
   # has already happened by this point either way.
-  ./scripts/smoke.sh ||
+  as_root ./scripts/smoke.sh ||
     echo "    smoke test not clean: finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
 }

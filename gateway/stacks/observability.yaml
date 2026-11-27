@@ -54,7 +54,7 @@ services:
       # the client fetches only when someone clicks the announcements button.
       DOZZLE_RELEASE_CHECK_MODE: "manual"
       # Deliberately NOT set, at v11: DOZZLE_HOST_ID (the derived id is already
-      # correct for a non-swarm Docker host, so pinning it would freeze a value
+      # correct for a host that is no swarm, so pinning it would freeze a value
       # that needs no freezing). Nor does dozzle.cfg allow services (v11 calls
       # ServiceList, which its proxy refuses, but it returns early unless the
       # host is a swarm manager, and logs at Debug, so it never fires here) or
@@ -75,9 +75,11 @@ services:
       # one to sign in, so whoever reaches it reads every container's logs
       # here and through its agents. gw_dozzle, Dozzle alone, for dialling its
       # agents and remote hosts, which gateway.nft narrows to the VMs on 7007
-      # and 2375 (docs/03-security.md, "Dozzle's network").
-      - logs
-      - dozzle
+      # and 2375 (docs/03-security.md, "Dozzle's network"). Fixed on gw_logs,
+      # where Uptime Kuma's hosts lines find it.
+      logs:
+        ipv4_address: 172.28.6.10
+      dozzle: {}
     healthcheck:
       test: ["CMD", "/dozzle", "healthcheck"]
       interval: 30s
@@ -149,6 +151,8 @@ services:
       # label, so being on gw_edge does not make it reachable.
       - socket
       - edge
+    extra_hosts:
+      - "docker-socket-proxy:172.28.3.10"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8686/health >/dev/null || exit 1"]
       interval: 30s
@@ -184,13 +188,24 @@ services:
       # gw_edge: every other container it checks is on it, and it reaches the
       # LAN, the DMZ and the VMs by the egress every gw_edge container has.
       # gw_logs, internal, for Dozzle, which is on no other network it shares.
-      - edge
-      - logs
+      # Fixed on gw_edge, where Homepage's hosts lines find it.
+      edge:
+        ipv4_address: 172.28.0.13
+      logs: {}
     extra_hosts:
       # The gateway's containers resolve through public resolvers, where the
       # private zone has no records. The certificate monitor asks for this
       # name, so it is pinned where AdGuard's rewrite sends the LAN.
       - "auth.${DOMAIN}:${PI_LAN_IP}"
+      # And each container it checks by name, at its address on a network the
+      # two share: no network here has a name service.
+      - "traefik:172.28.0.10"
+      - "authentik-server:172.28.0.11"
+      - "adguardhome:172.28.0.12"
+      - "homepage:172.28.0.14"
+      - "security-txt:172.28.0.15"
+      - "squid:172.28.0.16"
+      - "dozzle:172.28.6.10"
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -221,8 +236,8 @@ services:
   # credential and is on no socket network:
   # every other widget for a tool here wants that tool's admin password or a
   # token, and docker-socket-proxy would make it a fourth reader of every
-  # container's environment. Docker reaches it through dashboard-socket-proxy
-  # below instead (AGENTS.md §5).
+  # container's environment. Podman's API reaches it through
+  # dashboard-socket-proxy below instead (AGENTS.md §5).
   homepage:
     image: docker.io/gethomepage/homepage:v2.8.0@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18
     container_name: gw-homepage
@@ -269,8 +284,18 @@ services:
       # serves at /updates/updates.json, as the Security group's above.
       - dashboard-updates:/app/public/updates:ro
     networks:
-      # gw_edge alone, for Traefik and for the addresses its tiles ask.
-      - edge
+      # gw_edge alone, for Traefik and for the addresses its tiles ask, fixed
+      # where Uptime Kuma's hosts lines find it.
+      edge:
+        ipv4_address: 172.28.0.14
+    # Each container a tile asks by name, itself among them, at its address on
+    # gw_edge: no network here has a name service.
+    extra_hosts:
+      - "traefik:172.28.0.10"
+      - "authentik-server:172.28.0.11"
+      - "adguardhome:172.28.0.12"
+      - "uptime-kuma:172.28.0.13"
+      - "homepage:172.28.0.14"
     # From v2.6.0 the page is rendered per request from the configuration a
     # start reads into memory, so a start's first view is the configured one
     # and the health check no longer rebuilds it, as it did up to v2.5.0
@@ -303,10 +328,10 @@ services:
       traefik.http.routers.homepage.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.homepage.loadbalancer.server.port: "3000"
 
-  # Docker as the admin dashboard sees it: GET /containers/json and one-shot
-  # stats, which are all Homepage's container states and figures ask for, and
-  # 403 for everything else, inspect above all, whose Config.Env is every
-  # container's environment. It answers on a Unix socket in
+  # Podman's API as the admin dashboard sees it: GET /containers/json and
+  # one-shot stats, which are all Homepage's container states and figures ask
+  # for, and 403 for everything else, inspect above all, whose Config.Env is
+  # every container's environment. It answers on a Unix socket in
   # gw_dashboard_socket, which Homepage alone mounts beside it, and has no
   # network at all (config/static/socket-proxy/dashboard.cfg).
   dashboard-socket-proxy:
@@ -317,7 +342,7 @@ services:
     restart: unless-stopped
     network_mode: none
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
       - ../config/static/socket-proxy/dashboard.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
       - dashboard-socket:/socket
     security_opt:
@@ -340,7 +365,7 @@ services:
     restart: unless-stopped
     network_mode: none
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
       - ../config/static/socket-proxy/dozzle.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
       - dozzle-socket:/socket
     security_opt:

@@ -7,10 +7,10 @@
 # the off-box heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's
 # weekly list when GEO_ALLOW is.
 #
-# All of it runs outside Docker because it has to. Rotating Traefik's access log
-# needs a USR1 signal to the container, which the socket proxy refuses by design
-# (POST=0). Pruning the archive needs the volume's real path, and a backup that
-# depends on the stack being healthy is no use when it is not.
+# All of it runs outside the stack because it has to. Rotating Traefik's access
+# log needs a USR1 signal to the container, which the socket proxy refuses by
+# design (POST=0). Pruning the archive needs the volume's real path, and a
+# backup that depends on the stack being healthy is no use when it is not.
 set -euo pipefail
 # Every unit below is written by a redirection and read by root's systemd, so
 # a new one takes this process's umask, and a caller's 000 would leave it
@@ -37,7 +37,7 @@ command -v logrotate >/dev/null ||
   { echo "Install dig first, which the heartbeat asks AdGuard with: apt install bind9-dnsutils" >&2; exit 1; }
 
 for vol in gw_traefik_logs gw_logs_archive; do
-  docker volume inspect "${vol}" >/dev/null 2>&1 ||
+  pm volume exists "${vol}" 2>/dev/null ||
     { echo "Volume ${vol} does not exist: run scripts/host-prep.sh first." >&2; exit 1; }
 done
 
@@ -85,15 +85,15 @@ ${TRAEFIK_LOGS}/access.log {
         # container IS running, Traefik keeps writing to the rotated inode and
         # every HTTP detection stops, so that case is logged rather than
         # discarded. A container that is simply absent is not an error.
-        # Each docker call is bounded: logrotate runs this synchronously and
-        # saves its state only at the end, so a wedged daemon would otherwise
+        # Each podman call is bounded: logrotate runs this synchronously and
+        # saves its state only at the end, so a wedged podman would otherwise
         # stop every later log on the host from rotating.
-        running=\$(/usr/bin/timeout 20 /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
+        running=\$(/usr/bin/timeout 20 /usr/bin/podman inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
         if [ \$? -eq 124 ]; then
             logger -t gateway-logrotate -p daemon.err \
-                "docker did not answer within 20 s; Traefik is still writing to the rotated file"
+                "podman did not answer within 20 s; Traefik is still writing to the rotated file"
         elif [ "\${running}" = true ]; then
-            /usr/bin/timeout 20 /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
+            /usr/bin/timeout 20 /usr/bin/podman kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
                 logger -t gateway-logrotate -p daemon.err \
                     "USR1 to gw-traefik failed or timed out; Traefik is still writing to the rotated file"
         fi
@@ -144,8 +144,7 @@ systemctl enable --now gateway-log-prune.timer
 cat >/etc/systemd/system/gateway-crowdsec-summary.service <<CSSUMMARY
 [Unit]
 Description=Summarise CrowdSec for the admin dashboard's Security group
-Requires=docker.service
-After=docker.service
+After=gateway.target
 
 [Service]
 Type=oneshot
@@ -194,8 +193,7 @@ done
 cat >/etc/systemd/system/gateway-updates-summary.service <<UPSUMMARY
 [Unit]
 Description=Summarise the pins with an update at least three days old for the admin dashboard
-Requires=docker.service
-After=docker.service network-online.target
+After=gateway.target network-online.target
 Wants=network-online.target
 
 [Service]
@@ -228,8 +226,7 @@ systemctl start --no-block gateway-updates-summary.service
 cat >/etc/systemd/system/gateway-backup.service <<BACKUP
 [Unit]
 Description=Snapshot gateway volumes and the Authentik database
-Requires=docker.service
-After=docker.service
+After=gateway.target
 ${ONFAILURE}
 
 [Service]
@@ -264,8 +261,7 @@ systemctl enable --now gateway-backup.timer
 cat >/etc/systemd/system/gateway-restore-drill.service <<DRILL
 [Unit]
 Description=Verify the newest gateway backup can be restored
-Requires=docker.service
-After=docker.service gateway-backup.service
+After=gateway.target gateway-backup.service
 ${ONFAILURE}
 
 [Service]
@@ -303,8 +299,7 @@ systemctl enable --now gateway-restore-drill.timer
 cat >/etc/systemd/system/gateway-smoke.service <<SMOKE
 [Unit]
 Description=Prove the running gateway deployment still works
-Requires=docker.service
-After=docker.service network-online.target
+After=gateway.target network-online.target
 Wants=network-online.target
 ${ONFAILURE}
 
@@ -486,8 +481,8 @@ if [[ -n "${STANDBY_LAN_IP:-}" && -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWO
   cat >/etc/systemd/system/gateway-standby-sync.service <<SYNC
 [Unit]
 Description=Mirror this AdGuard's settings to the standby resolver, and verify them
-Wants=network-online.target docker.service
-After=network-online.target docker.service
+Wants=network-online.target
+After=network-online.target gateway.target
 ${ONFAILURE}
 
 [Service]
@@ -496,7 +491,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/standby-sync.sh
 ${CLEARCOUNT}
 ${KUMAPUSH}
-ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/docker rm -f gw-adguardhome-sync
+ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/podman rm -f gw-adguardhome-sync
 # Bounded by two AdGuards and the LAN between them. The tool's own requests time
 # out at 30 s, so this is reached only by something wedged.
 TimeoutStartSec=5min
@@ -536,7 +531,7 @@ fi
 # five minutes that says this Pi is healthy, or what is wrong, so that silence
 # from it is an alert raised outside the house. Its success report is that
 # ping, which the check misses when it stops, so it reports nothing to Uptime
-# Kuma, which it judges. No Requires= or After= on docker: a Docker that is
+# Kuma, which it judges. No Requires= or After= on the stack: a stack that is
 # down is one of the things the ping reports, and a unit that waited on it
 # would fail as a dependency and send nothing. On the hour's fives, clear of
 # the standby sync's :07, :22, :37 and :52.
@@ -680,9 +675,9 @@ if [[ -n "${ALERT_URL:-}" ]]; then
   cat >/etc/systemd/system/gateway-alert@.service <<ALERT
 [Unit]
 Description=Report that %i failed
-# No Requires=docker.service: the most common thing this has to report is that
-# Docker is broken, and an alert that depends on its own subject cannot report
-# on it.
+# No Requires= on the stack: the most common thing this has to report is that
+# the stack is broken, and an alert that depends on its own subject cannot
+# report on it.
 Wants=network-online.target
 After=network-online.target
 # The handler is the one unit whose own start limit could silence this path.

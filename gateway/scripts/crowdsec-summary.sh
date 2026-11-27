@@ -139,9 +139,9 @@ trap 'rm -rf "${work}"' EXIT
 # Bounded, as everything a timer runs here is, and fed no terminal. The last
 # day's alerts carry their source and kind, and simulated ones are included,
 # flagged. The metrics carry the active decisions by origin.
-if ! timeout 60 docker exec gw-crowdsec cscli alerts list -o json -l 0 --since 24h \
+if ! timeout 60 podman exec gw-crowdsec cscli alerts list -o json -l 0 --since 24h \
        </dev/null >"${work}/alerts.json" 2>"${work}/err" ||
-   ! timeout 60 docker exec gw-crowdsec cscli metrics show decisions -o json \
+   ! timeout 60 podman exec gw-crowdsec cscli metrics show decisions -o json \
        </dev/null >"${work}/metrics.json" 2>>"${work}/err"; then
   echo "CrowdSec could not be read, so the summary stays as it was: $(tail -n 1 "${work}/err")" >&2
   exit 1

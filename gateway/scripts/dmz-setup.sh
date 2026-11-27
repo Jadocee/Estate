@@ -161,9 +161,10 @@ read -r -p "Proceed? [y/N] " reply
 BACKUP="$(mktemp -d)"
 
 # Only the gateway's own two tables are taken, and only they are put back. The
-# whole ruleset, flushed and reloaded, also carried Docker's iptables-nft
-# tables, which came back re-encoded so that iptables-nft could no longer find
-# its own rules, and the bouncer's ban sets, which came back as they were at
+# whole ruleset, flushed and reloaded, also carried the engine's own tables,
+# Docker's iptables-nft ones re-encoded so that iptables-nft could no longer
+# find its own rules, netavark's as stale as the snapshot, and the bouncer's
+# ban sets, which came back as they were at
 # the snapshot: bans made in the window vanished and lifted ones returned
 # (AGENTS.md §5). Each table is created before it is deleted, so a table that
 # did not exist before comes back as not existing.
@@ -388,14 +389,14 @@ if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make 
   rm -rf "${BACKUP}"
   echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone;"
   echo "network units kept."
-  # dockerd sets iptables' FORWARD policy to DROP when it turns forwarding on
-  # itself, as on a fresh install before host-prep.sh's sysctl, and nothing
-  # sets it back until a reboot. Docker's chain comes after the forward chain
-  # just kept, so the DROP takes what that chain accepts and no rule of
-  # Docker's does. Only here, behind a kept ruleset: never in the revert.
+  # Docker's engine set iptables' FORWARD policy to DROP when it turned
+  # forwarding on itself, and on a host moved to Podman that policy outlives
+  # it until a reboot. Its chain comes after the forward chain just kept, so
+  # the DROP takes what that chain accepts and nothing of Docker's is left to
+  # accept. Only here, behind a kept ruleset: never in the revert.
   forward="$(iptables -S FORWARD 2>/dev/null)" || forward=""
   if grep -qx -- '-P FORWARD DROP' <<<"${forward}"; then
-    echo "iptables' FORWARD policy is DROP, set by Docker when it turned forwarding on, and it drops the"
+    echo "iptables' FORWARD policy is DROP, left by Docker's engine, and it drops the"
     echo "DMZ's traffic to the internet and the LAN's to the DMZ, which gateway.nft admits. Setting ACCEPT,"
     echo "as after a reboot: gateway.nft's forward chain, now kept, decides what this host forwards."
     iptables -P FORWARD ACCEPT ||

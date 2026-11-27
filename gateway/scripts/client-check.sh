@@ -17,10 +17,10 @@
 #
 # Why a second script exists at all: the Pi is not the LAN's default gateway
 # and cannot observe LAN traffic, so "is this device using AdGuard" is a
-# question only the device can answer. And Docker source-NATs a connection
-# made on the gateway to the bridge address before Traefik sees it, so the
-# chain split (lan-only admits the LAN, admin-only refuses it) returns the same
-# 403 from the Pi whether admin-only is narrow or reverted to the whole LAN -
+# question only the device can answer. And a connection made on the gateway
+# reaches Traefik from an address of the gateway's own, never a LAN client's,
+# so the chain split (lan-only admits the LAN, admin-only refuses it) answers
+# the Pi the same whether admin-only is narrow or reverted to the whole LAN:
 # a pass that means nothing. docs/02-networking.md records both limits. This is
 # where the checks they need actually live.
 #

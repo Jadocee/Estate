@@ -27,8 +27,9 @@
 # network units, which keep SSH reachable. The standby sync's record of what
 # the standby holds. The LAN inventory's baseline. The geoblock's list. The
 # images, and the packages. The rest of what the install made goes: every gw-
-# container, gw_ volume and gw_ network, the schedule's units, the failure
-# counters and the rendered configuration.
+# container, gw_ volume and gw_ network, the stack's units and environment
+# files, the schedule's units, the failure counters and the rendered
+# configuration.
 #
 # reinstall backs up and drills the backup before it stops anything, so what it
 # removes can come back. One stopped part way is recorded, and a second run
@@ -96,10 +97,10 @@ if [[ ${EUID} -eq 0 && "$(stat -c %u "${ROOT}")" != 0 ]]; then
 fi
 [[ -f "${ROOT}/.env" ]] ||
   refuse "There is no .env in ${ROOT}, so no install here to work on: make setup makes one."
-docker info >/dev/null 2>&1 ||
-  refuse "Docker does not answer $(id -un): 'systemctl status docker', and docs/01-install.md for the docker group."
+command -v podman >/dev/null ||
+  refuse "Podman is not installed: ./scripts/setup.sh --only packages installs it."
 
-# The same escalation as setup.sh's: docker compose stays this user's.
+# The same escalation as setup.sh's: the checkout stays this user's.
 as_root() {
   if [[ ${EUID} -eq 0 ]]; then
     "$@"
@@ -112,12 +113,19 @@ as_root() {
 }
 
 # One value of .env at a time, read in a subshell, so that none of them reaches
-# the environment docker compose and setup.sh inherit from here.
+# the environment setup.sh inherits from here.
 env_get() { ( load_env "${ROOT}/.env" && printf '%s' "${!1:-}" ); }
 
-# Compose reads .env itself, where '$$' is '$', and would take an exported value
-# over it. restore.sh runs it the same way.
-compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
+# The stack is root's Podman, run by systemd: its units through
+# ../tools/stack.sh, which asks for sudo itself, and its containers, volumes
+# and networks through root's podman.
+stack() { "${ROOT}/../tools/stack.sh" "${ROOT}" "$@"; }
+podman_root() { as_root podman "$@"; }
+# Where the stack's units, their environment and its target are installed
+# (../tools/podman.sh).
+UNIT_DIR=/etc/containers/systemd/gateway
+UNIT_ENV=/etc/selfhost-gateway/env
+UNIT_TARGET=/etc/systemd/system/gateway.target
 
 FAILOVER=0
 [[ -n "$(env_get DNS_VIP)$(env_get STANDBY_LAN_IP)" ]] && FAILOVER=1
@@ -163,9 +171,9 @@ purge_preconditions() {
     refuse "A restore has not finished ($(as_root cat /var/lib/gateway-restore/unfinished | tr '\n' ' '))." \
            "Finish it, or go back to the database it set aside: docs/01-install.md, Backup and restore."
   fi
-  if docker volume inspect gw_authentik_db_prerestore >/dev/null 2>&1; then
+  if podman_root volume exists gw_authentik_db_prerestore 2>/dev/null; then
     refuse "gw_authentik_db_prerestore holds the database an earlier restore replaced. Once Authentik" \
-           "works without it: docker volume rm gw_authentik_db_prerestore"
+           "works without it: sudo podman volume rm gw_authentik_db_prerestore"
   fi
 }
 
@@ -219,23 +227,19 @@ do_stop() {
   fi
   note "${#timers[@]} timers and ${#services[@]} services stopped, none of them left to start at boot"
 
-  # Every profile, since Compose leaves a profiled service's container running
-  # otherwise, in Compose's own order. Then whatever a timer or a script ran
-  # under a gw- name of its own. Each is removed with -v, which takes the
-  # anonymous volumes an image declares and no named one: once its container
-  # is gone, nothing would use them again.
+  # The stack's target, stopped and disabled, which stops every unit in it and
+  # keeps them down through a reboot: start's stack step enables it again.
+  # Then whatever a timer or a script ran under a gw- name of its own. Each is
+  # removed with -v, which takes the anonymous volumes an image declares and
+  # no named one: once its container is gone, nothing would use them again.
   say "Stopping the containers"
-  local profile profiles=() ids=()
-  while IFS= read -r profile; do
-    [[ -n "${profile}" ]] && profiles+=(--profile "${profile}")
-  done < <(compose config --profiles 2>/dev/null)
-  compose "${profiles[@]}" stop ||
-    note "docker compose stop failed (above). The containers are stopped by name instead"
-  mapfile -t ids < <({ docker ps -aq --filter name=^gw-
-                       docker ps -aq --filter label=com.docker.compose.project=gateway; } | sort -u)
+  local ids=()
+  as_root systemctl disable --now --quiet gateway.target 2>/dev/null ||
+    note "gateway.target would not stop (above). The containers are stopped by name instead"
+  mapfile -t ids < <(podman_root ps -aq --filter name=^gw-)
   if [[ ${#ids[@]} -gt 0 ]]; then
-    docker stop "${ids[@]}" >/dev/null
-    docker rm -v "${ids[@]}" >/dev/null
+    podman_root stop "${ids[@]}" >/dev/null
+    podman_root rm -f -v "${ids[@]}" >/dev/null
   fi
   # wg-easy runs on the host's network, and a wg0 it left would go on admitting
   # every peer it knew, with no container behind it.
@@ -260,9 +264,9 @@ do_stop() {
 # What of the gateway still runs. Nothing, once stopped.
 running() {
   local left=() names units
-  names="$(docker ps --filter name=^gw- --format '{{.Names}}' | xargs)"
+  names="$(podman_root ps --filter name=^gw- --format '{{.Names}}' | xargs)"
   [[ -z "${names}" ]] || left+=("containers: ${names}")
-  units="$(systemctl list-units --no-legend --plain --state=active 'gateway-*' 2>/dev/null | awk '{print $1}' | xargs)"
+  units="$(systemctl list-units --no-legend --plain --state=active 'gateway-*' 'gw-*' gateway.target 2>/dev/null | awk '{print $1}' | xargs)"
   [[ -z "${units}" ]] || left+=("units: ${units}")
   if systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
     left+=("crowdsec-firewall-bouncer")
@@ -283,23 +287,21 @@ running() {
 remove_all() {
   say "Removing the containers, volumes and networks"
   local ids=() vols=() nets=() name
-  mapfile -t ids < <({ docker ps -aq --filter name=^gw-
-                       docker ps -aq --filter label=com.docker.compose.project=gateway; } | sort -u)
+  mapfile -t ids < <(podman_root ps -aq --filter name=^gw-)
   if [[ ${#ids[@]} -gt 0 ]]; then
-    docker rm -f -v "${ids[@]}" >/dev/null
+    podman_root rm -f -v "${ids[@]}" >/dev/null
   fi
   while IFS= read -r name; do
     if [[ -n "${name}" && "${KEEP}" != *" ${name} "* ]]; then
       vols+=("${name}")
     fi
-  done < <({ docker volume ls -q | grep -E '^gw_' || true
-             docker volume ls -q --filter label=com.docker.compose.project=gateway; } | sort -u)
+  done < <(podman_root volume ls -q | grep -E '^gw_' || true)
   if [[ ${#vols[@]} -gt 0 ]]; then
-    docker volume rm "${vols[@]}" >/dev/null
+    podman_root volume rm "${vols[@]}" >/dev/null
   fi
-  mapfile -t nets < <(docker network ls --format '{{.Name}}' | grep -E '^gw_' || true)
+  mapfile -t nets < <(podman_root network ls --format '{{.Name}}' | grep -E '^gw_' || true)
   if [[ ${#nets[@]} -gt 0 ]]; then
-    docker network rm "${nets[@]}" >/dev/null
+    podman_root network rm "${nets[@]}" >/dev/null
   fi
   note "${#ids[@]} containers, ${#vols[@]} volumes and ${#nets[@]} networks removed$(
         [[ ${ACME} -eq 1 ]] || echo "; gw_traefik_acme kept")"
@@ -308,6 +310,9 @@ remove_all() {
   say "Removing the schedule's units, the failure counters and the rendered files"
   local units
   units="$(as_root find /etc/systemd/system -name 'gateway-*' \( -type l -o -type f \) -print -delete | wc -l)"
+  # The stack's own: the units the stack step rendered, their environment and
+  # the target, which it writes again.
+  as_root rm -rf "${UNIT_DIR:?}" "${UNIT_ENV:?}" "${UNIT_TARGET:?}"
   as_root rm -f /etc/logrotate.d/gateway-traefik
   as_root systemctl daemon-reload
   as_root systemctl reset-failed 'gateway-*' 2>/dev/null || true
@@ -322,12 +327,13 @@ remove_all() {
 # What of the install is still there. Nothing but the kept, once purged.
 leftovers() {
   local left=() names
-  names="$(docker ps -a --filter name=^gw- --format '{{.Names}}' | xargs)"
+  names="$(podman_root ps -a --filter name=^gw- --format '{{.Names}}' | xargs)"
   [[ -z "${names}" ]] || left+=("containers: ${names}")
-  names="$(docker volume ls -q | grep -E '^gw_' | grep -vxF -e "${KEEP// /}" | xargs || true)"
+  names="$(podman_root volume ls -q | grep -E '^gw_' | grep -vxF -e "${KEEP// /}" | xargs || true)"
   [[ -z "${names}" ]] || left+=("volumes: ${names}")
-  names="$(docker network ls --format '{{.Name}}' | grep -E '^gw_' | xargs || true)"
+  names="$(podman_root network ls --format '{{.Name}}' | grep -E '^gw_' | xargs || true)"
   [[ -z "${names}" ]] || left+=("networks: ${names}")
+  as_root test -e "${UNIT_DIR}" && left+=("units: ${UNIT_DIR}")
   names="$(systemctl list-unit-files --no-legend 'gateway-*' 2>/dev/null | awk '{print $1}' | xargs)"
   [[ -z "${names}" ]] || left+=("units: ${names}")
   [[ ${#left[@]} -eq 0 ]] && return 0
@@ -336,8 +342,8 @@ leftovers() {
 }
 
 REMOVED_LIST="every gw- container and gw_ network, every gw_ volume not kept
-            below, the schedule's units, the failure counters and the
-            rendered configuration"
+            below, the stack's units, the schedule's units, the failure
+            counters and the rendered configuration"
 KEPT_LIST=".env; the backups in ${DEST}; $([[ ${ACME} -eq 1 ]] || echo "gw_traefik_acme; ")the
             firewall and the network units; the standby sync's record, the LAN
             inventory's baseline and the geoblock's list; the images; and the
@@ -383,16 +389,16 @@ newest_backup() {
 # backup.sh dumps Authentik's database through its running Postgres, and a
 # stopped gateway has none: it is started alone, for the dump.
 ensure_postgres() {
-  [[ "$(docker inspect -f '{{.State.Running}}' gw-authentik-postgres 2>/dev/null)" == true ]] && return 0
+  [[ "$(podman_root inspect -f '{{.State.Running}}' gw-authentik-postgres 2>/dev/null)" == true ]] && return 0
   note "starting gw-authentik-postgres alone, for the dump"
   as_root ./scripts/secret-files.sh ||
     refuse "" "Postgres's password file could not be written from .env (above), so nothing has been" \
            "backed up or changed."
-  compose up -d --no-deps authentik-postgres ||
+  stack up authentik-postgres ||
     refuse "" "Postgres did not start (above), so nothing has been backed up or changed. Name an" \
            "earlier backup with FROM=, or go without one with NO_BACKUP=1."
   local waited=0
-  until docker exec gw-authentik-postgres pg_isready -q -U authentik -d authentik 2>/dev/null; do
+  until podman_root exec gw-authentik-postgres pg_isready -q -U authentik -d authentik 2>/dev/null; do
     [[ ${waited} -lt 120 ]] ||
       refuse "gw-authentik-postgres was not ready after 120 s. Nothing has been backed up or changed."
     sleep 2
@@ -527,7 +533,7 @@ PLAN
     # still empty, so restore.sh has no database to set aside for later.
     say "Preparing the host for the restore"
     as_root ./scripts/host-prep.sh
-    docker volume rm gw_authentik_db >/dev/null
+    podman_root volume rm gw_authentik_db >/dev/null
     say "Restoring ${BACKUP}"
     if [[ ${FAILOVER} -eq 1 ]]; then
       note "keepalived is stopped here, so DNS_VIP stays with the standby, whatever restore.sh says of it"

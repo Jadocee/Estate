@@ -65,8 +65,11 @@ services:
       - traefik-logs:/var/log/traefik:ro
       - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
       - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
+    # Fixed, where Traefik's hosts lines find its LAPI and AppSec: no network
+    # here has a name service (scripts/host-prep.sh).
     networks:
-      - security
+      security:
+        ipv4_address: 172.28.4.10
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
       interval: 30s

@@ -47,7 +47,7 @@ frontend dockerfrontend
     bind ${BIND_CONFIG}
     http-request deny unless METH_GET || { env(POST) -m bool }
     # BEGIN selfhost-gateway: the one change to upstream's v0.5.0 haproxy.cfg.
-    # CONTAINERS=1 below allows every GET under /containers, and Docker serves
+    # CONTAINERS=1 below allows every GET under /containers, and the API serves
     # more there than its readers need: archive and export hand out any file
     # in any container, volumes and bind mounts included, attach/ws is a live
     # stdin into one, and changes and top describe it. Traefik and Vector

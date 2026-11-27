@@ -1,7 +1,7 @@
 #!/usr/sbin/nft -f
 
 # nftables.service's stop, in place of Debian's `flush ruleset`: the gateway's
-# own two tables and nothing else. Docker's tables and the bouncer's are not
+# own two tables and nothing else. netavark's table and the bouncer's are not
 # this unit's to remove, and its start or reload puts these back from
 # /etc/nftables.conf. Created before each delete, so it works either way.
 table inet gateway

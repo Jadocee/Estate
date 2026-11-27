@@ -1,5 +1,7 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stack's units under root's Podman, through the estate's one tool for
+# them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard-filters vacuum-report smoke client-env \
@@ -13,7 +15,7 @@ help:
 setup: ## Install or resume the whole gateway (scripts/setup.sh --list for steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 # setup.sh's own order with the install-only steps left out, so the order stays
@@ -22,11 +24,11 @@ packages: ## Docker's engine and plugins at their pins, held, and Debian's packa
 reload: ## Apply a changed .env to the running gateway: containers, wg-easy, firewall, host units
 	@./scripts/setup.sh --reload $(if $(filter 1,$(RENUMBER)),--renumber)
 
-validate: ## Pre-flight checks: variables, rendering, Compose, nftables, invariants
+validate: ## Pre-flight checks: variables, rendering, the stacks, nftables, invariants
 	@./scripts/validate.sh
 
-up: validate ## Start the full stack
-	$(COMPOSE) up -d
+up: validate ## Start the full stack, stop what COMPOSE_PROFILES no longer enables, restart what changed
+	$(STACK) up
 
 # Each of these applies configuration too, re-rendering it or installing units
 # from .env, so each passes the same gate as up.
@@ -42,7 +44,7 @@ secret-files:
 	@sudo ./scripts/secret-files.sh
 
 down: ## Stop the containers alone, leaving volumes intact; make stop stops everything
-	$(COMPOSE) down
+	$(STACK) down
 
 # scripts/gateway-ctl.sh calls sudo for each part that needs root, as setup.sh
 # does, and refuses a WireGuard session, which ends with wg-easy, unless FORCE=1.
@@ -68,16 +70,17 @@ reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data b
 RECLAIM_ON_EXIT := trap 'trap "" INT TERM HUP; sudo ./scripts/failover-ctl.sh reclaim || echo "The handover flag may still be 1: make reclaim" >&2' EXIT; trap 'exit 130' INT TERM HUP
 restart: ## Recreate every service; DNS moves to a healthy standby meanwhile, if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
-	$(COMPOSE) up -d --force-recreate
+	$(STACK) install && $(STACK) restart
 
 render: ## Re-render configuration after editing a template
-	$(COMPOSE) up -d --force-recreate config-render traefik squid vector crowdsec
+	$(STACK) install
+	$(STACK) restart config-render traefik squid vector crowdsec
 
-logs: ## Follow logs for all services
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow every container's logs in the journal
+	@$(STACK) logs
 
-ps: ## Show service status and health
-	$(COMPOSE) ps
+ps: ## Each unit's state and its container's, health included
+	@$(STACK) ps
 
 adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the vacuum's rules
 	@./scripts/adguard-filters.sh
@@ -86,16 +89,16 @@ vacuum-report: ## What the robot vacuum asked AdGuard, name by name, against vac
 	@$(if $(DAYS),DAYS='$(DAYS)') ./scripts/adguard-filters.sh --report
 
 cache-report: ## Show who is using Squid and what the cache is actually saving
-	@./scripts/cache-report.sh
+	@sudo ./scripts/cache-report.sh
 
 smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (not chains: see client-env)
-	@./scripts/smoke.sh
+	@sudo ./scripts/smoke.sh
 
 invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7]
-	@./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS))
+	@sudo ./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS))
 
 monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
-	@./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)
+	@sudo ./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)
 
 client-env: ## Print the addressing a LAN client needs to run scripts/client-check.sh (nothing secret)
 	@./scripts/client-check.sh --print-env
@@ -116,21 +119,21 @@ check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh
 
 # The sync service sits behind a profile, so a plain pull would leave its
-# image to be fetched inside the timer's five-minute window. A --profile
+# image to be fetched inside the timer's five-minute window. A profile named
 # replaces COMPOSE_PROFILES rather than adding to it, so the DDNS updater's is
 # named too.
 pull: ## Fetch newer images without applying them
-	$(COMPOSE) --profile standby-sync --profile ddns pull
+	$(STACK) pull standby-sync ddns
 
 # Uptime Kuma's image is built here (images/uptime-kuma). No registry holds
 # it, so the pull passes over it. A build that nothing changed takes seconds.
 build: ## Pull the image made here, Uptime Kuma's (images/uptime-kuma), from the estate's registry, or build it
-	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
+	@sudo ../tools/images.sh .
 
 update: pull build ## Pull and build, then apply newer images and prune; DNS moves to a healthy standby meanwhile, if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
-	$(COMPOSE) up -d
-	docker image prune -f
+	$(STACK) up
+	$(STACK) prune
 
 backup: ## Snapshot volumes, Postgres and a checksummed manifest
 	@sudo ./scripts/backup.sh
@@ -181,7 +184,7 @@ schedule: ## Install log rotation, pruning, the nightly backup and its off-box c
 	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans
-	$(COMPOSE) exec crowdsec cscli decisions list
+	$(STACK) exec crowdsec cscli decisions list
 
 # The engine's whitelist spares a source in the logs CrowdSec reads, never a
 # decision added here, and the host bouncer would drop a whitelisted address's
@@ -219,7 +222,7 @@ export BAN_GUARD
 # its longest from its first pull, at the cost of a second without kernel bans.
 ban: ## Ban an address: make ban IP=203.0.113.10 [DURATION=24h]
 	@python3 -c "$$BAN_GUARD" "$(IP)" config/rendered/crowdsec/whitelists.yaml
-	$(COMPOSE) exec crowdsec cscli decisions add --ip $(IP) --duration $(or $(DURATION),24h)
+	$(STACK) exec crowdsec cscli decisions add --ip $(IP) --duration $(or $(DURATION),24h)
 	@if systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null && \
 	    sudo nft list table ip crowdsec 2>/dev/null | grep -Fqw -- "$(IP)"; then \
 	  echo "$(IP) was already in the host bouncer's sets, which keep the earlier timeout: restarting it"; \
@@ -227,8 +230,8 @@ ban: ## Ban an address: make ban IP=203.0.113.10 [DURATION=24h]
 	fi
 
 unban: ## Remove a ban: make unban IP=203.0.113.10
-	$(COMPOSE) exec crowdsec cscli decisions delete --ip $(IP)
+	$(STACK) exec crowdsec cscli decisions delete --ip $(IP)
 
 clean: ## Remove stopped containers and dangling images
-	docker container prune -f
-	docker image prune -f
+	sudo podman container prune -f
+	$(STACK) prune

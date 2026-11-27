@@ -16,6 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+require_root
 load_env "${ROOT}/.env"
 
 usage() { sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \?//'; }
@@ -71,8 +72,8 @@ PY
 # Bounded as authentik-blueprints.sh bounds its reads, and for the same
 # reasons: a database that accepts and never answers holds ak shell for ever,
 # and timeout puts the command where a read from the terminal stops it.
-result="$( ( timeout -k 10 200 docker compose exec -T -e INVITE_LABEL="${label}" -e INVITE_DAYS="${days}" \
-               authentik-worker timeout -k 5 180 ak shell -c "${INVITE_PY}" </dev/null 2>/dev/null |
+result="$( ( timeout -k 10 200 podman exec -e INVITE_LABEL="${label}" -e INVITE_DAYS="${days}" \
+               gw-authentik-worker timeout -k 5 180 ak shell -c "${INVITE_PY}" </dev/null 2>/dev/null |
              sed -n 's/^INVITE=//p' | tail -n1 ) 2>/dev/null )"
 case "${result}" in
   "")

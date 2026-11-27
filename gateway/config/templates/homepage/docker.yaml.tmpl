@@ -1,7 +1,8 @@
 ---
-# One Docker host, this one, through dashboard-socket-proxy's socket
-# (stacks/observability.yaml): the container list and one-shot stats, which are
-# all the container tiles ask for, and 403 for anything else. Never
-# docker-socket-proxy, which serves every container's environment as well.
+# One host, this one, by Podman's API, which speaks Docker's, through
+# dashboard-socket-proxy's socket (stacks/observability.yaml): the container
+# list and one-shot stats, which are all the container tiles ask for, and 403
+# for anything else. Never docker-socket-proxy, which serves every container's
+# environment as well.
 gateway:
   socket: /run/dashboard/docker.sock

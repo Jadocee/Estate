@@ -56,11 +56,11 @@ transforms:
   # L1028-L1033 and L1069 at v0.62.0). When a container it is following exits
   # it asks again and again, and that container's last line reached the
   # archive 69 to 140 times (AGENTS.md §7k). A line already seen, with the
-  # same container, stream, Docker stamp and text, is dropped. Docker stamps
-  # each line as it copies it (time.Now, daemon/logger/copier.go L121 at
-  # docker-v29.8.2), so two lines a container wrote match on all four only if
-  # it wrote the same text twice within one tick of the host's clock, and then
-  # the archive keeps one. The keys of the last 5000 lines from all containers,
+  # same container, stream, stamp and text, is dropped. Podman's journald log
+  # driver stamps each line with the time the journal took it, to the
+  # microsecond, so two lines a container wrote match on all four only if it
+  # wrote the same text twice within one microsecond, and then the archive
+  # keeps one. The keys of the last 5000 lines from all containers,
   # Vector's default, are held in memory: a container that exits after more
   # lines than that since its own last one gets a single repeat through.
   container_once:
@@ -80,19 +80,19 @@ transforms:
     type: remap
     inputs:
       - container_once
-    # Docker stamps each line as the container writes it, which files these by
-    # record time already, save one case: Squid's entrypoint
+    # The journal stamps each line as the container writes it, which files these
+    # by record time already, save one case: Squid's entrypoint
     # (/usr/local/bin/entrypoint.sh) tails its logs into Pebble, and tail
     # repeats the last ten lines of each at every start, under the time of the
     # repeat. Access-log lines open with their own %ts.%03tu (logformat squid,
-    # src/cf.data.pre L5224 at SQUID_7_2) and cache.log lines with Squid's
-    # local time (debugLogTime, src/debug/debug.cc L1226-L1253), read in the TZ
+    # src/cf.data.pre L5224 at SQUID_7_2) and cache.log lines with Squid's local
+    # time (debugLogTime, src/debug/debug.cc L1226-L1253), read in the TZ
     # gw-squid shares with this container. Each is filed by it. A gw-squid line
     # with neither, or with a local time in the hour that repeats when daylight
-    # saving ends, which chrono refuses, keeps Docker's stamp and is marked
-    # gw_time_from: docker, but not reported: Pebble's own lines and Squid's
-    # unstamped ones, indented continuations among them, are part of normal
-    # running.
+    # saving ends, which chrono refuses, keeps the API's stamp, docker_logs's,
+    # and is marked gw_time_from: docker, but not reported: Pebble's own lines
+    # and Squid's unstamped ones, indented continuations among them, are part of
+    # normal running.
     source: |
       .gw_stream = string!(.container_name)
       .gw_host = "pi-gateway"

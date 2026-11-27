@@ -284,11 +284,10 @@ echo "${ka_version}"
 # are most of what it writes to the SD card, and they make this Pi its busiest
 # client. The standby's adguard-setup.sh sets the same two on its side.
 if [[ -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWORD:-}" ]]; then
-  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' \
-            gw-adguardhome 2>/dev/null)" || agh_ip=""
-  if [[ -z "${agh_ip}" || "${agh_ip}" == "<no value>" ]]; then
-    echo "keepalived is done, but gw-adguardhome has no address on gw_dns, so the" >&2
-    echo "probe names could not be kept out of its query log. Start the stack and re-run." >&2
+  agh_ip="$(stack_fixed_address adguardhome gw_dns 2>/dev/null)" || agh_ip=""
+  if [[ -z "${agh_ip}" ]]; then
+    echo "keepalived is done, but the stacks give gw-adguardhome no address on gw_dns, so" >&2
+    echo "the probe names could not be kept out of its query log. make validate says why." >&2
     exit 1
   fi
   agh_rc=0

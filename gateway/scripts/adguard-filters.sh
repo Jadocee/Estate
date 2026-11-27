@@ -331,18 +331,16 @@ checked() {
   exit 0
 }
 
-# AdGuard's admin port is published nowhere, and Traefik is no way in from this
-# host: with userland-proxy off, Docker masquerades a connection from the host
-# to its own published port to the bridge's address (observed on Docker
-# 29.3.1), and lan-only answers that address 403 before AdGuard sees the
-# password. So the API is asked at the container's address on gw_dns, as
-# smoke.sh and failover-setup.sh do. ADGUARD_URL overrides it for a run from
-# another machine.
+# AdGuard's admin port is published nowhere, and through Traefik this would
+# need Traefik, its certificate and the rewrite AdGuard serves for its name.
+# So the API is asked at the address AdGuard fixes on gw_dns
+# (stacks/dns.yaml), as smoke.sh and failover-setup.sh do. ADGUARD_URL
+# overrides it for a run from another machine.
 if [[ -z "${ADGUARD_URL:-}" ]]; then
-  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
+  agh_ip="$(stack_fixed_address adguardhome gw_dns 2>/dev/null)"
   if [[ ! "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    checked FAIL "gw-adguardhome is not running on gw_dns, so the vacuum's rules were not read"
-    echo "gw-adguardhome is not running on gw_dns. Start the stack first: make up" >&2
+    checked FAIL "the stacks give gw-adguardhome no address on gw_dns, so the vacuum's rules were not read"
+    echo "The stacks give gw-adguardhome no address on gw_dns: make validate says why." >&2
     exit 1
   fi
   ADGUARD_URL="http://${agh_ip}:3000"

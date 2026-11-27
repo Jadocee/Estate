@@ -20,10 +20,12 @@
 #   --check     compare only, and change nothing. What make smoke runs.
 #               Exits 1 when Kuma differs, 2 when it could not be read or
 #               refused the password
-#   --expected  print the declared monitors as JSON, without Docker or
+#   --expected  print the declared monitors as JSON, without Podman or
 #               secrets. What validate.sh reads
 #   --push JOB  report JOB's success to its push monitor. The ExecStartPost
 #               of each unit scripts/schedule.sh writes
+#
+# Root, but for --expected: the stack is root's Podman.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,6 +46,7 @@ case "${1:-}" in
   --push) MODE=push; JOB="${2:?--push needs the job, as its unit is named}" ;;
   *) echo "Usage: $0 [--check | --expected | --push JOB]" >&2; exit 1 ;;
 esac
+[[ ${MODE} == expected ]] || require_root
 
 # A push token is derived rather than stored, from the password and the job,
 # so the unit that reports and the monitor that listens agree without a file
@@ -57,7 +60,7 @@ push_token() {
 # because this runs inside the job's own unit, whose start timeout a hung push
 # would spend, failing a job that succeeded.
 if [[ ${MODE} == push ]]; then
-  push_token "${JOB}" | timeout -k 10 30 docker compose exec -T uptime-kuma node -e '
+  push_token "${JOB}" | timeout -k 10 30 podman exec -i gw-uptime-kuma node -e '
     const token = require("fs").readFileSync(0, "utf8").trim();
     fetch("http://127.0.0.1:3001/api/push/" + token + "?status=up&msg=OK", { signal: AbortSignal.timeout(10000) })
       .then((r) => r.json())
@@ -421,10 +424,10 @@ fi
 input="$(KUMA_USER="${KUMA_USER}" KUMA_MODE="${MODE}" python3 -c "${DECLARED_PY}" input "${stage}/uptime-kuma")" || exit 2
 
 # Kuma runs its migrations on a first start before it listens.
-# stdin is /dev/null: from a terminal, a docker compose exec under timeout is
-# stopped by SIGTTIN when it reads stdin, and would never answer in time.
+# stdin is /dev/null: from a terminal, a podman exec under timeout is stopped
+# by SIGTTIN when it reads stdin, and would never answer in time.
 reachable() {
-  timeout -k 10 30 docker compose exec -T uptime-kuma node -e '
+  timeout -k 10 30 podman exec gw-uptime-kuma node -e '
     fetch("http://127.0.0.1:3001/api/entry-page", { signal: AbortSignal.timeout(10000) })
       .then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1));' </dev/null >/dev/null 2>&1
 }
@@ -434,7 +437,7 @@ else
   began=${SECONDS}
   until reachable; do
     if (( SECONDS - began >= READY_TIMEOUT )); then
-      echo "    Uptime Kuma did not answer within ${READY_TIMEOUT}s: docker compose logs uptime-kuma" >&2
+      echo "    Uptime Kuma did not answer within ${READY_TIMEOUT}s: ../tools/stack.sh . logs uptime-kuma" >&2
       exit 1
     fi
     (( SECONDS - began < 5 )) && echo "    waiting for Uptime Kuma to start"
@@ -442,7 +445,7 @@ else
   done
 fi
 
-result="$(printf '%s' "${input}" | timeout -k 10 600 docker compose exec -T uptime-kuma node -e "${CLIENT_JS}" 2>&1)"
+result="$(printf '%s' "${input}" | timeout -k 10 600 podman exec -i gw-uptime-kuma node -e "${CLIENT_JS}" 2>&1)"
 status=$?
 if (( status == 124 || status == 137 )); then
   result="ERROR=Uptime Kuma had not finished answering after 10 minutes"

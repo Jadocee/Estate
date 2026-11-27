@@ -18,9 +18,9 @@
 # for the weekly digest refresh to take, and in no figure.
 #
 # Each check runs as the user who owns its checkout, the code being theirs, with
-# no supplementary group, so not Docker's, and none of this environment: what
-# it reads from the registries is parsed with no more than that user's rights,
-# and root alone writes what it reports.
+# no supplementary group, so none that reaches the stack, and none of this
+# environment: what it reads from the registries is parsed with no more than
+# that user's rights, and root alone writes what it reports.
 #
 #   updates-summary.sh          write the summary from the registries as they are now
 #   updates-summary.sh --seed   write a placeholder where there is no summary

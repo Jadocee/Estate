@@ -48,6 +48,8 @@ case "${1:-}" in
   "") ;;
   *) echo "Usage: $0 [--check | --check-password | --renumber]" >&2; exit 1 ;;
 esac
+# Root: wg-easy's container and its volume are root's Podman's.
+require_root
 
 KEEPALIVE=25
 : "${WG_ADMIN_PASSWORD:?WG_ADMIN_PASSWORD must be set in .env}"
@@ -61,14 +63,14 @@ KEEPALIVE=25
 # Compares wg-easy's database with .env, read-only: one line per value that
 # disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not, 3 when it
 # does not and admin has TOTP on, so a login would be refused, 4 when it cannot
-# be read, and 2 when it cannot be looked at from here: the volume is Docker's,
-# so reading it needs root, or a sudo that does not ask. Converging from a
-# terminal, sudo may ask: with TOTP on, this read is the only way a run can
-# succeed. Two of the lines are worse than drift: a setup_step other than 0
+# be read, and 2 when it cannot be looked at from here: the volume is root's
+# Podman's, so reading it needs root, or a sudo that does not ask. Converging
+# from a terminal, sudo may ask: with TOTP on, this read is the only way a run
+# can succeed. Two of the lines are worse than drift: a setup_step other than 0
 # means the wizard that creates the administrator for any anonymous caller is
 # open, and eth0 as the device on a Pi whose LAN is not eth0 means peers reach
-# nothing. Under --check, an admin account with a password and no TOTP is a
-# line too.
+# nothing. Under --check, an admin account with a password and no TOTP is a line
+# too.
 #
 # TOTP is read here, never inferred from the API: 15.5.0 answers a TOTP
 # account's Basic login with the same 401 "Session failed" as a wrong password
@@ -132,7 +134,7 @@ if str(ka) != keepalive:
 # seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
 if "ip6tables" in (post_up or ""):
     out.append("PostUp still carries an ip6tables masquerade: DISABLE_IPV6 was unset at some start. Wg-easy strips it as it"
-               " starts with DISABLE_IPV6 \"true\": docker compose up -d --force-recreate wg-easy. If it survives that, it was"
+               " starts with DISABLE_IPV6 \"true\": sudo ../tools/stack.sh . restart wg-easy. If it survives that, it was"
                " edited: delete it from PostUp and PostDown in Admin > Hooks")
 if mode == "check":
     for name, begun in bare:
@@ -200,7 +202,7 @@ WGPY
 password_check() {
   local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how i open=0 unknown=0
   local -a labels=() pws=()
-  if ! cenv="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
+  if ! cenv="$(pm inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
     echo "could not read gw-wg-easy's environment: $(tr -s '\n' ' ' <<<"${cenv}" | sed 's/^ *//; s/ *$//')"
     return 4
   fi
@@ -315,13 +317,15 @@ jstr()  { python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"; }
 plain() { python3 -c 'import json, sys; print(", ".join(json.loads(sys.argv[1])) or "none")' "$1"; }
 DNS_JSON="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "${PI_LAN_IP}")"
 
-# Which account refused decides the repair, and the container's log says which:
+# Which account refused decides the repair, and wg-easy's log says which:
 # 15.5.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
-# already done" when it starts on a database that already holds one.
+# already done" when it starts on a database that already holds one. Read from
+# the journal, which holds the lines of every container of its unit, each
+# restart's a new one, as long as the journal keeps them.
 refused() {
   local logs init or_totp=$',\nor TOTP is on, which refuses Basic authentication'
-  logs="$(docker logs gw-wg-easy 2>&1)" || logs=""
-  init="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
+  logs="$(journalctl -q -o cat CONTAINER_NAME=gw-wg-easy 2>&1)" || logs=""
+  init="$(pm inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
           sed -n 's/^INIT_PASSWORD=//p')"
   echo "wg-easy refused the login as admin with WG_ADMIN_PASSWORD." >&2
   # Had the database shown admin's TOTP on, this run would have stopped before
@@ -344,30 +348,30 @@ UNREAD
   fi
   if [[ "${logs}" == *"Creating initial user"* && "${init}" != "${WG_ADMIN_PASSWORD}" ]]; then
     cat >&2 <<'WHY'
-This container created the account with another password from the one .env
-holds now: INIT_* is applied once, so a WG_ADMIN_PASSWORD changed after the
-first start changes nothing. make validate also names any .env line Compose
-reads differently from this script.
+wg-easy created the account with another password from the one .env holds
+now: INIT_* is applied once, so a WG_ADMIN_PASSWORD changed after the first
+start changes nothing. make validate also names any .env line the stacks'
+model reads differently from this script.
 WHY
   elif [[ "${logs}" == *"Creating initial user"* ]]; then
     cat >&2 <<WHY
-This container created the account with this password, so it has been changed
-since, in the UI or with wg-easy's CLI${or_totp}.
+wg-easy created the account with this password, so it has been changed since,
+in the UI or with wg-easy's CLI${or_totp}.
 WHY
   elif [[ "${logs}" == *"Setup already done"* ]]; then
     cat >&2 <<'WHY'
-This container never created the account. It started on a database that
-already held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived
-from an earlier install: 'docker volume prune' without -a, 'docker system
-prune --volumes' and 'docker compose down -v' all leave it in place. If the
+wg-easy never created the account. It started on a database that already
+held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived from an
+earlier install: 'podman volume prune' without -a, 'podman system prune
+--volumes' and the stack's down all leave it in place. If the
 others survived too, CrowdSec and Postgres still hold that install's secrets
 (docs/01-install.md, Reinstalling).
 WHY
   else
     cat >&2 <<WHY
-Its log no longer says who created the account. It predates this container,
-or WG_ADMIN_PASSWORD changed after the first start, or the password was changed
-in the UI${or_totp}.
+Its log no longer says who created the account. It predates what the journal
+keeps, or WG_ADMIN_PASSWORD changed after the first start, or the password was
+changed in the UI${or_totp}.
 WHY
   fi
   cat >&2 <<FIX
@@ -375,12 +379,12 @@ WHY
 Put the account's password in .env as WG_ADMIN_PASSWORD, or set the account to
 the one in .env, which also turns TOTP off:
 
-  docker compose exec -it wg-easy cli db:admin:reset
+  sudo ../tools/stack.sh . exec wg-easy cli db:admin:reset
 
 With no peers worth keeping, starting wg-easy afresh works too:
 
-  docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
-  sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
+  sudo ../tools/stack.sh . down wg-easy && sudo podman volume rm gw_wg_easy
+  sudo ./scripts/host-prep.sh && sudo ../tools/stack.sh . up wg-easy
 
 Then run this again, and afterwards turn TOTP on in the UI, then change the
 password there and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md,
