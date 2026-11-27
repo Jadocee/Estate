@@ -175,7 +175,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (`src/converters/libreoffice.ts` at v0.20.0), and the lock that takes
     conversions in turn (section 5) is held until it exits, so every
     document conversion after it waits, where before the lock each would
-    have failed at once. `docker compose restart convertx` ends it. Read in
+    have failed at once. `../tools/stack.sh . restart convertx` ends it. Read in
     the code, not run.
 24. **The router's public address is public here.** The firewall's private
     set and Proxmox's listed internet both take the router's WAN address
@@ -213,17 +213,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     or the two lines move (`images/changedetection`, 2026-11-06). A
     self-signed stand-in was refused, and one under a CA the fetcher trusted
     fetched (docs/decisions.md).
-27. **`validate.sh` catches the firewall's file deleting Docker's five
-    tables, and no others.** It parses the file in an empty network
-    namespace, so a delete of a table missing there fails, and loads it in
-    another after stand-ins for the tables Docker 29 keeps through
-    iptables-nft, failing a file that leaves any table there but inet apps,
-    or theirs changed. A table of another name made and then deleted in the
-    file, `table inet f2b-table` then `delete table inet f2b-table`, leaves
-    the namespace as it found it and passes, though on the VM it would
-    delete fail2ban's table, or Docker's own under its nftables backend
-    (section 8). The template has none. A change that adds one is read, not
-    walked.
+27. **`validate.sh` catches a firewall file deleting netavark's table, and
+    no other.** It parses each file in an empty network namespace, so a
+    delete of a table missing there fails, and loads it in another beside a
+    stand-in for netavark's, failing a file that leaves any table there but
+    its own, or netavark's changed. Under Docker the stand-ins were for the
+    five tables Docker 29 keeps through iptables-nft. A table of another
+    name made and then deleted in the file, `table inet f2b-table` then
+    `delete table inet f2b-table`, leaves the namespace as it found it and
+    passes, though on the VM it would delete fail2ban's table (section 8).
+    The templates have none. A change that adds one is read, not walked.
 28. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). Those that reach this VM: its
     operating system is outside the repository, with no unattended security
@@ -258,3 +257,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     PrivateBin on 2026-11-27**: upstream tagged its rebuild on PHP 8.5.13,
     `2.1.1-alpine3.24-php8.5.13`, which `2.1.1` names and the pin took
     (docs/decisions.md, its row).
+30. **The stack has not run whole under Podman** (2026-11-27). What it
+    rests on was run on Podman 5.4.2 in a Debian 13 test host, rootless as
+    here (the estate's docs/podman.md): Quadlet's units in the account's
+    session and their wait for health, a published port held by the
+    account's relay, the account's egress held by its UID, and rules inside
+    its namespace beside netavark's. Not run here: the stack's own services
+    on their units, the namespace's table applied by each unit as its
+    container starts, and `smoke.sh`'s probes against them. `make setup`
+    then `make smoke` on the VM is the proof.

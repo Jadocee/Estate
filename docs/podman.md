@@ -39,6 +39,7 @@ asking sudo for root when the caller is not:
 | `../tools/stack.sh . logs <service>` | one service's log, from every container its unit has run, the last 100 lines unless `-n`, `-f` or `--since` say otherwise |
 | `../tools/stack.sh . exec <service> <command>` | a command in the running container |
 | `../tools/stack.sh . run <service> [command]` | the service once, a container removed when it ends |
+| `../tools/stack.sh . podman <arguments>` | Podman itself, as the stacks run it, root's or the account's: `podman system df`, say |
 
 A service is named as the stacks name it, `traefik`, or as its container is,
 `gw-traefik`. Each unit runs its container with `--rm`, so `podman logs`
@@ -60,6 +61,12 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   it. Any other is wanted, not required, so one service's restart takes no
   other down. gluetun's members follow it, and `media-heal.timer` rejoins
   any left in an old namespace (media/docs/05-operations.md).
+- **A stopped stack has no containers.** Each unit runs its container with
+  `--rm`, so with a stack stopped no image or volume is in use:
+  `podman volume prune` and `podman system prune --volumes` would remove
+  every named volume, and `podman image prune -a` every image, those built
+  here among them. Never run the first two, and the third only with the
+  stack up.
 - **No network has a name service.** aardvark-dns, Podman's resolver for a
   network, answers NXDOMAIN for every outside name on an internal network,
   and on any other forwards from the host, where the firewall cannot tell
