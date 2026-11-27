@@ -8,23 +8,18 @@ on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted.
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
 installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
-Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there,
-and Debian's own, nftables, Python and PyYAML, curl, sudo, the guest agent,
-age, rclone and the rest, each at least the release the list names, newer as
-unattended-upgrades brings it. `make reload` runs it again, so a pin moved
-in the repository reaches the VM at its next reload, and `make smoke` fails
-a package that is not at its version. Debian's `docker.io` is replaced, and
-its containerd with it, only when you say so at the step's prompt.
+[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
+conmon and catatonit, nftables, Python and PyYAML, curl, sudo, the guest
+agent, age, rclone and the rest, all Debian's own, each at least the release
+the list names, newer as unattended-upgrades brings it. `make reload` runs it
+again, so a floor raised in the repository reaches the VM at its next
+reload, and `make smoke` fails a package below its floor. A VM that still has
+Docker's engine is refused, and moves with `../tools/from-docker.sh`
+([docs/podman.md](../../docs/podman.md)).
 
-The operator, the account that runs `setup.sh` and owns `.env`, needs the
-Docker socket. Membership of the `docker` group is root-equivalent, so nothing
-here grants it for you:
-
-```bash
-usermod -aG docker <you>          # then log out and in again
-```
+The operator, the account that runs `setup.sh` and owns `.env`, needs sudo:
+the stacks run under root's Podman, as systemd units, and each step that
+touches them asks for root itself.
 
 ## 2. The gateway side
 
@@ -101,19 +96,19 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | tools, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
+| `packages` | root | Podman, netavark, aardvark-dns, crun, conmon and catatonit, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `preflight` | you | the tools, `/dev/net/tun`, the device or toolkit the GPU file needs, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
 | `env` | you | generates every empty secret. Never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account, the trees, `daemon.json`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account, the trees, Podman's settings and its API socket, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy |
-| `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |
+| `stack` | root | pulls the pinned images and pulls or builds those made here, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and qui's, then brings the units up and waits for every container |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 11 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory but the pinned plugins and Jellyfin's own, another plugin among it, and removes none of it. It follows `sso`, which replaces the SSO plugin's previous version once its pin moves |
-| `dashboard` | you | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
-| `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
+| `dashboard` | root | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
+| `transcode` | root | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
 
@@ -273,20 +268,16 @@ nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
 install-only steps, applies the firewall only when what it would load differs
-from what is loaded or from what the next boot would load, and lets Compose
-recreate whatever the change touched.
-A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
-recreates every container: one that kept running through Docker's restart
-keeps the DNS servers it started with.
+from what is loaded or from what the next boot would load, and restarts each
+unit the change touched. A change to Podman's settings, which a new
+`DNS_SERVERS` makes, restarts every unit: a container keeps the DNS servers
+it started with.
 
-After a `git pull` that moves a pin in `../tools/host-packages.txt`,
-`make reload` moves the package with it in its first step. Docker's engine
-moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets. Across one, which Docker does not
-support it through, the step stops them first and starts them again after.
+After a `git pull` that raises a floor in `../tools/host-packages.txt`,
+`make reload` moves the package with it in its first step. Podman runs no
+daemon, so a move of its packages leaves the containers running.
 Every `up` that starts Unpackerr, Decluttarr or Janitorr also re-renders the
 profile-aware configurations, so switching a profile on or off updates
 Decluttarr's and Unpackerr's lists with it. A
-profile switched off has its containers removed by the stack step of
-`make reload` or `make setup`: Compose itself leaves them running, `make up`
-included.
+profile switched off has its units stopped and removed by the stack step of
+`make reload` or `make setup`, and by `make up`.

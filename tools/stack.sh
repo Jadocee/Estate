@@ -19,7 +19,7 @@
 #                                           service's from every container its unit
 #                                           has run, the last 100 lines unless the
 #                                           options say otherwise
-#   tools/stack.sh <dir> exec <service> <command...>
+#   tools/stack.sh <dir> exec [-u user] <service> <command...>
 #   tools/stack.sh <dir> run <service> [command...]
 #                                           the service once, as docker compose
 #                                           run --rm ran it, removed when it ends
@@ -103,11 +103,15 @@ case "${cmd}" in
     exec journalctl -o short-iso "CONTAINER_NAME=$(stack_container "${svc}")" "$@"
     ;;
   exec)
+    flags=(-i)
+    [[ -t 0 && -t 1 ]] && flags=(-it)
+    if [[ "${1:-}" == -u ]]; then
+      flags+=(-u "${2:?-u needs a user}")
+      shift 2
+    fi
     [[ $# -ge 2 ]] || usage
     svc="$1"
     shift
-    flags=(-i)
-    [[ -t 0 && -t 1 ]] && flags=(-it)
     pm exec "${flags[@]}" "$(stack_container "${svc}")" "$@"
     ;;
   run)

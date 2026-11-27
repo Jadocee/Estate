@@ -37,28 +37,25 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
 installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
-Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there,
-and Debian's own, nftables, Python, curl, sudo, the guest agent, age, rclone
-and the rest, each at least the release the list names, newer as
-unattended-upgrades brings it. `make reload` runs it again, so a pin moved
-in the repository reaches the VM at its next reload, and `make smoke` fails
-a package that is not at its version. Debian's `docker.io` is replaced, and
-its containerd with it, only when you say so at the step's prompt.
+[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
+conmon, catatonit, and pasta, uidmap and dbus-user-session for a rootless
+account, nftables, Python, curl, sudo, kmod, procps, the guest agent, age,
+rclone and the rest, all Debian's own, each at least the release the list
+names, newer as unattended-upgrades brings it. `make reload` runs it again,
+so a floor raised in the repository reaches the VM at its next reload, and
+`make smoke` fails a package below its floor. A VM that still has Docker's
+engine is refused, and moves with `../tools/from-docker.sh`
+([docs/podman.md](../../docs/podman.md)).
 
 `age` is required: every archive carries `.env` encrypted with it, and
 `setup.sh`'s preflight stops without it. `shellcheck`, where installed, is
 run by `make validate`, which otherwise notes that the scripts were only
 parsed.
 
-The operator, the account that runs `setup.sh` and owns `.env`, needs the
-Docker socket. Membership of the `docker` group is root-equivalent, so nothing
-here grants it for you:
-
-```bash
-usermod -aG docker <you>          # then log out and in again
-```
+The operator, the account that runs `setup.sh` and owns `.env`, needs sudo.
+The stacks are the account `personal`'s, at `PUID`, rootless under its own
+Podman in a session of its own, and nothing of theirs is root's. The steps
+that make the account, or work as it, ask for root themselves.
 
 ## 2. The gateway side
 
@@ -166,13 +163,13 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
+| `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the six networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
-| `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
@@ -227,10 +224,10 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    `CONFIG_ROOT/actual`:
 
    ```bash
-   docker compose stop actual
+   ../tools/stack.sh . down actual
    root="$(sed -n 's/^CONFIG_ROOT=//p' .env)"
    sudo rm "${root}/actual/server-files/account.sqlite" "${root}/actual/.migrate"
-   docker compose up -d actual
+   ../tools/stack.sh . up actual
    sudo make smoke
    ```
 
@@ -280,7 +277,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    the account a superuser with still no usable password:
 
    ```bash
-   docker exec -u 33:33 personal-linkding python3 manage.py shell -c \
+   ../tools/stack.sh . exec -u 33:33 linkding python3 manage.py shell -c \
      "from django.contrib.auth import get_user_model; u = get_user_model().objects.get(username='<you>'); u.is_staff = u.is_superuser = True; u.save()"
    ```
 
@@ -295,11 +292,11 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    and its second factor is its own. To bring the other partner into the same
    account, invite them by email from **Settings > Users**. Their link goes by
    mail. With `MONICA_MAIL_MAILER=log` the mail is in
-   `docker compose logs monica` instead, wrapped quoted-printable, so read the
+   `../tools/stack.sh . logs monica` instead, wrapped quoted-printable, so read the
    key from the database:
 
    ```bash
-   docker exec personal-monica-db sh -c \
+   ../tools/stack.sh . exec monica-db sh -c \
      'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -N -u monica monica -e "SELECT email, invitation_key FROM invitations"'
    ```
 
@@ -373,25 +370,16 @@ all of them once the mirror is on.
 Edit `.env`, then `make reload`: it re-runs the install order without
 preflight, the backup and the smoke test, applies the firewall only when
 what it would load differs from what is loaded or from what the next boot
-would load, builds the household job's image, and lets Compose recreate
-whatever the change touched. A change to Docker's `daemon.json`, which a new
-`DNS_SERVERS` makes, recreates every container: one that kept running
-through Docker's restart keeps the DNS servers it started with.
-After a `git pull` that moves a pin in `../tools/host-packages.txt`,
-`make reload` moves the package with it in its first step. Docker's engine
-moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets. Across one, which Docker does not
-support it through, the step stops them first and starts them again after.
-`host-prep.sh` owns five keys of `/etc/docker/daemon.json`,
-`userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, and
-sets each whole. It merges them into what is there, keeping every other key,
-a registry mirror say, and names the keys it kept when it writes. The same
-settings in another layout are left alone and Docker is not restarted. A
-file it cannot read as one JSON object, or one naming a key twice, it
-refuses, changing nothing: correct it, or move it aside if nothing in it is
-wanted, and run the step again. A profile
-switched off has its containers removed by the stack step of `make reload`
-or `make setup`: Compose itself leaves them running, `make up` included.
+would load, builds the household job's image, and restarts each unit the
+change touched. A change to the account's Podman settings, which a new
+`DNS_SERVERS` makes, restarts every unit: a container keeps the DNS servers
+it started with. After a `git pull` that raises a floor in
+`../tools/host-packages.txt`, `make reload` moves the package with it in its
+first step. Podman runs no daemon, so a move of its packages leaves the
+containers running. `host-prep.sh` owns the account's Podman settings,
+`~/.config/containers/containers.conf` under its home, and writes it whole
+from `.env`. A profile switched off has its units stopped and removed by the
+stack step of `make reload` or `make setup`, and by `make up`.
 The `schedule` step installs or removes the copy off the VM's timer and the
 household mirror's as their settings say.
 

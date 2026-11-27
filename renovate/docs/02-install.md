@@ -5,8 +5,8 @@
 - The VM, created as docs/01-proxmox.md, section 1, says, with Debian 13 on
   it and its fixed address.
 - An account on it that can sudo, with your SSH key, which runs every step
-  below. It must be in the `docker` group once Docker is installed, which
-  is root's equal: nothing here grants it for you.
+  below. Renovate itself runs rootless, as the account `renovate` the host
+  step makes, so no group of Podman's is needed.
 - The repository's owner's GitHub account, to make the token (section 2).
 
 ## 1. The checkout
