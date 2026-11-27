@@ -13,7 +13,14 @@ const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 /** The server image the tests use: the stack's own pin, unless overridden. */
 export const IMAGE = process.env.HOUSEHOLD_TEST_SERVER_IMAGE || `docker.io/actualbudget/actual-server:${version}`;
 
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+/** The engine the tests run containers with: Podman, as every host runs them, or HOUSEHOLD_TEST_ENGINE's. */
+export const ENGINE = process.env.HOUSEHOLD_TEST_ENGINE || 'podman';
+const PODMAN = ENGINE.split('/').pop() === 'podman';
+
+/** Flags that leave the caller's own IDs on what a container writes to a bind, which rootless Podman maps elsewhere. */
+export const OWN_IDS = PODMAN && process.getuid() !== 0 ? ['--userns', 'keep-id'] : [];
+
+const engine = (...args) => execFileSync(ENGINE, args, { encoding: 'utf8' }).trim();
 
 // Every server started and not yet removed, named before it is waited for,
 // so that stopServers() reaches one whose startServer() never returned.
@@ -22,7 +29,7 @@ const started = new Set();
 function remove(name) {
   started.delete(name);
   try {
-    docker('rm', '-f', '-v', name);
+    engine('rm', '-f', '-v', name);
   } catch {
     // Already gone.
   }
@@ -60,11 +67,13 @@ export async function startServer(prefix) {
   const stop = () => remove(name);
   started.add(name);
   try {
-    docker('run', '-d', '--name', name, '--user', '1001:1001', '--read-only',
-      '--tmpfs', '/data:rw,uid=1001,gid=1001,mode=0700', '--cap-drop', 'ALL',
+    // Podman refuses a tmpfs's uid= and gid=, and gives it the container's
+    // user with U, which Docker does not know.
+    engine('run', '-d', '--name', name, '--user', '1001:1001', '--read-only',
+      '--tmpfs', PODMAN ? '/data:rw,U,mode=0700' : '/data:rw,uid=1001,gid=1001,mode=0700', '--cap-drop', 'ALL',
       '--security-opt', 'no-new-privileges:true', '-e', 'ACTUAL_HOSTNAME=0.0.0.0',
       '-p', '127.0.0.1::5006', IMAGE);
-    const port = docker('port', name, '5006/tcp').split('\n')[0].split(':').pop();
+    const port = engine('port', name, '5006/tcp').split('\n')[0].split(':').pop();
     const url = `http://127.0.0.1:${port}`;
     const deadline = Date.now() + 60_000;
     for (;;) {

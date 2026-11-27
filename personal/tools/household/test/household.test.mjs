@@ -21,7 +21,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import api from '@actual-app/api';
 import { quietConsole } from '../src/log.js';
-import { startServer, stopServers } from './server.mjs';
+import { ENGINE, OWN_IDS, startServer, stopServers } from './server.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = path.join(here, '..', 'src', 'main.js');
@@ -120,13 +120,14 @@ function job(args, extra = {}) {
   let command = process.execPath;
   let argv = [MAIN, ...args];
   if (IMAGE) {
-    // As Compose runs it, sharing the server's network namespace instead of
-    // personal_apps. Values reach docker through its environment, not argv.
+    // As the stack runs it, sharing the server's network namespace instead
+    // of personal_apps. Values reach the engine through its environment, not
+    // argv.
     vars.ACTUAL_SERVER_URL = 'http://127.0.0.1:5006';
     vars.HOUSEHOLD_DATA_DIR = '/data';
     vars.HOUSEHOLD_CONFIG_DIR = '/config';
-    command = 'docker';
-    argv = ['run', '--rm', '--network', `container:${server.name}`, '--user', `${process.getuid()}:${process.getgid()}`,
+    command = ENGINE;
+    argv = ['run', '--rm', ...OWN_IDS, '--network', `container:${server.name}`, '--user', `${process.getuid()}:${process.getgid()}`,
       '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--init',
       '-v', `${path.join(work, 'job')}:/data`, '-v', `${CONFIG}:/config:ro`,
       ...Object.keys(vars).flatMap((k) => ['-e', k]), IMAGE, ...args];
