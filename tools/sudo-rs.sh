@@ -168,7 +168,7 @@ policy_read() {
 install_guard() {
   local dir rc
   dir="$(mktemp -d)" || return 1
-  mkdir -p "${dir}/pkg/DEBIAN"
+  install -d -m 0755 "${dir}/pkg" "${dir}/pkg/DEBIAN"
   cat >"${dir}/pkg/DEBIAN/control" <<CONTROL
 Package: ${PKG}
 Version: ${PKG_VERSION}
