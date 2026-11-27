@@ -158,3 +158,20 @@ references to section 8 read here. New records go at the end.
    operator as the first account and in the group `sudo`, and no software
    but the SSH server and the standard utilities. Run in a Debian 13
    container, as that section records. Not run: on this VM.
+
+7. **Run on 2026-11-27**, with the round of the gateway's docs/records.md,
+   section 7am: Renovate moved from 44.257.9 to 45.3.0, its first major
+   since 44. Read: 45.0.0's five breaking changes, none touching this
+   configuration, which sets no `hostRules.dnsCache` and no
+   `minimumReleaseAgeExclude`, onboards nothing and runs Renovate's own
+   image. And 45.3.0's one change, more production dependency types that
+   `:semanticPrefixFixDepsChoreOthers` calls `fix`, which the rule after it
+   in `renovate.json5` still makes `build`. Every citation moved. Its
+   lookup of this tree ran under `compose.yaml`'s hardening on a test host's
+   Docker, at 45.2.0 and then 45.3.0: "No config migration necessary", exit
+   0 after 77 seconds, 636.9 MiB and 14 processes at most, 92 pins read and
+   3 updates proposed, the Postgres 19 majors the estate holds. Docker
+   29.10.1's `dockerd --validate` passed this host's `daemon.json` as
+   `host-prep.sh` merges it. `validate.sh --strict --pull` under Compose
+   5.8.1 in Ubuntu 26.04: exit 0, 13 OK, no FAIL. Not run: on this VM,
+   or against GitHub.

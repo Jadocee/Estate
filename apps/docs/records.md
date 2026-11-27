@@ -1654,3 +1654,31 @@ Read, not run:
   operator as the first account and in the group `sudo`, and no software
   but the SSH server and the standard utilities. Run in a Debian 13
   container, as that section records. Not run: on this VM.
+
+- **Every pin at its newest release a seventh time, on 2026-11-27**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7am:
+  SearXNG to 2026.11.26-b5605b8f2, and PrivateBin's `2.1.1` rebuilt by
+  upstream on PHP 8.5.13, which closes section 7, item 29. Read: each
+  against the files cited here, which hold (docs/decisions.md, their rows),
+  and every citation here moved. Run, on a test host's Docker, removed
+  afterwards:
+  - SearXNG as built here, under the stack's flags: healthy within 10
+    seconds, the healthcheck as the stack runs it passing, and its tracker
+    rules asked of GitHub first, then of ClearURLs' two hosts. Its warnings
+    were this test host's: its proxy's certificate refused for those rules,
+    a request with no forwarded address, and the limiter's file, which the
+    limiter, off here, does not read.
+  - PrivateBin's new build beside the build before it, each as the stack
+    runs it on a copy of its nginx file without the `[::]` listen this test
+    kernel lacks (section 7, item 8): healthy in 2 seconds, a paste written
+    as the stack's account, the same client's next refused for ten seconds,
+    and no error. On their own file, both stopped at start for want of IPv6,
+    which the VM's kernel keeps. Beside PHP 8.5.13 and libxml2, only the AWS
+    SDK and Guzzle under `/srv/vendor` changed. Trivy 0.76.2, with its
+    database of that day, HIGH and CRITICAL with a fix: 44 CRITICAL and 51
+    HIGH in the build before, PHP's and libxml2's, and in the new one no
+    CRITICAL and 6 HIGH, libxml2's, which PrivateBin's own code never calls.
+  - `validate.sh --strict --pull` under Compose 5.8.1 in Ubuntu 26.04, as CI
+    runs it: exit 0, 16 OK, no FAIL.
+  Not run: on this VM. A search answered by an engine, and a paste read
+  back in a browser.
