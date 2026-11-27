@@ -67,6 +67,13 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   every named volume, and `podman image prune -a` every image, those built
   here among them. Never run the first two, and the third only with the
   stack up.
+- **A volume the stacks declare external must exist.** The host step makes
+  each, and Compose refused to start a service without one. Podman makes a
+  missing named volume, empty, as it starts the container (observed), so a
+  lost `gw_authentik_db` would come back blank under a Postgres that sets
+  itself up afresh, and the night's backup would keep that. So each unit
+  checks its external volumes before it starts, and fails naming the one
+  missing: `Error: no such volume gw_authentik_db` (observed).
 - **No network has a name service.** aardvark-dns, Podman's resolver for a
   network, answers NXDOMAIN for every outside name on an internal network,
   and on any other forwards from the host, where the firewall cannot tell

@@ -648,7 +648,7 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
     unknown = sorted(set(svc) - UNIT_KEYS)
     if unknown:
         raise ModelError("%s: %s, which tools/quadlet.py does not render" % (where, ", ".join(unknown)))
-    unit, ctr, service = [], [], []
+    unit, ctr, service, needs = [], [], [], []
     target = opts["target"]
     unit.append("Description=%s %s" % (model["name"], name))
     unit.append("PartOf=%s.target" % target)
@@ -722,6 +722,8 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
             if (v.get("volume") or {}).get("nocopy"):
                 flags.append("nocopy")
             real = model["volumes"][v["source"]]["name"]
+            if model["volumes"][v["source"]].get("external"):
+                needs.append(real)
             ctr.append("Volume=%s:%s%s" % (real, v["target"], (":" + ",".join(flags)) if flags else ""))
         elif v["type"] == "tmpfs":
             t = v.get("tmpfs") or {}
@@ -779,6 +781,13 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
         ctr.append("Exec=%s" % " ".join(word(a) for a in svc["command"]))
     if svc.get("stop_grace_period"):
         ctr.append("StopTimeout=%d" % seconds(svc["stop_grace_period"]))
+    # A volume the stacks declare external is made by the host step, and
+    # Compose refused to start without it. Podman makes a missing one, empty,
+    # as it starts the container (observed), so a lost volume would come back
+    # blank under a service that sets itself up afresh on it: the unit
+    # refuses to start instead, naming the volume.
+    for real in dict.fromkeys(needs):
+        service.append("ExecStartPre=/usr/bin/podman volume inspect --format {{.Name}} %s" % real)
     if name in oneshot:
         service.append("Type=oneshot")
         service.append("RemainAfterExit=yes")
