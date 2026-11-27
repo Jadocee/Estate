@@ -12,34 +12,32 @@ make setup
 `scripts/setup.sh` runs the whole install in the order the pieces require, and
 every step is idempotent, so re-running it is how you resume rather than how
 you start again. Run it as the user who owns the checkout. The steps that need
-root escalate individually, which keeps `docker compose` out of root's hands.
+root escalate individually, through sudo: the stacks run under root's Podman,
+as systemd units ([docs/podman.md](../../docs/podman.md)), so every step that
+touches them is root's.
 
-That user needs Docker without sudo, which means the socket's `docker` group.
-Membership is root-equivalent, so setup asks before adding you, then stops: it
-reaches only logins that start afterwards. The env step asks first, because it
-must look in Docker for an earlier install's volumes before it generates
-secrets. Otherwise the preflight does. Log in again, or run `newgrp docker`,
-and resume from the step it names. Do not run the install under
-sudo instead, because `.env` would then be created owned by root, and every
-later command as you could not read it.
+That user needs sudo, and no group of Podman's: Podman runs no daemon, and its
+API socket, which the socket proxies read, is root's alone. Do not run the
+install under sudo instead, because `.env` would then be created owned by
+root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's Debian repository under the key in `../tools/apt-keys/`, and held there. It adds CrowdSec's distribution-neutral source for the bouncer step, and installs Debian's packages at or above their floors, PyYAML, dig, logrotate, age and rclone among them, and keepalived and arping while `DNS_VIP` is set. First because the env step asks Docker for an earlier install's volumes. Again at each `make reload`, so a pin moved in the repository reaches the Pi at its next reload. Refuses a package past its pin, and Debian's `docker.io` unless you confirm its replacement |
-| `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Docker cannot be asked whether they do, offering the `docker` group first as `preflight` does |
-| `preflight` | no | checks for docker, compose, nft, logrotate, python3 and PyYAML, which the packages step installed. It checks that you reach the Docker daemon without sudo, offering the `docker` group if not, that `.env` is mode 600, narrowing it if not, that Docker is 64-bit, and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, age and rclone among them, and keepalived and arping while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
+| `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
+| `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, and warns of nft and logrotate missing. It checks that `.env` is mode 600, narrowing it if not, that Podman runs 64-bit, and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
-| `host` | yes | networks, volumes, sysctls, Docker daemon, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key. Without one, password logins stay on and `make smoke` fails |
-| `stack` | no | `docker compose up -d`, then recreates any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
-| `authentik` | no | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
-| `monitors` | no | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
-| `vpn` | no | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
+| `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key. Without one, password logins stay on and `make smoke` fails |
+| `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
+| `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
+| `monitors` | yes | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
+| `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is, and the WireGuard geoblock's list once `GEO_ALLOW` is, loading the first now ([03-security.md](03-security.md#geoblocking-wireguard)) |
 | `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
-| `smoke` | no | proves the running deployment works: advisory on a first run |
+| `smoke` | yes | proves the running deployment works: advisory on a first run |
 
 The first run stops after `env`, because the values only you know (domain,
 addresses, Cloudflare token, WireGuard host, the security contact) cannot be
@@ -103,13 +101,14 @@ Individual steps, when something needs redoing:
 `validate.sh` is the gate for every change, not just the first:
 
 - every required variable is present and no placeholder survives, and no key
-  is given twice: Compose and the scripts read only its last line.
+  is given twice: the stacks and the scripts read only its last line.
 - `.env` is readable by its owner alone, mode 600, as the env step creates it.
   A restore decrypted with a redirect, or a copy, leaves it at the umask.
 - every `.env` line is plain `KEY=value`: no quotes, no whitespace around the
-  value or the `=`, no `export`, no ` #` comment and no CRLF ending. Compose
-  reads each of those one way and the scripts, which parse `.env` literally,
-  another, so a container and a script would disagree on the same password.
+  value or the `=`, no `export`, no ` #` comment and no CRLF ending. The
+  stacks read each of those one way, as Compose did (`../tools/quadlet.py`),
+  and the scripts, which parse `.env` literally, another, so a container and a
+  script would disagree on the same password.
 - a value left as `.env.example` ships it is a placeholder too, and the example
   ships only placeholders the check recognises by their look.
 - `WG_ADMIN_PASSWORD` is at least 12 characters, and wg-easy's first start is
@@ -117,8 +116,9 @@ Individual steps, when something needs redoing:
   four of the `INIT_*` group that closes its setup wizard, the CIDR pair
   together, and an exact image tag. `WG_PORT` is a port, and not a UDP port
   another service publishes where wg-easy binds it, as Traefik does 443.
-- the Compose project parses, in a clean environment so the check matches what
-  `docker compose up` will actually read.
+- the stacks parse, in a clean environment so the check matches what
+  `make up` will actually read, and render to units Quadlet's own generator
+  reads, where Podman is installed.
 - **every template renders** with the real values, with no unsubstituted
   variable left behind and none silently blanked.
 - the rendered YAML parses, with no key given twice in one mapping, which
@@ -141,7 +141,7 @@ Individual steps, when something needs redoing:
 - every router carries exactly one `chain-*` from the file provider, and every
   router's chain, expanded, carries `lan-only`, `home-only` or `admin-only`, so
   none would answer the internet even if the router forwarded to it. The
-  routers are read as Traefik reads them: labels from Compose's merged model,
+  routers are read as Traefik reads them: labels from the stacks' merged model,
   every profile and any `compose.override.yaml` included, and every `.yaml`,
   `.yml` and `.toml` file under the dynamic directory, subdirectories too, with
   a name defined twice failing. A TCP router must carry an allowlist of
@@ -170,7 +170,7 @@ Individual steps, when something needs redoing:
   credential contains a `$`.
 - `COMPOSE_PROFILES` names no profile but `ddns`, and names it exactly when
   `CF_DDNS_API_TOKEN` is set, a token that is not `CF_DNS_API_TOKEN`. Whether or
-  not the DDNS updater is on, its service, read from Compose's model with its
+  not the DDNS updater is on, its service, read from the stacks' model with its
   profile on, keeps `WG_HOST`'s A record and no other, with `PROXIED` exactly
   `"false"`, IPv4 alone, its own token, `DELETE_ON_STOP` off, as `65534:65534`
   with no capability on a read-only root, on `gw_ddns` alone. `gw-ddns` reaches
@@ -299,8 +299,8 @@ changes only what differs:
 | Step | In a reload |
 |---|---|
 | `validate` | every check, as always. Nothing is applied from an `.env` that fails |
-| `host` | this host's resolvers, sysctls and Docker settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater, or `gw_logs`, `gw_dozzle` and `gw_dozzle_socket` on one from before Dozzle was kept apart |
-| `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then recreates each container whose Compose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. `docker compose up -d` alone does neither for Squid, Vector, CrowdSec or those, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and removes it when it no longer does, which `up -d` and `down` both leave running |
+| `host` | this host's resolvers, sysctls and Podman's settings, and any network or volume missing, such as `gw_ddns` on an install from before the DDNS updater, or `gw_logs`, `gw_dozzle` and `gw_dozzle_socket` on one from before Dozzle was kept apart |
+| `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then restarts each unit whose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. A restart is a new container from the unit, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and stops and removes its unit when it no longer does |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `*_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, a VM's profiles (`MEDIA_PROFILES`, `APPS_PROFILES`, `PERSONAL_PROFILES`) or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
@@ -374,7 +374,7 @@ bound to them:
   with TOTP on nothing logs in with this line, and a new value would put the
   live password in the container's environment at the next reload. Or set the
   account back to this line's with
-  `docker compose exec -it wg-easy cli db:admin:reset`, which asks for the
+  `sudo ../tools/stack.sh . exec wg-easy cli db:admin:reset`, which asks for the
   password and also turns TOTP off, so do step 3 again, TOTP and then a new
   password: `sudo make smoke` and the daily run fail until both are done.
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
@@ -386,7 +386,7 @@ bound to them:
   Authentik's own events blueprint makes `akadmin` again with this password
   on an upgrade that changes that blueprint, whatever this repository does,
   so deactivate `akadmin` rather than delete or rename it (step 4 of
-  [Post-install](#post-install)). It cannot be emptied: Compose requires it.
+  [Post-install](#post-install)). It cannot be emptied: the stacks require it.
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
@@ -464,9 +464,10 @@ needs and `failover-setup.sh` installs, does.
 
 Two things it deliberately does not assert, because from the Pi they cannot
 fail. Whether the chain split holds, `lan-only` admitting the LAN and
-`admin-only` refusing it, cannot be seen from the gateway: Docker source-NATs a
-local connection to the bridge address before Traefik sees it, so a probe there
-returns 403 whether `admin-only` is narrow or reverted to the whole LAN. And
+`admin-only` refusing it, cannot be seen from the gateway: a connection from the
+Pi reaches Traefik from `PI_LAN_IP`, one LAN address among the rest, so it shows
+what one address gets, not whether `admin-only` is narrow or reverted to the
+whole LAN, which takes a client inside the admin range and one outside it. And
 whether any given device is actually *using* AdGuard cannot be seen from the Pi
 at all, because the Pi is not the LAN's router and LAN traffic never crosses it.
 Both are questions a client has to answer for itself:
@@ -668,7 +669,7 @@ VM's four clients', each copied into the personal VM's `.env` under the same
 app's name, `ACTUAL_SSO_CLIENT_SECRET` and so on. `make validate` compares
 each pair when that checkout, with its `.env`, sits beside this one, and a
 rotation is `make reload` on both hosts. Every client's secret is held to
-`[A-Za-z0-9._~-]{32,}`, since it crosses Compose, the blueprint and a
+`[A-Za-z0-9._~-]{32,}`, since it crosses the stacks, the blueprint and a
 form-encoded token request, which `openssl rand -hex 32` always satisfies.
 All of them sit in the worker's environment, with `PG_PASS` and the bootstrap
 password. The server is given none of them.
@@ -676,7 +677,7 @@ password. The server is given none of them.
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy 15
 takes it once, on its first start, hashes it into its own database and never
 reads it again, so changing it in `.env` later changes nothing. Reset it with
-`docker exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
+`sudo podman exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
 environment, which container inspect exposes to Traefik, Dozzle and Vector
 through the socket proxy: the same class as `PG_PASS` today. Changing it in
 the UI once TOTP is on, as Post-install step 3 does, leaves that copy inert,
@@ -709,9 +710,10 @@ In order, `scripts/gateway-ctl.sh stop`:
    on, and the LAN's DNS then goes with whatever holds the address. With
    failover off, nothing answers the LAN's DNS until `make start`.
 2. disables and stops every `gateway-*` timer, then the services they start.
-3. stops the containers of every profile in Compose's order, then removes
-   them, with any a timer or a script ran under a `gw-` name of its own, and
-   the anonymous volumes their images declare. Named volumes stay.
+3. disables and stops `gateway.target`, which stops every unit and removes its
+   container, then removes any a timer or a script ran under a `gw-` name of
+   its own, and the anonymous volumes their images declare. Named volumes
+   stay.
 4. removes a `wg0` that wg-easy left behind, which would otherwise go on
    admitting every peer it knew.
 5. disables and stops `crowdsec-firewall-bouncer`, and keepalived when
@@ -819,19 +821,23 @@ ones:
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
 | `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
 
-Deleting the checkout leaves them in place, and so do `docker volume prune`
-without `-a` and `docker system prune --volumes`, which leave named volumes
-alone, and `docker compose down -v`, which never removes an external one.
-`setup.sh`'s env step therefore refuses to generate secrets while any of the
-four exists, or while Docker cannot be asked. Either keep the old state, by
-putting back the `.env` that made it and resuming with
+Deleting the checkout leaves them in place, and so does `make down`, which
+never removes a volume. `setup.sh`'s env step therefore refuses to generate
+secrets while any of the four exists, or while Podman cannot be asked. Either
+keep the old state, by putting back the `.env` that made it and resuming with
 `./scripts/setup.sh --from preflight`, or start clean:
 
 ```bash
-docker ps -aq --filter name=^gw- | xargs -r docker rm -f
-docker volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma
+sudo systemctl stop gateway.target
+sudo podman rm -f --filter name=^gw-
+sudo podman volume rm gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma
 ./scripts/setup.sh
 ```
+
+Never run `podman volume prune` or `podman system prune --volumes` here:
+each removes every volume no container uses, a named one included, and a unit
+removes its container when it stops, so with the stack down they would take
+every volume, the certificate and Authentik's database among them.
 
 `make purge` instead removes those four and everything else the install
 made, as above. The other volumes can stay. Keep `gw_traefik_acme` in particular: Let's
@@ -849,15 +855,15 @@ If one is missed, it shows up later:
   registers that key again, so this one repairs itself.
 - `gw_uptime_kuma`: the monitors step says Uptime Kuma refused the login.
   Its monitors are declared and its history expendable, so remove the volume:
-  `docker compose rm -sf uptime-kuma && docker volume rm gw_uptime_kuma &&
+  `sudo systemctl stop gw-uptime-kuma && sudo podman volume rm gw_uptime_kuma &&
   sudo ./scripts/host-prep.sh && make up`.
 - `gw_authentik_db`: `gw-authentik-server` and `gw-authentik-worker` restart
   with `password authentication failed for user "authentik"`. Put back the old
   `PG_PASS`, or, with nothing in Authentik yet, start it afresh:
 
   ```bash
-  docker compose rm -sf authentik-server authentik-worker authentik-postgres
-  docker volume rm gw_authentik_db && sudo ./scripts/host-prep.sh && make up
+  sudo systemctl stop gw-authentik-server gw-authentik-worker gw-authentik-postgres
+  sudo podman volume rm gw_authentik_db && sudo ./scripts/host-prep.sh && make up
   ```
 
 ## Backup and restore
@@ -999,7 +1005,7 @@ Once Authentik works on the restored database, remove the copy. The next
 restore refuses while it exists:
 
 ```bash
-docker volume rm gw_authentik_db_prerestore
+sudo podman volume rm gw_authentik_db_prerestore
 ```
 
 Going back to the copy instead puts back the database alone: the other volumes
@@ -1007,8 +1013,8 @@ stay as the backup had them, and after a Postgres major bump the image has to
 go back first too.
 
 ```bash
-docker compose down
-docker run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to alpine:3.24 \
+make down
+sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.24 \
   sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
 sudo rm -f /var/lib/gateway-restore/unfinished
 make up
@@ -1067,11 +1073,10 @@ the plan. A cold spare is:
 1. **A second Pi of the same model**, with a card or SSD of its own,
    Raspberry Pi OS Lite (trixie) on it as in [Bring-up](#bring-up), your key
    in its `authorized_keys`, this repository cloned to `/opt/selfhost` and
-   `make packages` run in `gateway/`, which installs Docker and the rest at
-   their pins. Keep it off the LAN and powered down. Once a month, boot it on
+   `make packages` run in `gateway/`, which installs Podman and the rest at
+   their floors. Keep it off the LAN and powered down. Once a month, boot it on
    its own, `sudo apt full-upgrade`, `git pull`, `make packages`, and shut it
-   down: the holds keep the upgrade off Docker, and the step moves it to the
-   pins the pull brought.
+   down: the step moves each package to the floor the pull brought.
 2. **What it needs from the live Pi is elsewhere already:** `.env`, from your
    password manager or the newest off-box copy's encrypted `.env`, and the
    newest generation, from that copy ([Copying it off the
@@ -1320,8 +1325,9 @@ under the same name, is reported as rebuilt (`~>`), with both digests, and
 as one row of the dashboard's Updates group rather than as a release.
 Renovate proposes each move as a pull request
 ([renovate.json5](../../renovate.json5)): a release three days old, a
-rebuilt digest in one weekly request. By hand, `docker buildx imagetools
-inspect name:tag` gives the digest to pin.
+rebuilt digest in one weekly request. By hand,
+`skopeo inspect --format '{{.Digest}}' docker://name:tag` gives the digest to
+pin.
 
 ```bash
 ./scripts/check-tags.sh --min-age 3   # a release counts once its registry dates it 3 days old
@@ -1374,8 +1380,7 @@ ahead of the code.
      `http://localhost:3000`:
 
      ```bash
-     docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome   # on the Pi, e.g. 172.28.1.2
-     ssh -L 3000:172.28.1.2:3000 <user>@<PI_LAN_IP>                                                # on your computer
+     ssh -L 3000:172.28.1.10:3000 <user>@<PI_LAN_IP>   # on your computer: AdGuard's fixed address on gw_dns
      ```
 
    In the wizard, keep the admin web interface on **All interfaces, port
@@ -1386,8 +1391,9 @@ ahead of the code.
    - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
      `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
      resolves an upstream *name* through its bootstrap servers, Cloudflare's
-     by default from v1.0.0 (Quad9's before), and never through Docker's DNS,
-     so the service name does not resolve (AGENTS.md §5). The standby's
+     by default from v1.0.0 (Quad9's before), never through its container's
+     resolvers, and no network here has a name service, so the service name
+     does not resolve (AGENTS.md §5). The standby's
      Unbound has the same address, so the value is right there too when the
      sync copies it.
    - **`ratelimit_subnet_len_ipv4` 32**, the IPv4 prefix length AdGuard's rate
@@ -1419,9 +1425,9 @@ ahead of the code.
    ```bash
    sudo apt install apache2-utils      # for htpasswd
    htpasswd -nBC 10 <user>             # asks for the password, prints <user>:<hash>
-   docker compose stop adguardhome     # the LAN has no DNS until the start below
-   sudo nano /var/lib/docker/volumes/gw_adguard_conf/_data/AdGuardHome.yaml   # under users: that name, and the hash as its password
-   docker compose start adguardhome
+   sudo systemctl stop gw-adguardhome  # the LAN has no DNS until the start below
+   sudo nano /var/lib/containers/storage/volumes/gw_adguard_conf/_data/AdGuardHome.yaml   # under users: that name, and the hash as its password
+   sudo systemctl start gw-adguardhome
    ```
 
    Then put the same account in `.env` and run the three commands above.
@@ -1514,8 +1520,8 @@ ahead of the code.
    - `gateway-admins`, with `akadmin` in it, `jellyfin-users` and
      `jellyfin-admins`, and `personal`, the couple, with nobody in it.
    - a forward-auth provider and application for every route that carries
-     forward auth, all served by the embedded outpost, which needs no Docker
-     access and is why the worker has none. Each `chain-admin` application is
+     forward auth, all served by the embedded outpost, which needs no access
+     to Podman's API and is why the worker has none. Each `chain-admin` application is
      bound to `gateway-admins`, so a household member who can sign in still
      cannot open Sonarr, Proxmox or Dozzle. Each `chain-personal` application,
      the personal VM's `budget`, `wealth`, `subs`, `links` and `people`, is
@@ -1590,16 +1596,16 @@ ahead of the code.
    Authentik has set up never reads, add `JELLYFIN_OIDC_CLIENT_SECRET` and
    `HOMARR_OIDC_CLIENT_SECRET`, and `make reload`. An install from before
    Homarr's client adds `HOMARR_OIDC_CLIENT_SECRET` alone, from
-   `openssl rand -hex 32`, before anything else: every Compose command stops
-   without it. A provider or application made by hand under the same
+   `openssl rand -hex 32`, before anything else: every render of the stacks
+   stops without it. A provider or application made by hand under the same
    name or slug is taken over. Any other is left alone, and dropped from the
    embedded outpost, so delete it.
 
    An install from before the apps and personal VMs adds to `.env`, before
    pulling, `VM_PERSONAL_HOST`, `APPS_PROFILES=`, `PERSONAL_PROFILES=people`
    and the four `*_OIDC_CLIENT_SECRET`s of the personal VM, each from
-   `openssl rand -hex 32`: every Compose command stops without the address or
-   a secret. Its next `make reload` deletes the application of the retired
+   `openssl rand -hex 32`: every render of the stacks stops without the
+   address or a secret. Its next `make reload` deletes the application of the retired
    `apps.<domain>` route. Its provider, `Apps VM`, is dropped from the
    outpost but stays in Authentik, so delete it under Applications,
    Providers. PLAN.md §0, step 12, has the whole order, the router's
@@ -1695,7 +1701,7 @@ ahead of the code.
    single wildcard certificate:
 
    ```bash
-   docker compose exec traefik sh -c 'cat /var/lib/traefik/acme.json' |
+   sudo podman exec gw-traefik cat /var/lib/traefik/acme.json |
      python3 -c 'import json,sys; d=json.load(sys.stdin);
      print([c["domain"] for c in d["letsencrypt"]["Certificates"]])'
    ```

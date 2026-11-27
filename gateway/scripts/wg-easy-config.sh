@@ -362,10 +362,9 @@ WHY
     cat >&2 <<'WHY'
 wg-easy never created the account. It started on a database that already
 held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived from an
-earlier install: 'podman volume prune' without -a, 'podman system prune
---volumes' and the stack's down all leave it in place. If the
-others survived too, CrowdSec and Postgres still hold that install's secrets
-(docs/01-install.md, Reinstalling).
+earlier install: the checkout's removal and the stack's down both leave it in
+place. If the others survived too, CrowdSec and Postgres still hold that
+install's secrets (docs/01-install.md, Reinstalling).
 WHY
   else
     cat >&2 <<WHY

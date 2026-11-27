@@ -158,10 +158,9 @@ step_env() {
   # to that install's: wg-easy's account to its WG_ADMIN_PASSWORD, Postgres's
   # role to its PG_PASS, CrowdSec's bouncers to its two keys, Uptime Kuma's
   # account to its UPTIME_KUMA_PASSWORD. Each would refuse the new value later,
-  # in a step that cannot see why. The volumes outlive 'podman volume prune'
-  # without -a and 'podman system prune --volumes', which leave named volumes
-  # alone, and the stack's down, which never removes one. Unable to ask
-  # Podman is not the same as Podman having none, so a refusal stops here.
+  # in a step that cannot see why. The volumes outlive the checkout and the
+  # stack's down, which never removes one. Unable to ask Podman is not the
+  # same as Podman having none, so a refusal stops here.
   local vol vols kept=()
   if [[ ${DRY_RUN} -eq 1 ]]; then
     vols="$(as_root podman volume ls -q 2>/dev/null)" ||
