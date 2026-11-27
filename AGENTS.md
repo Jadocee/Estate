@@ -19,7 +19,7 @@ host alone.
 | `renovate/` | Renovate's VM: the estate's pins, proposed weekly | renovate/AGENTS.md |
 | `docs/` | the estate's own pages: the architecture review, the security audits, the move to one repository, the facts generated from the code, the old repositories' commit maps | as needed |
 | `tests/` | `validate.sh`, which runs every directory's checks against `tests/fixtures/` on a scratch copy, and `sudo-rs.sh`, which runs `tools/sudo-rs.sh` through 81 checks in a Debian 13 container | `validate.sh` before every push, `sudo-rs.sh` when `tools/sudo-rs.sh` or sudo-rs's floor moves |
-| `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, diagrams, the host packages' list and keys, and CI's Compose at the hosts' pin. It also keeps the tags of images built here at their upstream release, and, asking the network, which `check` does not, reads Debian's floors against the archive (`floors`, `--write` to raise them) | before every push. `floors` when the dashboard's Host packages tile names one |
+| `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, the pages' typography, diagrams, the host packages' list and keys, and CI's Compose at the hosts' pin. It also keeps the tags of images built here at their upstream release, and, asking the network, which `check` does not, reads Debian's floors against the archive (`floors`, `--write` to raise them) | before every push. `floors` when the dashboard's Host packages tile names one |
 | `tools/images.sh` | each host's images made from its own Dockerfiles: pulled from the estate's registry where CI built them from the same files, else built there | when an image is made here |
 | `tools/host-packages.sh` | the packages each host runs outside its containers, at the versions `tools/host-packages.txt` gives them, under the vendors' keys in `tools/apt-keys/`: Docker's engine, containerd and plugins and the gateway's bouncer exact and held, Debian's at floors. `--check` reports them, `--pin` prints one | each `setup.sh`'s first step, `packages`, and every `make reload`. Each `smoke.sh` reads it |
 | `tools/host-baseline.sh` | the operating system under each host's stack: unattended-upgrades and its reboot window, sudo-rs as sudo, and SSH by key alone. `--check` reports it, and that the host runs Debian 13 | each `host-prep.sh` applies it, each `smoke.sh` reads it |
@@ -160,10 +160,11 @@ one ([docs/monorepo-migration.md](docs/monorepo-migration.md)).
   brackets or a new sentence instead, in plain and grammatical English.
   Every page was rewritten to it the same day. Records keep their words,
   as below, and a script's comments and messages keep their punctuation
-  until they are next rewritten. In `gateway/`, `standby/`, this page and
-  `docs/`, `§` is allowed and lines wrap at 80. In `media/`, `apps/`,
-  `personal/` and `renovate/`, write "section N" for `§`, and wrap lines at
-  about 76 to 78. Australian English throughout.
+  until they are next rewritten. `tools/estate.py check`, which CI runs, fails
+  a page whose prose or diagram labels break the rule. In `gateway/`,
+  `standby/`, this page and `docs/`, `§` is allowed and lines wrap at 80. In
+  `media/`, `apps/`, `personal/` and `renovate/`, write "section N" for `§`,
+  and wrap lines at about 76 to 78. Australian English throughout.
 - **No links to Claude sessions**, in a commit, a pull request, a page or
   anywhere else in the estate (2026-11-23, the owner's rule).
 - **History reads through the move.** Every file carries its repository's

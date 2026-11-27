@@ -255,7 +255,7 @@ if len(keys) != len(set(keys)):
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
-    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.3.0 refuses any other shape")
+    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.3.1 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
@@ -342,7 +342,7 @@ if "homarr" in profiles:
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
 # qui's account is made from these before it first serves anyone; create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
-# v1.36.1), and refuses one shorter than 8 characters. Its session secret is
+# v1.37.0), and refuses one shorter than 8 characters. Its session secret is
 # host-prep.sh's to write out, and nothing reads it with the profile off.
 if "qui" in profiles:
     lacking = [k for k in ("QUI_SESSION_SECRET", "QUI_USER", "QUI_PASSWORD") if not env.get(k)]
@@ -1440,7 +1440,7 @@ except OSError as exc:
 else:
     if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
         fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
-             " 156.0.8078.79-1~deb12u1 - its build and check-tags.sh read it")
+             " 156.0.8078.108-1~deb12u1 - its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.
@@ -1728,7 +1728,7 @@ for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
         fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
 # qui among them: its Local Filesystem Access reads qBittorrent's files at the
 # paths qBittorrent names, so it needs the same mount (its docs'
-# _partials/_local-filesystem-docker.mdx at v1.36.1).
+# _partials/_local-filesystem-docker.mdx at v1.37.0).
 for dl in ("qbittorrent", "unpackerr", "qui"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
@@ -1761,7 +1761,7 @@ if "unpackerr" in services:
              f" {os.environ['UMASK']!r} - under Docker's 0022 its extracts land 0644 and 0755, which no other"
              " member of PGID can change")
 # qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
-# gateway's (internal/config/config.go and docs/configuration at v1.36.1).
+# gateway's (internal/config/config.go and docs/configuration at v1.37.0).
 qui_file = "config/static/qui/config.toml"
 if "qui" in services:
     qenv = services["qui"].get("environment") or {}
@@ -1827,7 +1827,7 @@ if "qui" in services:
                  " inspect hands to whoever reads Docker")
 # qui starts any program while its allow list is empty, and only one under a
 # path listed otherwise (IsPathAllowed, internal/services/externalprograms at
-# v1.36.1); its secret comes from .env.
+# v1.37.0); its secret comes from .env.
 try:
     import tomllib
     with open(qui_file, "rb") as fh:

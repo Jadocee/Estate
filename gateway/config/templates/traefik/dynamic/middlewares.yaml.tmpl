@@ -17,7 +17,7 @@ http:
           # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
           # browser sends it, and Homarr and Seerr are Next.js too, so it is
           # taken off every request here: an empty value deletes the header
-          # (pkg/middlewares/headers/header.go L128-L129 at v3.7.19).
+          # (pkg/middlewares/headers/header.go L128-L129 at v3.8.0).
           X-Prerender-Revalidate: ""
         customResponseHeaders:
           Server: ""
@@ -71,7 +71,7 @@ http:
         maxResponseBodySize: 65536
         # The outpost is sent the session cookie and, with trustForwardHeader,
         # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
-        # 2026.8.6 outpost signs in an app password with no second factor,
+        # 2026.8.7 outpost signs in an app password with no second factor,
         # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
         # 226-269). Empty, the list sends every header. The application still
         # receives Authorization: Traefik forwards the request, not this list.

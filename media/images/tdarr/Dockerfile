@@ -2,12 +2,12 @@
 # editor its plugin and flow pages open, served from Tdarr's own public
 # folder at /monaco/vs instead of cdn.jsdelivr.net (AGENTS.md section 5).
 # The page asks for monaco-editor 0.36.1 (@monaco-editor/loader's default
-# in static/js/main.*.js at 3.09.00, with no copy of its own); that release
+# in static/js/main.*.js at 3.10.00, with no copy of its own); that release
 # (MIT) is fetched from the npm registry and checked against its sha256
 # before any step runs, so no step here reaches the network.
 # stacks/automation.yaml builds this as media-tdarr, tagged with the
 # release upstream names: move the two together.
-FROM ghcr.io/haveagitgat/tdarr:3.09.00@sha256:5d340a7a603a9d1f55904ebca481fff5bb6222e741b636f798106a12ffd1f2ba AS upstream
+FROM ghcr.io/haveagitgat/tdarr:3.10.00@sha256:98137b694eed678f14ebc5f1d594d87ff8086df5cbc04203a15a53d95fe518b7 AS upstream
 
 # The site stage rewrites; the image is upstream's with only the files that
 # stage added or changed copied over it.

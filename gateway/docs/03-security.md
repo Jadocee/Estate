@@ -93,7 +93,7 @@ true`, so a path it cannot fetch stops Traefik, which Docker restarts until the
 fetch succeeds (AGENTS.md §8). At Traefik's default, `false`, which was in force
 when the wrong path was pinned, Traefik logs "Plugins are disabled" and keeps
 running, and every router whose chain names `crowdsec` fails to build and
-answers 404 (v3.7.19 `cmd/traefik/traefik.go:255-262`): the routes break rather
+answers 404 (v3.8.0 `cmd/traefik/traefik.go:255-262`): the routes break rather
 than serve without the bouncer.
 `chain-internal` and `chain-recovery` deliberately omit it: LAN and VPN
 sources are already constrained by `ipAllowList`, and banning yourself from the
@@ -533,7 +533,7 @@ Two consequences to plan for:
   recovery codes, and know the way back in that bypasses every flow:
   `docker compose exec authentik-worker ak create_recovery_key 15 akadmin`
   prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.6). Once `akadmin` is deactivated, name your own administrator
+  2026.8.7). Once `akadmin` is deactivated, name your own administrator
   instead: a deactivated account cannot sign in. Jellyfin keeps one local
   administrator of its own for the same reason (the media VM's
   docs/04-security.md).
@@ -596,7 +596,7 @@ to the whole LAN. It carries no forward auth and needs no binding. There a
 forward-auth provider answers its sign-in, callback and sign-out endpoints,
 the forward-auth ones being left to the host's own router, and 404 for
 anything else: it passes nothing on to the application
-(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.6). A session it
+(`src/outpost/proxy/application/mod.rs:128-166` at 2026.8.7). A session it
 issues is used only through the host's own route, behind `admin-only`.
 `make validate` also fails a household group placed under `gateway-admins`:
 a group binding admits the members of every group below the
@@ -614,7 +614,7 @@ Jellyfin.
 
 Every provider also has `intercept_header_auth` off, as upstream advises where
 the application reads `Authorization` itself, which the \*arrs' and Proxmox's
-own logins do. That setting does not decide who signs in: the 2026.8.6 outpost
+own logins do. That setting does not decide who signs in: the 2026.8.7 outpost
 takes an `Authorization` header as credentials either way, and a Basic app
 password there signs in with no second factor
 (`src/outpost/proxy/auth.rs:226-269`, run on 2026.8.3, with the setting off).
@@ -647,7 +647,7 @@ three ways, the altered cookie given a new session and the issued one keeping
 its own, and a `skip_path_regex` of `^/` on Sonarr, or Dozzle's provider taken
 out of the outpost, failed the check. Against 2026.8.4, and again against
 2026.8.5, the same check sent all thirty hosts to sign in all three ways, and
-against 2026.8.6 all thirty-two the blueprints now declare.
+against 2026.8.6 and 2026.8.7 all thirty-two the blueprints now declare.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
@@ -693,7 +693,7 @@ service runs. The route to the Proxmox host, `pve`, carries `chain-admin`
 (`config/templates/traefik/dynamic/proxmox.yaml.tmpl`), so Traefik on the Pi
 first admits the source only from `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET`,
 then asks Authentik locally, and proxies onward on any 2xx answer
-(`pkg/middlewares/auth/forward.go:300` at v3.7.19). The outpost sends one, a
+(`pkg/middlewares/auth/forward.go:300` at v3.8.0). The outpost sends one, a
 bare 200, only for a request carrying a valid session for that host's
 provider, and `access.yaml` lets only `gateway-admins` obtain one for that
 application. Anything else gets a redirect to sign in, a 401 or an error. The

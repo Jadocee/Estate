@@ -9,6 +9,9 @@
                                       beside an image's name, on a page of
                                       current state that is not its pin
     tools/estate.py links             fail a relative link to nothing
+    tools/estate.py typography        fail an em dash, a semicolon or a spaced
+                                      dash in a page's prose or a diagram's
+                                      labels, records and history aside
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -449,6 +452,62 @@ def cmd_links():
 # An image built here whose tag names another pin than its Dockerfile's
 # upstream stage: the household job is tagged with the Actual it speaks to.
 LOCKSTEP = {"personal-household": "docker.io/actualbudget/actual-server"}
+
+
+# The owner's rule (AGENTS.md section 5): no em dash and no semicolon in a
+# sentence a person reads, and no spaced hyphen or en dash standing for a dash.
+# Pages only: a record keeps its words. Code is not prose, so a fenced block is
+# read only for a diagram's quoted labels, and inline code, link targets, URLs,
+# HTML comments and tags, and entities are masked before anything is read.
+TYPOGRAPHY_SKIP = re.compile(r"(^|/)docs/records\.md$|^docs/history/")
+TYPOGRAPHY_MASKS = [re.compile(p, re.S) for p in (
+    r"(`+)(?:(?!\1).)+?\1",
+    r"<!--.*?-->",
+    r"<https?://[^>]+>",
+    r"</?[A-Za-z][^>\n]*>",
+    r"\]\([^)\s]*(?:\s+\"[^\"]*\")?\)",
+    r"https?://[^\s)>\]|]+",
+    r"&#?\w+;",
+    r"\\[|*_`\\\[\]()#.!-]",
+)]
+TYPOGRAPHY_FOUND = [
+    ("an em dash", re.compile("\u2014")),
+    ("a semicolon", re.compile(";")),
+    ("a spaced en dash", re.compile(r"(?<=\S) \u2013 (?=\S)")),
+    ("a spaced hyphen standing for a dash", re.compile(r"(?<=[A-Za-z)\"'\u2019*]) - (?=[A-Za-z(\"'*])")),
+]
+
+
+def cmd_typography():
+    pages = [p for p in tracked("*.md") if not TYPOGRAPHY_SKIP.search(p)]
+    found = 0
+    for page in pages:
+        prose, labels, fence = [], [], None
+        for n, line in enumerate((ROOT / page).read_text(encoding="utf-8").split("\n"), 1):
+            if fence:
+                if re.match(r"^\s*%s{%d,}\s*$" % (re.escape(fence[0][0]), len(fence[0])), line):
+                    fence = None
+                elif fence[1] == "mermaid":
+                    labels.extend((n, label) for label in re.findall(r'"([^"]*)"', line))
+                continue
+            m = re.match(r"^\s*(`{3,}|~{3,})(\S*)", line)
+            if m:
+                fence = (m.group(1), m.group(2))
+                continue
+            prose.append((n, line))
+        text = "\n".join(line for _, line in prose)
+        for rx in TYPOGRAPHY_MASKS:
+            text = rx.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+        cells = [(n, re.sub(r"\|\s*-\s*(?=\|)", "|", line)) for (n, _), line in zip(prose, text.split("\n"))]
+        for n, line, where in [c + ("prose",) for c in cells] + [l + ("a diagram's label",) for l in labels]:
+            for what, rx in TYPOGRAPHY_FOUND:
+                m = rx.search(line)
+                if m:
+                    found += 1
+                    report("error", page, n, "%s in %s, which the owner's rule keeps out (AGENTS.md "
+                           "section 5): ...%s..." % (what, where, line[max(0, m.start() - 40):m.end() + 40].strip()))
+    if not found:
+        print("OK    %d pages' prose and diagram labels hold no em dash, semicolon or spaced dash" % len(pages))
 
 
 def cmd_sync_local_tags():
@@ -896,8 +955,8 @@ def cmd_sync_compose():
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "diagrams", "digests", "packages",
-                                   "sync-local-tags", "sync-compose", "floors", "check"):
+    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "diagrams", "digests",
+                                   "packages", "sync-local-tags", "sync-compose", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -907,6 +966,8 @@ def main(argv):
         cmd_citations()
     if cmd in ("links", "check"):
         cmd_links()
+    if cmd in ("typography", "check"):
+        cmd_typography()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
     if cmd in ("digests", "check"):

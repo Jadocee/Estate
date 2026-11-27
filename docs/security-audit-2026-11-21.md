@@ -47,7 +47,7 @@ The short answers:
 | 2 | Low | media | qui v1.36.0 can post a problem report, its logs with it, to bin.getqui.com | **Fixed**: off, and held off |
 | 3 | Low | personal | Wallos to 5.11.2 ran its logo and payment searches for a caller signed out | **Fixed** by 5.11.3 |
 | 4 | Medium | apps, media | nginx's November advisories, six of them CRITICAL | **Fixed** in CyberChef and Homarr, and in IT-Tools on 2026-11-23. Open in Dispatcharr, not reached |
-| 5 | Medium | apps | PrivateBin 2.1.1 on PHP 8.5.12, four advisories CRITICAL | Open: fixed in upstream's nightly, not yet its tag. Not reached |
+| 5 | Medium | apps | PrivateBin 2.1.1 on PHP 8.5.12, four advisories CRITICAL | **Fixed** on 2026-11-27, by the tag's rebuild on PHP 8.5.13 |
 | 6 | Low | every VM, the Pi | Other images' libraries | Open: upstream's. Not reached as configured |
 | 7 | as before | media, gateway | The 2026-11-16 audit's open findings | Prowlarr's closed. The rest as they were |
 
@@ -166,6 +166,14 @@ The options:
 
 2026-11-23: the `2.1.1` tag still names the build of 2026-11-19, on PHP
 8.5.12, so this stays open.
+
+2026-11-27: upstream tagged its rebuild of 2026-11-23 as
+`2.1.1-alpine3.24-php8.5.13`, and `2.1.1` names it, so the pin moved with it
+(the gateway's records, §7am). It runs PHP 8.5.13, and Trivy 0.76.2 finds no
+CRITICAL in it, where the build before had 44. Six HIGH remain, all
+libxml2's, and PrivateBin's own code calls no XML parser: only the library of
+its Google Cloud backend does, and that backend is not configured. This is
+closed.
 
 ### 6. Other images' libraries: open, upstream's
 

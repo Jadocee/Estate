@@ -13,7 +13,7 @@
 FROM ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767 AS upstream
 
 FROM upstream
-ARG CHROMIUM_FLOOR=156.0.8078.79-1~deb12u1
+ARG CHROMIUM_FLOOR=156.0.8078.108-1~deb12u1
 
 # Upstream's Dockerfile moves ChromeDriver to /app and deletes the Intel
 # media libraries; both are done again over the new packages. Upstream also
@@ -22,7 +22,7 @@ ARG CHROMIUM_FLOOR=156.0.8078.79-1~deb12u1
 # each request itself first, its certificate checked, and asks FlareSolverr
 # only when the answer is a Cloudflare challenge
 # (src/NzbDrone.Core/IndexerProxies/FlareSolverr/FlareSolverr.cs at
-# v3.0.2.5780), so the two switches go. The build fails if utils.py no
+# v3.1.0.5799), so the two switches go. The build fails if utils.py no
 # longer gives them as written, or any of FlareSolverr's Python still does.
 USER root
 RUN set -eu; \
