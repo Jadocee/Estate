@@ -88,9 +88,9 @@ if [[ "${mode}" == "check" ]]; then
 fi
 
 # Debian's unit stops with `nft flush ruleset`, which would also empty
-# netavark's table and cut every container off until each was restarted: on
-# nothing more than `systemctl restart nftables`. Stopping it removes this
-# table and only this table.
+# netavark's table and cut every container off until `podman network reload
+# --all` wrote it again: on nothing more than `systemctl restart nftables`.
+# Stopping it removes this table and only this table.
 persist() {
   install -d "$(dirname "${dropin}")"
   printf '%s\n' "${dropin_text}" >"${dropin}"

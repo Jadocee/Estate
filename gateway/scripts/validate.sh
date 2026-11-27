@@ -4605,7 +4605,7 @@ fi
 # nftables.service stops, and so is try-restarted by every nftables upgrade,
 # with Debian's `flush ruleset` unless dmz-setup.sh's drop-in replaces it. The
 # stop must remove exactly the tables gateway.nft owns, and no script or
-# nftables file may flush the whole ruleset: netavark's tables and the bouncer's
+# nftables file may flush the whole ruleset: netavark's table and the bouncer's
 # bans are not ours.
 if ! nftstop="$(python3 - <<'STOPPY'
 import pathlib, re
@@ -4771,11 +4771,11 @@ def flushes(text):
 scripts = [f for f in sorted(pathlib.Path("scripts").glob("*.sh")) if f.name != "validate.sh"]
 for f in scripts + sorted(pathlib.Path("config").rglob("*.sh")) + [pathlib.Path("Makefile")]:
     for n in flushes(f.read_text()):
-        out.append("FAIL %s:%d flushes the whole ruleset, which takes netavark's tables and every ban" % (f, n))
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes netavark's table and every ban" % (f, n))
 for f in sorted(pathlib.Path("config").rglob("*.nft")) + sorted(pathlib.Path("config").rglob("*.nft.tmpl")):
     text = re.sub(r'"[^"]*"|#[^\n]*', lambda m: " " + "\n" * m.group().count("\n"), f.read_text())
     for m in flush.finditer(text):
-        out.append("FAIL %s:%d flushes the whole ruleset, which takes netavark's tables and every ban"
+        out.append("FAIL %s:%d flushes the whole ruleset, which takes netavark's table and every ban"
                    % (f, text.count("\n", 0, m.start()) + 1))
 print("\n".join(out + ["DONE"]))
 STOPPY

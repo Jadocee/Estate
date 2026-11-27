@@ -1871,14 +1871,14 @@ fi
 
 # Debian's nftables.service stops with `nft flush ruleset`, and its package
 # try-restarts the unit on every upgrade: unless dmz-setup.sh's drop-in replaced
-# that stop, an apt run takes netavark's tables and every ban above with it, and
+# that stop, an apt run takes netavark's table and every ban above with it, and
 # nothing says so until a route is found dead.
 if ! need systemctl; then
   skip "nftables.service's stop: systemctl is not available"
 else
   nftstop="$(systemctl show -p ExecStop --value nftables.service 2>/dev/null)"
   if [[ "${nftstop}" == *"flush ruleset"* ]]; then
-    bad "nftables.service still stops by flushing the whole ruleset, so an nftables upgrade takes netavark's tables and the bouncer's bans with it"
+    bad "nftables.service still stops by flushing the whole ruleset, so an nftables upgrade takes netavark's table and the bouncer's bans with it"
     printf '      sudo ./scripts/dmz-setup.sh installs the drop-in that stops it on the gateway'"'"'s tables alone\n'
   elif [[ "${nftstop}" == *"/etc/nftables-gateway-stop.nft"* ]] &&
        cmp -s "${ROOT}/config/static/nftables/gateway-stop.nft" /etc/nftables-gateway-stop.nft; then
