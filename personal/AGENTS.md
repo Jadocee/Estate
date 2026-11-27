@@ -20,10 +20,11 @@ private budgets agreeing on who owes whom.
 
 The gateway's design assumes two things about the VM that only the VM can
 enforce: that it answers the Pi and nothing else, and that what runs on it,
-a container started by hand on Docker's default bridge included, reaches
-nothing at home but the resolvers and, from the addresses it fixes,
-Authentik. Both are enforced here, each twice: by table inet personal on the
-VM, whose shape `validate.sh` holds before it is loaded (section 3,
+a container the stack's account starts by hand included, reaches nothing at
+home but the resolvers and, from the addresses it fixes, Authentik. Both are
+enforced here: by table inet personal on the VM and table inet
+personal_netns inside the network namespace of the account the stack runs
+as, whose models `validate.sh` walks before they are loaded (section 3,
 invariant 16), and by Proxmox's firewall around it. Everything here is the
 household's finances and their history, so a third concern runs through what
 follows: each app's own way round Authentik is shut, and the data leaves the
@@ -36,10 +37,11 @@ VM only encrypted.
       openGym, its web container and its server, behind the `gym` profile.
       Every image pinned, every container with `no-new-privileges` and
       `cap_drop: ALL`, and none but Wallos and linkding adding a capability
-- [x] Published ports admitted from the Pi only, filtered in `forward`
+- [x] Published ports admitted from the Pi only, in the VM's input chain,
+      where the account's relay listens
 - [x] Declared networks with pinned bridge names, undeclared bridges dropped,
-      and inter-container traffic off on the two outward networks, by Docker's
-      option and by the firewall
+      and inter-container traffic off on the two outward networks, by the
+      namespace's table
 - [x] Egress per network: the internet on `personal_direct`, nothing
       elsewhere, each exception keyed to a fixed address that `validate.sh`
       ties to the stack and the firewall both ways
@@ -73,17 +75,17 @@ VM only encrypted.
       `validate.sh`. Not run on a Proxmox host (section 7)
 - [x] `validate.sh` and `smoke.sh`, each check seen to fail but the smoke
       branches section 7, item 31, lists (section 8)
-- [x] No container reaches a published port at `VM_PERSONAL_HOST`: the
-      forward chain drops every DNAT'd connection but the Pi's, which
-      `firewall.sh` and `validate.sh` require and `smoke.sh` probes. Run in
-      stand-ins, not on the VM (section 7, item 1)
-- [x] Installed and run whole in a stand-in house, as `personal` itself:
-      every egress class, the LAN's way in, each sign-in, the ledger, a
-      backup, the drill and a restore (section 8). Not on a VM, and with no
-      systemd, Proxmox or Authentik (section 7)
-- [x] `docker0` held to `personal_direct`'s rule, the resolvers and the
-      internet. `daemon.json` merged, never replaced. Monica's mail on 465 by
-      default (section 5)
+- [x] No container reaches a published port at `VM_PERSONAL_HOST`: asked for
+      there, it meets the namespace's own copy of that address, where nothing
+      listens, which `smoke.sh` probes
+- [ ] Installed and run whole under Podman in a stand-in house, as
+      `personal` itself. Under Docker it was: every egress class, the LAN's
+      way in, each sign-in, the ledger, a backup, the drill and a restore
+      (section 8). Not on a VM, and with no systemd, Proxmox or Authentik
+      (section 7)
+- [x] What the account starts outside the declared networks held to the
+      resolvers, the Pi's 443 and the internet, by its UID. Monica's mail on
+      465 by default (section 5)
 - [x] Up's feed: each fed partner's settled Up transactions fetched by
       `up-fetch` on `personal_direct`, which holds no way into Actual, and
       imported by the job, which holds no Up token (invariant 18). Run end to
@@ -97,10 +99,11 @@ VM only encrypted.
 ## 2. Architecture
 
 ```
-Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, forward
-                                                 │ DNAT'd from @pi: accept
+Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, input
+                                                 │ from @pi to a published port: accept
                                                  │ anything else from LAN_IF: drop
-                                                 │ any other DNAT'd, a container's: drop
+                                                 ▼ the account's relay, into its namespace,
+                                                   where table inet personal_netns decides
                  ┌───────────────────────────────┴──────────────────────────┐
                  ▼                                                          ▼
  personal_direct, icc off                               personal_ingress, icc off
@@ -117,9 +120,9 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
  personal_people (internal): monica, monica-scheduler, monica-db.
  personal_apps (internal): actual, and the household job while it runs.
  personal_gym (internal): opengym, opengym-api.
- docker0, Docker's default bridge: an ad hoc docker run, and the household
-   job's build, held to DNS_SERVERS and the internet, as personal_direct,
-   and no other address at home.
+ the account's own sockets: an ad hoc podman run, and the household job's
+   build, through pasta, held by table inet personal's output chain to
+   DNS_SERVERS, the Pi's 443 and the internet, and no other address at home.
 ```
 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
@@ -142,55 +145,56 @@ openGym's 8383:8080.
 ## 3. Invariants: do not break these
 
 1. **Every published port binds to `VM_PERSONAL_HOST`, written
-   `${VM_PERSONAL_HOST:?...}:HOST:CONTAINER`**, and only the forward chain
+   `${VM_PERSONAL_HOST:?...}:HOST:CONTAINER`**, and only the input chain
    decides who reaches it. `validate.sh` fails a port on any other address,
    in any other form (which the gateway's parity cannot read) or published
    twice, and a `VM_PERSONAL_HOST` that is not a private LAN host's address
    or that sits inside `ADMIN_SUBNET` or `PERSONAL_RANGE`.
-2. **A published port is filtered in `forward`, never in `input`.** Docker
-   DNATs it before routing, so it never reaches `input`: a rule there reads
-   as protection and enforces nothing. This is the gateway's invariant 11,
-   and the media VM's 2. After the Pi's accept and the LAN's drop, the
-   chain drops every other DNAT'd connection, unconditionally and before
-   anything else accepts: a container that opens a port at the VM's own
-   address is DNAT'd and forwarded from its bridge like the Pi's, and
-   Docker accepts it from any bridge, round the gateway's forward
-   authentication. `firewall.sh` refuses to keep a ruleset without that
-   drop below the Pi's accept, and `validate.sh` fails it missing,
-   narrowed, ahead of the Pi's accept, or behind any accept but one of
-   replies alone (`ct state established,related`) and the `LAN_IF` rules:
-   an accept of `ct state new` admits as much as one with no match.
+2. **A published port is the account's relay, admitted in `input` from the
+   Pi alone.** Each is the account's own listener on `VM_PERSONAL_HOST`,
+   which relays it into its container inside the account's namespace, so
+   the VM forwards nothing, and its forward chain drops everything. This is
+   the rootless form of the gateway's invariant 11, and of the media VM's 2,
+   where the port is DNAT'd and filtered in `forward`. A container that asks
+   for a published port at the VM's own address meets the namespace's own
+   copy of that address, which pasta gives it, where nothing listens, so it
+   goes round no forward authentication. `validate.sh` walks both tables and
+   fails any flow from `LAN_IF` that reaches a published port from any
+   address but the Pi's, and any the VM would route.
 3. **Networks are external, declared once** in `PERSONAL_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
-   Every service declares its networks. Compose's project default network
-   is an undeclared bridge, and is dropped. `validate.sh` compares the list
-   with the stacks, the template and the networks Docker holds, and
-   `host-prep.sh` recreates one that differs while nothing is attached.
+   Every service declares its networks. The project's default network is an
+   undeclared bridge, and is dropped. No network has a name service: each
+   backend is found by a hosts line at its fixed address (invariant 6).
+   `validate.sh` compares the list with the stacks, the templates and the
+   networks the account's Podman holds, and `host-prep.sh` recreates one
+   that differs while nothing is attached.
 4. **Inter-container traffic is off on `personal_direct` and
-   `personal_ingress`, twice**: `host-prep.sh` makes both with
-   `com.docker.network.bridge.enable_icc=false`, and table inet personal
-   drops each bridge's traffic to itself. `validate.sh` ties the `icc`
-   column to the template's drops both ways and to Docker's networks, and
-   requires the option in `host-prep.sh`. `smoke.sh` probes every
+   `personal_ingress`**: Podman has no option against it, so table inet
+   personal_netns drops each bridge's traffic to itself, with `br_netfilter`
+   loaded, which the namespace inherits. `validate.sh` ties the `icc` column
+   to the namespace template's drops both ways. `smoke.sh` probes every
    neighbour's port, Wallos's unpublished 9000 included, from a dynamic
    address.
 5. **Every exception in the firewall is keyed to a fixed address**, below
    its network's dynamic range, set by the service's `ipv4_address`,
-   declared in `PERSONAL_FIXED` and written literally in the template.
+   declared in `PERSONAL_FIXED` and written literally in the namespace's
+   template.
    `validate.sh` ties the three together both ways, reading the template as
    nft lists it, holds the exception to the Pi's 443 to the four apps
    that sign in through Authentik, and fails any accept towards the LAN,
    from a network other than `personal_direct`, that names no fixed source
    address. `smoke.sh` proves each from inside the container that holds it.
-6. **`userland-proxy: false` and `dns: DNS_SERVERS` in `daemon.json`**,
-   merged into it by `host-prep.sh`, which sets its own five keys whole,
-   keeps every other key the owner set and refuses a file it cannot read
-   (section 5). With the userland proxy, a connection arrives
-   from the bridge's address instead of the Pi's, and the one accept in the
-   forward chain stops matching. With no `dns` there, Docker's resolver asks
-   the host's servers from the host's own namespace and table inet
-   personal never sees a lookup, so every network could resolve. `smoke.sh`
-   fails a running `docker-proxy`, and a dynamic address on
+6. **No network has a name service, and the Pi is admitted before the
+   relay.** Each network is made with no name service, so each container
+   asks `DNS_SERVERS` itself, from its own address, where the namespace's
+   table judges it, and finds its backend by a hosts line at the backend's
+   fixed address. Podman's aardvark-dns would answer NXDOMAIN for every
+   outside name on an internal network, and resolve the rest from the
+   host's own namespace, where no table sees who asked, so every network
+   could resolve. The account's relay takes each connection to a published
+   port, so its container sees the relay's address, and only the VM's input
+   chain sees the Pi. `smoke.sh` fails a dynamic address on
    `personal_ingress` that resolves.
 7. **Each app's sign-in is pinned in its stack file**, never left to its UI
    or its defaults. `validate.sh` holds every pinned setting to its value
@@ -230,9 +234,10 @@ openGym's 8383:8080.
     `BACKUP_AGE_RECIPIENT`, which `validate.sh` requires. `backup.sh` fails
     a night it could not encrypt it, after writing the archive with the
     variable names alone.
-13. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
-    `firewall.sh` replaces table inet personal and nothing else, and
-    restores only that table on revert. Its drop-in stops
+13. **Never `nft flush ruleset`.** netavark's rules are in a table of its
+    own, inside the account's namespace beside table inet personal_netns.
+    `firewall.sh` replaces table inet personal and that one, and nothing
+    else, and restores only the VM's on revert. Its drop-in stops
     `nftables.service` with a delete of this table alone. `validate.sh`
     reads the rendered file's statements as nft's scanner does and fails
     any but `table inet personal`, `delete table inet personal` and then the
@@ -252,29 +257,26 @@ openGym's 8383:8080.
     with both policies read as ACCEPT, and holds its internet to the
     complement of table inet personal's private set. `smoke.sh` fails while
     the host does not enforce it.
-16. **table inet personal keeps its shape, which `validate.sh` reads** from
-    the rendered template as nft lists it in a scratch namespace, where it
-    is the only table the file makes (invariant 13). The input chain drops
-    by policy and accepts nothing but replies, loopback, the listed ICMP,
-    DHCP's answer and SSH on `LAN_IF` from `@ssh_from`, which holds the Pi
-    and `ADMIN_SUBNET` alone. No chain jumps, and there is no
-    third. The forward chain accepts the Pi's DNAT'd connections, `@pi`
-    being `PI_LAN_IP` alone, and then drops everything else from `LAN_IF`,
-    with no accept ahead of that drop that could take a LAN packet. What
-    each declared bridge and `docker0` sends out of `LAN_IF` ends in a
-    drop, of every private address from `personal_direct` and `docker0` and
-    of everything from the rest, with nothing accepted ahead of it but DNS
-    to `@resolvers`, which is `DNS_SERVERS`, a public address, from the rest
-    on tcp 465 and 587 alone, and the Pi's 443, never from `docker0`. No
-    verdict map, which it does not read, decides anywhere. A named set of
-    interfaces, protocols, ports or states is read as able to hold anything,
-    so it narrows no accept and stands for none of these drops. Invariant 5
-    holds each exception's source, which the shape leaves open.
-    Both undeclared-bridge drops name exactly `LAN_IF` and the five
-    bridges. `firewall.sh --check` compares the loaded table with whatever
-    the template says and `smoke.sh` cannot see the LAN's side from the VM,
-    so without this an edit that let the LAN or SSH in would pass every
-    check here and meet Proxmox's firewall alone (section 7, item 32).
+16. **Both tables keep their model, which `validate.sh` walks** from the
+    rendered templates as nft lists them in a scratch namespace, where each
+    is the only table its file makes (invariant 13), every chain on a hook
+    seeing each new connection, as the kernel evaluates them. table inet
+    personal: the input chain drops by policy and accepts nothing but
+    replies, loopback, the listed ICMP, DHCP's answer, SSH on `LAN_IF` from
+    `@ssh_from`, which holds the Pi and `ADMIN_SUBNET` alone, and the Pi to
+    the published ports. Nothing is routed. The output chain holds the
+    account's UID to DNS through `@resolvers`, which is `DNS_SERVERS`, the
+    Pi's 443 and the internet, and nothing else at home. table inet
+    personal_netns: `personal_direct` to `DNS_SERVERS` and the internet, and
+    the Pi's 443 from the Authentik clients' addresses alone,
+    `personal_ingress` to its three exceptions alone, the internal networks
+    nothing out, no neighbour on an outward network, nothing across
+    networks, and an undeclared bridge, Podman's `podman0` among them,
+    nothing. Invariant 5 holds each exception's source. `firewall.sh
+    --check` compares the loaded tables with whatever the templates say and
+    `smoke.sh` cannot see the LAN's side from the VM, so without this an edit
+    that let the LAN or SSH in would pass every check here and meet
+    Proxmox's firewall alone (section 7, item 32).
 17. **The household job changes no transaction but its own, and writes them
     only through the awaited `transactions-batch-update`.** Beside the
     model `make household` converges (the IOU account, the `Shared` group
