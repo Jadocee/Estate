@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
+    image: docker.io/amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -126,7 +126,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
+    image: docker.io/timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]
@@ -224,7 +224,7 @@ services:
   # container's environment. Docker reaches it through dashboard-socket-proxy
   # below instead (AGENTS.md §5).
   homepage:
-    image: gethomepage/homepage:v2.8.0@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18
+    image: docker.io/gethomepage/homepage:v2.8.0@sha256:019d8f063a7299e7c1c51ee4a70b692291809af3244894fbec2c2ac7d1f71b18
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:
