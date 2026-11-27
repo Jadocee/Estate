@@ -980,6 +980,13 @@ fi
 RENDERED="$(mktemp -d)" || { echo "FAIL  cannot create a scratch directory" >&2; exit 1; }
 [[ -d "${RENDERED}" ]] || { echo "FAIL  scratch directory missing" >&2; exit 1; }
 trap 'rm -rf "${RENDERED}"' EXIT
+# The model as JSON, rendered once a run: every check below that reads it
+# whole reads this copy, empty as a failed render's output is.
+compose_json() {
+  [[ -e "${RENDERED}/.model.json" ]] ||
+    compose config --format json >"${RENDERED}/.model.json" 2>/dev/null || : >"${RENDERED}/.model.json"
+  cat "${RENDERED}/.model.json"
+}
 
 if RENDER_SRC="${ROOT}/config/templates" RENDER_OUT="${RENDERED}" \
    RENDER_TREES="traefik squid vector crowdsec security-txt homepage nftables network bouncer keepalived uptime-kuma" \
@@ -1218,7 +1225,7 @@ fi
 # each request. The server mounts nothing else, runs as nobody with no
 # capabilities, and publishes no port: Traefik is its only way in.
 if command -v python3 >/dev/null; then
-  sectxt_model="$(compose config --format json 2>/dev/null | ROOT="${ROOT}" python3 -c '
+  sectxt_model="$(compose_json | ROOT="${ROOT}" python3 -c '
 import json, os, sys
 try:
     services = json.load(sys.stdin)["services"]
@@ -1282,7 +1289,7 @@ fi
 # tile leads is checked with the routes, and its Docker host and container
 # list with the stacks, below.
 if python3 -c 'import yaml' 2>/dev/null; then
-  compose config --format json >"${RENDERED}/homepage.json" 2>/dev/null
+  compose_json >"${RENDERED}/homepage.json"
   homepage="$(DOMAIN="${DOMAIN}" python3 - "${RENDERED}/homepage.json" "${ROOT}" "${RENDERED}" 2>&1 <<'HOMEPAGEPY'
 import glob, json, os, re, sys, yaml
 from urllib.parse import urlsplit
@@ -1614,7 +1621,7 @@ fi
 # production: an empty ipAllowList or ACL is not a visible failure.
 if command -v python3 >/dev/null; then
   mapfile -t render_env < <(
-    compose config --format json 2>/dev/null |
+    compose_json |
     python3 -c '
 import json, sys
 try:
@@ -1680,7 +1687,7 @@ fi
 # itself by naming a crawler in its own PTR record (seo-bots-whitelist).
 if command -v python3 >/dev/null; then
   crowdsec_problems="$(
-    compose config --format json 2>/dev/null |
+    compose_json |
     DMZ_SUBNET="${DMZ_SUBNET:-}" python3 -c '
 import ipaddress, json, os, re, sys
 rendered, tmpl = sys.argv[1], sys.argv[2]
@@ -1840,7 +1847,7 @@ fi
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up. The
 # lock is the point.
 if command -v python3 >/dev/null; then
-  compose config --format json >"${RENDERED}/dozzle.json" 2>/dev/null
+  compose_json >"${RENDERED}/dozzle.json"
   dozzle_setup="$(python3 - "${RENDERED}/dozzle.json" "${ROOT}" 2>&1 <<'DOZZLEPY'
 import json, os, sys
 
@@ -2088,7 +2095,7 @@ fi
 SOCKET_PROXY_TAG=v0.5.0
 SOCKET_PROXY_TEMPLATE_SHA256=2de85de4cac6c8ae93de8be68d69b655533a77e1f5170b625e0eed4b126e8b4d
 if command -v python3 >/dev/null; then
-  compose config --format json >"${RENDERED}/socket-proxy.json" 2>/dev/null
+  compose_json >"${RENDERED}/socket-proxy.json"
   proxycheck="$(python3 - "${RENDERED}/socket-proxy.json" config/static/socket-proxy/haproxy.cfg.template \
                 "${ROOT}" "${SOCKET_PROXY_TAG}" "${SOCKET_PROXY_TEMPLATE_SHA256}" 2>&1 <<'PROXYPY'
 import hashlib, json, os, re, sys
@@ -2289,7 +2296,7 @@ fi
 # and the booleans count only as the exact string "true".
 if command -v python3 >/dev/null; then
   wgeasy="$(
-    compose config --format json 2>/dev/null |
+    compose_json |
     WG_SUBNET="${WG_SUBNET:-}" python3 -c '
 import json, os, re, sys
 try:
@@ -2350,7 +2357,7 @@ fi
 # its setup wizard suggests the admin port Traefik routes to, since the wizard's
 # own default, 80, leaves dns.DOMAIN answering 502 and the container unhealthy.
 if command -v python3 >/dev/null; then
-  compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
+  compose_json >"${RENDERED}/.compose.json"
   dnsnet="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'DNSNETPY'
 import ipaddress, json, os, re, sys
 
