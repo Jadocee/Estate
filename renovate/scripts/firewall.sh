@@ -4,7 +4,7 @@
 # that still works. Any failure or signal before then also puts it back. The
 # apps VM's script, for this VM's table.
 #
-#   --check   render and check only; exit 0 when it matches what is loaded
+#   --check   render and check only. Exit 0 when it matches what is loaded
 #             and what the next boot loads
 #
 # Only table inet renovate is ever touched. Docker's own tables sit beside it
@@ -31,7 +31,7 @@ command -v nft >/dev/null || { echo "Install nftables: apt install nftables" >&2
 refused="$(firewall_values)"
 if [[ -n "${refused}" ]]; then
   printf '%s\n' "${refused}" >&2
-  echo "These go into table inet renovate as written - correct .env. Nothing was changed." >&2
+  echo "These go into table inet renovate as written: correct .env. Nothing was changed." >&2
   exit 1
 fi
 
@@ -67,7 +67,7 @@ at_boot=false
 [[ "${unit}" == enabled && "$(cat "${dropin}" 2>/dev/null)" == "${dropin_text}" ]] && at_boot=true
 
 if ${in_force} && ${on_disk} && ${at_boot}; then
-  echo "table inet renovate is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot - nothing to do."
+  echo "table inet renovate is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot: nothing to do."
   exit 0
 fi
 if [[ "${mode}" == "check" ]]; then
@@ -89,7 +89,7 @@ if [[ "${mode}" == "check" ]]; then
 fi
 
 # Debian's unit stops with `nft flush ruleset`, which would also empty
-# Docker's tables and cut every container off until Docker restarted - on
+# Docker's tables and cut every container off until Docker restarted: on
 # nothing more than `systemctl restart nftables`. Stopping it removes this
 # table and only this table.
 persist() {
@@ -97,7 +97,7 @@ persist() {
   printf '%s\n' "${dropin_text}" >"${dropin}"
   systemctl daemon-reload
   systemctl enable --quiet nftables
-  echo "Persisted to /etc/nftables.conf; nftables.service loads it at boot."
+  echo "Persisted to /etc/nftables.conf. nftables.service loads it at boot."
 }
 # The table in force is already this one, so there is nothing to keep or
 # revert: only the boot side is missing.
@@ -127,7 +127,7 @@ nft -f "${candidate}"
 # SIGPIPE, and under pipefail a ruleset that is right would read as wrong.
 input="$(nft list chain inet renovate input)"
 grep -q 'ip saddr @ssh_from tcp dport 22 accept' <<<"${input}" || {
-  echo "The applied ruleset lacks SSH's accept - refusing to keep it." >&2
+  echo "The applied ruleset lacks SSH's accept: refusing to keep it." >&2
   false
 }
 

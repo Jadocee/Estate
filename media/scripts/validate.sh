@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Pre-flight checks. Run before every change, not just the first; setup.sh
+# Pre-flight checks. Run before every change, not just the first. setup.sh
 # runs it before it touches the host.
 #
 # Every check here enforces something AGENTS.md records, and each one can
 # fail: a check that could not run says so and never counts as a pass. Do not
-# disable a check to make a change pass; change the check, and say why in
+# disable a check to make a change pass. Change the check, and say why in
 # AGENTS.md.
 set -uo pipefail
 
@@ -15,7 +15,7 @@ fail=0
 pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
-# A Python check's lines, each OK, FAIL or NOTE and the message; anything
+# A Python check's lines, each OK, FAIL or NOTE and the message. Anything
 # else, a traceback say, fails by name, and a check that printed nothing
 # was not run.
 report() {
@@ -34,7 +34,7 @@ report() {
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
-[[ -f .env ]] || { bad ".env is missing - cp .env.example .env, then fill it in"; exit 1; }
+[[ -f .env ]] || { bad ".env is missing: cp .env.example .env, then fill it in"; exit 1; }
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
@@ -42,7 +42,7 @@ command -v python3 >/dev/null || { bad "python3 is required for the checks below
 # Compose reads more than KEY=value, and load_env reads nothing else. A quoted
 # value, whitespace around it or around '=', a ' #' comment, a carriage return
 # or an 'export' is one value in every container and another, or none, in
-# every script - the gateway's validate.sh makes the same check for the same
+# every script: the gateway's validate.sh makes the same check for the same
 # reason. '$' is refused outright: Compose interpolates it and load_env does
 # not.
 envsyntax="$(python3 - .env <<'ENVPY'
@@ -78,7 +78,7 @@ ENVPY
 if [[ "${envsyntax}" == CLEAN ]]; then
   pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
 else
-  bad ".env has lines Compose and the scripts read differently - write each as KEY=value, unquoted:"
+  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -95,7 +95,7 @@ for raw in open(sys.argv[1]):
     if m:
         env[m.group(1)] = m.group(2)
 # The five values the firewall is rendered from are judged by lib.sh's
-# firewall_values, which firewall.sh runs too; below they are only related to
+# firewall_values, which firewall.sh runs too. Below they are only related to
 # the rest.
 out = ["FAIL " + line for line in os.environ["FIREWALL_VALUES"].splitlines()]
 def fail(msg): out.append("FAIL " + msg)
@@ -147,7 +147,7 @@ elif vm and (vm.is_unspecified or vm.is_loopback or vm.is_link_local or vm.is_re
 # The gateway refuses the same overlap from its side: the Pi masquerades to
 # PI_LAN_IP, and chain-admin must not admit the host it protects.
 if admin and vm and vm in admin:
-    fail(f"ADMIN_SUBNET {admin} contains VM_MEDIA_HOST - the gateway's validate.sh rejects that too")
+    fail(f"ADMIN_SUBNET {admin} contains VM_MEDIA_HOST: the gateway's validate.sh rejects that too")
 
 for k in ("PUID", "PGID"):
     if not re.fullmatch(r"[1-9][0-9]{2,5}", env.get(k, "")):
@@ -163,11 +163,11 @@ def within(path, root):
     return path == root or path.startswith(root + "/")
 data, config, dest = (env.get(k, "") for k in ("DATA_ROOT", "CONFIG_ROOT", "BACKUP_DEST"))
 if data and config and (within(config, data) or within(data, config)):
-    fail("DATA_ROOT and CONFIG_ROOT are one tree or nested; the library would be inside the backup, or the reverse")
+    fail("DATA_ROOT and CONFIG_ROOT are one tree or nested. The library would be inside the backup, or the reverse")
 if dest and config and within(dest, config):
-    fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole - each archive would hold every earlier one")
+    fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole, each archive would hold every earlier one")
 if dest and data and within(dest, data):
-    fail(f"BACKUP_DEST={dest!r} is inside DATA_ROOT, which every *arr mounts whole - each would read every app's keys")
+    fail(f"BACKUP_DEST={dest!r} is inside DATA_ROOT, which every *arr mounts whole, each would read every app's keys")
 # backup.sh's prune, the drill's choice and the sweep of a killed run's files
 # each list it with find, which does not follow a link it starts from.
 if dest and os.path.islink(dest.rstrip("/")):
@@ -200,16 +200,16 @@ remote = env.get("BACKUP_OFFBOX_REMOTE", "")
 if remote:
     name, colon, _ = remote.partition(":")
     if not recipient:
-        fail("BACKUP_OFFBOX_REMOTE is set without BACKUP_AGE_RECIPIENT - schedule.sh installs no push, so nothing"
+        fail("BACKUP_OFFBOX_REMOTE is set without BACKUP_AGE_RECIPIENT: schedule.sh installs no push, so nothing"
              " leaves the VM, and backup-push.sh sends nothing off it in the clear")
     if not colon:
-        fail("BACKUP_OFFBOX_REMOTE has no 'remote:' before its path - a bare path is a directory on this VM, the"
+        fail("BACKUP_OFFBOX_REMOTE has no 'remote:' before its path. A bare path is a directory on this VM, the"
              " one place an off-box copy must not be")
     elif not re.fullmatch(r"[A-Za-z0-9_.](?:[A-Za-z0-9_. -]*[A-Za-z0-9_.-])?", name):
-        fail("BACKUP_OFFBOX_REMOTE is not a remote named in root's rclone.conf - an inline connection string or a"
+        fail("BACKUP_OFFBOX_REMOTE is not a remote named in root's rclone.conf: an inline connection string or a"
              " ',key=value' override puts the credential in rclone's command line and the journal: sudo rclone config")
     elif recipient and not shutil.which("rclone"):
-        note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here - backup-push.sh cannot push: sudo apt"
+        note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here: backup-push.sh cannot push: sudo apt"
              " install rclone")
 else:
     note("BACKUP_OFFBOX_REMOTE is empty: every archive is on the Proxmox host's HDD, where it undoes a mistake made"
@@ -231,7 +231,7 @@ if provider == "custom":
 if env.get("VPN_PORT_FORWARDING") not in ("on", "off"):
     fail("VPN_PORT_FORWARDING must be on or off")
 if env.get("VPN_PORT_FORWARDING") == "on" and env.get("FIREWALL_VPN_INPUT_PORTS"):
-    fail("VPN_PORT_FORWARDING=on and FIREWALL_VPN_INPUT_PORTS are two answers to one question; choose one")
+    fail("VPN_PORT_FORWARDING=on and FIREWALL_VPN_INPUT_PORTS are two answers to one question. Choose one")
 if env.get("FIREWALL_VPN_INPUT_PORTS") and env.get("TORRENT_PORT") != env.get("FIREWALL_VPN_INPUT_PORTS"):
     fail("a static forwarded port must also be qBittorrent's: set TORRENT_PORT to FIREWALL_VPN_INPUT_PORTS")
 for s in filter(None, (x.strip() for x in env.get("FIREWALL_OUTBOUND_SUBNETS", "").split(","))):
@@ -243,7 +243,7 @@ for s in filter(None, (x.strip() for x in env.get("FIREWALL_OUTBOUND_SUBNETS", "
     if net.prefixlen != 32:
         fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is not a /32 - a download client gets one host, never a range")
     if pi and pi in net or any(r in net for r in resolvers):
-        fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is a resolver - the namespace would have a DNS path outside the tunnel")
+        fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is a resolver: the namespace would have a DNS path outside the tunnel")
 
 # --- secrets --------------------------------------------------------------------
 for k in ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY"):
@@ -251,11 +251,11 @@ for k in ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "LIDARR_API_KE
         fail(f"{k} is not 32 lowercase hex characters, the form the *arrs generate")
 keys = [env.get(k) for k in ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY") if env.get(k)]
 if len(keys) != len(set(keys)):
-    fail("two *arr API keys are the same; each app must be revocable on its own")
+    fail("two *arr API keys are the same. Each app must be revocable on its own")
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
-    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits - qBittorrent 5.3.1 refuses any other shape")
+    fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits: qBittorrent 5.3.1 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
     fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
@@ -302,7 +302,7 @@ for p in profiles:
     elif p == "ldap":
         fail("COMPOSE_PROFILES names 'ldap', and the LDAP outpost is gone: Jellyfin signs in through single sign-on, devices by Quick Connect")
     elif p not in known:
-        fail(f"COMPOSE_PROFILES names {p!r}, which no service carries - a typo starts nothing and says nothing")
+        fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
 if "janitorr" in profiles:
     need = ["JELLYFIN_API_KEY", "JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD"]
     need += ["SEERR_API_KEY"] if "requests" in profiles else []
@@ -340,7 +340,7 @@ if "homarr" in profiles:
              " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
     if not env.get("HOMARR_API_KEY"):
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
-# qui's account is made from these before it first serves anyone; create-user
+# qui's account is made from these before it first serves anyone. create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
 # v1.37.0), and refuses one shorter than 8 characters. Its session secret is
 # host-prep.sh's to write out, and nothing reads it with the profile off.
@@ -353,7 +353,7 @@ if "qui" in profiles:
     if env.get("QUI_USER") and env["QUI_USER"] != env["QUI_USER"].strip():
         fail("QUI_USER begins or ends with a space, which qui trims from the account it makes")
     if env.get("QUI_PASSWORD") and (len(env["QUI_PASSWORD"]) < 8 or re.search(r"\s", env["QUI_PASSWORD"])):
-        fail("QUI_PASSWORD is shorter than 8 characters or holds whitespace - qui's create-user reads one word"
+        fail("QUI_PASSWORD is shorter than 8 characters or holds whitespace: qui's create-user reads one word"
              " of at least 8")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
@@ -445,11 +445,11 @@ for f in files:
     if f and not os.path.isfile(f):
         fail(f"COMPOSE_FILE names {f}, which does not exist")
 if "compose.gpu-intel.yaml" in files and "compose.gpu-nvidia.yaml" in files:
-    fail("COMPOSE_FILE names both GPU files; a VM passes one kind through")
+    fail("COMPOSE_FILE names both GPU files. A VM passes one kind through")
 
 # --- transcoding on an NVIDIA card ------------------------------------------------
 # jellyfin-transcode.sh proves each name on the card before Jellyfin is told of
-# it; these are the names it knows. A 10-bit or range-extension name widens a
+# it. These are the names it knows. A 10-bit or range-extension name widens a
 # codec Jellyfin already decodes there, and H.264 is what it always encodes.
 if "compose.gpu-nvidia.yaml" in files:
     names = {"JELLYFIN_HW_DECODE": ("h264", "hevc", "hevc-10bit", "hevc-rext", "hevc-rext-12bit", "mpeg2video",
@@ -511,16 +511,16 @@ fi
 # and only the one with this .env holds the '#% else' its profiles choose.
 # Decluttarr parses them with PyYAML, and Janitorr with SnakeYAML, PyYAML's
 # port to Java, which Spring sets to refuse a key given twice. PyYAML keeps
-# the last, so the loader below refuses it too; yq, where PyYAML is
+# the last, so the loader below refuses it too. yq, where PyYAML is
 # missing, does not.
 if python3 -I -c 'import yaml' 2>/dev/null; then
   yaml_with=pyyaml
 elif command -v yq >/dev/null; then
   yaml_with=yq
-  note "PyYAML is not installed here - yq parsed the rendered decluttarr and janitorr configurations, and did NOT look for a key given twice, which Janitorr refuses: sudo apt install python3-yaml"
+  note "PyYAML is not installed here: yq parsed the rendered decluttarr and janitorr configurations, and did NOT look for a key given twice, which Janitorr refuses: sudo apt install python3-yaml"
 else
   yaml_with=none
-  note "neither PyYAML nor yq is installed here - the rendered decluttarr and janitorr configurations were NOT parsed as YAML: sudo apt install python3-yaml"
+  note "neither PyYAML nor yq is installed here: the rendered decluttarr and janitorr configurations were NOT parsed as YAML: sudo apt install python3-yaml"
 fi
 for tree in real all; do
   label="with this .env"
@@ -577,7 +577,7 @@ try:
 except tomllib.TOMLDecodeError as e:
     sys.exit("is not valid TOML: %s" % e)
 if (conf.get("webserver") or {}).get("listen_addr") != "":
-    sys.exit("has no empty [webserver] listen_addr - Unpackerr would serve its API on 0.0.0.0:5656, its configuration"
+    sys.exit("has no empty [webserver] listen_addr: Unpackerr would serve its API on 0.0.0.0:5656, its configuration"
              " and the *arrs' keys behind it, and log a new password at every start")
 if conf.get("keep_history") != 0:
     sys.exit("keeps history, keep_history not 0 - Unpackerr would write it beside the read-only /config at every"
@@ -610,13 +610,13 @@ DRIFT
 
 # --- the firewall -----------------------------------------------------------
 # nft -c needs a netlink socket even to parse. An unprivileged user namespace
-# is enough on Debian 13; otherwise root, or passwordless sudo.
+# is enough on Debian 13. Otherwise root, or passwordless sudo.
 nft_file="${work}/real/nftables/media.nft"
 : > "${work}/nft.json"
 if [[ ! -f "${nft_file}" ]]; then
-  bad "the firewall did not render - its syntax was NOT checked"
+  bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
-  note "nft is not installed here - the firewall's syntax was NOT checked"
+  note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
     nft_out="$(nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
@@ -629,7 +629,7 @@ else
   fi
   case "${nft_rc}" in
     0) pass "the firewall parses (nft -c)" ;;
-    200) note "the firewall's syntax was NOT checked - nft -c needs root, a user namespace or sudo" ;;
+    200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
   # The rules as nft reads them, for the checks below: 172.30.1.53/32,
@@ -703,7 +703,7 @@ while i < len(text):
 said = [s for s in said + [" ".join("".join(now).split())] if s]
 head, block = ["table inet media", "delete table inet media"], "table inet media { ... }"
 if said[:2] != head or len(said) < 3 or set(said[2:]) != {block}:
-    print("FAIL the rendered firewall must replace table inet media and do nothing else - table inet media,"
+    print("FAIL the rendered firewall must replace table inet media and do nothing else: table inet media,"
           " delete table inet media, then the table - and it reads: " + "; ".join(said))
 else:
     print("OK the firewall's file replaces table inet media and touches no other table")
@@ -735,9 +735,9 @@ fi
 #               and docker0, of everything from the rest. Nothing is
 #               accepted ahead of it but its network's exceptions: from
 #               media_vpn the tunnel's UDP to a public address on
-#               VPN_ENDPOINT_PORT; from media_direct DNS to DNS_SERVERS, the
-#               internet and Jellyfin's Pi 443; from media_ingress Homarr's
-#               Pi 443; from docker0 DNS and the internet. An exception to
+#               VPN_ENDPOINT_PORT. From media_direct DNS to DNS_SERVERS, the
+#               internet and Jellyfin's Pi 443. From media_ingress Homarr's
+#               Pi 443. From docker0 DNS and the internet. An exception to
 #               the Pi's 443 names the fixed addresses it is for, which the
 #               invariants below tie to their services
 #   docker0     reaches no container: what it sends anywhere but LAN_IF is
@@ -746,8 +746,8 @@ fi
 #               naming exactly LAN_IF and the declared bridges, and nothing
 #               that hands one the LAN, or hands it anything but the Pi's,
 #               accepted ahead of them
-#   tables      no table made by the file but this one; no chain but these
-#               two; no jump, goto, queue or verdict map, and no named set
+#   tables      no table made by the file but this one. No chain but these
+#               two. No jump, goto, queue or verdict map, and no named set
 #               of interfaces, none of which this reads
 if [[ -s "${work}/nft.json" ]]; then
   shape="$(NETWORKS="$(printf '%s\n' "${MEDIA_NETWORKS[@]}")" \
@@ -766,10 +766,10 @@ for line in E["NETWORKS"].splitlines():
     declared[name] = bridge
 named = set(declared.values()) | {lan}
 # What each network may send out of LAN_IF ahead of its drop, by its class
-# (AGENTS.md section 2): wide, its drop is of private addresses alone, so
-# the internet passes; tunnel, the WireGuard tunnel's UDP to a public
-# address; dns, DNS to DNS_SERVERS; auth, Authentik on the Pi's 443 from
-# fixed addresses. docker0, Docker's default bridge, is held to
+# (AGENTS.md section 2). A wide network's drop is of private addresses
+# alone, so the internet passes. A tunnel network sends the WireGuard UDP to
+# a public address, a dns network DNS to DNS_SERVERS and an auth network
+# Authentik on the Pi's 443 from fixed addresses. docker0, Docker's default bridge, is held to
 # media_direct's class without Authentik.
 CLASSES = {"media_vpn": {"tunnel"}, "media_direct": {"wide", "dns", "auth"}, "media_ingress": {"auth"},
            "media_apps": set(), "media_db": set()}
@@ -793,7 +793,7 @@ def show(rule):
 # beside this one is loaded with it and read by nothing here.
 made = [f"table {t.get('family')} {t.get('name')}" for t in (i.get("table") for i in json.load(open(sys.argv[3]))["nftables"]) if t]
 if made != ["table inet media"]:
-    fail(f"the rendered firewall makes {', '.join(made) or 'no table'}, not table inet media alone - firewall.sh, and"
+    fail(f"the rendered firewall makes {', '.join(made) or 'no table'}, not table inet media alone: firewall.sh, and"
          " every boot, would load the rest, which nothing here reads")
 chains = {c["name"]: c for c in (i.get("chain") for i in listing) if c}
 sets = {s["name"]: s for s in (i.get("set") for i in listing) if s}
@@ -803,7 +803,7 @@ for item in listing:
         rules.setdefault(item["rule"].get("chain"), []).append(item["rule"])
 
 # A rule as its verdict, each thing it matches as (op, values), and whatever
-# else it does but count and log - a limit, a mangle - which narrows or
+# else it does but count and log (a limit, a mangle) which narrows or
 # changes it in a way this does not read, so it never passes for a shape.
 # A verdict map chooses its verdict packet by packet, so it is one too, and
 # one this does not read.
@@ -901,7 +901,7 @@ for chain in ("input", "forward"):
 # The sets the exceptions name, as .env renders them.
 got = spans("pi")
 if got != [(pi, pi)]:
-    fail(f"the firewall's set pi holds {listed(got or [])}, not PI_LAN_IP alone - every address in it reaches the"
+    fail(f"the firewall's set pi holds {listed(got or [])}, not PI_LAN_IP alone: every address in it reaches the"
          " published ports as Traefik does, round the gateway's forward authentication")
 got = spans("ssh_from")
 # auto-merge joins the Pi to ADMIN_SUBNET where the two touch, a Pi at .240
@@ -918,7 +918,7 @@ if not got or any(beyond(lo, hi) for lo, hi in got):
     fail(f"the firewall's set ssh_from holds {listed(got or [])}: SSH is for the Pi and ADMIN_SUBNET alone")
 got = spans("resolvers")
 if got is None or any(lo != hi for lo, hi in got) or {lo for lo, _ in got} != resolvers:
-    fail(f"the firewall's set resolvers holds {listed(got or [])}, not DNS_SERVERS - every address in it is reached"
+    fail(f"the firewall's set resolvers holds {listed(got or [])}, not DNS_SERVERS: every address in it is reached"
          " on 53 by media_direct and docker0")
 # What the way-out drops call home: the reserved ranges proxmox_firewall in
 # scripts/lib.sh leaves out of the internet, and no fewer.
@@ -985,7 +985,7 @@ def first(test):
     return next((i for i, (_, v, m, x) in enumerate(order) if v in ("drop", "reject") and not x and test(m)), None)
 defeats = {}
 def ahead(stop, test, what):
-    # Without the drop there is nothing to be ahead of; its absence has failed.
+    # Without the drop there is nothing to be ahead of. Its absence has failed.
     if stop is None:
         return
     for i, (r, v, m, x) in enumerate(order[:stop]):
@@ -1058,7 +1058,7 @@ for bridge in sorted(ways):
           + (" and ".join(allowed[c] for c in ("tunnel", "dns", "wide", "auth") if c in cls) or "nothing")
           + " may stand ahead of it")
 for bridge, r in unkeyed:
-    fail(f"the firewall's forward chain accepts the Pi's 443 from {bridge} with no fixed source address - every"
+    fail(f"the firewall's forward chain accepts the Pi's 443 from {bridge} with no fixed source address: every"
          f" container there inherits the exception: {show(r)}")
 
 # docker0 reaches no container: an ad hoc docker run is for the internet.
@@ -1098,7 +1098,7 @@ for key, way in (("iifname", "sends"), ("oifname", "is sent")):
 
 for i in sorted(defeats):
     r, what = defeats[i]
-    fail(f"the firewall's forward chain accepts, ahead of the drop of {'; of '.join(what)}: {show(r)}")
+    fail(f"the firewall's forward chain accepts, ahead of the drop of {'. Of '.join(what)}: {show(r)}")
 if not out:
     out.append(f"OK the firewall holds its shape: the VM answers SSH from the Pi and ADMIN_SUBNET alone, and hears"
                f" IPv6 echo replies on {lan}; {lan} reaches a container from the Pi alone, and no container reaches"
@@ -1110,15 +1110,15 @@ SHAPE
 )" || shape="FAIL the check stopped on the error above, so the firewall's shape was NOT checked"
   report "the firewall's shape" "${shape}"
 else
-  note "the firewall's shape was NOT checked - nft did not list it from a scratch namespace: its input chain, the LAN's way in, the drop of a container's connection to a published port, each bridge's way out and the drop of undeclared bridges"
+  note "the firewall's shape was NOT checked: nft did not list it from a scratch namespace: its input chain, the LAN's way in, the drop of a container's connection to a published port, each bridge's way out and the drop of undeclared bridges"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------
 # What make proxmox-firewall prints, walked as Proxmox evaluates it: past the
 # source filter, each rule of the direction in order, the first match
-# deciding, else the policy; a rule's addresses decide the family it exists
+# deciding, else the policy. A rule's addresses decide the family it exists
 # in. It holds the file to what docs/01-proxmox.md section 6 promises, and
-# smoke.sh proves the host enforces it; AGENTS.md section 8 records the file
+# smoke.sh proves the host enforces it. AGENTS.md section 8 records the file
 # read by Proxmox's own compiler and simulator. The internet the file lists
 # is held to the complement of the set table inet media calls private, so
 # the two firewalls agree on what is home.
@@ -1161,7 +1161,7 @@ for key, (value, why) in want.items():
     if options.get(key) != value:
         fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
 if sections.get("IPSET ipfilter-net0") != [str(vm)]:
-    fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_MEDIA_HOST alone - the VM may send as another address")
+    fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_MEDIA_HOST alone: the VM may send as another address")
 
 def addresses(value):
     nets = [net(a) for a in value.split(",")]
@@ -1284,7 +1284,7 @@ for proto, port in (("tcp", 22), ("tcp", 443), ("tcp", 8096), ("tcp", 7575), ("i
     expect(True, "IN", pi, vm, proto, port, "the Pi, to anything")
 # And every IPv4 address an IN rule names, at its edges, as a sender and as
 # where it sends: an accept keyed on one host at home, or on an address but
-# the VM's own - a broadcast, a container's routed through the VM - is
+# the VM's own (a broadcast, a container's routed through the VM) is
 # otherwise never met, the senders and the VM's address being a fixed few.
 named_in = {key: {a for r in rules if r["dir"] == "IN" for n in r.get(key, []) if n.version == 4 for a in edges(n)}
             for key in ("-source", "-dest")}
@@ -1328,7 +1328,7 @@ fi
 
 # --- Compose ----------------------------------------------------------------
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  bad "docker compose is not available - the stack was NOT checked"
+  bad "docker compose is not available: the stack was NOT checked"
 else
   if cfg_out="$(docker compose config -q 2>&1)"; then
     pass "docker compose config accepts the stack with this .env"
@@ -1354,7 +1354,7 @@ fi
 # --- invariants, on the fully resolved model --------------------------------
 # On the model COMPOSE_FILE starts, override files and all, and on
 # compose.yaml with the Intel file, which is held to them before COMPOSE_FILE
-# names it; each with every profile on.
+# names it. Each with every profile on.
 invariants() {
   NETWORKS="$(printf '%s\n' "${MEDIA_NETWORKS[@]}")" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
     PI_LAN_IP="${PI_LAN_IP:-}" DNS_SERVERS="${DNS_SERVERS:-}" \
@@ -1380,7 +1380,7 @@ for line in os.environ["NETWORKS"].splitlines():
 # Networks: all external, all declared, and the firewall names every bridge.
 for key, net in model.get("networks", {}).items():
     if not net.get("external"):
-        fail(f"network {key} is not external - host-prep.sh creates every network, with its bridge name pinned")
+        fail(f"network {key} is not external: host-prep.sh creates every network, with its bridge name pinned")
     elif net.get("name") not in declared:
         fail(f"network {net.get('name')} is not in MEDIA_NETWORKS in scripts/lib.sh")
 for name, (_, _, _, bridge) in declared.items():
@@ -1461,7 +1461,7 @@ for name, s in sorted(services.items()):
     where = f"service {name}"
     mode = s.get("network_mode")
     if not mode and (not s.get("networks") or "default" in s.get("networks", {})):
-        fail(f"{where} declares no networks, so Compose puts it on the project default - an undeclared bridge the firewall drops")
+        fail(f"{where} declares no networks, so Compose puts it on the project default: an undeclared bridge the firewall drops")
     if mode and mode not in ("service:gluetun", "none"):
         fail(f"{where} uses network_mode {mode}")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
@@ -1479,7 +1479,7 @@ for name, s in sorted(services.items()):
     # any case, with or without CAP_.
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
     if name != "gluetun" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
-        fail(f"{where} keeps NET_RAW, one of Docker's default capabilities - it could craft packets on every network"
+        fail(f"{where} keeps NET_RAW, one of Docker's default capabilities: it could craft packets on every network"
              " it shares; drop ALL, or NET_RAW")
     for c in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
         if (name, c) != ("gluetun", "NET_ADMIN"):
@@ -1516,7 +1516,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} image {image!r} is not media-{name}:{base_ref.rpartition(':')[2]}, the release"
                  f" {context}/Dockerfile builds from")
         if s.get("pull_policy") != "never":
-            fail(f"{where} may be pulled - media-{name} is built here, and a registry's image of that name is no one's here")
+            fail(f"{where} may be pulled: media-{name} is built here, and a registry's image of that name is no one's here")
         build = s.get("build") or {}
         if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(context):
             fail(f"{where} is not built from {context}")
@@ -1558,7 +1558,7 @@ for name, s in sorted(services.items()):
         if name not in aliases:
             fail(f"{where} is in the namespace but gluetun's apps network has no alias for it")
         if s.get("ports"):
-            fail(f"{where} publishes ports itself; in the namespace they belong to gluetun")
+            fail(f"{where} publishes ports itself. In the namespace they belong to gluetun")
     for net, cfg in (s.get("networks") or {}).items():
         addr = (cfg or {}).get("ipv4_address")
         # An undeclared network has failed above, and has no range to hold it to.
@@ -1572,8 +1572,8 @@ for name, s in sorted(services.items()):
 
 # And the other way: an address the firewall keys an exception on, left behind
 # by a service that is gone, would pass to the next service fixed at it. Taken
-# from nft's own listing, where a prefix or a range is every address it holds;
-# one that holds all of 172.30.0.0/16, as the private set's 172.16.0.0/12
+# from nft's own listing, where a prefix or a range is every address it holds.
+# One that holds all of 172.30.0.0/16, as the private set's 172.16.0.0/12
 # does, singles out no container. A raw payload match (@nh,96,32) lists as a
 # bare integer and is not read.
 def spans(node):
@@ -1613,9 +1613,9 @@ for shown, lo, hi in spans(listed):
             stray.add((shown, single, unfixed, held))
 for shown, single, unfixed, held in sorted(stray):
     if single:
-        fail(f"the firewall names {shown}, which no service fixes - a service later given that address would inherit its exception")
+        fail(f"the firewall names {shown}, which no service fixes: a service later given that address would inherit its exception")
     else:
-        fail(f"the firewall names {shown}, and no service fixes {unfixed} of the {held} addresses it holds - a service later given one would inherit its exception")
+        fail(f"the firewall names {shown}, and no service fixes {unfixed} of the {held} addresses it holds: a service later given one would inherit its exception")
 
 # gluetun: the tunnel's own guarantees.
 genv = gluetun.get("environment") or {}
@@ -1645,7 +1645,7 @@ if genv.get("WIREGUARD_PRIVATE_KEY_SECRETFILE") != KEY_TARGET:
 kb = [v for v in gluetun.get("volumes") or [] if v.get("target") == KEY_TARGET]
 if len(kb) != 1 or kb[0].get("type") != "bind" or kb[0].get("source") != KEY_FILE or not kb[0].get("read_only") \
         or (kb[0].get("bind") or {}).get("create_host_path") is not False:
-    fail(f"gluetun does not bind {KEY_FILE} read-only at {KEY_TARGET} with create_host_path: false - host-prep.sh"
+    fail(f"gluetun does not bind {KEY_FILE} read-only at {KEY_TARGET} with create_host_path: false. host-prep.sh"
          " writes its key there, and by default Docker would make an empty directory in its place")
 key_value = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
 for name, s in sorted(services.items()):
@@ -1653,7 +1653,7 @@ for name, s in sorted(services.items()):
         for v in s.get("volumes") or []:
             source = os.path.normpath(v.get("source") or "") if v.get("type") == "bind" else ""
             if source and (source == KEY_FILE or KEY_FILE.startswith(source.rstrip("/") + "/")):
-                fail(f"service {name} mounts gluetun's key, or a directory above it - gluetun alone may")
+                fail(f"service {name} mounts gluetun's key, or a directory above it: gluetun alone may")
         if any((ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in ("gluetun", "media-gluetun")
                for ref in s.get("volumes_from") or []):
             fail(f"service {name} takes gluetun's mounts by volumes_from, and with them its key")
@@ -1663,9 +1663,9 @@ for name, s in sorted(services.items()):
         fail(f"service {name} carries the tunnel's key in its environment, as {', '.join(carried)}, which inspect hands"
              " to whoever reads Docker")
 # With no role in its file, or no file, gluetun v3.41.3 gives its controls,
-# PUT /v1/vpn/status among them, to anyone; a default role takes every route
+# PUT /v1/vpn/status among them, to anyone. A default role takes every route
 # the file leaves out (middlewares/auth/settings.go, SetDefaults and
-# SetDefaultRole; server.go, setupAuthMiddleware).
+# SetDefaultRole, server.go, setupAuthMiddleware).
 role_file = "config/static/gluetun/auth.toml"
 if genv.get("HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE", "{}") != "{}":
     fail(f"gluetun's HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE is {genv['HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE']!r}, not '{{}}'"
@@ -1678,7 +1678,7 @@ for v in gluetun.get("volumes") or []:
         shown = source if os.path.relpath(source).startswith("..") else os.path.relpath(source)
         fail(f"gluetun's /gluetun-auth/config.toml is {shown}, not {role_file} - its roles decide who may stop the tunnel")
     elif not v.get("read_only"):
-        fail(f"gluetun mounts {role_file} writable - it could rewrite the repository's roles for its control server")
+        fail(f"gluetun mounts {role_file} writable: it could rewrite the repository's roles for its control server")
 try:
     import tomllib
     with open(role_file, "rb") as fh:
@@ -1690,7 +1690,7 @@ try:
              " - any other route it names is open to every member of the namespace, and with no role gluetun opens its"
              " controls, stopping the tunnel among them, to anyone")
 except ImportError:
-    fail(f"{role_file} was NOT read - it needs Python 3.11's tomllib")
+    fail(f"{role_file} was NOT read: it needs Python 3.11's tomllib")
 except (OSError, ValueError) as e:
     fail(f"{role_file} could not be read as TOML ({e}), so the control server's roles were NOT checked")
 # Invariant 4 on the model as well as .env: an override file can set these.
@@ -1709,7 +1709,7 @@ for s in filter(None, genv.get("FIREWALL_OUTBOUND_SUBNETS", "").split(",")):
         fail(f"gluetun's outbound subnet {s!r} is not a network")
         continue
     if any(r in net for r in resolvers):
-        fail(f"gluetun's outbound subnet {s} is a resolver - the namespace would have a DNS path outside the tunnel")
+        fail(f"gluetun's outbound subnet {s} is a resolver: the namespace would have a DNS path outside the tunnel")
 
 # The one-filesystem layout: the *arrs see the whole tree at /data, the
 # download side sees only torrents, and Jellyfin reads the library only.
@@ -1725,7 +1725,7 @@ def named(path):
     return "DATA_ROOT" + os.path.normpath(path)[len(os.path.normpath(data_root)):]
 for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
     if arr in services and (data_root, "/data", False) not in binds(arr):
-        fail(f"{arr} does not mount DATA_ROOT at /data - imports would copy, or not find the download")
+        fail(f"{arr} does not mount DATA_ROOT at /data: imports would copy, or not find the download")
 # qui among them: its Local Filesystem Access reads qBittorrent's files at the
 # paths qBittorrent names, so it needs the same mount (its docs'
 # _partials/_local-filesystem-docker.mdx at v1.37.0).
@@ -1747,7 +1747,7 @@ if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in
 if "lidarr" in services:
     plugins = [t for t in services["lidarr"].get("tmpfs") or [] if t.partition(":")[0].rstrip("/") == "/config/plugins"]
     if len(plugins) != 1 or "ro" not in plugins[0].partition(":")[2].split(","):
-        fail("lidarr has no read-only tmpfs at /config/plugins - it would install a plugin from GitHub for whoever"
+        fail("lidarr has no read-only tmpfs at /config/plugins: it would install a plugin from GitHub for whoever"
              " holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
 # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes the
 # group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.0.1).
@@ -1792,14 +1792,14 @@ if "qui" in services:
     # its database stays in /config (cmd/qui/main.go, internal/config/config.go).
     qcmd = services["qui"].get("command")
     if qcmd != ["serve", "--config-dir", "/etc/qui/config.toml"]:
-        fail(f"qui's command is {qcmd!r}, not serve --config-dir /etc/qui/config.toml - it would write a configuration"
+        fail(f"qui's command is {qcmd!r}, not serve --config-dir /etc/qui/config.toml: it would write a configuration"
              " of its own in /config, whose empty allow list lets its External Programs start anything")
     qconf = [(os.path.realpath(source), ro) for source, target, ro in binds("qui") if target == "/etc/qui"]
     if qconf != [(os.path.realpath(os.path.dirname(qui_file)), True)]:
-        fail(f"qui does not mount {os.path.dirname(qui_file)} read-only at /etc/qui - its configuration would be"
+        fail(f"qui does not mount {os.path.dirname(qui_file)} read-only at /etc/qui: its configuration would be"
              " another file, or one it could rewrite")
     if qenv.get("QUI__DATA_DIR") != "/config":
-        fail(f"qui's QUI__DATA_DIR is {qenv.get('QUI__DATA_DIR')!r}, not /config - its database would go beside its"
+        fail(f"qui's QUI__DATA_DIR is {qenv.get('QUI__DATA_DIR')!r}, not /config: its database would go beside its"
              " read-only configuration, where it cannot write, and out of the backup")
     # Its secret reaches it as the file host-prep.sh writes, as gluetun's key
     # does, and through no environment.
@@ -1813,21 +1813,21 @@ if "qui" in services:
     qb = [v for v in services["qui"].get("volumes") or [] if v.get("target") == QUI_TARGET]
     if len(qb) != 1 or qb[0].get("type") != "bind" or qb[0].get("source") != QUI_FILE or not qb[0].get("read_only") \
             or (qb[0].get("bind") or {}).get("create_host_path") is not False:
-        fail(f"qui does not bind {QUI_FILE} read-only at {QUI_TARGET} with create_host_path: false - host-prep.sh"
+        fail(f"qui does not bind {QUI_FILE} read-only at {QUI_TARGET} with create_host_path: false. host-prep.sh"
              " writes its secret there, and by default Docker would make an empty directory in its place")
     qui_secret = os.environ.get("QUI_SESSION_SECRET", "").strip()
     for name, s in sorted(services.items()):
         for v in s.get("volumes") or [] if name != "qui" else ():
             source = os.path.normpath(v.get("source") or "") if v.get("type") == "bind" else ""
             if source and (source == QUI_FILE or QUI_FILE.startswith(source.rstrip("/") + "/")):
-                fail(f"service {name} mounts qui's session secret, or a directory above it - qui alone may")
+                fail(f"service {name} mounts qui's session secret, or a directory above it: qui alone may")
         carried = sorted(k for k, v in (s.get("environment") or {}).items() if qui_secret and str(v or "").strip() == qui_secret)
         if carried:
             fail(f"service {name} carries qui's session secret in its environment, as {', '.join(carried)}, which"
                  " inspect hands to whoever reads Docker")
 # qui starts any program while its allow list is empty, and only one under a
 # path listed otherwise (IsPathAllowed, internal/services/externalprograms at
-# v1.37.0); its secret comes from .env.
+# v1.37.0). Its secret comes from .env.
 try:
     import tomllib
     with open(qui_file, "rb") as fh:
@@ -1835,14 +1835,14 @@ try:
     allow = qtoml.get("externalProgramAllowList")
     if not (isinstance(allow, list) and allow and
             all(isinstance(a, str) and os.path.normpath(a).startswith("/dev/null/") for a in allow)):
-        fail(f"{qui_file}'s externalProgramAllowList is {allow!r}, not paths under /dev/null alone - qui starts any"
+        fail(f"{qui_file}'s externalProgramAllowList is {allow!r}, not paths under /dev/null alone: qui starts any"
              " program its External Programs settings name, by hand or from an automation, with that list empty,"
              " and any under a path listed")
     for k in ("sessionSecret", "authDisabled", "oidcEnabled", "metricsEnabled", "pprofEnabled", "dataDir"):
         if k in qtoml:
             fail(f"{qui_file} sets {k} - the stack's environment decides it, and a secret has no place in the repository")
 except ImportError:
-    fail(f"{qui_file} was NOT read - it needs Python 3.11's tomllib")
+    fail(f"{qui_file} was NOT read: it needs Python 3.11's tomllib")
 except (OSError, ValueError) as e:
     fail(f"{qui_file} could not be read as TOML ({e}), so qui's allow list was NOT checked")
 for source, target, ro in sorted(binds("jellyfin")):
@@ -1850,7 +1850,7 @@ for source, target, ro in sorted(binds("jellyfin")):
             (source, target) == (data_root + "/media", "/data/media"):
         continue
     if not ro:
-        fail(f"jellyfin mounts {named(source)} at {target} writable - the most exposed service could delete or rewrite what is there")
+        fail(f"jellyfin mounts {named(source)} at {target} writable: the most exposed service could delete or rewrite what is there")
     if not within(source, data_root + "/media"):
         fail(f"jellyfin mounts {named(source)} at {target} - beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
 
@@ -1871,17 +1871,17 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
 # through either reports Homarr unhealthy for good: its own asks through Node.
 htest = (services.get("homarr", {}).get("healthcheck") or {}).get("test") or []
 if "homarr" in services and (htest[:2] != ["CMD", "node"] or "/api/health/live" not in " ".join(map(str, htest))):
-    fail(f"homarr's healthcheck is {htest}, not CMD node asking /api/health/live, as its image's own does - it"
+    fail(f"homarr's healthcheck is {htest}, not CMD node asking /api/health/live, as its image's own does: it"
          " has no curl, and wget only from v2.12.0")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.14.0 reads no such switch; it
+# was on. v2.4.1 removed both (#7130), and v2.14.0 reads no such switch. It
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
 # (packages/core/src/infrastructure/env/schemas.ts).
 if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower() not in ("0", "no", "f", "false"):
-    fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset - it turned on v2.4.0's"
+    fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset. It turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
 # v2.14.0), around the five values above.
@@ -1905,7 +1905,7 @@ for name, s in sorted(services.items()):
     for v in s.get("volumes") or []:
         source = os.path.normpath(v.get("source") or "/") if v.get("type") == "bind" else ""
         if name != "dozzle-socket-proxy" and (source in SOCKET_DIRS or "docker.sock" in source):
-            fail(f"service {name} mounts the Docker socket, or a directory above it - dozzle-socket-proxy alone may,"
+            fail(f"service {name} mounts the Docker socket, or a directory above it: dozzle-socket-proxy alone may,"
                  " under the policy validate.sh holds: whoever reaches it can start a container as root")
     held = {"dozzle-agent", "dozzle-socket-proxy", "media-dozzle-agent", "media-dozzle-socket-proxy"}
     taken = [ref for ref in s.get("volumes_from") or []
@@ -1994,10 +1994,10 @@ if agent is not None:
         fail(f"{where} runs under {agent.get('profiles')}, not the logs profile alone")
     if agent.get("read_only") is not True or "ALL" not in [str(c).upper() for c in agent.get("cap_drop") or []] \
             or agent.get("cap_add") or agent.get("privileged") or agent.get("user") not in (None, "", "0", "0:0", "root"):
-        fail(f"{where} is not root in its image, read-only with every capability dropped - root for Docker's socket and"
+        fail(f"{where} is not root in its image, read-only with every capability dropped: root for Docker's socket and"
              " the pair's files, nothing more")
     # Set to false, the agent itself refuses actions and the shell from any
-    # hub; unset, it does what the hub asks (internal/cli/agent_command.go at
+    # hub. Unset, it does what the hub asks (internal/cli/agent_command.go at
     # v11.5.0).
     want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
                 "DOZZLE_KEY": "/run/dozzle-pair/key.pem", "DOZZLE_ENABLE_ACTIONS": "false",
@@ -2041,7 +2041,7 @@ INVARIANTS
 }
 if [[ -s "${work}/real.json" || -s "${work}/all.json" ]]; then
   [[ -s "${work}/nft.json" ]] ||
-    note "the addresses the firewall names were NOT compared with the fixed ones - nft could not load it in a scratch namespace"
+    note "the addresses the firewall names were NOT compared with the fixed ones: nft could not load it in a scratch namespace"
   real="it did not resolve, so nothing in it was checked"
   intel="${real}"
   if [[ -s "${work}/real.json" ]]; then
@@ -2060,7 +2060,7 @@ if [[ -s "${work}/real.json" || -s "${work}/all.json" ]]; then
     [[ -z "${intel}" ]] || { bad "invariants broken with compose.gpu-intel.yaml:"; printf '%s\n' "${intel}" | sed 's/^/      /'; }
   fi
 else
-  bad "the resolved model is empty - the invariants were NOT checked"
+  bad "the resolved model is empty: the invariants were NOT checked"
 fi
 
 # --- the NVIDIA file ------------------------------------------------------------
@@ -2086,7 +2086,7 @@ NVIDIA
     bad "compose.gpu-nvidia.yaml, for jellyfin: ${nvidia}"
   fi
 else
-  bad "compose.gpu-nvidia.yaml did not resolve - Jellyfin's access to the card was NOT checked"
+  bad "compose.gpu-nvidia.yaml did not resolve: Jellyfin's access to the card was NOT checked"
 fi
 
 # --- Jellyfin's plugins ---------------------------------------------------------
@@ -2108,7 +2108,7 @@ else:
     want = tuple(map(int, pin.groups()))
     have = (tuple(int(x or 0) for x in tag.groups()) + (0,))[:4]
     if line(want) != line(have) or want > have:
-        print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s - move INTRO_SKIPPER_VERSION,"
+        print("Intro Skipper's pinned build targets Jellyfin %s, and the image is %s: move INTRO_SKIPPER_VERSION,"
               " INTRO_SKIPPER_SHA256, INTRO_SKIPPER_ASSEMBLIES and INTRO_SKIPPER_ABI with the Jellyfin pin"
               % (".".join(map(str, want)), ".".join(x for x in tag.groups() if x)))
 ABI
@@ -2126,7 +2126,7 @@ homarr_rc=0
 "${ROOT}/scripts/homarr.sh" --expected > "${work}/homarr.json" 2>&1 || homarr_rc=$?
 case "${homarr_rc}" in
   0) pass "config/static/homarr/dashboard.yaml declares Homarr's groups, apps, integrations and boards, none public and nothing for everyone"
-     # The header image's checks are --expected's; this says what passed.
+     # The header image's checks are --expected's. This says what passed.
      header="$(python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -2169,7 +2169,7 @@ if command -v shellcheck >/dev/null; then
     bad "shellcheck:"; printf '%s\n' "${sc}" | sed 's/^/      /'
   fi
 else
-  note "shellcheck is not installed - the scripts were only parsed"
+  note "shellcheck is not installed: the scripts were only parsed"
 fi
 # A script nobody runs is worse than none: each is a setup.sh step, a unit
 # schedule.sh installs, or a tool listed here as run by hand.

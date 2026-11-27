@@ -2,15 +2,15 @@
 # Rejoins gluetun's namespace members to the namespace gluetun actually has.
 #
 # A member joins gluetun's network namespace once, when it starts. When Docker
-# restarts gluetun - a crash, the restart policy, a daemon restart - gluetun
+# restarts gluetun (a crash, the restart policy, a daemon restart) gluetun
 # gets a fresh namespace and every member is left in the old one, with no
 # interfaces at all. That fails closed, which is right, and stays broken until
 # someone notices, which is not. Compose recreates members only when Compose
 # itself recreates gluetun (depends_on: restart: true).
 #
 # Run every two minutes by media-heal.timer. It compares each member's
-# namespace with gluetun's by inode, and recreates only the ones that differ;
-# an orphan among them fails the run by name, after the rest have rejoined.
+# namespace with gluetun's by inode, and recreates only the ones that differ.
+# An orphan among them fails the run by name, after the rest have rejoined.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,7 +23,7 @@ cd "${ROOT}"
 gluetun_id="$(docker inspect -f '{{.Id}}' media-gluetun 2>/dev/null || true)"
 gluetun_pid="$(docker inspect -f '{{if .State.Running}}{{.State.Pid}}{{end}}' media-gluetun 2>/dev/null || true)"
 if [[ -z "${gluetun_pid}" || "${gluetun_pid}" == "0" ]]; then
-  echo "media-gluetun is not running; its members have no network, as intended."
+  echo "media-gluetun is not running. Its members have no network, as intended."
   exit 0
 fi
 want="$(readlink "/proc/${gluetun_pid}/ns/net")"
@@ -53,7 +53,7 @@ while IFS=$'\t' read -r name mode running pid service; do
     continue
   else
     # Stopped, and pointed at a gluetun that is gone, so only a recreate
-    # starts it again - unless COMPOSE_PROFILES leaves it out, which keeps it
+    # starts it again, unless COMPOSE_PROFILES leaves it out, which keeps it
     # down, and naming it to Compose below would turn its profile back on.
     [[ -n "${enabled}" ]] || enabled="$(docker compose config --services)"
     grep -qxF "${service}" <<< "${enabled}" || continue

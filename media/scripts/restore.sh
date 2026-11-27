@@ -41,7 +41,7 @@ archive="${1:-}"
 if [[ -z "${archive}" ]]; then
   archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'media-*.tar.gz' | sort | tail -n1)"
   [[ -n "${archive}" ]] || { echo "No backup found in ${BACKUP_DEST}." >&2; exit 1; }
-  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore; the newest is ${archive}." >&2; exit 2; }
+  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore. The newest is ${archive}." >&2; exit 2; }
 fi
 [[ -f "${archive}" ]] || { echo "${archive} does not exist." >&2; exit 1; }
 
@@ -78,7 +78,7 @@ CHECK
 for dump in "${scratch}"/postgres/*.dump; do
   [[ -e "${dump}" ]] || continue
   # Writing the script it would run, pg_restore reads every block of the dump
-  # without a server; --list reads only the table of contents, which a dump
+  # without a server. --list reads only the table of contents, which a dump
   # cut short still has. Its refusal, exit 1, leaves the container with 3, a
   # status the Docker CLI never gives its own failures: 1 when it cannot reach
   # the daemon, 125 to 127 when it cannot pull the image or start the container
@@ -125,11 +125,11 @@ echo "Previous tree kept at ${aside}."
 # torn. Each server starts empty and takes its dump once its container has
 # settled, which pg_isready does not say. The Postgres image's initdb answers
 # on the socket from a temporary server it then stops (docker-entrypoint.sh,
-# docker_temp_server_start); Dispatcharr's entrypoint starts its server, then
+# docker_temp_server_start). Dispatcharr's entrypoint starts its server, then
 # makes the database and migrates it under set -e (v0.34.1,
 # docker/entrypoint.sh), and a load that overlaps the migration takes the
 # container down with it. One transaction, so a load that fails commits
-# nothing; then a restart, so Dispatcharr serves nothing it read from the
+# nothing. Then a restart, so Dispatcharr serves nothing it read from the
 # empty database.
 restore_pg() {
   local service="$1" container="$2" dump="$3" probe tries=0

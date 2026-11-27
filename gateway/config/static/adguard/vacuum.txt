@@ -6,7 +6,7 @@
 #
 # One name a line, lower case, with no wildcard: each covers the names under
 # it, so a name under another adds nothing. make vacuum-report lists what the
-# robot asked AdGuard for and whether this file allows it; a name it needs
+# robot asked AdGuard for and whether this file allows it. A name it needs
 # goes here, then make reload, which rewrites the rules.
 
 # Roborock's cloud, whose names are its own: the region's API, euiot and

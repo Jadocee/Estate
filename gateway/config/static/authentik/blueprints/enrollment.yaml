@@ -1,9 +1,9 @@
 # How someone joins the household: by an invitation, and no other way.
-# make invite creates a link that works once and expires; this flow refuses
+# make invite creates a link that works once and expires. This flow refuses
 # anyone who arrives without one. The account lands in jellyfin-users, which
-# Jellyfin's sign-in and Homarr's admit - and, like any account, it passes
+# Jellyfin's sign-in and Homarr's admit, and, like any account, it passes
 # forward auth on every route bound to no group: the DMZ API's, Homarr's and
-# the apps VM's, which make invite names - and it enrols a second factor
+# the apps VM's, which make invite names, and it enrols a second factor
 # before its first session begins, through the same stage every login runs
 # (require-mfa.yaml). Never personal: the couple's apps admit that group
 # alone, and it is given by hand in Authentik, so no link reaches them.
@@ -169,7 +169,7 @@ entries:
     identifiers: {target: !KeyOf flow, stage: !KeyOf prompt, order: 20}
   - model: authentik_flows.flowstagebinding
     identifiers: {target: !KeyOf flow, stage: !KeyOf write, order: 30}
-  # After the write, because a device needs an account to belong to; before
+  # After the write, because a device needs an account to belong to. Before
   # the login, so no session exists without one. An abandoned enrolment leaves
   # an account whose next login is made to enrol all the same.
   - model: authentik_flows.flowstagebinding

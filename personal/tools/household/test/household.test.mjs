@@ -53,7 +53,7 @@ let env;
 // kept until then: node --test answers the same signal by sending this
 // process SIGTERM, which would otherwise end it halfway through. node --test
 // also exits at once, and the next report this process writes it fails on a
-// pipe no one reads; unheeded, that failure ends the process first.
+// pipe no one reads. Unheeded, that failure ends the process first.
 function onSignal(signal) {
   stopServers();
   if (work) fs.rmSync(work, { recursive: true, force: true });

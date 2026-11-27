@@ -9,11 +9,11 @@ services:
     <<: *hardening
     # A rolling release: every merge upstream is a tag, and there is no
     # stable branch. Engines break as search sites change their markup, so
-    # this pin goes stale faster than the others; make check-tags says when.
+    # this pin goes stale faster than the others. make check-tags says when.
     # Upstream's image with its tracker remover's rules asked of GitHub,
     # where ClearURLs publishes them, not jsDelivr (images/searxng). Tagged with the release
     # images/searxng/Dockerfile builds from: move the two together. No
-    # registry holds it, so it is never pulled; setup.sh's stack step and
+    # registry holds it, so it is never pulled. setup.sh's stack step and
     # make build build it, in seconds when nothing changed.
     image: apps-searxng:2026.11.26-b5605b8f2
     build:
@@ -47,9 +47,9 @@ services:
       # writes - its OpenSearch description among them - name it and https.
       SEARXNG_BASE_URL: https://search.${DOMAIN:?DOMAIN must be set in .env}/
       # Wikimedia's contact for this instance, which its Wikipedia engine
-      # needs to load; .env.example says where it goes.
+      # needs to load, and .env.example says where it goes.
       SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:?SEARXNG_CONTACT_URL must be set in .env}
-      # Its entrypoint would chown both directories as root; as 977 it only
+      # Its entrypoint would chown both directories as root. As 977 it only
       # warns, and this says it should not try.
       FORCE_OWNERSHIP: "false"
     volumes:

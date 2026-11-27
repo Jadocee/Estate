@@ -7,10 +7,10 @@
 # apps-bentopdf, tagged with the release upstream names: move the two
 # together, with the packages that release names. bentopdfteam is the Docker
 # Hub account upstream publishes to, with the digests of
-# ghcr.io/alam00000/bentopdf-simple; bentopdf/bentopdf-simple stopped at 1.x.
+# ghcr.io/alam00000/bentopdf-simple. bentopdf/bentopdf-simple stopped at 1.x.
 FROM docker.io/bentopdfteam/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44 AS upstream
 
-# The site stage unpacks and rewrites; the image is upstream's with only the
+# The site stage unpacks and rewrites. The image is upstream's with only the
 # files that stage added or changed copied over it, so no tarball is a layer.
 FROM upstream AS site
 

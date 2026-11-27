@@ -41,7 +41,7 @@ archive="${1:-}"
 if [[ -z "${archive}" ]]; then
   archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name "${APPS_ARCHIVE}" | sort | tail -n1)"
   [[ -n "${archive}" ]] || { echo "No backup found in ${BACKUP_DEST}." >&2; exit 1; }
-  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore; the newest is ${archive}." >&2; exit 2; }
+  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore. The newest is ${archive}." >&2; exit 2; }
 fi
 [[ -f "${archive}" ]] || { echo "${archive} does not exist." >&2; exit 1; }
 
@@ -85,7 +85,7 @@ print(f"sqlite: {count} databases open and pass integrity_check")
 sys.exit(1 if bad else 0)
 CHECK
 
-# media/ fails an archive with no database at all; here one is
+# media/ fails an archive with no database at all. Here one is
 # whole without any while no optional profile is on. What stands in for that
 # check is the archive's own record of the profiles it was made with: each
 # database lib.sh's APPS_DATABASES ties to one of them must be among those
@@ -148,14 +148,14 @@ tar -C "${CONFIG_ROOT}" -xf "${scratch}/config.tar"
 # umask gave its copy among the snapshots.
 cp -a --no-preserve=mode "${scratch}/sqlite/." "${CONFIG_ROOT}/"
 # Every container with state runs as this account (stacks/extras.yaml), and
-# the drill above has held the archive to it; the snapshots were written by
+# the drill above has held the archive to it. The snapshots were written by
 # root, and PUID may have changed since.
 chown -R "${PUID}:${PGID}" "${CONFIG_ROOT}"
 rm -f "${APPS_RESTORE_MARKER}"
 ./scripts/host-prep.sh >/dev/null
 echo "Previous tree kept at ${aside}."
 
-# The settings are the checkout's, which git holds; the archive has what ran
+# The settings are the checkout's, which git holds. The archive has what ran
 # when it was made. One that differs is left beside its file as .bak, which
 # git ignores, rather than written over a file git tracks.
 while IFS= read -r -d '' f; do
@@ -163,7 +163,7 @@ while IFS= read -r -d '' f; do
   dest="${ROOT}/config/static/${rel}"
   if ! cmp -s "${f}" "${dest}"; then
     install -D -m 0644 -o "$(stat -c %u "${ROOT}")" -g "$(stat -c %g "${ROOT}")" "${f}" "${dest}.bak"
-    echo "note: config/static/${rel} differs from the archive's; its copy is config/static/${rel}.bak"
+    echo "note: config/static/${rel} differs from the archive's. Its copy is config/static/${rel}.bak"
   fi
 done < <(find "${scratch}/static" -type f -print0)
 

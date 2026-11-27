@@ -7,7 +7,7 @@
 # upstream names: move the two together.
 FROM ghcr.io/linuxserver/bazarr:1.6.2@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013 AS upstream
 
-# The site stage rewrites; the image is upstream's with only the file that
+# The site stage rewrites. The image is upstream's with only the file that
 # stage changed copied over it.
 FROM upstream AS site
 

@@ -2,7 +2,7 @@
 # country flags its page adds, wherever the system draws no flags, served by
 # Kuma itself at /assets/TwemojiCountryFlags.woff2 instead of asked of
 # cdn.jsdelivr.net (country-flag-emoji-polyfill's default address, called
-# with none in dist/assets/index-*.js at 2.5.12; AGENTS.md §4, chain-status).
+# with none in dist/assets/index-*.js at 2.5.12, AGENTS.md §4, chain-status).
 # The font is the copy upstream's image already carries in node_modules, so
 # nothing is fetched to build it, and each pre-compressed copy of a changed
 # script, which Kuma serves first, is made again from the changed script.
@@ -10,7 +10,7 @@
 # release upstream names: move the two together.
 FROM louislam/uptime-kuma:2.5.12-slim-rootless@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc AS upstream
 
-# The site stage rewrites; the image is upstream's with only the files that
+# The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
 FROM upstream AS site
 

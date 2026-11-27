@@ -11,7 +11,9 @@
     tools/estate.py links             fail a relative link to nothing
     tools/estate.py typography        fail an em dash, a semicolon or a spaced
                                       dash in a page's prose or a diagram's
-                                      labels, records and history aside
+                                      labels, records and history aside, an
+                                      em dash in any other file, and a
+                                      semicolon between words in a comment
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -508,6 +510,46 @@ def cmd_typography():
                            "section 5): ...%s..." % (what, where, line[max(0, m.start() - 40):m.end() + 40].strip()))
     if not found:
         print("OK    %d pages' prose and diagram labels hold no em dash, semicolon or spaced dash" % len(pages))
+    code_typography()
+
+
+TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/history/|^tests/fixtures/")
+TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|;(?=\s))\s?(.*)$")
+TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);\s+(?=[A-Za-z])")
+TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}
+
+
+def code_typography():
+    """The rest of the tree: an em dash anywhere, a semicolon between words in a comment."""
+    files = [f for f in tracked() if not TYPOGRAPHY_CODE_SKIP.search(f)]
+    found = 0
+    for f in files:
+        try:
+            lines = (ROOT / f).read_text(encoding="utf-8").split("\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        ini = f.endswith((".ini", ".php"))
+        for n, line in enumerate(lines, 1):
+            if "\u2014" in line:
+                found += 1
+                report("error", f, n, "an em dash, which the owner's rule keeps out of comments and "
+                       "messages as well (AGENTS.md section 5): %s" % line.strip()[:100])
+                continue
+            m = TYPOGRAPHY_COMMENT.match(line)
+            if not m or (line.lstrip().startswith(";") and not ini):
+                continue
+            text = re.sub(r"`[^`]*`|'[^'\s]{1,20}'|\"[^\"]*\"", " ", m.group(1))
+            for s in TYPOGRAPHY_CODE_SEMI.finditer(text):
+                near = text[:s.start()].split()[-1:] + text[s.end():].split()[:1]
+                if not ini and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in near):
+                    continue
+                found += 1
+                report("error", f, n, "a semicolon in a comment, which the owner's rule keeps out "
+                       "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
+                break
+    if not found:
+        print("OK    %d other files hold no em dash, and their comments no semicolon between words" % len(files))
+
 
 
 def cmd_sync_local_tags():
@@ -739,7 +781,7 @@ def cmd_packages():
                "CI runs Compose %s, and the hosts' docker-compose-plugin is pinned at %s: python3 tools/estate.py "
                "sync-compose" % (have or "from nowhere", plugin["ver"]))
     if len(problems) == before:
-        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here; CI's Compose is the hosts'"
+        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. CI's Compose is the hosts'"
               % (rel, len(entries), sum(1 for e in entries if e["rel"] == "=")))
 
 
@@ -918,7 +960,7 @@ def cmd_floors(write, as_json, cache):
         print("%-6s  %-18s %s -> %s" % ("raised" if write else "behind", n, b["ver"], b["archive"]))
     where = "%s on %s" % (", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES))
     if write and behind:
-        print("OK    %s: %d floors raised to the archive's newest build in %s; make reload on each host "
+        print("OK    %s: %d floors raised to the archive's newest build in %s. make reload on each host "
               "installs them" % (rel, len(names), where))
     elif behind:
         print("OK    %s: %d of Debian's %d floors under the archive's newest build in %s: python3 "

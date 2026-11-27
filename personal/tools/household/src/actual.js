@@ -3,7 +3,7 @@
 // @actual-app/api is not an HTTP client: it runs Actual's own budget engine
 // in this process, keeps a copy of each budget it opens in its data
 // directory, and syncs that copy with the server. One budget is open at a
-// time; opening another closes the first. The package is pinned to the
+// time. Opening another closes the first. The package is pinned to the
 // server's exact version (package-lock.json), as one release apart it can
 // refuse the server's migrations.
 
@@ -49,7 +49,7 @@ export async function disconnect() {
  */
 export async function openBudget(name, password) {
   const files = await api.getBudgets();
-  // getBudgets lists the copies in the data directory too; the server's own
+  // getBudgets lists the copies in the data directory too. The server's own
   // list is the one with state remote.
   const ids = [...new Set(files.filter((f) => f.state === 'remote' && f.name === name).map((f) => f.groupId))];
   if (ids.length === 0) {

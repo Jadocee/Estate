@@ -3,14 +3,14 @@
 #
 # "Verify tags before deployment" was a convention nobody could act on without
 # opening a dozen registry pages. This does it: every image in stacks/ is
-# looked up, and anything newer is printed. It changes nothing —
+# looked up, and anything newer is printed. It changes nothing:
 # bumping a tag is a decision, not a chore.
 #
 # Three ways a pin used to read as "current" while it was not, each now a line
 # of its own: a pin whose repository stopped publishing (mvance/unbound, which
-# was also amd64-only - every stacks/ image must publish linux/arm64, because
-# that is the Pi); a pin whose upstream changed its tag shape (the socket
-# proxy's 0.3, a year behind v0.5.0), found by comparing across shapes; and a
+# was also amd64-only. Every stacks/ image must publish linux/arm64, because
+# that is the Pi). A pin whose upstream changed its tag shape (the socket
+# proxy's 0.3, a year behind v0.5.0), found by comparing across shapes, and a
 # registry that could not be asked, which is counted rather than passed over.
 #
 # A '!' marks a candidate whose leading version component differs from the pin.
@@ -20,7 +20,7 @@
 #   check-tags.sh                 every pin, as above
 #   check-tags.sh --min-age DAYS  a newer release counts only once it was
 #                                 published DAYS days ago or more, by its
-#                                 registry's date; a younger one is reported
+#                                 registry's date. A younger one is reported
 #                                 as waiting (~) and not counted
 #   check-tags.sh --json          one JSON document on stdout and nothing else,
 #                                 for the admin dashboard's Updates group
@@ -53,14 +53,14 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 
 # The whole value, not \S+: a guarded tag like ${VAR:?message with spaces}
 # would otherwise be truncated at the first space, losing its closing brace and
-# becoming permanently unresolvable - and therefore permanently unchecked.
+# becoming permanently unresolvable, and therefore permanently unchecked.
 # The file is kept beside the image: stacks/ runs on the Pi, so every image
 # there must publish linux/arm64. Each VM's images are its own repository's,
 # the media VM's, the apps VM's or the personal VM's, which checks them
 # with a check-tags.sh of its own.
 # An image built here (images/, gw-<service>:<tag> in its stack) is checked by
 # the release its Dockerfile's upstream stage builds from, which validate.sh
-# holds its tag to; it runs on the Pi like the rest.
+# holds its tag to. It runs on the Pi like the rest.
 {
   grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
@@ -80,7 +80,7 @@ MIN_AGE = int(os.environ.get("CT_MIN_AGE") or 0)
 NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 # A pin whose newer releases are all younger than MIN_AGE days is waiting. To
 # find one old enough they are dated newest first, asking for at most this many
-# dates a pin; one the tag listing already holds costs none.
+# dates a pin. One the tag listing already holds costs none.
 LOOKUPS = 10
 PINS = []
 WAITING = []
@@ -98,7 +98,7 @@ def fetch(url, headers=None):
 
 # A pin is written name:tag@sha256:<index digest>. What its tag names now is
 # what Docker Hub lists with the tag, or what GHCR answers a manifest request
-# with; a tag that names another image than the pinned one was rebuilt under
+# with. A tag that names another image than the pinned one was rebuilt under
 # the same name, which the weekly digest refresh takes and no release does.
 DIGEST_ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -277,8 +277,8 @@ def hub_tags(repo, needle):
             data = fetch(url)
         except urllib.error.HTTPError as exc:
             # A 404 means no such tags, and hub_has_tag decides. Anything else,
-            # on any page, is a list this cannot trust - an empty or truncated
-            # one reads as "current" - so it goes to the caller, which counts it.
+            # on any page, is a list this cannot trust: an empty or truncated
+            # one reads as "current", so it goes to the caller, which counts it.
             if exc.code != 404:
                 raise
             break
@@ -357,7 +357,7 @@ def report(image, name, tag, newer, date_of, known, major, kind):
     known gives a date the listing already holds, asking nothing."""
     status, cand, when, note = choose(newer, date_of, known)
     if status == "waiting":
-        say("  ~  %-46s %s: %s, %s old - under %d days, not counted" % (image, kind, cand, age(when), MIN_AGE))
+        say("  ~  %-46s %s: %s, %s old. Under %d days, not counted" % (image, kind, cand, age(when), MIN_AGE))
         WAITING.append(image)
     elif status == "unverified":
         say("  ?  %-46s %s: %s, but %s" % (image, kind, cand, note))
@@ -378,7 +378,7 @@ for path in (".env.example", ".env"):
                 env[k] = v
 
 # Pins held deliberately. The reason lives beside the pin in the stack file and
-# in AGENTS.md §5; this list only stops a decided question being re-asked daily.
+# in AGENTS.md §5. This list only stops a decided question being re-asked daily.
 HELD = {
     "postgres": "a major is a pg_upgrade once there is data, not a tag",
     "ubuntu/squid": "tracks the 26.04 LTS rock; a 26.10 or 27.04 track is an interim base, not a supported upgrade",
@@ -398,7 +398,7 @@ for line in sys.stdin:
     if "${" in image:
         # Never skip in silence: an image this cannot resolve is an image whose
         # pin nobody is checking, which is indistinguishable from a current one.
-        say("  ?  %-46s unresolved variable - not checked" % image)
+        say("  ?  %-46s unresolved variable, not checked" % image)
         record(name, image, None, "unverified", note="unresolved variable")
         behind += 1
         continue
@@ -407,7 +407,7 @@ for line in sys.stdin:
         # No tag floats on :latest, so nothing pins the image and nothing here
         # can say whether it runs on the Pi. A colon before the last slash is a
         # registry port, not a tag.
-        say("  !! %-46s has no explicit tag - not checked" % image)
+        say("  !! %-46s has no explicit tag, not checked" % image)
         record(short(image), image, None, "unverified", note="no explicit tag")
         behind += 1
         untagged += 1
@@ -465,7 +465,7 @@ for line in sys.stdin:
         # A tag-shape change upstream (0.3 -> v0.5.0, 10.11.11 -> 12.1ubu2604-ls50)
         # leaves nothing in the shape of the pin to compare against, so "current"
         # would be reported for ever. Look across shapes before saying so. A
-        # tag naming only a line counts once that line has a release — until
+        # tag naming only a line counts once that line has a release, until
         # then it can be a release candidate under another name.
         pin = lead(tag)
         cross = sorted({t for t in tags if pin and lead(t) and not PRE.search(t[len(lead_str(t)):])
@@ -517,7 +517,7 @@ for line in sys.stdin:
 # Plugin pins are not images. experimental.plugins.<name>.version in the Traefik
 # static template names a Go module tag that the loop above never sees, so a
 # newer plugin would otherwise never be reported and a hold on it would go
-# stale in silence. proxy.golang.org answers for any public module; upper-case
+# stale in silence. proxy.golang.org answers for any public module. Upper-case
 # letters in a module path are escaped as !x there.
 template = os.path.join("config", "templates", "traefik", "traefik.yaml.tmpl")
 if os.path.exists(template):
@@ -554,7 +554,7 @@ if os.path.exists(template):
             status, cand, when, note = choose(newer, info)
             major = version(cand)[:1] != version(pinned)[:1]
             if status == "waiting":
-                say("  ~  %-46s %s, newer: %s, %s old - under %d days, not counted" % (label, pinned, cand, age(when), MIN_AGE))
+                say("  ~  %-46s %s, newer: %s, %s old. Under %d days, not counted" % (label, pinned, cand, age(when), MIN_AGE))
                 WAITING.append(label)
             elif status == "unverified":
                 say("  ?  %-46s %s, newer: %s, but %s" % (label, pinned, cand, note))

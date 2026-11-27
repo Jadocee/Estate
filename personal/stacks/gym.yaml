@@ -35,21 +35,21 @@ services:
       RP_ID: gym.${DOMAIN:?DOMAIN must be set in .env}
       ORIGIN: https://gym.${DOMAIN}
       RP_NAME: openGym
-      # Profiles live on the server, where the backup reaches them; a guest's
+      # Profiles live on the server, where the backup reaches them. A guest's
       # stay in one browser.
       ALLOW_GUEST: "0"
       # Even the first profile needs a code while this is on, and only an
       # admin makes one, so it goes on once both of you have a profile
-      # (docs/02-install.md); make smoke fails while it is off.
+      # (docs/02-install.md). make smoke fails while it is off.
       INVITE_ONLY: ${OPENGYM_INVITE_ONLY:?OPENGYM_INVITE_ONLY must be set in .env}
       # Whom the admin dashboard admits: invite codes, accounts disabled, and
-      # each profile's counts, storage and roles. Empty, nobody; the first
+      # each profile's counts, storage and roles. Empty, nobody. The first
       # profile is made admin by nothing (FIRST_USER_ADMIN is off).
       ADMIN_UIDS: ${OPENGYM_ADMIN_UIDS:-}
       # Off, as by default from 1.4.5: on, the dashboard would show an admin
       # every profile's workouts and body weight too (api/server.js at 1.4.5).
       ADMIN_DATA_VIEW: "0"
-      # The AI Coach would hand workouts to a model's provider; this outranks
+      # The AI Coach would hand workouts to a model's provider. This outranks
       # the admin dashboard's switch.
       COACH_DISABLED: "1"
       # Only the web container reaches it, and it overwrites X-Forwarded-For
@@ -76,7 +76,7 @@ services:
       retries: 3
       start_period: 20s
 
-  # nginx, serving the app and passing /api to opengym-api; the passkey
+  # nginx, serving the app and passing /api to opengym-api. The passkey
   # ceremony needs the two on one origin.
   opengym:
     <<: *hardening

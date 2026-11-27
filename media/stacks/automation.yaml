@@ -85,7 +85,7 @@ services:
     container_name: media-decluttarr
     profiles: [declutter]
     # A client that does not answer at start sits out the first cycle, so it
-    # waits for each; required: false covers the ones whose profile is off.
+    # waits for each, and required: false covers the ones whose profile is off.
     depends_on:
       config-render:
         condition: service_completed_successfully
@@ -124,7 +124,7 @@ services:
     container_name: media-profilarr
     profiles: [profilarr]
     # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
-    # capabilities; NET_RAW would let it craft packets on media_direct and
+    # capabilities. NET_RAW would let it craft packets on media_direct and
     # media_apps.
     cap_drop:
       - NET_RAW
@@ -182,13 +182,13 @@ services:
       # Its default is DEBUG.
       QUI__LOG_LEVEL: INFO
       # Its release check asks api.autobrr.com, and a self-update fetches
-      # from GitHub; make check-tags watches this pin instead.
+      # from GitHub. make check-tags watches this pin instead.
       QUI__CHECK_FOR_UPDATES: "false"
       QUI__DISABLE_SELF_UPDATE: "true"
       # Each tracker's icon would be fetched from the tracker's own site.
       QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
       # Its Report a problem sends a report, logs and all, to
-      # bin.getqui.com at a click, once an experimental switch is on; off,
+      # bin.getqui.com at a click, once an experimental switch is on. Off,
       # every report route answers 403 (internal/api/handlers/
       # problem_reports.go at v1.37.0).
       QUI__PROBLEM_REPORTS: "false"
@@ -196,7 +196,7 @@ services:
       # alone.
       QUI__SESSION_COOKIE_SECURE: "true"
       # Any other Host is answered 400, which stops a DNS rebinding
-      # (allowedHosts in its configuration reference); this VM's address is
+      # (allowedHosts in its configuration reference). This VM's address is
       # the gateway's monitor's.
       QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
     volumes:
@@ -277,7 +277,7 @@ services:
     container_name: media-tdarr
     profiles: [tdarr]
     # Its init, which takes PUID and PGID, keeps Docker's other default
-    # capabilities; NET_RAW would let it craft packets on media_direct.
+    # capabilities. NET_RAW would let it craft packets on media_direct.
     cap_drop:
       - NET_RAW
     environment:
@@ -293,8 +293,8 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.10.00);
-      # sign in with it after the first start (docs/02-install.md).
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.10.00).
+      # Sign in with it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
       apiKey: ${TDARR_API_KEY}

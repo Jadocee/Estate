@@ -8,16 +8,16 @@
 # enforced set.
 #
 # Footprint matters on a Pi 4. These nine lists total roughly 65 MB of rule
-# text (measured 2026-09-28; lists grow), and AdGuard holds its rules in memory
+# text (measured 2026-09-28, lists grow), and AdGuard holds its rules in memory
 # alongside Authentik (~2 GB) and CrowdSec (~400 MB). HaGeZi's Threat
-# Intelligence Feeds is about 47 MB of that on its own — the single biggest
+# Intelligence Feeds is about 47 MB of that on its own, the single biggest
 # lever if AdGuard's memory use becomes a problem.
 #
 # No browser filter lists. The five uBlock lists this file once carried are
 # gone: AdGuard Home acts only on their network rules and ignores the cosmetic
 # ones, so they added little the DNS lists do not already block. An AdGuard
 # that took them keeps them until they are deleted from Filters > DNS
-# blocklists, since this script never removes one; deleting is safe now that
+# blocklists, since this script never removes one. Deleting is safe now that
 # the file no longer names them.
 #
 # The AdGuard DNS filter is named by the address AdGuard's setup wizard already

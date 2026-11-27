@@ -88,7 +88,7 @@ vacuum-report: ## What the robot vacuum asked AdGuard, name by name, against vac
 cache-report: ## Show who is using Squid and what the cache is actually saving
 	@./scripts/cache-report.sh
 
-smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (not chains — see client-env)
+smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (not chains: see client-env)
 	@./scripts/smoke.sh
 
 invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7]
@@ -122,7 +122,7 @@ check-tags: ## Report which pinned images have moved on upstream
 pull: ## Fetch newer images without applying them
 	$(COMPOSE) --profile standby-sync --profile ddns pull
 
-# Uptime Kuma's image is built here (images/uptime-kuma); no registry holds
+# Uptime Kuma's image is built here (images/uptime-kuma). No registry holds
 # it, so the pull passes over it. A build that nothing changed takes seconds.
 build: ## Pull the image made here, Uptime Kuma's (images/uptime-kuma), from the estate's registry, or build it
 	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
@@ -196,20 +196,20 @@ try:
     nets = [ipaddress.ip_network(str(c), strict=False) for c in wl.get("cidr") or []]
     nets += [ipaddress.ip_network(str(a)) for a in wl.get("ip") or []]
 except OSError as exc:
-    sys.exit("make ban: cannot read the rendered whitelist (%s); make reload renders it" % exc)
+    sys.exit("make ban: cannot read the rendered whitelist (%s). make reload renders it" % exc)
 except Exception as exc:
     sys.exit("make ban: %s" % exc)
 if not nets:
-    sys.exit("make ban: the rendered whitelist names no network, so nothing can be judged; make reload renders it")
+    sys.exit("make ban: the rendered whitelist names no network, so nothing can be judged. make reload renders it")
 # The host bouncer bans an IPv4-mapped address as plain IPv4 (nftables.go:184-235
 # at v0.0.36), so it is judged in that form, and must be given in it for
 # make unban and the restart below to find it.
 plain = getattr(ip, "ipv4_mapped", None) or ip
 hit = [str(n) for n in nets if plain in n]
 if hit:
-    sys.exit("make ban: %s is whitelisted (%s), and the host bouncer would still drop its DNS, SSH and WireGuard; refusing" % (ip, hit[0]))
+    sys.exit("make ban: %s is whitelisted (%s), and the host bouncer would still drop its DNS, SSH and WireGuard. Refusing" % (ip, hit[0]))
 if plain != ip:
-    sys.exit("make ban: %s is IPv4-mapped, and the host bouncer bans it as %s; give it in that form" % (ip, plain))
+    sys.exit("make ban: %s is IPv4-mapped, and the host bouncer bans it as %s. Give it in that form" % (ip, plain))
 endef
 export BAN_GUARD
 

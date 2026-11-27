@@ -64,8 +64,8 @@ table inet renovate {
 
     # Renovate runs on Docker's default bridge (compose.yaml), and so does an
     # ad hoc `docker run`. It resolves through the resolvers, and every place
-    # it asks - GitHub's API and git, the registries, Debian's, Docker's and
-    # CrowdSec's package indexes, PyPI and Go's proxy - it asks over HTTPS.
+    # it asks: GitHub's API and git, the registries, Debian's, Docker's and
+    # CrowdSec's package indexes, PyPI and Go's proxy: it asks over HTTPS.
     # Nothing at home is any business of its: the router, the NAS, Proxmox and
     # the other VMs are refused before the web is accepted, so a release of
     # Renovate, or a package script it runs, that turned on the house would

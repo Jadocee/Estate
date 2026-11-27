@@ -22,11 +22,11 @@
 # start each again, in install order.
 #
 # purge keeps what this checkout cannot make again, or makes again at a cost:
-# .env, whose secrets the VMs hold too; BACKUP_DEST; gw_traefik_acme, since
-# Let's Encrypt issues the same names five times a week; the firewall and the
-# network units, which keep SSH reachable; the standby sync's record of what
-# the standby holds; the LAN inventory's baseline; the geoblock's list; the
-# images; and the packages. The rest of what the install made goes: every gw-
+# .env, whose secrets the VMs hold too. BACKUP_DEST. gw_traefik_acme, since
+# Let's Encrypt issues the same names five times a week. The firewall and the
+# network units, which keep SSH reachable. The standby sync's record of what
+# the standby holds. The LAN inventory's baseline. The geoblock's list. The
+# images, and the packages. The rest of what the install made goes: every gw-
 # container, gw_ volume and gw_ network, the schedule's units, the failure
 # counters and the rendered configuration.
 #
@@ -116,7 +116,7 @@ as_root() {
 env_get() { ( load_env "${ROOT}/.env" && printf '%s' "${!1:-}" ); }
 
 # Compose reads .env itself, where '$$' is '$', and would take an exported value
-# over it; restore.sh runs it the same way.
+# over it. restore.sh runs it the same way.
 compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
 
 FAILOVER=0
@@ -124,7 +124,7 @@ FAILOVER=0
 DEST="$(env_get BACKUP_DEST)"
 DEST="${DEST:-/srv/backup/gateway}"
 STATE=/var/lib/gateway-reinstall/unfinished
-# backup.sh's definition of a generation; see there.
+# backup.sh's definition of a generation. See there.
 GENERATION='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]'
 KEEP=" gw_traefik_acme "
 [[ ${ACME} -eq 1 ]] && KEEP=" "
@@ -149,10 +149,10 @@ preconditions() {
   fi
   # backup.sh and a real restore hold backup.lock, a drill drill.lock.
   if as_root test -e /run/gateway/backup.lock && ! as_root flock -n /run/gateway/backup.lock true; then
-    refuse "A backup or a restore is running; run this once it has finished."
+    refuse "A backup or a restore is running. Run this once it has finished."
   fi
   if as_root test -e /run/gateway/drill.lock && ! as_root flock -n /run/gateway/drill.lock true; then
-    refuse "A restore drill is running; run this once it has finished."
+    refuse "A restore drill is running. Run this once it has finished."
   fi
 }
 
@@ -173,7 +173,7 @@ confirm() {
   [[ ${YES} -eq 1 ]] && return 0
   local answer
   read -r -p "Type '$1' to proceed: " answer || answer=""
-  [[ "${answer}" == "$1" ]] || refuse "Aborted; nothing has been stopped or removed."
+  [[ "${answer}" == "$1" ]] || refuse "Aborted. Nothing has been stopped or removed."
 }
 
 # --- stop ------------------------------------------------------------------------
@@ -188,11 +188,11 @@ do_stop() {
     [[ ${FORCE} -eq 1 ]] ||
       refuse "" "The standby has not taken DNS_VIP, and stopping would leave the LAN without DNS." \
              "Nothing has been stopped. Fix the standby (docs/07-standby.md), or go on with --force."
-    note "--force: going on; whatever holds DNS_VIP once keepalived stops here answers the LAN."
+    note "--force: going on. Whatever holds DNS_VIP once keepalived stops here answers the LAN."
   fi
 
   # Timers first, so nothing starts while their services stop. A disabled timer
-  # stays off through a reboot; the services they start have no [Install], bar
+  # stays off through a reboot. The services they start have no [Install], bar
   # gateway-geo-restore.service, which follows each ruleset load.
   say "Stopping the schedule"
   local unit timers=() services=() enabled=()
@@ -220,7 +220,7 @@ do_stop() {
   note "${#timers[@]} timers and ${#services[@]} services stopped, none of them left to start at boot"
 
   # Every profile, since Compose leaves a profiled service's container running
-  # otherwise, in Compose's own order; then whatever a timer or a script ran
+  # otherwise, in Compose's own order. Then whatever a timer or a script ran
   # under a gw- name of its own. Each is removed with -v, which takes the
   # anonymous volumes an image declares and no named one: once its container
   # is gone, nothing would use them again.
@@ -230,7 +230,7 @@ do_stop() {
     [[ -n "${profile}" ]] && profiles+=(--profile "${profile}")
   done < <(compose config --profiles 2>/dev/null)
   compose "${profiles[@]}" stop ||
-    note "docker compose stop failed (above); the containers are stopped by name instead"
+    note "docker compose stop failed (above). The containers are stopped by name instead"
   mapfile -t ids < <({ docker ps -aq --filter name=^gw-
                        docker ps -aq --filter label=com.docker.compose.project=gateway; } | sort -u)
   if [[ ${#ids[@]} -gt 0 ]]; then
@@ -241,7 +241,7 @@ do_stop() {
   # every peer it knew, with no container behind it.
   if ip link show wg0 >/dev/null 2>&1; then
     as_root ip link delete wg0
-    note "wg0 was still up without wg-easy; removed"
+    note "wg0 was still up without wg-easy. Removed"
   fi
 
   say "Stopping the host bouncer$([[ ${FAILOVER} -eq 1 ]] && echo " and keepalived")"
@@ -257,7 +257,7 @@ do_stop() {
   running || refuse "" "Not everything stopped (above)."
 }
 
-# What of the gateway still runs; nothing, once stopped.
+# What of the gateway still runs. Nothing, once stopped.
 running() {
   local left=() names units
   names="$(docker ps --filter name=^gw- --format '{{.Names}}' | xargs)"
@@ -319,7 +319,7 @@ remove_all() {
   leftovers || refuse "" "Not everything was removed (above)."
 }
 
-# What of the install is still there; nothing but the kept, once purged.
+# What of the install is still there. Nothing but the kept, once purged.
 leftovers() {
   local left=() names
   names="$(docker ps -a --filter name=^gw- --format '{{.Names}}' | xargs)"
@@ -394,7 +394,7 @@ ensure_postgres() {
   local waited=0
   until docker exec gw-authentik-postgres pg_isready -q -U authentik -d authentik 2>/dev/null; do
     [[ ${waited} -lt 120 ]] ||
-      refuse "gw-authentik-postgres was not ready after 120 s; nothing has been backed up or changed."
+      refuse "gw-authentik-postgres was not ready after 120 s. Nothing has been backed up or changed."
     sleep 2
     waited=$((waited + 2))
   done

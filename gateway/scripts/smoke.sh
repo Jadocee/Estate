@@ -14,21 +14,21 @@
 # it, that the router offers the Pi nothing to manage it or open a port with,
 # and that the one public record points where it should while DOMAIN publishes
 # none.
-# AGENTS.md §7.9 records why this exists — every other check here is static.
+# AGENTS.md §7.9 records why this exists. Every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, throwaway containers:
 # one on gw_socket, which asks the socket proxy what it serves, one on
 # gw_logs, which asks Dozzle whether its setup window is shut, and a few on
-# gw_edge and gw_socket, which must not reach Dozzle at all; a two-minute
+# gw_edge and gw_socket, which must not reach Dozzle at all. A two-minute
 # CrowdSec decision for a documentation address, deleted before the run ends
 # though its alert stays in CrowdSec's history, two datagrams forged onto
-# loopback, and, under --strict as root, the time it listed the containers;
-# safe to re-run.
+# loopback, and, under --strict as root, the time it listed the containers.
+# Safe to re-run.
 #
 # Every check must be able to fail. This repository has shipped three checks
 # that could not: a `nft list set` naming a table that never existed, a
-# certificate check blind to Compose labels, and — in the first version of this
-# very file — `curl -w '%{http_code}' ... || echo 000`, which captures "000000"
+# certificate check blind to Compose labels, and. In the first version of this
+# very file. `curl -w '%{http_code}' ... || echo 000`, which captures "000000"
 # because curl writes its own "000" AND exits non-zero, leaving every
 # `== "000"` branch unreachable and a dead Traefik reported as healthy. A check
 # that cannot detect its own failure is worse than no check, because it is
@@ -63,14 +63,14 @@ load_env "${ROOT}/.env"
 
 # Failover is optional. With DNS_VIP and STANDBY_LAN_IP empty there is no
 # keepalived, no floating address and no standby, and that is a choice, not a
-# fault; validate.sh refuses one without the other.
+# fault. validate.sh refuses one without the other.
 FAILOVER=0
 [[ -n "${DNS_VIP:-}" && -n "${STANDBY_LAN_IP:-}" ]] && FAILOVER=1
 
 need() { command -v "$1" >/dev/null 2>&1; }
 
 # curl writes the status itself, including "000" on a failed transfer, so there
-# must be no `|| echo` fallback here — that was the defect described above.
+# must be no `|| echo` fallback here: that was the defect described above.
 http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
 
 # Asks SERVER for NAME's A record, in this shell, leaving the first address in
@@ -102,15 +102,15 @@ ask() {  # ask NAME SERVER
   dns_addr="$(awk '$4 == "A" && $5 ~ /^[0-9.]+$/ { print $5; exit }' <<<"${out}")"
 }
 
-need docker || { echo "docker is not installed — run this on the Pi, after 'make up'." >&2; exit 1; }
+need docker || { echo "docker is not installed: run this on the Pi, after 'make up'." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
 # The containers are up and stayed up. A crash loop presents as a running
-# container to anything that only asks "is it there" — both bring-up failures
+# container to anything that only asks "is it there", both bring-up failures
 # this repository has found (Squid's /dev/stdout, Unbound's root-hints) look
 # healthy between restarts. Squid now runs under Pebble, which restarts it
 # inside a container Docker still reports as running, so a Squid failure never
-# shows here at all; the :3128 check below is what catches it.
+# shows here at all. The :3128 check below is what catches it.
 #
 # RestartCount rises at every restart the policy makes and falls back to 0 only
 # when the container is started or restarted by hand, recreated, or restored by
@@ -137,7 +137,7 @@ boot="$(awk '/^btime /{print $2}' /proc/stat 2>/dev/null)"
    "${listed_prev}" -ge "${boot}" && "${listed_prev}" -le "${listed_now}" ]] || listed_prev=0
 names="$(docker compose ps -a --format '{{.Name}}' 2>/dev/null)"
 if [[ -z "${names//[[:space:]]/}" ]]; then
-  bad "the Compose project has no containers — start it with 'make up' first"
+  bad "the Compose project has no containers: start it with 'make up' first"
   echo; echo "Nothing else can be checked."; exit 1
 fi
 
@@ -145,7 +145,7 @@ restarting=""; reported=""; notrunning=""; unhealthy=""; total=0
 while read -r name; do
   [[ -n "${name}" ]] || continue
   # The standby sync's `compose run` container comes and goes every fifteen
-  # minutes and is caught mid-exit by an overlapping run; its unit's result is
+  # minutes and is caught mid-exit by an overlapping run. Its unit's result is
   # checked below instead.
   [[ "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.oneoff"}}' "${name}" 2>/dev/null)" == True ]] &&
     continue
@@ -161,7 +161,7 @@ while read -r name; do
   case "${state}" in
     running)
       # Started again within the hour is a loop in progress, whatever an
-      # earlier listing saw; that matters to a run by hand soon after one.
+      # earlier listing saw. That matters to a run by hand soon after one.
       if [[ "${count}" -gt 0 ]] &&
          [[ "${started}" -gt "${listed_prev}" || $((listed_now - started)) -lt 3600 ]]; then
         up=$(( (listed_now - started) / 60 ))
@@ -193,8 +193,8 @@ if [[ ${STRICT} -eq 1 && ${EUID} -eq 0 ]]; then
     note "could not record this listing in ${listed_file}, so the next run reports these restarts again"
 fi
 
-# A service whose container is gone - removed by hand or by a prune, or never
-# made by an 'up' that stopped part way - is in no listing of containers, so
+# A service whose container is gone: removed by hand or by a prune, or never
+# made by an 'up' that stopped part way: is in no listing of containers, so
 # the loop above cannot see it. Every service the project defines under the
 # current profiles must have one, config-render aside: a one-shot whose work
 # is done.
@@ -205,7 +205,7 @@ if defined="$(docker compose config --services 2>/dev/null)" && [[ -n "${defined
     [[ -n "${svc}" && "${svc}" != config-render ]] || continue
     grep -qxF -- "${svc}" <<<"${have}" || missing+="${svc} "
   done <<<"${defined}"
-  [[ -z "${missing}" ]] || bad "services with no container at all: ${missing}— make up creates them"
+  [[ -z "${missing}" ]] || bad "services with no container at all: ${missing}. make up creates them"
 else
   missing=unknown
   bad "could not read the services the Compose project defines, so one with no container would go unseen"
@@ -217,16 +217,16 @@ elif [[ -n "${unhealthy}" ]]; then
   bad "containers running but unhealthy: ${unhealthy}"
 elif [[ -n "${restarting}" ]]; then
   bad "containers have restarted, which reads as running: ${restarting}"
-  printf '      a crash loop is the failure this catches — check their logs. One that has healed is\n'
-  printf '      not reported again by the next daily run; docker restart <name> clears its count now\n'
+  printf '      a crash loop is the failure this catches: check their logs. One that has healed is\n'
+  printf '      not reported again by the next daily run. docker restart <name> clears its count now\n'
 elif [[ -z "${missing}" ]]; then
   pass "every service has its container: ${total} up, none restarted${since_text}, none unhealthy"
 fi
 [[ -n "${reported}" ]] &&
-  note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}— docker restart <name> clears the count"
+  note "restarted before the daily run at $(date -d "@${listed_prev}" '+%F %H:%M'), which saw them: ${reported}. docker restart <name> clears the count"
 
 # ---------------------------------------------------------------------------
-# DNS end to end. Resolving proves AdGuard answered; the rewrite proves the
+# DNS end to end. Resolving proves AdGuard answered. The rewrite proves the
 # wizard step nothing here renders was actually done. Six rows of
 # docs/02-networking.md's coverage matrix depend on that rewrite, and without it
 # a fresh install resolves every internal name publicly and looks healthy.
@@ -252,12 +252,12 @@ if [[ ${agh_wizard} -eq 1 ]]; then
 elif need dig; then
   ask example.com "${PI_LAN_IP}"; rc=$?; public="${dns_addr}"
   if [[ ${rc} -eq 9 ]]; then
-    bad "nothing answers on ${PI_LAN_IP}:53 — gw-adguardhome is down, or is not publishing 53 there"
+    bad "nothing answers on ${PI_LAN_IP}:53. gw-adguardhome is down, or is not publishing 53 there"
   else
     if [[ -n "${public}" ]]; then
       pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
     else
-      bad "AdGuard answers on ${PI_LAN_IP}:53 but has no address for example.com — Unbound cannot"
+      bad "AdGuard answers on ${PI_LAN_IP}:53 but has no address for example.com. Unbound cannot"
       printf '      recurse (the WAN is down, or the clock is too stale for DNSSEC)\n'
     fi
 
@@ -269,7 +269,7 @@ elif need dig; then
     if [[ "${alive}" == 127.0.0.53 ]]; then
       pass "Unbound answers behind AdGuard on ${PI_LAN_IP} (alive.gw-health, TTL 0, never cached)"
     else
-      bad "alive.gw-health came back as ${alive:-no address} through ${PI_LAN_IP}, not 127.0.0.53 — Unbound"
+      bad "alive.gw-health came back as ${alive:-no address} through ${PI_LAN_IP}, not 127.0.0.53: Unbound"
       printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53 (docs/01-install.md, Post-install)\n'
     fi
 
@@ -277,19 +277,19 @@ elif need dig; then
     if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
       pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
     elif [[ -z "${rewrite}" ]]; then
-      bad "media.${DOMAIN} does not resolve — the *.${DOMAIN} rewrite is missing from AdGuard"
+      bad "media.${DOMAIN} does not resolve: the *.${DOMAIN} rewrite is missing from AdGuard"
     else
-      bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP} — internal names are going"
-      printf '      out to the public record; add the rewrite in AdGuard (docs/01-install.md)\n'
+      bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP}: internal names are going"
+      printf '      out to the public record. Add the rewrite in AdGuard (docs/01-install.md)\n'
     fi
   fi
 else
-  skip "DNS checks — dig is not installed (apt install dnsutils)"
+  skip "DNS checks: dig is not installed (apt install dnsutils)"
 fi
 
 # ---------------------------------------------------------------------------
 # DNS_VIP and the standby, when failover is on. DHCP then advertises DNS_VIP
-# alone, so this is the path every LAN client takes; PI_LAN_IP above is the
+# alone, so this is the path every LAN client takes. PI_LAN_IP above is the
 # static consumers' path, and with failover off it is everyone's.
 # keepalived is not taken at its word: once it has dropped a script it thinks
 # insecure it runs on, active and healthy-looking, with no health check at all.
@@ -297,7 +297,7 @@ fi
 # health as keepalived's own probe script measures it.
 # ---------------------------------------------------------------------------
 if ! need ip; then
-  skip "LAN addressing — the ip command is not available"
+  skip "LAN addressing: the ip command is not available"
 else
   # ip_nonlocal_bind lets a publish on a mistyped PI_LAN_IP succeed and listen
   # on nothing, so a wrong address no longer fails loudly anywhere else.
@@ -305,7 +305,7 @@ else
   if grep -Fqx "${PI_LAN_IP}" <<<"${lan_addrs}"; then
     pass "${PI_LAN_IP} is assigned to ${LAN_IF}"
   else
-    bad "${PI_LAN_IP} is not assigned to ${LAN_IF} (it holds: ${lan_addrs//$'\n'/ }) — under"
+    bad "${PI_LAN_IP} is not assigned to ${LAN_IF} (it holds: ${lan_addrs//$'\n'/ }). Under"
     printf '      ip_nonlocal_bind every publish on it succeeds and listens on nothing\n'
   fi
   # DNS_VIP is added inside the LAN prefix so that it stays a secondary. As this
@@ -332,8 +332,8 @@ if [[ ! -d /proc/sys/net/ipv6 ]]; then
 else
   case "${v6fwd}" in
     0) pass "the kernel forwards no IPv6" ;;
-    ''|*[!0-9-]*) skip "whether the kernel forwards IPv6 — net.ipv6.conf.all.forwarding is unreadable" ;;
-    *) bad "the kernel forwards IPv6 (net.ipv6.conf.all.forwarding is ${v6fwd}), through rules written for IPv4 —"
+    ''|*[!0-9-]*) skip "whether the kernel forwards IPv6: net.ipv6.conf.all.forwarding is unreadable" ;;
+    *) bad "the kernel forwards IPv6 (net.ipv6.conf.all.forwarding is ${v6fwd}), through rules written for IPv4:"
        printf '      make reload runs scripts/host-prep.sh, which turns it off\n' ;;
   esac
 fi
@@ -344,14 +344,14 @@ if [[ ${FAILOVER} -eq 1 ]]; then
     ask "media.${DOMAIN}" "${DNS_VIP}"; vip_rc=$?; vip_rw="${dns_addr}"
     ask alive.gw-health "${DNS_VIP}"; vip_alive="${dns_addr}"
     if [[ ${agh_wizard} -eq 1 && ${vip_rc} -eq 9 ]]; then
-      note "DNS via DNS_VIP — nothing answers there while this Pi holds it and AdGuard's wizard is pending (above)"
+      note "DNS via DNS_VIP: nothing answers there while this Pi holds it and AdGuard's wizard is pending (above)"
     elif [[ "${vip_rw}" == "${PI_LAN_IP}" && "${vip_alive}" == 127.0.0.53 ]]; then
-      pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe — the DHCP clients' path works"
+      pass "DNS_VIP ${DNS_VIP} answers the rewrite and Unbound's TTL-0 probe: the DHCP clients' path works"
     elif [[ ${vip_rc} -eq 9 ]]; then
-      bad "nothing answers on DNS_VIP ${DNS_VIP}:53 — every DHCP client on the LAN is without DNS"
+      bad "nothing answers on DNS_VIP ${DNS_VIP}:53. Every DHCP client on the LAN is without DNS"
     else
       bad "DNS_VIP answers media.${DOMAIN} with '${vip_rw:-nothing}' and alive.gw-health with"
-      printf "      '%s' (want %s and 127.0.0.53) — the node holding it is broken\n" \
+      printf "      '%s' (want %s and 127.0.0.53): the node holding it is broken\n" \
         "${vip_alive:-nothing}" "${PI_LAN_IP}"
     fi
 
@@ -359,16 +359,16 @@ if [[ ${FAILOVER} -eq 1 ]]; then
     ask alive.gw-health "${STANDBY_LAN_IP}"; sb_alive="${dns_addr}"
     if [[ "${sb_rw}" == "${PI_LAN_IP}" && "${sb_alive}" == 127.0.0.53 ]]; then
       standby_ok=1
-      pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe — DNS_VIP has somewhere to go"
+      pass "the standby at ${STANDBY_LAN_IP} answers the rewrite and Unbound's probe: DNS_VIP has somewhere to go"
     elif [[ ${sb_rc} -eq 9 ]]; then
-      bad "no standby: the Pi has nowhere to hand DNS to — nothing answers on ${STANDBY_LAN_IP}:53"
+      bad "no standby: the Pi has nowhere to hand DNS to. Nothing answers on ${STANDBY_LAN_IP}:53"
     else
-      bad "no standby: the Pi has nowhere to hand DNS to — ${STANDBY_LAN_IP} answers media.${DOMAIN}"
+      bad "no standby: the Pi has nowhere to hand DNS to. ${STANDBY_LAN_IP} answers media.${DOMAIN}"
       printf "      with '%s' and alive.gw-health with '%s' (want %s and 127.0.0.53)\n" \
         "${sb_rw:-nothing}" "${sb_alive:-nothing}" "${PI_LAN_IP}"
     fi
   else
-    skip "DNS via DNS_VIP and the standby — dig is not installed (apt install bind9-dnsutils)"
+    skip "DNS via DNS_VIP and the standby: dig is not installed (apt install bind9-dnsutils)"
   fi
 fi
 
@@ -381,23 +381,23 @@ KA_DROPPED+='| - removing'
 # settings only a restart can. It then signals no child, so the VRRP process
 # runs on with what it read before, whatever the file now says (keepalived
 # 2.3.3 keepalived/core/main.c:784-827 and :937-938, 2.2.7 :792-835 and
-# :945-946; observed with 2.3.3 built from its tag).
+# :945-946, observed with 2.3.3 built from its tag).
 KA_REFUSED='Cannot change .* at a reload'
 if [[ ${FAILOVER} -eq 0 ]]; then
   if [[ -n "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
-    bad "only one of DNS_VIP and STANDBY_LAN_IP is set — failover needs both, or neither (make validate)"
+    bad "only one of DNS_VIP and STANDBY_LAN_IP is set: failover needs both, or neither (make validate)"
   elif need systemctl && systemctl is-active --quiet keepalived 2>/dev/null &&
        grep -qs '^# Rendered by scripts/failover-setup.sh' /etc/keepalived/keepalived.conf; then
-    bad "failover is off, yet keepalived runs this repository's configuration — make failover removes it"
+    bad "failover is off, yet keepalived runs this repository's configuration: make failover removes it"
   else
     note "failover is off: the LAN resolves through ${PI_LAN_IP} alone, and nothing covers DNS while its AdGuard is down"
   fi
 elif ! need systemctl; then
-  skip "keepalived — systemctl is not available"
+  skip "keepalived: systemctl is not available"
 elif ! systemctl cat keepalived.service >/dev/null 2>&1; then
-  bad "failover not installed: make failover — keepalived is absent, so this Pi never holds DNS_VIP"
+  bad "failover not installed: make failover. keepalived is absent, so this Pi never holds DNS_VIP"
 elif ! systemctl is-active --quiet keepalived; then
-  bad "keepalived is installed but not active — this Pi cannot hold DNS_VIP; make failover"
+  bad "keepalived is installed but not active: this Pi cannot hold DNS_VIP. make failover"
 else
   # Only the running process counts: a line from before the last restart
   # describes a configuration that is no longer loaded.
@@ -416,7 +416,7 @@ else
   # word. The state is kept across a reload, so it is read from the whole run.
   # The lines are kept by index: appending each to one string is quadratic
   # under mawk, Debian's awk. Over 100,000 lines that took about two minutes
-  # on an x86 host, where this takes under a fifth of a second; the Pi was not
+  # on an x86 host, where this takes under a fifth of a second. The Pi was not
   # timed.
   ka_loaded="${ka_log}"; ka_reloaded=0
   if grep -qx 'Reloading' <<<"${ka_log}"; then
@@ -425,7 +425,7 @@ else
   fi
   # PID 1's lines are readable only with the whole system journal. On a long
   # run the journal's size cap rotates away keepalived's start-up lines, and
-  # the checks on them could not run; that is not an unreadable journal.
+  # the checks on them could not run. That is not an unreadable journal.
   sys_journal="$(journalctl -q -o cat --no-pager -n 1 _PID=1 2>/dev/null)"
   ka_start="$(systemctl show -p ActiveEnterTimestamp --value --timestamp=unix keepalived 2>/dev/null | tr -d '@')"
   covered=""
@@ -434,9 +434,9 @@ else
   [[ "${ka_start}" =~ ^[0-9]+$ ]] &&
     covered="$(journalctl -q -o short-unix --no-pager --system -r --until "@${ka_start}" -n 1 2>/dev/null)"
   if [[ -z "${sys_journal}" ]]; then
-    skip "keepalived's journal — the system journal is not readable here (needs root or the systemd-journal group)"
+    skip "keepalived's journal: the system journal is not readable here (needs root or the systemd-journal group)"
   elif [[ -n "${covered}" && -z "${ka_log}" ]]; then
-    skip "keepalived's journal — nothing readable for its current run, although the journal reaches back to its start"
+    skip "keepalived's journal: nothing readable for its current run, although the journal reaches back to its start"
   else
     # After rotation a complaint that survived is still a complaint, but the
     # absence of one proves nothing: the lines that would carry it are gone.
@@ -446,7 +446,7 @@ else
       bad "keepalived is active but dropped part of its configuration, and runs on without it:"
       printf '%s\n' "${dropped}" | sed 's/^/      /'
     elif [[ -z "${covered}" && ${ka_reloaded} -eq 0 ]]; then
-      note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read — make failover reloads it and re-checks them"
+      note "keepalived's start-up lines have rotated out of the journal, so its dropped-script check was not re-read: make failover reloads it and re-checks them"
     else
       pass "keepalived is active and its journal shows no dropped script, track file or VIP$( ((ka_reloaded)) && printf ' since its last reload')"
     fi
@@ -465,15 +465,15 @@ else
       fi
     else
       case "${ka_state}" in
-        FAULT) bad "keepalived is in FAULT — ${LAN_IF} is down or the instance cannot run, so this Pi cannot hold DNS_VIP" ;;
+        FAULT) bad "keepalived is in FAULT: ${LAN_IF} is down or the instance cannot run, so this Pi cannot hold DNS_VIP" ;;
         MASTER|BACKUP) pass "keepalived's instance is ${ka_state}, not FAULT" ;;
-        *) skip "keepalived's state — its journal has no 'Entering ... STATE' line for this run" ;;
+        *) skip "keepalived's state: its journal has no 'Entering ... STATE' line for this run" ;;
       esac
     fi
   fi
 
   if ! need ip || ! need dig; then
-    skip "where DNS_VIP sits — ip and dig are both needed"
+    skip "where DNS_VIP sits: ip and dig are both needed"
   else
     holds=0
     here="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
@@ -487,42 +487,42 @@ else
     sh "${health}" unbound 172.28.1.53 || failing+="unbound "
     sh "${health}" clock || failing+="clock "
     if [[ -n "${failing}" ]]; then
-      bad "keepalived's probes fail on this Pi: ${failing}— it runs below a healthy standby and yields DNS_VIP"
+      bad "keepalived's probes fail on this Pi: ${failing}. It runs below a healthy standby and yields DNS_VIP"
     else
       pass "keepalived's three probes pass on this Pi (adguard, unbound, clock)"
     fi
 
     if [[ ${holds} -eq 1 && "${handover}" == 1 && ${standby_ok} -eq 1 ]]; then
-      bad "handed over, and the standby answers, yet this Pi still holds DNS_VIP — the standby's"
+      bad "handed over, and the standby answers, yet this Pi still holds DNS_VIP: the standby's"
       printf '      keepalived is not taking it: stopped, or its adverts do not reach this Pi\n'
     elif [[ ${holds} -eq 1 && "${handover}" == 1 ]]; then
       note "handed over, but with no healthy standby this Pi keeps DNS_VIP, as designed"
     elif [[ ${holds} -eq 1 ]]; then
       pass "this Pi holds DNS_VIP ${DNS_VIP}"
     elif [[ "${handover}" == 1 ]]; then
-      note "handed over: /etc/keepalived/handover is 1, so the standby holds DNS_VIP — make reclaim when done"
+      note "handed over: /etc/keepalived/handover is 1, so the standby holds DNS_VIP. Make reclaim when done"
     elif [[ -z "${failing}" ]]; then
-      bad "this Pi is healthy but does not hold DNS_VIP — the standby advertises more than 150, or"
-      printf '      this Pi recovered under preempt_delay (30 s) ago; compare both nodes'"'"' keepalived journals\n'
+      bad "this Pi is healthy but does not hold DNS_VIP: the standby advertises more than 150, or"
+      printf '      this Pi recovered under preempt_delay (30 s) ago. Compare both nodes'"'"' keepalived journals\n'
     else
-      note "the standby holds DNS_VIP while this Pi's probes fail — the failover is doing its job"
+      note "the standby holds DNS_VIP while this Pi's probes fail: the failover is doing its job"
     fi
 
     # Two MASTERs each answer ARP for the VIP, and clients follow whichever
-    # gratuitous ARP they saw last. iputils arping's -D exits 1 on any reply;
-    # other arping implementations give -D a different meaning.
+    # gratuitous ARP they saw last. iputils arping's -D exits 1 on any reply.
+    # Other arping implementations give -D a different meaning.
     if [[ ${holds} -eq 1 ]]; then
       if ! need arping; then
-        skip "a second holder of DNS_VIP — arping is not installed (apt install iputils-arping)"
+        skip "a second holder of DNS_VIP: arping is not installed (apt install iputils-arping)"
       elif ! arping -V 2>&1 | grep -qi iputils; then
-        skip "a second holder of DNS_VIP — this arping is not iputils', and its -D means something else"
+        skip "a second holder of DNS_VIP: this arping is not iputils', and its -D means something else"
       else
         dad="$(arping -D -c 2 -I "${LAN_IF}" "${DNS_VIP}" 2>&1)"
         case $? in
-          0) pass "no other host answers ARP for DNS_VIP — there is one MASTER" ;;
-          1) bad "another host also answers ARP for DNS_VIP: $(grep -oE '\[[0-9A-Fa-f:]{17}\]' <<<"${dad}" | sort -u | tr '\n' ' ')—"
+          0) pass "no other host answers ARP for DNS_VIP: there is one MASTER" ;;
+          1) bad "another host also answers ARP for DNS_VIP: $(grep -oE '\[[0-9A-Fa-f:]{17}\]' <<<"${dad}" | sort -u | tr '\n' ' ')"
              printf '      both nodes are MASTER, and each client uses whichever it heard from last\n' ;;
-          *) skip "a second holder of DNS_VIP — arping could not run (it needs CAP_NET_RAW; re-run with sudo)" ;;
+          *) skip "a second holder of DNS_VIP: arping could not run (it needs CAP_NET_RAW, re-run with sudo)" ;;
         esac
       fi
     fi
@@ -541,29 +541,29 @@ elif [[ -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]];
   # Unconfigured is a state the operator chose, not a check that could not run,
   # so it must not fail the daily --strict run of a Pi whose standby is not yet
   # built.
-  note "standby sync — STANDBY_ADGUARD_USER/PASSWORD unset, so nothing mirrors this Pi's rewrites and rules to the standby"
+  note "standby sync: STANDBY_ADGUARD_USER/PASSWORD unset, so nothing mirrors this Pi's rewrites and rules to the standby"
 elif ! need systemctl; then
-  skip "standby sync — systemctl is not available"
+  skip "standby sync: systemctl is not available"
 elif ! systemctl is-active --quiet gateway-standby-sync.timer; then
-  bad "gateway-standby-sync.timer is not active — run 'make schedule'; the standby is not being mirrored"
+  bad "gateway-standby-sync.timer is not active: run 'make schedule'. The standby is not being mirrored"
 else
   sync_result="$(systemctl show -p Result --value gateway-standby-sync.service 2>/dev/null)"
-  # Monotonic, like the uptime it is compared with; a run in progress has no
+  # Monotonic, like the uptime it is compared with. A run in progress has no
   # exit time yet, so its start stands in.
   sync_at="$(systemctl show -p ExecMainExitTimestampMonotonic --value gateway-standby-sync.service 2>/dev/null)"
   [[ "${sync_at}" =~ ^[1-9][0-9]*$ ]] ||
     sync_at="$(systemctl show -p InactiveExitTimestampMonotonic --value gateway-standby-sync.service 2>/dev/null)"
   now_us="$(awk '{printf "%.0f", $1 * 1000000}' /proc/uptime 2>/dev/null)"
   if [[ "${sync_result}" != success ]]; then
-    bad "the last standby sync failed (${sync_result:-unknown}) — journalctl -u gateway-standby-sync.service says why"
+    bad "the last standby sync failed (${sync_result:-unknown}): journalctl -u gateway-standby-sync.service says why"
   elif [[ ! "${sync_at}" =~ ^[1-9][0-9]*$ || ! "${now_us}" =~ ^[0-9]+$ ]]; then
-    bad "gateway-standby-sync.service has not run since boot — the standby's copy of the rules has no known age"
+    bad "gateway-standby-sync.service has not run since boot: the standby's copy of the rules has no known age"
   else
     sync_min=$(( (now_us - sync_at) / 60000000 ))
     if (( sync_min < 60 )); then
       pass "the standby sync last succeeded ${sync_min} min ago"
     else
-      bad "the standby sync last ran ${sync_min} min ago — the timer fires every 15 minutes, so it has stopped"
+      bad "the standby sync last ran ${sync_min} min ago: the timer fires every 15 minutes, so it has stopped"
     fi
   fi
 fi
@@ -574,19 +574,19 @@ fi
 if [[ ${FAILOVER} -eq 0 || -z "${STANDBY_ADGUARD_USER:-}" || -z "${STANDBY_ADGUARD_PASSWORD:-}" ]]; then
   :
 elif [[ -z "${STANDBY_ADGUARD_CERT:-}" || ! -r "${STANDBY_ADGUARD_CERT}" ]]; then
-  bad "STANDBY_ADGUARD_CERT is unset or unreadable — the sync cannot verify the standby (docs/07-standby.md §8)"
+  bad "STANDBY_ADGUARD_CERT is unset or unreadable: the sync cannot verify the standby (docs/07-standby.md §8)"
 elif sb_mode="$(stat -L -c %a "${STANDBY_ADGUARD_CERT}")" && (( (8#${sb_mode} & 8#004) == 0 )); then
   bad "STANDBY_ADGUARD_CERT is mode ${sb_mode}, not readable by all, and the sync reads it as uid 1001: chmod 644 it"
 elif [[ "$(grep -c -- '-----BEGIN CERTIFICATE-----' "${STANDBY_ADGUARD_CERT}")" != 1 ]] ||
      grep -q -- 'PRIVATE KEY-----' "${STANDBY_ADGUARD_CERT}"; then
-  bad "STANDBY_ADGUARD_CERT is not one PEM certificate and nothing else — make validate says what is wrong"
+  bad "STANDBY_ADGUARD_CERT is not one PEM certificate and nothing else: make validate says what is wrong"
 elif ! need openssl; then
-  skip "the standby's certificate — openssl is not installed"
+  skip "the standby's certificate: openssl is not installed"
 elif ! sb_end="$(openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -enddate 2>/dev/null)"; then
-  bad "STANDBY_ADGUARD_CERT is not a certificate openssl can read — the sync cannot verify the standby"
+  bad "STANDBY_ADGUARD_CERT is not a certificate openssl can read: the sync cannot verify the standby"
 elif ! openssl x509 -in "${STANDBY_ADGUARD_CERT}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
   bad "the standby's certificate ends ${sb_end#notAfter=}, within 30 days or already: make adguard on the"
-  printf '      standby renews it; copy its tls/adguard.crt to STANDBY_ADGUARD_CERT. The sync stops at expiry\n'
+  printf '      standby renews it. Copy its tls/adguard.crt to STANDBY_ADGUARD_CERT. The sync stops at expiry\n'
 else
   pass "the standby's certificate, which the sync pins, is good until ${sb_end#notAfter=}"
 fi
@@ -600,14 +600,14 @@ fi
 # from this host too.
 # ---------------------------------------------------------------------------
 if [[ ${agh_wizard} -eq 1 ]]; then
-  note "AdGuard's settings — not read: they are set in its wizard and DNS settings, which are still to do"
+  note "AdGuard's settings, not read: they are set in its wizard and DNS settings, which are still to do"
 elif [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
-  note "AdGuard's settings — ADGUARD_USER and ADGUARD_PASSWORD are not in .env, so cache_ttl_min, the rate limit and the probe ignore lists are unchecked"
+  note "AdGuard's settings: ADGUARD_USER and ADGUARD_PASSWORD are not in .env, so cache_ttl_min, the rate limit and the probe ignore lists are unchecked"
 elif ! need curl || ! need python3; then
-  skip "AdGuard's settings — curl and python3 are both needed"
+  skip "AdGuard's settings: curl and python3 are both needed"
 else
   if [[ -z "${agh_ip}" ]]; then
-    bad "could not find gw-adguardhome's address on gw_dns — its settings were not read"
+    bad "could not find gw-adguardhome's address on gw_dns: its settings were not read"
   else
     agh_dir="$(mktemp -d)"
     trap 'rm -rf "${agh_dir}"' EXIT
@@ -625,7 +625,7 @@ else
       fi
     done
     if [[ -n "${agh_failed}" ]]; then
-      bad "could not read AdGuard's settings: ${agh_failed} — 401 means ADGUARD_USER/ADGUARD_PASSWORD"
+      bad "could not read AdGuard's settings: ${agh_failed}. 401 means ADGUARD_USER/ADGUARD_PASSWORD"
       printf '      no longer match its account, 000 that nothing answered on %s:3000\n' "${agh_ip}"
     else
       verdict="$(FAILOVER="${FAILOVER}" python3 - "${agh_dir}" "${DOMAIN}" 2>&1 <<'AGHPY'
@@ -722,7 +722,7 @@ fi
 if need curl; then
   code="$(http 8 -k --resolve "traefik.${DOMAIN}:443:${PI_LAN_IP}" "https://traefik.${DOMAIN}/")"
   if [[ "${code}" == "000" ]]; then
-    bad "nothing answered on ${PI_LAN_IP}:443 — Traefik is not serving HTTPS"
+    bad "nothing answered on ${PI_LAN_IP}:443. Traefik is not serving HTTPS"
   else
     pass "Traefik answers on 443 (traefik.${DOMAIN} -> ${code})"
 
@@ -730,7 +730,7 @@ if need curl; then
     # and matches it against the domain: "not the Traefik default" is too weak,
     # because anything terminating TLS in the path would satisfy it.
     if ! need openssl; then
-      skip "served-certificate check — openssl is not installed"
+      skip "served-certificate check: openssl is not installed"
     else
       served="$(echo | openssl s_client -connect "${PI_LAN_IP}:443" \
                   -servername "traefik.${DOMAIN}" 2>/dev/null |
@@ -738,28 +738,28 @@ if need curl; then
       if [[ -z "${served}" ]]; then
         bad "could not read the certificate served on ${PI_LAN_IP}:443"
       elif [[ "${served}" == *"TRAEFIK DEFAULT CERT"* ]]; then
-        bad "Traefik is serving its self-signed default certificate, not the wildcard —"
-        printf '      ACME has not issued; check the Cloudflare token and the traefik log\n'
+        bad "Traefik is serving its self-signed default certificate, not the wildcard:"
+        printf '      ACME has not issued. Check the Cloudflare token and the traefik log\n'
       elif [[ "${served}" == *"*.${DOMAIN}"* || "${served}" == *"traefik.${DOMAIN}"* ]]; then
         pass "the certificate served on 443 covers ${DOMAIN}"
       else
-        bad "the certificate served on 443 does not name ${DOMAIN} — something else is"
+        bad "the certificate served on 443 does not name ${DOMAIN}: something else is"
         printf '      terminating TLS in front of Traefik:\n'
         printf '%s\n' "${served}" | sed 's/^/        /'
       fi
     fi
   fi
 else
-  skip "HTTPS checks — curl is not installed"
+  skip "HTTPS checks: curl is not installed"
 fi
 
 if docker compose ps --format '{{.Name}}' 2>/dev/null | grep -q traefik; then
   acme="$(docker compose exec -T traefik cat /var/lib/traefik/acme.json 2>/dev/null)"
   if [[ -z "${acme}" ]]; then
-    bad "could not read acme.json from the traefik container — the volume is missing,"
+    bad "could not read acme.json from the traefik container: the volume is missing,"
     printf '      or Traefik is not running well enough to exec into\n'
   elif ! need python3; then
-    skip "acme.json contents — python3 is not installed"
+    skip "acme.json contents: python3 is not installed"
   else
     certs="$(printf '%s' "${acme}" | python3 -c '
 import json, sys
@@ -774,14 +774,14 @@ for body in d.values():
 ' 2>/dev/null)"
     count="$(printf '%s' "${certs}" | grep -c . || true)"
     if [[ "${count}" -eq 0 ]]; then
-      note "acme.json holds no certificate yet — ACME has not completed a first issuance"
+      note "acme.json holds no certificate yet: ACME has not completed a first issuance"
     elif ! printf '%s' "${certs}" | grep -q "\*\.${DOMAIN}"; then
-      bad "no wildcard in acme.json — every router ordered its own hostname:"
+      bad "no wildcard in acme.json: every router ordered its own hostname:"
       printf '%s\n' "${certs}" | sed 's/^/        /'
     elif [[ "${count}" -eq 1 ]]; then
       pass "acme.json holds exactly one certificate, and it is the wildcard"
     else
-      bad "acme.json holds ${count} certificates — a router is asking for its own"
+      bad "acme.json holds ${count} certificates: a router is asking for its own"
       printf '      hostname, publishing the internal service map to Certificate Transparency:\n'
       printf '%s\n' "${certs}" | sed 's/^/        /'
     fi
@@ -791,9 +791,9 @@ fi
 # The chain split is deliberately NOT tested from here. Docker source-NATs a
 # locally-originated connection to the bridge address before it reaches
 # Traefik, so a probe from the Pi does not arrive as ${PI_LAN_IP} and neither
-# lan-only nor admin-only is exercised as intended — a 403 would be reported
+# lan-only nor admin-only is exercised as intended: a 403 would be reported
 # whether admin-only were narrow or reverted to the whole LAN. It has to be run
-# from a real LAN client; docs/02-networking.md carries it.
+# from a real LAN client. docs/02-networking.md carries it.
 
 # ---------------------------------------------------------------------------
 # security.txt, as its server serves it: the file config-render last wrote,
@@ -804,7 +804,7 @@ fi
 # ---------------------------------------------------------------------------
 st_hdr="$(mktemp)"
 if ! need python3; then
-  skip "security.txt — python3 is not installed"
+  skip "security.txt: python3 is not installed"
 elif ! st_body="$(docker compose exec -T security-txt wget -q -S -O - \
                     http://127.0.0.1:8080/.well-known/security.txt 2>"${st_hdr}")"; then
   bad "security-txt did not serve /.well-known/security.txt: $(tail -n1 "${st_hdr}")"
@@ -856,7 +856,7 @@ rm -f "${st_hdr}"
 # ---------------------------------------------------------------------------
 # Squid. A startup failure shows here as nothing on :3128 - Pebble restarts it
 # out of Docker's sight. What this adds beyond that is
-# that the internal_dst deny actually denies — the control standing between any
+# that the internal_dst deny actually denies: the control standing between any
 # LAN client and an unauthenticated admin UI.
 # ---------------------------------------------------------------------------
 if need curl; then
@@ -865,7 +865,7 @@ if need curl; then
     bad "Squid is not listening on ${PI_LAN_IP}:3128"
     printf '      its own FATAL line: docker exec gw-squid pebble logs squid\n'
   elif [[ "${ext}" == "403" ]]; then
-    bad "Squid refused an external request (403) — this host is not in its allow list"
+    bad "Squid refused an external request (403): this host is not in its allow list"
   elif [[ "${ext}" =~ ^[23] ]]; then
     # Proxmox's interface, or with no Proxmox host yet the router: the deny
     # answers before Squid connects, so any LAN address shows it.
@@ -878,17 +878,17 @@ if need curl; then
     ctr=""
     [[ -n "${edge_ip}" ]] && ctr="$(http 8 -x "http://${PI_LAN_IP}:3128" "http://${edge_ip}:3000/")"
     if [[ "${int}" != "403" ]]; then
-      bad "Squid returned ${int} for an internal destination, not 403 — the internal_dst"
+      bad "Squid returned ${int} for an internal destination, not 403: the internal_dst"
       printf '      deny is gone, and any LAN client can reach admin UIs behind the chains\n'
     elif [[ -z "${edge_ip}" ]]; then
-      skip "Squid's deny of container addresses — gw-adguardhome has no gw_edge address to ask for"
+      skip "Squid's deny of container addresses: gw-adguardhome has no gw_edge address to ask for"
     elif [[ "${ctr}" == "403" ]]; then
       pass "Squid proxies outward and denies private destinations, the containers' included"
     elif [[ "${ctr}" == "000" ]]; then
       # The deny answers before any connect, so silence is Squid itself.
       bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${internal}"
     else
-      bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403 — the internal_dst deny"
+      bad "Squid returned ${ctr} for AdGuard at ${edge_ip}:3000, not 403. The internal_dst deny"
       printf '      misses the containers (DOCKER_SUBNET), so any LAN client reaches gw_edge by address\n'
     fi
     # And the IoT network, whose appliances take whatever reaches them. Any
@@ -900,12 +900,12 @@ if need curl; then
       if [[ "${iot}" == "403" ]]; then
         pass "Squid denies the IoT network, ${IOT_SUBNET}, as it does every private destination"
       else
-        bad "Squid returned ${iot} for ${iot_ip}, in IOT_SUBNET, not 403 — the internal_dst deny misses the IoT"
+        bad "Squid returned ${iot} for ${iot_ip}, in IOT_SUBNET, not 403: the internal_dst deny misses the IoT"
         printf '      network, so any LAN client, container or the media VM reaches its appliances through 3128\n'
       fi
     fi
   else
-    bad "Squid returned ${ext} for an external request — the proxy is not working"
+    bad "Squid returned ${ext} for an external request: the proxy is not working"
   fi
 fi
 
@@ -924,7 +924,7 @@ fi
 # ---------------------------------------------------------------------------
 proxy_image="$(docker inspect -f '{{.Config.Image}}' gw-docker-socket-proxy 2>/dev/null)"
 if [[ -z "${proxy_image}" ]]; then
-  bad "gw-docker-socket-proxy does not exist — Traefik and Vector have no Docker API"
+  bad "gw-docker-socket-proxy does not exist: Traefik and Vector have no Docker API"
 else
   # The entrypoint renders the template into /tmp/haproxy.cfg at each start,
   # so a block tightened since, by a pull or an edit no 'make reload' has
@@ -934,13 +934,13 @@ else
   running_cfg="$(timeout 20 docker exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
                  sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
   if [[ -z "${running_cfg}" ]]; then
-    skip "whether the socket proxy runs this checkout's template — /tmp/haproxy.cfg could not be read in gw-docker-socket-proxy"
+    skip "whether the socket proxy runs this checkout's template: /tmp/haproxy.cfg could not be read in gw-docker-socket-proxy"
   elif [[ "${running_cfg}" != "$(cat config/static/socket-proxy/haproxy.cfg.template)" ]]; then
     bad "gw-docker-socket-proxy started from another template than config/static/socket-proxy/haproxy.cfg.template: docker compose up -d --force-recreate docker-socket-proxy"
   else
     pass "gw-docker-socket-proxy runs this checkout's template"
   fi
-  # The proxy's own image, already here, has a busybox wget; ${c}, ${m}, ${t}
+  # The proxy's own image, already here, has a busybox wget. ${c}, ${m}, ${t}
   # and ${p} are the probe shell's own. Without its client every path would
   # read as 000, a proxy that never answered, so the image is asked first.
   # shellcheck disable=SC2016
@@ -966,7 +966,7 @@ else
   if [[ -n "${missing}" ]]; then
     bad "the socket proxy's image has no ${missing// / or }, which the probe runs in it, so what it serves under /containers was not asked: ${proxy_image}"
   elif ! grep -qE '^[0-9]{3} /' <<<"${sockprobe}"; then
-    skip "what the socket proxy serves under /containers — no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
+    skip "what the socket proxy serves under /containers: no probe container ran on gw_socket: $(tail -n 1 <<<"${sockprobe}")"
   else
     served=""; refused=""; unreached=""
     while read -r code path; do
@@ -984,10 +984,10 @@ else
       bad "a container on gw_socket could not reach docker-socket-proxy:2375 for: ${unreached% }"
     elif [[ -n "${served}" ]]; then
       bad "the socket proxy hands every gw_socket member what it should refuse: ${served% }"
-      printf '      any file in any container, WireGuard keys included: make validate names what is wrong; docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
+      printf '      any file in any container, WireGuard keys included: make validate names what is wrong. docker compose up -d --force-recreate docker-socket-proxy applies the template\n'
     elif [[ "${post}" != 403 ]]; then
       bad "the socket proxy answered a POST to /_ping ${post}, not 403, so it passes writes to Docker: every gw_socket member may create a network and join a container to it"
-      printf '      make validate names a variable that turns it on; docker compose up -d --force-recreate docker-socket-proxy applies stacks/core.yaml\n'
+      printf '      make validate names a variable that turns it on. docker compose up -d --force-recreate docker-socket-proxy applies stacks/core.yaml\n'
     elif [[ -n "${refused}" ]]; then
       bad "the socket proxy refuses what Traefik or Vector need: ${refused% }"
     else
@@ -1002,13 +1002,13 @@ fi
 # address it is given, and mints an agent certificate there, which no variable
 # locks. The read-only dozzle.yml in /data is what keeps it shut, and a
 # container recreated without the mount opens it at once, with every probe
-# above still passing. GET /api/setup reports the window without a login; a
+# above still passing. GET /api/setup reports the window without a login. A
 # throwaway container on gw_logs, from the proxy's image, asks.
 # ---------------------------------------------------------------------------
 if [[ -z "${proxy_image}" ]]; then
-  skip "whether Dozzle's setup window is shut — the socket proxy's image, which the probe runs in, is not here"
+  skip "whether Dozzle's setup window is shut: the socket proxy's image, which the probe runs in, is not here"
 elif ! docker inspect gw-dozzle >/dev/null 2>&1; then
-  skip "whether Dozzle's setup window is shut — gw-dozzle does not exist"
+  skip "whether Dozzle's setup window is shut: gw-dozzle does not exist"
 else
   dz_setup="$(timeout 60 docker run --rm --pull never --network gw_logs --read-only --cap-drop ALL \
       --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
@@ -1016,9 +1016,9 @@ else
   if [[ "${dz_setup}" == *'"windowOpen":false'* && "${dz_setup}" == *'"canWrite":false'* ]]; then
     pass "Dozzle's setup wizard is shut: /api/setup reports no window and nothing writable"
   elif [[ "${dz_setup}" == *'"windowOpen":true'* || "${dz_setup}" == *'"canWrite":true'* ]]; then
-    bad "Dozzle's setup wizard is open to anyone who reaches it — gw-dozzle runs without /data/dozzle.yml: docker compose up -d --force-recreate dozzle"
+    bad "Dozzle's setup wizard is open to anyone who reaches it: gw-dozzle runs without /data/dozzle.yml: docker compose up -d --force-recreate dozzle"
   else
-    skip "whether Dozzle's setup window is shut — /api/setup answered nothing readable: $(tail -n 1 <<<"${dz_setup}")"
+    skip "whether Dozzle's setup window is shut: /api/setup answered nothing readable: $(tail -n 1 <<<"${dz_setup}")"
   fi
 fi
 
@@ -1034,11 +1034,11 @@ fi
 dz_nets="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' gw-dozzle 2>/dev/null)"
 dz_addrs="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' gw-dozzle 2>/dev/null)"
 if [[ -z "${dz_nets}" ]]; then
-  skip "whether Dozzle is kept from its old neighbours — gw-dozzle does not exist"
+  skip "whether Dozzle is kept from its old neighbours: gw-dozzle does not exist"
 elif [[ "$(tr ' ' '\n' <<<"${dz_nets}" | sed '/^$/d' | sort | xargs)" != "gw_dozzle gw_logs" ]]; then
   bad "gw-dozzle is on ${dz_nets% }, not gw_logs and gw_dozzle alone, and every container on the others reads every log through it: make up recreates it as stacks/observability.yaml says"
 elif [[ -z "${proxy_image}" ]]; then
-  skip "whether Dozzle is kept from its old neighbours — the socket proxy's image, which the probe runs in, is not here"
+  skip "whether Dozzle is kept from its old neighbours: the socket proxy's image, which the probe runs in, is not here"
 else
   dz_reached=""; dz_unprobed=""
   for net in gw_edge gw_socket; do
@@ -1057,7 +1057,7 @@ else
   if [[ -n "${dz_reached}" ]]; then
     bad "Dozzle answers containers it should not, which read every log through it: ${dz_reached%, }"
   elif [[ -n "${dz_unprobed}" ]]; then
-    skip "whether Dozzle is kept from its old neighbours — no probe container ran on $(tr ' ' '\n' <<<"${dz_unprobed}" | sort -u | xargs)"
+    skip "whether Dozzle is kept from its old neighbours: no probe container ran on $(tr ' ' '\n' <<<"${dz_unprobed}" | sort -u | xargs)"
   else
     pass "gw-dozzle is on gw_logs and gw_dozzle alone, and neither gw_edge nor gw_socket reaches it, by name or at ${dz_addrs% }"
   fi
@@ -1072,11 +1072,11 @@ fi
 # one changed since passes every probe while it sits unread.
 # ---------------------------------------------------------------------------
 if ! docker inspect gw-dozzle-socket-proxy >/dev/null 2>&1; then
-  bad "gw-dozzle-socket-proxy does not exist — Dozzle has no Docker API"
+  bad "gw-dozzle-socket-proxy does not exist: Dozzle has no Docker API"
 else
   dz_cfg="$(timeout 20 docker exec gw-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${dz_cfg}" ]]; then
-    skip "whether Dozzle's socket proxy runs this checkout's policy — /tmp/haproxy.cfg could not be read in gw-dozzle-socket-proxy"
+    skip "whether Dozzle's socket proxy runs this checkout's policy: /tmp/haproxy.cfg could not be read in gw-dozzle-socket-proxy"
   elif [[ "${dz_cfg}" != "$(cat config/static/socket-proxy/dozzle.cfg)" ]]; then
     bad "gw-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle.cfg: docker compose up -d --force-recreate dozzle-socket-proxy"
   else
@@ -1085,11 +1085,11 @@ else
   dz_sock="$(docker volume inspect -f '{{.Mountpoint}}' gw_dozzle_socket 2>/dev/null)/docker.sock"
   if [[ ${EUID} -eq 0 ]]; then testq=(test); pyq=(python3); else testq=(sudo -n test); pyq=(sudo -n python3); fi
   if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-    skip "what Dozzle's socket proxy serves — its socket is root's alone; re-run with sudo"
+    skip "what Dozzle's socket proxy serves: its socket is root's alone. Re-run with sudo"
   elif ! "${testq[@]}" -S "${dz_sock}"; then
-    bad "Dozzle's socket proxy was not probed — no socket at ${dz_sock}"
+    bad "Dozzle's socket proxy was not probed: no socket at ${dz_sock}"
   else
-    # Each request through the socket, its status printed; 000 when none came.
+    # Each request through the socket, its status printed. 000 when none came.
     dz_policy="$("${pyq[@]}" -I - "${dz_sock}" gw-dozzle <<'DZPOLICY'
 import http.client, socket, sys
 path, cid = sys.argv[1:3]
@@ -1124,7 +1124,7 @@ DZPOLICY
 )"
     dz_wrong="$(awk '($1 == "allowed" && $2 != 200) || ($1 == "refused" && $2 != 403)' <<<"${dz_policy}")"
     if [[ -z "${dz_policy}" ]]; then
-      bad "Dozzle's socket proxy was not probed — python3 printed nothing"
+      bad "Dozzle's socket proxy was not probed: python3 printed nothing"
     elif [[ -n "${dz_wrong}" ]]; then
       bad "Dozzle's socket proxy answers otherwise than its policy:"
       printf '%s\n' "${dz_wrong}" | sed 's/^/      /'
@@ -1147,7 +1147,7 @@ fi
 # ---------------------------------------------------------------------------
 if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
   if ! docker inspect gw-dozzle >/dev/null 2>&1; then
-    skip "whether Dozzle's agents accept its pair — gw-dozzle does not exist"
+    skip "whether Dozzle's agents accept its pair: gw-dozzle does not exist"
   else
     pair_dir=/etc/selfhost-gateway/dozzle-pair
     # The files are root's alone: root reports their owners, modes and hashes,
@@ -1156,7 +1156,7 @@ if [[ -n "${DOZZLE_REMOTE_AGENTS:-}" ]]; then
     # account can read in /proc.
     if [[ ${EUID} -eq 0 ]]; then statq=(stat); sumq=(sha256sum); else statq=(sudo -n stat); sumq=(sudo -n sha256sum); fi
     if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-      skip "whether ${pair_dir} holds .env's pair, root's with the key 0600 — its files are root's alone; re-run with sudo"
+      skip "whether ${pair_dir} holds .env's pair, root's with the key 0600: its files are root's alone. Re-run with sudo"
     else
       pair_state="$("${statq[@]}" -c '%U %a' "${pair_dir}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | tr '\n' ' ')"
       pair_sums="$("${sumq[@]}" "${pair_dir}/cert.pem" "${pair_dir}/key.pem" 2>/dev/null | awk '{print $1}' | xargs)"
@@ -1225,9 +1225,9 @@ fi
 # image, asks.
 # ---------------------------------------------------------------------------
 if [[ -z "${proxy_image}" ]]; then
-  skip "the admin dashboard — the socket proxy's image, which the probe runs in, is not here"
+  skip "the admin dashboard: the socket proxy's image, which the probe runs in, is not here"
 elif ! docker inspect gw-homepage >/dev/null 2>&1; then
-  bad "gw-homepage does not exist — the admin dashboard at admin.${DOMAIN} is down: make up"
+  bad "gw-homepage does not exist: the admin dashboard at admin.${DOMAIN} is down: make up"
 else
   # ${0} is the probe shell's own: the Host Traefik sends.
   # shellcheck disable=SC2016
@@ -1246,12 +1246,12 @@ else
   foreign="$(sed -n 's/^FOREIGN //p' <<<"${hp}")"
   mcp="$(sed -n 's/^MCP //p' <<<"${hp}")"
   if [[ ! "${links}" =~ ^[0-9]+$ ]]; then
-    skip "the admin dashboard — no probe container ran on gw_edge: $(tail -n 1 <<<"${hp}")"
+    skip "the admin dashboard: no probe container ran on gw_edge: $(tail -n 1 <<<"${hp}")"
   elif [[ -z "${services}" ]]; then
-    bad "gw-homepage does not answer at homepage:3000 on gw_edge, where Traefik and Uptime Kuma ask, as when it cannot read config/rendered/homepage as nobody — docker logs gw-homepage"
+    bad "gw-homepage does not answer at homepage:3000 on gw_edge, where Traefik and Uptime Kuma ask, as when it cannot read config/rendered/homepage as nobody. docker logs gw-homepage"
   else
     if [[ "${services}" != 200 ]]; then
-      bad "the admin dashboard's tiles answer ${services}, not 200 — docker logs gw-homepage"
+      bad "the admin dashboard's tiles answer ${services}, not 200: docker logs gw-homepage"
     elif (( links == 0 )); then
       bad "the admin dashboard serves no links: config/rendered/homepage/services.yaml holds none"
     else
@@ -1260,7 +1260,7 @@ else
     if [[ "${foreign}" == 400 ]]; then
       pass "the admin dashboard refuses a Host it does not name"
     else
-      bad "the admin dashboard answers a Host it does not name with ${foreign:-nothing}, not 400: a name rebound to the Pi reaches it from any browser — HOMEPAGE_ALLOWED_HOSTS in stacks/observability.yaml, then docker compose up -d homepage"
+      bad "the admin dashboard answers a Host it does not name with ${foreign:-nothing}, not 400: a name rebound to the Pi reaches it from any browser. HOMEPAGE_ALLOWED_HOSTS in stacks/observability.yaml, then docker compose up -d homepage"
     fi
     if [[ "${mcp}" == 404 ]]; then
       pass "the admin dashboard's MCP endpoint is off"
@@ -1276,7 +1276,7 @@ else
   # render is the file as it is.
   dash_cfg="$(timeout 20 docker exec gw-dashboard-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${dash_cfg}" ]]; then
-    skip "whether the dashboard's socket proxy runs this checkout's policy — /tmp/haproxy.cfg could not be read in gw-dashboard-socket-proxy"
+    skip "whether the dashboard's socket proxy runs this checkout's policy: /tmp/haproxy.cfg could not be read in gw-dashboard-socket-proxy"
   elif [[ "${dash_cfg}" != "$(cat config/static/socket-proxy/dashboard.cfg)" ]]; then
     bad "gw-dashboard-socket-proxy started from another policy than config/static/socket-proxy/dashboard.cfg: docker compose up -d --force-recreate dashboard-socket-proxy"
   else
@@ -1285,8 +1285,8 @@ else
 
   # Then from inside Homepage, as Homepage asks: dashboard-socket-proxy for
   # what it serves and for each thing it must refuse, inspect, whose Config.Env
-  # is every container's environment, above all; Homepage itself for each
-  # container tile's state; Uptime Kuma's tally through its widget; and the
+  # is every container's environment, above all. Homepage itself for each
+  # container tile's state. Uptime Kuma's tally through its widget, and the
   # Security and Updates groups' summaries through their widgets, by their
   # age. A proxy started without its mounted policy runs upstream's template,
   # which refuses every container path, so the list fails too.
@@ -1355,7 +1355,7 @@ else
       if (scode !== 200) console.log("SERVICES " + scode);
     })();' "${hp_sock:-/run/dashboard}" </dev/null 2>&1)"
   if ! grep -q '^SOCKET ' <<<"${hp_inside}"; then
-    skip "what Homepage reads from Docker and Uptime Kuma — node did not run in gw-homepage: $(tail -n 1 <<<"${hp_inside}")"
+    skip "what Homepage reads from Docker and Uptime Kuma: node did not run in gw-homepage: $(tail -n 1 <<<"${hp_inside}")"
   else
     wrong=""
     while read -r _ want got method path; do
@@ -1415,7 +1415,7 @@ else
       elif [[ -n "${summary_err}" ]]; then
         bad "the ${summary_group} group cannot read ${summary_of}: ${summary_err%, }: Homepage serves only the files it found at its start, so after scripts/${summary_by}.sh --seed, docker compose restart homepage"
       elif (( summary_old > summary_max )); then
-        bad "the ${summary_group} group shows ${summary_of} ${summary_age} old: gateway-${summary_by}.timer has stopped replacing it — systemctl status gateway-${summary_by}.service, or make schedule"
+        bad "the ${summary_group} group shows ${summary_of} ${summary_age} old: gateway-${summary_by}.timer has stopped replacing it. systemctl status gateway-${summary_by}.service, or make schedule"
       else
         pass "the ${summary_group} group's ${summary_tiles} tiles read ${summary_of}, ${summary_age} old"
       fi
@@ -1447,13 +1447,13 @@ fi
 # ---------------------------------------------------------------------------
 # CrowdSec, and the host bouncer that enforces its decisions in the kernel.
 # The bouncer's table is `ip crowdsec`, not `inet`, and with set-only false it
-# holds one set per decision origin — the detail that made this repository's
+# holds one set per decision origin: the detail that made this repository's
 # own procedure return "No such file or directory" against a working bouncer.
 # ---------------------------------------------------------------------------
 if docker compose exec -T crowdsec cscli lapi status >/dev/null 2>&1; then
   pass "CrowdSec LAPI is answering"
 else
-  bad "cscli lapi status failed — the Traefik plugin and the host bouncer depend on it"
+  bad "cscli lapi status failed: the Traefik plugin and the host bouncer depend on it"
 fi
 
 # With context sharing on, every alert sent to a CrowdSec console carries the
@@ -1462,14 +1462,14 @@ fi
 # enrolment without --disable context, or `cscli console enable -a`, would.
 # `-o raw` reads console.yaml and asks the Central API nothing.
 if ! console="$(docker compose exec -T crowdsec cscli console status -o raw 2>/dev/null)"; then
-  bad "could not read CrowdSec's console options — whether it shares alert context is unknown"
+  bad "could not read CrowdSec's console options: whether it shares alert context is unknown"
 elif grep -qx 'context,true' <<<"${console}"; then
   bad "CrowdSec shares alert context with its console: every alert sent carries its requests' query strings"
   printf '      docker compose exec crowdsec cscli console disable context, then docker compose restart crowdsec\n'
 elif grep -qx 'context,false' <<<"${console}"; then
   pass "CrowdSec sends no alert context to a console"
 else
-  bad "could not find the context option in CrowdSec's console status — whether it shares alert context is unknown"
+  bad "could not find the context option in CrowdSec's console status: whether it shares alert context is unknown"
 fi
 
 # Detection itself, which nothing above shows: cscli lapi status passes with
@@ -1477,9 +1477,9 @@ fi
 # as unreachable, which crowdsecAppsecUnreachableBlock "false" lets through. A
 # load error in either ends the agent instead, which the restart check catches.
 # Traefik's log is read from its end at each start, so a CrowdSec that started
-# minutes ago may not have seen a line yet; Uptime Kuma writes one a minute.
+# minutes ago may not have seen a line yet. Uptime Kuma writes one a minute.
 if ! need python3; then
-  skip "whether CrowdSec parses Traefik's log and AppSec answers — python3 is not installed"
+  skip "whether CrowdSec parses Traefik's log and AppSec answers: python3 is not installed"
 else
   cs_up=0
   cs_started="$(docker inspect -f '{{.State.StartedAt}}' gw-crowdsec 2>/dev/null)"
@@ -1495,14 +1495,14 @@ s = m.get("file:/var/log/traefik/access.log")
 if s is None:
     raise SystemExit(print("NONE"))
 r, p, u = (int(s.get(k) or 0) for k in ("reads", "parsed", "unparsed"))
-# A stray line costs nothing; a label or parser that stopped matching costs all.
+# A stray line costs nothing. A label or parser that stopped matching costs all.
 print("IDLE" if r == 0 else "OK %d" % r if p and not u else
       "SOME %d %d %d" % (r, p, u) if p and u * 100 <= r else "BAD %d %d %d" % (r, p, u))
 ' <<<"${acq}" 2>/dev/null)"
   case "${verdict}" in
     NONE|IDLE)
       if (( cs_up > 0 && cs_up < 300 )); then
-        skip "whether CrowdSec parses Traefik's log — it started ${cs_up} s ago and has read no line yet"
+        skip "whether CrowdSec parses Traefik's log: it started ${cs_up} s ago and has read no line yet"
       else
         bad "CrowdSec has read no line of Traefik's access log since it started: its acquisition is gone, or Traefik writes elsewhere"
       fi ;;
@@ -1513,7 +1513,7 @@ print("IDLE" if r == 0 else "OK %d" % r if p and not u else
     BAD*)
       read -r _ reads parsed unparsed <<<"${verdict}"
       bad "CrowdSec read ${reads} lines of Traefik's access log and parsed ${parsed} (${unparsed} not): its type label or the hub's parser no longer matches" ;;
-    *) bad "could not read CrowdSec's acquisition metrics — whether it parses Traefik's log is unknown" ;;
+    *) bad "could not read CrowdSec's acquisition metrics: whether it parses Traefik's log is unknown" ;;
   esac
 
   # Parsed is not attributed: a field Traefik renamed is counted as parsed and
@@ -1536,7 +1536,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
 ' <<<"${explained}" 2>/dev/null)"
   case "${attributed}" in
     OK*) pass "CrowdSec attributes the last Traefik log line to its client, ${attributed#OK }" ;;
-    EMPTY) skip "whether CrowdSec attributes a Traefik line to its client — the access log is empty" ;;
+    EMPTY) skip "whether CrowdSec attributes a Traefik line to its client: the access log is empty" ;;
     NOHOST) bad "the last Traefik log line carries no ClientHost: its format changed, and CrowdSec can name no source" ;;
     BAD*)
       read -r _ host got <<<"${attributed}"
@@ -1545,7 +1545,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
   esac
 
   # The README switches AppSec off with crowdsecAppsecEnabled "false", the
-  # plugin's default when unset (configuration.go:139 at v1.8.2); the plugin
+  # plugin's default when unset (configuration.go:139 at v1.8.2). The plugin
   # then asks nothing on 7422, and silence there is no fault. Traefik matches
   # the key in any case and reads the value with strconv.ParseBool, so the key
   # spelt any way with a value ParseBool takes for true means it asks.
@@ -1571,7 +1571,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
     elif [[ -z "${appsec}" ]]; then
       bad "nothing answered on CrowdSec's 7422: Traefik's plugin passes uninspected what it cannot reach"
     else
-      bad "AppSec answered '${appsec}' on 7422 with ${rules:-0} virtual patches enabled — whether it inspects anything is unknown"
+      bad "AppSec answered '${appsec}' on 7422 with ${rules:-0} virtual patches enabled: whether it inspects anything is unknown"
     fi
   fi
 fi
@@ -1583,15 +1583,15 @@ fi
 lapi_port="$(sed -n 's|^api_url: http://127\.0\.0\.1:\([0-9]\{1,5\}\)/$|\1|p' config/templates/bouncer/firewall-bouncer.yaml.tmpl)"
 unpriv="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null)"
 if [[ -z "${lapi_port}" || ! "${unpriv}" =~ ^[0-9]+$ ]]; then
-  skip "who may take the LAPI's loopback port — the bouncer's api_url or ip_unprivileged_port_start is unreadable"
+  skip "who may take the LAPI's loopback port: the bouncer's api_url or ip_unprivileged_port_start is unreadable"
 elif (( unpriv <= lapi_port )); then
   bad "ip_unprivileged_port_start is ${unpriv}: any local account may take 127.0.0.1:${lapi_port} while CrowdSec is down and answer the host bouncer as the LAPI"
 elif ! need ss; then
-  skip "who holds 127.0.0.1:${lapi_port} — ss is not installed"
+  skip "who holds 127.0.0.1:${lapi_port}. Ss is not installed"
 else
   if [[ "${EUID}" -eq 0 ]]; then ssq=(ss); else ssq=(sudo -n ss); fi
   if ! held="$("${ssq[@]}" -Hltnp "sport = :${lapi_port}" 2>/dev/null)"; then
-    skip "who holds 127.0.0.1:${lapi_port} — ss needs root to name it; re-run with sudo"
+    skip "who holds 127.0.0.1:${lapi_port}. Ss needs root to name it. Re-run with sudo"
   else
     owners="$(grep -oE '\("[^"]+",pid=' <<<"${held}" | cut -d'"' -f2 | sort -u)"
     if [[ -z "${held}" ]]; then
@@ -1600,20 +1600,20 @@ else
       pass "127.0.0.1:${lapi_port} is held by Docker (${owners//$'\n'/, }), below ip_unprivileged_port_start ${unpriv}"
     else
       owners="${owners//$'\n'/, }"
-      bad "127.0.0.1:${lapi_port} is held by ${owners:-a process ss cannot name}, not by Docker — the host bouncer is pulling from something other than the LAPI"
+      bad "127.0.0.1:${lapi_port} is held by ${owners:-a process ss cannot name}, not by Docker. The host bouncer is pulling from something other than the LAPI"
     fi
   fi
 fi
 
-# Registered is not pulling. A bouncer whose key the LAPI does not hold - a
-# database kept from an earlier install, or a key changed in .env since - fails
+# Registered is not pulling. A bouncer whose key the LAPI does not hold: a
+# database kept from an earlier install, or a key changed in .env since: fails
 # quietly for Traefik: its plugin carries on, and AppSec's 401 becomes a 403 for
 # every public request from outside the trusted ranges, which nobody at home
 # sees. A pull in the last two minutes proves a bouncer is loaded and its key
-# works; the plugin polls every 15 s and the host bouncer every 10 s. The LAPI
+# works. The plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
 # The plugin starts its decision stream once per process, with the key it read
-# then (bouncer.go at v1.8.2); a route rebuild hands AppSec a new key, never the
+# then (bouncer.go at v1.8.2). A route rebuild hands AppSec a new key, never the
 # stream. So when the LAPI accepts the key in .env and Traefik still is not
 # pulling, it is pulling with an older one, and only recreating it helps.
 stale_stream_hint() {
@@ -1622,9 +1622,9 @@ stale_stream_hint() {
   printf '      one, read when it started: make reload, or docker compose up -d --force-recreate traefik\n'
 }
 if ! need python3; then
-  skip "whether Traefik's plugin and the host bouncer pull decisions — python3 is not installed"
+  skip "whether Traefik's plugin and the host bouncer pull decisions: python3 is not installed"
 elif ! pulls="$(docker compose exec -T crowdsec cscli bouncers list -o json 2>/dev/null)"; then
-  bad "could not list CrowdSec's bouncers — whether Traefik's plugin and the host bouncer pull decisions is unknown"
+  bad "could not list CrowdSec's bouncers: whether Traefik's plugin and the host bouncer pull decisions is unknown"
 else
   while IFS='|' read -r name age; do
     what="Traefik's CrowdSec plugin"
@@ -1668,11 +1668,11 @@ fi
 
 bouncer_table=0
 if ! need systemctl; then
-  skip "host bouncer — systemctl is not available"
+  skip "host bouncer: systemctl is not available"
 elif ! systemctl is-active --quiet crowdsec-firewall-bouncer 2>/dev/null; then
-  bad "crowdsec-firewall-bouncer is not active — bans apply to HTTP but not DNS, SSH or Squid"
+  bad "crowdsec-firewall-bouncer is not active: bans apply to HTTP but not DNS, SSH or Squid"
 elif ! need nft; then
-  skip "the bouncer's nftables table — nft is not installed"
+  skip "the bouncer's nftables table: nft is not installed"
 else
   # nft needs root to read. Both documented invocations run unprivileged, so
   # try sudo -n and report NOT CHECKED rather than letting it pass by default.
@@ -1681,9 +1681,9 @@ else
     pass "the host bouncer is running and owns table ip crowdsec"
     bouncer_table=1
   elif [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-    skip "the bouncer's table — nft needs root; re-run with sudo to check it"
+    skip "the bouncer's table: nft needs root. Re-run with sudo to check it"
   else
-    bad "the bouncer is active but table ip crowdsec does not exist — it registered"
+    bad "the bouncer is active but table ip crowdsec does not exist: it registered"
     printf '      and is enforcing nothing, which is indistinguishable from working\n'
   fi
 fi
@@ -1702,10 +1702,10 @@ fi
 # forged from the address is sent to 127.0.0.1, which loopback delivers without
 # a route lookup or source check, through the input hook. It must not arrive,
 # and the rule's counter must rise, while the same datagram from the next
-# address, which no decision names, does arrive; without that, something else
+# address, which no decision names, does arrive. Without that, something else
 # here drops forged loopback traffic and the first proves nothing. The forward
 # chain is read, not exercised. An EXIT trap deletes the decision when the run
-# ends or is interrupted; its two minutes are the backstop when the run is
+# ends or is interrupted. Its two minutes are the backstop when the run is
 # killed outright.
 # ---------------------------------------------------------------------------
 ban_ip=203.0.113.250
@@ -1773,17 +1773,17 @@ if best:
 ' "$1"
 }
 if [[ ${bouncer_table} -ne 1 ]]; then
-  skip "a ban end to end — table ip crowdsec could not be read above"
+  skip "a ban end to end: table ip crowdsec could not be read above"
 elif ! need python3; then
-  skip "a ban end to end — python3 is not installed"
+  skip "a ban end to end: python3 is not installed"
 elif [[ -z "${pull}" ]]; then
-  skip "a ban end to end — update_frequency in config/templates/bouncer/firewall-bouncer.yaml.tmpl is not whole seconds"
+  skip "a ban end to end: update_frequency in config/templates/bouncer/firewall-bouncer.yaml.tmpl is not whole seconds"
 elif [[ -n "${inside}" ]]; then
-  skip "a ban end to end — ${ban_ip} and ${ban_peer} must be no client's, and ${inside} covers them"
+  skip "a ban end to end: ${ban_ip} and ${ban_peer} must be no client's, and ${inside} covers them"
 elif state="$(ban_state "${ban_ip}")"; [[ "${state}" == unreadable ]]; then
-  skip "a ban end to end — nft -j list table ip crowdsec gave no JSON to read"
+  skip "a ban end to end: nft -j list table ip crowdsec gave no JSON to read"
 elif [[ -n "${state}" ]]; then
-  skip "a ban end to end — ${ban_ip} is still in ${state%% *} from a run in the last two minutes; run again after"
+  skip "a ban end to end: ${ban_ip} is still in ${state%% *} from a run in the last two minutes. Run again after"
 else
   unban() { docker compose exec -T crowdsec cscli decisions delete --ip "${ban_ip}" >/dev/null 2>&1; }
   # An EXIT trap set above, as the AdGuard check sets one, runs after unban and
@@ -1801,11 +1801,11 @@ else
     done
     read -r ban_set ban_hooks ban_before <<<"${state}"
     if [[ "${state}" == unreadable ]]; then
-      skip "a ban end to end — nft -j list table ip crowdsec stopped giving JSON to read"
+      skip "a ban end to end: nft -j list table ip crowdsec stopped giving JSON to read"
     elif [[ -z "${state}" ]]; then
       bad "a decision for ${ban_ip} reached none of the host bouncer's sets in ${waited} s, three of its pulls: it takes no decisions from the LAPI"
     elif [[ ",${ban_hooks}," != *,input,* || ",${ban_hooks}," != *,forward,* ]]; then
-      bad "${ban_ip} reached ${ban_set}, but table ip crowdsec drops every packet from that set, with only counters and other drops ahead, only on: ${ban_hooks} — the ban is held, not enforced"
+      bad "${ban_ip} reached ${ban_set}, but table ip crowdsec drops every packet from that set, with only counters and other drops ahead, only on: ${ban_hooks}. The ban is held, not enforced"
     else
       if [[ "${EUID}" -eq 0 ]]; then pyq=(python3); else pyq=(sudo -n python3); fi
       forged="$("${pyq[@]}" -c '
@@ -1841,9 +1841,9 @@ print(" ".join(str(int(a in got)) for a in sys.argv[1:3]))
         "1 "*)
           bad "a datagram forged from ${ban_ip} reached 127.0.0.1 although ${ban_ip} is in ${ban_set}: the bouncer's input chain does not drop it" ;;
         "0 0")
-          skip "whether a ban drops a packet — a datagram forged from ${ban_peer}, which no decision names, did not arrive either, so something else here drops forged loopback traffic" ;;
+          skip "whether a ban drops a packet: a datagram forged from ${ban_peer}, which no decision names, did not arrive either, so something else here drops forged loopback traffic" ;;
         *)
-          skip "whether a ban drops a packet — no datagram could be forged: $(tail -n 1 <<<"${forged}")" ;;
+          skip "whether a ban drops a packet: no datagram could be forged: $(tail -n 1 <<<"${forged}")" ;;
       esac
     fi
   fi
@@ -1861,7 +1861,7 @@ fi
 # bouncer runs: api_url there would undo the port only root can bind, silently.
 bouncer_conf=/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
 if [[ -e "${bouncer_conf}.local" ]]; then
-  bad "${bouncer_conf}.local exists and overrides the rendered bouncer configuration —"
+  bad "${bouncer_conf}.local exists and overrides the rendered bouncer configuration:"
   printf '      fold what it sets into config/templates/bouncer/, then remove it\n'
 elif [[ -e "${bouncer_conf}" ]]; then
   pass "no .yaml.local overrides the host bouncer's rendered configuration"
@@ -1872,7 +1872,7 @@ fi
 # that stop, an apt run takes Docker's tables and every ban above with it, and
 # nothing says so until a route is found dead.
 if ! need systemctl; then
-  skip "nftables.service's stop — systemctl is not available"
+  skip "nftables.service's stop: systemctl is not available"
 else
   nftstop="$(systemctl show -p ExecStop --value nftables.service 2>/dev/null)"
   if [[ "${nftstop}" == *"flush ruleset"* ]]; then
@@ -1886,14 +1886,14 @@ else
   fi
 fi
 
-# Everything above reads files, containers and the bouncer's table; this is
+# Everything above reads files, containers and the bouncer's table. This is
 # what says the gateway's own ruleset is in force. dmz-setup.sh loads it and
 # enables nftables.service without starting it, so the unit reads inactive
 # until the first boot after an install, and only enabled, or failed, says
 # anything about the next one.
 at_boot=""
 if ! need systemctl; then
-  skip "whether nftables.service loads the gateway's ruleset at boot — systemctl is not available"
+  skip "whether nftables.service loads the gateway's ruleset at boot: systemctl is not available"
 elif ! systemctl is-enabled --quiet nftables.service 2>/dev/null; then
   bad "nftables.service is not enabled, so the gateway's ruleset is not loaded at the next boot: sudo ./scripts/dmz-setup.sh"
 elif [[ "$(systemctl is-active nftables.service 2>/dev/null)" == failed ]]; then
@@ -1902,12 +1902,12 @@ else
   at_boot=", and nftables.service, enabled, loads it at boot"
 fi
 if ! need nft; then
-  skip "the gateway's ruleset — nft is not installed"
+  skip "the gateway's ruleset: nft is not installed"
 else
   if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
   if ! gw_table="$("${nftq[@]}" list table inet gateway 2>/dev/null)"; then
     if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-      skip "the gateway's ruleset — nft needs root; re-run with sudo to check it"
+      skip "the gateway's ruleset: nft needs root. Re-run with sudo to check it"
     else
       bad "table inet gateway is not loaded, so nothing but Docker's rules filters this host: sudo ./scripts/dmz-setup.sh"
     fi
@@ -1918,7 +1918,7 @@ else
       [[ "${hook}" == *"hook ${chain} "*"policy drop;"* ]] || accepting+="${chain} "
     done
     if [[ -n "${accepting}" ]]; then
-      bad "in table inet gateway, not at policy drop: ${accepting% } — what no rule names passes there: sudo ./scripts/dmz-setup.sh"
+      bad "in table inet gateway, not at policy drop: ${accepting% }. What no rule names passes there: sudo ./scripts/dmz-setup.sh"
     else
       pass "table inet gateway is loaded, its input and forward chains at policy drop${at_boot}"
     fi
@@ -1931,17 +1931,17 @@ fi
 # chain, so that DROP takes what gateway.nft accepts and no rule of Docker's
 # does: the DMZ's traffic to the internet, and the LAN's to the DMZ.
 if ! need iptables; then
-  skip "iptables' FORWARD policy — iptables is not installed"
+  skip "iptables' FORWARD policy: iptables is not installed"
 else
   if [[ "${EUID}" -eq 0 ]]; then iptq=(iptables); else iptq=(sudo -n iptables); fi
   if ! fwd_rules="$("${iptq[@]}" -S FORWARD 2>/dev/null)"; then
     if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-      skip "iptables' FORWARD policy — iptables needs root; re-run with sudo to check it"
+      skip "iptables' FORWARD policy: iptables needs root. Re-run with sudo to check it"
     else
       bad "could not read iptables' FORWARD chain, so whether it drops what gateway.nft forwards is unknown"
     fi
   elif grep -qx -- '-P FORWARD DROP' <<<"${fwd_rules}"; then
-    bad "iptables' FORWARD policy is DROP, which Docker set when it turned forwarding on: DMZ hosts reach no internet, and the LAN no DMZ host — sudo ./scripts/dmz-setup.sh sets ACCEPT once its ruleset is kept"
+    bad "iptables' FORWARD policy is DROP, which Docker set when it turned forwarding on: DMZ hosts reach no internet, and the LAN no DMZ host. sudo ./scripts/dmz-setup.sh sets ACCEPT once its ruleset is kept"
   else
     pass "iptables' FORWARD policy is not DROP, so what gateway.nft's forward chain accepts is forwarded"
   fi
@@ -1956,10 +1956,10 @@ fi
 if [[ -n "${GEO_ALLOW:-}" ]]; then
   if [[ "${EUID}" -eq 0 ]]; then nftq=(nft); else nftq=(sudo -n nft); fi
   if ! need nft || ! need python3; then
-    skip "the WireGuard geoblock — nft or python3 is not installed"
+    skip "the WireGuard geoblock: nft or python3 is not installed"
   elif ! geo_set="$("${nftq[@]}" -j list set inet gateway geo_allow 2>/dev/null)"; then
     if [[ "${EUID}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-      skip "the WireGuard geoblock — nft needs root; re-run with sudo to check it"
+      skip "the WireGuard geoblock: nft needs root. Re-run with sudo to check it"
     else
       bad "GEO_ALLOW is set and geo_allow is not loaded, so every country reaches WireGuard's port: make dmz"
     fi
@@ -2036,7 +2036,7 @@ except (ValueError, KeyError, TypeError, AttributeError):
   fi
   if need systemctl && ! { systemctl is-enabled --quiet gateway-geo-restore.service 2>/dev/null &&
                            systemctl is-active --quiet gateway-geo.timer 2>/dev/null; }; then
-    bad "gateway-geo.timer or gateway-geo-restore.service is not installed — run 'make schedule'; until then every ruleset load admits every country"
+    bad "gateway-geo.timer or gateway-geo-restore.service is not installed: run 'make schedule'. Until then every ruleset load admits every country"
   fi
 fi
 
@@ -2046,7 +2046,7 @@ fi
 # reload runs. The database is the truth, so it is read and compared, by that
 # script's --check, so the comparison is written once. The admin account is
 # root in the host network namespace, and every gw_edge container reaches its
-# login, so its TOTP must be on (AGENTS.md §5); that is read there too, since
+# login, so its TOTP must be on (AGENTS.md §5). That is read there too, since
 # the API's Basic authentication answers a TOTP account as it answers a wrong
 # password. So is every peer's Server Allowed IPs, which must claim no other
 # peer's address, and with WG_ADMIN_SUBNET set, who holds an administrator's.
@@ -2055,7 +2055,7 @@ wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
   0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another"
      while IFS= read -r line; do note "${line#note  }"; done < <(grep '^note  ' <<<"${wgcheck}") ;;
-  2) skip "wg-easy's database and its admins' TOTP — ${wgcheck}" ;;
+  2) skip "wg-easy's database and its admins' TOTP: ${wgcheck}" ;;
   *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, or could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
@@ -2072,7 +2072,7 @@ esac
 
 # ---------------------------------------------------------------------------
 # Authentik, live. The blueprints are only files until the worker has applied
-# them; an edit in Authentik's UI stands until they next change; and a changed
+# them. An edit in Authentik's UI stands until they next change, and a changed
 # DOMAIN or client secret reaches Authentik only through make reload. So what
 # it holds is read back and compared with what they declare: every
 # forward-auth route and exactly its bindings, the outpost, Jellyfin's and
@@ -2094,7 +2094,7 @@ esac
 
 # ---------------------------------------------------------------------------
 # The outpost, asked as Traefik asks it. The comparison above reads what
-# Authentik holds; this asks whether it refuses. The authentik middleware sends
+# Authentik holds. This asks whether it refuses. The authentik middleware sends
 # each request on a forward-auth route to authentik-server:9000 on gw_edge, and
 # the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
 # (2026.8.7 src/outpost/proxy/application/handlers/forward.rs L25-30). From the
@@ -2106,13 +2106,13 @@ esac
 # (handlers/mod.rs L85-130), and each answer sets the cookie again: a session id
 # kept only when the cookie's signature verifies, a new one otherwise. So the
 # altered cookie must come back with a new session id, and the issued one with
-# its own; without the second, the first proves nothing. The id is what follows
+# its own. Without the second, the first proves nothing. The id is what follows
 # the cookie's 44-character HMAC once percent-decoded (cookie 0.18.1
-# src/secure/signed.rs L37-45; axum-extra 0.12.6 src/extract/cookie/mod.rs
+# src/secure/signed.rs L37-45, axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
 # request let through, and Traefik passes it on (v3.8.0
-# pkg/middlewares/auth/forward.go L300); a 404 is a host the outpost has no
+# pkg/middlewares/auth/forward.go L300). A 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes
 # nothing.
@@ -2145,11 +2145,11 @@ outpost_ask() {
   ak_sid="${signed:44}"
 }
 if ! need curl; then
-  skip "whether the outpost refuses a request without a session — curl is not installed"
+  skip "whether the outpost refuses a request without a session: curl is not installed"
 elif [[ -z "${ak_ip}" ]]; then
   bad "gw-authentik-server has no gw_edge address, so Traefik's forward auth has no outpost to ask"
 elif [[ -z "${fa_hosts}" ]]; then
-  skip "whether the outpost refuses a request without a session — the blueprints' forward-auth hosts could not be read"
+  skip "whether the outpost refuses a request without a session: the blueprints' forward-auth hosts could not be read"
 else
   signin="https://auth.${DOMAIN}/application/o/authorize/?"
   admitted=""; unsigned=""; unkept=""; wrong=""; unreached=""; hosts=0
@@ -2190,19 +2190,19 @@ else
     done
   done <<<"${fa_hosts}"
   if [[ -n "${admitted}" ]]; then
-    bad "the embedded outpost let requests through without a signed-in session: ${admitted% } — anyone who reaches those routes is in"
+    bad "the embedded outpost let requests through without a signed-in session: ${admitted% }. Anyone who reaches those routes is in"
   fi
   if [[ -n "${unsigned}" ]]; then
-    bad "the embedded outpost kept the session of a cookie whose signature was altered: ${unsigned% } — it takes any session id it is handed as its own"
+    bad "the embedded outpost kept the session of a cookie whose signature was altered: ${unsigned% }. It takes any session id it is handed as its own"
   fi
   if [[ -n "${unkept}" ]]; then
-    bad "the embedded outpost began a new session for its own cookie sent back unaltered: ${unkept% } — so a new one for an altered cookie proves nothing"
+    bad "the embedded outpost began a new session for its own cookie sent back unaltered: ${unkept% }, so a new one for an altered cookie proves nothing"
   fi
   if [[ -n "${wrong}" ]]; then
     bad "the embedded outpost did not answer these with a redirect to sign in at auth.${DOMAIN} and a session cookie: ${wrong% }"
   fi
   if [[ -n "${unreached}" ]]; then
-    bad "gw-authentik-server did not answer on ${ak_ip}:9000 for: ${unreached% } — Traefik answers 500 on their routes"
+    bad "gw-authentik-server did not answer on ${ak_ip}:9000 for: ${unreached% }. Traefik answers 500 on their routes"
   fi
   if [[ -z "${admitted}${unsigned}${unkept}${wrong}${unreached}" ]]; then
     pass "the embedded outpost sends all ${hosts} forward-auth hosts to sign in at auth.${DOMAIN}, with no session, with its cookie's signature altered, which it replaced, and with its cookie as issued, which it kept"
@@ -2221,7 +2221,7 @@ case $? in
   0) pass "Uptime Kuma holds exactly the monitors and alert channel config/templates/uptime-kuma declares" ;;
   1) bad "Uptime Kuma differs from config/templates/uptime-kuma:"
      grep -v '^note: ' <<<"${kumacheck}" | sed 's/^/      /'
-     printf '      ./scripts/uptime-kuma.sh converges it again; make reload runs it too.\n' ;;
+     printf '      ./scripts/uptime-kuma.sh converges it again. make reload runs it too.\n' ;;
   *) bad "$(grep -v '^note: ' <<<"${kumacheck}")" ;;
 esac
 while IFS= read -r line; do
@@ -2252,7 +2252,7 @@ fi
 # that refused nothing, is a skip.
 # ---------------------------------------------------------------------------
 if ! need python3 || ! need ip; then
-  skip "the router's management and port-mapping surface — python3 and ip are needed"
+  skip "the router's management and port-mapping surface: python3 and ip are needed"
 else
   routercheck="$(ROUTER_IP="${ROUTER_IP}" PI_LAN_IP="${PI_LAN_IP}" ADMIN_SUBNET="${ADMIN_SUBNET}" \
                  python3 - 2>&1 <<'ROUTERPY'
@@ -2364,7 +2364,7 @@ print("DONE")
 ROUTERPY
 )"
   if [[ "${routercheck}" != *DONE ]]; then
-    bad "the router check did not run to completion - unverified, not passed:"
+    bad "the router check did not run to completion: unverified, not passed:"
     printf '%s\n' "${routercheck}" | sed 's/^/      /'
   elif grep -q '^FAIL' <<<"${routercheck}"; then
     while IFS= read -r line; do
@@ -2387,16 +2387,16 @@ fi
 # ---------------------------------------------------------------------------
 # The public record. Nothing here creates it but the optional DDNS updater,
 # every other check passes without it, and only someone away from the house
-# can see it fail — which is exactly why it belongs in a check that runs at
+# can see it fail, which is exactly why it belongs in a check that runs at
 # home. Comparing against the WAN address as seen from outside is what catches
-# the stale record; comparing against Cloudflare's ranges is what catches the
+# the stale record. Comparing against Cloudflare's ranges is what catches the
 # proxied one. With the updater on, the record must also hold what the updater
 # last set, read from its own log, and its last cycle must have finished: it
 # keeps a record's proxy status as it finds it (AGENTS.md §5), so a record
 # proxied by hand stays proxied, and only this says so.
 # ---------------------------------------------------------------------------
 # Why WG_HOST answers an address it should not. A Cloudflare address means the
-# record is proxied, which WireGuard cannot cross; anything else, the second
+# record is proxied, which WireGuard cannot cross. Anything else, the second
 # argument says.
 explain_record() {  # explain_record ADDRESS OTHERWISE
   local cf
@@ -2451,7 +2451,7 @@ ddns_state() {
 }
 
 if ! need dig || ! need curl; then
-  skip "public DNS record — dig and curl are both needed"
+  skip "public DNS record: dig and curl are both needed"
 else
   wan=""
   for svc in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
@@ -2462,7 +2462,7 @@ else
   # among them (9.18.39 and 9.20.18 alike, observed), so only address lines are
   # answers, and the reply's status says whether 1.1.1.1 said anything about
   # the name (ask, above). A SERVFAIL is 1.1.1.1 failing to resolve it, which
-  # is this record's failure; a REFUSED is about the asker, not the name.
+  # is this record's failure. A REFUSED is about the asker, not the name.
   ask "${WG_HOST}" 1.1.1.1; pub_rc=$?; public="${dns_addr}"
 
   ddns_set=""
@@ -2471,7 +2471,7 @@ else
     case "${ddns_now}" in
       ok) ;;
       pending) [[ -n "${ddns_set}" ]] ||
-        skip "the DDNS updater's first cycle — it has detected an address and not yet confirmed ${WG_HOST}" ;;
+        skip "the DDNS updater's first cycle: it has detected an address and not yet confirmed ${WG_HOST}" ;;
       failed)
         bad "the DDNS updater's last cycle did not confirm ${WG_HOST}'s record:"
         printf '      %s\n' "${ddns_why}"
@@ -2479,19 +2479,19 @@ else
         printf '      (docs/01-install.md). "No valid IPv4 addresses": it reached neither Cloudflare nor DNS;\n'
         printf '      make reload loads the gw-ddns rules if they are missing, and restarts it only then;\n'
         printf '      docker restart gw-cloudflare-ddns runs a cycle at once\n' ;;
-      *) bad "gw-cloudflare-ddns has logged no cycle — the DDNS updater is not running: docker logs gw-cloudflare-ddns" ;;
+      *) bad "gw-cloudflare-ddns has logged no cycle: the DDNS updater is not running: docker logs gw-cloudflare-ddns" ;;
     esac
   fi
 
   if [[ ${pub_rc} -ne 0 && "${dns_status}" != SERVFAIL ]]; then
-    skip "public DNS record — 1.1.1.1 gave no answer for ${WG_HOST} (${dns_status})"
+    skip "public DNS record: 1.1.1.1 gave no answer for ${WG_HOST} (${dns_status})"
   elif [[ -z "${public}" ]]; then
-    bad "${WG_HOST} does not resolve publicly (1.1.1.1 answers ${dns_status}) — no peer outside the house can find wg0"
+    bad "${WG_HOST} does not resolve publicly (1.1.1.1 answers ${dns_status}): no peer outside the house can find wg0"
   elif [[ -n "${ddns_set}" && "${public}" != "${ddns_set}" ]]; then
     bad "${WG_HOST} resolves to ${public}, but the DDNS updater last set ${ddns_set}."
     explain_record "${public}" "Changed outside the updater, or 1.1.1.1 still holds the old answer for up to its TTL."
   elif [[ -z "${wan}" ]]; then
-    skip "public record comparison — could not determine this connection's WAN address"
+    skip "public record comparison: could not determine this connection's WAN address"
   elif [[ "${public}" == "${wan}" && -n "${ddns_set}" ]]; then
     pass "${WG_HOST} resolves to ${public}, the address the DDNS updater last set and this connection's WAN address"
   elif [[ "${public}" == "${wan}" ]]; then
@@ -2501,7 +2501,7 @@ else
     printf '      Cloudflare'"'"'s trace, which the updater reads, and %s disagree about it.\n' "${svc}"
   else
     bad "${WG_HOST} resolves to ${public}, but this connection's WAN address is ${wan}."
-    explain_record "${public}" "The record is stale — it points at a WAN address you no longer have."
+    explain_record "${public}" "The record is stale: it points at a WAN address you no longer have."
   fi
 
   # The private zone. AdGuard answers every name in DOMAIN, and a public record
@@ -2511,7 +2511,7 @@ else
   # whether it has a record, and no reply, a SERVFAIL or a REFUSED is not "no
   # record".
   if [[ ${pub_rc} -eq 9 ]]; then
-    skip "whether DOMAIN publishes records — 1.1.1.1 did not answer for WG_HOST, so it was not asked"
+    skip "whether DOMAIN publishes records: 1.1.1.1 did not answer for WG_HOST, so it was not asked"
   else
     leaked=""; unasked=""
     for name in "${DOMAIN}" "auth.${DOMAIN}" "media.${DOMAIN}" "zz-smoke-$(date +%s).${DOMAIN}"; do
@@ -2520,9 +2520,9 @@ else
     done
     if [[ -n "${leaked}" ]]; then
       bad "the private zone resolves publicly: ${leaked%; }"
-      printf '      Delete the A records for %s and *.%s at the DNS provider; only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
+      printf '      Delete the A records for %s and *.%s at the DNS provider. Only WG_HOST is public.\n' "${DOMAIN}" "${DOMAIN}"
     elif [[ -n "${unasked}" ]]; then
-      skip "whether DOMAIN publishes records — 1.1.1.1 gave no answer for ${unasked%, }"
+      skip "whether DOMAIN publishes records: 1.1.1.1 gave no answer for ${unasked%, }"
     else
       pass "${DOMAIN} publishes no address records: its names resolve through AdGuard alone"
     fi
@@ -2537,19 +2537,19 @@ if [[ "${#skipped[@]}" -gt 0 ]]; then
   echo
 fi
 if [[ "${fail}" -ne 0 ]]; then
-  echo "Smoke test FAILED. Work top down — a crash-looping container invalidates"
+  echo "Smoke test FAILED. Work top down: a crash-looping container invalidates"
   echo "everything below it."
 elif [[ "${#skipped[@]}" -gt 0 ]]; then
-  echo "No failures, but the run was incomplete — see the skipped checks above."
+  echo "No failures, but the run was incomplete: see the skipped checks above."
 else
   echo "Smoke test passed."
 fi
 echo
 echo "What it cannot see: whether any device uses $( ((FAILOVER)) && echo DNS_VIP || echo PI_LAN_IP) as its only resolver,"
 echo "or IPv6 from the router, anything resolving over DoH, and the chain split"
-echo "(test those from a LAN client with client-check.sh — docs/02-networking.md"
-echo "and docs/05-router.md §1 explain why); the standby's own filtering and"
-echo "memory (its make smoke); and a dual MASTER that has already healed (read both"
+echo "(test those from a LAN client with client-check.sh: docs/02-networking.md"
+echo "and docs/05-router.md §1 explain why). The standby's own filtering and"
+echo "memory (its make smoke), and a dual MASTER that has already healed (read both"
 echo "nodes' keepalived journals, docs/07-standby.md)."
 # The secrets that reach their containers as files (docs/secrets.md): in no
 # running container's environment, as container inspect would show it, and
@@ -2562,13 +2562,13 @@ for c in $(docker ps --format '{{.Names}}' --filter name='^gw-' 2>/dev/null); do
   done
 done
 if (( ${#leaked[@]} )); then
-  bad "a secret is in a running container's environment, which inspect shows: ${leaked[*]} — make reload, which writes the files and recreates them"
+  bad "a secret is in a running container's environment, which inspect shows: ${leaked[*]}. make reload, which writes the files and recreates them"
 else
   pass "no running container's environment holds AUTHENTIK_SECRET_KEY, PG_PASS or CF_DNS_API_TOKEN"
 fi
 if [[ ${EUID} -eq 0 ]]; then statq=(stat); else statq=(sudo -n stat); fi
 if [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-  skip "the secret files' owners and modes — they are root's; re-run with sudo"
+  skip "the secret files' owners and modes: they are root's. Re-run with sudo"
 else
   wrong=()
   for spec in "authentik/secret_key root 1000 440" "authentik/pg_pass root 1000 440" \
@@ -2578,7 +2578,7 @@ else
     [[ "${got}" == "${user} ${gid} ${mode}" ]] || wrong+=("${rel} (${got:-missing})")
   done
   if (( ${#wrong[@]} )); then
-    bad "a secret file is missing, or not root's and its container's group's alone: ${wrong[*]} — sudo ./scripts/secret-files.sh"
+    bad "a secret file is missing, or not root's and its container's group's alone: ${wrong[*]}. sudo ./scripts/secret-files.sh"
   else
     pass "the secret files under /etc/selfhost-gateway/secrets are root's, readable by their container's group alone"
   fi
@@ -2591,9 +2591,9 @@ fi
 # sshd -T reads the host keys, so it is root's, as sudo -n allows.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ ! -x "${baseline}" ]]; then
-  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked — git -C ${ROOT}/.. sparse-checkout add tools"
+  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked: git -C ${ROOT}/.. sparse-checkout add tools"
 elif [[ ${EUID} -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-  skip "the host's baseline — sshd -T and apt's state are root's; re-run with sudo"
+  skip "the host's baseline: sshd -T and apt's state are root's. Re-run with sudo"
 else
   if [[ ${EUID} -eq 0 ]]; then baselineq=("${baseline}"); else baselineq=(sudo -n "${baseline}"); fi
   checked=0

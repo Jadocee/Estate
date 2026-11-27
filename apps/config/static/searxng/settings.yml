@@ -39,7 +39,7 @@ outgoing:
 
 search:
   # 0 none, 1 moderate, 2 strict. Each browser can choose its own in
-  # Preferences; add safesearch to preferences.lock below to make this the
+  # Preferences. Add safesearch to preferences.lock below to make this the
   # household's for every browser.
   safe_search: 0
   # Off, where upstream's default is DuckDuckGo: SearXNG would send each
@@ -62,7 +62,7 @@ server:
   # Authentik session reach this one, and the limiter would answer the
   # gateway's health checks and any script with 429 and need a Valkey of its
   # own. Off, SearXNG still warns at start that /etc/searxng/limiter.toml is
-  # missing; it reads nothing from it.
+  # missing. It reads nothing from it.
   limiter: false
   public_instance: false
   # Thumbnails are fetched by SearXNG, never by the household's browsers, so
@@ -88,7 +88,7 @@ ui:
 # chosen here or in Preferences turns the Open Access DOI rewrite on, so every
 # paper among the results would link through oadoi.org, which would learn
 # each one a member opens. With none, a paper links to its own site, as it
-# did before; a member may choose a resolver in Preferences for their own
+# did before. A member may choose a resolver in Preferences for their own
 # browser.
 default_doi_resolver: ""
 

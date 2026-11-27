@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # qBittorrent's seeding, as QBITTORRENT_SEED_RATIO declares: one share ratio
 # limit, then Stop. The default, 0, stops each torrent the moment it
-# completes, so nothing is seeded; the *arrs then import the download by
+# completes, so nothing is seeded. The *arrs then import the download by
 # moving it, and remove the torrent (docs/03-services.md, seeding).
 #
 #   ./scripts/qbittorrent-seeding.sh           converge through qBittorrent's API
@@ -19,9 +19,9 @@
 #
 # Then what the limit cannot see. A force-started torrent, which no share
 # limit stops, fails while it seeds. With the limit at 0, so does a torrent not
-# marked private that seeds on, by share limits of its own or its category's;
+# marked private that seeds on, by share limits of its own or its category's,
 # so does a public indexer in Prowlarr with a Seed Ratio, which the *arrs hand
-# each of its torrents as one; and so does a private indexer without one,
+# each of its torrents as one, and so does a private indexer without one,
 # whose every download would be a hit-and-run. So does an autobrr action, with
 # the autobrr profile on, that would stop a private tracker's torrent short of
 # what Prowlarr gives the same tracker, its Seed Ratio or its Seed Time, or
@@ -40,7 +40,7 @@ case "${1:-}" in
 esac
 load_env "${ROOT}/.env"
 
-# Absent means the default, 0; present and empty means no limit.
+# Absent means the default, 0. Present and empty means no limit.
 ratio="${QBITTORRENT_SEED_RATIO-0}"
 if [[ -n "${ratio}" && ! "${ratio}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   echo "QBITTORRENT_SEED_RATIO must be a share ratio such as 0 or 1.5, or empty for no limit" >&2
@@ -90,7 +90,7 @@ def share_limits():
     if not wrong:
         print("OK    qBittorrent %s" % policy)
     elif env["MODE"] == "check":
-        print("FAIL  qBittorrent's share limits differ from .env in: %s - make seeding" % ", ".join(wrong))
+        print("FAIL  qBittorrent's share limits differ from .env in: %s. Make seeding" % ", ".join(wrong))
         return
     else:
         qbt("/app/setPreferences", {"json": json.dumps(dict(want, **({} if ratio is None else {"max_ratio": ratio})))})
@@ -110,7 +110,7 @@ def share_limits():
     # it seeding once a limit is reached, or a time limit where the limits
     # match as all, by the torrent's own mode or else its category's, its
     # parents' and the global one (sessionimpl.cpp, processTorrentShareLimits
-    # and categoryShareLimits; torrentimpl.cpp, effectiveShareLimits).
+    # and categoryShareLimits, torrentimpl.cpp, effectiveShareLimits).
     # Matched as any, a ratio limit of 0 stops the torrent first.
     categories = qbt("/torrents/categories") or {}
 
@@ -126,7 +126,7 @@ def share_limits():
            off_ratio(t.get("max_ratio", -1)) or t.get("super_seeding")
            or timed(t) and (ratio > 0 or matched(t) == "MatchAll"))]
     # With nothing to seed, only a private tracker's torrent may seed on, and
-    # only to that tracker's peers; a public one's swarm is anyone's to join.
+    # only to that tracker's peers. A public one's swarm is anyone's to join.
     # qBittorrent reads the private flag from the torrent's metadata, which
     # every seeding torrent has.
     barred = lambda t: ratio == 0 and t.get("private") is not True
@@ -173,7 +173,7 @@ def private_indexers(indexers):
 # And no other torrent seeds to one. An *arr hands each torrent its indexer's
 # Seed Ratio as a ratio limit of the torrent's own, over the global 0, so any
 # but 0 seeds it, a negative one without limit (torrentimpl.cpp,
-# setShareLimits); a Seed Time alone seeds nothing, as the ratio stops the
+# setShareLimits). A Seed Time alone seeds nothing, as the ratio stops the
 # torrent first, the limits matching as any. A semi-private tracker may ask
 # for a ratio, so its indexer's is noted, and any of its torrents not marked
 # private fails as it seeds.
@@ -195,7 +195,7 @@ def public_indexers(indexers):
               " marked private fails while it does: %s" % (len(semi), names(semi)))
 
 # autobrr makes its API keys itself, in its database, so there is none to put
-# in .env until someone has made autobrr's account; until then it has no
+# in .env until someone has made autobrr's account. Until then it has no
 # filters either.
 def autobrr_unkeyed():
     try:
@@ -206,7 +206,7 @@ def autobrr_unkeyed():
         print("FAIL  autobrr has an account, and AUTOBRR_API_KEY is empty, so its actions cannot be read:"
               " make a key in autobrr (Settings, API keys) and put it in .env")
         return
-    print("note  autobrr has no account yet, so no filters; once it has, put a key from its Settings, API keys"
+    print("note  autobrr has no account yet, so no filters. Once it has, put a key from its Settings, API keys"
           " in AUTOBRR_API_KEY")
 
 def autobrr_pushes():
@@ -218,22 +218,22 @@ def autobrr_pushes():
 
 # autobrr v1.91.1 adds a torrent to qBittorrent with its action's limits, and
 # sends a ratio or a seeding time only above 0, the ratio to two places
-# (internal/action/run_qbittorrent.go; go-qbittorrent v1.19.0, domain.go). A
+# (internal/action/run_qbittorrent.go, go-qbittorrent v1.19.0, domain.go). A
 # limit sent none, and the inactive one always, comes from the torrent's
 # category, then its parents, then the global one (qBittorrent 5.3.1,
 # torrentimpl.cpp, effectiveShareLimits), so the 0 autobrr's form calls no
 # limit is, under the default 0, a stop at completion. The torrent stops at
 # whichever limit it reaches first, matched as any (sessionimpl.cpp,
-# processTorrentShareLimits); a category matched as all only holds it longer.
+# processTorrentShareLimits). A category matched as all only holds it longer.
 # So every limit is held to what the tracker's
 # indexer in Prowlarr gives the *arrs: a ratio no lower than its Seed Ratio,
 # and a time no shorter than its Seed Time, or a longer Pack Seed Time, which
 # Prowlarr syncs to Sonarr for season packs and Lidarr for discographies, not
 # to Radarr (Applications/Sonarr/Sonarr.cs, Lidarr/Lidarr.cs,
 # Radarr/Radarr.cs), and to which every action is held here, as nothing tells
-# which take packs; with no Seed Time there, no time limit at all. autobrr's
+# which take packs. With no Seed Time there, no time limit at all. autobrr's
 # indexer is matched to Prowlarr's by site, or for a feed read through
-# Prowlarr, by Prowlarr's indexer ID; a private tracker Prowlarr lacks must
+# Prowlarr, by Prowlarr's indexer ID. A private tracker Prowlarr lacks must
 # seed at all.
 def autobrr_limits(pushes, defs, feeds, trackers, categories):
     host = lambda url: urllib.parse.urlsplit(url).hostname or ""

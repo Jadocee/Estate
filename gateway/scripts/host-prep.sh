@@ -97,7 +97,7 @@ owned = {
     "log-driver": "json-file",
     "log-opts": {"max-size": "10m", "max-file": "3"},
 }
-# moby v28.0.0 daemon/config/config_linux.go:47; absent at v27.5.1.
+# moby v28.0.0 daemon/config/config_linux.go:47. Absent at v27.5.1.
 version = re.search(r"version (\d+)\.(\d+)", os.environ.get("DOCKERD_VERSION", ""))
 if version and (int(version.group(1)), int(version.group(2))) >= (28, 0):
     owned["ip-forward-no-drop"] = True
@@ -111,7 +111,7 @@ except ValueError as exc:
     sys.exit("%s is not valid JSON (%s), and dockerd would refuse it as well. "
              "Correct it, then run this again." % (path, exc))
 if not isinstance(have, dict):
-    sys.exit("%s does not hold a JSON object; correct it, then run this again." % path)
+    sys.exit("%s does not hold a JSON object. Correct it, then run this again." % path)
 
 # Every other key is the operator's and is kept, unless it undoes something
 # this gateway is built on. Those are refused, each with the decision it
@@ -121,7 +121,7 @@ if not isinstance(have, dict):
 # any object but these, through fmt.Sprint and pflag's Set, which reads whatever
 # Go's strconv.ParseBool does not take as true, null included, as false. A
 # top-level true still wins: the merge fills only what the file left false
-# (moby docker-v29.8.1 daemon/config/config.go:86-96, 504, 583-592, 622-633;
+# (moby docker-v29.8.1 daemon/config/config.go:86-96, 504, 583-592, 622-633,
 # pflag v1.0.10 bool.go:20-24).
 flat = {"cluster-store-opts", "default-network-opts", "log-opts", "runtimes",
         "default-ulimits", "features", "builder", "nri-opts", "extension-config"}
@@ -148,24 +148,24 @@ refused += ['%s - Docker\'s default bridge gets IPv6, past a firewall and a boun
             'IPv4 rules alone (AGENTS.md §7.2)' % where
             for where, value in settings("ipv6") if go_true(value)]
 if have.get("firewall-backend") not in (None, "", "iptables"):
-    refused.append('"firewall-backend": %s - Docker\'s rules would leave the iptables-nft '
+    refused.append('"firewall-backend": %s. Docker\'s rules would leave the iptables-nft '
                    'tables gateway.nft and the firewall step were run beside (AGENTS.md §5)'
                    % json.dumps(have["firewall-backend"]))
 nopts = have.get("default-network-opts")
 for driver, opts in sorted(nopts.items()) if isinstance(nopts, dict) else []:
     if isinstance(opts, dict) and go_true(opts.get("com.docker.network.enable_ipv6")):
-        refused.append('"default-network-opts" - every %s network created without --ipv6 '
+        refused.append('"default-network-opts": every %s network created without --ipv6 '
                        'gets IPv6, past a firewall and a bouncer with IPv4 rules alone '
                        '(AGENTS.md §7.2)' % driver)
 if refused:
-    sys.exit("%s holds settings this gateway is not built for; nothing was changed:\n  %s\n"
+    sys.exit("%s holds settings this gateway is not built for. Nothing was changed:\n  %s\n"
              "Remove them, then restart Docker, which may already be running with them:\n"
              "  sudo systemctl restart docker\n"
              "and run this again." % (path, "\n  ".join(refused)))
 
 # With ip6tables off dockerd runs no ip6tables at all, so its build is checked
 # below only while this leaves it on (daemon/libnetwork/controller_linux.go:44-53,
-# drivers/bridge/bridge_linux.go:198; observed). It is read as iptables is above,
+# drivers/bridge/bridge_linux.go:198, observed). It is read as iptables is above,
 # and where its settings disagree Go's map order picks one (config.go:622-633),
 # so it is off only when every one says so.
 ip6 = settings("ip6tables")
@@ -202,7 +202,7 @@ DAEMON
 )"
 { read -r ip6tables; changed="$(cat)"; } <<<"${report}"
 if [[ ! -s "${candidate}" ]]; then
-  echo "Docker daemon configuration already correct — not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   echo "Docker daemon configuration: setting this gateway's keys, keeping every other key;"
   printf '%s\n' "${changed}"
@@ -210,7 +210,7 @@ else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   systemctl restart docker
   # live-restore keeps containers running across the restart, with the settings
-  # they were created with - resolvers included.
+  # they were created with: resolvers included.
   if [[ -n "$(docker ps -aq --filter name=^gw- 2>/dev/null)" ]]; then
     echo "Existing gw-* containers keep their old settings until recreated:"
     echo "  docker compose up -d --force-recreate"
@@ -224,13 +224,13 @@ rm -f "${candidate}"
 # forward chain at filter - 10. The nftables backend moves Docker's rules into
 # tables none of that was run beside, and iptables-legacy takes them out of
 # nftables altogether, so either is refused rather than left to surprise the
-# firewall step. The standby's host-prep.sh asserts the same for IPv4; ip6tables
+# firewall step. The standby's host-prep.sh asserts the same for IPv4. ip6tables
 # is checked too, while daemon.json leaves it on.
 #
 # An engine that reports no backend is taken as iptables only before 28.2. The
 # nftables backend came in 28.2, behind dockerd's DOCKER_FIREWALL_BACKEND, and
 # every engine since reports it when asked at API 1.49 or later (moby v28.2.0
-# libnetwork/firewall_linux.go:19-21, controller_linux.go:19-21; nothing calls
+# libnetwork/firewall_linux.go:19-21, controller_linux.go:19-21, nothing calls
 # nftables.Enable in v28.1.1).
 docker info >/dev/null 2>&1 ||
   { echo "The Docker daemon is not answering: systemctl status docker" >&2; exit 1; }
@@ -241,7 +241,7 @@ if [[ "${backend}" == iptables ]]; then
   echo "Docker's firewall backend: iptables."
 elif [[ -z "${backend}" && "${major}" =~ ^[0-9]+$ && "${minor}" =~ ^[0-9]+$ ]] &&
      (( major < 28 || (major == 28 && minor < 2) )); then
-  echo "note: Docker ${engine} does not report its firewall backend; it predates 28.2,"
+  echo "note: Docker ${engine} does not report its firewall backend. It predates 28.2,"
   echo "      the first with the nftables backend, so iptables is the only one it has."
 elif [[ -z "${backend}" ]]; then
   echo "Docker ${engine:-of unknown version} did not report its firewall backend, so it cannot be" >&2
@@ -338,7 +338,7 @@ done
 # AdGuard checks its work directory at every start and warns unless it is 0700
 # (v1.0.0 internal/permcheck), but never tightens it on a fresh install.
 # stacks/dns.yaml mounts the volume with nocopy so that this survives the
-# first start; on a volume made before that, this is the repair.
+# first start. On a volume made before that, this is the repair.
 chmod 0700 "$(volume_path gw_adguard_work)"
 
 # Authentik keeps uploads below /data/media, and its image links that to /media
@@ -366,7 +366,7 @@ chown 1000:1000 "${authentik_media}"
 # each the base64 of its DER, written out as PEM where stacks/observability.yaml
 # binds it: root's, the key 0600 in a directory 0700, never Dozzle's
 # environment, which Traefik and Vector read through container inspect. Each
-# file is replaced by a rename, and only when it differs; with no pair in .env
+# file is replaced by a rename, and only when it differs. With no pair in .env
 # both go, and Dozzle presents its image's own pair, which no agent accepts.
 # The directory is made either way: Dozzle binds it with create_host_path off.
 pair_dir=/etc/selfhost-gateway/dozzle-pair
@@ -414,7 +414,7 @@ PAIR
 "${ROOT}/scripts/secret-files.sh"
 
 # CrowdSec bind-mounts its rendered whitelist as a single file, so the file has
-# to exist before anything creates that container — 'docker compose create'
+# to exist before anything creates that container: 'docker compose create'
 # would otherwise have Docker invent a directory in its place, and config-render
 # only runs at start. It is re-rendered on every 'up' regardless.
 #
@@ -446,9 +446,9 @@ rm -rf "${whitelist}"
 # ip_nonlocal_bind is load-bearing with failover on: AdGuard publishes on
 # DNS_VIP, which the standby holds whenever this Pi is not MASTER, and Docker
 # binds every published address. Without it that bind fails and the container -
-# PI_LAN_IP:53 included - does not start. Set with failover off too, so turning
+# PI_LAN_IP:53 included. Does not start. Set with failover off too, so turning
 # it on is not a trap. The cost is that a mistyped address in a publish no
-# longer fails loudly; make smoke checks PI_LAN_IP is really on LAN_IF for that.
+# longer fails loudly. make smoke checks PI_LAN_IP is really on LAN_IF for that.
 #
 # IPv6 is off end to end (AGENTS.md §5), and gateway.nft's rules were written
 # for IPv4 though its table sees both, so the Pi routes none. Nothing here

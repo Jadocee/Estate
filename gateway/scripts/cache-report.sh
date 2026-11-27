@@ -2,7 +2,7 @@
 # Answers one question: is anything actually using the proxy, and is the cache
 # earning its disk?
 #
-# Squid is opt-in — a client that was never pointed at it simply does not
+# Squid is opt-in. A client that was never pointed at it simply does not
 # appear here. A report showing no clients means the cache is doing nothing,
 # which is indistinguishable from a working cache until you look.
 set -uo pipefail
@@ -26,7 +26,7 @@ trap 'rm -f "${log}" "${raw}" "${served}" "${refused}"' EXIT
 
 # The file, not `docker logs`. The image's entrypoint tails it into Pebble,
 # which reaches `docker logs` only with PEBBLE_VERBOSE set and prefixes every
-# line with a timestamp and "[squid]" - shifting each field this report reads,
+# line with a timestamp and "[squid]": shifting each field this report reads,
 # so a busy proxy would report no requests at all. A read that fails is said
 # so, rather than reported as "nothing used the proxy".
 if ! docker exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access.log > "${raw}" 2>&1; then
@@ -39,7 +39,7 @@ fi
 # No {3}: bookworm ships mawk 1.3.4.20200120, and mawk enabled interval
 # expressions only at 20200724 (its CHANGES). Before that {3} matches itself, so
 # this kept no line of a busy log and advised configuring clients that already
-# worked - observed with Ubuntu's build of the same 20200120 release.
+# worked: observed with Ubuntu's build of the same 20200120 release.
 awk '$4 ~ /^[A-Z_]+\/[0-9][0-9][0-9]$/ && NF >= 7' "${raw}" > "${log}"
 
 total="$(wc -l < "${log}")"
@@ -62,7 +62,7 @@ echo
 
 # A refusal (TCP_DENIED: a source or destination Squid's rules turn away) and
 # a connection Squid never handled as a request (NONE_NONE/000, closed before
-# its headers, as a port probe is; or NONE_NONE/400, malformed) fetched and
+# its headers, as a port probe is, or NONE_NONE/400, malformed) fetched and
 # tunnelled nothing, so they are counted apart and kept out of the clients and
 # origins below: a VM every request of which is refused is not using the proxy.
 awk -v served="${served}" -v refused="${refused}" '
@@ -78,7 +78,7 @@ awk -v total="${total}" -v refused="$(wc -l < "${refused}")" '
     if (code ~ /HIT|UNMODIFIED/) { hit++; hit_bytes += bytes }
   }
   END {
-    printf "  HTTPS tunnels (CONNECT)   %8d requests, %9.1f MB — never cacheable\n",
+    printf "  HTTPS tunnels (CONNECT)   %8d requests, %9.1f MB, never cacheable\n",
            tunnel, tunnel_bytes / 1048576
     printf "  Plain HTTP                %8d requests, %9.1f MB\n",
            plain, plain_bytes / 1048576
@@ -88,8 +88,8 @@ awk -v total="${total}" -v refused="$(wc -l < "${refused}")" '
              (plain_bytes > 0 ? 100 * hit_bytes / plain_bytes : 0)
       printf "    fetched from upstream   %8d requests\n", plain - hit
     }
-    printf "  Refused by Squid (DENIED) %8d requests — nothing fetched\n", refused
-    printf "  Never a request (NONE)    %8d connections — closed early or malformed\n",
+    printf "  Refused by Squid (DENIED) %8d requests: nothing fetched\n", refused
+    printf "  Never a request (NONE)    %8d connections: closed early or malformed\n",
            total - refused - tunnel - plain
   }
 ' "${served}"
@@ -117,7 +117,7 @@ awk '$6 != "CONNECT" { split($7, u, "/"); host = u[3]; req[host]++; bytes[host] 
 echo
 echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
 # The image is chiselled and carries no du, so the volume is measured from a
-# throwaway container instead - read-only, and with no network.
+# throwaway container instead: read-only, and with no network.
 if usage="$(docker run --rm --network none -v gw_squid_cache:/cache:ro alpine:3.24 du -sh /cache 2>/dev/null)"; then
   printf '  %s\n' "${usage}"
 else
@@ -129,7 +129,7 @@ cat <<'NOTE'
 Reading this: a low hit rate with mostly CONNECT traffic is the expected
 result, not a fault. HTTPS cannot be cached without intercepting TLS, which
 this deployment deliberately does not do. The cache earns its place on plain
-HTTP — Debian, Ubuntu and Proxmox repositories — so the number that matters is
+HTTP (Debian, Ubuntu and Proxmox repositories), so the number that matters is
 the plain-HTTP hit rate, and whether your VMs appear in the client list at all,
 not among the sources Squid refused.
 NOTE

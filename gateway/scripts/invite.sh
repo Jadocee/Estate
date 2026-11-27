@@ -6,7 +6,7 @@
 #   ./scripts/invite.sh [--for name] [--days 7]
 #
 # The name only labels the invitation in Authentik's list, under Directory,
-# Invitations, which is also where one is revoked; the person chooses their
+# Invitations, which is also where one is revoked. The person chooses their
 # own username. Whoever opens the link first gets the account, so send it
 # privately. It opens from the LAN or over WireGuard only, like every name in
 # DOMAIN: someone away from home needs a WireGuard peer before they can use it.
@@ -88,7 +88,7 @@ esac
 
 # Forward auth admits anyone who can sign in wherever a route's application
 # is bound to no group, which is what chain-authenticated and chain-household
-# mean; read from the blueprints, so a route added there is named here too.
+# mean. Read from the blueprints, so a route added there is named here too.
 open_routes="$(./scripts/authentik-blueprints.sh --expected 2>/dev/null | python3 -c '
 import json, sys
 fa = json.load(sys.stdin)["forward_auth"]

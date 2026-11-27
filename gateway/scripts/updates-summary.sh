@@ -72,7 +72,7 @@ esac
 MIN_AGE=3
 VOLUME=gw_dashboard_updates
 OUT="$(volume_path "${VOLUME}" 2>/dev/null)" ||
-  { echo "Volume ${VOLUME} does not exist — run scripts/host-prep.sh first." >&2; exit 1; }
+  { echo "Volume ${VOLUME} does not exist: run scripts/host-prep.sh first." >&2; exit 1; }
 FILE="${OUT}/updates.json"
 # Homepage reads the directory as nobody.
 chmod 0755 "${OUT}"

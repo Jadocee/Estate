@@ -13,21 +13,21 @@
 //
 // Each condition earns its place: the account test keeps the IOU account out,
 // where a share entered there would be split into a transfer to itself
-// (`transfer is false` would not: it never matches a new transaction); the
+// (`transfer is false` would not: it never matches a new transaction). The
 // #theirs test keeps S and G apart, as two split rules matching one purchase
 // corrupt its lines (both run on 26.9.0, and again on 26.10.0).
 //
 // Actual's rules have no name or note to mark them, and their IDs differ in
 // each budget and are lost with a re-created rule, so converge knows its own
 // by what they do. A rule that splits into the IOU account and tests the
-// Shared group is S; one that splits into it and tests #theirs is G; one
+// Shared group is S. One that splits into it and tests #theirs is G. One
 // whose only action makes the whole transaction a transfer with it, and that
 // tests both the bank's description and the account, is T. Nothing else in
 // a budget does those things unless someone copied one of these, and that is
 // reported, never guessed at. So is a rule that makes whole transactions
 // transfers with the IOU account and is not T as the model has it: T with a
 // condition deleted or its stage moved, or a rule of the household's own.
-// Taken for T, the household's own would be rewritten; left unnamed, a T
+// Taken for T, the household's own would be rewritten. Left unnamed, a T
 // changed past recognising would go on working beside the T converge made
 // again.
 

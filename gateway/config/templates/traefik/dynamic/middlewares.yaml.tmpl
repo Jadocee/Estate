@@ -13,7 +13,7 @@ http:
           X-Forwarded-Proto: https
           # Next.js skips its middleware for a request whose
           # X-Prerender-Revalidate holds the preview key the image was built
-          # with, which every copy of a tag shares; up to v2.5.0 that skipped
+          # with, which every copy of a tag shares. Up to v2.5.0 that skipped
           # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
           # browser sends it, and Homarr and Seerr are Next.js too, so it is
           # taken off every request here: an empty value deletes the header
@@ -39,7 +39,7 @@ http:
 
     # Narrower than lan-only, and used only by chain-admin. Everything on the
     # LAN is trusted by position in five other places, and that set includes
-    # every consumer appliance in the house; the administrative surfaces do not
+    # every consumer appliance in the house. The administrative surfaces do not
     # have to accept it. Nor every peer: ADMIN_PEERS is WG_ADMIN_SUBNET, the
     # administrators' own devices, whose addresses wg-easy hands out last, or
     # with none ADMIN_SUBNET again, so no peer is admitted. Either way
@@ -63,7 +63,7 @@ http:
       forwardAuth:
         address: http://authentik-server:9000/outpost.goauthentik.io/auth/traefik
         trustForwardHeader: true
-        # Authentik's largest answer here is its ~4 KiB error page; a redirect
+        # Authentik's largest answer here is its ~4 KiB error page. A redirect
         # or a 200 has no body at all. Traefik allocates the whole cap on every
         # forward-auth request, so it is sized to that, not generously. Unset,
         # the read is uncapped and Traefik warns once per router on every

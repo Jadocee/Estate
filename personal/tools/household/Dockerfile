@@ -15,7 +15,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 # The lock file pins @actual-app/api to the server's exact version and every
-# package beneath it; npm ci installs exactly that, or fails. .npmrc runs no
+# package beneath it. Npm ci installs exactly that, or fails. .npmrc runs no
 # package's install script: without it, npm runs node-gyp over
 # better-sqlite3's binding.gyp, which needs a Python this image lacks.
 COPY package.json package-lock.json .npmrc ./
@@ -23,7 +23,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY src ./src
 
-# Compose runs it as PUID:PGID; node is the image's own unprivileged account,
+# Compose runs it as PUID:PGID. node is the image's own unprivileged account,
 # for a run without Compose.
 USER node
 ENTRYPOINT ["node", "/app/src/main.js"]

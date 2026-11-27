@@ -1,4 +1,4 @@
-# Durable log archive. Dozzle is a live view and keeps nothing; this writes a
+# Durable log archive. Dozzle is a live view and keeps nothing. This writes a
 # compressed, day-partitioned copy that survives a container being recreated.
 #
 # The Traefik access log is read from the same file CrowdSec parses. Do not
@@ -87,7 +87,7 @@ transforms:
     # repeat. Access-log lines open with their own %ts.%03tu (logformat squid,
     # src/cf.data.pre L5224 at SQUID_7_2) and cache.log lines with Squid's
     # local time (debugLogTime, src/debug/debug.cc L1226-L1253), read in the TZ
-    # gw-squid shares with this container; each is filed by it. A gw-squid line
+    # gw-squid shares with this container. Each is filed by it. A gw-squid line
     # with neither, or with a local time in the hour that repeats when daylight
     # saving ends, which chrono refuses, keeps Docker's stamp and is marked
     # gw_time_from: docker, but not reported: Pebble's own lines and Squid's

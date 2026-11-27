@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
-      # Read once, as the cluster is made; the server keeps it after that,
+      # Read once, as the cluster is made. The server keeps it after that,
       # so a rotation is an ALTER ROLE as well (docs/secrets.md).
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_pass
       TZ: ${TZ}

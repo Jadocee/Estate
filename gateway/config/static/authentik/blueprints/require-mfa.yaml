@@ -1,8 +1,8 @@
 # Every Authentik login presents a second factor. The default authentication
-# flow's MFA stage waves through anyone who has none; this makes them enrol a
+# flow's MFA stage waves through anyone who has none. This makes them enrol a
 # passkey or TOTP at their next login instead. The worker applies it when it
 # first finds it and whenever this file changes, not otherwise, so an edit to
-# the stage in Authentik's UI stands until then; make smoke reads back the live
+# the stage in Authentik's UI stands until then. make smoke reads back the live
 # stage, the flow that runs it, the policies that decide whether it runs and
 # the brand that picks the flow, and names the command that applies it again.
 version: 1
@@ -39,7 +39,7 @@ entries:
       # (stages/authenticator_validate/stage.py:368-414 at 2026.8.4).
       last_auth_threshold: seconds=0
       # Static tokens are the recovery codes a user adds from their own
-      # settings; they answer the stage but are never offered as the only one.
+      # settings. They answer the stage but are never offered as the only one.
       device_classes:
         - webauthn
         - totp

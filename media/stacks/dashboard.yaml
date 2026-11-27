@@ -70,7 +70,7 @@ services:
       - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for
-      # Homarr's single sign-on - its code exchange with Authentik on the Pi's
+      # Homarr's single sign-on: its code exchange with Authentik on the Pi's
       # 443 - can never fall to another container.
       ingress:
         ipv4_address: 172.30.2.75

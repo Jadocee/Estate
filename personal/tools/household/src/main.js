@@ -4,7 +4,7 @@
 //                        put back the rules it owns
 //   converge --check     report where either budget differs, change nothing
 //   mirror               copy each partner's shares into the other's IOU
-//                        account, then check the two agree; first, while
+//                        account, then check the two agree. First, while
 //                        HOUSEHOLD_UP is true, import the Up feed
 //   mirror --dry-run     say what the mirror would change, change nothing
 //   feeds                import what up-fetch wrote of each partner's Up
@@ -59,7 +59,7 @@ async function main(argv) {
     await connect(config);
     const dryRun = flags.includes('--dry-run');
     if (command === 'converge') await converge(config, categories, { check: flags.includes('--check') });
-    // The feed first, so the mirror splits and copies what it brought; a
+    // The feed first, so the mirror splits and copies what it brought. A
     // feed that fails is reported, and the mirror runs all the same.
     if (command === 'feeds' || (command === 'mirror' && config.up)) await importFeeds(config, { dryRun });
     if (command === 'mirror') await mirror(config, { dryRun });

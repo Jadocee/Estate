@@ -32,7 +32,7 @@ state="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup" 2>/de
 [[ "${state}" == *'"setupRequired":false'* ]] && exit 0
 
 # Not serving, or serving its setup page, which stops before the one-off
-# writes the account; Compose starts it again.
+# writes the account. Compose starts it again.
 docker compose stop qui >/dev/null 2>&1 || true
 if ! out="$(docker compose run --rm --no-deps -T --name media-qui-account qui \
               create-user --config-dir /etc/qui/config.toml --username "${QUI_USER}" 2>&1 <<<"${QUI_PASSWORD}")"; then

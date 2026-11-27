@@ -5,7 +5,7 @@
 # indexers' pages, untrusted content, inside gluetun's namespace. The
 # packages come from Debian's archive at build, which apt checks against
 # Debian's signed index. The build fails if Chromium is older than
-# CHROMIUM_FLOOR or ChromeDriver is another release of it; check-tags.sh
+# CHROMIUM_FLOOR or ChromeDriver is another release of it. check-tags.sh
 # reports when Debian's security archive moves past the floor, and moving
 # the floor rebuilds the image. stacks/vpn.yaml builds this as
 # media-flaresolverr, tagged with the release upstream names: move the two
@@ -16,7 +16,7 @@ FROM upstream
 ARG CHROMIUM_FLOOR=156.0.8078.108-1~deb12u1
 
 # Upstream's Dockerfile moves ChromeDriver to /app and deletes the Intel
-# media libraries; both are done again over the new packages. Upstream also
+# media libraries. Both are done again over the new packages. Upstream also
 # starts Chromium with certificate errors ignored, so whoever is on the
 # tunnel's path could answer for any page or script it loads. Prowlarr makes
 # each request itself first, its certificate checked, and asks FlareSolverr

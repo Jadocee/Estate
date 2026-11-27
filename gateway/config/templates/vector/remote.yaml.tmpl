@@ -19,7 +19,7 @@
 # JSON whose '&' is \u0026, because logrus escapes HTML by default (v1.9.4
 # json_formatter.go L119), so that is a separator too.
 # Ghostfolio's sign-in ends at /<language>/auth/<session token>, a JWT it
-# honours for 180 days, in the path rather than the query; a JWT opens with
+# honours for 180 days, in the path rather than the query. A JWT opens with
 # eyJ, the encoding of {", so that is what is blanked after /auth/.
 transforms:
   remote_redacted:

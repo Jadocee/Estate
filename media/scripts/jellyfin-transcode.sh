@@ -4,7 +4,7 @@
 # and compose.gpu-nvidia.yaml:
 #   the card   - seen inside media-jellyfin, and every codec JELLYFIN_HW_DECODE
 #                and JELLYFIN_HW_ENCODE name proven on it by Jellyfin's own
-#                ffmpeg, as Jellyfin's account; with hevc-10bit, HDR tone
+#                ffmpeg, as Jellyfin's account. With hevc-10bit, HDR tone
 #                mapping too. VC-1 alone is taken on trust: FFmpeg cannot make
 #                a sample of it
 #   Jellyfin   - hardware acceleration set to NVENC, with exactly those codecs
@@ -15,7 +15,7 @@
 # Nothing is set until the card has done all of it. A codec Jellyfin is told
 # the card decodes, and it cannot, fails every stream in that codec instead of
 # falling back to the CPU. Without compose.gpu-nvidia.yaml in COMPOSE_FILE this
-# does nothing and says so; with JELLYFIN_API_KEY empty it proves the card and
+# does nothing and says so. With JELLYFIN_API_KEY empty it proves the card and
 # leaves Jellyfin as it is.
 set -euo pipefail
 
@@ -211,7 +211,7 @@ def call(method, path, body=None):
             if time.monotonic() > deadline:
                 raise
         if not said:
-            print("      Jellyfin is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+            print("      Jellyfin is not answering yet. Waiting up to two minutes for its API", file=sys.stderr)
             said = True
         time.sleep(5)
 
@@ -241,7 +241,7 @@ try:
               % (", ".join(decode) or "nothing", ", ".join(encode),
                  ", tone mapping HDR" if want["EnableTonemapping"] else ""))
     elif env["MODE"] == "check":
-        print("FAIL  Jellyfin's transcoding differs from .env in: %s - make transcode" % ", ".join(wrong))
+        print("FAIL  Jellyfin's transcoding differs from .env in: %s. Make transcode" % ", ".join(wrong))
     else:
         have.update(want)
         call("POST", "/System/Configuration/encoding", have)

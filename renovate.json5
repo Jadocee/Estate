@@ -41,7 +41,7 @@
     managerFilePatterns: ["/(^|/)stacks/[^/]+\\.yaml$/", "/(^|/)compose\\.yaml$/"],
   },
 
-  // Each image built here is named for the release it builds from; every
+  // Each image built here is named for the release it builds from. Every
   // validate.sh holds the two together, and this moves the name with the pin.
   // CI runs the Compose the hosts' docker-compose-plugin pin names, which
   // sync-compose moves with it, at the release's own checksum. docs/facts.md
@@ -68,7 +68,7 @@
       // The packages each host runs outside its containers, from their
       // vendors' repositories: tools/host-packages.sh installs each at the
       // version given and holds it there. arm64's index, the Pi's and the
-      // Zero's; Docker publishes each version for amd64 at once.
+      // Zero's. Docker publishes each version for amd64 at once.
       customType: "regex",
       managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
       matchStrings: ["\\ndocker[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>[^ \\t\\n]+)"],
@@ -219,7 +219,7 @@
       allowedVersions: "/^[1-7]\\.\\d+\\.\\d+$/",
     },
     // Three tag shapes Docker versioning cannot order, so it proposed none of
-    // their releases; each check-tags.sh orders them as these do.
+    // their releases. Each check-tags.sh orders them as these do.
     {
       description: "SearXNG tags each build with its date and commit; the commit is not a flavour, and the date orders them.",
       matchPackageNames: ["docker.io/searxng/searxng"],

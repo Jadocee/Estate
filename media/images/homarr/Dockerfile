@@ -9,7 +9,7 @@
 # upstream names: move the two together.
 FROM ghcr.io/homarr-labs/homarr:v2.14.0@sha256:742940b00ed13e8649ddfd81532ad8f4140ad413ed0591f464ff6e4f7ff3c276 AS upstream
 
-# The site stage rewrites; the image is upstream's with only the files that
+# The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
 FROM upstream AS site
 

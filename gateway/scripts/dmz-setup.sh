@@ -94,7 +94,7 @@ trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
 
 # standby.nft renders only while failover is configured, iot.nft only while
-# IOT_SUBNET is set and geo.nft only while GEO_ALLOW is; each fills chains
+# IOT_SUBNET is set and geo.nft only while GEO_ALLOW is. Each fills chains
 # gateway.nft declares empty. Loaded as one file, none is ever live without
 # the others, and /etc/nftables.conf holds exactly what was loaded. Checked
 # before anything is touched, so a candidate nft rejects never needs a revert.
@@ -110,7 +110,7 @@ nft -c -f "${CANDIDATE}"
 # An established session survives the reload, so the auto-revert cannot catch
 # a trusted_admin that shuts out the next login. nft lists the candidate's set
 # from a network namespace of its own, gone with the command, so it compares
-# exactly with the loaded one; a set it cannot list counts as changed.
+# exactly with the loaded one. A set it cannot list counts as changed.
 ADMIN_BEFORE="$(nft list set inet gateway trusted_admin 2>/dev/null || true)"
 ADMIN_CHANGED=0
 ADMIN_CHANGES="changes"
@@ -192,7 +192,7 @@ fi
 # stops or its files go, so the revert takes down by hand what this run's units
 # bring up and was not there before: the DMZ's VLAN link, PI_LAN_IP, DMZ_PI_IP
 # and the default route via ROUTER_IP. Named exactly, so nothing keepalived, a
-# DHCP client or anyone else adds in the window is touched - DNS_VIP above all.
+# DHCP client or anyone else adds in the window is touched: DNS_VIP above all.
 addresses() {  # DEV
   ip -4 -o addr show dev "$1" 2>/dev/null | awk '{print $4}' || true
 }
@@ -220,7 +220,7 @@ systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLE
 
 # Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
 # the two fight over its addresses, and NetworkManager's reapply deletes any
-# address it did not add - DNS_VIP among them. It is told to leave both
+# address it did not add: DNS_VIP among them. It is told to leave both
 # interfaces alone, inside the same revert as everything else.
 NM_CONF=/etc/NetworkManager/conf.d/90-gateway-unmanaged.conf
 NM_PRESENT=0
@@ -297,18 +297,18 @@ revert() {
     printf '  - %s\n' "${failed[@]}"
     echo "The previous units and the gateway's tables as they were are kept in ${BACKUP}."
   fi
-  echo "Review .env — particularly LAN_IF, PI_LAN_IP and ROUTER_IP — and retry."
+  echo "Review .env (particularly LAN_IF, PI_LAN_IP and ROUTER_IP) and retry."
 }
 
 # From here on, ANY failure or interruption reverts. Previously revert() was
 # reachable only if the operator declined at the prompt, so a failing nft load -
-# or a Ctrl-C - left the addressing switched with no ruleset at all. HUP too:
+# or a Ctrl-C: left the addressing switched with no ruleset at all. HUP too:
 # the address change is the likeliest thing to drop the SSH session running
 # this, and a hang-up must put the box back, not leave the change half-made.
 trap 'revert; exit 1' ERR INT TERM HUP
 
 # Written whenever NetworkManager is installed, so it is covered if re-enabled
-# later; reloaded only when running, since reloading a stopped one fails and
+# later. Reloaded only when running, since reloading a stopped one fails and
 # would revert everything.
 if [[ "${NM_PRESENT}" -eq 1 ]]; then
   mkdir -p /etc/NetworkManager/conf.d
@@ -323,7 +323,7 @@ for unit in "${STAGE}"/network/*; do
   install -m 0644 "${unit}" "/etc/systemd/network/$(basename "${unit}")"
 done
 systemctl enable --now systemd-networkd
-# enable --now leaves an already-running networkd on the old files; reload
+# enable --now leaves an already-running networkd on the old files. Reload
 # applies changed ones (KeepConfiguration among them) inside the 120 s window.
 networkctl reload
 
@@ -331,9 +331,9 @@ nft -f "${CANDIDATE}"
 
 # SSH from the LAN survives a wrong gateway, so the check asked of the operator
 # below cannot see one: the Pi still answers, 'keep' is typed, and it has lost
-# everything beyond the LAN - DNS and image pulls with it. Proved here instead:
+# everything beyond the LAN. DNS and image pulls with it. Proved here instead:
 # networkd has installed the default route via ROUTER_IP, and the router
-# answers ARP there. ping only provokes the ARP; a router that ignores echo
+# answers ARP there. ping only provokes the ARP. A router that ignores echo
 # requests still passes.
 gateway_answers() {
   local _ via
@@ -358,7 +358,7 @@ fi
 
 echo
 echo "Ruleset and addressing applied, and ${ROUTER_IP} answers as the gateway."
-echo "Verify from another terminal NOW —"
+echo "Verify from another terminal NOW:"
 echo "check both connectivity and that ${PI_LAN_IP} still answers."
 # One 120-second window for both prompts: the candidate is never left loaded
 # longer waiting for an answer.

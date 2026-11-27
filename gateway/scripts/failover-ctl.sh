@@ -36,8 +36,8 @@ load_env "${ROOT}/.env"
 if [[ -z "${DNS_VIP:-}" && -z "${STANDBY_LAN_IP:-}" ]]; then
   case "${ACTION}" in
     handover) echo "Failover is off, so nothing takes DNS meanwhile: LAN lookups wait for this Pi's AdGuard." ;;
-    reclaim)  echo "Failover is off; there is nothing to reclaim." ;;
-    status)   echo "failover:    off (DNS_VIP and STANDBY_LAN_IP are empty in .env); the LAN resolves through ${PI_LAN_IP:-PI_LAN_IP} alone" ;;
+    reclaim)  echo "Failover is off. There is nothing to reclaim." ;;
+    status)   echo "failover:    off (DNS_VIP and STANDBY_LAN_IP are empty in .env). The LAN resolves through ${PI_LAN_IP:-PI_LAN_IP} alone" ;;
   esac
   exit 0
 fi
@@ -47,7 +47,7 @@ for var in DNS_VIP STANDBY_LAN_IP LAN_IF PI_LAN_IP DOMAIN; do
 done
 
 FLAG=/etc/keepalived/handover
-# The installed copy is the one keepalived runs; the checkout's is identical,
+# The installed copy is the one keepalived runs. The checkout's is identical,
 # and serves before failover-setup.sh has installed it.
 HEALTH=/etc/keepalived/dns-health.sh
 [[ -x "${HEALTH}" ]] || HEALTH="${ROOT}/config/static/keepalived/dns-health.sh"
@@ -144,8 +144,8 @@ REFUSE
 FORCED
   fi
 
-  # Interrupted before the standby has taken over - a Ctrl-C, or a dropped SSH
-  # session - the flag would stay at 1 and hand DNS_VIP over later, unasked.
+  # Interrupted before the standby has taken over: a Ctrl-C, or a dropped SSH
+  # session: the flag would stay at 1 and hand DNS_VIP over later, unasked.
   # The handler ignores further signals, so a second Ctrl-C cannot cut it short.
   trap 'trap "" INT TERM HUP PIPE
         printf "0\n" >"${FLAG}"
@@ -167,7 +167,7 @@ FORCED
     else
       echo "It failed its probes too, so it is most likely down." >&2
     fi
-    echo "The handover flag is back at 0; this Pi keeps DNS_VIP." >&2
+    echo "The handover flag is back at 0. This Pi keeps DNS_VIP." >&2
     trap - INT TERM HUP
     return 1
   fi
@@ -179,7 +179,7 @@ FORCED
 
 do_reclaim() {
   if ! keepalived_up; then
-    echo "keepalived is not running on this Pi; there is nothing to reclaim."
+    echo "keepalived is not running on this Pi. There is nothing to reclaim."
     return 0
   fi
   printf '0\n' >"${FLAG}"
@@ -187,20 +187,20 @@ do_reclaim() {
     echo "Handover flag cleared. This Pi holds DNS_VIP."
   else
     echo "Handover flag cleared. This Pi takes DNS_VIP back once its probes pass"
-    echo "and preempt_delay (30 s) has run; until then it is held by $(vip_holder)."
+    echo "and preempt_delay (30 s) has run. Until then it is held by $(vip_holder)."
   fi
 }
 
 do_status() {
   if ! command -v keepalived >/dev/null 2>&1; then
-    echo "keepalived:  not installed - failover is not set up (make failover)"
+    echo "keepalived:  not installed. Failover is not set up (make failover)"
   elif ! systemctl is-active --quiet keepalived 2>/dev/null; then
-    echo "keepalived:  installed but NOT running - nothing holds DNS_VIP from this Pi"
+    echo "keepalived:  installed but NOT running. Nothing holds DNS_VIP from this Pi"
   else
     local last
     last="$(journalctl -u keepalived -b --no-pager 2>/dev/null |
             grep -E 'Entering .* STATE' | tail -n1)" || last=""
-    echo "keepalived:  running; last transition this boot: ${last:-none readable (try with sudo)}"
+    echo "keepalived:  running. Last transition this boot: ${last:-none readable (try with sudo)}"
   fi
 
   echo "DNS_VIP:     ${DNS_VIP}, held by $(vip_holder)"
@@ -209,7 +209,7 @@ do_status() {
   [[ -r "${FLAG}" ]] && flag="$(tr -d '[:space:]' <"${FLAG}")"
   case "${flag}" in
     0) echo "handover:    0 (normal: this Pi leads while healthy)" ;;
-    1) echo "handover:    1 (handed over: this Pi yields to a healthy standby; make reclaim)" ;;
+    1) echo "handover:    1 (handed over: this Pi yields to a healthy standby, make reclaim)" ;;
     "") echo "handover:    no flag at ${FLAG}" ;;
     *) echo "handover:    '${flag}' (unexpected)" ;;
   esac
@@ -230,7 +230,7 @@ do_status() {
       if sh "${HEALTH}" "${name}" "${args[@]}"; then
         echo "  PASS  ${name}"
       else
-        echo "  FAIL  ${name} (costs this Pi its weight; docs/07-standby.md)"
+        echo "  FAIL  ${name} (costs this Pi its weight, docs/07-standby.md)"
       fi
     done
   else

@@ -9,25 +9,25 @@
 # releases as 2026.9.27 (2025.8.31-13b8f041 before). Read as any other pin
 # is, SearXNG's was wrong twice over: Docker Hub's list was filtered by the
 # longest word in the tag, which in a commit is a run of hex letters ('cd'),
-# so only tags whose commits happened to hold it were seen; and the commit's
+# so only tags whose commits happened to hold it were seen, and the commit's
 # letters, kept in the pin's shape, left no tag in it, so the newest of those
 # few in another shape was named - 2026.10.2-19ffbcd30, with 2026.10.9 out
 # (tried 2026-10-09). A year's turn in IT-Tools' was marked as a major one.
 # A dated pin's list is asked for unfiltered.
 #
 # What media's has over the gateway's: the platform asserted is linux/amd64,
-# which the VM is; GHCR tag lists are paged; on linuxserver, a candidate in
+# which the VM is. GHCR tag lists are paged. On linuxserver, a candidate in
 # another shape is a build tag ending -ls<N>, and one in the pin's shape a
-# release that has such a build tag; a candidate on GHCR counts only once its
-# image is dated newer than the pin's; and HELD below is this stack's own. A
+# release that has such a build tag. A candidate on GHCR counts only once its
+# image is dated newer than the pin's, and HELD below is this stack's own. A
 # registry that could not be asked is counted, not passed over.
 #
 # A '!' marks a candidate whose leading version component differs from the
 # pin. Those are not drop-in: read the upstream release notes first. A dated
-# tag's leading component is a year, so it is never marked; SearXNG's and
+# tag's leading component is a year, so it is never marked. SearXNG's and
 # IT-Tools' release notes are worth reading at every bump all the same.
 #
-#   check-tags.sh                 every pin, as above; exit 1 when one is
+#   check-tags.sh                 every pin, as above. Exit 1 when one is
 #                                 behind, missing, not amd64 or unverified
 #   check-tags.sh --min-age DAYS  a newer release counts only once it was
 #                                 published DAYS days ago or more, by its
@@ -41,7 +41,7 @@
 #                                 from the Pi's clone, beside gateway/
 #
 # With --min-age, a pin's newer releases are dated newest first until one is
-# old enough. Docker Hub's tag list carries every date; anything else is a
+# old enough. Docker Hub's tag list carries every date. Anything else is a
 # lookup, ten at most for a pin, so a pin whose eleventh newer release is the
 # first old enough reads as waiting. A release that cannot be dated is never
 # taken for an update: the pin is unverified instead.
@@ -110,7 +110,7 @@ PINS = []
 # Pins held on purpose: the newest tag each hold covers, and why. The reason
 # is also beside the pin in its stack file and in AGENTS.md section 5. A
 # candidate newer than the tag a hold names is reported as any other, so a
-# hold made over one release does not hide the next; a dated tag is compared
+# hold made over one release does not hide the next. A dated tag is compared
 # by its day, so a hold over a day of SearXNG builds ends with that day.
 # None today.
 HELD = {}
@@ -146,7 +146,7 @@ def fetch(url, headers=None):
 
 # A pin is written name:tag@sha256:<index digest>. What its tag names now is
 # what Docker Hub lists with the tag, or what GHCR answers a manifest request
-# with; a tag that names another image than the pinned one was rebuilt under
+# with. A tag that names another image than the pinned one was rebuilt under
 # the same name, which the weekly digest refresh takes and no release does.
 DIGEST_ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -184,7 +184,7 @@ def ghcr_tags(repo):
         if len(page) < 1000:
             return tags
         last = page[-1]
-    raise RuntimeError("more than 50000 tags; the list was not read to its end")
+    raise RuntimeError("more than 50000 tags. The list was not read to its end")
 
 
 def hub_tags(repo, needle):
@@ -464,7 +464,7 @@ for image in (l.strip() for l in sys.stdin):
     image, _, digest = image.partition("@")
     short, pinned = parts(image)
     if "${" in image or "@" in image:
-        say("  ?  %-52s not a plain tag - not checked" % image)
+        say("  ?  %-52s not a plain tag, not checked" % image)
         record(short, image, pinned, "unverified", note="not a plain tag - not checked")
         behind += 1
         continue
@@ -516,9 +516,9 @@ for image in (l.strip() for l in sys.stdin):
         # A tag-shape change upstream (a v prefix gained or dropped) leaves
         # nothing newer in the shape of the pin, and "current" would be
         # reported for ever. The gateway compares leading versions across
-        # shapes; on linuxserver, only build tags, since its relics in other
+        # shapes. On linuxserver, only build tags, since its relics in other
         # shapes carry none. As in the gateway, the leading version orders
-        # them, so the digits of a suffix never outrank a third component; the
+        # them, so the digits of a suffix never outrank a third component. The
         # build breaks a tie. A tag naming only a line, fewer components than
         # the pin, counts once that line holds a release, since until then it
         # can be a release candidate under another name.
@@ -543,7 +543,7 @@ for image in (l.strip() for l in sys.stdin):
         elif status == "held":
             say("  -- %-52s held: %s (newest %s)" % (image, note, cand))
         elif status == "waiting":
-            say("  ~  %-52s %s: %s, %s old - under %d days, not counted" % (image, how, cand, age(at), MIN_AGE))
+            say("  ~  %-52s %s: %s, %s old. Under %d days, not counted" % (image, how, cand, age(at), MIN_AGE))
             waiting += 1
         elif status == "unverified":
             say("  ?  %-52s %s" % (image, ("%s: %s, but %s" % (how, cand, note)) if cand else note))
@@ -558,7 +558,7 @@ for image in (l.strip() for l in sys.stdin):
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
-        # filter above - qbittorrent 14.3.9, built in 2021 - fail this.
+        # filter above: qbittorrent 14.3.9, built in 2021 - fail this.
         try:
             newest = newest_built(repo, tag, newer[:10]) if newer else tag
             if newest == tag and cross:

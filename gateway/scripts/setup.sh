@@ -149,7 +149,7 @@ step_packages() {
 
 step_env() {
   if [[ -f .env ]]; then
-    skip ".env already exists — not touching it"
+    skip ".env already exists, not touching it"
     return 0
   fi
 
@@ -226,7 +226,7 @@ LEFT
   # with its initial-setup flow open to the first visitor.
   if ! command -v openssl >/dev/null || ! command -v python3 >/dev/null; then
     rm -f .env
-    echo "    openssl and python3 generate the secrets; install them and run this step again" >&2
+    echo "    openssl and python3 generate the secrets. Install them and run this step again" >&2
     return 1
   fi
   secret="$(openssl rand -base64 60 | tr -d '\n')"
@@ -276,7 +276,7 @@ p.write_text(s)
      ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env ||
      ! grep -qE '^DOZZLE_AGENT_KEY=.' .env; then
     rm -f .env
-    echo "    the secrets were not all generated and written, so .env was removed; run this step again" >&2
+    echo "    the secrets were not all generated and written, so .env was removed. Run this step again" >&2
     return 1
   fi
 
@@ -326,7 +326,7 @@ step_preflight() {
   # instead of failing halfway through a firewall change.
   for tool in nft logrotate; do
     command -v "${tool}" >/dev/null ||
-      echo "    WARNING: ${tool} absent — the firewall and schedule steps need it"
+      echo "    WARNING: ${tool} absent. The firewall and schedule steps need it"
   done
   # The failover step installs dig, and with failover off nothing does, while
   # the schedule step installs no timer at all without it once HEARTBEAT_URL
@@ -334,7 +334,7 @@ step_preflight() {
   if ! command -v dig >/dev/null && [[ -f .env ]] &&
      ( load_env "${ROOT}/.env"
        [[ -n "${HEARTBEAT_URL:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
-    echo "    WARNING: dig absent — the schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
+    echo "    WARNING: dig absent. The schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
   fi
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
   echo "    prerequisites present"
@@ -355,7 +355,7 @@ env_private() {
   if [[ ${DRY_RUN} -eq 1 ]]; then
     printf '    would run: chmod 600 .env, which other local accounts can read at mode %s\n' "${mode}"
   elif chmod 600 .env 2>/dev/null; then
-    echo "    .env was mode ${mode}, readable by other local accounts; it is 600 now"
+    echo "    .env was mode ${mode}, readable by other local accounts. It is 600 now"
   else
     echo "    .env is mode ${mode}, readable by other local accounts, and belongs to $(stat -L -c %U .env)," >&2
     echo "    not $(id -un), who runs every later step: sudo chown $(id -un): .env && chmod 600 .env" >&2
@@ -367,7 +367,7 @@ env_private() {
 # after the install. A fresh install run under sudo instead creates .env, at
 # mode 600, owned by root, and every later command as this user cannot read it.
 # The way in is the socket's group, which Docker documents as root-equivalent,
-# so it is offered, never assumed - and membership reaches only sessions that
+# so it is offered, never assumed, and membership reaches only sessions that
 # start after it, which is why the run stops once it is granted, saying to
 # resume at the step that asked.
 docker_access_ok() {
@@ -413,7 +413,7 @@ docker_access_ok() {
 
 # Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
 # for 32-bit ARM. Docker on a 32-bit OS asks for linux/arm/v7, and the pull then
-# fails as "no match for platform in manifest: not found" - which reads as a
+# fails as "no match for platform in manifest: not found", which reads as a
 # wrong image name rather than the wrong operating system.
 docker_arch_ok() {
   local arch
@@ -422,7 +422,7 @@ docker_arch_ok() {
     arm64|amd64)
       echo "    Docker pulls linux/${arch} images" ;;
     "")
-      echo "    WARNING: Docker's architecture not checked — the daemon did not answer" ;;
+      echo "    WARNING: Docker's architecture not checked. The daemon did not answer" ;;
     *)
       echo "    Docker runs as linux/${arch}. wg-easy 15 and Authentik publish only arm64" >&2
       echo "    and amd64 images, so their pulls fail with 'not found' whatever the tag." >&2
@@ -433,8 +433,8 @@ docker_arch_ok() {
 
 # host-prep.sh points this host's resolver at PI_LAN_IP and dmz-setup.sh makes
 # the addressing static, both from .env. validate.sh reads only the file, so an
-# .env that agrees with itself but describes another LAN - the example's, or a
-# router's before it was renumbered - passes there, and fails later as image
+# .env that agrees with itself but describes another LAN: the example's, or a
+# router's before it was renumbered: passes there, and fails later as image
 # pulls that cannot resolve their registry. A subshell, so the values never
 # reach the environment 'docker compose' inherits in later steps.
 lan_matches_env() {
@@ -503,16 +503,16 @@ step_vpn() {
 # config-render rewrites every file on each 'up', but 'up' recreates only the
 # services whose own Compose configuration changed. The others go on with what
 # they read at their last start: Squid, Vector and CrowdSec with all of it, and
-# Traefik with its static file and, for its decision stream, the LAPI key - its
+# Traefik with its static file and, for its decision stream, the LAPI key. Its
 # routes it watches, and each rebuild of them re-reads the key for AppSec alone
 # (bouncer.go at plugin v1.8.2 starts the stream once per process). So a
 # changed .env or template reached the routes and nothing else, and after a
 # plain 'make up' it still does. The stack step recreates each reader whose
 # files now differ from what it started with. That is recorded in READ_RECORD
 # at the end of every stack step, against the container and the moment it
-# started. A reader started since by anything else - a reboot, 'make up',
-# 'make restart' - read what its files held just before this 'up', provided
-# nothing rewrote them after it started; otherwise what it read is not known,
+# started. A reader started since by anything else: a reboot, 'make up',
+# 'make restart': read what its files held just before this 'up', provided
+# nothing rewrote them after it started. Otherwise what it read is not known,
 # and it is recreated. Each tree is named after the service that reads it.
 READERS=(traefik squid vector crowdsec)
 READ_RECORD="${ROOT}/config/rendered/.readers"
@@ -522,7 +522,7 @@ READ_RECORD="${ROOT}/config/rendered/.readers"
 # acquis.yaml changed by a 'git pull' reached CrowdSec only at its next
 # restart, and so did the socket proxies' configurations and Unbound's. Each
 # counts as part of its service's tree, which makes that service a reader
-# too, Homepage of config/rendered/homepage as well as its header; validate.sh
+# too, Homepage of config/rendered/homepage as well as its header. validate.sh
 # fails a file mounted from config/static missing here.
 STATIC_READS=(
   "crowdsec|crowdsec/acquis.yaml"
@@ -591,7 +591,7 @@ reader_state() {
 }
 
 # The bridges host-prep.sh declares that the loaded table inet gateway does
-# not name, one per line; nothing when it names them all or is not loaded.
+# not name, one per line. Nothing when it names them all or is not loaded.
 # forward drops every bridge it does not name, the traffic between containers
 # on one bridge included, so containers moved onto a new network by the stack
 # step would be cut off until the firewall step, four steps on, loaded rules
@@ -707,7 +707,7 @@ firewall_current() {
       fi
     done
     # Without nftables.service's own stop, an nftables upgrade flushes Docker's
-    # tables and every ban; an install from before dmz-setup.sh wrote it lacks it.
+    # tables and every ban. An install from before dmz-setup.sh wrote it lacks it.
     for f in "gateway-stop.nft|/etc/nftables-gateway-stop.nft" \
              "nftables.service.d/gateway.conf|/etc/systemd/system/nftables.service.d/gateway.conf"; do
       if ! cmp -s "${ROOT}/config/static/nftables/${f%%|*}" "${f#*|}"; then
@@ -745,9 +745,9 @@ step_firewall() {
   fi
   run as_root ./scripts/dmz-setup.sh || return
   [[ ${DRY_RUN} -eq 1 ]] || FIREWALL_RAN=1
-  # The DDNS updater's last cycle ran under the ruleset this one replaced - on
+  # The DDNS updater's last cycle ran under the ruleset this one replaced: on
   # the reload that first loads gw-ddns's rules, a first cycle that reached
-  # nothing - and its next is five minutes away, after the smoke step reads it.
+  # nothing, and its next is five minutes away, after the smoke step reads it.
   # Restarted, it runs one now.
   if [[ ${DRY_RUN} -eq 0 && "$(docker inspect -f '{{.State.Running}}' gw-cloudflare-ddns 2>/dev/null)" == true ]]; then
     echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
@@ -756,15 +756,15 @@ step_firewall() {
 }
 
 # Blocklists need AdGuard's admin account, which only exists once the setup
-# wizard has been run - and that is a browser step this script cannot do. So
-# this never fails the install; it either applies them or explains when to.
+# wizard has been run, and that is a browser step this script cannot do. So
+# this never fails the install. It either applies them or explains when to.
 # A reload leaves the blocklists as the owner keeps them and writes only the
 # vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
 step_filters() {
   local args=() what="blocklists and the vacuum's rules"
   [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the vacuum's rules"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
-    skip "AdGuard credentials not in .env — run 'make adguard-filters' after the wizard"
+    skip "AdGuard credentials not in .env: run 'make adguard-filters' after the wizard"
     return 0
   fi
   if [[ ${DRY_RUN} -eq 1 ]]; then
@@ -772,7 +772,7 @@ step_filters() {
     return 0
   fi
   ./scripts/adguard-filters.sh "${args[@]}" ||
-    echo "    ${what} not applied, for the reason above — make adguard-filters applies them once it is put right"
+    echo "    ${what} not applied, for the reason above: make adguard-filters applies them once it is put right"
   return 0
 }
 
@@ -789,7 +789,7 @@ step_smoke() {
   # turns it on, and which goes on only after the vpn step above. The install
   # has already happened by this point either way.
   ./scripts/smoke.sh ||
-    echo "    smoke test not clean — finish the post-install steps in docs/01-install.md, then 'make smoke'"
+    echo "    smoke test not clean: finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
 }
 
@@ -825,7 +825,7 @@ for entry in "${SELECTED[@]}"; do
 
   if [[ ${rc} -eq 10 ]]; then
     progress_end "paused after ${name}"
-    echo "Stopping here — the next step needs your input."
+    echo "Stopping here: the next step needs your input."
     exit 0
   fi
   if [[ ${rc} -ne 0 ]]; then
@@ -878,7 +878,7 @@ elif [[ ${status} -eq 0 ]]; then
 
 Setup complete. What is not automated, because it needs a browser or a router:
 
-  1. AdGuard   https://dns.<domain>  — wizard, admin port 3000, upstream
+  1. AdGuard   https://dns.<domain>: wizard, admin port 3000, upstream
                172.28.1.53:53 (Unbound's fixed address; unbound:53 does not
                resolve), DNS rewrite *.<domain> -> <PI_LAN_IP>, and under DNS
                settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0.
@@ -891,17 +891,17 @@ Setup complete. What is not automated, because it needs a browser or a router:
                      sudo ./scripts/failover-setup.sh (with failover on: probe
                                                        names out of the log)
                      make smoke                      (DNS should pass now)
-  2. Router    docs/05-router.md — the WireGuard forward and nothing else,
+  2. Router    docs/05-router.md: the WireGuard forward and nothing else,
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS only after step 1: until then the Pi answers none
-  3. wg-easy   https://vpn.<domain> — log in as admin, open Account,
+  3. wg-easy   https://vpn.<domain>: log in as admin, open Account,
                Enable Two Factor Authentication, then change the password
                there and leave WG_ADMIN_PASSWORD in .env as it is; sudo make
                smoke and the daily run fail until both are done. After that no
                script can write to it: make reload names any value to set by
                hand (docs/01-install.md)
-  4. Authentik https://auth.<domain> — sign in as akadmin with
+  4. Authentik https://auth.<domain>: sign in as akadmin with
                AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
                routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)

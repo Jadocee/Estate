@@ -9,7 +9,7 @@
 #   renovate-smoke.timer   daily                   scripts/smoke.sh
 #
 # Renovate's time is lib.sh's RENOVATE_RUN_AT, written in Sydney's zone
-# whatever TZ says, since renovate.json5 reads its own schedule there; a
+# whatever TZ says, since renovate.json5 reads its own schedule there. A
 # zone in OnCalendar= has been systemd's since 235. Nothing here is backed
 # up (docs/01-proxmox.md, section 3), so there is no backup, push or drill.
 set -euo pipefail
@@ -49,13 +49,13 @@ timer() {
   } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
 }
 
-# The weekly run. The workflow allowed a run 45 minutes, and so does this;
-# the job's bound, from its queueing, adds fifteen for Docker, whose unit
+# The weekly run. The workflow allowed a run 45 minutes, and so does this.
+# The job's bound, from its queueing, adds fifteen for Docker, whose unit
 # gives dockerd none of its own (the apps VM's schedule.sh says why). The
 # network must be up: Renovate does nothing but ask GitHub and the
 # registries. A run that ended well leaves a stamp, which smoke.sh and
 # alert.sh read for how long ago Renovate last ran to the end. Persistent=
-# runs a week the VM slept through at its next boot; outside Monday's first
+# runs a week the VM slept through at its next boot. Outside Monday's first
 # six hours that run proposes everything but the week's digests, which wait
 # for the next Monday.
 install -T -m 0644 /dev/stdin "${units}/renovate-run.service" <<UNIT
@@ -75,7 +75,7 @@ StateDirectory=selfhost-renovate
 ExecStart=${ROOT}/scripts/run.sh
 ExecStartPost=/usr/bin/touch /var/lib/selfhost-renovate/last-success
 # What the run proposed, for the gateway's dashboard, whether it ended well
-# or not; a refresh that fails changes nothing about the run's result.
+# or not. A refresh that fails changes nothing about the run's result.
 ExecStopPost=-${ROOT}/scripts/status.sh --refresh
 UNIT
 timer renovate-run "Weekly Renovate run, Monday morning in Sydney" \

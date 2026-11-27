@@ -2,7 +2,7 @@
 # its tracker remover loads asked first of GitHub, where ClearURLs publishes
 # them, not of cdn.jsdelivr.net, which mirrors that same file
 # (searx/data/tracker_patterns.py, CLEAR_LIST_URL, at 2026.11.26-b5605b8f2:
-# the first of three addresses that answers is used; ClearURLs' own two
+# the first of three addresses that answers is used, ClearURLs' own two
 # hosts stay second and third).
 # The three engines whose data comes from jsDelivr, devicons, lucide and
 # selfhst icons, are removed in config/static/searxng/settings.yml, not
@@ -11,7 +11,7 @@
 # upstream names: move the two together.
 FROM docker.io/searxng/searxng:2026.11.26-b5605b8f2@sha256:462d8dbeadd7c7c304be08d47084f5caba70f47a9145a01fd25990a7944e61b7 AS upstream
 
-# The site stage rewrites; the image is upstream's with only the files that
+# The site stage rewrites. The image is upstream's with only the files that
 # stage changed copied over it.
 FROM upstream AS site
 

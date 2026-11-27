@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, Docker's
-# daemon settings and the declared networks. Safe to re-run; it changes only
+# daemon settings and the declared networks. Safe to re-run. It changes only
 # what differs, and restarts Docker only when daemon.json does.
 set -euo pipefail
 
@@ -21,7 +21,7 @@ if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-a
 fi
 
 # --- the account ------------------------------------------------------------
-# --system only inside the system range, where it is meant; above it useradd
+# --system only inside the system range, where it is meant. Above it useradd
 # accepts the ID and warns about it. Nobody logs in as it, and the operator
 # needs no membership of its group: nothing here is edited by hand, and what
 # the containers keep is read through them or the backup.
@@ -34,7 +34,7 @@ fi
 if ! getent passwd "${PUID}" >/dev/null; then
   useradd "${sys_user[@]}" --uid "${PUID}" --gid "${PGID}" --no-create-home \
     --home-dir /nonexistent --shell /usr/sbin/nologin personal
-  echo "Created service account personal (${PUID}) - no login, no home."
+  echo "Created service account personal (${PUID}): no login, no home."
 fi
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
@@ -80,7 +80,7 @@ for row in rows:
                      "Nothing was changed through it. See what replaced it, then run this again.")
         os.close(fd)
         fd = below
-        # A parent this run made gets the owner of what it holds; one that
+        # A parent this run made gets the owner of what it holds. One that
         # was there keeps its own, which its own row sets.
         if made:
             os.fchown(fd, uid, gid)
@@ -92,7 +92,7 @@ TREES
 
 # Neither VM disk has a second: BACKUP_DEST on CONFIG_ROOT's filesystem is the
 # design, and the copy off the VM is what survives the disk. backup.sh makes
-# BACKUP_DEST at its first run; until then, the nearest directory that exists
+# BACKUP_DEST at its first run. Until then, the nearest directory that exists
 # is the filesystem it will land on.
 backup_on="${BACKUP_DEST}"
 until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
@@ -113,8 +113,8 @@ echo "Trees ready under ${CONFIG_ROOT}, owned by ${account}:${group}, linkding's
 #
 # These five keys are this script's, each set whole: log-opts belongs to the
 # log driver, and an option of another driver's would stop Docker starting.
-# Every other key in daemon.json is the owner's - a registry mirror, say, to
-# stay under Docker Hub's pull limit - and is kept as it is, where writing
+# Every other key in daemon.json is the owner's. A registry mirror, say, to
+# stay under Docker Hub's pull limit, and is kept as it is, where writing
 # the file whole would drop it. A file that does not read as one JSON object,
 # or names a key twice, is refused rather than replaced: what it holds would
 # be lost.
@@ -140,7 +140,7 @@ def once(pairs):
 try:
     # Docker decodes the file by its byte order mark, if it has one, as UTF-8
     # or as UTF-16 either way round, which Windows' Notepad and PowerShell
-    # write; a mark it reads is no reason to refuse the file. Without one, the
+    # write. A mark it reads is no reason to refuse the file. Without one, the
     # file is UTF-8, as Docker reads it. It is written back as UTF-8.
     with open(sys.argv[1], "rb") as fh:
         raw = fh.read()
@@ -167,11 +167,11 @@ DAEMON
 )" || { rm -f "${candidate}"; exit 1; }
 kept="${merged#*|}"
 if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct - not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated; restarting docker."
+  echo "Docker daemon configuration updated. Restarting docker."
   systemctl restart docker
   if [[ -n "$(docker ps -aq --filter label=com.docker.compose.project=personal 2>/dev/null)" ]]; then
     echo "Running personal-* containers keep their old DNS servers until recreated,"
@@ -181,7 +181,7 @@ fi
 rm -f "${candidate}"
 
 # --- the networks -----------------------------------------------------------
-# Every option a network is made with is fixed at creation; Docker changes
+# Every option a network is made with is fixed at creation. Docker changes
 # none of them afterwards. A network whose options differ from the declared
 # ones is recreated while no container is attached to it, stopped ones
 # included, which would otherwise start on a network that no longer exists.
@@ -194,8 +194,8 @@ rm -f "${candidate}"
 #             the fixed addresses lie below the range, so no container Docker
 #             addresses itself can inherit one, and its exception with it
 #   internal  a network made without it reaches the internet
-#   icc       off, a container cannot reach its neighbours on the bridge;
-#             the firewall drops that traffic as well, for a network
+#   icc       off, a container cannot reach its neighbours on the bridge.
+#             The firewall drops that traffic as well, for a network
 #             recreated by hand without the option
 for entry in "${PERSONAL_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge icc <<<"${entry}"
@@ -204,7 +204,7 @@ for entry in "${PERSONAL_NETWORKS[@]}"; do
     IFS='|' read -r h_driver h_bridge h_ipam h_internal h_icc <<<"${have}"
     # A network made without --ip-range reads as "invalid Prefix" there.
     h_ipam="${h_ipam/invalid Prefix/no range}"
-    # Docker records the option only when it was given; absent, icc is on.
+    # Docker records the option only when it was given. Absent, icc is on.
     drift=()
     [[ "${h_driver}" == bridge ]] || drift+=("driver ${h_driver}, not bridge")
     [[ "${h_bridge}" == "${bridge}" ]] || drift+=("bridge '${h_bridge:-<Docker-generated>}', not '${bridge}'")

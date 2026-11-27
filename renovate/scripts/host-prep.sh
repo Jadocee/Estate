@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares the VM for Renovate: Docker's daemon settings and the estate's
-# operating-system baseline. Safe to re-run; it changes only what differs,
+# operating-system baseline. Safe to re-run. It changes only what differs,
 # and restarts Docker only when daemon.json does. The apps VM's, less what
 # this VM has none of: an account for containers, data trees, declared
 # networks and the bridge filtering they need.
@@ -28,7 +28,7 @@ fi
 # Pi and the resolvers out of, rather than to whatever range Docker would
 # pick on a network that already uses that one. Renovate resolves through
 # DNS_SERVERS, the only LAN addresses the firewall lets docker0 reach.
-# Every other key in daemon.json is the owner's and is kept as it is; a file
+# Every other key in daemon.json is the owner's and is kept as it is. A file
 # that does not read as one JSON object is refused rather than replaced.
 mkdir -p /etc/docker
 candidate="$(mktemp)"
@@ -73,11 +73,11 @@ DAEMON
 )" || { rm -f "${candidate}"; exit 1; }
 kept="${merged#*|}"
 if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct - not restarting."
+  echo "Docker daemon configuration already correct, not restarting."
 else
   install -m 0644 "${candidate}" /etc/docker/daemon.json
   [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated; restarting docker."
+  echo "Docker daemon configuration updated. Restarting docker."
   systemctl restart docker
 fi
 rm -f "${candidate}"

@@ -18,7 +18,7 @@ settings:
   search: {defaultSearchEngineId: null}
   # The sign-in pages' backdrop draws every integration's icon, and the image
   # built here serves the boards' alone (images/homarr), so most would draw
-  # nothing; from v2.10.0 it can be hidden
+  # nothing. From v2.10.0 it can be hidden
   # (packages/onboarding/src/onboarding-auth-shell.tsx), as here.
   branding: {showSignInMarquee: false}
 
@@ -34,19 +34,19 @@ css: custom.css
 # beside this file. homarr.sh uploads it to Homarr as a media named for its
 # content (header-, the start of its SHA-256), removes the one it replaces,
 # and ends the custom CSS with a rule naming its address, which Homarr gives
-# only at upload; custom.css's banner rule draws it. Homarr takes PNG, JPEG,
+# only at upload. custom.css's banner rule draws it. Homarr takes PNG, JPEG,
 # WebP, GIF or SVG up to 32 MiB, each but SVG checked by its first bytes
 # (packages/validation/src/media.ts at v2.14.0).
 # To change it, replace the file or name another, then make dashboard.
 header: purplecoral-header.jpg
 
 # Every icon below is one Homarr serves itself, at /icons/ on its own origin,
-# from the image this VM builds for it (images/homarr/Dockerfile names each);
+# from the image this VM builds for it (images/homarr/Dockerfile names each).
 # validate.sh fails one it lacks, and homarr.sh any address elsewhere.
 
 # One search engine, the library's. Homarr seeds Google's, YouTube's and its
 # documentation's again at every start that finds none (packages/db/
-# migrations/seed.ts at v2.14.0), so none would not last past a restart; this
+# migrations/seed.ts at v2.14.0), so none would not last past a restart. This
 # one sends a search to Jellyfin and nowhere else.
 search_engines:
   jellyfin: {name: Jellyfin, short: jf, url: "https://media.${DOMAIN}/web/#/search?query=%s", icon: "/icons/dashboard-icons/svg/jellyfin.svg"}
@@ -67,7 +67,7 @@ groups:
   jellyfin-users: {home: media}
 
 # Links, opened in the browser. ping is asked from Homarr, on media_apps, at
-# the path the service's own healthcheck asks; none, no status dot.
+# the path the service's own healthcheck asks. None, no status dot.
 apps:
   jellyfin:    {name: Jellyfin, href: "https://media.${DOMAIN}", ping: "http://jellyfin:8096/health", icon: "/icons/dashboard-icons/svg/jellyfin.svg"}
   seerr:       {profile: requests, name: Seerr, href: "https://requests.${DOMAIN}", ping: "http://seerr:5055/api/v1/status", icon: "/icons/dashboard-icons/svg/seerr.svg"}
@@ -117,7 +117,7 @@ integrations:
 costs:
   as_at: 2026-10-05
   # The bill's tariff, in cents per kWh, and each device's average draw in
-  # watts, as a plug-in meter reads it over a day; each counts as running all
+  # watts, as a plug-in meter reads it over a day. Each counts as running all
   # year.
   cents_per_kwh: null
   electricity:
@@ -152,7 +152,7 @@ boards:
       # Plays in the last 30 days by kind, as Jellystat counts them: four
       # numbers, which are all Homarr can ask Jellystat for.
       media-plays: {kind: stats, profile: stats, integrations: [jellystat], base: [8, 2, 4, 2], mobile: [0, 5, 3, 2]}
-      # costs, above, as a table; a notebook shows nothing else here.
+      # costs, above, as a table. A notebook shows nothing else here.
       media-costs: {kind: notebook, content: costs, base: [0, 6, 8, 6], mobile: [0, 7, 3, 8]}
   admin:
     view: [gateway-admins]

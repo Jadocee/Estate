@@ -1,5 +1,5 @@
 # profile: unpack
-# Rendered by scripts/render.sh on every `up`; edit this template, not the
+# Rendered by scripts/render.sh on every `up`. Edit this template, not the
 # output. Each app is listed only while its profile is on, so a disabled one
 # is not polled and reported unreachable every interval.
 interval = "2m"
@@ -12,7 +12,7 @@ parallel = 1
 file_mode = "0664"
 dir_mode = "0775"
 # No history on disk. From 1.0.0 it keeps one beside this file, which the
-# read-only /config refuses, to resume an extract after a restart; 0 keeps
+# read-only /config refuses, to resume an extract after a restart. 0 keeps
 # none and resumes nothing, as 0.16 did (pkg/unpackerr/historyfile.go at
 # 1.0.1).
 keep_history = 0

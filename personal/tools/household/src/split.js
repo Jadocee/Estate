@@ -75,8 +75,8 @@ export async function splitLeftovers(p, iouId, { since, dryRun }) {
   }
   const shared = new Set((await api.getCategories()).filter((c) => c.group_id === group.id).map((c) => c.id));
   const iouPayee = (await api.getPayees()).find((x) => x.transfer_acct === iouId);
-  // The IOU account is never one of them (config.js refuses it); held here
-  // too, as a share split there would be split into a transfer to itself.
+  // The IOU account is never one of them (config.js refuses it). Nor is it
+  // here, as a share split there would be split into a transfer to itself.
   const mine = accountIds.filter((id) => id !== iouId);
   if (!mine.length || !iouPayee) return none;
 
@@ -90,7 +90,7 @@ export async function splitLeftovers(p, iouId, { since, dryRun }) {
   const shares = [];
   let delta = 0;
   for (const row of rows) {
-    // A starting balance is no purchase; nor is a row of nothing.
+    // A starting balance is no purchase, nor is a row of nothing.
     if (row.starting_balance_flag || !row.amount) continue;
     const percent = keptPercent(row, shared, p.share);
     if (percent === null) continue;
@@ -118,7 +118,7 @@ export async function splitLeftovers(p, iouId, { since, dryRun }) {
     });
     added.push(line(1, { amount: kept, category: row.category, payee: row.payee, notes: null }));
     added.push(line(2, { amount: rest, category: null, payee: iouPayee.id, notes: `${p.other.name}'s share` }));
-    // The purchase keeps its payee, as one split in the interface does; a
+    // The purchase keeps its payee, as one split in the interface does. A
     // split's own category is its lines'.
     updated.push({ id: row.id, is_parent: true, category: null });
     shares.push({

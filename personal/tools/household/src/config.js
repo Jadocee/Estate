@@ -17,8 +17,8 @@ export class ConfigError extends Error {}
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 
 // What each command needs. Every command opens both budgets by name with the
-// bot's token; converge also builds the rules, which name the accounts, the
-// split and the settlement text; the mirror needs the day it starts from,
+// bot's token. Converge also builds the rules, which name the accounts, the
+// split and the settlement text. The mirror needs the day it starts from,
 // and splits what the rules left whole on those accounts by that split.
 // feeds imports what up-fetch wrote, and the mirror does too first while
 // HOUSEHOLD_UP is true.
@@ -118,7 +118,7 @@ export function readConfig(command, env = process.env) {
       // would turn ordinary purchases into settlements.
       if (p.settleMatch && p.settleMatch.length < 4) problems.push(`HOUSEHOLD_${key}_SETTLE_MATCH is shorter than 4 characters, which would match ordinary purchases`);
     }
-    // A partner with no Up accounts is not fed; one with them starts at a
+    // A partner with no Up accounts is not fed. One with them starts at a
     // cut-over date, so the feed never meets the statements imported before.
     p.up = null;
     if (needs.includes('UP')) {

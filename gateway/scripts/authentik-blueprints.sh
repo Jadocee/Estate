@@ -2,26 +2,26 @@
 # Converges Authentik on the blueprints in config/static/authentik/blueprints.
 #
 # The worker applies a blueprint when it first finds it and, within the hour,
-# after the file changes; at no other time. What the blueprints read from its
-# environment - DOMAIN, in every forward-auth host and in the outpost's
-# sign-in address, and the OpenID clients' secrets - is invisible to that, and
+# after the file changes. At no other time. What the blueprints read from its
+# environment: DOMAIN, in every forward-auth host and in the outpost's
+# sign-in address, and the OpenID clients' secrets: is invisible to that, and
 # an edit in Authentik's UI stands until the file next changes. So this reads
 # Authentik back, compares it with what the blueprints declare as they
 # resolve against .env, and applies only the blueprints that differ.
 #
 # The comparison covers what decides who reaches what: every forward-auth
 # provider, its host, its application and exactly its bindings, and that none
-# lets a path through, shares its cookie or signs in by a flow of its own; the
-# embedded outpost's providers and sign-in address; the four groups, the
+# lets a path through, shares its cookie or signs in by a flow of its own. The
+# embedded outpost's providers and sign-in address. The four groups, the
 # parents of every group a blueprint declares, and that no group the household
 # lands in sits under gateway-admins, and no other group under personal,
-# whatever the blueprints say; each OpenID client by its provider's name, its
+# whatever the blueprints say. Each OpenID client by its provider's name, its
 # secret compared by hash, and no OpenID provider the blueprints do not
-# declare; Jellyfin's profile scope compared by hash, judged to be the only
+# declare. Jellyfin's profile scope compared by hash, judged to be the only
 # one and to put sso- before preferred_username, and held with --check to
 # upstream's, which it copies but for that line, and that no two usernames
-# differ only in case; the invitation flow and every policy that decides
-# whether one of its stages runs; and the second factor: the stage, that the
+# differ only in case. The invitation flow and every policy that decides
+# whether one of its stages runs, and the second factor: the stage, that the
 # brand's sign-in flow runs it before it logs anyone in, and that the policies
 # there are upstream's own. Besides the blueprints, it holds Authentik to
 # having recorded its setup, which closes the initial-setup flow, and to its
@@ -29,8 +29,8 @@
 # own, not Authentik's events blueprint applying it on an upgrade that changes
 # that file, and then it makes a missing akadmin again. So every account that
 # can sign in as a superuser must be in gateway-admins, and with --check have
-# a second factor too; akadmin is deactivated, never deleted or renamed.
-# Membership of the groups is Authentik's to keep, and is not compared; their
+# a second factor too. akadmin is deactivated, never deleted or renamed.
+# Membership of the groups is Authentik's to keep, and is not compared. Their
 # parents are, so one added in the UI is named until it is removed there or
 # declared.
 #
@@ -47,10 +47,10 @@
 #
 #   (none)      apply the blueprints Authentik differs from
 #   --force     apply all of them whether or not it differs
-#   --check     compare only, and change nothing; what make smoke runs.
+#   --check     compare only, and change nothing. What make smoke runs.
 #               Exits 1 when Authentik differs, 2 when it could not be read
-#   --expected  print what the blueprints declare, as JSON, without Docker;
-#               what validate.sh reads
+#   --expected  print what the blueprints declare, as JSON, without Docker.
+#               What validate.sh reads
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -195,7 +195,7 @@ def label(value, by_id):
 # from the file is refused, not guessed at. Bindings cannot be made to expire
 # from a blueprint: expiring and expires are read-only in PolicyBindingSerializer
 # at 2026.8.7. An application's bindings are kept in access.yaml beside it, the
-# file the comparison applies when one differs; one in another blueprint is
+# file the comparison applies when one differs. One in another blueprint is
 # refused rather than missed.
 def application(target, ids):
     if isinstance(target, tuple) and target[0] == "ref":
@@ -266,7 +266,7 @@ def parents():
                 continue
             group = e["identifiers"].get("name")
             if "children" in e["attrs"]:
-                sys.exit("%s gives group %s children; write the relation as each child's parents, which this "
+                sys.exit("%s gives group %s children. Write the relation as each child's parents, which this "
                          "script compares" % (blueprint, group))
             out.setdefault(group, {}).update((label(p, ids), blueprint) for p in e["attrs"].get("parents") or [])
     return out
@@ -393,7 +393,7 @@ def declared():
     # Authentik's bootstrap blueprint makes a missing akadmin again. The
     # instance is looked up by whatever its identifiers say, its path as
     # readily as its name, and Authentik's own events blueprint applies it
-    # first; an entry that names an instance any other way may be either.
+    # first. An entry that names an instance any other way may be either.
     files = {name: load(name) for name in ("access.yaml", "enrollment.yaml", "require-mfa.yaml")}
     state["bootstrap"] = {
         "applied_by": sorted({name for name, entries in files.items() for e in entries
@@ -984,12 +984,12 @@ PY
 
 declared_py() { BLUEPRINT_DIR="${BLUEPRINT_DIR}" python3 -c "${DECLARED_PY}" "$@"; }
 
-# Writes Authentik's state to $1, and what ak shell said on stderr to $1.err;
-# fails when the worker cannot be asked, which is also what it does while
+# Writes Authentik's state to $1, and what ak shell said on stderr to $1.err.
+# Fails when the worker cannot be asked, which is also what it does while
 # Authentik migrates on its first start.
 #
 # Bounded twice. Against a database that accepts and never answers, ak shell
-# waits for ever, and so would the wait below and every make smoke; the outer
+# waits for ever, and so would the wait below and every make smoke. The outer
 # timeout frees this script, the inner one ends ak shell itself, which a
 # killed docker client leaves running in the worker. stdin is /dev/null
 # because timeout puts its command outside the terminal's foreground group,
@@ -1012,7 +1012,7 @@ trap 'rm -f "${state}" "${state}.err" "${state}.apply" "${state}.apply.err"' EXI
 
 # What the last failed read ended with: the exception a traceback names, not
 # the JSON log lines before it or the caret under Postgres's quoted query.
-# $1 is what ak shell wrote to stderr; the last read's, unless named.
+# $1 is what ak shell wrote to stderr. The last read's, unless named.
 unread() {
   local err="${1:-${state}.err}" last
   last="$(grep -E '^[A-Za-z_][A-Za-z0-9_.]*(Error|Exception|Exit)[A-Za-z0-9_]*: ' "${err}" 2>/dev/null | tail -n1)"
@@ -1046,7 +1046,7 @@ container_state() {
   [[ -n "${id}" ]] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${id}" 2>/dev/null || echo absent
 }
 
-# Migrations applied so far; empty until Postgres answers and the table exists.
+# Migrations applied so far. Empty until Postgres answers and the table exists.
 migrations() {
   ( timeout -k 10 30 docker compose exec -T -e PGCONNECT_TIMEOUT=10 authentik-postgres \
       psql -U authentik -d authentik -tAc 'select count(*) from django_migrations' </dev/null |
@@ -1056,7 +1056,7 @@ migrations() {
 # Says why, with what each named service last logged, and stops. Authentik
 # logs JSON, read here as "level: event" with repeats counted. Its lines at
 # error level, and the plain ones a traceback or a refused command prints, say
-# more than the latest few; failing those, the latest few.
+# more than the latest few. Failing those, the latest few.
 LOG_PY="$(cat <<'PY'
 import json, sys
 lines = []
@@ -1144,7 +1144,7 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
 done
 
 # A first start queues every blueprint at once. Applying over that pass would
-# race it, so its end is waited for - but not forever, since a queued apply
+# race it, so its end is waited for, but not forever, since a queued apply
 # the worker lost waits for the next hourly discovery.
 unapplied() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["unapplied"])' "${state}"; }
 settling=${SECONDS}
@@ -1178,7 +1178,7 @@ if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx bootstrap; then
   disable=1
 fi
 if [[ ${#paths[@]} -eq 0 && ${disable} -eq 0 ]]; then
-  echo "    no blueprint changes that; it is put right in Authentik, as said above" >&2
+  echo "    no blueprint changes that. It is put right in Authentik, as said above" >&2
   exit 1
 fi
 if [[ ${disable} -eq 1 ]]; then
@@ -1194,7 +1194,7 @@ fi
 # Refused means rolled back whole. A deadlock with a task the worker happened
 # to be running is the one refusal worth another attempt.
 # On a Pi an apply takes minutes, so it runs aside and is said to be running
-# each minute; on stderr, since the result is read from stdout. Bounded twice,
+# each minute. On stderr, since the result is read from stdout. Bounded twice,
 # as live_state is, and generously: a Postgres that stops answering half way
 # would otherwise hold the step for ever, saying it is still applying.
 apply() {
@@ -1230,7 +1230,7 @@ fi
 # row against them (observed), so a retry waits for them first.
 for attempt in 2 3; do
   grep -q '^REFUSED=' <<<"${result}" && grep -qi 'deadlock' <<<"${result}" || break
-  echo "    a worker task held the same rows; applying again in a minute (attempt ${attempt} of 3)"
+  echo "    a worker task held the same rows. Applying again in a minute (attempt ${attempt} of 3)"
   sleep 60
   result="$(apply)"
 done

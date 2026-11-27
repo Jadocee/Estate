@@ -3,7 +3,7 @@
 # run. Each step's heading carries the run's progress, the step's number
 # among those the run selected, a bar of the steps already done, the time
 # since the run began and the step's name, with what it does on the line
-# below; the run's last line is the bar again, full when every step passed,
+# below. The run's last line is the bar again, full when every step passed,
 # or where the run stopped. The bar line fits 80 columns, so the bars of a
 # run line up one above the other.
 #
@@ -11,7 +11,7 @@
 # region is set, so each step's own output, its prompts and the terminal's
 # scrollback stay as they were, and a run killed part-way leaves the terminal
 # as it found it. On a terminal the bar is block characters where the locale
-# is UTF-8, and the heading bold unless NO_COLOR is set; anywhere else, a log
+# is UTF-8, and the heading bold unless NO_COLOR is set. Anywhere else, a log
 # or a pipe, it is ASCII with no escape sequence.
 #
 #   progress_start TOTAL        before the first step

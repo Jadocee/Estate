@@ -118,7 +118,7 @@ failed() {
   python3 -I -c 'import json, sys; print(json.dumps({"refreshed": sys.argv[1], "error": sys.argv[2]}))' \
     "${now}" "$1" | keep
   echo "$1" >&2
-  # A refresh that could not ask GitHub says so on the dashboard; the daily
+  # A refresh that could not ask GitHub says so on the dashboard. The daily
   # smoke test is what alerts on the token.
   exit 0
 }
@@ -138,7 +138,7 @@ code="$(ask 'issues?state=open&per_page=100' issues.json)"
 [[ "${code}" == 200 ]] || failed "GitHub answered ${code:-nothing} for the open issues"
 
 # Renovate's branches, its base and its dashboard's title as renovate.json5,
-# at the checkout's root, sets them; Renovate's defaults where it sets none.
+# at the checkout's root, sets them. Renovate's defaults where it sets none.
 if ! answer="$(NOW="${now}" python3 -I - "${ROOT}/../renovate.json5" "${work}/pulls.json" "${work}/issues.json" \
                  2>"${work}/read.err" <<'PY'
 import json, os, re, sys

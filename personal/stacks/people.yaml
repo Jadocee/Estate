@@ -42,7 +42,7 @@ x-monica: &monica
     # rather than the Host a request carried (CVE-2026-26747, unpatched in
     # 4.1.2).
     APP_FORCE_URL: "true"
-    # The first account can always register; after it, only an invitation
+    # The first account can always register. After it, only an invitation
     # from inside makes one (docs/02-install.md).
     APP_DISABLE_SIGNUP: "true"
     APP_SIGNUP_DOUBLE_OPTIN: "false"
@@ -57,7 +57,7 @@ x-monica: &monica
     DB_USERNAME: monica
     DB_PASSWORD: ${MONICA_DB_PASSWORD:?MONICA_DB_PASSWORD must be set in .env}
     # The database holds the cache and the sessions, so storage holds only
-    # the uploads and the API's keys; the queue runs inside each request.
+    # the uploads and the API's keys. The queue runs inside each request.
     CACHE_DRIVER: database
     SESSION_DRIVER: database
     QUEUE_CONNECTION: sync
@@ -78,7 +78,7 @@ x-monica: &monica
     MFA_ENABLED: "true"
     DAV_ENABLED: "true"
     # log writes each mail to the container's log, an invitation's link
-    # included, and sends nothing; smtp sends through the server below.
+    # included, and sends nothing. smtp sends through the server below.
     MAIL_MAILER: ${MONICA_MAIL_MAILER:?MONICA_MAIL_MAILER must be set in .env}
     MAIL_HOST: ${MONICA_MAIL_HOST:-}
     MAIL_PORT: ${MONICA_MAIL_PORT:-}
@@ -127,7 +127,7 @@ services:
 
   # Reminders and stay-in-touch mails, each hour. Upstream's cron.sh runs
   # busybox crond, which as 33 cannot set its groups and so never runs a
-  # job; artisan schedule:work runs the same schedule in the foreground. It
+  # job. Artisan schedule:work runs the same schedule in the foreground. It
   # skips the image's entrypoint, so it starts only once the web container
   # has migrated the database.
   monica-scheduler:
@@ -156,13 +156,13 @@ services:
 
   monica-db:
     <<: *hardening
-    # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line; 13 is a
+    # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line. 13 is a
     # rolling release.
     image: docker.io/library/mariadb:12.3.3@sha256:4aaf88b3106382c8c18e49f0cec60267be618fc22f858c4503afb2a2555afed3
     container_name: personal-monica-db
     profiles: [people]
     # As the stack's account, like the other trees, so the backup and a
-    # restore need no third owner; it then holds no capability and needs
+    # restore need no third owner. It then holds no capability and needs
     # none, and writes nothing outside its data directory and its socket's.
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
     read_only: true

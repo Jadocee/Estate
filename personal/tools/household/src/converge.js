@@ -1,6 +1,6 @@
 // converge [--check]: holds both budgets to the model. It creates what a
-// budget lacks - the IOU account, on budget; the Shared group and the
-// categories config/static/household/categories.txt lists; rules S, G and T -
+// budget lacks: the IOU account, on budget. The Shared group and the
+// categories config/static/household/categories.txt lists. Rules S, G and T -
 // and puts back a rule of its own that someone changed. It deletes nothing,
 // and never touches a rule, account or category it did not make: anything in
 // the way is reported for a person to settle, a rule of its own changed past
@@ -130,7 +130,7 @@ async function convergeRules(me, where, { iou, group, accountIds }, check) {
     log.fail(`${where}: rule ${rule.id} splits purchases into a transfer and is not one of the household's: two split rules on one purchase corrupt it (docs/06-household.md, section 7): delete it in Actual`);
   }
   // A rule that does what T does without being T: T changed past recognising,
-  // or one of the household's own. Beside T it is named; with no T, T is not
+  // or one of the household's own. Beside T it is named. With no T, T is not
   // made beside it, as S and G are not beside a stray, since the two would
   // both take every settlement.
   for (const rule of found.nearT) {

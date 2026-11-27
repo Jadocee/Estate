@@ -11,7 +11,7 @@
 // days again costs nothing: the job imports each transaction by Up's ID.
 //
 // Exit 0 when every partner was read, or when Up has been out of reach for
-// less than STALE_HOURS since the last read; 1 on any other failure; 2 when
+// less than STALE_HOURS since the last read, 1 on any other failure, 2 when
 // the configuration cannot work. Every line printed is a count, a date or a
 // name the household chose.
 

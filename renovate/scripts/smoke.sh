@@ -19,12 +19,12 @@ require_root
 load_env "${ROOT}/.env"
 cd "${ROOT}" || exit 1
 # Every request below means to arrive directly: a proxy in the caller's
-# environment - the Pi's Squid, say, set for apt - would answer in their
+# environment (the Pi's Squid, say, set for apt) would answer in their
 # place, and Renovate's container uses none.
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 
 # 1.1.1.1 answers HTTPS and DNS to anyone, which makes it the control for
-# HTTPS and the canary for every other port; GitHub's API is what Renovate
+# HTTPS and the canary for every other port. GitHub's API is what Renovate
 # asks first. Overridable only to test this script against stand-ins.
 INTERNET="${SMOKE_INTERNET:-1.1.1.1}"
 GITHUB_API="${SMOKE_GITHUB_API:-https://api.github.com}"
@@ -160,7 +160,7 @@ else
         bad "GitHub accepts RENOVATE_TOKEN but it may not push to ${RENOVATE_REPOSITORY}: give it Contents read and write"
       fi
       ;;
-    401) bad "GitHub refuses RENOVATE_TOKEN (401): it has expired or been revoked - make a new one (docs/02-install.md, section 2)" ;;
+    401) bad "GitHub refuses RENOVATE_TOKEN (401): it has expired or been revoked. Make a new one (docs/02-install.md, section 2)" ;;
     403|404) bad "RENOVATE_TOKEN cannot see ${RENOVATE_REPOSITORY} (${code}): it is another account's, or not given this repository" ;;
     '') bad "GitHub did not answer, so RENOVATE_TOKEN was NOT checked" ;;
     *) bad "GitHub answered ${code} for ${RENOVATE_REPOSITORY}, so RENOVATE_TOKEN was NOT checked" ;;
@@ -208,7 +208,7 @@ if [[ -f "${stamp}" ]]; then
     pass "Renovate last ran to the end ${age} days ago"
   fi
 else
-  note "no run of Renovate has ended well on this VM yet; make run starts one now"
+  note "no run of Renovate has ended well on this VM yet. make run starts one now"
 fi
 
 # --- the gateway's view -----------------------------------------------------------
@@ -236,7 +236,7 @@ if p.get("error"):
     print("FAIL the last refresh of what Renovate proposes failed: %s" % p["error"]); sys.exit()
 when = p.get("refreshed")
 if not when:
-    print("NOTE what Renovate proposes has not been refreshed yet; renovate-status.timer does it within ten minutes of a boot"); sys.exit()
+    print("NOTE what Renovate proposes has not been refreshed yet. renovate-status.timer does it within ten minutes of a boot"); sys.exit()
 age = datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(when.replace("Z", "+00:00"))
 if age > datetime.timedelta(hours=7):
     print("FAIL what Renovate proposes was last refreshed %d hours ago: renovate-status.timer refreshes it every six" % (age.total_seconds() // 3600)); sys.exit()
@@ -257,11 +257,11 @@ fi
 
 # --- the operating system, the packages and the resources -----------------------
 tools="$(cd "${ROOT}/.." && pwd)/tools"
-# Each prints OK, FAIL and note lines; a line of no kind, or none at all, is
+# Each prints OK, FAIL and note lines. A line of no kind, or none at all, is
 # a check that did not finish, as on every VM.
 for check in host-baseline.sh host-packages.sh host-health.sh; do
   if [[ ! -x "${tools}/${check}" ]]; then
-    bad "tools/${check} is not checked out beside this directory, so it was NOT checked - git -C ${ROOT}/.. sparse-checkout add tools"
+    bad "tools/${check} is not checked out beside this directory, so it was NOT checked: git -C ${ROOT}/.. sparse-checkout add tools"
     continue
   fi
   checked=0

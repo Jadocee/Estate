@@ -1,12 +1,12 @@
 // One run at a time. Every command opens both budgets in the same data
-// directory, where the API keeps its copy of each as SQLite; two runs at
+// directory, where the API keeps its copy of each as SQLite. Two runs at
 // once would write one copy from two processes, and two mirrors would each
 // add the rows the other is adding.
 //
 // Each run is its own container, so a process ID says nothing about another
 // run's, and Node has no flock. The lock is a file made with O_EXCL instead,
-// whose holder touches it every HEARTBEAT; one untouched for STALE was left
-// by a run killed outright - by systemd's time limit, say - and is taken
+// whose holder touches it every HEARTBEAT. One untouched for STALE was left
+// by a run killed outright (by systemd's time limit, say) and is taken
 // over. A takeover writes a token of its own and reads it back after a pause,
 // so of two runs that find the same stale lock, only the last to write
 // proceeds.

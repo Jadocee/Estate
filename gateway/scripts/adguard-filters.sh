@@ -355,7 +355,7 @@ AdGuard's admin credentials are not in .env (ADGUARD_USER, ADGUARD_PASSWORD).
 They are the ones you set in the setup wizard. Enter them for this run, or add
 them to .env so setup.sh's filters step can apply lists unattended.
 ASK
-  # With no terminal the reads meet end of input; logging in with nothing would
+  # With no terminal the reads meet end of input. Logging in with nothing would
   # spend one of the five failed logins AdGuard allows this host, which
   # smoke.sh and standby-sync.sh share, and blame the wizard's account.
   if ! read -r -p "AdGuard username: " ADGUARD_USER || [[ -z "${ADGUARD_USER}" ]] ||
@@ -472,9 +472,9 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
     "${ADGUARD_URL}/control/login" 2>/dev/null)"
 
 # AdGuard v1.0.0 answers a login four ways: 302 before its setup wizard, when
-# every path but the wizard's redirects to it; 403 for a wrong name or password;
+# every path but the wizard's redirects to it, 403 for a wrong name or password,
 # 429 once an address has failed five times, for block_auth_min (15 minutes by
-# default); and 200 with a session cookie.
+# default), and 200 with a session cookie.
 [[ "${login_code}" == 200 ]] ||
   checked FAIL "AdGuard refused the login with HTTP ${login_code}, so the vacuum's rules were not read - make adguard-filters says why"
 case "${login_code}" in
@@ -679,7 +679,7 @@ while IFS=$'\t' read -r name url; do
   # AdGuard v1.0.0 downloads the list inside this request, with a client
   # that gives up after five minutes, and answers 200 "OK <n> rules" only once
   # it holds the list. Every refusal is a 400 carrying the reason
-  # (internal/filtering/http.go L65-L182; internal/home/httpclient.go L74-L78
+  # (internal/filtering/http.go L65-L182, internal/home/httpclient.go L74-L78
   # and web.go L43). So the wait outlasts AdGuard's own, and a request cut off
   # before its answer is judged by what AdGuard holds afterwards.
   code="$(api POST /control/filtering/add_url "${payload}" 320)"
@@ -729,7 +729,7 @@ echo "${added} added, ${present} already present, ${disabled} disabled, $((faile
 
 AdGuard downloaded each list as it was added, and the counts above are its own.
 These lists total roughly 65 MB of rules, most of it HaGeZi's Threat
-Intelligence Feeds — watch AdGuard's memory on a 4 GB Pi.
+Intelligence Feeds. Watch AdGuard's memory on a 4 GB Pi.
 NOTE
 [[ ${disabled} -gt 0 ]] && cat <<'NOTE'
 

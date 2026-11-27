@@ -19,13 +19,13 @@ validate: ## Pre-flight checks: variables, addresses, rendering, Compose, nftabl
 # Firewall before the stack, as setup.sh orders it. AdGuard's first start on a
 # fresh sb_adguard_conf volume serves its setup wizard, unauthenticated, to
 # anyone who reaches :3000, and without table inet standby Docker's own chains
-# admit the whole LAN there. A guard that cannot look - no passwordless sudo -
+# admit the whole LAN there. A guard that cannot look: no passwordless sudo -
 # refuses too. FORCE=1 overrides.
 FIREWALL_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  if [ "$$(id -u)" -eq 0 ]; then nft_q=nft; else nft_q="sudo -n nft"; fi; \
 	  if ! $$nft_q list table inet standby >/dev/null 2>&1; then \
-	    echo "Refusing: table inet standby is not loaded, or could not be checked (passwordless sudo is unavailable; sudo -v first)." >&2; \
-	    echo "Run make firewall first; FORCE=1 overrides." >&2; \
+	    echo "Refusing: table inet standby is not loaded, or could not be checked (passwordless sudo is unavailable, sudo -v first)." >&2; \
+	    echo "Run make firewall first. FORCE=1 overrides." >&2; \
 	    exit 1; \
 	  fi; \
 	fi
@@ -89,16 +89,16 @@ status: ## keepalived's state, whether this standby holds DNS_VIP, and the conta
 	@vip="$$(sed -n 's/^[[:space:]]*DNS_VIP=//p' .env 2>/dev/null | tail -n1 | sed 's/[[:space:]]*$$//')"; \
 	if systemctl is-active --quiet keepalived 2>/dev/null; then \
 	  last="$$(journalctl -q -u keepalived -b --no-pager -o cat 2>/dev/null | grep -E 'Entering [A-Z]+ STATE' | tail -n1)"; \
-	  echo "keepalived:  running; last transition this boot: $${last:-none readable (try sudo make status)}"; \
+	  echo "keepalived:  running. Last transition this boot: $${last:-none readable (try sudo make status)}"; \
 	elif command -v keepalived >/dev/null 2>&1; then \
-	  echo "keepalived:  installed but NOT running - this standby cannot take DNS_VIP (make failover)"; \
+	  echo "keepalived:  installed but NOT running. This standby cannot take DNS_VIP (make failover)"; \
 	else \
-	  echo "keepalived:  not installed - this standby never takes DNS_VIP (make failover)"; \
+	  echo "keepalived:  not installed. This standby never takes DNS_VIP (make failover)"; \
 	fi; \
 	if [ -z "$$vip" ]; then \
 	  echo "DNS_VIP:     not set in .env"; \
 	elif ip -4 -o addr show to "$$vip" 2>/dev/null | grep -q .; then \
-	  echo "DNS_VIP:     $$vip is held HERE - this standby is the LAN's resolver; the Pi 4 is down, unhealthy or handed over"; \
+	  echo "DNS_VIP:     $$vip is held HERE. This standby is the LAN's resolver. The Pi 4 is down, unhealthy or handed over"; \
 	else \
 	  echo "DNS_VIP:     $$vip is not held here (the Pi 4 holds it while healthy)"; \
 	fi; \

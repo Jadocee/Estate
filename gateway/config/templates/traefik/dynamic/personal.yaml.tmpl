@@ -25,16 +25,16 @@
 #
 # Actual's sign-in returns through /openid-cb?token=<session token> and
 # Ghostfolio's through /<language>/auth/<session token>, which the access log
-# keeps like every path. Vector's off-box copy blanks both (vector/remote.yaml);
-# the local log and its archive keep them, as they keep every credential in a
+# keeps like every path. Vector's off-box copy blanks both (vector/remote.yaml).
+# The local log and its archive keep them, as they keep every credential in a
 # URL, for CrowdSec and the record.
 #
 # Each health check asks what the service's own healthcheck asks, at the port
-# the VM publishes, as its Kuma monitor does: Actual's /health; Ghostfolio's
-# /api/v1/health, 200 only while its database and cache answer; Wallos's
-# /health.php, the image's own HEALTHCHECK; linkding's /health; openGym's
-# /api/health, through its nginx to its server, 503 while its data cannot be
-# written. Monica has no health endpoint, so its sign-in form at /login, a plain
+# the VM publishes, as its Kuma monitor does: Actual's /health, Ghostfolio's
+# /api/v1/health (200 only while its database and cache answer), Wallos's
+# /health.php (the image's own HEALTHCHECK), linkding's /health and openGym's
+# /api/health (through its nginx to its server, 503 while its data cannot be
+# written). Monica has no health endpoint, so its sign-in form at /login, a plain
 # form before its first account as after (laravel/ui's showLoginForm at 4.1.2).
 # Not /, which redirects to registration at APP_URL until that account exists:
 # this route, which lan-only refuses to Traefik's own bridge address, so a

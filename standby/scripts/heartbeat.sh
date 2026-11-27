@@ -39,7 +39,7 @@ require_root
 load_env "${ROOT}/.env"
 
 if [[ -z "${HEARTBEAT_URL:-}" ]]; then
-  echo "HEARTBEAT_URL is unset; nothing was sent, and nothing off this host expects it." >&2
+  echo "HEARTBEAT_URL is unset. Nothing was sent, and nothing off this host expects it." >&2
   exit 1
 fi
 
@@ -48,7 +48,7 @@ mkdir -p "${STATE_DIR}"
 chmod 0700 "${STATE_DIR}"
 counter="${STATE_DIR}/failures"
 
-# The installed copy is the one keepalived runs; the checkout's is identical and
+# The installed copy is the one keepalived runs. The checkout's is identical and
 # serves before failover-setup.sh has installed it.
 HEALTH=/etc/keepalived/dns-health.sh
 [[ -x "${HEALTH}" ]] || HEALTH="${ROOT}/config/static/keepalived/dns-health.sh"
@@ -80,7 +80,7 @@ send() {  # send ENDPOINT BODY
 if [[ ${#reasons[@]} -eq 0 ]]; then
   rm -f "${counter}"
   if send "" ""; then
-    echo "OK: AdGuard, Unbound and keepalived answered; HEARTBEAT_URL told"
+    echo "OK: AdGuard, Unbound and keepalived answered. HEARTBEAT_URL told"
     exit 0
   fi
   echo "healthy, but HEARTBEAT_URL could not be told" >&2

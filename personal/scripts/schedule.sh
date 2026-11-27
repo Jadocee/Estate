@@ -12,7 +12,7 @@
 #   personal-household.timer     every 15 minutes  scripts/household.sh mirror
 #
 # The push is installed only with BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT
-# both set, and the household mirror only with HOUSEHOLD_MIRROR=true; with its
+# both set, and the household mirror only with HOUSEHOLD_MIRROR=true. With its
 # setting off, each is removed, so no timer fails nightly for a reason that is
 # nowhere in .env. With ALERT_URL set, each service names
 # personal-alert@%n.service in OnFailure=; with it unset, the handler is
@@ -47,7 +47,7 @@ else
 fi
 
 # Type=oneshot has no start timeout by default, so a wedged docker or a hung
-# dump would sit in 'activating' forever and never reach 'failed' - and so
+# dump would sit in 'activating' forever and never reach 'failed', and so
 # never alert. Each gets a bound.
 #
 # That bound starts with the unit, which never starts behind a Docker that
@@ -110,7 +110,7 @@ timers=(personal-backup personal-drill personal-smoke)
 # Resources every five minutes, by the estate's tools/host-health.sh: each
 # filesystem's space and inodes and the memory available, against .env's
 # HEALTH_* thresholds. alert.sh holds its first failure and reports the
-# second, then hourly, so a moment's spike pages nobody; a success clears
+# second, then hourly, so a moment's spike pages nobody. A success clears
 # the count. It needs neither Docker nor the network.
 if [[ -x "${tools}/host-health.sh" ]]; then
   install -T -m 0644 /dev/stdin "${units}/personal-health.service" <<UNIT
@@ -163,7 +163,7 @@ UNIT
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
   # marker: what the push checked as it uploaded, asked again weeks later.
-  # In the day, when no backup or push runs here; twice a month, as on the
+  # In the day, when no backup or push runs here. Twice a month, as on the
   # Pi, where Uptime Kuma waits for its own and can wait 24 days at most.
   if [[ -x "${tools}/offbox-verify.sh" ]]; then
     install -T -m 0644 /dev/stdin "${units}/personal-offbox-verify.service" <<UNIT
@@ -208,7 +208,7 @@ timer personal-smoke "Daily personal smoke test" \
 
 # The household mirror. A run against a server being recreated fails, so
 # alert.sh holds the first failure and reports the second in a row, then
-# reminds hourly rather than at every run while it goes on failing; a success
+# reminds hourly rather than at every run while it goes on failing. A success
 # clears the count. Every fifteen minutes from the end of the last run, so a
 # slow one is never overlapped by the next.
 if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then

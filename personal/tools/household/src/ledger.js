@@ -56,7 +56,7 @@ export async function readIou(iouId, { since = null, recentFrom }) {
     const end = endOf.get(leg.transfer_id);
     const parent = parentOf.get(end.parent_id) ?? {};
     // The line that stays with the payer carries the purchase's category and
-    // its merchant; with G it is the 0% line.
+    // its merchant. With G it is the 0% line.
     const kept = linesOf.get(end.parent_id)?.find((x) => x.id !== end.id && !x.transfer_id);
     return {
       id: leg.id,

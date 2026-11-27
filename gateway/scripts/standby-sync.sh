@@ -14,13 +14,13 @@
 # and then checked by reading both AdGuards back section by section. Each of
 # those fails the unit, which is what OnFailure= reports.
 #
-# This Pi owns what is mirrored; the standby owns its blocklists, query log and
+# This Pi owns what is mirrored. The standby owns its blocklists, query log and
 # statistics. Edit the Pi, never the standby (docs/07-standby.md).
 #
 # The standby is reached over HTTPS on 3443 only, trusting STANDBY_ADGUARD_CERT,
 # the certificate its adguard-setup.sh made, and nothing else: here and in the
-# tool's container alike. A certificate that does not verify fails the run;
-# nothing falls back to plain HTTP.
+# tool's container alike. A certificate that does not verify fails the run.
+# Nothing falls back to plain HTTP.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -92,7 +92,7 @@ def fetch(side):
     handlers = [urllib.request.ProxyHandler({})]
     if side == "replica":
         if not base.startswith("https://"):
-            sys.exit("%s: %s is not https - its password never travels in plain HTTP" % (label, base))
+            sys.exit("%s: %s is not https. Its password never travels in plain HTTP" % (label, base))
         try:
             pinned = ssl.create_default_context(cafile=os.environ["STANDBY_ADGUARD_CERT"])
         except (OSError, ssl.SSLError) as exc:
@@ -116,7 +116,7 @@ def fetch(side):
         try:
             return json.loads(raw)
         except ValueError:
-            sys.exit("%s: GET %s did not return JSON - is its setup wizard done?" % (label, path))
+            sys.exit("%s: GET %s did not return JSON. Is its setup wizard done?" % (label, path))
 
     status = get("/status") or {}
     rewrites = get("/rewrite/list") or []
@@ -149,7 +149,7 @@ def fetch(side):
         },
     }
     # The standby's own blocklists, which the push never touches. Outside
-    # "sections", so they are never held against this Pi's; recorded so that
+    # "sections", so they are never held against this Pi's. Recorded so that
     # one added with the standby's password is seen at the next run.
     if side == "replica":
         snap["standby_lists"] = sorted([f.get("url", ""), bool(f.get("enabled"))]
@@ -195,14 +195,14 @@ def rewrite_guard(path):
         if domain.lower().rstrip(".") == want and ans == answer and enabled:
             print("OK    this Pi rewrites %s to %s" % (want, answer))
             return 0
-    print("FAIL  this Pi has no enabled rewrite %s -> %s; pushing would delete the "
+    print("FAIL  this Pi has no enabled rewrite %s -> %s. Pushing would delete the "
           "standby's, and neither node would answer internal names" % (want, answer),
           file=sys.stderr)
     return 1
 
 
 # AdGuard's own install default for the access lists at v1.0.0, as at
-# v0.107.80 - it refuses these three server-identity queries - observed on a
+# v0.107.80 - it refuses these three server-identity queries: observed on a
 # fresh instance (internal/dnsforward/dnsforward.go L64). Anything
 # else there was put there by someone.
 FRESH_ACCESS = {"allowed_clients": [], "disallowed_clients": [],
@@ -242,7 +242,7 @@ def diverged(last_path, standby_path, pi_path):
     # push is refused until FORCE=1 records it, fresh-looking standby or not.
     before_lists = last.get("standby_lists")
     if before_lists is None:
-        print("note  the last push recorded none of the standby's blocklists; they are "
+        print("note  the last push recorded none of the standby's blocklists. They are "
               "compared from this push on")
     elif standby.get("standby_lists") != before_lists:
         lines += describe("blocklists", standby.get("standby_lists") or [], before_lists,
@@ -323,14 +323,14 @@ load_env "${ROOT}/.env"
   die "failover is off (STANDBY_LAN_IP is empty in .env), so there is no standby to push to"
 for var in ADGUARD_USER ADGUARD_PASSWORD STANDBY_ADGUARD_USER STANDBY_ADGUARD_PASSWORD; do
   [[ -n "${!var:-}" ]] ||
-    die "${var} is unset in .env; the sync needs both AdGuard accounts (schedule.sh installs it only then)"
+    die "${var} is unset in .env. The sync needs both AdGuard accounts (schedule.sh installs it only then)"
 done
 # validate.sh refuses both of these too, but the timer never runs validate. The
 # standby holds its own password, and this Pi's must never be on it.
 [[ "${STANDBY_ADGUARD_PASSWORD}" != "${ADGUARD_PASSWORD}" ]] ||
-  die "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD; the standby would hold this Pi's admin password"
+  die "STANDBY_ADGUARD_PASSWORD equals ADGUARD_PASSWORD. The standby would hold this Pi's admin password"
 [[ -n "${STANDBY_ADGUARD_CERT:-}" && -r "${STANDBY_ADGUARD_CERT}" ]] ||
-  die "STANDBY_ADGUARD_CERT is unset or unreadable; the standby is reached only over HTTPS, trusting its own certificate (docs/07-standby.md §8)"
+  die "STANDBY_ADGUARD_CERT is unset or unreadable. The standby is reached only over HTTPS, trusting its own certificate (docs/07-standby.md §8)"
 for var in STANDBY_LAN_IP PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || die "${var} is unset in .env"
 done
@@ -364,7 +364,7 @@ ok "this Pi's AdGuard answers ${PROBE} with ${PI_LAN_IP}"
 agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' \
           gw-adguardhome 2>/dev/null)" || agh_ip=""
 [[ -n "${agh_ip}" && "${agh_ip}" != "<no value>" ]] ||
-  die "push held: gw-adguardhome has no address on gw_dns - is the stack up?"
+  die "push held: gw-adguardhome has no address on gw_dns. Is the stack up?"
 export SYNC_ORIGIN_URL="http://${agh_ip}:3000"
 export SYNC_REPLICA_URL="https://${STANDBY_LAN_IP}:3443"
 
@@ -382,7 +382,7 @@ if [[ -f "${SNAPSHOT}" ]]; then
   elif [[ "${FORCE:-}" == 1 ]]; then
     note "FORCE=1: pushing over the standby's own changes listed above, and recording its blocklists as they are"
   else
-    die "the standby was changed since the last push (above). Make a mirrored change on this Pi instead, or discard it with: make standby-sync FORCE=1. A blocklist change is never pushed over; once it is known to be yours, the same FORCE=1 records it. If the standby was rebuilt or its AdGuard volume was reset, this record describes the old one: its first push is make standby-sync FORCE=1"
+    die "the standby was changed since the last push (above). Make a mirrored change on this Pi instead, or discard it with: make standby-sync FORCE=1. A blocklist change is never pushed over. Once it is known to be yours, the same FORCE=1 records it. If the standby was rebuilt or its AdGuard volume was reset, this record describes the old one: its first push is make standby-sync FORCE=1"
   fi
 else
   note "no earlier push recorded at ${SNAPSHOT}: nothing on the standby to protect yet"

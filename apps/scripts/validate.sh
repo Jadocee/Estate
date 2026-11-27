@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Pre-flight checks. Run before every change, not just the first; setup.sh
+# Pre-flight checks. Run before every change, not just the first. setup.sh
 # runs it before it touches the host.
 #
 # Every check here enforces something AGENTS.md records, and each one can
 # fail: a check that could not run says so and never counts as a pass. Do not
-# disable a check to make a change pass; change the check, and say why in
+# disable a check to make a change pass. Change the check, and say why in
 # AGENTS.md.
 #
 # Ported from media/scripts/validate.sh, keeping each check that
@@ -25,7 +25,7 @@ bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
 # What a Python check printed, each line to its kind. A line of no kind, or
-# nothing at all, is a check that did not finish, and fails; the media VM's
+# nothing at all, is a check that did not finish, and fails. The media VM's
 # validate.sh reads a values check that crashed as one blank note.
 report() {
   local what="$1" output="$2" line
@@ -44,7 +44,7 @@ nl=$'\n'
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
-[[ -f .env ]] || { bad ".env is missing - cp .env.example .env, then fill it in"; exit 1; }
+[[ -f .env ]] || { bad ".env is missing: cp .env.example .env, then fill it in"; exit 1; }
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
@@ -52,7 +52,7 @@ command -v python3 >/dev/null || { bad "python3 is required for the checks below
 # Compose reads more than KEY=value, and load_env reads nothing else. A quoted
 # value, whitespace around it or around '=', a ' #' comment, a carriage return
 # or an 'export' is one value in every container and another, or none, in
-# every script - the gateway's validate.sh makes the same check for the same
+# every script: the gateway's validate.sh makes the same check for the same
 # reason. '$' is refused outright: Compose interpolates it and load_env does
 # not.
 envsyntax="$(python3 -I - .env <<'ENVPY'
@@ -90,7 +90,7 @@ if [[ "${envsyntax}" == CLEAN ]]; then
 elif [[ "${envsyntax}" == STOPPED ]]; then
   bad "the check of .env's lines stopped on the error above, so they were NOT checked"
 else
-  bad ".env has lines Compose and the scripts read differently - write each as KEY=value, unquoted:"
+  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -110,7 +110,7 @@ for raw in open(sys.argv[1]):
     if m:
         env[m.group(1)] = m.group(2)
 # The four values the firewall is rendered from are judged by lib.sh's
-# firewall_values, which firewall.sh and proxmox-firewall.sh run too; below
+# firewall_values, which firewall.sh and proxmox-firewall.sh run too. Below
 # they are only related to the rest.
 out = ["FAIL " + line for line in os.environ["FIREWALL_VALUES"].splitlines()]
 def fail(msg): out.append("FAIL " + msg)
@@ -134,10 +134,10 @@ for k, v in env.items():
 # searches through. It strips a mailto: before sending it.
 contact = env.get("SEARXNG_CONTACT_URL", "")
 if not contact:
-    fail("SEARXNG_CONTACT_URL is empty - SearXNG loads its Wikipedia engine only with a contact for Wikimedia:"
+    fail("SEARXNG_CONTACT_URL is empty: SearXNG loads its Wikipedia engine only with a contact for Wikimedia:"
          " mailto:<address> or an https:// address (.env.example)")
 elif not re.fullmatch(r"mailto:[^@\s]+@[^@\s]+\.[^@\s]+|https://[^\s]+", contact):
-    fail(f"SEARXNG_CONTACT_URL is {contact!r}, neither mailto:<address> nor an https:// address - Wikimedia"
+    fail(f"SEARXNG_CONTACT_URL is {contact!r}, neither mailto:<address> nor an https:// address. Wikimedia"
          " reads it as the way to reach whoever runs this instance")
 
 # SearXNG and changedetection.io write it into the links they hand out,
@@ -166,7 +166,7 @@ pi = parsed(ipaddress.IPv4Address, env.get("PI_LAN_IP", ""))
 admin = parsed(lambda v: ipaddress.IPv4Network(v, strict=True), env.get("ADMIN_SUBNET", ""))
 resolvers = [r for r in (parsed(ipaddress.IPv4Address, s.strip()) for s in env.get("DNS_SERVERS", "").split(",")) if r]
 if vm and vm.version != 4:
-    fail(f"VM_APPS_HOST {vm} is not an IPv4 address; the firewall and Proxmox's file name IPv4 alone")
+    fail(f"VM_APPS_HOST {vm} is not an IPv4 address. The firewall and Proxmox's file name IPv4 alone")
     vm = None
 if vm and pi and vm == pi:
     fail("VM_APPS_HOST and PI_LAN_IP are the same address")
@@ -179,11 +179,11 @@ elif vm and (vm.is_unspecified or vm.is_loopback or vm.is_link_local or vm.is_re
 # The gateway refuses the same overlap from its side: the Pi masquerades to
 # PI_LAN_IP, and chain-admin must not admit the host it protects.
 if admin and vm and vm in admin:
-    fail(f"ADMIN_SUBNET {admin} contains VM_APPS_HOST - the gateway's validate.sh rejects that too")
+    fail(f"ADMIN_SUBNET {admin} contains VM_APPS_HOST: the gateway's validate.sh rejects that too")
 # host-prep.sh hands DNS_SERVERS to Docker as every container's resolver.
 # This host runs none, and its firewall answers no container.
 if vm and vm in resolvers:
-    fail(f"DNS_SERVERS names VM_APPS_HOST {vm}, which runs no resolver and answers no container - every name the"
+    fail(f"DNS_SERVERS names VM_APPS_HOST {vm}, which runs no resolver and answers no container: every name the"
          " containers look up would fail")
 
 for k in ("PUID", "PGID"):
@@ -200,7 +200,7 @@ def within(path, root):
     return path == root or path.startswith(root + "/")
 config, dest = (env.get(k, "") for k in ("CONFIG_ROOT", "BACKUP_DEST"))
 if dest and config and within(dest, config):
-    fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole - each archive would hold every earlier one")
+    fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole, each archive would hold every earlier one")
 # backup.sh's prune, the drill's choice and the sweep of a killed run's files
 # each list it with find, which does not follow a link it starts from.
 if dest and os.path.islink(dest.rstrip("/")):
@@ -219,7 +219,7 @@ for k in secrets:
         fail(f"{k} is not 64 lowercase hex characters, the form setup.sh generates: empty it, and"
              " ./scripts/setup.sh --from env makes a new one")
 if all(env.get(k) for k in secrets) and env["SEARXNG_SECRET"] == env["CONVERTX_JWT_SECRET"]:
-    fail("SEARXNG_SECRET and CONVERTX_JWT_SECRET are the same - a key read out of SearXNG would sign ConvertX's sign-in cookies")
+    fail("SEARXNG_SECRET and CONVERTX_JWT_SECRET are the same: a key read out of SearXNG would sign ConvertX's sign-in cookies")
 
 # --- backups off the VM ---------------------------------------------------------
 # Both optional here (AGENTS.md section 5). Half of the pair is the dangerous
@@ -242,23 +242,23 @@ recipient, remote = env.get("BACKUP_AGE_RECIPIENT", ""), env.get("BACKUP_OFFBOX_
 # plugin, checked to its checksum, since a mistyped one fails every night's
 # backup until someone reads the alert.
 if recipient and not (re.fullmatch(r"age1[%s]{58}" % CHARSET, recipient) and bech32(recipient)):
-    fail("BACKUP_AGE_RECIPIENT is not an age recipient as age-keygen prints it after 'public key:' - age1 and 58"
+    fail("BACKUP_AGE_RECIPIENT is not an age recipient as age-keygen prints it after 'public key:'. age1 and 58"
          " more letters and digits, whose last six check the rest")
 elif recipient and os.environ["HAVE_AGE"] != "yes":
-    note("BACKUP_AGE_RECIPIENT is set, and age is not installed here - backup.sh refuses to run without it: sudo apt install age")
+    note("BACKUP_AGE_RECIPIENT is set, and age is not installed here: backup.sh refuses to run without it: sudo apt install age")
 if remote:
     name, colon, _ = remote.partition(":")
     if not recipient:
-        fail("BACKUP_OFFBOX_REMOTE is set without BACKUP_AGE_RECIPIENT - schedule.sh installs no push, so nothing"
+        fail("BACKUP_OFFBOX_REMOTE is set without BACKUP_AGE_RECIPIENT: schedule.sh installs no push, so nothing"
              " leaves the VM, and backup-push.sh sends nothing off it in the clear")
     if not colon:
-        fail("BACKUP_OFFBOX_REMOTE has no 'remote:' before its path - a bare path is a directory on this VM, the"
+        fail("BACKUP_OFFBOX_REMOTE has no 'remote:' before its path. A bare path is a directory on this VM, the"
              " one place an off-box copy must not be")
     elif not re.fullmatch(r"[A-Za-z0-9_.](?:[A-Za-z0-9_. -]*[A-Za-z0-9_.-])?", name):
-        fail("BACKUP_OFFBOX_REMOTE is not a remote named in root's rclone.conf - an inline connection string or a"
+        fail("BACKUP_OFFBOX_REMOTE is not a remote named in root's rclone.conf: an inline connection string or a"
              " ',key=value' override puts the credential in rclone's command line and the journal: sudo rclone config")
     elif recipient and os.environ["HAVE_RCLONE"] != "yes":
-        note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here - backup-push.sh cannot push: sudo apt install rclone")
+        note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here: backup-push.sh cannot push: sudo apt install rclone")
 else:
     note("BACKUP_OFFBOX_REMOTE is empty: every archive is on the VM's one disk, where it undoes a mistake made in an"
          " app and not the loss of that disk (docs/01-proxmox.md, section 4)")
@@ -276,7 +276,7 @@ elif alert.startswith("http://"):
 known = set(os.environ["KNOWN_PROFILES"].split())
 for p in (p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")):
     if p and p not in known:
-        fail(f"COMPOSE_PROFILES names {p!r}, which no service carries - a typo starts nothing and says nothing")
+        fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
 
 files = env.get("COMPOSE_FILE", "").split(":")
 if not files or files[0] != "compose.yaml":
@@ -327,7 +327,7 @@ fi
 
 # A template may only use what render.sh substitutes. The media VM's also
 # holds container-side templates to what its config-render service is
-# given; nothing here renders inside a container.
+# given. Nothing here renders inside a container.
 drift="$(python3 -I - <<'DRIFT'
 import re, glob
 vars_ = set(re.search(r"VARS='([^']*)'", open("scripts/render.sh").read()).group(1).split())
@@ -352,7 +352,7 @@ fi
 # each, and read there by accounts other than the one that checked it out:
 # SearXNG's 977 and the stack's PUID, which also executes ConvertX's soffice.
 # SearXNG reads its file with PyYAML, which keeps the last of a key given
-# twice, so a second server: block would quietly replace the first; the
+# twice, so a second server: block would quietly replace the first. The
 # loader below refuses one. yq, where PyYAML is missing, does not.
 settings_json="${work}/settings.json"
 : > "${settings_json}"
@@ -360,7 +360,7 @@ if python3 -I -c 'import yaml' 2>/dev/null; then
   yaml_with=pyyaml
 elif command -v yq >/dev/null; then
   yaml_with=yq
-  # Go's yq wants -o=json for JSON; the Python one writes JSON already, and
+  # Go's yq wants -o=json for JSON. The Python one writes JSON already, and
   # passes the flag to jq, which refuses it.
   { yq -o=json '.' config/static/searxng/settings.yml 2>/dev/null ||
     yq '.' config/static/searxng/settings.yml; } > "${settings_json}" 2>/dev/null || : > "${settings_json}"
@@ -415,7 +415,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         except (UnicodeDecodeError, yaml.YAMLError) as e:
             fail(f"{SETTINGS} is not valid YAML: " + " ".join(str(e).split()))
     elif with_ == "yq":
-        note(f"PyYAML is not installed here - yq read {SETTINGS}, and did NOT look for a key given twice, of which"
+        note(f"PyYAML is not installed here: yq read {SETTINGS}, and did NOT look for a key given twice, of which"
              " SearXNG keeps the last: sudo apt install python3-yaml")
         try:
             settings = json.load(open(sys.argv[1]))
@@ -436,14 +436,14 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
     if settings is not None and not isinstance(settings, dict):
         fail(f"{SETTINGS} is not a mapping of settings")
     elif settings is not None:
-        # Merged over upstream's own settings.yml for the pinned release; without
+        # Merged over upstream's own settings.yml for the pinned release. Without
         # it this file would be the whole configuration, with no engine in it.
         if not settings.get("use_default_settings"):
             fail(f"{SETTINGS} lacks use_default_settings, so it would replace upstream's settings whole, every engine"
                  " among them, rather than adjust them")
         # Three engines take their data from cdn.jsdelivr.net, which nothing
         # here reaches. Off by default, any browser could turn them on in
-        # Preferences; removed, none can.
+        # Preferences. Removed, none can.
         defaults = settings.get("use_default_settings")
         engines = defaults.get("engines") if isinstance(defaults, dict) else None
         removed = engines.get("remove") if isinstance(engines, dict) else None
@@ -467,16 +467,16 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         lock = (settings.get("preferences") or {}).get("lock") if isinstance(settings.get("preferences"), dict) else None
         lacking = sorted({"method", "image_proxy"} - set(lock if isinstance(lock, list) else []))
         if lacking:
-            fail(f"{SETTINGS} leaves {', '.join(lacking)} out of preferences.lock - each browser could undo it in"
+            fail(f"{SETTINGS} leaves {', '.join(lacking)} out of preferences.lock, each browser could undo it in"
                  " its Preferences")
         for key, path in keys(settings):
             if key == "secret_key":
-                fail(f"{SETTINGS} sets {path} - a secret in git; SEARXNG_SECRET in .env is SearXNG's, and wins over"
+                fail(f"{SETTINGS} sets {path} - a secret in git. SEARXNG_SECRET in .env is SearXNG's, and wins over"
                      " the file")
         # A space, which searxng_useragent takes before general.contact_url and
         # then strips (searx/utils.py at 2026.11.26-b5605b8f2). Empty, the
         # User-Agent of every engine that names itself carries
-        # SEARXNG_CONTACT_URL; any other value names this instance to them all.
+        # SEARXNG_CONTACT_URL. Any other value names this instance to them all.
         outgoing = settings.get("outgoing") if isinstance(settings.get("outgoing"), dict) else {}
         if outgoing.get("useragent_suffix") != " ":
             fail(f"{SETTINGS} sets outgoing.useragent_suffix to {outgoing.get('useragent_suffix')!r}, not a single"
@@ -516,16 +516,16 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
 
 # ConvertX: the soffice every LibreOffice conversion runs, which waits on a
 # lock for the one before it. PUID runs it, so other accounts must be able to
-# execute it; without the lock, conversions started together share one
+# execute it. Without the lock, conversions started together share one
 # profile, and all but one fail without a word.
 if readable(SOFFICE, "ConvertX runs it as PUID, and every document conversion fails", "755"):
     mode = os.stat(SOFFICE).st_mode
     if not mode & stat.S_IXOTH:
-        fail(f"{SOFFICE} is mode {stat.S_IMODE(mode):04o}, which other accounts cannot execute - ConvertX runs it as"
+        fail(f"{SOFFICE} is mode {stat.S_IMODE(mode):04o}, which other accounts cannot execute. ConvertX runs it as"
              f" PUID, and every document conversion fails: chmod 755 {SOFFICE}")
     text = open(SOFFICE, encoding="utf-8", errors="replace").read()
     if not text.startswith("#!/bin/sh\n") or not re.search(r'^exec flock /tmp/\S+ /usr/bin/soffice "\$@"$', text, re.M):
-        fail(f"{SOFFICE} is not a /bin/sh script ending in exec flock /tmp/<lock> /usr/bin/soffice \"$@\" - LibreOffice"
+        fail(f"{SOFFICE} is not a /bin/sh script ending in exec flock /tmp/<lock> /usr/bin/soffice \"$@\": LibreOffice"
              " conversions started together share one profile, and all but one fail")
 
 # And no secret in anything git holds: a value .env carries, pasted into a
@@ -558,16 +558,16 @@ report "the check of config/static" "${static}"
 
 # --- the firewall -----------------------------------------------------------
 # nft -c needs a netlink socket even to parse. An unprivileged user namespace
-# is enough on Debian 13; otherwise root, or passwordless sudo. Each checks
+# is enough on Debian 13. Otherwise root, or passwordless sudo. Each checks
 # in an empty network namespace, as the walk below loads the file: checked
 # against this host's own ruleset, a file deleting a table only the host
 # holds would parse, then fail to load there, and go unwalked with a note.
 nft_file="${work}/real/nftables/apps.nft"
 : > "${work}/nft.json"
 if [[ ! -f "${nft_file}" ]]; then
-  bad "the firewall did not render - its syntax was NOT checked"
+  bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
-  note "nft is not installed here - the firewall's syntax was NOT checked"
+  note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
     nft_out="$(unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
@@ -580,7 +580,7 @@ else
   fi
   case "${nft_rc}" in
     0) pass "the firewall parses (nft -c)" ;;
-    200) note "the firewall's syntax was NOT checked - nft -c needs root, a user namespace or sudo" ;;
+    200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
   # The ruleset as nft reads it, for the invariants below: the order of the
@@ -611,18 +611,18 @@ fi
 # That nft reads the file says nothing of what it does: an accept for the
 # whole LAN, or SSH from any address, parses as well as the rule it replaced,
 # and smoke.sh cannot see this VM's input chain from inside it. So the ruleset
-# nft listed above is walked as the kernel evaluates it - every chain on a
+# nft listed above is walked as the kernel evaluates it: every chain on a
 # hook sees each new connection, the first verdict in each decides, else its
-# policy, and a drop in any is final - and each flow is held to the model
+# policy, and a drop in any is final, and each flow is held to the model
 # AGENTS.md records. In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, and
 # nothing else but the ICMP types the input chain lists, with its policy
-# drop. From the LAN: the Pi, DNAT'd to a published port, and nothing else;
-# this VM routes nothing. Out of LAN_IF: each declared network as smoke.sh's
+# drop. From the LAN: the Pi, DNAT'd to a published port, and nothing else.
+# This VM routes nothing. Out of LAN_IF: each declared network as smoke.sh's
 # EGRESS classes it (web is DNS_SERVERS' 53, then HTTP, HTTPS and HTTP/3 to
-# the internet; none is nothing), and docker0, for an ad hoc docker run and
-# docker build, DNS_SERVERS' 53 and the whole internet; none of them home. No
+# the internet, none is nothing), and docker0, for an ad hoc docker run and
+# docker build, DNS_SERVERS' 53 and the whole internet. None of them home. No
 # container to another, on its own bridge or across, by address or through a
-# published port; a bridge no network declares, to or from nothing, the Pi's
+# published port. A bridge no network declares, to or from nothing, the Pi's
 # connection to a published port on it or docker0 being neither required
 # nor refused. Every address and port the table names is walked at its
 # edges, and a rule the walk cannot read fails rather than passing unread.
@@ -645,7 +645,7 @@ admin = net(env["ADMIN_SUBNET"], strict=False)
 resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
 
 # Each declared network's class is smoke.sh's, which it proves on the running
-# VM; a container on it is walked from an address in its dynamic range, and
+# VM. A container on it is walked from an address in its dynamic range, and
 # from each address the table names in its subnet, since a container given
 # that address would be the one a rule keyed on it lets through. docker0 is
 # direct without the narrowing to the web, and the stray stands for any
@@ -682,7 +682,7 @@ class Unreadable(Exception):
     pass
 def strings(right):
     # A named set is the names it holds, as an address set is its addresses
-    # below; read as one name, `iifname @trusted accept` would match no flow,
+    # below. Read as one name, `iifname @trusted accept` would match no flow,
     # whatever the set opened.
     if isinstance(right, str) and right.startswith("@"):
         if right[1:] not in sets:
@@ -693,7 +693,7 @@ def strings(right):
     if not all(isinstance(v, str) for v in values):
         raise Unreadable(f"compares with {json.dumps(right)}")
     return values
-# A protocol by the name the walk gives it; nft lists ICMPv6 by its name in
+# A protocol by the name the walk gives it. nft lists ICMPv6 by its name in
 # /etc/protocols. Each one the table names is walked as well (below).
 named_protos = set()
 def protocols(right):
@@ -725,7 +725,7 @@ def spans(right, kind):
         raise Unreadable(f"compares with {json.dumps(right)}") from None
 
 # Each match, made a test of a flow. A packet a payload match cannot apply
-# to - an IPv6 one to `ip saddr`, a UDP one to `tcp dport` - fails it
+# to: an IPv6 one to `ip saddr`, a UDP one to `tcp dport` - fails it
 # whatever the operator, as nft's implied dependency makes it.
 def test(m):
     left, op, right = m.get("left"), m.get("op"), m.get("right")
@@ -937,7 +937,7 @@ if not out:
                            dport)
 
     # Forward, from the LAN: the Pi, DNAT'd to a published port, and nothing
-    # else; and this VM routes nothing between LAN hosts.
+    # else, and this VM routes nothing between LAN hosts.
     for src in sources:
         for b in bridges:
             for to in on_bridge[b]:
@@ -1002,8 +1002,8 @@ if not out:
                    " the Pi's")
 
 # The file holds table inet apps and nothing else. firewall.sh loads it
-# whole, so another table in it - a prerouting chain giving what arrives on
-# LAN_IF the Pi's address, say - would take effect unwalked; and a flush or a
+# whole, so another table in it: a prerouting chain giving what arrives on
+# LAN_IF the Pi's address, say: would take effect unwalked, and a flush or a
 # delete in it, such as the `flush ruleset` heading Debian's own
 # nftables.conf, would empty Docker's tables as it empties the stand-ins for
 # them loaded before it.
@@ -1018,7 +1018,7 @@ before, after = tables(sys.argv[3]), tables(sys.argv[4])
 beside = sorted(set(after) - set(before) - {"inet apps"})
 touched = sorted(t for t in before if after.get(t) != before[t])
 if beside:
-    fail(f"the firewall's file defines table {', '.join(beside)} beside table inet apps - firewall.sh would load it,"
+    fail(f"the firewall's file defines table {', '.join(beside)} beside table inet apps: firewall.sh would load it,"
          " and nothing here walks it")
 if touched:
     fail(f"the firewall's file flushes, deletes or adds to table {', '.join(touched)}, standing here for Docker's own -"
@@ -1030,15 +1030,15 @@ FWWALK
 )" || fwwalk+="${nl}FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
   report "the walk of the firewall" "${fwwalk}"
 else
-  note "the firewall was NOT walked against its model - nft did not list it in a scratch namespace"
+  note "the firewall was NOT walked against its model: nft did not list it in a scratch namespace"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------
 # What make proxmox-firewall prints, walked as Proxmox evaluates it: past the
 # source filter, each rule of the direction in order, the first match
-# deciding, else the policy; a rule's addresses decide the family it exists
+# deciding, else the policy. A rule's addresses decide the family it exists
 # in. It holds the file to what docs/01-proxmox.md section 6 promises, and
-# smoke.sh proves the host enforces it; media/AGENTS.md section 8
+# smoke.sh proves the host enforces it. media/AGENTS.md section 8
 # records the same file read by Proxmox's own compiler and simulator. The
 # internet the file lists is held to the complement of the set table inet
 # apps calls private, so the two firewalls agree on what is home.
@@ -1082,7 +1082,7 @@ for key, (value, why) in want.items():
     if options.get(key) != value:
         fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
 if sections.get("IPSET ipfilter-net0") != [str(vm)]:
-    fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_APPS_HOST alone - the VM may send as another address")
+    fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_APPS_HOST alone: the VM may send as another address")
 
 def addresses(value):
     nets = [net(a) for a in value.split(",")]
@@ -1232,7 +1232,7 @@ fi
 # one. The invariants then hold KNOWN_PROFILES to the profiles the services
 # carry.
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  bad "docker compose is not available - the stack was NOT checked"
+  bad "docker compose is not available: the stack was NOT checked"
 else
   if cfg_out="$(docker compose config -q 2>&1)"; then
     pass "docker compose config accepts the stack with this .env"
@@ -1260,7 +1260,7 @@ fi
 
 # --- invariants, on the fully resolved model --------------------------------
 # On the model COMPOSE_FILE starts, override files and all, and on
-# compose.yaml alone, which the gateway reads; each with every profile on.
+# compose.yaml alone, which the gateway reads. Each with every profile on.
 invariants() {
   local dirs=""
   [[ -z "${CONFIG_ROOT:-}" ]] || dirs="$(apps_dirs)"
@@ -1322,7 +1322,7 @@ bridges = {held[3]: name for name, held in declared.items()}
 
 for key, net in networks.items():
     if not net.get("external"):
-        fail(f"network {key} is not external - host-prep.sh creates every network, with its bridge name pinned")
+        fail(f"network {key} is not external: host-prep.sh creates every network, with its bridge name pinned")
     elif net.get("name") not in declared:
         fail(f"network {net.get('name')} is not in APPS_NETWORKS in scripts/lib.sh")
 for name, (_, _, _, bridge, _) in declared.items():
@@ -1334,8 +1334,8 @@ if extra:
 
 # No container reaches another. host-prep.sh creates a network declared with
 # icc false with inter-container communication off, and the template drops
-# the same traffic again; between two networks there is no Docker option at
-# all, and the template's drop is the only lock - on a container's address,
+# the same traffic again. Between two networks there is no Docker option at
+# all, and the template's drop is the only lock: on a container's address,
 # and on a published port, which a container reaches as the Pi does.
 def drop_line(src, dst):
     return re.search(r'(?m)^[ \t]*iifname "%s" oifname "%s"(?: counter)? drop(?: comment "[^"\n]*")?[ \t]*$'
@@ -1351,7 +1351,7 @@ for name, (_, _, _, bridge, icc) in declared.items():
 for a in bridges:
     for b in bridges:
         if a != b and not drop_line(a, b):
-            fail(f'the firewall template has no plain iifname "{a}" oifname "{b}" drop - a container on {bridges[a]}'
+            fail(f'the firewall template has no plain iifname "{a}" oifname "{b}" drop: a container on {bridges[a]}'
                  f" could reach one on {bridges[b]}, by its address or through a published port")
 # And before anything in the forward chain could accept that traffic: an
 # accept above a drop leaves the drop nothing to see. Read from nft's own
@@ -1398,14 +1398,14 @@ if forward:
 
 # --- the project, its profiles and each service ---------------------------
 if model.get("name") != "apps":
-    fail(f"the Compose project is {model.get('name')!r}, not apps - setup.sh and smoke.sh find its containers by"
+    fail(f"the Compose project is {model.get('name')!r}, not apps: setup.sh and smoke.sh find its containers by"
          " the project's label")
 known = set(os.environ["KNOWN_PROFILES"].split())
 carried = set()
 for name, s in sorted(services.items()):
     profiles = s.get("profiles") or []
     if len(profiles) > 1:
-        fail(f"service {name} carries {len(profiles)} profiles - the gateway's Uptime Kuma waits for one")
+        fail(f"service {name} carries {len(profiles)} profiles: the gateway's Uptime Kuma waits for one")
     carried |= set(profiles)
 for p in sorted(carried - known):
     fail(f"profile {p} is not in KNOWN_PROFILES in scripts/lib.sh, so COMPOSE_PROFILES could not name it")
@@ -1417,7 +1417,7 @@ for p in sorted(known - carried):
 for row in filter(None, os.environ["DATABASES"].splitlines()):
     p, _, db = row.partition("|")
     if p not in known:
-        fail(f"APPS_DATABASES in scripts/lib.sh ties {db} to the profile {p}, which KNOWN_PROFILES does not name - no"
+        fail(f"APPS_DATABASES in scripts/lib.sh ties {db} to the profile {p}, which KNOWN_PROFILES does not name: no"
              " archive would ever be required to hold it")
 
 # The one network with a way out of the VM, and who joins it. The static
@@ -1431,7 +1431,7 @@ CAP_ADD = {}
 # than root's. None is today.
 WRITABLE, AS_ROOT = set(), set()
 # The files in config/static validate.sh checks above, and where each service
-# reads its own; mounted from anywhere else, the file checked would not be
+# reads its own. Mounted from anywhere else, the file checked would not be
 # the one in use.
 CONFIG_FILES = {"searxng": [("config/static/searxng/settings.yml", "/etc/searxng/settings.yml")],
                 "privatebin": [("config/static/privatebin/conf.php", "/srv/cfg/conf.php")],
@@ -1447,9 +1447,9 @@ BUILT = {"bentopdf": ("images/bentopdf", {"ORIGIN": "https://pdf.{DOMAIN}"}),
          "it-tools": ("images/it-tools", {})}
 EXACT = r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])"
 # What each image would do, unset or set otherwise, that nothing else here
-# stops. Read in the pinned images: SearXNG's granian binds '::' by default;
+# stops. Read in the pinned images: SearXNG's granian binds '::' by default.
 # changedetectionio/__init__.py, flask_app.py and
-# content_fetchers/requests.py; ConvertX's dist/src/helpers/env.js, which
+# content_fetchers/requests.py. ConvertX's dist/src/helpers/env.js, which
 # reads anything but "true" as false, and its /entrypoint.sh.
 NO_IPV6 = "bound to '::', as granian is by default, it stops at start on a kernel without IPv6"
 PINS = {
@@ -1481,13 +1481,13 @@ for name, s in sorted(services.items()):
              " each container by that name")
     mode = s.get("network_mode")
     if not mode and (not s.get("networks") or "default" in s.get("networks", {})):
-        fail(f"{where} declares no networks, so Compose puts it on the project default - an undeclared bridge the firewall drops")
+        fail(f"{where} declares no networks, so Compose puts it on the project default: an undeclared bridge the firewall drops")
     if mode and mode != "none":
         fail(f"{where} uses network_mode {mode}")
     for net in s.get("networks") or {}:
         gname = (networks.get(net) or {}).get("name")
         if gname in EGRESS and name not in EGRESS[gname]:
-            fail(f"{where} joins {gname}, the network with a way out - only " + " and ".join(sorted(EGRESS[gname]))
+            fail(f"{where} joins {gname}, the network with a way out, only " + " and ".join(sorted(EGRESS[gname]))
                  + " fetch anything themselves; a service that starts no connection goes on apps_ingress")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
@@ -1510,7 +1510,7 @@ for name, s in sorted(services.items()):
     # Docker reads a capability's name in any case, with or without CAP_.
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
     if "ALL" not in caps["cap_drop"]:
-        fail(f"{where} keeps Docker's default capabilities, NET_RAW among them - drop ALL")
+        fail(f"{where} keeps Docker's default capabilities, NET_RAW among them: drop ALL")
     for c in sorted(caps["cap_add"] - CAP_ADD.get(name, set())):
         fail(f"{where} adds {c}, which CAP_ADD in validate.sh does not allow it")
     # Both numbers: an account the image does not list, given no group, runs
@@ -1520,7 +1520,7 @@ for name, s in sorted(services.items()):
     if name not in AS_ROOT and (not ids or 0 in (int(ids.group(1)), int(ids.group(2)))):
         fail(f"{where} runs as {user or 'whatever its image says'}, not a numeric account and group other than root's")
     if name not in WRITABLE and not s.get("read_only"):
-        fail(f"{where} has a writable root - a compromised process could rewrite the programs it runs, and keep"
+        fail(f"{where} has a writable root: a compromised process could rewrite the programs it runs, and keep"
              " the change until the container is recreated")
     if s.get("restart") not in ("unless-stopped", "always"):
         fail(f"{where} restarts {s.get('restart') or 'never'}, so a crash or a reboot leaves it down")
@@ -1528,7 +1528,7 @@ for name, s in sorted(services.items()):
     test = hc.get("test") or []
     test = " ".join(map(str, test)) if isinstance(test, list) else str(test)
     if hc.get("disable") or not test or test.split()[0] == "NONE":
-        fail(f"{where} has no healthcheck - setup.sh waits on it, smoke.sh reads it, and the gateway's Uptime Kuma"
+        fail(f"{where} has no healthcheck: setup.sh waits on it, smoke.sh reads it, and the gateway's Uptime Kuma"
              " asks the same path")
     elif s.get("ports"):
         health = HEALTH.search(test)
@@ -1562,7 +1562,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} image {image!r} is not apps-{name}:{base_ref.rpartition(':')[2]}, the release"
                  f" {context}/Dockerfile builds from")
         if s.get("pull_policy") != "never":
-            fail(f"{where} may be pulled - apps-{name} is built here, and a registry's image of that name is no one's here")
+            fail(f"{where} may be pulled: apps-{name} is built here, and a registry's image of that name is no one's here")
         build = s.get("build") or {}
         if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(context):
             fail(f"{where} is not built from {context}")
@@ -1589,7 +1589,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} publishes its {p.get('target')} on {p.get('published') or 'a port Docker picks'}, which the"
                  " gateway cannot route to")
     # State in CONFIG_ROOT/<service> and nowhere else, which backup.sh
-    # archives; configuration from the repository, read-only.
+    # archives. Configuration from the repository, read-only.
     for v in s.get("volumes") or []:
         source, target, kind = v.get("source") or "", v.get("target"), v.get("type")
         if "docker.sock" in source:
@@ -1601,12 +1601,12 @@ for name, s in sorted(services.items()):
                 fail(f"{where} mounts {shown(source)} - each service mounts its own tree in CONFIG_ROOT and nothing"
                      " else of it")
             elif os.path.normpath(source) not in dirs:
-                fail(f"{where} mounts {shown(source)}, which apps_dirs in scripts/lib.sh does not list - Docker would"
+                fail(f"{where} mounts {shown(source)}, which apps_dirs in scripts/lib.sh does not list: Docker would"
                      " make it as root, and the service could not write it")
             mounted.add(os.path.normpath(source))
         elif kind == "bind" and within(os.path.realpath(source), os.path.realpath(os.path.join("config/static", name))):
             if not v.get("read_only"):
-                fail(f"{where} mounts {shown(source)} writable - it could rewrite the repository's configuration for itself")
+                fail(f"{where} mounts {shown(source)} writable: it could rewrite the repository's configuration for itself")
         elif kind != "tmpfs":
             fail(f"{where} mounts {shown(source) if source else kind} at {target} - nothing but its own tree in"
                  f" CONFIG_ROOT and its configuration from config/static/{name}")
@@ -1675,8 +1675,8 @@ for d in sorted(dirs - mounted):
 
 # And the other way: an address the firewall keys an exception on, left behind
 # by a service that is gone, would pass to the next service fixed at it. Taken
-# from nft's own listing, where a prefix or a range is every address it holds;
-# one that holds all of the container range, as the private set's
+# from nft's own listing, where a prefix or a range is every address it holds.
+# One that holds all of the container range, as the private set's
 # 172.16.0.0/12 does, singles out no container. A raw payload match
 # (@nh,96,32) lists as a bare integer and is not read.
 def spans(node):
@@ -1715,16 +1715,16 @@ for shown_, lo, hi in spans(listed):
             stray.add((shown_, single, unfixed, held))
 for shown_, single, unfixed, held in sorted(stray):
     if single:
-        fail(f"the firewall names {shown_}, which no service fixes - a service later given that address would inherit its exception")
+        fail(f"the firewall names {shown_}, which no service fixes: a service later given that address would inherit its exception")
     else:
-        fail(f"the firewall names {shown_}, and no service fixes {unfixed} of the {held} addresses it holds - a service later given one would inherit its exception")
+        fail(f"the firewall names {shown_}, and no service fixes {unfixed} of the {held} addresses it holds: a service later given one would inherit its exception")
 
 print("\n".join(out))
 INVARIANTS
 }
 if [[ -s "${work}/real.json" || -s "${work}/all.json" ]]; then
   [[ -s "${work}/nft.json" ]] ||
-    note "the firewall's order of drops and the addresses it names were NOT read from nft's own listing - nft could not load it in a scratch namespace"
+    note "the firewall's order of drops and the addresses it names were NOT read from nft's own listing: nft could not load it in a scratch namespace"
   real="it did not resolve, so nothing in it was checked"
   alone="${real}"
   if [[ -s "${work}/real.json" ]]; then
@@ -1743,7 +1743,7 @@ if [[ -s "${work}/real.json" || -s "${work}/all.json" ]]; then
     [[ -z "${alone}" ]] || { bad "invariants broken with compose.yaml alone:"; printf '%s\n' "${alone}" | sed 's/^/      /'; }
   fi
 else
-  bad "the resolved model is empty - the invariants were NOT checked"
+  bad "the resolved model is empty: the invariants were NOT checked"
 fi
 
 # --- what the gateway reads -------------------------------------------------
@@ -1768,7 +1768,7 @@ published = {(int(p["published"]), int(p["target"])): name
 out = []
 for (host, inner), name in sorted(published.items()):
     if (host, inner) not in written:
-        out.append(f"FAIL {name} publishes {host}:{inner} in a form the gateway's make validate does not read - write"
+        out.append(f"FAIL {name} publishes {host}:{inner} in a form the gateway's make validate does not read. Write"
                    f" it in stacks/ as - ${{VM_APPS_HOST:?VM_APPS_HOST must be set in .env}}:{host}:{inner}")
 for (host, inner), stack in sorted(written.items()):
     if (host, inner) not in published:
@@ -1781,7 +1781,7 @@ PARITY
 )" || parity+="${nl}FAIL the comparison with what the gateway reads stopped on the error above, so it was NOT made"
   report "the comparison with what the gateway reads" "${parity}"
 else
-  bad "compose.yaml did not resolve - what the gateway reads of the stack was NOT checked"
+  bad "compose.yaml did not resolve: what the gateway reads of the stack was NOT checked"
 fi
 
 # --- scripts ----------------------------------------------------------------
@@ -1799,7 +1799,7 @@ if command -v shellcheck >/dev/null; then
     bad "shellcheck:"; printf '%s\n' "${sc}" | sed 's/^/      /'
   fi
 else
-  note "shellcheck is not installed - the scripts were only parsed"
+  note "shellcheck is not installed: the scripts were only parsed"
 fi
 # A script nobody runs is worse than none: each is a setup.sh step, a unit
 # schedule.sh installs, or a tool listed here as run by hand.

@@ -40,7 +40,7 @@ archive="${1:-}"
 if [[ -z "${archive}" ]]; then
   archive="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz' | sort | tail -n1)"
   [[ -n "${archive}" ]] || { echo "No backup found in ${BACKUP_DEST}." >&2; exit 1; }
-  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore; the newest is ${archive}." >&2; exit 2; }
+  [[ "${mode}" == "drill" ]] || { echo "Name the archive to restore. The newest is ${archive}." >&2; exit 2; }
 fi
 [[ -f "${archive}" ]] || { echo "${archive} does not exist." >&2; exit 1; }
 
@@ -67,7 +67,7 @@ restoring=false
 mirror_was=false
 # The household timer, if the restore stopped it, is started again on every
 # way out but one that leaves CONFIG_ROOT half a restore: before the tree is
-# moved - a refusal, a down that failed - nothing it reads has changed, and
+# moved (a refusal, a down that failed) nothing it reads has changed, and
 # after the restore finishes it is whole. Half a restore keeps it stopped
 # until a run of this finishes it.
 finish() {
@@ -84,7 +84,7 @@ trap finish EXIT
 tar -C "${scratch}" -xzf "${archive}"
 (cd "${scratch}" && sha256sum --quiet -c MANIFEST) || { echo "FAIL checksums in ${archive}" >&2; exit 1; }
 
-# Every snapshot opens and has an owner to go back to; every owner names a
+# Every snapshot opens and has an owner to go back to. Every owner names a
 # snapshot. A restore that met one without would leave it root's, and its
 # container locked out of it.
 python3 - "${scratch}/sqlite" "${scratch}/OWNERS" <<'CHECK'
@@ -152,7 +152,7 @@ done
 # nothing kept, and every table is counted. As in the Postgres check, the
 # load's refusal is 3 and a server that never answered 4, statuses the
 # Docker CLI never gives its own failures. A dump cut short at a statement's
-# end loads cleanly; its last line, which mariadb-dump writes once every table
+# end loads cleanly. Its last line, which mariadb-dump writes once every table
 # is out, is what says it is whole.
 # shellcheck disable=SC2016  # expanded inside the container, by its sh
 mariadb_drill='set -u
@@ -236,12 +236,12 @@ if [[ "$(systemctl is-enabled personal-household.timer 2>/dev/null)" == enabled 
   mirror_was=true
   systemctl stop personal-household.timer personal-household.service
 fi
-# A run of a job - make mirror, make settle - is no service's container, and
+# A run of a job (make mirror, make settle) is no service's container, and
 # down leaves it running with its mount of the tree.
 runs="$(docker ps --filter label=com.docker.compose.project=personal --filter label=com.docker.compose.oneoff=True \
           --format '{{.Names}}' | paste -sd ' ' -)"
 if [[ -n "${runs}" ]]; then
-  echo "A run of the stack's jobs is in progress: ${runs}. Nothing was changed; run this again once it ends." >&2
+  echo "A run of the stack's jobs is in progress: ${runs}. Nothing was changed. Run this again once it ends." >&2
   exit 1
 fi
 # Every profile's services, so none keeps a mount of the tree being moved.
@@ -249,13 +249,13 @@ docker compose --profile '*' down
 still="$(docker ps --filter label=com.docker.compose.project=personal --format '{{.Names}}' | paste -sd ' ' -)"
 if [[ -n "${still}" ]]; then
   echo "FAIL containers of the stack are still running, so nothing was moved: ${still}" >&2
-  echo "     The rest of the stack was stopped; make up starts it again." >&2
+  echo "     The rest of the stack was stopped. make up starts it again." >&2
   exit 1
 fi
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # From here until the stack is back, CONFIG_ROOT is half a restore. backup.sh
-# refuses while this exists, so the tree never becomes the newest archive;
-# it stays if this fails, and running the restore again finishes it. The line
+# refuses while this exists, so the tree never becomes the newest archive.
+# It stays if this fails, and running the restore again finishes it. The line
 # a failed one left stays too: the tree it set aside held the stack as it was
 # before any restore, and this one sets aside only what that one left.
 RESTORE_STATE=/var/lib/selfhost-personal/restore-unfinished
@@ -291,7 +291,7 @@ for line in open(owners_file):
             os.close(fd)
             fd = below
         # config.tar left out the live file and its journals, so nothing is
-        # there; something that is was not put there by this restore.
+        # there. Something that is was not put there by this restore.
         out = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
     except OSError as exc:
         sys.exit(f"FAIL {rel}: {exc.strerror} - its snapshot was not put back")
@@ -307,7 +307,7 @@ PLACE
 recorded="$(stat -c %u:%g "${CONFIG_ROOT}")"
 if [[ "${recorded}" != "${PUID}:${PGID}" ]]; then
   echo "note: the archive's CONFIG_ROOT belonged to ${recorded}, and PUID:PGID is ${PUID}:${PGID} now."
-  echo "      Its files keep the owners they had; host-prep.sh puts each tree's top back below."
+  echo "      Its files keep the owners they had. host-prep.sh puts each tree's top back below."
 fi
 ./scripts/host-prep.sh >/dev/null
 echo "Previous tree kept at ${aside}."
@@ -342,7 +342,7 @@ restore_db() {
       docker exec -i "${container}" pg_restore --clean --if-exists --single-transaction -U "${user}" -d "${db}" < "${dump}" ||
         { echo "FAIL $(basename "${dump}") did not load, and none of it was committed" >&2; exit 1; } ;;
     # MariaDB commits each table's definition as it makes it, so a load that
-    # fails leaves the tables it reached; running the restore again starts
+    # fails leaves the tables it reached. Running the restore again starts
     # from an empty server.
     mariadb)
       docker exec -i "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb -u "$1" "$2"' sh "${user}" "${db}" < "${dump}" ||

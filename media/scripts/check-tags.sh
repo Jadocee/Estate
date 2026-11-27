@@ -2,11 +2,11 @@
 # Reports which pinned images have moved on upstream. It changes nothing:
 # bumping a tag is a decision, recorded in AGENTS.md, not a chore.
 #
-#   ./scripts/check-tags.sh                  a line per pin; exits 1 when one is
+#   ./scripts/check-tags.sh                  a line per pin. Exits 1 when one is
 #                                            behind, missing or unverified
 #   ./scripts/check-tags.sh --min-age DAYS   a newer release counts only once it
-#                                            was published DAYS days ago or more;
-#                                            a pin whose newer releases are all
+#                                            was published DAYS days ago or more.
+#                                            A pin whose newer releases are all
 #                                            younger is reported as waiting
 #   ./scripts/check-tags.sh --json           one JSON document on stdout and
 #                                            nothing else, exiting 0 unless the
@@ -15,18 +15,18 @@
 # The two options combine: the Pi's admin dashboard runs each directory's
 # copy as --json --min-age 3 and merges the documents (AGENTS.md section 6).
 # A release is dated by when it was published: on Docker Hub, the tag's last
-# push, from the tag listing; on GHCR, the OCI annotation
+# push, from the tag listing. On GHCR, the OCI annotation
 # org.opencontainers.image.created on the index or its manifests, else the
-# image config's creation time; for a plugin, its GitHub release. One that
+# image config's creation time. For a plugin, its GitHub release. One that
 # cannot be dated is never reported as an update.
 #
 # Adapted from the gateway's scripts/check-tags.sh, with five differences:
-# the platform asserted is linux/amd64, which the VM is; GHCR tag lists are
+# the platform asserted is linux/amd64, which the VM is. GHCR tag lists are
 # paged, because the linuxserver repositories hold more than 6000 tags and a
-# single page would report a stale pin as current; on linuxserver, a candidate
+# single page would report a stale pin as current. On linuxserver, a candidate
 # in another shape is a build tag ending -ls<N>, and one in the pin's shape a
-# release that has such a build tag; a candidate on GHCR, in the pin's shape or
-# another, counts only once its image is dated newer than the pin's; and HELD
+# release that has such a build tag. A candidate on GHCR, in the pin's shape or
+# another, counts only once its image is dated newer than the pin's, and HELD
 # below is this stack's own. A registry that could not be asked is counted,
 # not passed over.
 #
@@ -98,7 +98,7 @@ def fetch(url, headers=None):
 
 # A pin is written name:tag@sha256:<index digest>. What its tag names now is
 # what Docker Hub lists with the tag, or what GHCR answers a manifest request
-# with; a tag that names another image than the pinned one was rebuilt under
+# with. A tag that names another image than the pinned one was rebuilt under
 # the same name, which the weekly digest refresh takes and no release does.
 DIGEST_ACCEPT = ", ".join((
     "application/vnd.oci.image.index.v1+json",
@@ -136,7 +136,7 @@ def ghcr_tags(repo):
         if len(page) < 1000:
             return tags
         last = page[-1]
-    raise RuntimeError("more than 50000 tags; the list was not read to its end")
+    raise RuntimeError("more than 50000 tags. The list was not read to its end")
 
 
 # When each tag the Docker Hub listing returned was last pushed, as it says.
@@ -399,16 +399,16 @@ for image in (l.strip() for l in sys.stdin):
     # A tag-shape change upstream (jellyfin 10.11.11 -> 12.1ubu2604-ls51, a v
     # prefix gained or dropped) leaves nothing newer in the shape of the pin,
     # and "current" would be reported for ever. The gateway compares leading
-    # versions across shapes; here, on linuxserver, only build tags, since its
+    # versions across shapes. Here, on linuxserver, only build tags, since its
     # relics in other shapes (2021.12.16, 20.04.1) carry none. Those that do
     # (qbittorrent 14.3.8.99202110081405-...-ls157) fail the dating below,
     # which is why these are not capped at ten. As in the gateway, the
     # leading version orders them, so the digits of a suffix (ubu2604) never
-    # outrank a third component; the build breaks a tie. A pin of two
+    # outrank a third component. The build breaks a tie. A pin of two
     # components (jellyfin version-12.4ubu2604) still sees a third, 12.4.1, as
     # newer. A tag naming only a line, fewer components than the pin, counts
     # once that line holds a release, since until then it can be a release
-    # candidate under another name; sonarr 5.14-2.0.0.5344-ls15, a build of
+    # candidate under another name. sonarr 5.14-2.0.0.5344-ls15, a build of
     # 2021 that the dating once turned away, is now passed over here.
     pin = lead(tag)
     cross = sorted((t for t in tags if pin and lead(t) and lead(t)[:max(len(pin), 3)] > pin
@@ -416,7 +416,7 @@ for image in (l.strip() for l in sys.stdin):
                     and released(t, tags, pin)
                     and (not repo.startswith("linuxserver/") or re.search(r"-ls\d+$", t))),
                    key=lambda t: (lead(t), version(t)), reverse=True)
-    # A held pin is judged within its line alone; what lies beyond it is
+    # A held pin is judged within its line alone. What lies beyond it is
     # shown, not counted.
     line_of, why = HELD.get(name, ("", ""))
     beyond = [c for c in newer + cross if not release(c).startswith(line_of)]
@@ -425,7 +425,7 @@ for image in (l.strip() for l in sys.stdin):
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
-        # filter above - qbittorrent 14.3.9, built in 2021 - fail this.
+        # filter above: qbittorrent 14.3.9, built in 2021 - fail this.
         try:
             newest = newest_built(repo, tag, newer[:10]) if newer else tag
             if newest == tag and cross:
@@ -480,7 +480,7 @@ for image in (l.strip() for l in sys.stdin):
         continue
     # The candidates newest first, from the one judged above: on GHCR among
     # those it was judged against, each dated by its own image, and a relic
-    # built before the pin passed over; on Docker Hub, by the listing.
+    # built before the pin passed over. On Docker Hub, by the listing.
     if registry == "ghcr.io":
         pool, pinned_at = (newer[:10] if how == "newer" else cross), ghcr_created(repo, tag)
         date = lambda c: ghcr_dates(repo, c)[1] if ghcr_created(repo, c) > pinned_at else None

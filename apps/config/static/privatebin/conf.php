@@ -2,14 +2,14 @@
 ; PrivateBin's configuration, mounted read-only at /srv/cfg/conf.php
 ; (stacks/extras.yaml). The first line stops PHP serving this file should it
 ; ever be reached as a page. Only what differs from the pinned release's
-; defaults is set (lib/Configuration.php at 2.1.1); with a file present,
+; defaults is set (lib/Configuration.php at 2.1.1). With a file present,
 ; PrivateBin answers every request with an error unless [main], [model] and
 ; [model_options] are in it, so those three are here whatever they hold.
 
 [main]
 ; No identicon beside a comment. PrivateBin derives it from the poster's
 ; address and a salt kept in the data directory, and with the header below
-; that address is each member's own device; the salt is in every backup, and
+; that address is each member's own device. The salt is in every backup, and
 ; with it the icons give the addresses back.
 icon = "none"
 
@@ -18,7 +18,7 @@ icon = "none"
 ; sealed for somewhere else, so no copy of a comment can be posted to
 ; another document or under another comment (lib/Model/Comment.php and
 ; js/privatebin.js at 2.1.1). Every page this instance serves seals both
-; from 2.1.1; comments made before, without them, still show.
+; from 2.1.1. Comments made before, without them, still show.
 discussionrequireauthenticatedids = true
 
 [traffic]

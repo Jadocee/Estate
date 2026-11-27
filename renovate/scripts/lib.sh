@@ -39,7 +39,7 @@ RENOVATE_BRIDGE_RANGE=172.17.0.0/16
 # -c takes a range or a second address where one belongs. Their rules live
 # here alone, so validate.sh, which fails each line printed, and firewall.sh
 # and proxmox-firewall.sh, which refuse to render while there is one, cannot
-# drift apart. Reads the environment load_env exported; prints nothing when
+# drift apart. Reads the environment load_env exported. Prints nothing when
 # all hold. The apps VM's, with docker0's range in place of its networks'.
 firewall_values() {
   RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" python3 - <<'FWPY'
@@ -77,13 +77,13 @@ FWPY
 # the host (docs/01-proxmox.md, section 5), enforced at the VM's network
 # device, where nothing the VM runs, root included, can rewrite it. The other
 # VMs' file, with this VM's values: the Pi's SSH and the admin range's SSH
-# and ping in; DNS to the resolvers, the Pi's 443 and its Squid, and the
+# and ping in. DNS to the resolvers, the Pi's 443 and its Squid, and the
 # public IPv4 space, listed, out. Nothing here answers the Pi's Traefik or
 # its Uptime Kuma, so the Pi is let in for SSH alone. Proxmox skips a rule it
 # cannot parse, which then takes reach away and never grants it, and an
 # option it cannot parse falls back to its default, policy_out's ACCEPT, so
 # the rules end in a drop each way as well. IPv6 has no accept at all. Reads
-# the environment load_env exported, once firewall_values passed; prints the
+# the environment load_env exported, once firewall_values passed. Prints the
 # reason and fails on a value it cannot use.
 proxmox_firewall() {
   python3 - <<'PVEFW'
@@ -133,7 +133,7 @@ require_root() {
 # The one schedule this VM keeps, in the zone renovate.json5 reads its own
 # schedule in: Monday 04:47 in Sydney, in either season, inside the first six
 # hours of Monday that renovate.json5 gives the week's digest refresh, so
-# that each week's run proposes it. schedule.sh installs it; validate.sh
+# that each week's run proposes it. schedule.sh installs it. validate.sh
 # holds it to renovate.json5's timezone and digest schedule.
 # shellcheck disable=SC2034  # read by schedule.sh and validate.sh
 RENOVATE_RUN_AT="Mon *-*-* 04:47:00 Australia/Sydney"
@@ -141,6 +141,6 @@ RENOVATE_RUN_AT="Mon *-*-* 04:47:00 Australia/Sydney"
 # Renovate's GitHub token as GitHub writes one: a fine-grained token, the
 # kind renovate.yml's comment and docs/02-install.md ask for, or a classic
 # one, which reaches every repository its account can. The letters after the
-# prefix are not checked here; smoke.sh asks GitHub whether it is accepted.
+# prefix are not checked here. smoke.sh asks GitHub whether it is accepted.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
 RENOVATE_TOKEN_FORM='^(github_pat_|ghp_)[A-Za-z0-9_-]{8,}$'

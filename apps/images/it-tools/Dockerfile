@@ -10,7 +10,7 @@
 # upstream names: move the two together.
 FROM docker.io/sharevb/it-tools:2026.11.22@sha256:bcbb29086ca71f1ff23c7dc061f8c9b6e50f1267b4dc704327bb29ba55a8b87d AS upstream
 
-# The site stage rewrites; the image is upstream's with only the files that
+# The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
 FROM upstream AS site
 

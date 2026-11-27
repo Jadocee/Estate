@@ -30,8 +30,8 @@ require_root
 load_env "${ROOT}/.env"
 cd "${ROOT}" || exit 1
 # Every request below is to this VM, the Pi or the internet by address, and
-# means to arrive directly: a proxy in the caller's environment - the Pi's
-# Squid, say, set for apt - would answer in their place.
+# means to arrive directly: a proxy in the caller's environment. The Pi's
+# Squid, say, set for apt. Would answer in their place.
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
 
 fail=0
@@ -122,7 +122,7 @@ for name, s in sorted(model.get("services", {}).items()):
     print("|".join((name, s.get("container_name") or "", target, published, path, *state)))
 ' 2>/dev/null)
 if (( ${#rows[@]} == 0 )); then
-  bad "docker compose config lists no services - the checks below did not run"
+  bad "docker compose config lists no services: the checks below did not run"
   exit 1
 fi
 services=()
@@ -137,28 +137,28 @@ done
 for svc in "${services[@]}"; do
   name="${ctr[${svc}]}"
   if [[ -z "${name}" ]]; then
-    bad "service ${svc} has no container_name, so nothing here can find its container - make validate"
+    bad "service ${svc} has no container_name, so nothing here can find its container: make validate"
     continue
   fi
   state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${name}" 2>/dev/null)"
   # Docker restarts a container that ran ten seconds or more at once
   # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
-  # running, and mostly as healthy. RestartCount counts Docker's own restarts;
-  # any other start, by hand, by Compose or at boot, sets it back to 0.
+  # running, and mostly as healthy. RestartCount counts Docker's own restarts.
+  # Any other start, by hand, by Compose or at boot, sets it back to 0.
   read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "${name}" 2>/dev/null)
   if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
      && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
-    bad "${name} exited and was restarted within five minutes (restart count ${restarts}) - docker compose logs ${svc}"
+    bad "${name} exited and was restarted within five minutes (restart count ${restarts}): docker compose logs ${svc}"
     continue
   fi
   # Every service here has a healthcheck (validate.sh), and the checks below
   # ask the same port: one running without has been made from something else.
   case "${state}" in
     "running healthy") pass "${name} is running and healthy" ;;
-    "running none") bad "${name} is running with no healthcheck, which its stack file gives it - docker compose up -d ${svc}" ;;
-    "running starting") bad "${name} is running but not yet healthy - run this again once it has settled" ;;
-    "running unhealthy") bad "${name} is running but unhealthy - docker compose logs ${svc}" ;;
-    "") bad "${name} does not exist - docker compose up -d" ;;
+    "running none") bad "${name} is running with no healthcheck, which its stack file gives it: docker compose up -d ${svc}" ;;
+    "running starting") bad "${name} is running but not yet healthy: run this again once it has settled" ;;
+    "running unhealthy") bad "${name} is running but unhealthy: docker compose logs ${svc}" ;;
+    "") bad "${name} does not exist: docker compose up -d" ;;
     *) bad "${name} is ${state%% *} - docker compose logs ${svc}" ;;
   esac
 done
@@ -178,9 +178,9 @@ for entry in "${APPS_NETWORKS[@]}"; do
   # its default.
   have_icc="${have_icc:-true}"
   if [[ -z "${have}" ]]; then
-    bad "network ${net} does not exist - sudo ./scripts/host-prep.sh"
+    bad "network ${net} does not exist: sudo ./scripts/host-prep.sh"
   elif [[ "${have_bridge}" != "${bridge}" ]]; then
-    bad "${net} is on bridge '${have_bridge:-<Docker-generated>}', not ${bridge}: the firewall drops every packet on a bridge it does not name - sudo ./scripts/host-prep.sh says how to recreate it"
+    bad "${net} is on bridge '${have_bridge:-<Docker-generated>}', not ${bridge}: the firewall drops every packet on a bridge it does not name. sudo ./scripts/host-prep.sh says how to recreate it"
   elif [[ "${have_icc}" != "${icc}" ]]; then
     bad "${net} has inter-container communication $([[ "${have_icc}" == true ]] && echo on || echo off), where scripts/lib.sh declares it $([[ "${icc}" == true ]] && echo on || echo off) - sudo ./scripts/host-prep.sh says how to recreate it"
   else
@@ -188,12 +188,12 @@ for entry in "${APPS_NETWORKS[@]}"; do
   fi
 done
 # A packet between two ports of one bridge is switched, never routed, and
-# meets the forward hook - the firewall's drops within a bridge and Docker's
-# own for inter-container communication off - only through br_netfilter.
+# meets the forward hook: the firewall's drops within a bridge and Docker's
+# own for inter-container communication off, only through br_netfilter.
 case "$(cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null)" in
   1) pass "traffic within a bridge passes through the firewall (net.bridge.bridge-nf-call-iptables is 1)" ;;
-  "") bad "br_netfilter is not loaded, so traffic between two containers on one bridge meets no firewall - sudo ./scripts/host-prep.sh" ;;
-  *) bad "net.bridge.bridge-nf-call-iptables is not 1, so traffic between two containers on one bridge meets no firewall - sudo ./scripts/host-prep.sh" ;;
+  "") bad "br_netfilter is not loaded, so traffic between two containers on one bridge meets no firewall: sudo ./scripts/host-prep.sh" ;;
+  *) bad "net.bridge.bridge-nf-call-iptables is not 1, so traffic between two containers on one bridge meets no firewall: sudo ./scripts/host-prep.sh" ;;
 esac
 
 # --- egress and lateral reach, network by network ---------------------------
@@ -205,7 +205,7 @@ esac
 # which stays one line, and walks the rendered firewall against the same
 # classes.
 #   web   the internet's tcp 80 and 443 and udp 443, and DNS through
-#         DNS_SERVERS alone; nothing at home
+#         DNS_SERVERS alone. Nothing at home
 #   none  nothing beyond the VM
 declare -A EGRESS=([direct]=web [ingress]=none)
 
@@ -269,7 +269,7 @@ for net in "${nets[@]}"; do
   if [[ -z "${direct_ip}" ]]; then
     bad "a probe on ${net} could not reach ${TRACE}, so every egress test below lacks its control"
   else
-    pass "${net} reaches the internet (${direct_ip}) - the probes' control"
+    pass "${net} reaches the internet (${direct_ip}): the probes' control"
   fi
 done
 
@@ -279,7 +279,7 @@ done
 # refuses the home 1.1.1.1's 53, refuses every probe too, and proves
 # nothing. A lookup sent to 1.1.1.1 is held to its 53 answering here, and
 # one through DNS_SERVERS to a web network resolving the same name. The
-# Pi's 80 has no control here, as Proxmox refuses it this host; its refusal
+# Pi's 80 has no control here, as Proxmox refuses it this host. Its refusal
 # is held to the Pi's 443 answering.
 declare -A answered=([dns:one.one.one.one]=none)
 for t in "${PI_LAN_IP}:443" "${resolvers[@]/%/:53}" "${trace_host}:53"; do
@@ -306,7 +306,7 @@ for net in "${nets[@]}"; do
       refuses=("${PI_LAN_IP}:443" "${PI_LAN_IP}:80" "dns:one.one.one.one")
       for r in "${resolvers[@]}"; do refuses+=("${r}:53"); done ;;
     *)
-      bad "smoke.sh gives ${net} no egress class, so what it reaches was not checked - add it to EGRESS" ;;
+      bad "smoke.sh gives ${net} no egress class, so what it reaches was not checked: add it to EGRESS" ;;
   esac
   if [[ "${class}" == none ]]; then
     if [[ -z "${direct_ip}" ]]; then
@@ -318,7 +318,7 @@ for net in "${nets[@]}"; do
   out="$(probe_each "${net}" "${opens[@]}" "${refuses[@]}" "${lateral[@]}")"
   self="$(rc_of "127.0.0.1:${SELF_PORT}" "${out}")"
   if [[ -z "${out}" ]]; then
-    bad "no probe ran on ${net}, so nothing it reaches or is refused is verified - docker run ${PROBE}"
+    bad "no probe ran on ${net}, so nothing it reaches or is refused is verified: docker run ${PROBE}"
     continue
   elif [[ "${self}" != 0 ]]; then
     bad "a probe on ${net} could not open a connection to itself (status '${self:-none}'), so no refusal on ${net} is verified"
@@ -333,7 +333,7 @@ for net in "${nets[@]}"; do
   for t in "${wrong[@]}"; do
     case "${t}" in
       dns:*) bad "${net} cannot resolve through ${DNS_SERVERS} - the check that it asks no other resolver has no control" ;;
-      *) bad "a probe on ${net} could not open ${t}, where ${TRACE} is served - the port checks on ${net} have no control" ;;
+      *) bad "a probe on ${net} could not open ${t}, where ${TRACE} is served: the port checks on ${net} have no control" ;;
     esac
   done
   [[ "${class}" == web && "$(rc_of dns:one.one.one.one "${out}")" == 0 ]] && answered[dns:one.one.one.one]=0
@@ -380,7 +380,7 @@ for net in "${nets[@]}"; do
     # to hold them on scratch networks (AGENTS.md section 8): within a
     # network, Docker's inter-container communication off and the firewall's
     # drop each refuse a container's address and a published port of its
-    # own network alike; across networks, Docker's isolation refuses the
+    # own network alike. Across networks, Docker's isolation refuses the
     # address and only the firewall the published port, which Docker DNATs
     # as it does the Pi's connection. docker-proxy, with userland-proxy on,
     # carries a connection to a port of the probe's own network unforwarded.
@@ -388,8 +388,8 @@ for net in "${nets[@]}"; do
       "hairpin:${net}") bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into ${net} - Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off, or docker-proxy carries the connection" ;;
       hairpin:?*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads from ${net} into ${via[${t}]} - the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${via[${t}]}]} is missing" ;;
       hairpin:) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack" ;;
-      "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other - Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off" ;;
-      *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks - Docker's isolation and the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} are both off" ;;
+      "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other. Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off" ;;
+      *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks. Docker's isolation and the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} are both off" ;;
     esac
   done
   if (( ${#lateral[@]} == 0 )); then
@@ -410,7 +410,7 @@ done
 # firewall's accept for the Pi is not what admits it.
 for svc in "${services[@]}"; do
   if [[ -z "${published[${svc}]}" ]]; then
-    bad "${svc}'s healthcheck asks no port it publishes, so neither this test nor the gateway's monitor has a path to ask - make validate"
+    bad "${svc}'s healthcheck asks no port it publishes, so neither this test nor the gateway's monitor has a path to ask: make validate"
     continue
   fi
   url="http://${VM_APPS_HOST}:${published[${svc}]}${hpath[${svc}]}"
@@ -424,8 +424,8 @@ done
 
 # Each tree in CONFIG_ROOT belongs to PUID:PGID, the account every service
 # with state runs as (stacks/extras.yaml), and a restore gives it back to
-# that account. A tree left another owner's - a restore stopped part-way, a
-# copy made by hand as root - passes every healthcheck, which writes nothing,
+# that account. A tree left another owner's: a restore stopped part-way, a
+# copy made by hand as root: passes every healthcheck, which writes nothing,
 # and fails the first paste or conversion. Asked from inside, as the
 # service's own account, and over every file from here.
 for svc in "${services[@]}"; do
@@ -437,9 +437,9 @@ for svc in "${services[@]}"; do
   if [[ -z "${writable}" ]]; then
     bad "could not look inside ${ctr[${svc}]}, so whether ${svc} can write ${src} is unverified"
   elif [[ "${writable}" != yes ]]; then
-    bad "${svc} cannot write ${dst} (${src}) as its own account - sudo chown -R ${PUID}:${PGID} ${src}"
+    bad "${svc} cannot write ${dst} (${src}) as its own account: sudo chown -R ${PUID}:${PGID} ${src}"
   elif [[ -n "${stranger}" ]]; then
-    bad "${src} holds ${stranger}, which is not ${PUID}:${PGID}'s, so ${svc} may fail to change it - sudo chown -R ${PUID}:${PGID} ${src}"
+    bad "${src} holds ${stranger}, which is not ${PUID}:${PGID}'s, so ${svc} may fail to change it. sudo chown -R ${PUID}:${PGID} ${src}"
   else
     pass "${svc} writes ${src}, all of it ${PUID}:${PGID}'s"
   fi
@@ -468,7 +468,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   # webapp.py at 2026.11.26-b5605b8f2), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
-  # which the gateway asks, it never refuses; what it does refuse is anything
+  # which the gateway asks, it never refuses. What it does refuse is anything
   # but a browser, and with nothing here telling it the Pi is a proxy it
   # counts every member as the Pi.
   config="$(curl -s -m 10 -w '\n%{http_code}' "${sx}/config")"
@@ -480,7 +480,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   fi
   case "${limiter}" in
     False) pass "SearXNG's limiter is off, so nothing behind the gateway's sign-in is turned away for how it asks" ;;
-    True) bad "SearXNG's limiter is on, refusing anything but a browser and counting the whole household as one client - settings.yml's server.limiter must be false" ;;
+    True) bad "SearXNG's limiter is on, refusing anything but a browser and counting the whole household as one client: settings.yml's server.limiter must be false" ;;
     *) bad "SearXNG's /config did not say whether its limiter is on" ;;
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
@@ -507,7 +507,7 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
   elif [[ "${theirs}" == "${ours}" ]]; then
     pass "SearXNG signs with SEARXNG_SECRET from .env, not upstream's published default"
   else
-    bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed - docker compose up -d searxng"
+    bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed. docker compose up -d searxng"
   fi
   # Its tracker remover's rules come from GitHub and ClearURLs, not jsDelivr
   # (images/searxng), and no engine whose data jsDelivr serves is loaded.
@@ -516,9 +516,9 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
 from searx import settings
 print(sum(e.get("name") in ("devicons", "lucide", "selfhst icons") for e in settings["engines"]))' 2>/dev/null | tail -n 1)"
   if [[ "${sx_rules}" != 0 ]]; then
-    bad "SearXNG asks jsDelivr for its tracker rules - it runs an image not built from images/searxng: make build, then make up"
+    bad "SearXNG asks jsDelivr for its tracker rules: it runs an image not built from images/searxng: make build, then make up"
   elif [[ "${sx_engines}" != 0 ]]; then
-    bad "SearXNG loads ${sx_engines:-an unknown number of} engines whose data jsDelivr serves - its settings.yml is not this repository's"
+    bad "SearXNG loads ${sx_engines:-an unknown number of} engines whose data jsDelivr serves: its settings.yml is not this repository's"
   else
     pass "SearXNG asks GitHub and ClearURLs, not jsDelivr, for its tracker rules, and loads no engine whose data jsDelivr serves"
   fi
@@ -532,7 +532,7 @@ if [[ -n "${ctr[privatebin]:-}" ]]; then
   readable="$(docker exec "${ctr[privatebin]}" sh -c 'test -r /srv/cfg/conf.php && echo yes || echo no' 2>/dev/null)"
   case "${readable}" in
     yes) pass "PrivateBin reads config/static/privatebin/conf.php, so the limit between pastes is each member's" ;;
-    no) bad "PrivateBin cannot read config/static/privatebin/conf.php and runs on its defaults: one limit between pastes for the whole household - chmod 644 it" ;;
+    no) bad "PrivateBin cannot read config/static/privatebin/conf.php and runs on its defaults: one limit between pastes for the whole household. chmod 644 it" ;;
     *) bad "could not look inside ${ctr[privatebin]}, so whether PrivateBin reads its configuration is unverified" ;;
   esac
 fi
@@ -569,7 +569,7 @@ if [[ -n "${published[it-tools]:-}" ]]; then
         "$(curl -s -m 10 "${it}/tools-filter.json")" != "$(cat config/static/it-tools/tools-filter.json)" ]]; then
     bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr, and its Short URL expander each URL to a public proxy: make up"
   elif [[ "${it_data}" != 200 ]] || curl -s -m 10 "${it}/iplookup.js" | grep -q 'cdn\.jsdelivr\.net'; then
-    bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}) - it runs an image not built from images/it-tools: make build, then make up"
+    bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}): it runs an image not built from images/it-tools: make build, then make up"
   else
     pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr or a URL to a public proxy"
   fi
@@ -592,33 +592,33 @@ if [[ -n "${published[convertx]:-}" ]]; then
   if [[ "${code} ${where:-}" == "302 "*/login ]]; then
     pass "ConvertX takes no account after its first: /register sends visitors to sign in"
   else
-    bad "ConvertX answered /register with ${code:-nothing}: anyone the gateway lets in can make an account - ACCOUNT_REGISTRATION must be false"
+    bad "ConvertX answered /register with ${code:-nothing}: anyone the gateway lets in can make an account. ACCOUNT_REGISTRATION must be false"
   fi
 fi
 # ConvertX runs soffice by name, and the stack mounts
 # config/static/convertx/soffice in /usr/local/bin, first on the image's PATH,
 # where it takes each LibreOffice conversion in turn on a lock. An image whose
 # PATH puts another soffice first passes it by, and one without flock, or
-# without the /usr/bin/soffice the wrapper runs, fails every document;
+# without the /usr/bin/soffice the wrapper runs, fails every document.
 # validate.sh sees none of it, as it never opens the image.
 if [[ -n "${ctr[convertx]:-}" ]]; then
   # shellcheck disable=SC2016  # the container's shell expands it
   wrapped="$(docker exec "${ctr[convertx]}" sh -c 'test "$(command -v soffice)" = /usr/local/bin/soffice && test -x /usr/local/bin/soffice && test -x /usr/bin/soffice && command -v flock >/dev/null && echo yes || echo no' 2>/dev/null)"
   case "${wrapped}" in
     yes) pass "ConvertX runs LibreOffice through config/static/convertx/soffice, one conversion at a time" ;;
-    no) bad "ConvertX does not run /usr/bin/soffice through config/static/convertx/soffice with flock, so documents converted together fail one of each pair, or every one fails - check its mount, its mode, the image's PATH, flock and /usr/bin/soffice" ;;
+    no) bad "ConvertX does not run /usr/bin/soffice through config/static/convertx/soffice with flock, so documents converted together fail one of each pair, or every one fails: check its mount, its mode, the image's PATH, flock and /usr/bin/soffice" ;;
     *) bad "could not look inside ${ctr[convertx]}, so whether ConvertX runs LibreOffice one conversion at a time is unverified" ;;
   esac
 fi
 
 # changedetection.io's API takes its key while the access-token check in its
-# Settings is ticked, as it is on a new datastore; unticked, it takes any
+# Settings is ticked, as it is on a new datastore. Unticked, it takes any
 # request at all (api/auth.py at 0.70.4).
 if [[ -n "${published[changedetection]:-}" ]]; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_APPS_HOST}:${published[changedetection]}/api/v1/watch")"
   case "${code}" in
     403) pass "changedetection.io's API refuses a request without its key" ;;
-    200) bad "changedetection.io's API answers without its key - in its Settings, API, tick the access token check" ;;
+    200) bad "changedetection.io's API answers without its key: in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
   # Its diff page's two scripts come from changedetection.io itself, not
@@ -627,7 +627,7 @@ if [[ -n "${published[changedetection]:-}" ]]; then
   cd_page="$(docker exec "${ctr[changedetection]}" grep -c 'cdn\.jsdelivr\.net' /app/changedetectionio/blueprint/ui/templates/diff.html 2>/dev/null)"
   cd_served="$(for f in html2canvas.min.js piexif.js; do curl -s -o /dev/null -w '%{http_code} ' -m 10 "${cd_static}/${f}"; done)"
   if [[ "${cd_page}" != 0 ]]; then
-    bad "changedetection.io's diff page asks jsDelivr for its scripts - it runs an image not built from images/changedetection: make build, then make up"
+    bad "changedetection.io's diff page asks jsDelivr for its scripts: it runs an image not built from images/changedetection: make build, then make up"
   elif [[ "${cd_served}" != "200 200 " ]]; then
     bad "changedetection.io answers its diff page's scripts ${cd_served:-not at all}, not 200 each"
   else
@@ -644,7 +644,7 @@ held="$(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -F " ${VM_APPS_HOS
 if [[ -z "${held}" ]]; then
   bad "${LAN_IF} does not hold ${VM_APPS_HOST}, the address Proxmox's firewall lets this VM send from"
 elif grep -qw dynamic <<<"${held}"; then
-  bad "${VM_APPS_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew - fix the address (docs/01-proxmox.md, section 1)"
+  bad "${VM_APPS_HOST} is a DHCP lease on ${LAN_IF}: Proxmox's firewall for this VM passes no DHCP, so it will not renew. Fix the address (docs/01-proxmox.md, section 1)"
 else
   pass "${VM_APPS_HOST} is fixed on ${LAN_IF}, as Proxmox's firewall for this VM requires"
 fi
@@ -667,7 +667,7 @@ if ! ip link show dev "${LAN_IF}" >/dev/null 2>&1; then
 elif [[ -z "${own6}" ]]; then
   pass "${LAN_IF} has no IPv6 address, so this VM sends nothing over IPv6"
 elif ! command -v ping >/dev/null; then
-  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified - apt install iputils-ping"
+  bad "ping is not installed, so whether IPv6 reaches the LAN from this VM is unverified: apt install iputils-ping"
 else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
@@ -698,13 +698,13 @@ done
 if pgrep -x docker-proxy >/dev/null; then
   bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
 else
-  pass "no docker-proxy - published ports keep the source address"
+  pass "no docker-proxy: published ports keep the source address"
 fi
 if nft list table inet apps >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
     pass "table inet apps is loaded and matches .env, as does /etc/nftables.conf, which nftables.service loads at boot"
   else
-    bad "the firewall, as loaded or as persisted, is not what .env renders - sudo ./scripts/firewall.sh:"
+    bad "the firewall, as loaded or as persisted, is not what .env renders: sudo ./scripts/firewall.sh:"
     printf '%s\n' "${fw_out}" | sed 's/^/      /'
   fi
 else
@@ -715,8 +715,8 @@ fi
 # The newest of backup.sh's finished archives, by the name it gives one only
 # once it is whole (APPS_ARCHIVE in lib.sh). Within 26 hours: the timer fires
 # nightly at 02:40, up to twenty minutes late, and a run may take two hours
-# (schedule.sh). A backup that fails alerts by itself; one that stopped
-# running - a timer disabled, a unit removed - alerts nothing, and this is
+# (schedule.sh). A backup that fails alerts by itself. One that stopped
+# running (a timer disabled, a unit removed) alerts nothing, and this is
 # where it shows.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${APPS_ARCHIVE}" -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
 if [[ -z "${newest}" ]]; then
@@ -727,7 +727,7 @@ else
   if (( $(date +%s) - ${stamp%.*} < 26 * 3600 )); then
     pass "the newest backup, ${archive}, is ${hours}h old"
   else
-    bad "the newest backup, ${archive}, is ${hours}h old: none has been made since - systemctl status apps-backup.timer apps-backup.service"
+    bad "the newest backup, ${archive}, is ${hours}h old: none has been made since. systemctl status apps-backup.timer apps-backup.service"
   fi
 fi
 # Its copy off the VM, by the marker backup-push.sh writes beside each
@@ -737,18 +737,18 @@ fi
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
   note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk, and goes with it (docs/05-operations.md, The copy off the VM)"
 elif [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
-  bad "BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no push is installed and nothing leaves the VM - set it, then make reload"
+  bad "BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no push is installed and nothing leaves the VM: set it, then make reload"
 else
   marker="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${APPS_ARCHIVE}.pushed" -printf '%f\n' 2>/dev/null | sort | tail -n 1)"
   if [[ -z "${marker}" ]]; then
-    bad "no archive has been copied off the VM - sudo make backup-push"
+    bad "no archive has been copied off the VM: sudo make backup-push"
   else
     made="$(stat -c %Y "${BACKUP_DEST}/${marker%.pushed}" 2>/dev/null || stat -c %Y "${BACKUP_DEST}/${marker}")"
     hours=$(( ($(date +%s) - made) / 3600 ))
     if (( $(date +%s) - made < 28 * 3600 )); then
       pass "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old"
     else
-      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed - systemctl status apps-backup-push.timer apps-backup-push.service"
+      bad "the newest archive copied off the VM, ${marker%.pushed}, is ${hours}h old: the last push did not run, or failed. systemctl status apps-backup-push.timer apps-backup-push.service"
     fi
   fi
 fi
@@ -785,7 +785,7 @@ if [[ -x "${baseline}" ]]; then
     (( checked )) || bad "tools/host-health.sh --check printed nothing, so the host's resources are unchecked"
   fi
 else
-  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked - git -C ${ROOT}/.. sparse-checkout add tools"
+  bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked: git -C ${ROOT}/.. sparse-checkout add tools"
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:

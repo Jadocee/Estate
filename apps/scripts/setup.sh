@@ -86,7 +86,7 @@ step_preflight() {
     echo "docker compose (v2) is missing." >&2; return 1
   fi
   # compose.yaml is made of include: entries, each with its env_file, and
-  # 2.20.3 is the release Docker's guide to the include element names; its
+  # 2.20.3 is the release Docker's guide to the include element names. Its
   # Compose file reference gives 2.20.0.
   if ! python3 - "${v}" <<'VER'
 import re, sys
@@ -124,12 +124,12 @@ VER
 
 # Both secrets here sign something short-lived and are bound to nothing an
 # app has stored: SEARXNG_SECRET signs the image proxy's links, and a new one
-# breaks only the thumbnails of a results page already open;
+# breaks only the thumbnails of a results page already open.
 # CONVERTX_JWT_SECRET signs ConvertX's sign-in cookie, and a new one signs
 # everyone out. So each is generated whenever it is empty, without the check
 # media/ makes for a secret an app's state was created with. A secret
-# added here later that IS bound to state - a database password, a key that
-# encrypts stored data - must stop instead, as media's step_env does, naming
+# added here later that IS bound to state: a database password, a key that
+# encrypts stored data: must stop instead, as media's step_env does, naming
 # the way out.
 step_env() {
   load_env .env
@@ -146,7 +146,7 @@ GEN
   }
   put() {
     local key="$1" value="$2"
-    # In the environment, which /proc shows only to this account and root; as
+    # In the environment, which /proc shows only to this account and root. As
     # an argument, every local account could read it while python ran.
     PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
 import os, sys
@@ -193,7 +193,7 @@ step_stack() {
   # The images made here over upstream's (images/): pulled from the estate's
   # registry where CI published them for exactly these files and this
   # .env's DOMAIN, else built here (tools/images.sh), and built here where
-  # tools/ is not checked out; the pull above passes over them. Every time,
+  # tools/ is not checked out. The pull above passes over them. Every time,
   # not once: a tag names the upstream release, not the packages or the
   # origin it was built with, and a pull or a build that nothing changed
   # takes seconds.
@@ -234,7 +234,7 @@ step_stack() {
   # would then live in .env, and the gateway's sign-in already keeps the
   # page to the household. From this host the published port is reached
   # without crossing the forward chain, and directly, as smoke.sh reaches it:
-  # a proxy in the operator's environment - the Pi's Squid, say, set for apt -
+  # a proxy in the operator's environment. The Pi's Squid, say, set for apt -
   # would answer in ConvertX's place, and the window would pass unsaid.
   if profile_on convert; then
     local answer

@@ -1,13 +1,13 @@
 # profile: declutter
-# Rendered by scripts/render.sh on every `up`; edit this template, not the
+# Rendered by scripts/render.sh on every `up`. Edit this template, not the
 # output. A client named here that does not answer is skipped, with a warning
-# at every cycle - which is why each optional one is guarded by its profile.
+# at every cycle, which is why each optional one is guarded by its profile.
 general:
   log_level: INFO
   test_run: ${DECLUTTARR_TEST_RUN}
   timer: 10
   # A private tracker counts ratio and seeding time against the account, and
-  # removing a torrent early there earns a hit-and-run. Tag it instead;
+  # removing a torrent early there earns a hit-and-run. Tag it instead.
   # remove_done_seeding takes it once qBittorrent stops it at the Seed Ratio
   # its indexer gave it (docs/03-services.md, seeding).
   private_tracker_handling: obsolete_tag

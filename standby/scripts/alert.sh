@@ -28,7 +28,7 @@ UNIT="${1:?usage: alert.sh <failed-unit-name>}"
 STATE_DIR=/var/lib/standby-alert
 
 if [[ -z "${ALERT_URL:-}" ]]; then
-  logger -t standby-alert "unit ${UNIT} failed but ALERT_URL is unset — nothing sent"
+  logger -t standby-alert "unit ${UNIT} failed but ALERT_URL is unset: nothing sent"
   echo "ALERT_URL is unset; ${UNIT} failed and nobody was told." >&2
   exit 1
 fi
@@ -40,10 +40,10 @@ result="${MONITOR_SERVICE_RESULT:-$(systemctl show -p Result --value "${UNIT}" 2
 status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNIT}" 2>/dev/null)}"
 
 # standby-watch runs every five minutes, and a Pi 4 `make restart` or
-# `make update` hands DNS_VIP here for a minute or two. One failure is that; two
+# `make update` hands DNS_VIP here for a minute or two. One failure is that. Two
 # in a row is a takeover that lasted five to ten minutes, which is worth waking
 # someone for. Once reported, a takeover that goes on is re-reported hourly
-# rather than every five minutes; a delivery that failed is retried on the next
+# rather than every five minutes. A delivery that failed is retried on the next
 # run, so a WAN blip delays the alert rather than losing it.
 # The smoke test runs daily and legitimately fails once after a reboot or an
 # image bump, so a second consecutive day is what gets reported. A container
@@ -63,7 +63,7 @@ case "${UNIT}" in
     meaning="this standby holds DNS_VIP (the Pi 4 is down, unhealthy or handed over), holds it while the Pi still answers (a split-brain, the Pi's Unbound or clock failing, or a handover: the watch's journal says which), or its keepalived is not running cleanly"
     ;;
   # The heartbeat fails only when HEARTBEAT_URL could not be told, every five
-  # minutes. One miss is a blip on the way out; two in a row is a ping that is
+  # minutes. One miss is a blip on the way out. Two in a row is a ping that is
   # not arriving, which a deleted or mistyped check never pages for.
   standby-heartbeat.service)
     threshold=2
@@ -95,7 +95,7 @@ count=$(( $(cat "${counter}" 2>/dev/null || echo 0) + 1 ))
 echo "${count}" > "${counter}" 2>/dev/null || true
 
 if [[ "${count}" -lt "${threshold}" ]]; then
-  logger -t standby-alert "${UNIT} failed (${count}/${threshold}) — holding"
+  logger -t standby-alert "${UNIT} failed (${count}/${threshold}): holding"
   exit 0
 fi
 
@@ -104,7 +104,7 @@ if [[ "${repeat_secs}" -gt 0 ]]; then
   last="$(cat "${sent}" 2>/dev/null || echo 0)"
   [[ "${last}" =~ ^[0-9]+$ ]] || last=0
   if (( now - last < repeat_secs )); then
-    logger -t standby-alert "${UNIT} still failing (${count} in a row) — reported at $(date -d "@${last}" +%H:%M), reminding hourly"
+    logger -t standby-alert "${UNIT} still failing (${count} in a row): reported at $(date -d "@${last}" +%H:%M), reminding hourly"
     exit 0
   fi
 fi
@@ -140,7 +140,7 @@ else
   # Exiting non-zero at least leaves standby-alert@<unit>.service in the failed
   # state, so `systemctl list-units --failed 'standby-*'` shows the alert path
   # broke rather than showing nothing at all.
-  logger -t standby-alert "FAILED to report ${UNIT} failure — check ALERT_URL"
+  logger -t standby-alert "FAILED to report ${UNIT} failure: check ALERT_URL"
   echo "could not reach ALERT_URL; ${UNIT} failed and the alert did not send." >&2
   exit 1
 fi

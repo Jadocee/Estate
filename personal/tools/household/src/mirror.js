@@ -3,8 +3,8 @@
 // two accounts agree.
 //
 // A share is entered once, by whoever paid, and split by their own budget's
-// rule, or by this run when it was categorised after its import (split.js);
-// without the mirror, the other would have to type their half of it into
+// rule, or by this run when it was categorised after its import (split.js).
+// Without the mirror, the other would have to type their half of it into
 // their IOU account by hand. One way at a time, A's shares into B and B's
 // into A, then the check: the two balances sum to zero, but for a
 // settlement only one of them has imported yet (ledger.js, compare). Any
@@ -95,7 +95,7 @@ export async function mirror(config, { dryRun }) {
   if (dryRun) stateA.balance += splitA.delta + intoA.delta;
 
   // Someone who changed A's shares while the run was in B leaves B a step
-  // behind until the next run; that is no drift, and is not called one.
+  // behind until the next run. That is no drift, and is not called one.
   if (!dryRun && !sameShares(fromA.shares, stateA.shares)) {
     log.note(`${a.name}'s shares changed during this run; the next run copies them and checks the two accounts`);
     return;

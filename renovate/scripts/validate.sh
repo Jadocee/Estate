@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Pre-flight checks. Run before every change, not just the first; setup.sh
+# Pre-flight checks. Run before every change, not just the first. setup.sh
 # runs it before it touches the host.
 #
 # Every check here enforces something AGENTS.md records, and each one can
 # fail: a check that could not run says so and never counts as a pass. Do not
-# disable a check to make a change pass; change the check, and say why in
+# disable a check to make a change pass. Change the check, and say why in
 # AGENTS.md.
 #
 # The apps VM's checks of .env and of the firewall, where this VM keeps the
@@ -40,7 +40,7 @@ nl=$'\n'
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
-[[ -f .env ]] || { bad ".env is missing - cp .env.example .env, then fill it in"; exit 1; }
+[[ -f .env ]] || { bad ".env is missing: cp .env.example .env, then fill it in"; exit 1; }
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
@@ -48,7 +48,7 @@ command -v python3 >/dev/null || { bad "python3 is required for the checks below
 # Compose reads more than KEY=value, and load_env reads nothing else. A quoted
 # value, whitespace around it or around '=', a ' #' comment, a carriage return
 # or an 'export' is one value in every container and another, or none, in
-# every script - the gateway's validate.sh makes the same check for the same
+# every script: the gateway's validate.sh makes the same check for the same
 # reason. '$' is refused outright: Compose interpolates it and load_env does
 # not.
 envsyntax="$(python3 -I - .env <<'ENVPY'
@@ -86,7 +86,7 @@ if [[ "${envsyntax}" == CLEAN ]]; then
 elif [[ "${envsyntax}" == STOPPED ]]; then
   bad "the check of .env's lines stopped on the error above, so they were NOT checked"
 else
-  bad ".env has lines Compose and the scripts read differently - write each as KEY=value, unquoted:"
+  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -151,7 +151,7 @@ token = env.get("RENOVATE_TOKEN", "")
 if token and not re.fullmatch(os.environ["RENOVATE_TOKEN_FORM"], token):
     fail("RENOVATE_TOKEN is not a GitHub token as GitHub writes one: github_pat_..., or ghp_... for a classic one")
 elif token.startswith("ghp_"):
-    note("RENOVATE_TOKEN is a classic token, which reaches every repository its account can; a fine-grained "
+    note("RENOVATE_TOKEN is a classic token, which reaches every repository its account can. A fine-grained "
          "one on this repository alone is what docs/02-install.md asks for")
 
 level = env.get("RENOVATE_LOG_LEVEL", "")
@@ -223,9 +223,9 @@ fi
 # namespace, as the apps VM's validate.sh checks its own.
 nft_file="${work}/real/nftables/renovate.nft"
 if [[ ! -f "${nft_file}" ]]; then
-  bad "the firewall did not render - its syntax was NOT checked"
+  bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
-  note "nft is not installed here - the firewall's syntax was NOT checked"
+  note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
     nft_out="$(unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
@@ -238,13 +238,13 @@ else
   fi
   case "${nft_rc}" in
     0) pass "the firewall parses (nft -c)" ;;
-    200) note "the firewall's syntax was NOT checked - nft -c needs root, a user namespace or sudo" ;;
+    200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
 fi
 
 # What the rendered table must say, in the order it must say it. The apps
-# VM walks its table over every flow; this one has two chains of a few
+# VM walks its table over every flow. This one has two chains of a few
 # rules, held to their text and order: the one service in is SSH from the
 # Pi and the admin range, and docker0 reaches the resolvers' 53, then
 # nothing at home, then HTTPS, then nothing.
@@ -352,7 +352,7 @@ if ! grep -qxE '      RENOVATE_TOKEN:' compose.yaml; then
   bad "compose.yaml does not take RENOVATE_TOKEN from run.sh's environment as a bare key, so the token would be written somewhere"
 fi
 if ! docker compose version >/dev/null 2>&1; then
-  note "docker compose is not installed - compose.yaml was NOT checked"
+  note "docker compose is not installed: compose.yaml was NOT checked"
 else
   if config="$(docker compose --profile job config --format json 2>&1)"; then
     composecheck="$(python3 -I -c '
@@ -414,11 +414,11 @@ fi
 
 # --- the schedule -----------------------------------------------------------
 # Monday's first six hours in Sydney are when renovate.json5 lets the week's
-# digest refresh be proposed; a run outside them never proposes it. The
+# digest refresh be proposed. A run outside them never proposes it. The
 # timer's time, its weekday and its zone are held to renovate.json5's.
 json5=../renovate.json5
 if [[ ! -f "${json5}" ]]; then
-  note "../renovate.json5 is absent - the run's time was NOT checked against Renovate's schedule"
+  note "../renovate.json5 is absent: the run's time was NOT checked against Renovate's schedule"
 else
   sched="$(RUN_AT="${RENOVATE_RUN_AT}" python3 -I - "${json5}" <<'SCHED'
 import os, re, sys
@@ -450,7 +450,7 @@ SCHED
 fi
 if command -v systemd-analyze >/dev/null; then
   if next="$(systemd-analyze calendar "${RENOVATE_RUN_AT}" 2>&1)"; then
-    pass "systemd reads the run's time; next: $(sed -n 's/^ *Next elapse: //p' <<<"${next}" | head -n1)"
+    pass "systemd reads the run's time. Next: $(sed -n 's/^ *Next elapse: //p' <<<"${next}" | head -n1)"
   else
     bad "systemd cannot read the run's time '${RENOVATE_RUN_AT}':"
     printf '%s\n' "${next}" | sed 's/^/      /' | head -3
@@ -464,7 +464,7 @@ fi
 # a second Renovate beside this one's, each pushing over the other's work.
 workflow=../.github/workflows/renovate.yml
 if [[ ! -f "${workflow}" ]]; then
-  note "${workflow} is absent - that it runs by hand alone was NOT checked"
+  note "${workflow} is absent: that it runs by hand alone was NOT checked"
 else
   wf="$(python3 -I - "${workflow}" "${json5}" <<'WF'
 import os, re, sys
@@ -523,7 +523,7 @@ if command -v shellcheck >/dev/null; then
     bad "shellcheck:"; printf '%s\n' "${sc}" | sed 's/^/      /'
   fi
 else
-  note "shellcheck is not installed - the scripts were only parsed"
+  note "shellcheck is not installed: the scripts were only parsed"
 fi
 # A script nobody runs is worse than none: each is a setup.sh step, a unit
 # schedule.sh installs, or a tool listed here as run by hand.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Jellyfin's pinned plugins, besides single sign-on's (jellyfin-sso.sh):
-#   Intro Skipper - finds each episode's intro, recap, preview and credits by
+#   Intro Skipper. Finds each episode's intro, recap, preview and credits by
 #                   their audio and black frames, and records them as Jellyfin's
 #                   own media segments, which its clients then offer to skip
 #
@@ -73,7 +73,7 @@ if [[ "${wanted}" == true ]]; then
     *) fail=1 ;;
   esac
   # Its audio analysis fingerprints with Chromaprint, which Jellyfin's own
-  # FFmpeg carries; without it, every analysis fails at once.
+  # FFmpeg carries. Without it, every analysis fails at once.
   # Docker counts a paused container, or one in a restart loop, as running, and
   # refuses it exec (daemon/exec.go, getActiveContainer).
   rc=0
@@ -93,7 +93,7 @@ else
   if (( ${#present[@]} == 0 )); then
     echo "OK    Intro Skipper is not installed, as JELLYFIN_INTRO_SKIPPER=false declares"
   elif [[ "${mode}" == check ]]; then
-    echo "FAIL  Intro Skipper is installed, and JELLYFIN_INTRO_SKIPPER=false - make plugins"
+    echo "FAIL  Intro Skipper is installed, and JELLYFIN_INTRO_SKIPPER=false: make plugins"
     fail=1
   # As Jellyfin's account, from the plugins directory's parent, as
   # jellyfin_plugin removes a version: that account owns the tree, so the
@@ -103,7 +103,7 @@ else
     echo "SET   removed Intro Skipper, as JELLYFIN_INTRO_SKIPPER=false declares"
     restart=1
   else
-    echo "FAIL  Intro Skipper could not be removed from ${plugins} as Jellyfin's account; nothing else was tried"
+    echo "FAIL  Intro Skipper could not be removed from ${plugins} as Jellyfin's account. Nothing else was tried"
     fail=1
   fi
 fi
@@ -189,7 +189,7 @@ while todo:
 for entry in sorted(found):
     print("FAIL  Jellyfin's plugins directory holds %s" % entry)
 if found:
-    print("      only %s and configurations, with no assembly or link in it, belong in %s; nothing was removed"
+    print("      only %s and configurations, with no assembly or link in it, belong in %s. Nothing was removed"
           " (docs/05-operations.md)" % (", ".join(sorted(pinned) + [".jellyfin-plugin"]), here))
     sys.exit(1)
 print("OK    beside the pinned plugins, Jellyfin's plugins directory holds only what Jellyfin keeps there itself")
@@ -234,7 +234,7 @@ def call(path):
             if time.monotonic() > deadline:
                 raise
         if not said:
-            print("      Jellyfin is not answering yet; waiting up to two minutes for its API", file=sys.stderr)
+            print("      Jellyfin is not answering yet. Waiting up to two minutes for its API", file=sys.stderr)
             said = True
         time.sleep(5)
 
@@ -254,7 +254,7 @@ if env["WANTED"] == "false":
           else "OK    Jellyfin lists no Intro Skipper")
     sys.exit()
 if not found:
-    print("FAIL  Jellyfin does not list Intro Skipper; its log says why: docker compose logs jellyfin")
+    print("FAIL  Jellyfin does not list Intro Skipper. Its log says why: docker compose logs jellyfin")
     sys.exit()
 status, version = found[0].get("Status"), found[0].get("Version")
 if status == "Active" and version == env["VERSION"]:

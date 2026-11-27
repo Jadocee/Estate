@@ -10,12 +10,12 @@
 #
 # AGENTS.md §7.11: eight rendered enumerations treat presence on ${LAN_SUBNET}
 # as a credential, and nothing recorded who held it or could notice a new
-# holder. This is the record. It does not decide membership - the router's DHCP
-# does that - it reports it, and says what each address is thereby entitled to.
+# holder. This is the record. It does not decide membership: the router's DHCP
+# does that: it reports it, and says what each address is thereby entitled to.
 #
 # The grants are PARSED from the templates, never hardcoded here. A second copy
 # of that list would drift from the first, which is the failure this repository
-# keeps finding; if someone widens `lan-only`, the next run says so because it
+# keeps finding. If someone widens `lan-only`, the next run says so because it
 # read the file. The firewall's are every rule in the nftables ruleset that
 # admits by source, so a new one is listed without an edit here. They are read
 # as render.sh renders them with this .env, so a new variable or a literal
@@ -70,14 +70,14 @@ skip() { printf 'SKIP  %s\n' "$1"; skipped+=("$1"); return 0; }
 need() { command -v "$1" >/dev/null 2>&1; }
 
 # One line per sighting: address <TAB> source <TAB> detail. The same address
-# from several sources is several lines; the report merges them, and keeping
+# from several sources is several lines. The report merges them, and keeping
 # them separate is what lets it say HOW a device was seen.
 SIGHTINGS="${WORK}/sightings.tsv"
 : > "${SIGHTINGS}"
 
 # ---------------------------------------------------------------------------
-# AdGuard. The richest source by far - it is the one thing on this host that
-# every compliant device talks to - and the one most likely to be unreachable,
+# AdGuard. The richest source by far: it is the one thing on this host that
+# every compliant device talks to, and the one most likely to be unreachable,
 # since it needs the admin credentials. It is asked at the container's address
 # on gw_dns, as adguard-filters.sh explains: through Traefik, a connection from
 # this host arrives from the bridge's address, and lan-only refuses it.
@@ -96,11 +96,11 @@ if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
 fi
 
 if [[ -z "${ADGUARD_USER:-}" || -z "${ADGUARD_PASSWORD:-}" ]]; then
-  skip "AdGuard — no credentials, so the devices that only ever resolve are invisible to this run"
+  skip "AdGuard: no credentials, so the devices that only ever resolve are invisible to this run"
 elif ! need curl; then
-  skip "AdGuard — curl is not installed"
+  skip "AdGuard: curl is not installed"
 elif [[ -z "${ADGUARD_URL:-}" ]]; then
-  bad "AdGuard — gw-adguardhome is not running on gw_dns, so the inventory below is missing its main source"
+  bad "AdGuard: gw-adguardhome is not running on gw_dns, so the inventory below is missing its main source"
 else
   COOKIES="${WORK}/cookies"
   # The credentials travel through the environment and a pipe, never argv, where
@@ -112,7 +112,7 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
       -H 'Content-Type: application/json' --data-binary @- \
       "${ADGUARD_URL}/control/login" 2>/dev/null)"
   if [[ "${login_code}" != "200" ]]; then
-    bad "AdGuard login returned ${login_code} (403: wrong ADGUARD_USER or ADGUARD_PASSWORD, 429: blocked after five failures) — the inventory below is missing its main source"
+    bad "AdGuard login returned ${login_code} (403: wrong ADGUARD_USER or ADGUARD_PASSWORD, 429: blocked after five failures). The inventory below is missing its main source"
   else
     agh() { curl -sS --max-time 30 -b "${COOKIES}" "${ADGUARD_URL}$1" 2>/dev/null; }
     agh /control/clients > "${WORK}/clients.json"
@@ -133,7 +133,7 @@ clients = load(clients_raw)
 stats = load(stats_raw)
 
 # Persistent clients: the ones an operator deliberately named. `ids` may hold an
-# address, a CIDR, a MAC or a ClientID - only an address identifies a host here.
+# address, a CIDR, a MAC or a ClientID, only an address identifies a host here.
 for c in clients.get("clients") or []:
     for ident in c.get("ids") or []:
         print("%s\tadguard-client\t%s" % (ident, c.get("name") or "-"))
@@ -154,18 +154,18 @@ AGHPY
     then
       pass "AdGuard answered: $(grep -c 'adguard-' "${SIGHTINGS}") sightings across clients, auto-clients and stats"
     else
-      bad "AdGuard answered but its response could not be parsed — see the error above"
+      bad "AdGuard answered but its response could not be parsed: see the error above"
     fi
   fi
 fi
 
 # ---------------------------------------------------------------------------
 # The Pi's own neighbour table. Only devices that have exchanged traffic with
-# the Pi appear, which is a small set by design - but it is the only source
+# the Pi appear, which is a small set by design, but it is the only source
 # that yields a MAC, and a MAC survives a DHCP lease changing.
 # ---------------------------------------------------------------------------
 if ! need ip; then
-  skip "neighbour table — iproute2 is not installed"
+  skip "neighbour table: iproute2 is not installed"
 else
   ip -4 neigh show 2>/dev/null |
     awk '/lladdr/ {print $1 "\tneighbour\t" $5}' >> "${SIGHTINGS}"
@@ -173,7 +173,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# WireGuard peers. They are not on ${LAN_SUBNET}; ${WG_SUBNET} is in the grants
+# WireGuard peers. They are not on ${LAN_SUBNET}. ${WG_SUBNET} is in the grants
 # the household's routes need, and in admin-only only as WG_ADMIN_SUBNET.
 # ---------------------------------------------------------------------------
 # wg-easy runs in the host's network namespace, so the wg in its own image reads
@@ -187,12 +187,12 @@ elif need docker; then
   wg_show=(timeout 20 docker exec gw-wg-easy wg show wg0 allowed-ips)
 fi
 if [[ ${#wg_show[@]} -eq 0 ]]; then
-  skip "WireGuard peers — needs root and the wg tool, or docker to ask gw-wg-easy"
+  skip "WireGuard peers: needs root and the wg tool, or docker to ask gw-wg-easy"
 # A failed read is not an empty one: with wg-easy down there is no wg0, and
 # reading that as "no peers configured" would drop every peer from the report.
 elif ! wg_out="$("${wg_show[@]}" 2>"${WORK}/wg.err" </dev/null)"; then
   wg_err="$(head -n1 "${WORK}/wg.err")"
-  skip "WireGuard peers — '${wg_show[*]}' failed${wg_err:+: ${wg_err}}"
+  skip "WireGuard peers: '${wg_show[*]}' failed${wg_err:+: ${wg_err}}"
 else
   peers="$(printf '%s\n' "${wg_out}" |
            awk '{for (i=2; i<=NF; i++) if ($i ~ /\//) {split($i, a, "/"); print a[1] "\twireguard\tpeer " substr($1,1,8) "..."}}')"
@@ -293,13 +293,13 @@ def nft_set(text, name):
 def nft_grants():
     # Every rule in the ruleset dmz-setup.sh loads that admits by source: an
     # accept naming one, and a drop or reject of every source outside one,
-    # which leaves the rules after it to that range - the LAN's gate on
+    # which leaves the rules after it to that range. The LAN's gate on
     # Traefik. Each is listed by the set it names, or by its chain where the
-    # rule lists the addresses itself; a hand-kept list of sets missed
+    # rule lists the addresses itself. A hand-kept list of sets missed
     # lan_nets. Any other rule naming a source must drop, reject or masquerade
-    # it. One this cannot read - a negated accept, a jump, a verdict map, a
+    # it. One this cannot read: a negated accept, a jump, a verdict map, a
     # comparison by order, a rule split over lines or added from outside its
-    # chain - could hide a grant, so it fails the parse. An accept by interface
+    # chain: could hide a grant, so it fails the parse. An accept by interface
     # names no range and is not listed, so a peer's line omits what wg0's own
     # accepts give it: AdGuard, Traefik and the internet. Nor is a drop
     # of every source outside a range that matches nothing but the interface,
@@ -431,7 +431,7 @@ if broken:
     for b in broken:
         print("        %s" % b)
     print("      The grant columns below would understate what an address holds, so they are")
-    print("      not printed. A template's shape changed; fix the parse in this script.")
+    print("      not printed. A template's shape changed. Fix the parse in this script.")
     sys.exit(1)
 
 # --- merge the sightings ------------------------------------------------------
@@ -473,7 +473,7 @@ if mode == "baseline":
         print("\nBaseline written: %d addresses at %s" % (len(current), baseline_path))
         print("Later runs report what has appeared or gone since.")
     except Exception as exc:                       # noqa: BLE001
-        print("FAIL  could not write the baseline (%s) — run with sudo" % exc)
+        print("FAIL  could not write the baseline (%s): run with sudo" % exc)
         sys.exit(1)
     sys.exit(0)
 
@@ -485,7 +485,7 @@ def order(addr):
     return (where(addr) or "zz", ip.version, int(ip))
 
 label_w = max((len(a) for a in current), default=8)
-print("\nInventory — %d addresses" % len(current))
+print("\nInventory: %d addresses" % len(current))
 if not current:
     print("  nothing was seen at all. With AdGuard skipped above that is expected, not reassuring.")
 
@@ -496,13 +496,13 @@ for addr in sorted(current, key=order):
     print("\n  %-*s  %-22s %s" % (label_w, addr, name[:22], "in ${%s}" % zone if zone else "outside every declared subnet"))
     print("      seen by: %s" % ", ".join("%s (%s)" % (s, d) for s, d in sorted(rec["sources"].items())))
     held = grants_for(addr)
-    print("      grants:  %s" % (", ".join(held) if held else "none — no grant's range contains it"))
+    print("      grants:  %s" % (", ".join(held) if held else "none: no grant's range contains it"))
 
 # --- what changed -------------------------------------------------------------
 baseline = pathlib.Path(baseline_path)
 if not baseline.exists():
     print("\nNo baseline yet. Record one with --baseline, and later runs will report")
-    print("what has appeared since — which is the half of §7.11 a list alone does not close.")
+    print("what has appeared since, which is the half of §7.11 a list alone does not close.")
 else:
     known = {l.strip() for l in baseline.read_text().splitlines() if l.strip()}
     new, gone = sorted(current - known), sorted(known - current)
@@ -528,14 +528,14 @@ fi
 echo
 echo "What this cannot see"
 echo "  The Pi is not the LAN's default gateway, so LAN traffic never crosses it."
-echo "  Every source above is a device volunteering something — a DNS query, a packet"
+echo "  Every source above is a device volunteering something: a DNS query, a packet"
 echo "  addressed to the Pi, a VPN handshake. A device that does none of those is"
 echo "  absent from this list and present on the LAN, holding every grant shown above."
-echo "  Nothing on this host can close that gap; only the router sees the segment."
+echo "  Nothing on this host can close that gap. Only the router sees the segment."
 
 if [[ ${#skipped[@]} -gt 0 ]]; then
   echo
-  echo "${#skipped[@]} source(s) did not run — the inventory is narrower than it looks:"
+  echo "${#skipped[@]} source(s) did not run: the inventory is narrower than it looks:"
   printf '  - %s\n' "${skipped[@]}"
 fi
 
