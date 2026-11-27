@@ -27,10 +27,10 @@ the three fixed addresses, and no other address at home. "None" means
 or an internal network, from which nothing leaves at all. `PUID:PGID` is the
 stack's account, `personal`, 2000:2000 by default. 33 is the images'
 www-data. AGENTS.md section 5 says why each runs as it does. No service here
-uses Docker's default bridge, `docker0`: it carries a container run by hand,
-for troubleshooting, and the household job's build, and reaches
-`DNS_SERVERS` on 53 and the internet, as `personal_direct` does, and
-nothing else at home, not even the Pi's 443.
+leaves as the account's own sockets outside the declared networks: those
+carry a container run by hand, for troubleshooting, and the household job's
+build, through pasta, and the VM's output chain holds them to `DNS_SERVERS`
+on 53, the Pi's 443 and the internet, and nothing else at home.
 
 ## Reaching one service from another
 
@@ -211,8 +211,9 @@ your browser also asks GitHub for openGym's releases, and Hevy's API when
 you import from it. Those leave from your device, not the VM.
 
 **The household job.** Not a service that runs: `scripts/household.sh`, its
-`make` targets and `personal-household.timer` run it with
-`docker compose --profile jobs run --rm --no-deps`, once Actual is healthy.
+`make` targets and `personal-household.timer` run it once, a container of
+the `jobs` profile's service removed when it ends (`stack_run`,
+../tools/podman.sh), once Actual is healthy.
 It reads and writes both partners' budgets with the session of its own
 Authentik account, `actual-bot`, an ordinary user both partners have given
 access. `CONFIG_ROOT/household` keeps its copy of each budget, which the

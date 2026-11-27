@@ -6,7 +6,7 @@ saw, mirrors each partner's shares into the other's IOU account, and says who
 owes whom. docs/06-household.md is the whole of it for the people who use it.
 This file is for changing it.
 
-On the VM it runs only through `scripts/household.sh`, as the Compose service
+On the VM it runs only through `scripts/household.sh`, as the service
 `household` in `stacks/budget.yaml`, image `personal-household:<version>`,
 built from this directory. The same image's second entrypoint,
 `src/up-fetch.js`, is the service `up-fetch`, which reads Up's API on
@@ -62,8 +62,12 @@ has it, the local day, a hold settling at another amount, a row typed by
 hand matched, split lines stamped before an import, a deleted row kept
 deleted, the balance check, a dry run, and the feed before the mirror.
 
-Both need Docker and Node 22 or later, 26 being the image's, and remove
-their containers when done, or when Ctrl-C or SIGTERM ends the run. `.npmrc`
+Both need Podman and Node 22 or later, 26 being the image's, and remove
+their containers when done, or when Ctrl-C or SIGTERM ends the run. Run
+rootless, each container is given the caller's own IDs (`--userns
+keep-id`), so what the job writes to the work directory is the caller's.
+`HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 passed
+under rootless Podman 5.4.2 on 2026-11-27 (docs/records.md). `.npmrc`
 keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
 binary needs no build, so no Python or compiler is needed either:
 
@@ -73,7 +77,7 @@ cd tools/household && npm ci && npm test
 
 `HOUSEHOLD_TEST_IMAGE=personal-household:<version> npm test` runs each step
 in the built image instead, read-only, with every capability dropped, as
-Compose runs it. `up-fetch` there runs on the host's network, where the
+the stack runs it. `up-fetch` there runs on the host's network, where the
 stand-in listens. `HOUSEHOLD_TEST_SERVER_IMAGE` overrides the server's image,
 and `HOUSEHOLD_TEST_PREFIX` the test container's name.
 

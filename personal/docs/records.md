@@ -2144,3 +2144,16 @@ every run.
   rebuild was read for its versions alone. `validate.sh --strict --pull`
   under Compose 5.8.1 in Ubuntu 26.04: exit 0, 16 OK, no FAIL. Not run:
   on this VM, or with Monica's or Ghostfolio's data.
+
+- **The household job's tests under Podman, on 2026-11-27**, with the move
+  to Podman (the estate's docs/podman.md). The tests now run their
+  containers with Podman unless `HOUSEHOLD_TEST_ENGINE` names another, each
+  rootless one given the caller's own IDs with `--userns keep-id`, and the
+  test server's tmpfs owned by its user with `U`, as Podman refuses the
+  `uid=` and `gid=` Docker took ("unknown mount option"). Run in a Debian
+  13 test host under systemd, as an account of UID 2000, rootless, on
+  Podman 5.4.2 with actual-server 26.11.0: `node --test`, all 52 passed,
+  and no container was left. A one-off with `--userns keep-id`, joined to
+  another container's network namespace as the image-based run joins the
+  server's, reached it and wrote its file as the caller's own UID. Not run:
+  the steps in the built image, `HOUSEHOLD_TEST_IMAGE`, or on this VM.

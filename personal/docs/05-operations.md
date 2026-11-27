@@ -67,10 +67,11 @@ back, the job's copies go (docs/06-household.md, section 9). Wallos stays at
 5.8.2 or later, the first release that refuses a posted password on the
 server.
 
-A pull that adds a variable Compose requires stops every Compose command,
-the household timer's, `make smoke`'s and a restore's included, until `.env`
-holds it: Compose interpolates every stack file whatever the profiles. After
-such a pull, run `make reload` first, whose `env` step generates a secret it
+A pull that adds a variable the stacks require stops every command that
+renders them, the household timer's, `make smoke`'s and a restore's
+included, until `.env` holds it: `tools/quadlet.py` reads every stack file
+whatever the profiles, as Compose did. After such a pull, run `make reload`
+first, whose `env` step generates a secret it
 can, or put in the value the message names. The household job's image is
 built again by `make household` and by the `stack` step of `make reload`,
 never by `make update`.
@@ -105,11 +106,10 @@ each is written to a temporary name, flushed and renamed over the last, so tar
 reads one whole, though two of them may be a moment apart.
 
 A database server that is not running fails the backup: Ghostfolio's always,
-Monica's while `people` is on, a Docker that will not start included. Its
-data directory is never copied as files, so the archive would hold nothing of
-it. Until a backup passes again, what changed since the newest archive is in
-none. With `people` off, a stopped Monica database is noted, and its data is
-in no archive from then on.
+Monica's while `people` is on. Its data directory is never copied as files,
+so the archive would hold nothing of it. Until a backup passes again, what
+changed since the newest archive is in none. With `people` off, a stopped
+Monica database is noted, and its data is in no archive from then on.
 
 `BACKUP_AGE_RECIPIENT` is required, and `make validate` fails it empty or
 mistyped. On a night `backup.sh` cannot encrypt `.env` (the recipient
@@ -169,8 +169,8 @@ starts the stack, removes its record, starts the household timer again, and
 names the tree it set aside: remove that once the apps are checked.
 
 A restore that stops before moving `CONFIG_ROOT` (refused for a run of the
-household job, a `docker compose down` that failed, a container still
-running after it) has changed nothing in the tree, and starts the household
+stack's jobs, a stop of the stack that failed, a container still running
+after it) has changed nothing in the tree, and starts the household
 timer again as it leaves. The last has stopped the rest of the stack, and
 says so: `make up` starts it again.
 
@@ -263,8 +263,8 @@ the compromise.
 
 | Timer | When | Runs | Bound |
 |---|---|---|---|
-| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours. It starts without Docker, which only the dumps need |
-| `personal-backup-push.timer` | nightly at 03:50, likewise. With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours. It needs the network, not Docker |
+| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |
+| `personal-backup-push.timer` | nightly at 03:50, likewise. With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours. It needs the network, not the account's session |
 | `personal-offbox-verify.timer` | the 1st and the 15th at 11:00, likewise. With the push | `../tools/offbox-verify.sh` | 1 hour |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
@@ -281,8 +281,8 @@ clear of the apps VM's backup at about 02:40 and the media VM's at about
 push's starts after the apps VM's own push, 03:30 to 03:50, which shares
 the house's uplink, and after the media VM's backup, 03:15 to 03:35, has
 begun reading that disk. It waits for this VM's backup in any case. A
-unit waiting for a Docker that never reports itself started gives up
-fifteen minutes after its own bound, and its alert says so.
+unit waiting for an account's session that never reports itself started
+gives up fifteen minutes after its own bound, and its alert says so.
 
 
 `personal-health.timer` runs `../tools/host-health.sh` every five minutes:
@@ -306,13 +306,14 @@ topic is the credential, and goes to curl on its standard input rather than
 its command line. A unit that never started is reported as one, with how its
 start job ended and each unit it needs that is not active:
 
-- `did not start: its start job ended 'dependency'; docker.service is ...`:
-  Docker would not start, so neither did the drill, the smoke test or the
-  household mirror. `systemctl status docker` and `journalctl -b -u docker`
-  say why. The backup starts without Docker, and fails for the databases it
-  cannot dump.
-- `did not start: its start job ended 'timeout' after ...`: Docker has not
-  reported itself started, which its own unit allows indefinitely.
+- `did not start: its start job ended 'dependency'; user@PUID.service is
+  ...`: the account's session, whose Podman runs the stack, would not
+  start, so neither did the drill, the smoke test or the household mirror.
+  `systemctl status user@PUID` and `journalctl -b -u user@PUID` say why,
+  `PUID` written out. The backup starts without it, and fails for the
+  databases it cannot dump.
+- `did not start: its start job ended 'timeout' after ...`: the account's
+  session has not reported itself started.
 
 The household mirror runs every fifteen minutes, and its first failure is
 most often Actual being recreated under it by `make update`. So its first
@@ -324,7 +325,7 @@ reminder at most hourly until a run succeeds, which clears the count
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | `make smoke` says Actual is not bootstrapped, or its account database holds no sign-in method | Actual's first start could not reach Authentik, and whoever reaches it first could set a password and own it. docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database has no tables | `account.sqlite` was removed and `CONFIG_ROOT/actual/.migrate` kept, so Actual ran no migration to make them again: every sign-in fails while its health check passes. Start it afresh with both removed, docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database holds `password` | Actual ran with a password once, and sessions it made still sign in: docs/02-install.md, section 4, step 1, with the budgets exported first |
@@ -338,43 +339,43 @@ reminder at most hourly until a run succeeds, which clears the count
 | Wallos answers `oidc_user_not_found` after Authentik | No account holds the household's claim yet, and none matches the address: the account was registered with another address, or Authentik's account lacks `email_verified: true` (docs/02-install.md, section 2) |
 | Wallos reports its OpenID settings invalid at sign-in | It could not reach Authentik from the server: `SSRF_ALLOWLIST` is not `auth.${DOMAIN}`, the `extra_hosts` pin is missing, or the firewall's exception for `172.29.1.12` is not loaded |
 | Wallos is running and unhealthy, and serves nothing | A release older than 5.10.2 on a VM booted without IPv6: its nginx listens on `[::]:80` alone, and only from 5.10.2 does its start script move it to IPv4. Move Wallos to its pin, or remove `ipv6.disable=1` and reboot |
-| `make smoke` says a linkding account has a usable password | Someone gave one a password, with `createsuperuser` or in its admin pages. It signs in by a posted form, round Authentik. As 33, `docker exec -u 33:33 personal-linkding python3 manage.py shell -c "from django.contrib.auth import get_user_model; [(u.set_unusable_password(), u.save()) for u in get_user_model().objects.all()]"` |
+| `make smoke` says a linkding account has a usable password | Someone gave one a password, with `createsuperuser` or in its admin pages. It signs in by a posted form, round Authentik. As 33, `../tools/stack.sh . exec -u 33:33 linkding python3 manage.py shell -c "from django.contrib.auth import get_user_model; [(u.set_unusable_password(), u.save()) for u in get_user_model().objects.all()]"` |
 | A partner cannot sign in to linkding | Their Authentik account has no e-mail address, or one another account here already holds |
 | `make smoke` says Monica's `/register` is open | It has no account, and whoever registers first owns it: register now (docs/02-install.md, section 4) |
 | `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
 | `make validate` notes `MONICA_MAIL_PORT=587` | On 587 Monica sends its password in clear to a server that offers no STARTTLS, or whose offer is stripped on the way: use 465 with `ssl` where the provider has it (docs/02-install.md, section 4, step 6) |
 | `make smoke` says openGym takes a profile from whoever reaches it | `OPENGYM_INVITE_ONLY` is 0. Once both of you have a profile, set it to 1 and `make reload`. Profiles already made keep working |
 | openGym refuses a new profile: "a valid invite code is required" | `OPENGYM_INVITE_ONLY` is 1, as it should be once both profiles exist. For a profile that is truly new, set it to 0, `make reload`, make the profile, and set it back, or name an admin in `OPENGYM_ADMIN_UIDS`, who makes an invite code in the admin dashboard |
-| A device lost its openGym passkey, or a profile lost every way in | `docker exec -it personal-opengym-api node recover.js "<profile name>"` prints a recovery code, good once, for a day, and signs that profile out everywhere. On the sign-in screen, Lost access?, I have a code, and the device makes a new passkey. Several profiles of that name: it lists them, and `--id <id>` picks one |
+| A device lost its openGym passkey, or a profile lost every way in | `../tools/stack.sh . exec opengym-api node recover.js "<profile name>"` prints a recovery code, good once, for a day, and signs that profile out everywhere. On the sign-in screen, Lost access?, I have a code, and the device makes a new passkey. Several profiles of that name: it lists them, and `--id <id>` picks one |
 | openGym holds a profile neither of you made | Someone reached it while sign-up was open. Put your own account ID (Settings, Account) in `OPENGYM_ADMIN_UIDS`, `make reload`, disable that profile in the admin dashboard, then empty `OPENGYM_ADMIN_UIDS` again: an admin sees every profile's workouts |
 | openGym's `/api/health` answers 503, or it saves nothing | Its server cannot write `CONFIG_ROOT/opengym`: the disk is full, or the tree belongs to another account, as in the row on a container that cannot write its own tree below |
-| openGym's notifications never arrive, and `docker compose logs opengym-api` names each push that failed | Intended: its server reaches nothing outside the VM, so no push service can be reached. Turn notifications off in openGym's Settings on each device (docs/04-security.md, What remains) |
+| openGym's notifications never arrive, and `../tools/stack.sh . logs opengym-api` names each push that failed | Intended: its server reaches nothing outside the VM, so no push service can be reached. Turn notifications off in openGym's Settings on each device (docs/04-security.md, What remains) |
 | Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log, or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses, which a name resolving to an address at home never does, the firewall granting the internet alone |
-| `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `docker compose logs monica-scheduler` |
+| `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `../tools/stack.sh . logs monica-scheduler` |
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4), or remove that directory to start the database afresh, losing what it holds |
 | The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. Resetting root is MariaDB's own procedure, a start with `--skip-grant-tables`. Not scripted, nor run here |
-| Every Compose command stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
+| Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
 | The household mirror alerts, or `make smoke` says its last run failed | docs/06-household.md, section 8 |
 | `make smoke` says the budgets differ from the household's model | A rule, the IOU account or the `Shared` group was changed in Actual, and the mirror copies whatever the rules now split. The lines after it are `make household-check`'s, naming each. `make household` puts back what is the job's and reports the rest (docs/06-household.md, section 3, step 6) |
-| `make smoke` says a mirror run held the household job's lock throughout | A run outlasted the check's five-minute wait for the lock, or is stuck, and the check could not run: `journalctl -u personal-household`, and `docker ps` for a `personal-household-run-*` container |
+| `make smoke` says a mirror run held the household job's lock throughout | A run outlasted the check's five-minute wait for the lock, or is stuck, and the check could not run: `journalctl -u personal-household`, and `../tools/stack.sh . podman ps` for a `personal-household-run-*` container |
 | `make smoke` says `HOUSEHOLD_TOKEN` is an administrator's session | It is a partner's token, which would let the job open every budget on the server: use `actual-bot`'s (docs/06-household.md, section 3) |
 | A LAN host other than the Pi reaches an app directly | `table inet personal` is not loaded: `make firewall-check`, then `make firewall` |
 | `make smoke` says a container opened published ports at the VM's own address | The loaded `table inet personal` lacks its drop of a DNAT'd connection that is not the Pi's, an older ruleset or one edited by hand: `make firewall-check`, then `make firewall` |
-| `make smoke` says a container reached its neighbour | A network was recreated with inter-container traffic on and the firewall's drop is gone: `make validate` names which. `docker compose down`, then `sudo ./scripts/host-prep.sh` and `make firewall` |
+| `make smoke` says a container reached its neighbour | Table inet personal_netns is not in the account's namespace, or its drop for that bridge is gone: `make validate` names a template without it. `make firewall` applies it to the namespace at once, and each unit applies it again as its container starts |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_PERSONAL_HOST` is a DHCP lease | The VM took its address from the router. Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6). The VM's **Firewall > Log** names what was dropped |
-| A container started by hand with `docker run` reaches the internet and nothing at home | By design: table inet personal holds Docker's default bridge, `docker0`, to `DNS_SERVERS` and the internet, as `personal_direct` (AGENTS.md section 5). Test a host at home from the VM itself, not from a container |
+| A container started by hand with `../tools/stack.sh . podman run` reaches the internet and nothing at home but the Pi's 443 | By design: it leaves through pasta as the account's own sockets, which table inet personal's output chain holds to `DNS_SERVERS`, the Pi's 443 and the internet (AGENTS.md section 2). Test a host at home from the VM itself, not from a container |
 | `make validate` fails the firewall's shape: a chain accepts more than it should or lacks a drop, or a set holds more than `.env` gives it | `config/templates/nftables/personal.nft.tmpl` was changed so that the LAN, SSH or a bridge would reach more than the house allows. The line quotes the rule as nft prints it, and AGENTS.md section 3, invariant 16, gives the shape it must keep. Where nft could not list the table, `make validate` notes instead that the shape was not checked |
-| `host-prep.sh`, or the `host` step, refuses: `/etc/docker/daemon.json` cannot be read as Docker's settings | It is not one JSON object, does not parse, or names a key twice, so the keys in it that are not this stack's cannot be kept, and nothing was changed. Correct it, or move it aside if nothing in it is wanted, then run the step again |
+| `host-prep.sh`, or the `host` step, says the account is another UID on this host | An account of that name was made by hand, before this repository made it, and the firewall and the files are kept by `PUID`. `usermod -u` and `groupmod -g` it to `PUID` and `PGID`, as the message says, then run the step again |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` does not name `VM_PERSONAL_HOST`, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_PERSONAL_HOST` is not this VM's address |
 | `make backup` fails: `personal-ghostfolio-db is not running` | The database was not dumped, and its files are never archived: `make up`, then `make backup` |
 | `make backup` refuses, or `make smoke` says, a restore has not finished | A restore failed after moving `CONFIG_ROOT` aside. Run it again to finish it. If `CONFIG_ROOT` is known good without that, remove `/var/lib/selfhost-personal/restore-unfinished` |
-| `make drill` fails with `docker could not run pg_restore` or `could not load` | Docker could not pull the stack's Postgres or MariaDB image, or could not reach its daemon. The archive was not judged: `make drill` once Docker answers |
+| `make drill` fails with `podman could not run pg_restore` or `could not load` | Podman could not pull the stack's Postgres or MariaDB image into the account's images. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | The push fails: the credential deleted the probe it wrote | The key can delete, so a compromised VM could delete every copy: give rclone a key that can write and list but not delete ("The copy off the VM", above) |
 | The push fails: rclone has no remote named ... | `sudo rclone config`, as root, which the timer runs as |
 | A container cannot write its own tree | Its owner was changed, typically by hand after a copy: `sudo ./scripts/host-prep.sh` gives each declared tree's top its owner back. For what is below, `PUID:PGID` for everything but `linkding/` and `monica/`, which are 33:33 |
-| Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
+| `sudo nft list tables` names no `inet personal` after firewall work | Something flushed the whole ruleset, and the VM's own table went with it: the hold on what reaches the published ports and on the account's egress. The containers run on, as their rules are in the account's own namespace. `sudo systemctl restart nftables` loads it again. `firewall.sh` never flushes, and its drop-in stops `systemctl restart nftables` doing it |

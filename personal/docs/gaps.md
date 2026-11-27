@@ -94,10 +94,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    8). In the stand-in house the `stack` step stopped at the build, `npm ci`
    reaching no registry, and the job ran on an image whose `src/`,
    `package.json` and `package-lock.json` were the repository's. On the VM
-   the build leaves through `docker0`, which table inet personal holds to
-   `DNS_SERVERS` and the internet (section 5), and through Proxmox's grant
-   of the internet. Reasoned from the template, moby's source and `docker0`
-   simulated in scratch namespaces, not run on a VM.
+   the build's steps leave through pasta as the account's own sockets,
+   which table inet personal's output chain holds to `DNS_SERVERS`, the
+   Pi's 443 and the internet (section 5), and through Proxmox's grant of the
+   internet. Read from the template and walked by `validate.sh`, not run on
+   a VM. Under Docker they left through `docker0`, reasoned from moby's
+   source and `docker0` simulated in scratch namespaces.
 6. **The test kernel had no IPv6.** Up to 5.10.1 Wallos's nginx bound
    `[::]:80` alone, so on a kernel booted with `ipv6.disable=1` Wallos ran,
    served nothing and read unhealthy, `setup.sh`'s preflight refused such a
@@ -186,15 +188,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     DNAT'd connection, nor the firewall's shape, though it still reads the
     file's statements (section 3, invariant 13). `firewall.sh` still refuses
     to keep a ruleset without that drop.
-14. **Some checks read other files' text.** `validate.sh` greps
-    `host-prep.sh` for `com.docker.network.bridge.enable_icc=false`, reads
+14. **Some checks read other files' text.** `validate.sh` reads
     `EXCLUDES=(...)` in `backup.sh` as one line, reads
     `package-lock.json`'s structure, and reads the stack files' `image:`
-    lines with `restore.sh`'s own pattern, so a line Compose takes and the
+    lines with `restore.sh`'s own pattern, so a line the stacks take and the
     drill would miss, quoted say, fails. `firewall.sh` finds the Pi's accept
-    and the drop of a container's DNAT'd connection in nft's listing by
-    their text. A reformatting breaks them, each failing loudly rather than
-    passing.
+    in nft's listing of the input chain by its text. A reformatting breaks
+    them, each failing loudly rather than passing. Until 2026-11-27
+    `validate.sh` also read `host-prep.sh` for Docker's `enable_icc=false`,
+    and `firewall.sh` found the drop of a container's DNAT'd connection the
+    same way.
 15. **Session and ID tokens in URLs stay in the gateway's local access
     log.** Actual's sign-in ends at `/openid-cb?token=<session token>`, and
     with `ACTUAL_TOKEN_EXPIRATION=never` that token never expires.
@@ -444,3 +447,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     backup (F5), and Wallos's request upstream (F8). The bank feeds' tokens
     stay in the environment, as Actual and the household job read them nowhere
     else (docs/secrets.md, F11).
+41. **The stack has not run whole under Podman** (2026-11-27). What it
+    rests on was run on Podman 5.4.2 in a Debian 13 test host, rootless as
+    here (the estate's docs/podman.md): Quadlet's units in the account's
+    session and their wait for health, a published port held by the
+    account's relay, the account's egress held by its UID, rules inside its
+    namespace beside netavark's, the owners `tools/from-docker.sh` gives
+    Monica's, linkding's and Actual's trees, and the household job's tests
+    (section 8). Not run here: the stack's own services on their units, the
+    namespace's table applied by each unit as its container starts,
+    `smoke.sh`'s probes against them, and the household job's image built
+    by the account. `make setup` then `make smoke` on the VM is the proof,
+    and AGENTS.md section 1 keeps its item open until then.
