@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs the host timers. They run outside Docker on purpose: the backup
-# must not depend on the stack it backs up, and an alert raised from inside
-# the stack would be down in the failures worth hearing about.
+# Installs the host timers. They run outside the containers on purpose: the
+# backup must not depend on the stack it backs up, and an alert raised from
+# inside the stack would be down in the failures worth hearing about.
 #
 #   personal-backup.timer        nightly           scripts/backup.sh
 #   personal-backup-push.timer   nightly, after it scripts/backup-push.sh
@@ -46,26 +46,27 @@ else
   rm -f "${units}/personal-alert@.service"
 fi
 
-# Type=oneshot has no start timeout by default, so a wedged docker or a hung
-# dump would sit in 'activating' forever and never reach 'failed', and so
-# never alert. Each gets a bound.
+# Type=oneshot has no start timeout by default, so a wedged container or a
+# hung dump would sit in 'activating' forever and never reach 'failed', and
+# so never alert. Each gets a bound.
 #
-# That bound starts with the unit, which never starts behind a Docker that
-# never reports itself started, and docker-ce's unit gives dockerd no bound
-# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
-# wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
-# Docker, which systemd adds up. A job that runs out ends 'timeout' and
-# triggers OnFailure= (systemd 257, job.c).
+# That bound starts with the unit, which first waits for the session of the
+# account the stack runs as, user@PUID.service, whose Podman the dumps, the
+# job and the smoke test ask. The job's own bound runs from its queueing,
+# through the wait and the run (systemd.unit(5)): the unit's, and fifteen
+# minutes for that wait, which systemd adds up. A job that runs out ends
+# 'timeout' and triggers OnFailure= (systemd 257, job.c).
 #   service NAME TIMEOUT EXEC DESCRIPTION [Requires|Wants [SERVICE-LINE...]]
+session="user@$(stack_uid).service"
 service() {
-  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
+  local name="$1" timeout="$2" exec="$3" description="$4" need="${5:-Requires}"
   shift 5 2>/dev/null || shift $#
   {
     cat <<UNIT
 [Unit]
 Description=${description}
-After=docker.service
-${docker}=docker.service
+After=${session}
+${need}=${session}
 JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
@@ -97,7 +98,7 @@ retire() {
 }
 
 # Wants=, not Requires=: a required unit that fails to start cancels this one
-# (systemd.unit(5)), and backup.sh needs Docker only for the database dumps.
+# (systemd.unit(5)), and backup.sh needs Podman only for the database dumps.
 # Ahead of the apps VM's 02:40 and the media VM's 03:15 on the same
 # Proxmox host, whose one disk two backups at once would read twice over:
 # with its twenty minutes' delay, this one starts by 02:20.
@@ -111,7 +112,7 @@ timers=(personal-backup personal-drill personal-smoke)
 # filesystem's space and inodes and the memory available, against .env's
 # HEALTH_* thresholds. alert.sh holds its first failure and reports the
 # second, then hourly, so a moment's spike pages nobody. A success clears
-# the count. It needs neither Docker nor the network.
+# the count. It needs neither Podman nor the network.
 if [[ -x "${tools}/host-health.sh" ]]; then
   install -T -m 0644 /dev/stdin "${units}/personal-health.service" <<UNIT
 [Unit]
@@ -137,7 +138,7 @@ else
 fi
 # Its own unit, never a step at the end of backup.sh: a failed upload must not
 # read as a failed backup, nor take the night's archive or its prune with it
-# (scripts/backup-push.sh). It needs no Docker, only the network. At 03:50,
+# (scripts/backup-push.sh). It needs no Podman, only the network. At 03:50,
 # with its twenty minutes' delay, it starts after the apps VM's push (03:30
 # to 03:50), which shares the house's uplink, and the media VM's backup
 # (03:15 to 03:35), which reads the same Proxmox disk, have each started. It

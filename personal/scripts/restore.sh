@@ -131,29 +131,31 @@ mariadb_image="$(pinned docker.io/library/mariadb)"
 for dump in "${scratch}"/postgres/*.dump; do
   [[ -e "${dump}" ]] || continue
   # Writing the script it would run, pg_restore reads every block of the dump
-  # without a server; --list reads only the table of contents, which a dump
-  # cut short still has. Its refusal, exit 1, leaves the container with 3, a
-  # status the Docker CLI never gives its own failures: 1 when it cannot reach
-  # the daemon, 125 to 127 when it cannot pull the image or start the container
-  # (docker/cli v29.6.2, run.go). Any other status, pg_restore missing or
-  # killed among them, leaves the dump unread.
+  # without a server. --list reads only the table of contents, which a dump
+  # cut short still has. The dump reaches it on its standard input: the
+  # scratch directory is root's alone, which the account's Podman cannot
+  # mount. Its refusal, exit 1, leaves the container with 3, a status Podman
+  # never gives its own failures, which are 125 to 127 (podman-run(1), Exit
+  # Status). Any other status, pg_restore missing or killed among them,
+  # leaves the dump unread.
   rc=0
-  docker run --rm -v "${dump}:/dump:ro" --network none "${pg_image}" \
-    sh -c 'pg_restore --file=/dev/null /dump; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' || rc=$?
+  pm run --rm -i --network none "${pg_image}" \
+    sh -c 'pg_restore --file=/dev/null; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' < "${dump}" || rc=$?
   case "${rc}" in
     0) echo "postgres: $(basename "${dump}") parses" ;;
     3) echo "FAIL $(basename "${dump}") does not parse" >&2; exit 1 ;;
-    *) echo "FAIL docker could not run pg_restore (exit ${rc}): $(basename "${dump}") is unchecked" >&2; exit 1 ;;
+    *) echo "FAIL podman could not run pg_restore (exit ${rc}): $(basename "${dump}") is unchecked" >&2; exit 1 ;;
   esac
 done
 
 # A MariaDB dump is SQL, which only a server reads to its end: each is loaded
 # into a server of the stack's pin, made for the purpose with no network and
 # nothing kept, and every table is counted. As in the Postgres check, the
-# load's refusal is 3 and a server that never answered 4, statuses the
-# Docker CLI never gives its own failures. A dump cut short at a statement's
-# end loads cleanly. Its last line, which mariadb-dump writes once every table
-# is out, is what says it is whole.
+# dump reaches it on its standard input, the load's refusal is 3 and a
+# server that never answered 4, statuses Podman never gives its own
+# failures. A dump cut short at a statement's end loads cleanly. Its last
+# line, which mariadb-dump writes once every table is out, is what says it
+# is whole.
 # shellcheck disable=SC2016  # expanded inside the container, by its sh
 mariadb_drill='set -u
 s=/run/mysqld/mysqld.sock
@@ -165,7 +167,7 @@ until mariadb-admin --socket="$s" ping >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 60 ] || { tail -n 5 /tmp/server.log >&2; exit 4; }; sleep 1
 done
 mariadb --socket="$s" -e "CREATE DATABASE restored" || exit 4
-mariadb --socket="$s" restored < /dump.sql || exit 3
+mariadb --socket="$s" restored || exit 3
 mariadb --socket="$s" -N -B -e "SELECT table_name FROM information_schema.tables
   WHERE table_schema = '"'"'restored'"'"' AND table_type = '"'"'BASE TABLE'"'"'" > /tmp/tables || exit 4
 while IFS= read -r t; do
@@ -176,20 +178,17 @@ for dump in "${scratch}"/mariadb/*.sql; do
   [[ -e "${dump}" ]] || continue
   [[ "$(tail -n 1 "${dump}")" == "-- Dump completed"* ]] ||
     { echo "FAIL $(basename "${dump}") stops short of its end" >&2; exit 1; }
-  # The dump has the mode the umask of whoever ran backup.sh gave it, which
-  # for one run by hand may be 0640 or 0600, root's: the server reads it as
-  # 999. The scratch directory is root's alone, so this shows it to no one.
-  chmod 0644 "${dump}"
+  # Each tmpfs is the server's own, 999's, which Podman gives the account the
+  # container runs as with U.
   rc=0
-  counts="$(docker run --rm --network none --user 999:999 --read-only --cap-drop ALL \
-              --security-opt no-new-privileges:true --tmpfs /var/lib/mysql:uid=999,gid=999,mode=0700 \
-              --tmpfs /run/mysqld:uid=999,gid=999 --tmpfs /tmp:uid=999,gid=999 \
-              -v "${dump}:/dump.sql:ro" --entrypoint sh "${mariadb_image}" \
-              -c "${mariadb_drill}")" || rc=$?
+  counts="$(pm run --rm -i --network none --user 999:999 --read-only --cap-drop ALL \
+              --security-opt no-new-privileges --tmpfs /var/lib/mysql:mode=0700,U \
+              --tmpfs /run/mysqld:U --tmpfs /tmp:U \
+              --entrypoint sh "${mariadb_image}" -c "${mariadb_drill}" < "${dump}")" || rc=$?
   case "${rc}" in
     0) ;;
     3) echo "FAIL $(basename "${dump}") does not load" >&2; exit 1 ;;
-    *) echo "FAIL docker could not load $(basename "${dump}") into a server (exit ${rc}): it is unchecked" >&2; exit 1 ;;
+    *) echo "FAIL podman could not load $(basename "${dump}") into a server (exit ${rc}): it is unchecked" >&2; exit 1 ;;
   esac
   # Every table the dump makes came back, and every one it fills holds rows.
   COUNTS="${counts}" python3 - "${dump}" <<'TABLES' || exit 1
@@ -236,17 +235,16 @@ if [[ "$(systemctl is-enabled personal-household.timer 2>/dev/null)" == enabled 
   mirror_was=true
   systemctl stop personal-household.timer personal-household.service
 fi
-# A run of a job (make mirror, make settle) is no service's container, and
-# down leaves it running with its mount of the tree.
-runs="$(docker ps --filter label=com.docker.compose.project=personal --filter label=com.docker.compose.oneoff=True \
-          --format '{{.Names}}' | paste -sd ' ' -)"
+# A run of a job (make mirror, make settle) is no unit's container, and down
+# leaves it running with its mount of the tree.
+runs="$(pm ps --filter 'name=^personal-.*-run-[0-9a-f]+$' --format '{{.Names}}' | paste -sd ' ' -)"
 if [[ -n "${runs}" ]]; then
   echo "A run of the stack's jobs is in progress: ${runs}. Nothing was changed. Run this again once it ends." >&2
   exit 1
 fi
-# Every profile's services, so none keeps a mount of the tree being moved.
-docker compose --profile '*' down
-still="$(docker ps --filter label=com.docker.compose.project=personal --format '{{.Names}}' | paste -sd ' ' -)"
+# Every unit's container, so none keeps a mount of the tree being moved.
+"${ROOT}/../tools/stack.sh" "${ROOT}" down
+still="$(pm ps --filter 'name=^personal-' --format '{{.Names}}' | paste -sd ' ' -)"
 if [[ -n "${still}" ]]; then
   echo "FAIL containers of the stack are still running, so nothing was moved: ${still}" >&2
   echo "     The rest of the stack was stopped. make up starts it again." >&2
@@ -270,8 +268,9 @@ restoring=true
 mv "${CONFIG_ROOT}" "${aside}"
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 # Each file and directory with the owner and mode it had, by number, as
-# backup.sh recorded them: 33 for linkding's and Monica's, the stack's for the
-# rest. A blanket chown would lock out whichever container writes as another.
+# backup.sh recorded them: linkding's 33, as the VM numbers it, the stack's
+# for the rest. A blanket chown would lock out whichever container writes as
+# another.
 tar -C "${CONFIG_ROOT}" --numeric-owner --same-owner --same-permissions -xf "${scratch}/config.tar"
 # The snapshots, each where its live database was, as the owner and mode
 # OWNERS gives it. Into the tree just unpacked, walked by descriptor and never
@@ -317,8 +316,8 @@ echo "Previous tree kept at ${aside}."
 # image's first start answers on its socket from a temporary server it then
 # stops (docker-entrypoint.sh, docker_temp_server_start, in both images),
 # which listens on no TCP address, so each probe asks over TCP. Only the
-# database's own container is started, so its app reads nothing until the
-# load is done.
+# database's own unit is started, so its app reads nothing until the load is
+# done.
 # shellcheck disable=SC2016  # its single-quoted scripts run in the container
 restore_db() {
   local container="$1" engine="$2" user="$3" db="$4" name="$5" profile="$6"
@@ -330,29 +329,34 @@ restore_db() {
               probe=(sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" mariadb -h 127.0.0.1 -u "$1" -e "SELECT 1" "$2"' sh "${user}" "${db}") ;;
   esac
   [[ -f "${dump}" ]] || return 0
-  # Named, a service starts whether its profile is on or not.
-  docker compose up -d "${service}"
-  until docker exec "${container}" "${probe[@]}" >/dev/null 2>&1; do
+  # Its unit is installed only while its profile is on. One that is off is
+  # run once instead, as its unit would run it, and removed after the load.
+  if [[ -e "$(stack_unit_dir)/${container}.container" ]]; then
+    stack_up "${container}"
+  else
+    STACK_RUN_AS="${container}" stack_run -d -- "${service}" >/dev/null
+  fi
+  until pm exec "${container}" "${probe[@]}" >/dev/null 2>&1; do
     (( ++tries < 60 )) || { echo "FAIL ${container} never settled: ${probe[*]}" >&2; exit 1; }
     sleep 5
   done
   case "${engine}" in
     # One transaction, so a load that fails commits nothing.
     postgres)
-      docker exec -i "${container}" pg_restore --clean --if-exists --single-transaction -U "${user}" -d "${db}" < "${dump}" ||
+      pm exec -i "${container}" pg_restore --clean --if-exists --single-transaction -U "${user}" -d "${db}" < "${dump}" ||
         { echo "FAIL $(basename "${dump}") did not load, and none of it was committed" >&2; exit 1; } ;;
     # MariaDB commits each table's definition as it makes it, so a load that
     # fails leaves the tables it reached. Running the restore again starts
     # from an empty server.
     mariadb)
-      docker exec -i "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb -u "$1" "$2"' sh "${user}" "${db}" < "${dump}" ||
+      pm exec -i "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb -u "$1" "$2"' sh "${user}" "${db}" < "${dump}" ||
         { echo "FAIL $(basename "${dump}") did not load completely" >&2; exit 1; } ;;
   esac
   echo "${engine}: $(basename "${dump}") restored"
   # A database whose profile is off is loaded all the same, ready for the
   # day it is on, and not left running.
   if [[ -n "${profile}" ]] && ! profile_on "${profile}"; then
-    docker compose rm -s -f "${service}"
+    pm rm -f "${container}" >/dev/null
   fi
 }
 for row in "${PERSONAL_DATABASES[@]}"; do
@@ -360,11 +364,7 @@ for row in "${PERSONAL_DATABASES[@]}"; do
   restore_db "${container}" "${engine}" "${user}" "${db}" "${name}" "${profile}"
 done
 
-if [[ -n "${SUDO_USER:-}" ]] && command -v sudo >/dev/null; then
-  sudo -u "${SUDO_USER}" docker compose up -d
-else
-  docker compose up -d
-fi
+"${ROOT}/../tools/stack.sh" "${ROOT}" up
 rm -f "${RESTORE_STATE}"
 # finish starts personal-household.timer again, as it was.
 restoring=false

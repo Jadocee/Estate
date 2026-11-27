@@ -14,8 +14,9 @@ x-monica: &monica
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
   # fails as any other account, so the image's own account it is, and its
   # tree is 33's (scripts/lib.sh, PERSONAL_IMAGE_OWNED). As 33 it needs no
-  # capability: Apache binds 80 because Docker opens every port to an
-  # unprivileged process inside a container.
+  # capability: Apache binds 80 because every port is open to an
+  # unprivileged process in the container's own network namespace
+  # (../tools/podman.sh, stack_containers_conf).
   user: "33:33"
   read_only: true
   # The four places Apache and Laravel write besides storage: the cached
@@ -27,6 +28,10 @@ x-monica: &monica
     - /var/www/html/bootstrap/cache:uid=33,gid=33
   cap_drop:
     - ALL
+  # The database by its fixed address on people, which no name service
+  # gives (scripts/lib.sh, PERSONAL_NETWORKS).
+  extra_hosts:
+    - "monica-db:172.29.5.10"
   environment:
     TZ: ${TZ:?TZ must be set in .env}
     APP_ENV: production
@@ -186,8 +191,10 @@ services:
       MARIADB_AUTO_UPGRADE: "1"
     volumes:
       - ${CONFIG_ROOT}/monica-db:/var/lib/mysql
+    # Fixed, where Monica's extra_hosts finds it.
     networks:
-      - people
+      people:
+        ipv4_address: 172.29.5.10
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 30s

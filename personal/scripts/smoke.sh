@@ -40,7 +40,7 @@ case "${trace_host}" in
   *:*) trace_port="${trace_host##*:}"; trace_host="${trace_host%:*}" ;;
   *) trace_port=443; [[ "${TRACE}" == http://* ]] && trace_port=80 ;;
 esac
-probe_out() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+probe_out() { pm run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
 # Runs every LABEL=COMMAND at once in one probe container on NET and prints
 # "LABEL STATUS" for each as it ends. The status is read inside the
 # container, so a probe that never started (a missing network, say) prints
@@ -52,21 +52,28 @@ probe_each() {
   for pair in "$@"; do
     script+="( ${pair#*=} >/dev/null 2>&1; echo \"${pair%%=*} \$?\" ) & "
   done
-  docker run --rm --network "${net}" "${PROBE}" sh -c "${script}wait" 2>/dev/null
+  pm run --rm --network "${net}" "${PROBE}" sh -c "${script}wait" 2>/dev/null
 }
 trace_ip() { sed -n 's/^ip=//p'; }
 # 0 when this VM opens ADDRESS:PORT, 1 when it is refused, 124 when nothing
 # answers within six seconds.
 host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
-running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]; }
+# The same, from inside the account's network namespace, where the stack's
+# bridges are, so a container's own address answers there as it would not on
+# the VM.
+netns_connect() {
+  pm unshare --rootless-netns timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
+  echo $?
+}
+running() { [[ "$(pm inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]; }
 # Its arguments as one comma-separated list.
 listed() { printf '%s, ' "$@" | sed 's/, $//'; }
 # The base URL at which VM_PERSONAL_HOST serves a running container's PORT,
-# as Docker publishes it now. Nothing, and a failure, when it does not.
+# as Podman publishes it now. Nothing, and a failure, when it does not.
 #   app_url CONTAINER PORT
 app_url() {
   local published
-  published="$(docker inspect -f "{{if .State.Running}}{{range (index .HostConfig.PortBindings \"$2/tcp\")}}{{.HostPort}}{{end}}{{end}}" "$1" 2>/dev/null)"
+  published="$(pm inspect -f "{{if .State.Running}}{{range (index .HostConfig.PortBindings \"$2/tcp\")}}{{.HostPort}}{{end}}{{end}}" "$1" 2>/dev/null)"
   [[ -n "${published}" ]] && printf 'http://%s:%s' "${VM_PERSONAL_HOST}" "${published}"
 }
 
@@ -75,7 +82,7 @@ app_url() {
 # job is never started by up, so it has no container to find, and its timer's
 # last run, at the end, is its check. Read from the resolved model on stdin,
 # which carries .env's secrets, so they reach no command line.
-mapfile -t services < <(docker compose config --format json 2>/dev/null |
+mapfile -t services < <(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json 2>/dev/null |
   RUN_ONLY="${RUN_ONLY_PROFILES}" python3 -c '
 import json, os, sys
 run_only = set(os.environ["RUN_ONLY"].split())
@@ -85,27 +92,27 @@ for name, service in sorted(json.load(sys.stdin)["services"].items()):
         print(name)
 ' 2>/dev/null)
 if (( ${#services[@]} == 0 )); then
-  bad "docker compose config lists no services: the checks below did not run"
+  bad "the stacks' model lists no services: the checks below did not run"
   exit 1
 fi
 for svc in "${services[@]}"; do
-  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "personal-${svc}" 2>/dev/null)"
-  # Docker restarts a container that ran ten seconds or more at once
-  # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
-  # running, and mostly as healthy. RestartCount counts Docker's own
-  # restarts. Any other start, by hand, by Compose or at boot, sets it back
-  # to 0.
-  read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "personal-${svc}" 2>/dev/null)
-  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
-     && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
-    bad "personal-${svc} exited and was restarted within five minutes (restart count ${restarts}): docker compose logs ${svc}"
+  state="$(pm inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "personal-${svc}" 2>/dev/null)"
+  # systemd restarts a unit whose container exits (Restart=always), each time
+  # a container of its own, so a crash loop slow enough reads as running, and
+  # mostly as healthy. NRestarts counts systemd's own restarts. Any other
+  # start, by hand, by make up or at boot, sets it back to 0.
+  restarts="$(pm_ctl show -p NRestarts --value "personal-${svc}.service" 2>/dev/null)"
+  started="$(pm inspect -f '{{.State.StartedAt.Unix}}' "personal-${svc}" 2>/dev/null)"
+  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) && [[ "${started}" =~ ^[0-9]+$ ]] \
+     && (( $(date +%s) - started < 300 )); then
+    bad "personal-${svc} exited and was restarted within five minutes (restart count ${restarts}): ../tools/stack.sh . logs ${svc}"
     continue
   fi
   case "${state}" in
     "running healthy") pass "personal-${svc} is running and healthy" ;;
     "running none") pass "personal-${svc} is running (no healthcheck)" ;;
     "running starting") bad "personal-${svc} is running but not yet healthy: run this again once it has settled" ;;
-    "") bad "personal-${svc} does not exist: docker compose up -d" ;;
+    "") bad "personal-${svc} does not exist: make up" ;;
     *) bad "personal-${svc} is ${state}" ;;
   esac
 done
@@ -114,7 +121,7 @@ done
 # Every network PERSONAL_NETWORKS declares is probed for its class from a
 # container with a dynamic address. personal_direct reaches the internet and
 # DNS_SERVERS, and no other host at home. Every other network reaches nothing
-# beyond its own bridge: the exceptions table inet personal makes on
+# beyond its own bridge: the exceptions table inet personal_netns makes on
 # personal_ingress are keyed to fixed addresses, and are proven from the
 # containers holding them, further down. A network added to PERSONAL_NETWORKS
 # is held to the second class until it is named here.
@@ -123,11 +130,12 @@ INTERNET=personal_direct
 # The ports the stack publishes, as its running containers have them. The Pi
 # is the one source table inet personal admits to them from the LAN. A
 # container that reached one at the VM's own address would be inside an app
-# without passing the gateway's forward authentication, and Docker forwards
-# such a connection from any bridge to any other, so none may.
-mapfile -t published < <(docker ps -q --filter label=com.docker.compose.project=personal |
-  xargs -r docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostPort}}{{"\n"}}{{end}}{{end}}' 2>/dev/null |
-  grep -E '^[0-9]+$' | sort -nu)
+# without passing the gateway's forward authentication, so none may: it asks
+# at the namespace's own copy of the VM's address, where nothing listens, and
+# the VM's table refuses the account every private address besides.
+mapfile -t published < <(for c in $(pm ps -q --filter 'name=^personal-'); do
+    pm inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostPort}}{{"\n"}}{{end}}{{end}}' "${c}"
+  done 2>/dev/null | grep -E '^[0-9]+$' | sort -nu)
 published_open=()
 for port in "${published[@]}"; do
   if [[ "$(host_connect "${VM_PERSONAL_HOST}" "${port}")" == 0 ]]; then
@@ -141,19 +149,20 @@ done
 # fixed-address apps there publish, at the app's own address, and Wallos's
 # php-fpm, published nowhere, whose FastCGI on 9000 runs code for whoever
 # can send it, and which is why icc is off. Each target's control is that it
-# answers this VM: the host reaches a container's address directly.
+# answers inside the account's namespace, which reaches a container's
+# address directly.
 icc_targets=()
 for row in "${PERSONAL_FIXED[@]}"; do
   IFS='|' read -r svc net address <<<"${row}"
-  read -r up ports < <(docker inspect -f '{{.State.Running}} {{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "personal-${svc}" 2>/dev/null)
+  read -r up ports < <(pm inspect -f '{{.State.Running}} {{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "personal-${svc}" 2>/dev/null)
   [[ "${up:-}" == true ]] || continue
   [[ "${svc}" == wallos ]] && ports+=" 9000/tcp"
   for port in ${ports}; do
     port="${port%/tcp}"
-    if [[ "$(host_connect "${address}" "${port}")" == 0 ]]; then
+    if [[ "$(netns_connect "${address}" "${port}")" == 0 ]]; then
       icc_targets+=("${net}|${address}:${port}")
     else
-      bad "${svc} does not answer this VM at ${address}:${port}, so whether a neighbour on ${net} reaches it is unverified"
+      bad "${svc} does not answer the account's namespace at ${address}:${port}, so whether a neighbour on ${net} reaches it is unverified"
     fi
   done
 done
@@ -175,8 +184,8 @@ for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey"; do
     *) bad "smoke.sh knows no port for ${container}'s engine, ${engine}, so it was not checked"; continue ;;
   esac
   running "${container}" || continue
-  nets="$(docker inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}}={{$v.IPAddress}} {{end}}' "${container}" 2>/dev/null)"
-  bindings="$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "${container}" 2>/dev/null)"
+  nets="$(pm inspect -f '{{range $n, $v := .NetworkSettings.Networks}}{{$n}}={{$v.IPAddress}} {{end}}' "${container}" 2>/dev/null)"
+  bindings="$(pm inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' "${container}" 2>/dev/null)"
   if [[ -n "${bindings// /}" ]]; then
     bad "${container} publishes ${bindings% } on the VM: a server that holds data answers its own app alone"
     backend_bound["${container}"]=1
@@ -271,7 +280,7 @@ else
       answers["${label}"]="${status}"
     done < <(probe_each "${net}" "${checks[@]}")
     if (( ${#answers[@]} == 0 )); then
-      bad "no probe ran on ${net}, so nothing about what it reaches is verified: docker network inspect ${net}"
+      bad "no probe ran on ${net}, so nothing about what it reaches is verified: podman network inspect ${net}, as the account"
       continue
     fi
 
@@ -346,11 +355,11 @@ for row in "${backends[@]}"; do
 done
 
 # --- the exceptions, from the addresses they are keyed to -------------------
-# Each exception table inet personal makes names a fixed address, which a
-# probe cannot take, so each is proven from inside the container holding it,
+# Each exception table inet personal_netns makes names a fixed address, which
+# a probe cannot take, so each is proven from inside the container holding it,
 # with the tools its image has. What the container prints is read, not the
-# status of docker exec: a container that is not running prints nothing,
-# which is not a block.
+# status of podman exec: a container that is not running prints nothing, which
+# is not a block.
 #
 # Each client of Authentik asks it for its own provider's discovery document,
 # by the name extra_hosts pins to the Pi, with the certificate checked, as the
@@ -361,14 +370,14 @@ for svc in actual linkding wallos ghostfolio; do
   issuer="https://auth.${DOMAIN}/application/o/${svc}/"
   if [[ "${svc}" == actual ]]; then
     # Actual's image has node and nothing else to make a request with.
-    got="$(docker exec "personal-${svc}" node -e '
+    got="$(pm exec "personal-${svc}" node -e '
       const [url, want] = process.argv.slice(1);
       fetch(url, { signal: AbortSignal.timeout(10000) })
         .then(r => r.text().then(t => console.log(r.ok && t.includes(want) ? "reached" : `answered ${r.status}`)))
         .catch(e => console.log(`failed ${e.cause?.code ?? e.name}`));
     ' "${issuer}.well-known/openid-configuration" "${issuer}" 2>/dev/null)"
   else
-    got="$(docker exec "personal-${svc}" sh -c '
+    got="$(pm exec "personal-${svc}" sh -c '
       body="$(curl -sS -m 10 "$1" 2>&1)" || { echo "failed ${body##*) }"; exit 0; }
       case "${body}" in *"$2"*) echo reached ;; *) echo "answered without its issuer" ;; esac
     ' _ "${issuer}.well-known/openid-configuration" "${issuer}" 2>/dev/null)"
@@ -392,7 +401,7 @@ if [[ -z "${actual_reached:-}" ]]; then
   running personal-actual &&
     bad "Actual's address reached nothing, so whether the internet is closed to it is unverified"
 else
-  got="$(docker exec personal-actual node -e '
+  got="$(pm exec personal-actual node -e '
     fetch(process.argv[1], { signal: AbortSignal.timeout(8000) })
       .then(() => console.log("reached"), () => console.log("blocked"));
   ' "${TRACE}" 2>/dev/null)"
@@ -405,16 +414,16 @@ fi
 
 # Monica's two addresses may ask DNS_SERVERS and open SMTP submission on the
 # internet, and nothing else: not the internet's 443, not the Pi's. The
-# lookup is the control. Docker's resolver asks DNS_SERVERS from inside the
-# container when the daemon names them, as host-prep.sh has it do, so the
-# lookup leaves from Monica's address, and fails without its exception. A
-# daemon that names none asks from the host instead, where table inet
-# personal sees nothing: every lookup then succeeds, the dynamic probe's on
+# lookup is the control. No network here has a name service, so Monica asks
+# DNS_SERVERS itself, from its own address, and its lookup fails without its
+# exception. A network made with one, aardvark-dns, would ask from its own
+# address instead, where the namespace's table cannot tell Monica's lookups
+# from anyone's: every lookup then succeeds, the dynamic probe's on
 # personal_ingress included, which the egress checks above fail. With smtp,
 # the mail server itself is opened too.
 if profile_on people; then
   for svc in monica monica-scheduler; do
-    got="$(docker exec "personal-${svc}" php -r '
+    got="$(pm exec "personal-${svc}" php -r '
       $named = gethostbyname("one.one.one.one") !== "one.one.one.one";
       $out = @fsockopen($argv[1], (int) $argv[2], $errno, $error, 5);
       $pi = @fsockopen($argv[3], 443, $errno, $error, 5);
@@ -475,7 +484,7 @@ elif methods != ["openid"] or first != "openid" or multiuser is not True:
 else:
     print("openid")
 ' "${boot}")"
-  methods="$(docker exec -w /app personal-actual node -e '
+  methods="$(pm exec -w /app personal-actual node -e '
     const Database = require("better-sqlite3");
     const dir = process.env.ACTUAL_SERVER_FILES || "/data/server-files";
     const db = new Database(`${dir}/account.sqlite`, { readonly: true, fileMustExist: true });
@@ -584,9 +593,9 @@ if url="$(app_url personal-wallos 80)"; then
     || bad "${VM_PERSONAL_HOST}:9000 answers: Wallos's php-fpm, or something in its place, is published"
   # Its logo search asks GitHub, not jsDelivr (tools/wallos).
   wallos_search=/var/www/html/endpoints/logos/icon_search.php
-  if ! docker exec personal-wallos test -s "${wallos_search}" 2>/dev/null; then
+  if ! pm exec personal-wallos test -s "${wallos_search}" 2>/dev/null; then
     bad "Wallos has no ${wallos_search} to read"
-  elif docker exec personal-wallos grep -q 'cdn\.jsdelivr\.net' "${wallos_search}"; then
+  elif pm exec personal-wallos grep -q 'cdn\.jsdelivr\.net' "${wallos_search}"; then
     bad "Wallos's logo search asks jsDelivr: it runs an image not built from tools/wallos: make build, then make up"
   else
     pass "Wallos's logo search asks GitHub, not jsDelivr"
@@ -604,7 +613,7 @@ if url="$(app_url personal-linkding 9090)"; then
   health="$(curl -s -m 10 "${url}/health")"
   [[ "${health}" == *'"status": "healthy"'* || "${health}" == *'"status":"healthy"'* ]] \
     && pass "linkding answers /health" || bad "linkding's /health answered '${health:0:80}'"
-  counts="$(docker exec -u 33:33 personal-linkding python3 manage.py shell -c '
+  counts="$(pm exec -u 33:33 personal-linkding python3 manage.py shell -c '
 from django.contrib.auth import get_user_model
 users = get_user_model().objects.all()
 print("accounts", sum(u.has_usable_password() for u in users), len(users))' 2>/dev/null | sed -n 's/^accounts //p')"
@@ -732,10 +741,19 @@ done
 [[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"
 
 # --- the host -----------------------------------------------------------------
-if pgrep -x docker-proxy >/dev/null; then
-  bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
-else
-  pass "no docker-proxy: published ports keep the source address"
+# Each published port is the account's own relay, rootlessport, on
+# VM_PERSONAL_HOST alone, which the input chain admits the Pi to: anything
+# else holding one would answer in the container's place.
+listeners="$(ss -Hltnp 2>/dev/null)"
+held=() wrong=()
+for port in "${published[@]}"; do
+  line="$(awk -v a="${VM_PERSONAL_HOST}:${port}" '$4 == a' <<<"${listeners}")"
+  if [[ "${line}" == *'"rootlessport"'* ]]; then held+=("${port}"); else wrong+=("${port}"); fi
+done
+if (( ${#wrong[@]} )); then
+  bad "VM_PERSONAL_HOST's ports ${wrong[*]} are not the account's relay's: make up, then ss -ltnp names what holds them"
+elif (( ${#held[@]} )); then
+  pass "every published port, ${held[*]}, is the account's own relay on ${VM_PERSONAL_HOST}"
 fi
 if nft list table inet personal >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
@@ -935,8 +953,8 @@ else
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:
-# Docker's engine and plugins at their pins and held there, and
-# Debian's at their floors, which unattended-upgrades keeps them above.
+# Podman's and Debian's others at their floors, which unattended-upgrades
+# keeps them above, and no Docker beside them.
 pkgcheck="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
 if [[ -x "${pkgcheck}" ]]; then
   checked=0

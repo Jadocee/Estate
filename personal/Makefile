@@ -1,5 +1,7 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stack's units under its account's rootless Podman, through the
+# estate's one tool for them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags \
@@ -11,38 +13,39 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 	@./scripts/setup.sh --reload
 
-validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
+validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariants
 	@./scripts/validate.sh
 
-up: validate ## Start everything COMPOSE_PROFILES enables
-	$(COMPOSE) up -d --remove-orphans
+up: validate ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
+	$(STACK) up
 
 down: ## Stop the stack, keeping all state
-	$(COMPOSE) down
+	$(STACK) down
 
 restart: validate ## Recreate every container
-	$(COMPOSE) up -d --force-recreate --remove-orphans
+	$(STACK) install
+	$(STACK) restart
 
 pull: ## Pull the pinned images
-	$(COMPOSE) pull
+	$(STACK) pull
 
 build: ## Pull the images made here, Wallos's and the household job's when jobs is on, from the estate's registry, or build them
-	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
+	@sudo ../tools/images.sh .
 
 update: validate pull build ## Pull and build, then recreate whatever changed
-	$(COMPOSE) up -d --remove-orphans
+	$(STACK) up
 
-logs: ## Follow every container's logs
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow every container's logs in the journal
+	@$(STACK) logs
 
-ps: ## Service status and health
-	$(COMPOSE) ps
+ps: ## Each unit's state and its container's, health included
+	@$(STACK) ps
 
 smoke: ## Prove the running stack works and does not leak
 	@sudo ./scripts/smoke.sh
@@ -78,26 +81,27 @@ proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/p
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
 
-# The household job runs as the stack's account through Compose, like up, so
-# none of these needs root. Building is cheap once the layers are cached, and
-# makes converge run on the image the lock file describes.
+# The household job runs as the stack's account, in its Podman, from root,
+# which hands it its environment in a file only that account reads.
+# Building is cheap once the layers are cached, and makes converge run on
+# the image the lock file describes.
 household: ## Build the household job if needed, then converge both budgets on the shared model
-	@./scripts/household.sh build
-	@./scripts/household.sh converge
+	@sudo ./scripts/household.sh build
+	@sudo ./scripts/household.sh converge
 
 household-check: ## Report where either budget has drifted from the shared model, changing nothing
-	@./scripts/household.sh check
+	@sudo ./scripts/household.sh check
 
 settle: ## Say who owes whom, from both IOU accounts, and whether they agree
-	@./scripts/household.sh balance
+	@sudo ./scripts/household.sh balance
 
 # DRY_RUN=1 reports what the run would add, change and delete, and writes
 # nothing.
 mirror: ## Split what the rules left whole, then mirror each partner's shares into the other's IOU account, now
-	@./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)
+	@sudo ./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)
 
 # Up's feed alone: fetch each fed partner's settled Up transactions, then
 # import them. DRY_RUN=1 fetches, says what the import would add, and imports
 # nothing, leaving the files for the next run.
 feeds: ## Fetch each fed partner's Up transactions and import them into their budget, now
-	@./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)
+	@sudo ./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)

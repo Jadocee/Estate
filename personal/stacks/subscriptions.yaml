@@ -14,9 +14,9 @@ services:
     # exchange, and sign-out hands Authentik the ID token. Upstream's image
     # with its logo search asking GitHub, not jsDelivr (tools/wallos). Tagged
     # with the release tools/wallos/Dockerfile builds from: move the two
-    # together. Compose never pulls it by this name: make build and setup's
-    # stack step take it from the estate's registry where CI built it from
-    # these files, or build it (../tools/images.sh), in seconds when nothing
+    # together. Nothing pulls it by this name: make build and setup's stack
+    # step take it from the estate's registry where CI built it from these
+    # files, or build it (../tools/images.sh), in seconds when nothing
     # changed.
     image: personal-wallos:5.11.3
     build:

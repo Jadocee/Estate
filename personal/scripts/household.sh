@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The household ledger's job (tools/household, docs/06-household.md), run
-# through Compose as the stack's account, with personal_apps its only network:
+# once each time in the stack's account's rootless Podman, with personal_apps
+# its only network, from the service the stacks declare (../tools/podman.sh,
+# stack_run). Root, which hands the job its environment in a file only the
+# account reads:
 #
 #   ./scripts/household.sh build               build personal-household:26.11.0
 #                                              from tools/household's lock file
@@ -32,11 +35,12 @@
 # fails is reported in the exit status, and the import and the mirror run all
 # the same on what earlier fetches brought.
 #
-# The job runs with --no-deps: Compose would otherwise start Actual for it, or
-# recreate it whenever .env has changed since the last make up, and a timer
-# that restarts the budget server every 15 minutes because someone edited
-# .env and did not reload is a worse failure than the one it avoids. Actual
-# must be running and healthy instead, which is checked first. The job's own
+# The job starts nothing it depends on, as Compose's --no-deps did: Actual
+# started for it, or restarted whenever .env has changed since the last make
+# up, would have a timer restart the budget server every 15 minutes because
+# someone edited .env and did not reload, a worse failure than the one it
+# avoids. Actual must be running and healthy instead, which is checked
+# first. The job's own
 # exit status is this script's: 0, 1 for any failure or difference, 2 for a
 # configuration that cannot work, 75 when another run held its lock
 # throughout. Nothing it prints carries an amount or a payee but balance's own
@@ -59,17 +63,23 @@ case "${command}" in
   mirror|feeds) [[ $# -eq 0 || ( $# -eq 1 && "$1" == --dry-run ) ]] || usage ;;
   *) usage ;;
 esac
+require_root
 load_env "${ROOT}/.env"
 
 say() { printf '%-5s %s\n' "$1" "$2"; }
 
+# The job's image, from the estate's registry where CI published it for
+# exactly these files, else built here, in the account's own images
+# (../tools/images.sh). The build pulls its base image itself. npm ci, a step
+# of it, fetches the lock file's packages from npm's registry,
+# better-sqlite3's prebuilt binary inside its own, as the account's own
+# connections, which table inet personal holds to the resolvers and the
+# internet, no other host at home, and Proxmox's firewall grants the
+# internet like any egress.
+build() { COMPOSE_PROFILES="jobs" "${ROOT}/../tools/images.sh" "${ROOT}"; }
 if [[ "${command}" == build ]]; then
-  # Docker pulls the base image itself. npm ci, a step of the build, fetches
-  # the lock file's packages from npm's registry, better-sqlite3's prebuilt
-  # binary inside its own, over docker0, which table inet personal holds to
-  # personal_direct's rule: DNS_SERVERS and the internet, no other host at
-  # home, and Proxmox's firewall grants the internet like any egress.
-  exec docker compose --profile jobs build household
+  build
+  exit
 fi
 
 # What each command needs, as the job itself checks it, so that a missing
@@ -102,35 +112,35 @@ if [[ "${command}" == feeds || ( "${command}" == mirror && "${HOUSEHOLD_UP:-fals
 fi
 
 # A stopped container keeps the last health it had, so its state is read first.
-state="$(docker inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}{{else}}{{.State.Status}}{{end}}' personal-actual 2>/dev/null || true)"
+state="$(pm inspect -f '{{if .State.Running}}{{if .State.Health}}{{.State.Health.Status}}{{else}}running{{end}}{{else}}{{.State.Status}}{{end}}' personal-actual 2>/dev/null || true)"
 if [[ "${state}" != healthy ]]; then
   say FAIL "personal-actual is ${state:-not there}, so the household job has nothing to reach: make up, and wait for it to be healthy" >&2
   exit 1
 fi
+
+# The job's image, up-fetch's too, built first if it is missing, as Compose
+# built it.
+image="$(COMPOSE_PROFILES="jobs" python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json |
+  python3 -I -c 'import json, sys; print(json.load(sys.stdin)["services"]["household"]["image"])')"
+pm image exists "localhost/${image}" || build >&2
 
 fetched=0
 if [[ "${fetch}" == true ]]; then
   # host-prep.sh makes the feeds' tree. This makes it for an install from
   # before the feed, as the stack's account, which up-fetch writes as.
   feeds="${CONFIG_ROOT}/household/feeds"
-  if [[ ! -d "${feeds}" ]]; then
-    if (( EUID == 0 )); then
-      install -d -o "${PUID}" -g "${PGID}" -m 0750 "${feeds}"
-    else
-      install -d -m 0750 "${feeds}"
-    fi
-  fi
+  [[ -d "${feeds}" ]] || install -d -o "${PUID}" -g "${PGID}" -m 0750 "${feeds}"
   # up-fetch is never pulled: it is the job's own image, which make household
   # builds.
-  docker compose --profile jobs run --rm --no-deps -T up-fetch || fetched=$?
+  stack_run up-fetch || fetched=$?
 fi
 
 args=("${command}" "$@")
 [[ "${command}" == check ]] && args=(converge --check)
-# -T: no terminal, so the output is the same lines under make and under the
-# timer. Compose builds the image first if it is missing.
+# No terminal, so the output is the same lines under make and under the
+# timer.
 ran=0
-docker compose --profile jobs run --rm --no-deps -T household "${args[@]}" || ran=$?
+stack_run household "${args[@]}" || ran=$?
 # The job's status first, then the fetch's: a fetch that failed fails the
 # run, though the job's own work went on.
 (( ran )) && exit "${ran}"

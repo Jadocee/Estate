@@ -68,7 +68,12 @@ services:
       # 443 - can never fall to another container.
       ingress:
         ipv4_address: 172.29.2.10
-      apps: {}
+      # Fixed on apps as well, where the household job finds it by this
+      # address in its extra_hosts: no network here has a name service, so
+      # what a container asks of DNS crosses the firewall from its own
+      # address (scripts/lib.sh, PERSONAL_NETWORKS).
+      apps:
+        ipv4_address: 172.29.3.10
     # The bundled scripts/health-check.js asks the same URL, but names it
     # nowhere the gateway's validate.sh can read the path its monitor must
     # ask. This says it, and fails the same way unless the answer is UP.
@@ -83,9 +88,9 @@ services:
   # converges both partners' budgets on the shared model and mirrors each
   # one's shares into the other's IOU account. Never started by `up`: its
   # profile is run-only, and scripts/household.sh and personal-household.timer
-  # run it with `docker compose --profile jobs run --rm --no-deps household
-  # <command>`, once Actual is healthy: without --no-deps, a run would start
-  # Actual, or recreate it whenever .env changed since the last make up.
+  # run it once, a container removed when it ends, once Actual is healthy
+  # (../tools/podman.sh, stack_run): a run starts nothing it depends on, and
+  # recreates nothing.
   household:
     image: personal-household:26.11.0
     # Built here from a lock file that pins @actual-app/api to the server's
@@ -150,6 +155,9 @@ services:
       - ../config/static/household:/config:ro
     networks:
       - apps
+    # The server by its fixed address on apps, which no name service gives.
+    extra_hosts:
+      - "actual:172.29.3.10"
     depends_on:
       actual:
         condition: service_healthy

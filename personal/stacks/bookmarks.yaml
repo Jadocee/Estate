@@ -28,8 +28,8 @@ services:
       # without IPv6.
       LD_SERVER_HOST: 0.0.0.0
       LD_SERVER_PORT: "9090"
-      # The task worker's output reaches docker logs. KILL above lets root
-      # supervisord stop the processes it started as 33.
+      # The task worker's output reaches the container's log. KILL above lets
+      # root supervisord stop the processes it started as 33.
       LD_SUPERVISOR_MANAGED: "True"
       LD_CSRF_TRUSTED_ORIGINS: https://links.${DOMAIN:?DOMAIN must be set in .env}
       # Sign-in through Authentik. Hiding the form hides it only - a posted

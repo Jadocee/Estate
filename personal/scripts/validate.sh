@@ -42,21 +42,22 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
-# --- .env as Compose and the scripts both read it -----------------------------
-# Compose reads more than KEY=value, and load_env reads nothing else. A quoted
-# value, whitespace around it or around '=', a ' #' comment, a carriage return
-# or an 'export' is one value in every container and another, or none, in
-# every script: the gateway's validate.sh makes the same check for the same
-# reason. '$' is refused outright: Compose interpolates it and load_env does
-# not. A key given twice is one value to whichever reader takes the last, and
-# setup.sh writes a generated secret over the first.
+# --- .env as the stacks and the scripts both read it --------------------------
+# The stacks read .env as Compose did (tools/quadlet.py), more than KEY=value,
+# and load_env reads nothing else. A quoted value, whitespace around it or
+# around '=', a ' #' comment, a carriage return or an 'export' is one value in
+# every container and another, or none, in every script: the gateway's
+# validate.sh makes the same check for the same reason. '$' is refused
+# outright: the stacks interpolate it and load_env does not. A key given twice
+# is one value to whichever reader takes the last, and setup.sh writes a
+# generated secret over the first.
 envsyntax="$(python3 - .env <<'ENVPY'
 import re, sys
 out, seen = [], {}
 for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     line = raw.rstrip("\n")
     if line.endswith("\r"):
-        out.append("line %d ends in a carriage return (CRLF): Compose drops it, the scripts keep it" % n)
+        out.append("line %d ends in a carriage return (CRLF): the stacks drop it, the scripts keep it" % n)
         line = line[:-1]
     if re.match(r"\s*(#|$)", line):
         continue
@@ -72,22 +73,22 @@ for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     skipped = [why for wrong, why in ((lead, "is indented"), (export, "starts with 'export'"),
                                       (gap, "has a space before '='")) if wrong]
     if skipped:
-        out.append("%s (line %d) %s: Compose reads it, the scripts skip the line" % (key, n, " and ".join(skipped)))
+        out.append("%s (line %d) %s: the stacks read it, the scripts skip the line" % (key, n, " and ".join(skipped)))
     elif value[:1] in ('"', "'"):
-        out.append("%s (line %d) is quoted: Compose strips the quotes, the scripts keep them" % (key, n))
+        out.append("%s (line %d) is quoted: the stacks strip the quotes, the scripts keep them" % (key, n))
     elif value != value.strip():
-        out.append("%s (line %d) has whitespace around its value: Compose trims it, the scripts keep it" % (key, n))
+        out.append("%s (line %d) has whitespace around its value: the stacks trim it, the scripts keep it" % (key, n))
     elif " #" in value:
-        out.append("%s (line %d) has ' #' in it: Compose reads the rest as a comment, the scripts as the value" % (key, n))
+        out.append("%s (line %d) has ' #' in it: the stacks read the rest as a comment, the scripts as the value" % (key, n))
     elif "$" in value:
-        out.append("%s (line %d) contains '$': Compose interpolates it, the scripts do not" % (key, n))
+        out.append("%s (line %d) contains '$': the stacks interpolate it, the scripts do not" % (key, n))
 print("\n".join(out) if out else "CLEAN")
 ENVPY
 )" || envsyntax="${envsyntax:-the check stopped on the error above, so nothing in it was checked}"
 if [[ "${envsyntax}" == CLEAN ]]; then
-  pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
+  pass ".env is plain KEY=value throughout, so the stacks and the scripts read the same values"
 else
-  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
+  bad ".env has lines the stacks and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -114,8 +115,8 @@ required = """TZ DOMAIN LAN_IF VM_PERSONAL_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVE
 CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE MONICA_MAIL_MAILER MONICA_MAIL_FROM_ADDRESS
 OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
 # setup.sh generates each of these once, and never one a database already
-# holds. Compose reads every stack file whatever the profiles, so Monica's are
-# needed while Monica is off as well.
+# holds. The stacks are read whole whatever the profiles (tools/quadlet.py),
+# so Monica's are needed while Monica is off as well.
 generated = """GHOSTFOLIO_DB_PASSWORD GHOSTFOLIO_REDIS_PASSWORD GHOSTFOLIO_ACCESS_TOKEN_SALT
 GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD""".split()
 missing = [k for k in required if not env.get(k)]
@@ -142,7 +143,7 @@ def parsed(make, value):
     except ValueError:
         return None
 
-docker_range = ipaddress.ip_network(os.environ["PERSONAL_RANGE"])
+container_range = ipaddress.ip_network(os.environ["PERSONAL_RANGE"])
 vm = ip("VM_PERSONAL_HOST")
 pi = parsed(ipaddress.IPv4Address, env.get("PI_LAN_IP", ""))
 admin = parsed(lambda v: ipaddress.IPv4Network(v, strict=True), env.get("ADMIN_SUBNET", ""))
@@ -151,8 +152,8 @@ if vm and vm.version != 4:
     vm = None
 if vm and pi and vm == pi:
     fail("VM_PERSONAL_HOST and PI_LAN_IP are the same address")
-if vm and vm in docker_range:
-    fail(f"VM_PERSONAL_HOST {vm} is inside {docker_range}, the stack's container networks")
+if vm and vm in container_range:
+    fail(f"VM_PERSONAL_HOST {vm} is inside {container_range}, the stack's container networks")
 if vm and not vm.is_private:
     fail(f"VM_PERSONAL_HOST {vm} is not a private address")
 elif vm and (vm.is_unspecified or vm.is_loopback or vm.is_link_local or vm.is_reserved):
@@ -498,407 +499,273 @@ fi
 
 # --- the firewall -----------------------------------------------------------
 # nft -c needs a netlink socket even to parse. An unprivileged user namespace
-# is enough on Debian 13. Otherwise root, or passwordless sudo.
+# is enough on Debian 13. Otherwise root, or passwordless sudo. Each checks
+# in an empty network namespace, as the walk below loads the file: checked
+# against this host's own ruleset, a file deleting a table only the host
+# holds would parse, then fail to load there, and go unwalked with a note.
+# The VM's table and the one inside the account's network namespace alike.
 nft_file="${work}/real/nftables/personal.nft"
+netns_file="${work}/real/nftables/personal-netns.nft"
 : > "${work}/nft.json"
-if [[ ! -f "${nft_file}" ]]; then
+: > "${work}/netns.json"
+if [[ ! -f "${nft_file}" || ! -f "${netns_file}" ]]; then
   bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
   note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
-    nft_out="$(nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare --net)
   elif unshare -rn true 2>/dev/null; then
-    nft_out="$(unshare -rn nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare -rn)
   elif sudo -n true 2>/dev/null; then
-    nft_out="$(sudo -n nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(sudo -n unshare --net)
   else
-    nft_rc=200
+    scratch=()
+  fi
+  nft_rc=200
+  if (( ${#scratch[@]} )); then
+    nft_out="$("${scratch[@]}" sh -c 'nft -c -f "$1" && nft -c -f "$2"' sh "${nft_file}" "${netns_file}" 2>&1)"; nft_rc=$?
   fi
   case "${nft_rc}" in
-    0) pass "the firewall parses (nft -c)" ;;
+    0) pass "both tables parse (nft -c): the VM's and the one inside the account's namespace" ;;
     200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
-  # The rules as nft reads them, for the invariants below: 172.29.1.11/32,
-  # 2887581963 and 0xac1d010b are each 172.29.1.11 to it. Loaded in a scratch
-  # namespace, as firewall.sh --check does, and listed twice: as JSON to be
-  # read, and as nft prints each rule, by its handle, to name one in a failure.
-  # The namespace's tables are listed too, which are all the file made there.
+  # Each table as nft reads it, for the walk and the invariants below:
+  # 172.29.1.11/32, 2887581963 and 0xac1d010b are each 172.29.1.11 to it.
+  # Loaded in a scratch namespace, as firewall.sh --check does, beside a
+  # stand-in for a table of another's, netavark's in the account's
+  # namespace, and the whole ruleset listed before the file and after it:
+  # the walk holds each file to its own table.
   if [[ "${nft_rc}" -eq 0 ]]; then
-    if [[ $EUID -eq 0 ]]; then
-      scratch=(unshare --net)
-    elif unshare -rn true 2>/dev/null; then
-      scratch=(unshare -rn)
-    else
-      scratch=(sudo -n unshare --net)
-    fi
-    "${scratch[@]}" sh -c 'nft -f "$1" && nft -s -a list table inet personal && echo "@@JSON@@" && nft -j list table inet personal && echo "@@TABLES@@" && nft -j list tables' \
-      sh "${nft_file}" > "${work}/nft.both" 2>/dev/null || : > "${work}/nft.both"
-    awk '/^@@JSON@@$/ { exit } { print }' "${work}/nft.both" > "${work}/nft.txt"
-    awk '/^@@TABLES@@$/ { exit } json { print } /^@@JSON@@$/ { json = 1 }' "${work}/nft.both" > "${work}/nft.json"
-    awk 'tables { print } /^@@TABLES@@$/ { tables = 1 }' "${work}/nft.both" > "${work}/nft.tables"
+    printf 'table inet netavark {\n  chain forward {\n    type filter hook forward priority filter; policy accept;\n    counter\n  }\n}\n' \
+      > "${work}/other.nft"
+    "${scratch[@]}" sh -c 'nft -f "$2" && nft -j list ruleset > "$3" && nft -f "$1" &&
+      nft -j list ruleset > "$4" && nft -j list table inet personal' sh "${nft_file}" "${work}/other.nft" \
+      "${work}/before.json" "${work}/after.json" > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
+    "${scratch[@]}" sh -c 'nft -f "$2" && nft -j list ruleset > "$3" && nft -f "$1" &&
+      nft -j list ruleset > "$4" && nft -j list table inet personal_netns' sh "${netns_file}" "${work}/other.nft" \
+      "${work}/ns-before.json" "${work}/ns-after.json" > "${work}/netns.json" 2>/dev/null || : > "${work}/netns.json"
   fi
 fi
 
-# --- the firewall's one table -----------------------------------------------
-# firewall.sh loads the rendered file whole, and nftables.service loads it at
-# every boot, so it must replace table inet personal and do nothing else
-# (AGENTS.md section 3, invariant 13). A second table acts where nothing here
-# reads it: a prerouting chain in one could give a LAN host the Pi's address
-# before this table sees it. A flush ruleset, which Debian's own
-# nftables.conf opens with, or a delete of another table empties Docker's,
-# and its isolation of one network from another with them. nft lists no
-# trace of a flush or a delete, so the file's statements are read here as
-# nft's scanner reads them: one ends at a newline or ';' outside braces, '#'
-# opens a comment outside a double-quoted string, and a backslash before a
-# newline joins two lines. The shape check below holds what nft made of the
-# file to table inet personal too.
-if [[ -f "${nft_file}" ]]; then
-  onetable="$(python3 - "${nft_file}" <<'ONETABLE'
-import sys
-text = open(sys.argv[1]).read()
-said, now, depth, i = [], [], 0, 0
-while i < len(text):
-    c = text[i]
-    if c == '"':
-        j = text.find('"', i + 1)
-        j = len(text) if j < 0 else j
-        if not depth:
-            now.append(text[i:j + 1])
-        i = j + 1
-        continue
-    if c == "#":
-        j = text.find("\n", i)
-        i = len(text) if j < 0 else j
-        continue
-    if c == "\\" and text[i + 1:i + 2] == "\n":
-        now.append(" ")
-        i += 2
-        continue
-    if c == "{":
-        now.append(" { ... } " if not depth else "")
-        depth += 1
-    elif c == "}":
-        depth -= 1
-    elif not depth and c in "\n;":
-        said.append(" ".join("".join(now).split()))
-        now = []
-    elif not depth:
-        now.append(c)
-    i += 1
-said = [s for s in said + [" ".join("".join(now).split())] if s]
-head, block = ["table inet personal", "delete table inet personal"], "table inet personal { ... }"
-if said[:2] != head or len(said) < 3 or set(said[2:]) != {block}:
-    print("FAIL the rendered firewall must replace table inet personal and do nothing else: table inet personal,"
-          " delete table inet personal, then the table - and it reads: " + "; ".join(said))
-else:
-    print("OK the firewall's file replaces table inet personal and touches no other table")
-ONETABLE
-)" || onetable="FAIL the check stopped on the error above, so what the firewall's file does beyond table inet personal was NOT checked"
-  report "the firewall's file" "${onetable}"
-fi
-
-# --- the firewall's shape ---------------------------------------------------
-# That it parses says nothing of what it lets through, and the invariants
-# below read only the exceptions keyed to fixed addresses. Read as nft lists
-# it, each part the house relies on is held to its shape here, so a rule
-# deleted, widened, or added ahead of the drop it would defeat fails before
-# the VM, where Proxmox's firewall would be the one thing left in its way:
-#   input       policy drop, and nothing accepted but replies, loopback,
-#               the listed ICMP, DHCP's answer, and SSH on LAN_IF from
-#               @ssh_from, which holds the Pi and ADMIN_SUBNET alone
-#   the LAN     the Pi's DNAT'd connections accepted, then all else from
-#               LAN_IF dropped, and nothing else that takes a LAN packet
-#               accepted ahead of that drop
-#   way out     what each declared bridge sends out of LAN_IF ends in a
-#               drop: of every private address from personal_direct and
-#               docker0, of everything from the rest. Nothing is accepted
-#               ahead of it but DNS to DNS_SERVERS, Authentik on the Pi's
-#               443 (never from docker0) and the internet, from the rest on
-#               Monica's 465 and 587 alone. The sources each exception is
-#               keyed to are held to the fixed addresses below
-#   undeclared  what any other bridge sends, or is sent, dropped, and
-#               nothing that hands one the LAN accepted ahead of the drop
-#   tables      no table made by the file but this one
-# docker0 is Docker's default bridge, which an ad hoc docker run and the
-# household job's build use, and is held to personal_direct's rule.
-if [[ -s "${work}/nft.json" ]]; then
-  shape="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" \
-           python3 - "${work}/nft.json" "${work}/nft.txt" "${work}/nft.tables" <<'SHAPE'
-import ipaddress, json, os, re, sys
-
-E, out = os.environ, []
+# --- the firewall, walked ---------------------------------------------------
+# That nft reads a file says nothing of what it does: an accept for the whole
+# LAN, or SSH from any address, parses as well as the rule it replaced, and
+# smoke.sh cannot see this VM's input chain from inside it. So each table nft
+# listed above is walked as the kernel evaluates it (../tools/nftwalk.py),
+# and each flow is held to the model AGENTS.md records.
+#
+# The VM's table, table inet personal. In: SSH from the Pi and ADMIN_SUBNET
+# on LAN_IF, the Pi to the ports the stacks publish on VM_PERSONAL_HOST, and
+# nothing else but the ICMP types the input chain lists, with its policy
+# drop. This VM routes nothing. Out: every account as before but the one the
+# stack runs as, PUID, which reaches DNS_SERVERS' 53, the Pi's 443 and the
+# internet over IPv4, and nothing else at home.
+#
+# The namespace's table, table inet personal_netns, inside the account's
+# network namespace, where the bridges are and each container's address is
+# its source. personal_direct reaches DNS_SERVERS' 53 and the internet, and
+# the Pi's 443 from the fixed addresses of the apps that sign in through
+# Authentik alone. personal_ingress reaches nothing but the Pi's 443 from
+# Actual's fixed address, and DNS_SERVERS' 53 and SMTP submission on the
+# internet from Monica's two. The internal networks reach nothing out. No
+# container on the two outward networks reaches its neighbour, each
+# internal network carries its bridge's own traffic, and nothing crosses
+# from one network to another. A bridge no network declares, Podman's own
+# podman0 among them, to or from nothing.
+#
+# Every address and port a table names is walked at its edges, and a rule
+# the walk cannot read fails rather than passing unread. And each file is
+# held to its own table: firewall.sh loads each whole, so another table in
+# one would take effect unwalked, and a flush in one would empty netavark's.
+if [[ -s "${work}/nft.json" && -s "${work}/netns.json" ]]; then
+  fwwalk="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
+            PERSONAL_PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
+            python3 -I - "${work}/nft.json" "${work}/netns.json" "${work}/before.json" "${work}/after.json" \
+            "${work}/ns-before.json" "${work}/ns-after.json" <<'FWWALK'
+import os, sys
+sys.path.insert(0, os.environ["STACK_TOOLS"])
+from nftwalk import DHCP, HOME, LISTED, Table, Walk, alone, edges, flows_for, home, ip, net
+env, out = os.environ, []
 def fail(msg): out.append("FAIL " + msg)
-lan, pi = E["LAN_IF"], ipaddress.ip_address(E["PI_LAN_IP"])
-admin = ipaddress.ip_network(E["ADMIN_SUBNET"], strict=False)
-resolvers = {ipaddress.ip_address(s.strip()) for s in E["DNS_SERVERS"].split(",") if s.strip()}
-declared, internet = [], {"docker0"}
-for line in E["NETWORKS"].splitlines():
-    name, _, _, _, bridge, _ = line.split("|")
-    declared.append(bridge)
-    # The one network whose class is the internet (smoke.sh's INTERNET).
-    if name == "personal_direct":
-        internet.add(bridge)
-named = set(declared) | {lan}
+lan_if = env["LAN_IF"]
+vm, pi = ip(env["VM_PERSONAL_HOST"]), ip(env["PI_LAN_IP"])
+admin = net(env["ADMIN_SUBNET"], strict=False)
+resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
+account = int(env["PUID"])
+published = {int(p) for p in env.get("PERSONAL_PORTS", "").replace(" ", "").split(",") if p}
+if not published:
+    fail("the stacks publish no port, so the walk has no published port to hold the Pi's accept to")
 
-listing = json.load(open(sys.argv[1]))["nftables"]
-shown = {}
-for line in open(sys.argv[2]):
-    m = re.fullmatch(r"\s*(.*?)\s*# handle (\d+)\s*", line)
-    if m and not m.group(1).endswith("{"):
-        shown[int(m.group(2))] = m.group(1)
-def show(rule):
-    return shown.get(rule.get("handle")) or f"the rule at handle {rule.get('handle')}"
-# What the file made in a namespace that held nothing before it: a table
-# beside this one is loaded with it and read by nothing here.
-made = [f"table {t.get('family')} {t.get('name')}" for t in (i.get("table") for i in json.load(open(sys.argv[3]))["nftables"]) if t]
-if made != ["table inet personal"]:
-    fail(f"the rendered firewall makes {', '.join(made) or 'no table'}, not table inet personal alone: firewall.sh, and"
-         " every boot, would load the rest, which nothing here reads")
-chains = {c["name"]: c for c in (i.get("chain") for i in listing) if c}
-sets = {s["name"]: s for s in (i.get("set") for i in listing) if s}
-rules = {}
-for item in listing:
-    if item.get("rule"):
-        rules.setdefault(item["rule"].get("chain"), []).append(item["rule"])
+# Each declared network, its bridge, and who on it holds which exception:
+# the apps that sign in through Authentik, on the Pi's 443, and Monica's
+# mail, DNS_SERVERS' 53 and SMTP submission, each by its fixed address
+# (scripts/lib.sh, PERSONAL_FIXED). A container is walked from an address in
+# its network's dynamic range too, and from each address the table names in
+# its subnet, since a container given that address would be the one a rule
+# keyed on it lets through.
+AUTH, MAIL = {"actual", "linkding", "wallos", "ghostfolio"}, {"monica", "monica-scheduler"}
+OUTWARD = {"personal_direct": "internet", "personal_ingress": "none"}
+bridge_of, cls, icc, member, subnet = {}, {}, {}, {}, {}
+for row in env["NETWORKS"].splitlines():
+    name, sub, rng, internal, bridge, on = row.split("|")
+    bridge_of[name] = bridge
+    cls[bridge] = OUTWARD.get(name, "none")
+    icc[bridge], member[bridge], subnet[bridge] = on == "true", net(rng).network_address + 2, net(sub)
+auth, mail = set(), set()
+for row in env["FIXED"].splitlines():
+    service, network, addr = row.split("|")
+    (auth if service in AUTH else mail if service in MAIL else set()).add(ip(addr))
+STRAY, OUT = "podman0", "pasta0"
+cls[STRAY], icc[STRAY], member[STRAY], subnet[STRAY] = "nothing", False, ip("10.88.0.2"), net("10.88.0.0/16")
 
-# A rule as its verdict, each thing it matches as (op, values), and whatever
-# else it does but count and log (a limit, a mangle) which narrows or
-# changes it in a way this does not read, so it never passes for a shape.
-# A verdict map chooses its verdict packet by packet, so it is one too, and
-# one this does not read.
-VERDICTS = ("accept", "drop", "reject", "return", "jump", "goto", "queue", "continue", "vmap")
-def parse(rule):
-    verdict, matches, extra = None, {}, []
-    for e in rule.get("expr") or []:
-        kind = next(iter(e), None) if isinstance(e, dict) else None
-        if kind in VERDICTS:
-            verdict = kind
-        elif kind == "match":
-            left, right = e["match"].get("left") or {}, e["match"].get("right")
-            if isinstance(left.get("meta"), dict):
-                key = f"meta {left['meta'].get('key')}"
-            elif isinstance(left.get("payload"), dict):
-                key = f"{left['payload'].get('protocol')} {left['payload'].get('field')}"
-            elif isinstance(left.get("ct"), dict):
-                key = f"ct {left['ct'].get('key')}"
-            else:
-                key = json.dumps(left, sort_keys=True)
-            items = right["set"] if isinstance(right, dict) and "set" in right else right if isinstance(right, list) else [right]
-            values = frozenset(v if isinstance(v, str) else json.dumps(v, sort_keys=True) for v in items)
-            # ct state in { established, related } is one of them, as == is.
-            op = "==" if e["match"].get("op") == "in" else e["match"].get("op")
-            if key in matches:
-                extra.append(key)
-            matches[key] = (op, values)
-        elif kind not in ("counter", "log"):
-            extra.append(str(kind))
-    return verdict, matches, extra
-def among(m, key, allowed):
-    op, values = m.get(key, ("", frozenset()))
-    return op == "==" and bool(values) and values <= allowed
-def can(m, key, name):
-    """Whether an iifname or oifname match can take NAME: absent, it takes every interface."""
-    for k in (f"meta {key}", f"meta {key[:3]}"):
-        if k in m:
-            op, names = m[k]
-            hit = any(n == name or (n.endswith("*") and name.startswith(n[:-1])) for n in names)
-            # A named set of interfaces is not read here, so it may hold NAME.
-            if hit != (op == "==") and not any(n.startswith("@") for n in names):
-                return False
-    return True
-def only(m, key, name):
-    """Whether NAME is one of the interfaces the rule names, by name and by == alone."""
-    op, names = m.get(f"meta {key}", ("", frozenset()))
-    return op == "==" and name in names and f"meta {key[:3]}" not in m
-def foreign(m):
-    """Whether an iifname match can take a bridge neither declared nor docker0."""
-    for k in ("meta iifname", "meta iif"):
-        if k in m and m[k][0] == "==" and m[k][1] <= named | {"docker0"}:
-            return False
-    return True
-def replies(m):
-    return among(m, "ct state", {"established", "related"})
-def admits(verdict):
-    # A return from a base chain is its policy, which is accept in forward.
-    return verdict in ("accept", "return")
-def spans(name):
-    s = sets.get(name)
-    if s is None:
-        return None
-    got = []
-    for v in s.get("elem") or []:
-        if isinstance(v, dict) and isinstance(v.get("elem"), dict):
-            v = v["elem"].get("val")
-        if isinstance(v, dict) and isinstance(v.get("prefix"), dict):
-            n = ipaddress.ip_network(f"{v['prefix']['addr']}/{v['prefix']['len']}", strict=False)
-            got.append((n[0], n[-1]))
-        elif isinstance(v, dict) and isinstance(v.get("range"), list):
-            got.append(tuple(map(ipaddress.ip_address, v["range"])))
-        else:
-            got.append((ipaddress.ip_address(v), ipaddress.ip_address(v)))
-    return got
-def listed(got):
-    return ", ".join(str(lo) if lo == hi else ", ".join(map(str, ipaddress.summarize_address_range(lo, hi)))
-                     for lo, hi in got) or "nothing"
+host = Table(sys.argv[1], "table inet personal", fail)
+ns = Table(sys.argv[2], "table inet personal_netns", fail)
+for hook in sorted(set(host.hooks) - {"input", "forward", "output"}):
+    fail(f"table inet personal has a chain on the {hook} hook, which the walk does not model")
+for hook in ("input", "forward", "output"):
+    if hook not in host.hooks:
+        fail(f"table inet personal has no chain on the {hook} hook")
+for chain in host.hooks.get("input", []) + host.hooks.get("forward", []):
+    if chain.get("policy", "accept") != "drop":
+        fail(f"table inet personal's {chain['hook']} chain {chain['name']} has the policy"
+             f" {chain.get('policy', 'accept')}, so whatever no rule names passes")
+for hook in sorted(set(ns.hooks) - {"forward"}):
+    fail(f"table inet personal_netns has a chain on the {hook} hook, which the walk does not model")
+if "forward" not in ns.hooks:
+    fail("table inet personal_netns has no chain on the forward hook")
 
-for name in sorted(set(chains) - {"input", "forward"}):
-    fail(f"table inet personal has a chain {name}, which nothing here reads, so what it lets through is unchecked")
-for chain in ("input", "forward"):
-    for r in rules.get(chain, []):
-        verdict = parse(r)[0]
-        if verdict in ("jump", "goto", "queue", "vmap"):
-            how = "a verdict map" if verdict == "vmap" else verdict
-            fail(f"the firewall's {chain} chain hands packets on with {how}, which this does not follow: {show(r)}")
-
-# The sets the exceptions name, as .env renders them.
-got = spans("pi")
-if got != [(pi, pi)]:
-    fail(f"the firewall's set pi holds {listed(got or [])}, not PI_LAN_IP alone: every address in it reaches the apps"
-         " as Traefik does, round the gateway's forward authentication")
-got = spans("ssh_from")
-# auto-merge joins the Pi to ADMIN_SUBNET where the two touch, a Pi at .240
-# beside .224/28 listing as one range, so a range is held to them address
-# by address, not by its two ends: what is left of it once both are taken
-# out must be nothing.
-alone = ipaddress.ip_network(f"{pi}/32")
-def beyond(lo, hi):
-    rest = list(ipaddress.summarize_address_range(lo, hi))
-    for keep in (alone, admin):
-        rest = [p for n in rest for p in (n.address_exclude(keep) if keep.subnet_of(n) else () if n.subnet_of(keep) else (n,))]
-    return rest
-if not got or any(beyond(lo, hi) for lo, hi in got):
-    fail(f"the firewall's set ssh_from holds {listed(got or [])}: SSH is for the Pi and ADMIN_SUBNET alone")
-got = spans("resolvers")
-if got is None or any(lo != hi for lo, hi in got) or {lo for lo, _ in got} != resolvers:
-    fail(f"the firewall's set resolvers holds {listed(got or [])}, not DNS_SERVERS: every address in it is reached"
-         " on 53 by personal_direct and docker0")
-
-# The input chain: what reaches the VM itself.
-ICMP = {"echo-request", "destination-unreachable", "time-exceeded"}
-ICMPV6 = {"destination-unreachable", "packet-too-big", "time-exceeded", "parameter-problem", "echo-request",
-          "nd-router-advert", "nd-neighbor-solicit", "nd-neighbor-advert"}
-def host_service(m):
-    keys = set(m)
-    if keys == {"ct state"}:
-        return replies(m)
-    if keys in ({"meta iif"}, {"meta iifname"}):
-        return among(m, keys.pop(), {"lo"})
-    for kind, types, protos in (("icmp", ICMP, {"icmp", "ipv4"}), ("icmpv6", ICMPV6, {"icmpv6", "ipv6-icmp", "ipv6"})):
-        deps = keys - {f"{kind} type"}
-        if f"{kind} type" in keys and among(m, f"{kind} type", types) and \
-                deps <= {"ip protocol", "ip6 nexthdr", "meta l4proto", "meta nfproto"} and all(among(m, k, protos) for k in deps):
-            return True
-    if keys == {"udp sport", "udp dport"}:
-        return among(m, "udp sport", {"67"}) and among(m, "udp dport", {"68"})
-    if keys == {"meta iifname", "ip saddr", "tcp dport"}:
-        return among(m, "meta iifname", {lan}) and among(m, "ip saddr", {"@ssh_from"}) and among(m, "tcp dport", {"22"})
-    return False
-head = chains.get("input") or {}
-if head.get("hook") != "input" or head.get("policy") != "drop":
-    fail("the firewall's input chain is not hooked to input with policy drop: whatever listens on the VM itself"
-         " would answer every device at home")
-more = [show(r) for r in rules.get("input", []) for verdict, m, extra in [parse(r)]
-        if verdict == "accept" and (extra or not host_service(m))]
-if more:
-    fail(f"the firewall's input chain accepts more than replies, loopback, the listed ICMP, DHCP's answer and SSH on {lan}"
-         " from @ssh_from: " + "; ".join(more))
-
-# The forward chain, in order: each drop the house relies on, and every
-# accept ahead of it that could take what it drops.
-head = chains.get("forward") or {}
-if head.get("hook") != "forward":
-    fail("table inet personal has no forward chain hooked to forward, so nothing it says about the stack's traffic applies")
-order = [(r, *parse(r)) for r in rules.get("forward", [])]
-def first(test):
-    return next((i for i, (_, v, m, x) in enumerate(order) if v in ("drop", "reject") and not x and test(m)), None)
-defeats = {}
-def ahead(stop, test, what):
-    # Without the drop there is nothing to be ahead of. Its absence has failed.
-    if stop is None:
-        return
-    for i, (r, v, m, x) in enumerate(order[:stop]):
-        if admits(v) and not replies(m) and test(i, m, x):
-            defeats.setdefault(i, (r, []))[1].append(what)
-
-pi_at = next((i for i, (_, v, m, x) in enumerate(order) if v == "accept" and not x
-              and set(m) == {"meta iifname", "ct status", "ip saddr"} and among(m, "meta iifname", {lan})
-              and among(m, "ct status", {"dnat"}) and among(m, "ip saddr", {"@pi"})), None)
-lan_at = first(lambda m: set(m) == {"meta iifname"} and only(m, "iifname", lan))
-if lan_at is None:
-    fail(f"the firewall's forward chain has no unconditional drop of what comes in on {lan}: every device at home"
-         " reaches every app's published port, round the gateway's forward authentication")
-if pi_at is None or lan_at is not None and pi_at > lan_at:
-    fail(f"the firewall's forward chain has no accept of the Pi's DNAT'd connections ahead of the LAN's drop, as"
-         f" iifname {lan} ct status dnat ip saddr @pi accept and nothing more: Traefik on the Pi would reach none"
-         " of the apps")
-ahead(lan_at, lambda i, m, x: i != pi_at and can(m, "iifname", lan), f"what comes in on {lan} from all but the Pi")
-
-for bridge in declared + ["docker0"]:
-    wide = bridge in internet
-    def egress(m, bridge=bridge, wide=wide):
-        if not only(m, "iifname", bridge) or "meta oif" in m or "meta oifname" in m and not only(m, "oifname", lan):
-            return False
-        rest = set(m) - {"meta iifname", "meta oifname"}
-        return not rest or wide and rest == {"ip daddr"} and among(m, "ip daddr", {"@private"})
-    stop = first(egress)
-    if stop is None:
-        fail(f"the firewall's forward chain has no drop of what {bridge} sends out of {lan}"
-             + (" to a private address: a container there reaches every host at home" if wide else
-                ": a container there reaches the internet and every host at home"))
-    def exception(i, m, x, bridge=bridge, wide=wide):
-        if not can(m, "iifname", bridge) or not can(m, "oifname", lan):
-            return False
-        if x:
-            return True
-        keys = set(m) - {"meta iifname", "meta oifname", "ip saddr", "meta l4proto"}
-        # The internet is personal_direct's and docker0's. From any other
-        # bridge it is Monica's SMTP submission, 465 and 587, and no more.
-        internet_only = m.get("ip daddr") == ("!=", frozenset({"@private"})) and \
-            (wide or keys == {"ip daddr", "tcp dport"} and among(m, "tcp dport", {"465", "587"}))
-        dns = among(m, "ip daddr", {"@resolvers"}) and keys <= {"ip daddr", "th dport", "udp dport", "tcp dport"} \
-            and len(keys) > 1 and all(among(m, k, {"53"}) for k in keys - {"ip daddr"})
-        auth = bridge != "docker0" and keys == {"ip daddr", "tcp dport"} and among(m, "ip daddr", {"@pi"}) \
-            and among(m, "tcp dport", {"443"})
-        return not (internet_only or dns or auth)
-    ahead(stop, exception, f"what {bridge} sends out of {lan}"
-          + (", where only DNS_SERVERS' 53 and the internet are accepted" if bridge == "docker0" else ""))
-
-for key, way in (("iifname", "sends"), ("oifname", "is sent")):
-    drops = [i for i, (_, v, m, x) in enumerate(order) if v in ("drop", "reject") and not x
-             and set(m) == {f"meta {key}"} and m[f"meta {key}"][0] == "!="]
-    covering = [i for i in drops if order[i][2][f"meta {key}"][1] <= named]
-    if not drops:
-        fail(f"the firewall's forward chain has no drop of what an undeclared bridge {way} - a Compose default network,"
-             " or one made by hand, would carry traffic none of these rules has seen")
-        continue
-    if not covering:
-        spared = order[drops[0]][2][f"meta {key}"][1] - named
-        fail(f"the firewall's drop of what an undeclared bridge {way} spares {', '.join(sorted(spared))}, which"
-             " PERSONAL_NETWORKS does not declare and is not LAN_IF")
-        continue
-    lost = named - order[covering[0]][2][f"meta {key}"][1]
-    if lost:
-        fail(f"the firewall's drop of what an undeclared bridge {way} takes {', '.join(sorted(lost))} too, whose"
-             " traffic would then go nowhere")
-    if key == "iifname":
-        ahead(covering[0], lambda i, m, x: foreign(m) and can(m, "oifname", lan), f"what an undeclared bridge sends to {lan}")
-
-for i in sorted(defeats):
-    r, what = defeats[i]
-    fail(f"the firewall's forward chain accepts, ahead of the drop of {'. Of '.join(what)}: {show(r)}")
 if not out:
-    out.append(f"OK the firewall holds its shape: the VM answers SSH from the Pi and ADMIN_SUBNET alone; {lan} reaches"
-               f" a container from the Pi alone; {' and '.join(sorted(internet - {'docker0'}) + ['docker0'])} reach"
-               " DNS_SERVERS and the internet and no other host at home, the other bridges their exceptions alone;"
-               " an undeclared bridge, nothing; and the file makes no other table")
+    named, flows, others = flows_for((host, ns), published)
+    lan = net(f"{vm}/24", strict=False)
+    near = [pi, *sorted(resolvers), lan.network_address + 1, vm - 1, vm + 1, admin.network_address,
+            admin.broadcast_address, lan.broadcast_address - 1, ip("1.1.1.1"), ip("8.8.8.8")]
+    v4 = sorted(a for a in named if a.version == 4)
+    on_bridge = {b: [member[b], *(a for a in v4 if a in subnet[b] and a != member[b])] for b in cls}
+    sources = [a for a in dict.fromkeys(near + v4) if a != vm]
+    targets = [a for a in dict.fromkeys(near + v4 + sorted(a for h in HOME for a in edges(h[0], h[-1]))) if a != vm]
+    w = Walk()
+
+    # The VM's input.
+    v6 = [ip("fe80::1"), ip("fd00::1"), ip("2606:4700:4700::1111"), *sorted(a for a in named if a.version == 6)]
+    for src in sources + list(dict.fromkeys(v6)):
+        for proto, sport, dport in flows + others[src.version]:
+            if (proto, sport, dport) == DHCP or (proto, dport) in LISTED:
+                continue
+            ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
+            port = proto == "tcp" and dport in published and src == pi
+            label = ("SSH from the Pi and ADMIN_SUBNET" if ssh else "the Pi, to a published port" if port else
+                     "nothing else from the LAN reaches this VM")
+            w.expect(host, "pass" if ssh or port else "drop", "input", label, lan_if, src, None,
+                     vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
+    for proto, sport, dport in [(p, 40000, d) for p in ("tcp", "udp") for d in published]:
+        for to in (vm + 1, lan.network_address + 1):
+            w.expect(host, "drop", "input", "the Pi's accept is for VM_PERSONAL_HOST alone", lan_if, pi, None, to,
+                     proto, sport, dport)
+
+    # The VM routes nothing.
+    for src in sources:
+        for dst in (lan.network_address + 1, ip("1.1.1.1"), member[bridge_of["personal_direct"]]):
+            for proto, sport, dport in flows + others[4]:
+                w.expect(host, "drop", "forward", "this VM routes nothing", lan_if, src, lan_if, dst, proto, sport,
+                         dport)
+
+    # The VM's output.
+    for uid in (0, 1000, account):
+        for dst in targets + [ip("2606:4700:4700::1111")]:
+            for proto, sport, dport in flows + others[dst.version]:
+                if uid != account:
+                    want, label = "pass", "every other account's traffic passes"
+                elif dst.version == 6:
+                    want, label = "drop", "the stack's account has no IPv6"
+                elif dst in resolvers and dport == 53 and proto in ("tcp", "udp"):
+                    want, label = "pass", "the stack's account to DNS_SERVERS' 53"
+                elif dst == pi and (proto, dport) == ("tcp", 443):
+                    want, label = "pass", "the stack's account to the Pi's 443"
+                elif home(dst):
+                    want, label = "drop", "the stack's account never home but there"
+                elif not dst.is_global:
+                    continue
+                else:
+                    want, label = "pass", "the stack's account to the internet"
+                w.expect(host, want, "output", label, None, vm if dst.version == 4 else ip("fe80::2"), lan_if, dst,
+                         proto, sport, dport, uid=uid)
+
+    # The namespace's forward.
+    for b, c in cls.items():
+        sources_b = list(dict.fromkeys(on_bridge[b] + [a for a in auth | mail if a in subnet[b]]))
+        for src, dst in ((s, d) for s in sources_b for d in targets):
+            for proto, sport, dport in flows + others[4]:
+                dns = dst in resolvers and dport == 53 and proto in ("tcp", "udp")
+                sso = dst == pi and (proto, dport) == ("tcp", 443) and src in auth
+                smtp = proto == "tcp" and dport in (465, 587) and dst.is_global and not home(dst) and src in mail
+                if c == "nothing":
+                    want, label = "drop", "a bridge no network declares sends nothing"
+                elif c == "internet":
+                    if dns:
+                        want, label = "pass", f"{b} to DNS_SERVERS' 53"
+                    elif sso:
+                        want, label = "pass", f"{b}'s Authentik clients to the Pi's 443"
+                    elif home(dst):
+                        want, label = "drop", f"{b} never home but there"
+                    elif not dst.is_global:
+                        continue
+                    else:
+                        want, label = "pass", f"{b} to the internet"
+                elif b == bridge_of.get("personal_ingress"):
+                    if sso:
+                        want, label = "pass", "Actual's address to the Pi's 443"
+                    elif src in mail and (dns or smtp):
+                        want, label = "pass", "Monica's addresses to DNS_SERVERS' 53 and SMTP submission"
+                    else:
+                        want, label = "drop", f"{b} starts nothing but its exceptions"
+                else:
+                    want, label = "drop", f"{b}, internal, reaches nothing out"
+                w.expect(ns, want, "forward", label, b, src, OUT, dst, proto, sport, dport)
+        for o in cls:
+            if o == b and icc[b]:
+                for src, to in ((s, t) for s in on_bridge[b] for t in on_bridge[o] if s != t):
+                    for proto, sport, dport in flows[:4]:
+                        w.expect(ns, "pass", "forward", f"{b} carries its own traffic", b, src, o, to, proto,
+                                 sport, dport)
+                continue
+            label = ("a bridge no network declares sends and receives nothing" if STRAY in (b, o) else
+                     "no container on an outward network reaches its neighbour" if o == b else
+                     "nothing crosses from one network to another")
+            for src, to in ((s, t) for s in sources_b for t in on_bridge[o]):
+                for proto, sport, dport in flows + others[4]:
+                    w.expect(ns, "drop", "forward", label, b, src, o, to, proto, sport, dport)
+
+    if w.wrong():
+        fail(f"the two tables decide {w.wrong()} of {w.total} walked flows against their model:")
+        out.extend(w.report())
+    else:
+        out.append(f"OK both tables hold their model, walked over {w.total} flows: SSH from the Pi and ADMIN_SUBNET,"
+                   f" and the ICMP listed, alone; the published ports, {', '.join(map(str, sorted(published)))},"
+                   f" from the Pi alone; nothing routed; UID {account} to DNS_SERVERS, the Pi's 443 and the"
+                   " internet, nothing else at home; in its namespace, personal_direct DNS_SERVERS and the internet,"
+                   " the Pi's 443 from the Authentik clients' addresses alone, personal_ingress its three"
+                   " exceptions alone, the internal networks nothing out; no neighbour on an outward network,"
+                   " nothing across networks; an undeclared bridge nothing")
+
+for own, before, after in (("inet personal", sys.argv[3], sys.argv[4]),
+                           ("inet personal_netns", sys.argv[5], sys.argv[6])):
+    beside, touched = alone(own, before, after)
+    if beside:
+        fail(f"table {own}'s file defines table {', '.join(beside)} beside it: firewall.sh would load it, and"
+             " nothing here walks it")
+    if touched:
+        fail(f"table {own}'s file flushes, deletes or adds to table {', '.join(touched)}, standing here for"
+             " netavark's own: firewall.sh would do the same to it")
+    if not beside and not touched:
+        out.append(f"OK table {own}'s file holds that table alone, and leaves the tables beside it as it found them")
 print("\n".join(out))
-SHAPE
-)" || shape="FAIL the check stopped on the error above, so the firewall's shape was NOT checked"
-  report "the firewall's shape" "${shape}"
+FWWALK
+)" || fwwalk+=$'\n'"FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
+  report "the walk of the firewall" "${fwwalk}"
 else
-  note "the firewall's shape was NOT checked: nft did not list it from a scratch namespace: its input chain, the LAN's way in, each bridge's way out and the drop of undeclared bridges"
+  note "the firewall was NOT walked against its model: nft did not list it in a scratch namespace"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------
@@ -1074,7 +941,7 @@ for src in six:
         for proto, port in [*probes, ("icmpv6", None)] if a != src else ():
             expect(False, "OUT", src, a, proto, port, "IPv6")
             expect(False, "IN", src, a, proto, port, "IPv6 in")
-# A container's own address, which Docker masquerades to the VM's: one that
+# A container's own address, which pasta makes the VM's: one that
 # left unmasqueraded would be another host on the LAN.
 for src in (pi, vm + 1, *fixed):
     expect(False, "OUT", src, ip("1.1.1.1"), "tcp", 443, "a source other than VM_PERSONAL_HOST")
@@ -1116,44 +983,47 @@ PVEWALK
   report "the walk of Proxmox's firewall for this VM" "${pvewalk}"
 fi
 
-# --- Compose ----------------------------------------------------------------
-# Every profile is on in both models, the run-only jobs among them: a service
-# that never starts with up is still held to everything below. compose.yaml
-# alone is resolved as well as COMPOSE_FILE, which may add files of its own.
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  bad "docker compose is not available: the stack was NOT checked"
+# --- the stacks' model ------------------------------------------------------
+# compose.yaml as tools/quadlet.py reads it, as Compose did, which is what
+# the units are rendered from. Every profile is on in both models, the
+# run-only jobs among them: a service that never starts with up is still
+# held to everything below. compose.yaml alone is resolved as well as
+# COMPOSE_FILE, which may add files of its own.
+model() { python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" "$@"; }
+if cfg_out="$(model -q 2>&1)"; then
+  pass "the stacks resolve with this .env"
 else
-  if cfg_out="$(docker compose config -q 2>&1)"; then
-    pass "docker compose config accepts the stack with this .env"
-  else
-    bad "docker compose config rejects the stack:"; printf '%s\n' "${cfg_out}" | sed 's/^/      /'
-  fi
-  if COMPOSE_PROFILES="${all_profiles}" \
-       docker compose -f compose.yaml config --format json > "${work}/all.json" 2>"${work}/all.err"; then
-    pass "the stack resolves with every profile on, ${all_profiles} included"
-  else
-    bad "the stack does not resolve with every profile on:"; sed 's/^/      /' "${work}/all.err"
-    : > "${work}/all.json"
-  fi
-  if COMPOSE_PROFILES="${all_profiles}" \
-       docker compose config --format json > "${work}/real.json" 2>"${work}/real.err"; then
-    pass "the stack resolves with every profile from COMPOSE_FILE"
-  else
-    bad "the stack does not resolve with every profile from COMPOSE_FILE:"; sed 's/^/      /' "${work}/real.err"
-    : > "${work}/real.json"
-  fi
+  bad "the stacks do not resolve:"; printf '%s\n' "${cfg_out}" | sed 's/^/      /'
 fi
+if COMPOSE_PROFILES="${all_profiles}" model -f compose.yaml --format json > "${work}/all.json" 2>"${work}/all.err"; then
+  pass "the stack resolves with every profile on, ${all_profiles} included"
+else
+  bad "the stack does not resolve with every profile on:"; sed 's/^/      /' "${work}/all.err"
+  : > "${work}/all.json"
+fi
+if COMPOSE_PROFILES="${all_profiles}" model --format json > "${work}/real.json" 2>"${work}/real.err"; then
+  pass "the stack resolves with every profile from COMPOSE_FILE"
+else
+  bad "the stack does not resolve with every profile from COMPOSE_FILE:"; sed 's/^/      /' "${work}/real.err"
+  : > "${work}/real.json"
+fi
+units="$(stack_check_units)"
+case "${units}" in
+  "OK "*) pass "${units#OK }" ;;
+  "NOTE "*) note "${units#NOTE }" ;;
+  *) bad "${units#FAIL }" ;;
+esac
 
 # --- invariants, on the fully resolved model --------------------------------
 # On the model COMPOSE_FILE starts, override files and all, and on
 # compose.yaml alone. Each with every profile on.
 invariants() {
   NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
-    IMAGE_OWNED="$(printf '%s\n' "${PERSONAL_IMAGE_OWNED[@]}")" DATABASES="$(printf '%s\n' "${PERSONAL_DATABASES[@]}")" \
+    NAMED="$(printf '%s\n' "${PERSONAL_NAMED[@]}")" IMAGE_OWNED="$(printf '%s\n' "${PERSONAL_IMAGE_OWNED[@]}")" DATABASES="$(printf '%s\n' "${PERSONAL_DATABASES[@]}")" \
     DIRS="$(personal_dirs)" RUN_ONLY="${RUN_ONLY_PROFILES}" PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" \
     VM_PERSONAL_HOST="${VM_PERSONAL_HOST:-}" PI_LAN_IP="${PI_LAN_IP:-}" DOMAIN="${DOMAIN:-}" LAN_IF="${LAN_IF:-}" \
     CONFIG_ROOT="${CONFIG_ROOT:-}" PUID="${PUID:-}" PGID="${PGID:-}" COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}" \
-    python3 - "$1" config/templates/nftables/personal.nft.tmpl "${work}/nft.json" <<'INVARIANTS'
+    python3 - "$1" config/templates/nftables/personal-netns.nft.tmpl "${work}/netns.json" <<'INVARIANTS'
 import glob, ipaddress, json, os, re, sys
 
 model = json.load(open(sys.argv[1]))
@@ -1179,15 +1049,22 @@ declared = {}
 for line in E["NETWORKS"].splitlines():
     name, subnet, rng, internal, bridge, icc = line.split("|")
     declared[name] = (ipaddress.ip_network(subnet), ipaddress.ip_network(rng), internal == "true", bridge, icc == "true")
-fixed_rows = {}
-for line in E["FIXED"].splitlines():
-    service, network, addr = line.split("|")
-    fixed_rows[service] = (network, addr)
-    if network not in declared:
-        fail(f"PERSONAL_FIXED in scripts/lib.sh puts {service} on {network}, which PERSONAL_NETWORKS does not declare")
-    elif ipaddress.ip_address(addr) not in declared[network][0] or ipaddress.ip_address(addr) in declared[network][1]:
-        fail(f"PERSONAL_FIXED in scripts/lib.sh fixes {service} at {addr}, outside {declared[network][0]} or inside"
-             f" its dynamic range {declared[network][1]}")
+# The fixed addresses, each by service and network: those an exception is
+# keyed to (PERSONAL_FIXED), and the backends an app finds by address in its
+# extra_hosts (PERSONAL_NAMED).
+fixed_rows, named_rows = {}, {}
+for list_name, rows in (("PERSONAL_FIXED", fixed_rows), ("PERSONAL_NAMED", named_rows)):
+    for line in E["FIXED" if rows is fixed_rows else "NAMED"].splitlines():
+        service, network, addr = line.split("|")
+        rows[(service, network)] = addr
+        if network not in declared:
+            fail(f"{list_name} in scripts/lib.sh puts {service} on {network}, which PERSONAL_NETWORKS does not declare")
+        elif ipaddress.ip_address(addr) not in declared[network][0] or ipaddress.ip_address(addr) in declared[network][1]:
+            fail(f"{list_name} in scripts/lib.sh fixes {service} at {addr}, outside {declared[network][0]} or inside"
+                 f" its dynamic range {declared[network][1]}")
+for key in sorted(set(fixed_rows) & set(named_rows)):
+    fail(f"{key[0]} is fixed on {key[1]} in both PERSONAL_FIXED and PERSONAL_NAMED: an address keys an exception or"
+         " names a backend, not both")
 
 # Networks: all external, all declared, and the firewall names every bridge.
 for key, net in (model.get("networks") or {}).items():
@@ -1225,8 +1102,10 @@ for name, (_, _, _, bridge, icc) in declared.items():
 CAP_ADD = {"wallos": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"},
            "linkding": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"}}
 # Who each runs as: the stack's account wherever the image allows it. Monica
-# as its image's www-data, which its entrypoint insists on. Wallos and
-# linkding as root at first, changing account themselves (None: no user:).
+# as its image's www-data, which its entrypoint insists on, and which keep-id
+# makes the stack's account on the VM (../tools/quadlet.py). Wallos and
+# linkding as root at first, which is the stack's account on the VM,
+# changing account themselves (None: no user:).
 RUNS_AS = {"monica": "33:33", "monica-scheduler": "33:33", "wallos": None, "linkding": None}
 DATA = ("docker.io/library/postgres", "docker.io/library/mariadb", "docker.io/library/mysql",
         "docker.io/valkey/valkey", "docker.io/library/redis")
@@ -1261,7 +1140,7 @@ for name, s in sorted(services.items()):
     nets = s.get("networks") or {}
     profiles = s.get("profiles") or []
     if not mode and (not nets or "default" in nets):
-        fail(f"{where} declares no networks, so Compose puts it on the project default: an undeclared bridge the firewall drops")
+        fail(f"{where} declares no networks, so it joins the project's default network, as Compose put it: an undeclared bridge the firewall drops")
     if mode and mode != "none":
         fail(f"{where} uses network_mode {mode}")
     if s.get("container_name") != f"personal-{name}":
@@ -1279,11 +1158,12 @@ for name, s in sorted(services.items()):
              " process the VM can start")
     if s.get("privileged"):
         fail(f"{where} is privileged")
-    # Docker's defaults include NET_RAW, which crafts packets on any network a
-    # container shares. Docker reads a name in any case, with or without CAP_.
+    # NET_RAW crafts packets on any network a container shares. Podman's
+    # defaults leave it out, and a containers.conf can grant it back. Podman
+    # reads a name in any case, with or without CAP_.
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
     if not caps["cap_drop"] & {"ALL", "NET_RAW"}:
-        fail(f"{where} keeps NET_RAW, one of Docker's default capabilities: it could craft packets on every network"
+        fail(f"{where} keeps NET_RAW, which a containers.conf can grant: it could craft packets on every network"
              " it shares; drop ALL, or NET_RAW")
     beyond = caps["cap_add"] - CAP_ADD.get(name, set())
     if beyond:
@@ -1295,10 +1175,10 @@ for name, s in sorted(services.items()):
              " - what it writes would not be what host-prep.sh and a restore give it")
     for v in s.get("volumes") or []:
         source = v.get("source") or ""
-        if "docker.sock" in source:
-            fail(f"{where} mounts the Docker socket")
+        if "docker.sock" in source or "podman.sock" in source:
+            fail(f"{where} mounts a container engine's socket")
         elif v.get("type") == "volume":
-            fail(f"{where} keeps {v.get('target')} in a Docker volume, which backup.sh never reads: bind a tree under CONFIG_ROOT")
+            fail(f"{where} keeps {v.get('target')} in a named volume, which backup.sh never reads: bind a tree under CONFIG_ROOT")
         elif v.get("type") != "bind":
             continue
         elif within(config_root, source):
@@ -1307,9 +1187,10 @@ for name, s in sorted(services.items()):
             owner = trees.get(os.path.normpath(source))
             if owner is None:
                 fail(f"{where} mounts {source}, which is not a tree host-prep.sh makes (personal_dirs or"
-                     " PERSONAL_IMAGE_OWNED in scripts/lib.sh) - Docker would make it as root")
-            elif re.fullmatch(r"\d+:\d+", s.get("user") or "") and owner != s["user"]:
-                fail(f"{where} runs as {s['user']} and mounts {source}, which host-prep.sh and a restore give {owner}")
+                     " PERSONAL_IMAGE_OWNED in scripts/lib.sh) - Podman refuses a mount of nothing")
+            elif re.fullmatch(r"\d+:\d+", s.get("user") or "") and owner != puid:
+                fail(f"{where} runs as {s['user']}, which keep-id makes the stack's account on the VM, and mounts"
+                     f" {source}, which host-prep.sh and a restore give {owner}")
         elif within(source, repo):
             if not v.get("read_only"):
                 fail(f"{where} mounts {os.path.relpath(source, repo)} from the repository writable: root runs what is there")
@@ -1395,7 +1276,7 @@ for name, s in sorted(services.items()):
                  " the gateway's monitor parity reads its path there")
     if set(profiles) & run_only:
         if s.get("restart") != "no":
-            fail(f"{where} is a run-only job with restart {s.get('restart')!r}, not 'no': Docker would start it again once it finished")
+            fail(f"{where} is a run-only job with restart {s.get('restart')!r}, not 'no': a unit made of it would start it again once it finished")
         if ports:
             fail(f"{where} is a run-only job and publishes ports")
         if name == "up-fetch":
@@ -1435,20 +1316,40 @@ for name, s in sorted(services.items()):
         if not addr:
             continue
         nname = netname(key)
-        if (fixed_rows.get(name) or (None, None)) != (nname, addr):
-            fail(f"{where} fixes {addr} on {nname}, which PERSONAL_FIXED in scripts/lib.sh does not say")
+        if addr not in (fixed_rows.get((name, nname)), named_rows.get((name, nname))):
+            fail(f"{where} fixes {addr} on {nname}, which neither PERSONAL_FIXED nor PERSONAL_NAMED in scripts/lib.sh says")
         # An undeclared network has failed above, and has no range to hold it to.
         if nname in declared:
             subnet, rng = declared[nname][:2]
             a = ipaddress.ip_address(addr)
             if a not in subnet or a in rng:
                 fail(f"{where} fixes {addr}, which is outside {subnet} or inside its dynamic range {rng}")
-            if addr not in addrs:
+            if (name, nname) in fixed_rows and addr not in addrs:
                 fail(f"{where} has the fixed address {addr}, which the firewall never mentions")
-for service, (network, addr) in sorted(fixed_rows.items()):
-    have = {netname(k): (c or {}).get("ipv4_address") for k, c in ((services.get(service) or {}).get("networks") or {}).items()}
-    if have.get(network) != addr:
-        fail(f"PERSONAL_FIXED in scripts/lib.sh fixes {service} at {addr} on {network}, and the stack does not")
+for list_name, rows in (("PERSONAL_FIXED", fixed_rows), ("PERSONAL_NAMED", named_rows)):
+    for (service, network), addr in sorted(rows.items()):
+        have = {netname(k): (c or {}).get("ipv4_address") for k, c in ((services.get(service) or {}).get("networks") or {}).items()}
+        if service in services and have.get(network) != addr:
+            fail(f"{list_name} in scripts/lib.sh fixes {service} at {addr} on {network}, and the stack does not")
+
+# No network has a name service (scripts/lib.sh), so an app finds each
+# backend whose name its settings hold by the backend's fixed address, named
+# in its own extra_hosts as PERSONAL_NAMED fixes it.
+backends = {service: addr for (service, _), addr in named_rows.items()}
+for name, s in sorted(services.items()):
+    hosts = s.get("extra_hosts") or []
+    hosts = [f"{k}:{v}" for k, v in hosts.items()] if isinstance(hosts, dict) else [str(h) for h in hosts]
+    pinned = dict(re.split(r"[=:]", h, maxsplit=1) for h in hosts if re.match(r"[^=:]+[=:]", h))
+    settings = " ".join(str(v) for v in (s.get("environment") or {}).values())
+    for backend, addr in sorted(backends.items()):
+        if backend == name or backend not in services:
+            continue
+        uses = re.search(r"(?<![\w.-])%s(?![\w-])" % re.escape(backend), settings)
+        if uses and pinned.get(backend) != addr:
+            fail(f"service {name} finds {backend} by name, and its extra_hosts does not pin {backend} to {addr},"
+                 " its address in PERSONAL_NAMED: with no name service it would find nothing")
+        elif backend in pinned and pinned[backend] != addr:
+            fail(f"service {name} pins {backend} to {pinned[backend]}, not {addr}, its address in PERSONAL_NAMED")
 
 # And the other way: an address the firewall keys an exception on, left behind
 # by a service that is gone, would pass to the next service fixed at it. Taken
@@ -1512,22 +1413,17 @@ def values(right):
             shown.append(v)
     return shown
 
-# The same walk holds the chain to two more rules. A connection to a port
-# published at VM_PERSONAL_HOST is DNAT'd and forwarded wherever it starts, a
-# container's included, and Docker accepts it from any bridge: once the Pi's
-# is accepted and the rest of the LAN's dropped, what is left must be dropped
-# before anything else accepts it, or a container reaches every app round the
-# gateway's forward authentication. And every way out to the LAN from a
-# network other than the internet one is an exception, which names the fixed
-# addresses it is for: unkeyed, every container there inherits it.
-# personal_direct reaches the internet and DNS_SERVERS by design, as smoke.sh
-# has it. Its exception to the Pi's 443 is keyed above.
+# Every way out to the LAN from a network other than the internet one is an
+# exception, which names the fixed addresses it is for: unkeyed, every
+# container there inherits it. personal_direct reaches the internet and
+# DNS_SERVERS by design, as smoke.sh has it. Its exception to the Pi's 443 is
+# keyed above. Read from the namespace's table, where each container's
+# address is still its source.
 INTERNET = "personal_direct"
 lan_if = E["LAN_IF"]
 bridges = {b for *_, b, _ in declared.values()}
 keyed_from = bridges - {declared[INTERNET][3]} if INTERNET in declared else bridges
-to_auth, unkeyed, dnat_drop, early, wide = set(), False, False, [], set()
-pi_ahead = pi_first = False
+to_auth, unkeyed, wide = set(), False, set()
 for item in listed:
     rule = item.get("rule") if isinstance(item, dict) else None
     if not rule or rule.get("chain") != "forward":
@@ -1575,31 +1471,12 @@ for item in listed:
             unkeyed = True
         else:
             to_auth |= {str(v) for v in src}
-    # A ct state match narrows the drop as much as an interface does: what is
-    # established was accepted at the top, so a drop of that alone drops
-    # nothing. Ahead of the Pi's accept, the drop would take the Pi's too.
-    if drop and dnat and not narrowed and not conntrack and not dnat_drop:
-        dnat_drop, pi_first = True, pi_ahead
-    elif accept and not dnat_drop and not replies and inif != [lan_if]:
-        early.append(rule.get("comment") or f"handle {rule.get('handle')}")
-    if accept and dnat and inif == [lan_if] and src == ["@pi"]:
-        pi_ahead = True
     # No iifname is every bridge, and no oifname every way out.
     if accept and src is None and not replies and (outif is None or lan_if in outif):
         wide |= (set(inif) if inif is not None else bridges) & keyed_from
 if listed:
-    if not dnat_drop:
-        fail("the firewall's forward chain has no unconditional drop of a DNAT'd connection after the Pi's accept -"
-             " a container opening a port published at VM_PERSONAL_HOST reaches the app round the gateway's"
-             " forward authentication")
-    elif not pi_first:
-        fail("the firewall's forward chain drops every DNAT'd connection with no accept of the Pi's ahead of it -"
-             " Traefik on the Pi would reach none of the apps")
-    elif early:
-        fail("the firewall's forward chain accepts ahead of its drop of a container's DNAT'd connection, so a"
-             " published port is open to whatever those admit: " + "; ".join(early))
     for bridge in sorted(wide):
-        fail(f"the firewall's forward chain accepts from {bridge} to the LAN with no fixed source address -"
+        fail(f"the namespace's forward chain accepts from {bridge} to the LAN with no fixed source address -"
              " every container there inherits the exception")
     clients = {name: {(c or {}).get("ipv4_address") for c in (s.get("networks") or {}).values()} - {None}
                for name, s in services.items() if oidc(s)}
@@ -1913,41 +1790,32 @@ else
   bad "the resolved model is empty: the invariants were NOT checked"
 fi
 
-# --- Docker's networks ----------------------------------------------------------
+# --- the account's networks ---------------------------------------------------
 # Every option a network is made with is fixed at its creation, so one made
 # before PERSONAL_NETWORKS changed, or by hand, keeps what it was made with.
-# Read as host-prep.sh reads them: icc left on where the list has it off
-# leaves only the firewall between Wallos's php-fpm and its neighbours.
-# host-prep.sh recreates a network that differs once nothing is attached to it.
-grep -q 'com.docker.network.bridge.enable_icc=false' scripts/host-prep.sh ||
-  bad "host-prep.sh no longer makes a network with com.docker.network.bridge.enable_icc=false, so PERSONAL_NETWORKS' icc column changes nothing Docker does"
-if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
-  note "Docker's networks were NOT compared with PERSONAL_NETWORKS: its daemon is not reachable from here"
+# Read in the account's Podman as host-prep.sh holds them, where reading them
+# asks nothing: as root, or by sudo with no password (../tools/podman.sh).
+account="$(getent passwd "${PUID}" | cut -d: -f1)"
+if [[ -z "${account}" ]]; then
+  note "the account's networks were NOT compared with PERSONAL_NETWORKS: there is no account ${PUID} here yet"
+elif [[ $EUID -ne 0 ]] && ! sudo -n -u "${account}" true 2>/dev/null; then
+  note "the account's networks were NOT compared with PERSONAL_NETWORKS: reading them needs root or sudo with no password"
 else
   absent=() matched=0
   for entry in "${PERSONAL_NETWORKS[@]}"; do
-    IFS='|' read -r name subnet range internal bridge icc <<<"${entry}"
-    if ! have="$(docker network inspect -f '{{.Driver}}|{{index .Options "com.docker.network.bridge.name"}}|{{range .IPAM.Config}}{{.Subnet}} {{.IPRange}}{{end}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.enable_icc"}}' "${name}" 2>/dev/null)"; then
+    IFS='|' read -r name subnet range internal bridge _ <<<"${entry}"
+    drift="$(stack_network_drift "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false 2>&1)"
+    if [[ "${drift}" == absent ]]; then
       absent+=("${name}")
-      continue
-    fi
-    IFS='|' read -r h_driver h_bridge h_ipam h_internal h_icc <<<"${have}"
-    h_ipam="${h_ipam/invalid Prefix/no range}"
-    drift=()
-    [[ "${h_driver}" == bridge ]] || drift+=("driver ${h_driver}, not bridge")
-    [[ "${h_bridge}" == "${bridge}" ]] || drift+=("bridge '${h_bridge:-<Docker-generated>}', not '${bridge}'")
-    [[ "${h_ipam}" == "${subnet} ${range}" ]] || drift+=("subnet and range '${h_ipam}', not '${subnet} ${range}'")
-    [[ "${h_internal}" == "${internal}" ]] || drift+=("internal ${h_internal}, not ${internal}")
-    [[ "${h_icc:-true}" == "${icc}" ]] || drift+=("icc ${h_icc:-true}, not ${icc}")
-    if (( ${#drift[@]} )); then
-      bad "Docker's network ${name} differs from PERSONAL_NETWORKS: docker compose down, then sudo ./scripts/host-prep.sh makes it again:"
-      printf '%s\n' "${drift[@]}" | sed 's/^/      /'
+    elif [[ -n "${drift}" ]]; then
+      bad "the account's network ${name} differs from PERSONAL_NETWORKS: make down, then sudo podman network rm it as the account, then sudo ./scripts/host-prep.sh makes it again:"
+      printf '%s\n' "${drift}" | sed 's/^/      /'
     else
       matched=$((matched + 1))
     fi
   done
-  (( matched == 0 )) || pass "the ${matched} networks Docker holds are made as PERSONAL_NETWORKS declares: bridge, subnet, range, internal and icc"
-  (( ${#absent[@]} == 0 )) || note "Docker holds no ${absent[*]} yet: host-prep.sh, setup's host step, makes them"
+  (( matched == 0 )) || pass "the ${matched} networks the account holds are made as PERSONAL_NETWORKS declares: bridge, subnet, range, internal, and no name service"
+  (( ${#absent[@]} == 0 )) || note "the account holds no ${absent[*]} yet: host-prep.sh, setup's host step, makes them"
 fi
 
 # --- scripts ----------------------------------------------------------------
