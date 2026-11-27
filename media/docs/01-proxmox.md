@@ -2,7 +2,7 @@
 
 The stack runs in a VM on the Proxmox host, not in a container on it and not
 on the host itself. The VM has its own kernel, so its nftables table and its
-Docker daemon are its own: a mistake in either cannot touch the hypervisor or
+containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_MEDIA_HOST` that answers the Pi alone") is literally true of it.
 
@@ -85,7 +85,7 @@ systemctl start qemu-guest-agent
 ```
 
 Those clone the repository and run `make setup`, whose first step installs
-the rest, Docker included (docs/02-install.md, section 1).
+the rest, Podman included (docs/02-install.md, section 1).
 
 Give the VM a fixed address: `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
 The gateway expects it there (its `.env` carries the same value), and the
@@ -409,14 +409,14 @@ curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-contai
   | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
   > /etc/apt/sources.list.d/nvidia-container-toolkit.list
 apt update && apt install nvidia-container-toolkit
-systemctl restart docker
 ```
 
-Skip `nvidia-ctk runtime configure`: the compose file asks for the GPU with a
-device request, which Docker serves through the toolkit without a runtime
-entry. `host-prep.sh` would keep such an entry, as it keeps every key in
-`/etc/docker/daemon.json` but its own five, but nothing reads it. Restart
-Docker all the same, so that the daemon picks the toolkit up.
+Skip `nvidia-ctk runtime configure`, which is for Docker's engine. Podman
+reaches the card through CDI: whenever `COMPOSE_FILE` names
+`compose.gpu-nvidia.yaml`, the host step has `nvidia-ctk cdi generate` write
+`/etc/cdi/nvidia.yaml`, the card's spec, and Jellyfin's unit names the
+device from it, `nvidia.com/gpu=all`. The spec lists the driver's own files,
+so after a driver upgrade `make reload` writes it again.
 
 **Jellyfin.** In `.env`:
 
@@ -465,8 +465,8 @@ GPU workers. A Dispatcharr stream profile whose FFmpeg arguments use
 |---|---|
 | host `dmesg`: `BAR 1: can't reserve` | the host booted on the card: `initcall_blacklist=sysfb_init`, above |
 | `nvidia-smi` in the VM: `couldn't communicate with the NVIDIA driver` | the module is not loaded: `mokutil --sb-state`, then `dkms status` for the running kernel |
-| `docker compose up`: `could not select device driver "nvidia"` | Docker has not picked the toolkit up: `systemctl restart docker` |
-| `make transcode`: `nvidia-smi is not in the container` | Jellyfin's container was made without the card: `make up` recreates it from `COMPOSE_FILE` |
+| Jellyfin's unit fails: `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/etc/cdi/nvidia.yaml` is missing: `make reload`, whose host step writes it |
+| `make transcode`: `nvidia-smi is not in the container` | Jellyfin's unit was rendered without the card: `make up` renders it from `COMPOSE_FILE` again and restarts it |
 | `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `apt install libnvidia-encode1 libnvcuvid1` |
 | `make transcode`: `the card refused it` | the card cannot decode that codec: take it out of `JELLYFIN_HW_DECODE` |
 | `make transcode`: `NVDEC was not tried on` | FFmpeg could not make that codec's sample, so the card was never asked: run it again, and if it still fails, take the codec out of `JELLYFIN_HW_DECODE` for the CPU to decode |
@@ -559,7 +559,7 @@ is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
 If you did, the Proxmox console (the VM's Console tab) needs no network at all:
 
 ```bash
-nft delete table inet media      # Docker's own tables are untouched
+nft delete table inet media      # netavark's table is untouched
 ```
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
@@ -577,7 +577,7 @@ well, section 3's GRUB edit gives the host its screen back for one boot.
 ## 6. Proxmox's firewall around the VM
 
 table inet media is written by root on this VM, so whoever takes root here
-can rewrite it, and Docker's rules with it. Proxmox can hold a second
+can rewrite it, and netavark's with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 

@@ -54,7 +54,10 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    and 3.01.00, have since run without it, from Docker Hub's copies under
    GHCR's digests (section 8).
 5. **No GPU in the test environment.** The Intel file was resolved by
-   Compose, not exercised. `jellyfin-transcode.sh` ran against Jellyfin
+   Compose, and is rendered by `tools/quadlet.py` since 2026-11-27, not
+   exercised. Nor has the NVIDIA card's CDI spec, which the host step has
+   `nvidia-ctk` write, met a card: Podman's refusal without one was seen
+   (docs/05-operations.md). `jellyfin-transcode.sh` ran against Jellyfin
    10.11.11, and against 12.2 for the GTX 1070 Ti's lists, with a stand-in
    for the card: an `nvidia-smi`, and a wrapper around jellyfin-ffmpeg 7.1.4,
    8.1.3 on 12.2, that answers NVENC and CUDA calls, refusing
@@ -455,7 +458,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 38. **The media VM's 6 GiB is reckoned, not measured.** No run here has
     held the whole stack's memory: the core and the default profiles are
     expected to idle well under 6 GiB, Jellyfin transcoding on the card
-    (section 5). `free -m` and `docker stats --no-stream` on the VM after a
+    (section 5). `free -m` and `podman stats --no-stream` on the VM after a
     week of use say whether that holds. If not, a profile goes, or the host
     gets the 32 GB docs/01-proxmox.md section 1 sets out.
 39. **The banner was seen in Chromium alone, and not through the
@@ -590,3 +593,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     advisories, in the mail proxy, HTTP/2, HTTP/3 and the resolver, none of
     which its configuration uses (`docker/nginx.conf` at v0.34.1). It sits
     behind `chain-admin`. Its next release rebuilds it.
+48. **The stack has not run whole under Podman** (2026-11-27). Each piece
+    the move rests on was run on Podman 5.4.2 in a Debian 13 test host (the
+    estate's docs/podman.md): Quadlet's units and their wait for health,
+    fixed addresses and hosts lines on networks with no name service,
+    netavark's translation keeping a client's address, the API the proxy
+    answers, a missing bind source refused, and `podman network reload
+    --all` after a flush. Not run here: the stack's own services on their
+    units, a gluetun restart reaching its members through systemd, heal's
+    repair after `podman restart media-gluetun`, Dozzle's agent through
+    Podman's API, and Jellystat, Dispatcharr, Profilarr and Tdarr under
+    Podman's default capabilities, which leave out `MKNOD` and
+    `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then `make smoke` on
+    the VM is the proof of each.

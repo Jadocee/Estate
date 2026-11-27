@@ -76,8 +76,9 @@ must be called `qBittorrent` in the \*arrs, which Decluttarr checks.
 
 **gluetun.** The WireGuard client and the namespace's firewall. DNS inside the
 namespace goes to gluetun's own resolver on 127.0.0.1 and from there over DNS
-over TLS through the tunnel. Sibling names are answered by Docker's resolver,
-which gluetun forwards local names to. Its control server listens on loopback
+over TLS through the tunnel. No network here has a name service, so sibling
+names come from the hosts lines every member shares with gluetun, each at its
+service's fixed address on `media_apps`. Its control server listens on loopback
 only, and `config/static/gluetun/auth.toml` grants nothing but the version
 route. `config/static/gluetun/post-rules.txt` keeps Dispatcharr's internal
 servers and FlareSolverr off `media_apps`.
@@ -177,10 +178,10 @@ its database encrypted with `QUI_SESSION_SECRET`, and asks nothing else. The
 secret reaches it as a file `host-prep.sh` writes from `.env`,
 `/etc/selfhost-media/qui_session_secret`, root's and readable by the stack's
 group, never through its environment, which inspect hands to whoever reads
-Docker. On `media_ingress` and `media_apps` it has no way out, and the stack
-turns off what it would fetch: its release check from api.autobrr.com, its
-self-update from GitHub and each tracker's icon from the tracker's site. Its
-configuration file is the repository's `config/static/qui/config.toml`,
+Podman's API. On `media_ingress` and `media_apps` it has no way out, and the
+stack turns off what it would fetch: its release check from api.autobrr.com,
+its self-update from GitHub and each tracker's icon from the tracker's site.
+Its configuration file is the repository's `config/static/qui/config.toml`,
 read-only, whose allow list names nothing that can exist, so its External
 Programs start nothing, by hand or from an automation. `make validate` holds
 all of it.
@@ -395,10 +396,10 @@ not converge. `make validate` runs it.
   one-off Homarr that publishes nothing, whenever Homarr's database is
   missing or its onboarding is not finished, whatever `.env` holds, and so
   do `make up`, `make restart`, `make update`, `make dashboard` and
-  `make restore`, so its onboarding is offered to no one else. Only a plain
-  `docker compose up -d` skips that. Who finished an onboarding is not read:
-  a database someone finished on Homarr's own page is left as it is until
-  `make dashboard` fails on it, naming the remedy.
+  `make restore`, so its onboarding is offered to no one else. Only
+  `../tools/stack.sh . up` run by hand skips that. Who finished an
+  onboarding is not read: a database someone finished on Homarr's own page
+  is left as it is until `make dashboard` fails on it, naming the remedy.
 - **Sign-in** is Authentik's, with its second factor. Signing out of Homarr
   ends its session and the gateway's for `mediahub.${DOMAIN}`, and shows
   Authentik's page, whose "Log out of authentik" ends Authentik's own. Until
@@ -407,7 +408,7 @@ not converge. `make validate` runs it.
   later.
 - **What it reaches.** Each service it reads, by name on `media_apps`,
   Authentik through the Pi, and nothing else: no update check, no analytics,
-  no Docker socket. Its icons come from Homarr itself, from the image this
+  no container API. Its icons come from Homarr itself, from the image this
   VM builds for it (images/homarr), never from jsDelivr. It looks each name
   up as the system does, `/etc/hosts` first, for each new connection: from
   v2.7.0 Homarr's own DNS cache, on unless `ENABLE_DNS_CACHING` is false,
@@ -417,18 +418,19 @@ not converge. `make validate` runs it.
 
 **Dozzle's agent**, with the `logs` profile, is how the gateway's Dozzle, at
 `logs.${DOMAIN}`, shows this VM's containers beside the Pi's: their logs,
-live and back through what Docker keeps of them, their stats and their
-health, and the name of each environment variable, never its value while
-the gateway's Dozzle keeps its shell off, which its `make validate` holds. It
-answers the gateway on 7007, over mutual TLS with the pair the gateway's
-`scripts/dozzle-pair.sh` made, copied into `.env` as `DOZZLE_AGENT_CERT` and
-`DOZZLE_AGENT_KEY`, and reads Docker through `dozzle-socket-proxy` alone,
-which refuses every write. So the gateway's Dozzle can neither start, stop
-nor open a shell in anything here, whatever its own switches say
-(docs/04-security.md). To turn it on: add `logs` to `COMPOSE_PROFILES` here
-and to the gateway's `MEDIA_PROFILES`, copy the pair, set the gateway's
-`DOZZLE_REMOTE_AGENTS` to `VM_MEDIA_HOST:7007|media`, the address written
-out, and run `make reload` on both, this VM first.
+live and back to each container's start, from the journal, their stats and
+their health, and the name of each environment variable, never its value
+while the gateway's Dozzle keeps its shell off, which its `make validate`
+holds. It answers the gateway on 7007, over mutual TLS with the pair the
+gateway's `scripts/dozzle-pair.sh` made, copied into `.env` as
+`DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`, and reads Podman's API through
+`dozzle-socket-proxy` alone, which refuses every write. So the gateway's
+Dozzle can neither start, stop nor open a shell in anything here, whatever
+its own switches say (docs/04-security.md). To turn it on: add `logs` to
+`COMPOSE_PROFILES` here and to the gateway's `MEDIA_PROFILES`, copy the
+pair, set the gateway's `DOZZLE_REMOTE_AGENTS` to
+`VM_MEDIA_HOST:7007|media`, the address written out, and run `make reload`
+on both, this VM first.
 
 **The LDAP outpost** is gone. Its binds used the bare username, while single
 sign-on's accounts are `sso-<username>`, so each person had two Jellyfin
