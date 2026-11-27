@@ -493,16 +493,14 @@ print("\n".join(out))'
 # held to it: Podman changes none of these on a network that has been made.
 # Takes what stack_network_drift does. Root.
 stack_network() {
-  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" wrong how args
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" wrong args
   wrong="$(stack_network_drift "$@")" || return 1
   if [[ "${wrong}" != absent ]]; then
     [[ -z "${wrong}" ]] && return 0
-    how="sudo podman"
-    [[ "${STACK_ROOTLESS:-0}" == 1 ]] && how="sudo -u $(stack_account) XDG_RUNTIME_DIR=/run/user/$(stack_uid) podman"
     echo "Network ${name} is not the one scripts/lib.sh declares:" >&2
     printf '  %s\n' "${wrong}" >&2
     echo "Podman changes none of these on a network that exists. Recreate it:" >&2
-    echo "  make down && ${how} network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+    echo "  make down && ../tools/stack.sh . podman network rm ${name} && sudo ./scripts/host-prep.sh" >&2
     return 1
   fi
   args=(network create --driver bridge --subnet "${subnet}" --interface-name "${bridge}")

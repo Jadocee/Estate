@@ -25,7 +25,9 @@
 #                                           run --rm ran it, removed when it ends
 #   tools/stack.sh <dir> pull [profile...]  every image the enabled services pull, or
 #                                           those of the profiles named
-#   tools/stack.sh <dir> prune              images no container uses
+#   tools/stack.sh <dir> prune              dangling images, those no tag names
+#   tools/stack.sh <dir> podman <args...>   podman itself, as the stacks run it:
+#                                           root's, or the service account's
 #
 # A service is named as the stacks name it, traefik, or as its container is,
 # gw-traefik. <dir> is a host's directory, whose scripts/lib.sh says how its
@@ -34,7 +36,7 @@
 set -euo pipefail
 
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
-usage() { sed -n '2,28p' "${TOOLS}/stack.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,30p' "${TOOLS}/stack.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [[ $# -ge 2 ]] || usage
 ROOT="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such directory: $1" >&2; exit 2; }
 cmd="$2"
@@ -122,5 +124,9 @@ case "${cmd}" in
     ;;
   pull) stack_pull "$@" ;;
   prune) pm image prune -f ;;
+  podman)
+    [[ $# -ge 1 ]] || usage
+    pm "$@"
+    ;;
   *) usage ;;
 esac
