@@ -65,9 +65,11 @@ by Proxmox's too.
 ## 2. Architecture
 
 ```
-Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, forward
-                                                │ DNAT'd from @pi: accept
+Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, input
+                                                │ from @pi to a published port: accept
                                                 │ anything else from LAN_IF: drop
+                                                ▼ the account's relay, into its namespace,
+                                                  where table inet apps_netns decides
                      ┌──────────────────────────┴──────────────────────────┐
                      ▼                                                     ▼
                apps_direct                                           apps_ingress

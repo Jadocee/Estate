@@ -39,8 +39,9 @@ that the download side has no path to the internet but the tunnel.
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
 | Dozzle's agent, and its socket proxy | `logs` | none | none: the gateway's Dozzle dials it, at `logs.${DOMAIN}` |
 
-`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
-there, so a plain `docker compose up -d` and `make up` start the same set.
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
+unit for each service it enables, as Compose would have chosen them
+(`../tools/quadlet.py`), and stops and removes the units of the rest.
 
 ## How it fits together
 
@@ -96,9 +97,9 @@ Three properties carry the design, each enforced twice:
   "disabled for local addresses".
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
-  classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways, and Docker's default
-  `docker0`, for a container run by hand, is held to the internet. Proxmox
+  classes: tunnel, internet-only, none and internal. A bridge Podman makes
+  for an undeclared network is dropped both ways, and Podman's default
+  `podman0`, for a container run by hand, is held to the internet. Proxmox
   holds the VM itself to the same from outside it: `make proxmox-firewall`
   prints a firewall for the host to keep at the VM's network device, which
   root on the VM cannot rewrite, and `make smoke` proves the host enforces
@@ -135,8 +136,9 @@ docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
 ## Quick start
 
-On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
-installed and the operator in the `docker` group:
+On a Debian 13 VM prepared as docs/01-proxmox.md describes, as an operator who
+can sudo: the packages step installs Podman, and the stacks run as root's
+systemd units ([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -158,7 +160,7 @@ between them.
 ## Day to day
 
 ```bash
-make validate     # the gate: .env, rendering, firewall, Compose, invariants
+make validate     # the gate: .env, rendering, firewall, the stacks, invariants
 make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed

@@ -59,12 +59,14 @@ third account Actual's owner, so that neither of you is.
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | none |
 
-`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
-there, so a plain `docker compose up -d` and `make up` start the same set.
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
+unit for each service it enables, as Compose would have chosen them
+(`../tools/quadlet.py`), and stops and removes the units of the rest.
 `.env.example` ships `people`. `jobs` is never listed there: its two
 services are one-shots that `make household`, `make mirror`, `make feeds`
-and `personal-household.timer` run with `docker compose --profile jobs run`,
-and `make validate` refuses it in `COMPOSE_PROFILES`.
+and `personal-household.timer` run once each, a container removed when it
+ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses it in
+`COMPOSE_PROFILES`.
 
 Monica runs unless you take `people` out, and whether it stays is yours to
 decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
@@ -82,7 +84,7 @@ flowchart LR
 
   subgraph VM["the personal VM"]
     direction LR
-    FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
+    FW["table inet personal<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
     DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
@@ -126,17 +128,16 @@ Three properties carry the design, each enforced twice:
   container, and internal for the databases, the household job and openGym's
   server. The exceptions are keyed to fixed addresses no other container can
   take: the four apps that sign in through Authentik may each open the Pi's
-  443, and Monica's two containers SMTP submission and DNS. A bridge Docker
-  invents for an undeclared network is dropped both ways, and Docker's default
-  bridge, which a container run by hand and the household job's build use, is
-  held to `personal_direct`'s rule: the resolvers and the internet, no other
-  address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
+  443, and Monica's two containers SMTP submission and DNS. A bridge Podman
+  makes for an undeclared network is dropped both ways, and what the stack's
+  account starts outside them, a container run by hand and the household
+  job's build, leaves as its own sockets, which the VM's output chain holds
+  to the resolvers, the Pi's 443 and the internet, no other address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
   and the Pi's 443 and 3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.**
-  `personal_direct` and `personal_ingress` are made with Docker's
-  inter-container traffic off, and table inet personal drops each bridge's
-  traffic to itself as well, so a network recreated without the option keeps
-  the rule. Wallos's php-fpm answers FastCGI on 9000 to anything beside it,
+  Podman has no option against it, so table inet personal_netns, inside the
+  network namespace of the account the stack runs as, drops each of their
+  bridges' traffic to itself. Wallos's php-fpm answers FastCGI on 9000 to anything beside it,
   which is code execution for whoever sends it. Nothing beside it can.
 
 Three more carry what the couple meet:
@@ -187,8 +188,9 @@ its `.env`. On a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
 `LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
 own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives
 (docs/02-install.md, section 2). Then, on a Debian 13 VM prepared as
-docs/01-proxmox.md describes, with Docker Engine installed and the operator
-in the `docker` group:
+docs/01-proxmox.md describes, as an operator who can sudo. The packages step
+installs Podman, and the stacks run rootless as the account `personal`
+([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -210,7 +212,7 @@ the ledger.
 ## Day to day
 
 ```bash
-make validate         # the gate: .env, rendering, both firewalls, Compose, invariants
+make validate         # the gate: .env, rendering, both firewalls, the stacks, invariants
 make up               # start what COMPOSE_PROFILES enables
 make reload           # apply a changed .env: secrets, host, firewall, containers, timers
 make update           # pull the pinned images and recreate what changed

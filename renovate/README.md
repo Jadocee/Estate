@@ -41,7 +41,7 @@ flowchart LR
   subgraph VM["the Renovate VM, VM_RENOVATE_HOST"]
     direction LR
     TIMER["renovate-run.timer<br/>Monday 04:47, Sydney"] --> RUN["scripts/run.sh<br/>the token from .env"]
-    RUN --> C["Renovate's container<br/>docker0, no capability"]
+    RUN --> C["Renovate's container<br/>rootless, through pasta, no capability"]
   end
 
   C -->|"53"| DNS(["DNS_SERVERS"])
@@ -87,7 +87,7 @@ config/templates/nftables/    table inet renovate
 scripts/
   setup.sh                    the install order, and the only place it exists
   run.sh                      one run, here and in the workflow alike
-  host-prep.sh                Docker's daemon.json and the OS baseline
+  host-prep.sh                the rootless account, its Podman settings and the OS baseline
   firewall.sh                 renders, applies and keeps table inet renovate
   proxmox-firewall.sh         prints Proxmox's file around the VM
   schedule.sh                 the three timers and the alert handler

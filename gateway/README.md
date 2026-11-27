@@ -40,7 +40,7 @@ flowchart TB
 
   subgraph PI["Raspberry Pi 4, ${PI_LAN_IP}"]
     direction TB
-    PRE["netfilter prerouting<br/>Docker DNATs a published port here,<br/>which is why it is filtered in forward, never in input"]
+    PRE["netfilter prerouting<br/>netavark DNATs a published port here,<br/>which is why it is filtered in forward, never in input"]
     CS{"table crowdsec, priority -20<br/>the host bouncer, hooked ahead of everything below"}
     GW["table inet gateway<br/>input priority 0, forward priority -10, both policy drop"]
     TFK["Traefik<br/>CrowdSec plugin in-process: sees HTTP, and only HTTP"]
@@ -80,7 +80,7 @@ packet meets. Being first keeps banned sources out of the gateway's counters
 and drop log. The ban itself would hold at any priority, since an accept hands
 the packet on to the next base chain and a drop is final. Because the bouncer
 hooks `forward` as well as `input`, one decision costs the source DNS and Squid
-too, not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
+too, not just HTTP. netavark's DNAT happens earlier still, in `prerouting`: by the
 time a packet for a published port reaches a filter hook its destination is
 already the container's address and it is being *forwarded*, which is why
 Traefik, AdGuard and Squid are granted in `forward` and a rule for them in
@@ -121,9 +121,9 @@ and drawing the full membership graph on top of them only produces crossings:
 
 ```mermaid
 flowchart LR
-  SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>POST=0"]
+  SOCK[("/run/podman/podman.sock")] --> DSP["docker-socket-proxy<br/>POST=0"]
   DSP --- NS{{"gw_socket, internal"}}
-  NS --- USERS["traefik, vector<br/>read Docker's API and cannot create a container"]
+  NS --- USERS["traefik, vector<br/>read Podman's API and cannot create a container"]
   SOCK --> DASH["dashboard-socket-proxy<br/>no network, the container list and stats alone"]
   DASH --- VOL[("gw_dashboard_socket<br/>a Unix socket")]
   VOL --- HP["homepage<br/>never sees an environment"]
@@ -145,14 +145,15 @@ rather than harden it. And Squid sitting on `gw_edge` is why its configuration
 has to deny `internal_dst`: without that deny a LAN client could proxy to
 a container's `gw_edge` address and arrive behind the Traefik chain that was
 supposed to authenticate them. Container names do not resolve through Squid:
-`dns_nameservers ${PI_LAN_IP}` replaces Docker's resolver, and AdGuard holds
-no container names. The deny would refuse them anyway, since a `dst` ACL
+`dns_nameservers ${PI_LAN_IP}` replaces the resolvers Podman gives it, no
+network here has a name service, and AdGuard holds no container names. The deny would refuse them anyway, since a `dst` ACL
 matches the resolved address.
 
 ## Design decisions
 
-1. **No raw Docker socket.** Traefik reaches `tcp://docker-socket-proxy:2375`
-   with `POST=0`, so a Traefik compromise cannot create containers. The admin
+1. **No raw API socket.** Podman's API socket, which speaks Docker's, is
+   root's. Traefik reaches `tcp://docker-socket-proxy:2375` with `POST=0`, so
+   a Traefik compromise cannot create containers. The admin
    dashboard has a proxy of its own, with no network, that serves the
    container list and one-shot stats and refuses inspect, so the dashboard
    never sees a container's environment. So does Dozzle, whose proxy serves
@@ -221,9 +222,12 @@ matches the resolved address.
    Traefik exposes nothing without an explicit router. Admin interfaces carry a
    source restriction regardless of whether authentication also protects them,
    and `chain-admin`'s is narrower than the LAN.
-8. **Modular Compose.** `compose.yaml` uses `include:` so stacks can be reasoned
-   about separately while remaining a single project. Networks and volumes are
-   external, created once by `host-prep.sh`, so no stack owns shared state.
+8. **Modular stacks, run by systemd.** `compose.yaml` uses `include:` so
+   stacks can be reasoned about separately while remaining a single project,
+   which `../tools/quadlet.py` renders to a Quadlet unit for each service under
+   `gateway.target` ([docs/podman.md](../docs/podman.md)). Networks and
+   volumes are external, created once by `host-prep.sh`, so no stack owns
+   shared state.
 9. **Backups are verified, not assumed.** `restore.sh --drill` replays the
    Authentik dump into a throwaway Postgres and asserts the tables come back
    populated, weekly, without touching the running gateway. No database is
@@ -255,7 +259,7 @@ matches the resolved address.
 │   ├── dns.yaml              AdGuard Home, Unbound, and the standby sync (profiled, run by its timer)
 │   ├── identity.yaml         Authentik server, worker, Postgres
 │   ├── access.yaml           wg-easy, Squid, and the DDNS updater for WG_HOST (profiled, optional)
-│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard), and Dozzle's and Homepage's Docker proxies
+│   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard), and Dozzle's and Homepage's socket proxies
 ├── config/
 │   ├── templates/            rendered from .env, so never edit the output
 │   │   ├── traefik/          static config plus dynamic/ routers
@@ -290,7 +294,7 @@ matches the resolved address.
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
-│   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
+│   ├── host-prep.sh          networks, volumes, sysctls, Podman's settings
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── geo-allow.sh          GEO_ALLOW's countries into the WireGuard geoblock, from DB-IP's monthly list
 │   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
@@ -335,7 +339,7 @@ routes file of its own under `config/templates/traefik/dynamic/`:
 | personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
 
 For each, `make validate` compares the routes with the ports that VM
-publishes, each Uptime Kuma monitor with the Compose service it is named
+publishes, each Uptime Kuma monitor with the service it is named
 after, its profile and its healthcheck's path, `DOMAIN`, `PI_LAN_IP`, the
 VM's address and `ADMIN_SUBNET` in both `.env` files, and the VM's
 `COMPOSE_PROFILES` with its copy here (`MEDIA_PROFILES`, `APPS_PROFILES`,
@@ -384,7 +388,7 @@ directory has no `.env`.
 ## Common operations
 
 ```bash
-make validate     # pre-flight checks: variables, rendering, Compose, nftables, invariants
+make validate     # pre-flight checks: variables, rendering, the stacks, nftables, invariants
 make smoke        # post-deployment: containers, DNS, certificates, bouncer, monitors, the router
                   # set ALERT_URL in .env to be told when a scheduled one fails
 make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
@@ -466,4 +470,4 @@ amd64-only tags, so the resolver could not have run on the Pi. A 64-bit
 Raspberry Pi OS is required: wg-easy 15 and Authentik publish no 32-bit ARM
 image. On a 32-bit OS their pulls fail as `no match for platform in manifest:
 not found`, which reads like a wrong tag, so `setup.sh`'s preflight checks
-Docker's architecture before the first pull.
+Podman's architecture before the first pull.
