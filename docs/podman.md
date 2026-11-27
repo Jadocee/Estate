@@ -99,6 +99,14 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   Docker showed it a bridge's address. On a rootless VM the account's relay
   takes each connection, so the host's table sees the client, the Pi, and
   the container sees the relay.
+- **A container on two networks leaves by the first by name.** netavark
+  gives every network's default route the same metric, and the network set
+  up last then wins (observed), where Docker took the first by name, which
+  every host's firewall was written for: under netavark alone the Pi's
+  Traefik would leave by `gw_security`, not `gw_edge`. So each network is
+  made with a metric of 100 and its place by name among the host's
+  (`stack_route_metric`, [tools/podman.sh](../tools/podman.sh)), and the
+  host step holds an existing one to it (observed).
 - **Ports below 1024 are open to any account** in a container's own network
   namespace, as Docker set them, which the stacks were written for. Podman
   leaves 1024, and Monica's Apache, running as 33, could not bind 80

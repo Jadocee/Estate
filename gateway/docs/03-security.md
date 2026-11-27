@@ -668,18 +668,18 @@ a browser runs it, and no one outside the house can resolve its name.
 
 ## Capabilities
 
-Every container runs with `no-new-privileges`, and none keeps `NET_RAW`, the
+Every container runs with `no-new-privileges`, and none holds `NET_RAW`, the
 capability that crafts packets on every network a container shares, which
-Podman's default set leaves out besides, but wg-easy, whose legacy iptables
-opens a raw socket in the host's namespace (§5). Traefik, Dozzle and the main
-`docker-socket-proxy` drop every capability, Traefik keeping `NET_BIND_SERVICE`
-for 80 and 443. The other two socket proxies, Homepage, Uptime Kuma, the DDNS
-updater, security.txt and adguardhome-sync already did. AdGuard Home, Unbound,
-CrowdSec, Vector, Postgres and `config-render` run as root on the rest of
-Podman's default set, which their entrypoints use, and which lacks Docker's
-`MKNOD` and `AUDIT_WRITE` too (docs/gaps.md), and Authentik and Squid run
-unprivileged. `make validate` holds the rule service by service (§5, §7ab for
-the runs).
+Podman's default set leaves out besides, but wg-easy, which adds it, as its
+legacy iptables opens a raw socket in the host's namespace (§5). Traefik, Dozzle
+and the main `docker-socket-proxy` drop every capability, Traefik keeping
+`NET_BIND_SERVICE` for 80 and 443. The other two socket proxies, Homepage,
+Uptime Kuma, the DDNS updater, security.txt and adguardhome-sync already did.
+AdGuard Home, Unbound, CrowdSec, Vector, Postgres and `config-render` run as
+root on the rest of Podman's default set, which their entrypoints use, and which
+lacks Docker's `MKNOD` and `AUDIT_WRITE` too (docs/gaps.md), and Authentik and
+Squid run unprivileged. `make validate` holds the rule service by service (§5,
+§7ab for the runs).
 
 Every container also has a PID limit of 2048, its processes and threads
 together, so a fork bomb or a thread leak in one stops there rather than at
