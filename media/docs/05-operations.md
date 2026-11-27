@@ -247,9 +247,10 @@ comes back as a file the restored database does not list.
 A member joins gluetun's network namespace once, as it starts. Each
 member's unit requires gluetun's, so systemd restarts the members with
 gluetun, whether its unit was restarted or its container died and its
-`Restart=` brought it back. A gluetun restarted outside systemd, by
-`podman restart` say, gets a new network namespace, and its members are left
-in the old one, with no interfaces at all. They fail closed. They also stay
+`Restart=` brought it back, and even a `podman restart` outside systemd
+comes back that way: the unit sees its container stop, restarts, and the
+members follow (observed on Podman 5.4.2). Whatever else leaves a member in
+an old namespace, with no interfaces at all, has it fail closed, and stay
 broken. `media-heal.timer` runs `scripts/heal.sh` every two minutes,
 compares each member's namespace with gluetun's by inode, and restarts only
 the stranded members' units, with any member's unit systemd stopped

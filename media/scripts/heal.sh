@@ -2,12 +2,14 @@
 # Rejoins gluetun's namespace members to the namespace gluetun actually has.
 #
 # A member joins gluetun's network namespace once, when it starts. Each
-# member's unit Requires= gluetun's, so systemd restarts the members with
-# gluetun, whether gluetun's unit was restarted or its container died and
-# its Restart= brought it back. A gluetun restarted outside systemd, by
-# podman restart say, gets a fresh namespace, and every member is left in
-# the old one, with no interfaces at all. That fails closed, which is right,
-# and stays broken until someone notices, which is not.
+# member's unit Requires= gluetun's and is PartOf= it, so systemd restarts
+# the members with gluetun, whether gluetun's unit was restarted or its
+# container died and its Restart= brought it back. Even a podman restart
+# outside systemd comes back that way: the unit sees its container stop,
+# restarts, and the members follow (observed on Podman 5.4.2). Whatever
+# else leaves a member in an old namespace, with no interfaces at all,
+# fails closed, which is right, and stays broken until someone notices,
+# which is not.
 #
 # Run every two minutes by media-heal.timer. It compares each member's
 # namespace with gluetun's by inode, and restarts only the units whose

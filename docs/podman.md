@@ -59,8 +59,10 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   which is what each `smoke.sh` reads as Docker's `RestartCount` was. A
   dependency the stacks mark `restart: true` restarts its dependents with
   it. Any other is wanted, not required, so one service's restart takes no
-  other down. gluetun's members follow it, and `media-heal.timer` rejoins
-  any left in an old namespace (media/docs/05-operations.md).
+  other down. gluetun's members follow it, even after a `podman restart`
+  outside systemd, which the unit sees and answers (observed), and
+  `media-heal.timer` rejoins any left in an old namespace otherwise
+  (media/docs/05-operations.md).
 - **A stopped stack has no containers.** Each unit runs its container with
   `--rm`, so with a stack stopped no image or volume is in use:
   `podman volume prune` and `podman system prune --volumes` would remove

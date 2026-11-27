@@ -599,9 +599,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     fixed addresses and hosts lines on networks with no name service,
     netavark's translation keeping a client's address, the API the proxy
     answers, a missing bind source refused, and `podman network reload
-    --all` after a flush. Not run here: the stack's own services on their
-    units, a gluetun restart reaching its members through systemd, heal's
-    repair after `podman restart media-gluetun`, Dozzle's agent through
+    --all` after a flush, and with stand-ins under the real
+    `tools/stack.sh`, a gluetun restart reaching its member through systemd,
+    `podman restart media-gluetun` answered the same way, and a wait for a
+    service's health. Not run here: the stack's own services on their units,
+    heal's repair of a member stranded otherwise, Dozzle's agent through
     Podman's API, and Jellystat, Dispatcharr, Profilarr and Tdarr under
     Podman's default capabilities, which leave out `MKNOD` and
     `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then `make smoke` on
