@@ -7796,29 +7796,35 @@ fi
 #
 # Rule by rule, not as one pool of names. A set that names any bridge names
 # them all: one short, in an accept, cuts that network off. In a drop, such
-# as the one keeping containers off the router, it exempts that network. The
-# one set that leaves a bridge out is each bridge's drop of what it sends to
-# the rest, which names every other bridge, and podman0. And no accept may
-# name an interface by wildcard, by exclusion or by a name nothing here
-# creates, or it re-opens what naming the bridges closed.
+# as the one keeping containers off the router, it exempts that network. Two
+# kinds of set leave bridges out. Each bridge's drop of what it sends to the
+# rest names every other bridge, and podman0. The drop of what an internal
+# network's containers send to a published port names the internal ones,
+# and must come ahead of the accept of published ports, which would take
+# the packet first. And no accept may name an interface by wildcard, by
+# exclusion or by a name nothing here creates, or it re-opens what naming
+# the bridges closed.
 # ---------------------------------------------------------------------------
 if ! bridges="$(python3 - config/templates/nftables/*.nft.tmpl 2>&1 <<'BRIDGEPY'
 import pathlib, re, sys
 
 prep = pathlib.Path("scripts/host-prep.sh").read_text()
 block = re.search(r"^NETWORKS=\((.*?)^\)", prep, re.S | re.M)
-declared = set()
+declared, internal = set(), set()
 if block:
     for line in block.group(1).splitlines():
         row = line.split("#")[0].strip().strip('"')
         if row.count("|") == 4:
             declared.add(row.split("|")[4])
+            if row.split("|")[3] == "true":
+                internal.add(row.split("|")[4])
 
 # Interfaces this design accepts traffic from or to besides the bridges.
 OTHERS = {"lo", "wg0", "podman0", "${LAN_IF}", "${DMZ_IF}"}
 # Out of the bridges anything. Into them only a published port (AGENTS.md §5).
 SHAPES = {"iifname": "iifname %s accept", "oifname": "oifname %s ct status dnat accept"}
-problems, sets = [], {"iifname": 0, "oifname": 0}
+INTERNAL = "iifname %s ct status dnat drop"
+problems, sets, places = [], {"iifname": 0, "oifname": 0}, {"internal": [], "oifname": []}
 for path in sys.argv[1:]:
     text = re.sub(r"#[^\n]*", "", re.sub(r'comment "[^"]*"', "", pathlib.Path(path).read_text()))
     for m in re.finditer(r'\b((?:iif|oif)(?:name)?)\s+(!=\s*)?(\{[^}]*\}|"[^"]*"|[^\s;]+)', text):
@@ -7836,13 +7842,19 @@ for path in sys.argv[1:]:
             own = re.match(r'iifname "([^"]+)" oifname \{', rule)
             cross = (kind == "oifname" and own and own.group(1) in declared and rule.endswith(" drop")
                      and set(names) == (declared - {own.group(1)}) | {"podman0"})
-            if set(names) != declared and not cross:
+            inner = (kind == "iifname" and internal and set(names) == internal and not negated
+                     and rule == INTERNAL % " ".join(operand.split()))
+            if inner:
+                places["internal"].append((path, m.start(), where))
+            if set(names) != declared and not cross and not inner:
                 problems.append("%s names %s of the bridges host-prep.sh creates, not all %d: %s"
                                 % (where, len(set(names) & declared), len(declared), ", ".join(sorted(
                                     ["missing " + n for n in declared - set(names)]
                                     + ["unknown " + n for n in set(names) - declared]))))
             elif accepts and not negated and kind in SHAPES and rule == SHAPES[kind] % " ".join(operand.split()):
                 sets[kind] += 1
+                if kind == "oifname":
+                    places["oifname"].append((path, m.start(), where))
         for name in names:
             if name.startswith("gw-") and name not in declared:
                 problems.append("%s matches %s, which no network creates" % (where, name))
@@ -7854,6 +7866,16 @@ for path in sys.argv[1:]:
 for kind, count in sorted(sets.items()):
     if count != 1:
         problems.append("gateway.nft has %d '%s' rules, not one" % (count, SHAPES[kind] % "{ <every bridge> }"))
+drop = INTERNAL % "{ <the internal bridges> }"
+if internal and len(places["internal"]) != 1:
+    problems.append("gateway.nft has %d '%s' rules, not one, so a container on an internal network reaches "
+                    "Traefik's published ports at its own bridge's address whenever that bridge forwards"
+                    % (len(places["internal"]), drop))
+elif internal and len(places["oifname"]) == 1:
+    (dpath, dat, dwhere), (apath, aat, _) = places["internal"][0], places["oifname"][0]
+    if dpath != apath or dat > aat:
+        problems.append("%s comes %s the accept of published ports, which takes the packet first, so it never "
+                        "matches" % (dwhere, "after" if dpath == apath else "in another file than"))
 
 if not declared:
     problems.append("no bridge names found in host-prep.sh's NETWORKS array")

@@ -272,14 +272,24 @@ table inet gateway {
     # Into a bridge from anywhere else, only what netavark DNAT'd from a
     # published port. The rest was routed at a container's own address: by a
     # LAN host with a route to DOCKER_SUBNET via this Pi, say. netavark accepts
-    # only replies into its networks, the internal ones have no route in at
-    # all, and this chain's policy drops the rest. The DDNS updater and Dozzle
-    # publish none, so from outside the bridges nothing reaches them. Spell the
-    # test `ct status dnat` and nothing else: with `!=`, `==` or braces nft
-    # compares the whole status word, which on a DNAT'd flow holds other bits
-    # besides, so `!= dnat` matches it and `== dnat` never does. A container
-    # reaches a published port on another network too, as any LAN host does,
-    # through the Pi's address.
+    # only replies into its networks, and this chain's policy drops the rest.
+    # The DDNS updater and Dozzle publish none, so from outside the bridges
+    # nothing reaches them. Spell the test `ct status dnat` and nothing else:
+    # with `!=`, `==` or braces nft compares the whole status word, which on a
+    # DNAT'd flow holds other bits besides, so `!= dnat` matches it and
+    # `== dnat` never does. A container reaches a published port on another
+    # network too, as any LAN host does, through the Pi's address.
+    #
+    # But not from an internal network. Its bridge has an address, its
+    # gateway, which Podman would leave off (tools/podman.sh says why it is
+    # given one), and a packet from one of its containers to that address is
+    # DNAT'd as any to a published port is: Traefik's 80 and 443 publish on
+    # every address. netavark sets an internal bridge's forwarding to 0 each
+    # time a container joins it, so the kernel forwards nothing that arrives
+    # on one, until ip_forward goes from 0 to 1, which sets every interface's
+    # to 1 (both observed). This holds whatever that sysctl says, as Docker's
+    # DOCKER-INTERNAL chain did. Ahead of the accept, or it never matches.
+    iifname { "gw-identity", "gw-socket", "gw-logs" } ct status dnat drop comment "an internal network reaches no published port, not even at its bridge's address"
     oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
     oifname "podman0" ct status dnat accept
     #

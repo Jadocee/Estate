@@ -1003,15 +1003,21 @@ docs/records.md. The rest are AGENTS.md's.
     loopback port held by conmon, each network's default route ranked by
     name, a unit refusing to start without its external volume, and
     Podman's errors for a missing network, bind source, held port and
-    address the host lacks. Not run here: the stacks' own services
-    together, wg-easy's hooks with `NET_RAW` in the host's namespace,
-    keepalived's failover with AdGuard's and Unbound's units, Vector's
-    `docker_logs` and Homepage's lookups through Podman's API, Dozzle's hub
-    and the media VM's agent through their proxies, the host bouncer
-    against the LAPI, and AdGuard Home, Unbound, CrowdSec, Vector, Postgres
-    and `config-render` under Podman's default capabilities, which leave out
-    `MKNOD` and `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then
-    `make smoke` on the Pi is the proof of each.
+    address the host lacks. Through the three proxies' own units and
+    policies: Traefik's Docker provider building a route from a label,
+    Vector's `docker_logs` reading a container's lines, Homepage's status
+    and stats, and Dozzle's hub, with an agent. Traefik and Dozzle list no
+    container at all while an internal network has no gateway, so each
+    network is made with one now (docs/podman.md), and the drop of what a
+    container on an internal network sends to its bridge's address for a
+    published port was run with that bridge forwarding and without. Not run
+    here: the stacks' own services together, wg-easy's hooks with `NET_RAW`
+    in the host's namespace, keepalived's failover with AdGuard's and
+    Unbound's units, the host bouncer against the LAPI, and AdGuard Home,
+    Unbound, CrowdSec, Vector, Postgres and `config-render` under Podman's
+    default capabilities, which leave out `MKNOD` and `AUDIT_WRITE` as well
+    as `NET_RAW`. `make setup` then `make smoke` on the Pi is the proof of
+    each.
 47. **Nothing refuses an operator's Podman settings read after the
     estate's.** Podman reads every file in `containers.conf.d` in order, and
     one after `50-selfhost.conf` can undo a key of it: the firewall driver,

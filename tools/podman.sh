@@ -491,6 +491,14 @@ stack_route_metric() {
 # its name, its subnet, the range it hands addresses out of (empty for all of
 # it), internal (true or false), its bridge's interface name, dns (true for a
 # name service of its own) and the metric of its default route, when given.
+#
+# Its gateway is the subnet's first address, always. Podman picks that for a
+# network that is not internal and gives an internal one none unless told,
+# and its Docker API then reports that gateway as the string <nil>. Traefik
+# v3.8.0 and Dozzle v11.5.0, its agent too, read that API with Docker's Go
+# client, which parses every gateway as an address: one <nil> and each lists
+# no container at all, so Traefik builds no route from a label and Dozzle
+# stops at start (observed). Docker gave every network a gateway.
 stack_network_drift() {
   local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}"
   pm network exists "${name}" 2>/dev/null || { echo absent; return 0; }
@@ -510,6 +518,10 @@ if w["RANGE"]:
     want = (str(r.network_address + 1), str(r.broadcast_address))
 if (tuple(lease[k] for k in ("start_ip", "end_ip")) if lease else ()) != want:
     out.append("it hands out %s, not %s" % ("-".join(lease.values()) or "all of its subnet", w["RANGE"] or "all of it"))
+gateway = str(next(ipaddress.ip_network(w["SUBNET"]).hosts()))
+if subs[0].get("gateway") != gateway:
+    out.append(("its gateway is %s, not %s" % (subs[0]["gateway"], gateway)) if subs[0].get("gateway") else
+               "it has no gateway, so Podman reports its gateway as <nil> and Traefik and Dozzle list no container")
 if bool(n.get("internal")) != (w["INTERNAL"] == "true"):
     out.append("internal is %s, not %s" % (str(bool(n.get("internal"))).lower(), w["INTERNAL"]))
 if bool(n.get("dns_enabled")) != (w["DNS"] == "true"):
@@ -524,7 +536,7 @@ print("\n".join(out))'
 # held to it: Podman changes none of these on a network that has been made.
 # Takes what stack_network_drift does. Root.
 stack_network() {
-  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}" wrong args
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}" wrong args gateway
   wrong="$(stack_network_drift "$@")" || return 1
   if [[ "${wrong}" != absent ]]; then
     [[ -z "${wrong}" ]] && return 0
@@ -534,7 +546,9 @@ stack_network() {
     echo "  make down && ../tools/stack.sh . podman network rm ${name} && sudo ./scripts/host-prep.sh" >&2
     return 1
   fi
-  args=(network create --driver bridge --subnet "${subnet}" --interface-name "${bridge}")
+  gateway="$(python3 -I -c 'import ipaddress, sys; print(next(ipaddress.ip_network(sys.argv[1]).hosts()))' "${subnet}")" ||
+    { echo "Network ${name}: ${subnet} is not a subnet with its host bits clear." >&2; return 1; }
+  args=(network create --driver bridge --subnet "${subnet}" --gateway "${gateway}" --interface-name "${bridge}")
   [[ -n "${range}" ]] && args+=(--ip-range "${range}")
   [[ "${internal}" == true ]] && args+=(--internal)
   [[ "${dns}" == true ]] || args+=(--disable-dns)

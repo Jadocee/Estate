@@ -526,22 +526,24 @@ established and related traffic, and the DMZ to AdGuard and Traefik on their
 published ports. It passes DMZ egress to the internet, with every private range
 dropped first so the accept cannot pick up anything but the internet, and VPN
 peers the same, AdGuard, Traefik and the internet, and nothing else. It passes
-the LAN into the DMZ. Last, it passes container bridge traffic: anything out
-of the bridges, and into them only what netavark DNAT'd from a published port
+the LAN into the DMZ. Last, it passes container bridge traffic: anything out of
+the bridges, and into them only what netavark DNAT'd from a published port
 (`ct status dnat`), since a host that routes `${DOCKER_SUBNET}` via the Pi could
-otherwise address a container directly. Above all of them it drops whatever was
-first addressed to `127.0.0.0/8`: netavark DNATs a loopback publish such as the
-LAPI's for a packet from anywhere, and the host's own connections to it never
-cross `forward` (AGENTS.md §7.21). Forwarded VRRP is dropped above the VPN and
-bridge accepts, and so, with failover on, are the drops for the standby, which
-`forward` reaches by a jump to `standby_forward`. They drop anything forwarded
-to the standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds
-that, and anything forwarded to its AdGuard API unless it comes from `gw-dns`,
-the bridge the sync, AdGuard and Unbound share. They also drop the standby's own
-traffic to Traefik's published ports. Everything the Pi forwards leaves as
-`${PI_LAN_IP}`, so the standby could not tell a VPN peer from the Pi (AGENTS.md
-§5), were a peer not already dropped to every private address. Anything not
-listed is dropped and rate-limit logged.
+otherwise address a container directly. From an internal network it passes
+nothing DNAT'd at all: a container there could send to its bridge's address, the
+network's gateway, as to a published port. Above all of them it drops whatever
+was first addressed to `127.0.0.0/8`: netavark DNATs a loopback publish such as
+the LAPI's for a packet from anywhere, and the host's own connections to it
+never cross `forward` (AGENTS.md §7.21). Forwarded VRRP is dropped above the VPN
+and bridge accepts, and so, with failover on, are the drops for the standby,
+which `forward` reaches by a jump to `standby_forward`. They drop anything
+forwarded to the standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while
+it holds that, and anything forwarded to its AdGuard API unless it comes from
+`gw-dns`, the bridge the sync, AdGuard and Unbound share. They also drop the
+standby's own traffic to Traefik's published ports. Everything the Pi forwards
+leaves as `${PI_LAN_IP}`, so the standby could not tell a VPN peer from the Pi
+(AGENTS.md §5), were a peer not already dropped to every private address.
+Anything not listed is dropped and rate-limit logged.
 
 Two bridges are narrower than the rest, each by drops of its own above the
 VPN and bridge accepts. `gw-ddns`, which holds the optional DDNS updater and

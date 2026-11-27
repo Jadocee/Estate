@@ -602,9 +602,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     --all` after a flush, and with stand-ins under the real
     `tools/stack.sh`, a gluetun restart reaching its member through systemd,
     `podman restart media-gluetun` answered the same way, and a wait for a
-    service's health. Not run here: the stack's own services on their units,
-    heal's repair of a member stranded otherwise, Dozzle's agent through
-    Podman's API, and Jellystat, Dispatcharr, Profilarr and Tdarr under
+    service's health. And Dozzle's agent through its proxy's policy, on the
+    stack's five networks as the host step makes them, a hub reading it,
+    which it could not while an internal network had no gateway (the
+    estate's docs/podman.md). Not run here: the stack's own services on
+    their units, heal's repair of a member stranded otherwise, and gluetun,
+    which adds `NET_ADMIN` to what the engine grants and so had `NET_RAW`
+    under Docker, with Jellystat, Dispatcharr, Profilarr and Tdarr, under
     Podman's default capabilities, which leave out `MKNOD` and
     `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then `make smoke` on
     the VM is the proof of each.

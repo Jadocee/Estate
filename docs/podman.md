@@ -109,6 +109,20 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   made with a metric of 100 and its place by name among the host's
   (`stack_route_metric`, [tools/podman.sh](../tools/podman.sh)), and the
   host step holds an existing one to it (observed).
+- **Every network has its gateway**, the subnet's first address, which
+  Docker gave every network and Podman gives one only when it is not
+  internal. Podman's Docker API then reports an internal network's gateway
+  as the string `<nil>`, and Traefik v3.8.0 and Dozzle v11.5.0, its agent
+  too, read that API with Docker's Go client, which parses every gateway as
+  an address (`ParseAddr`): with one container on an internal network,
+  Traefik built no route from a label, Dozzle stopped at start and its
+  agent listed nothing (observed). Homepage and Vector read it regardless.
+  Made with its gateway, an internal network still gives its containers no
+  default route, and netavark writes no rule for it (observed). The host
+  step holds every network to its gateway, and the Pi's firewall drops what
+  a container on an internal network sends to its bridge's address for a
+  published port, which netavark DNATs as it does any other
+  (gateway/docs/decisions.md).
 - **Ports below 1024 are open to any account** in a container's own network
   namespace, as Docker set them, which the stacks were written for. Podman
   leaves 1024, and Monica's Apache, running as 33, could not bind 80
@@ -126,7 +140,11 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   the Pi and the media VM. It speaks Docker's, reporting version 1.41 and
   serving newer paths as well (observed). Unconfined it would answer every
   read the proxies refuse, so each proxy's policy is what stands between a
-  reader and the rest (gateway/docs/03-security.md).
+  reader and the rest (gateway/docs/03-security.md). Through the proxies'
+  own policies, Traefik's Docker provider built a route from a label,
+  Vector's `docker_logs` read a container's lines, Homepage read status and
+  stats, and Dozzle's hub read the Pi and an agent on the media VM's
+  networks (observed).
 - **NVIDIA's card** reaches Jellyfin through CDI: the host step has
   `nvidia-ctk` write `/etc/cdi/nvidia.yaml`, and the unit names the device
   from it.
