@@ -17,13 +17,16 @@ AGENTS.md's.
    can reach, and each new certificate reaches the Pi by hand, over SSH.
    Proved against v0.107.79 containers, not yet on the Zero: the gateway's
    docs/07-standby.md §11, drill 10.
-2. **Docker's support statement on nftables.** Docker's Debian install page
+2. ~~**Docker's support statement on nftables.** Docker's Debian install page
    says firewall rules created with `nft` are not supported on a host running
    Docker. Docker's own place for such rules is its `DOCKER-USER` chain. It is
    a support statement, not a mechanical conflict: `table inet standby`'s
    `forward` chain runs at `filter - 10`, before Docker's `FORWARD` at
    `filter`, so its drop is final and its accept still has to pass Docker's
-   chain. Re-read it at every Docker major.
+   chain. Re-read it at every Docker major.~~ **Closed on 2026-11-27**: the
+   standby runs Podman, whose netavark keeps its rules in a table of its own,
+   `inet netavark`, through its nftables driver, and `table inet standby`'s
+   `forward` chain at `filter - 10` meets netavark's, whose policy is accept.
 3. ~~**A WAN outage, or a shared power cut, is silence.**~~ **Closed where
    `HEARTBEAT_URL` is set**: see §5, the off-site heartbeat row, and
    `scripts/heartbeat.sh`. An alert from this host still needs it, the router
@@ -52,3 +55,12 @@ AGENTS.md's.
    answers reads as "its clock probe is failing, it handed over, or VRRP is not
    reaching it (split-brain not confirmed)", and `make failover-status` on the
    Pi, or `ip addr` on both, has to tell them apart.
+7. **The standby has not run under Podman on a Zero** (2026-11-27).
+   Podman's bind of an address the host lacks, refused without
+   `ip_nonlocal_bind` and accepted with it, and `podman network reload
+   --all` after a flush were run in a Debian 13 test host (the estate's
+   docs/podman.md). Not run here: the standby's two services on their units,
+   AdGuard's filter rebuild in 512 MB with no daemon beside it, an OOM kill
+   restarted by systemd, keepalived's takeover with the units, and the sync
+   from the Pi. `make setup` then `make smoke` on the Zero, and the
+   gateway's docs/07-standby.md drills, are the proof.

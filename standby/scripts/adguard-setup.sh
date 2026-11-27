@@ -221,9 +221,9 @@ if first_run:
         # Most likely the stack started before the firewall, so the fresh start
         # has to come after it, or the same window opens again.
         die("the wizard closed before this script completed it: something else claimed this "
-            "AdGuard. Check sudo podman logs sb-adguardhome; to start again: make down; "
+            "AdGuard. sudo podman logs sb-adguardhome says what. To start again: make down, "
             "remove and recreate the sb_adguard_conf and sb_adguard_work volumes (sudo podman "
-            "volume rm, then sudo ./scripts/host-prep.sh); load the firewall first (make firewall), "
+            "volume rm, then sudo ./scripts/host-prep.sh), load the firewall first (make firewall), "
             "then ./scripts/setup.sh --from stack")
     elif status == 422:
         die("AdGuard refused ADGUARD_PASSWORD as too weak: %s" % text(raw))
