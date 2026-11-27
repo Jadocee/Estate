@@ -46,8 +46,8 @@ if [[ -n "${ratio}" && ! "${ratio}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   echo "QBITTORRENT_SEED_RATIO must be a share ratio such as 0 or 1.5, or empty for no limit" >&2
   exit 2
 fi
-if [[ "$(docker inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-qbittorrent is not running: docker compose up -d qbittorrent" >&2
+if [[ "$(pm_ctl is-active media-qbittorrent.service 2>/dev/null)" != active ]]; then
+  echo "FAIL  media-qbittorrent is not running: sudo ../tools/stack.sh . up qbittorrent" >&2
   exit 1
 fi
 autobrr=""

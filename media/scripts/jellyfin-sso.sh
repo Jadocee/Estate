@@ -69,8 +69,8 @@ plugins="${CONFIG_ROOT}/jellyfin/data/plugins"
 endpoint="https://auth.${DOMAIN}/application/o/jellyfin/"
 fail=0
 
-if [[ "$(docker inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-jellyfin is not running: docker compose up -d jellyfin" >&2
+if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
+  echo "FAIL  media-jellyfin is not running: sudo ../tools/stack.sh . up jellyfin" >&2
   exit 1
 fi
 
@@ -82,7 +82,7 @@ case "${installed}" in
   0) ;;
   10)
     echo "      restarting Jellyfin to load it"
-    docker restart media-jellyfin >/dev/null
+    stack_restart jellyfin >/dev/null
     jellyfin_wait_healthy ;;
   *)
     [[ "${mode}" == check ]] || exit 1
@@ -237,7 +237,7 @@ def converge():
     mine = [p for p in plugins if str(p.get("Id", "")).replace("-", "").lower() == guid]
     if not mine:
         failed = True
-        say("FAIL", "Jellyfin has not loaded the SSO plugin: docker compose logs jellyfin")
+        say("FAIL", "Jellyfin has not loaded the SSO plugin: sudo ../tools/stack.sh . logs jellyfin")
     elif mine[0].get("Version") != env["VERSION"] or mine[0].get("Status") != "Active":
         failed = True
         say("FAIL", "Jellyfin reports the SSO plugin as %s %s, not %s Active"
@@ -415,7 +415,7 @@ try:
 except urllib.error.HTTPError as exc:
     failed = True
     hint = {401: " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
-            503: " - Jellyfin is still starting: run this again once docker compose ps shows it healthy"}
+            503: " - Jellyfin is still starting: run this again once make ps shows it healthy"}
     say("FAIL", "Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
     failed = True
@@ -440,7 +440,7 @@ printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 # One attempt, as "ok", "wait <cause>" or "stop <cause>".
 discovery() {
   local out rc=0 code body issuer
-  out="$(timeout -k 10 30 docker exec media-jellyfin curl -sS -m 10 -w '\n%{http_code}' \
+  out="$(timeout -k 10 30 podman exec media-jellyfin curl -sS -m 10 -w '\n%{http_code}' \
          "${endpoint}.well-known/openid-configuration" 2>&1)" || rc=$?
   code="${out##*$'\n'}"
   body="${out%$'\n'*}"

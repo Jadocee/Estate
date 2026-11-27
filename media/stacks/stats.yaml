@@ -10,8 +10,9 @@ services:
     image: ghcr.io/cyfershepard/jellystat:1.1.12@sha256:e61c759ec706da378bc8374e797da1dfd298ab30f804cefd82d192c301a888c7
     container_name: media-jellystat
     profiles: [stats]
-    # Root in its image, with Docker's other default capabilities. NET_RAW
-    # would let it craft packets on each of its three networks.
+    # Root in its image, with Podman's other default capabilities. Those
+    # leave out NET_RAW, which would let it craft packets on each of its three
+    # networks, and the drop keeps it out should they change.
     cap_drop:
       - NET_RAW
     environment:
@@ -27,9 +28,34 @@ services:
     # Ingress only: it reads Jellyfin over media_apps and needs nothing from
     # the internet.
     networks:
-      - ingress
-      - apps
-      - db
+      ingress: {}
+      apps:
+        ipv4_address: 172.30.3.18
+      db: {}
+    # media_apps' names, the list stacks/vpn.yaml explains, and its database
+    # at the address it holds on media_db.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "jellystat-db:172.30.4.10"
     depends_on:
       jellystat-db:
         condition: service_healthy
@@ -53,8 +79,10 @@ services:
       # Postgres 18 keeps its data under a versioned subdirectory of this
       # path, so a later major upgrade can sit beside it.
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/jellystat-db:/var/lib/postgresql
+    # Fixed, where jellystat's extra_hosts finds it.
     networks:
-      - db
+      db:
+        ipv4_address: 172.30.4.10
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "jfstat", "-d", "jfstat"]
       interval: 30s

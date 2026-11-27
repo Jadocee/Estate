@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Installs the host timers. They run outside Docker on purpose: the namespace
-# repair acts on containers, the backup must not depend on the stack it backs
-# up, and an alert raised from inside the stack would be down in the failures
-# worth hearing about.
+# Installs the host timers. They run outside the stack on purpose: the
+# namespace repair acts on containers, the backup must not depend on the
+# stack it backs up, and an alert raised from inside the stack would be down
+# in the failures worth hearing about.
 #
 #   media-heal.timer    every 2 minutes  scripts/heal.sh
 #   media-backup.timer  nightly          scripts/backup.sh
@@ -46,23 +46,23 @@ else
   rm -f "${units}/media-alert@.service"
 fi
 
-# Type=oneshot has no start timeout by default, so a wedged docker or a hung
+# Type=oneshot has no start timeout by default, so a wedged podman or a hung
 # dump would sit in 'activating' forever and never reach 'failed', and so
-# never alert. Each gets a bound.
+# never alert. Each gets a bound, TimeoutStartSec= from the unit's start, and
+# JobTimeoutSec= from its queueing, through any wait for the stack's target
+# at boot (systemd.unit(5)). A job that runs out ends 'timeout' and triggers
+# OnFailure= (systemd 257, job.c).
 #
-# That bound starts with the unit, which never starts behind a Docker that
-# never reports itself started, and docker-ce's unit gives dockerd no bound
-# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
-# wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
-# Docker, which systemd adds up. A job that runs out ends 'timeout' and
-# triggers OnFailure= (systemd 257, job.c).
+# After the stack's target, which none pulls in: Podman has no daemon to
+# require, and Requires= of the target would start a stack the operator
+# stopped. A unit queued with the target at boot waits for it, so the smoke
+# test fails saying what is down rather than racing the start.
 service() {
-  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
+  local name="$1" timeout="$2" exec="$3" description="$4"
   install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
-After=docker.service
-${docker}=docker.service
+After=${STACK_PROJECT}.target
 JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
@@ -88,9 +88,9 @@ service media-heal 5min "${ROOT}/scripts/heal.sh" "Rejoin gluetun's namespace me
 timer media-heal "Every two minutes, rejoin stale namespace members" \
   "OnBootSec=3min" "OnUnitActiveSec=2min" "AccuracySec=15s"
 
-# Wants=, not Requires=: a required unit that fails to start cancels this one
-# (systemd.unit(5)), and backup.sh needs Docker only for the Postgres dumps.
-service media-backup 2h "${ROOT}/scripts/backup.sh" "Back up the media stack's configuration and databases" Wants
+# backup.sh asks Podman only for the Postgres dumps, and needs no container
+# of the stack's running for the rest.
+service media-backup 2h "${ROOT}/scripts/backup.sh" "Back up the media stack's configuration and databases"
 timer media-backup "Nightly media stack backup" \
   "OnCalendar=*-*-* 03:15" "RandomizedDelaySec=20min" "Persistent=true"
 
@@ -112,7 +112,7 @@ timers=(media-heal media-backup media-drill media-smoke)
 # filesystem's space and inodes and the memory available, against .env's
 # HEALTH_* thresholds. alert.sh holds its first failure and reports the
 # second, then hourly, so a moment's spike pages nobody. A success clears
-# the count. It needs neither Docker nor the network.
+# the count. It needs neither the stack nor the network.
 if [[ -x "${tools}/host-health.sh" ]]; then
   install -T -m 0644 /dev/stdin "${units}/media-health.service" <<UNIT
 [Unit]
@@ -138,7 +138,7 @@ else
 fi
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:
-# the header of backup-push.sh says why. It needs the network, not Docker.
+# the header of backup-push.sh says why. It needs the network, not the stack.
 # 04:15 leaves the 03:15 backup and its jitter time to finish, and starts
 # after the personal VM's push, 03:50 to 04:10, which shares the uplink.
 # After= orders the two only while both are queued at once, which is why

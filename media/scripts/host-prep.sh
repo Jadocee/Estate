@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Prepares the VM for the stack: the account, the directory trees, Docker's
-# daemon settings, the declared networks, and the secrets containers read as
-# root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run. It
-# changes only what differs, and restarts Docker only when daemon.json does.
+# Prepares the VM for the stack: the account, the directory trees, Podman's
+# settings and API socket, the declared networks, NVIDIA's device spec, and
+# the secrets containers read as root's files: the Dozzle agent's pair and
+# gluetun's key. Safe to re-run. It changes only what differs, and restarts
+# no container.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,7 +13,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
-for tool in docker nft python3; do
+if command -v dockerd >/dev/null; then
+  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
+  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
+  exit 1
+fi
+for tool in podman nft python3; do
   command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
@@ -116,104 +122,49 @@ if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; the
   echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
   echo "      both, and this host keeps no other copy (docs/01-proxmox.md, section 4)."
 fi
+# Lidarr's /config/plugins (stacks/vpn.yaml): empty, read-only even to its
+# owner, and refused with anything in it, which Lidarr would load. Podman
+# refuses a bind whose source is missing, where Docker made a directory.
+install -d -o "${PUID}" -g "${PGID}" -m 0555 "${CONFIG_ROOT}/.empty"
+if [[ -n "$(find "${CONFIG_ROOT}/.empty" -mindepth 1 -print -quit)" ]]; then
+  echo "${CONFIG_ROOT}/.empty holds files, which Lidarr would load as plugins. Empty it, then run this again." >&2
+  exit 1
+fi
 echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${group}."
 
-# --- the Docker daemon ------------------------------------------------------
-# userland-proxy false keeps the Pi's address as the source of every inbound
-# connection, which the firewall's one accept depends on. The containers that
-# egress directly resolve through DNS_SERVERS, the only LAN addresses the
-# firewall lets them reach on 53.
-#
-# These five keys are this script's, each set whole: log-opts belongs to the
-# log driver, and an option of another driver's would stop Docker starting.
-# Every other key in daemon.json is the owner's. A registry mirror, say, to
-# stay under Docker Hub's pull limit, and is kept as it is, where writing
-# the file whole would drop it. A file that does not read as one JSON object,
-# or names a key twice, is refused rather than replaced: what it holds would
-# be lost.
-mkdir -p /etc/docker
-candidate="$(mktemp)"
-merged="$(DNS_SERVERS="${DNS_SERVERS}" python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
-import json, os, sys
-ours = {
-    "userland-proxy": False,
-    "live-restore": True,
-    "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
-    "log-driver": "json-file",
-    "log-opts": {"max-size": "10m", "max-file": "3"},
-}
-# Written back, a key given twice keeps one of its two values, and which one
-# Docker read is not for this script to guess.
-def once(pairs):
-    keys = [k for k, _ in pairs]
-    twice = sorted({k for k in keys if keys.count(k) > 1})
-    if twice:
-        raise ValueError("it names " + ", ".join(twice) + " twice")
-    return dict(pairs)
-try:
-    # Docker decodes the file by its byte order mark, if it has one, as UTF-8
-    # or as UTF-16 either way round, which Windows' Notepad and PowerShell
-    # write. A mark it reads is no reason to refuse the file. Without one, the
-    # file is UTF-8, as Docker reads it. It is written back as UTF-8.
-    with open(sys.argv[1], "rb") as fh:
-        raw = fh.read()
-    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
-    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
-    if not isinstance(have, dict):
-        raise ValueError("it is not a JSON object")
-except FileNotFoundError:
-    have = {}
-except (OSError, ValueError) as e:
-    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys in it", file=sys.stderr)
-    print("that are not this script's cannot be kept. Nothing was changed. Correct it, or move", file=sys.stderr)
-    print("it aside if nothing in it is wanted, then run this again.", file=sys.stderr)
-    sys.exit(1)
-config = {**have, **ours}
-with open(sys.argv[2], "w") as fh:
-    json.dump(config, fh, indent=2)
-    fh.write("\n")
-# Compared as JSON, where false and 0 differ, and not as text: a file that
-# says the same in another layout is left alone, and Docker not restarted.
-same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
-print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
-DAEMON
-)" || { rm -f "${candidate}"; exit 1; }
-kept="${merged#*|}"
-if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct, not restarting."
-else
-  install -m 0644 "${candidate}" /etc/docker/daemon.json
-  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated. Restarting docker."
-  systemctl restart docker
-  if [[ -n "$(docker ps -aq --filter name=^media- 2>/dev/null)" ]]; then
-    echo "Running media-* containers keep their old DNS servers until recreated,"
-    echo "which the stack step of make reload or make setup does."
+# --- Podman -------------------------------------------------------------------
+# Root's settings, where every podman it runs reads them: the containers
+# resolve through DNS_SERVERS, the only LAN addresses the firewall lets them
+# reach on 53, netavark writes its rules as nftables, beside table inet media,
+# and the containers log to the journal (../tools/podman.sh). Running
+# containers keep the servers they started with until restarted, which the
+# stack step of make reload or make setup does. Its API socket, which speaks
+# Docker's API, is what the Dozzle agent's socket proxy reads.
+stack_host_prepare
+systemctl enable --now --quiet podman.socket
+
+# NVIDIA's card reaches a container through the Container Device Interface,
+# from the spec its toolkit writes of the driver installed now, which
+# compose.gpu-nvidia.yaml's device request names (nvidia.com/gpu=all). Written
+# again at every run, since a driver upgrade changes what it lists.
+if [[ "${COMPOSE_FILE:-}" == *gpu-nvidia* ]]; then
+  if command -v nvidia-ctk >/dev/null; then
+    nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 ||
+      { echo "nvidia-ctk could not write /etc/cdi/nvidia.yaml: nvidia-ctk cdi generate says why." >&2; exit 1; }
+    echo "Wrote /etc/cdi/nvidia.yaml, the card's spec for Podman."
+  else
+    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and the NVIDIA Container Toolkit is not installed (docs/01-proxmox.md, section 3)." >&2
+    exit 1
   fi
 fi
-rm -f "${candidate}"
 
 # --- the networks -----------------------------------------------------------
+# Each as MEDIA_NETWORKS says, and one that exists held to it: Podman changes
+# none of these on a network that has been made (../tools/podman.sh). None
+# has a name service, for the reason scripts/lib.sh gives.
 for entry in "${MEDIA_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge <<<"${entry}"
-  if docker network inspect "${name}" >/dev/null 2>&1; then
-    # A bridge name is fixed at creation and Docker cannot rename one. A
-    # network made without it carries br-<hash>, which the firewall drops as
-    # undeclared, so every container on it would lose its traffic.
-    have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "${name}")"
-    if [[ "${have}" != "${bridge}" ]]; then
-      echo "Network ${name} is on bridge '${have:-<Docker-generated>}', not '${bridge}'." >&2
-      echo "The firewall drops traffic on any bridge it does not name. Recreate it:" >&2
-      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
-      exit 1
-    fi
-  else
-    args=(network create --driver bridge --subnet "${subnet}" --ip-range "${range}"
-          -o "com.docker.network.bridge.name=${bridge}")
-    [[ "${internal}" == "true" ]] && args+=(--internal)
-    docker "${args[@]}" "${name}" >/dev/null
-    echo "Created network ${name} on ${bridge}."
-  fi
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false
 done
 
 # --- the Dozzle agent's pair --------------------------------------------------
@@ -222,7 +173,7 @@ done
 # root's, the key 0600 in a directory 0700, under /etc rather than CONFIG_ROOT,
 # which the stack's account owns and the backup carries in plaintext. Each
 # file is replaced by a rename, and only when it differs. Without the logs
-# profile, or without a pair, both files go, and Compose then refuses to
+# profile, or without a pair, both files go, and Podman then refuses to
 # create the agent rather than let it present the pair built into its image.
 pair_dir=/etc/selfhost-media/dozzle-pair
 install -d -o root -g root -m 0755 "$(dirname "${pair_dir}")"
@@ -269,13 +220,13 @@ for name, mode in modes.items():
 PAIR
 
 # --- gluetun's WireGuard key --------------------------------------------------
-# .env's WIREGUARD_PRIVATE_KEY, written out where stacks/vpn.yaml binds it, for
-# gluetun to read from /run/secrets before its environment: root's, 0600, never
-# gluetun's environment, which container inspect hands to whoever reads Docker,
-# the gateway's Dozzle through the agent among them. Replaced by a rename, and
-# only when it differs, so its date tells setup.sh's stack step when gluetun
-# has to be recreated to read it. Without a key it goes, and Compose refuses to
-# create gluetun rather than start a tunnel with none.
+# .env's WIREGUARD_PRIVATE_KEY, written out where stacks/vpn.yaml binds it,
+# for gluetun to read from /run/secrets before its environment: root's, 0600,
+# never gluetun's environment, which container inspect hands to whoever reads
+# the API, the gateway's Dozzle through the agent among them. Replaced by a
+# rename, and only when it differs, so its date tells setup.sh's stack step
+# when gluetun has to be recreated to read it. Without a key it goes, and
+# Podman refuses to create gluetun rather than start a tunnel with none.
 key_file=/etc/selfhost-media/wireguard_private_key
 install -d -o root -g root -m 0755 "$(dirname "${key_file}")"
 # From the environment load_env exported, never an argument.
@@ -315,9 +266,9 @@ WGKEY
 # .env's QUI_SESSION_SECRET, written out where stacks/automation.yaml binds it,
 # for qui to read through QUI__SESSION_SECRET_FILE: root's, 0440, its group
 # PGID, which qui runs as, and never qui's environment, which inspect hands to
-# whoever reads Docker. Replaced by a rename, and only when it differs, so its
+# whoever reads the API. Replaced by a rename, and only when it differs, so its
 # date tells setup.sh's stack step when qui has to be recreated to read it.
-# Without the qui profile, or without a secret, it goes, and Compose refuses
+# Without the qui profile, or without a secret, it goes, and Podman refuses
 # to create qui rather than let it make a secret of its own at every start.
 qui_file=/etc/selfhost-media/qui_session_secret
 qui_on=0

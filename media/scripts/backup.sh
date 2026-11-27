@@ -153,20 +153,20 @@ print(f"sqlite: {taken} databases snapshotted, {failed} failed")
 sys.exit(1 if failed else 0)
 SNAP
 
-running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+running() { [[ "$(pm inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
 # A data directory is never archived as files, so a server that is not running
 # leaves its database in no form in the archive: with its profile on, that is
 # a failed backup, not a quiet one.
 not_dumped() { echo "FAIL $1 is not running, and the $2 profile is on: its database was not dumped" >&2; exit 1; }
 if running media-jellystat-db; then
-  docker exec media-jellystat-db pg_dump -U jfstat -d jfstat -Fc > "${stage}/postgres/jellystat.dump"
+  pm exec media-jellystat-db pg_dump -U jfstat -d jfstat -Fc > "${stage}/postgres/jellystat.dump"
   echo "postgres: jellystat dumped"
 elif profile_on stats; then
   not_dumped media-jellystat-db stats
 fi
 if running media-dispatcharr; then
   # The bundled server trusts its own Unix socket.
-  docker exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
+  pm exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
     > "${stage}/postgres/dispatcharr.dump"
   echo "postgres: dispatcharr dumped"
 elif profile_on iptv; then

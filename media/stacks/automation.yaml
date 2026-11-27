@@ -9,14 +9,39 @@ x-rendered: &rendered
     config-render:
       condition: service_completed_successfully
 
+# media_apps' names, the list stacks/vpn.yaml explains, for each app here on
+# media_apps.
+x-apps-hosts: &apps-hosts
+  extra_hosts:
+    - "gluetun:172.30.3.10"
+    - "qbittorrent:172.30.3.10"
+    - "prowlarr:172.30.3.10"
+    - "flaresolverr:172.30.3.10"
+    - "sonarr:172.30.3.10"
+    - "radarr:172.30.3.10"
+    - "lidarr:172.30.3.10"
+    - "bookshelf:172.30.3.10"
+    - "bazarr:172.30.3.10"
+    - "autobrr:172.30.3.10"
+    - "dispatcharr:172.30.3.10"
+    - "jellyfin:172.30.3.11"
+    - "seerr:172.30.3.12"
+    - "unpackerr:172.30.3.13"
+    - "decluttarr:172.30.3.14"
+    - "profilarr:172.30.3.15"
+    - "qui:172.30.3.16"
+    - "janitorr:172.30.3.17"
+    - "jellystat:172.30.3.18"
+    - "homarr:172.30.3.19"
+
 services:
   # Renders the configuration files whose content depends on which profiles
   # are on. Decluttarr warns every cycle about an instance that does not
   # answer, so its list has to follow COMPOSE_PROFILES rather than name
-  # everything. It runs on every `up` that starts one of the three services
-  # that read its output, before them, and carries their profiles: `up --wait`
-  # fails on a one-shot that has exited unless an enabled service waits for it
-  # to complete (getDependencyCondition, pkg/compose/start.go at v5.8.1).
+  # everything. It runs whenever one of the three services that read its
+  # output starts, before it: a oneshot unit each of theirs requires
+  # (../tools/quadlet.py). It carries their profiles, so it has a unit only
+  # where one of them does.
   config-render:
     image: docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     container_name: media-config-render
@@ -55,7 +80,7 @@ services:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/rendered:/out
 
   unpackerr:
-    <<: [*hardening, *rendered]
+    <<: [*hardening, *rendered, *apps-hosts]
     image: ghcr.io/unpackerr/unpackerr:1.0.1@sha256:22b4693fbeaae4bd927905d63b59b8f67b4a1446682d965ac876c61a48976658
     container_name: media-unpackerr
     profiles: [unpack]
@@ -67,7 +92,7 @@ services:
       TZ: ${TZ:?TZ must be set in .env}
       UN_CONFIG_FILE: /config/unpackerr.conf
       UMASK: ${UMASK:?UMASK must be set in .env}
-    # Unpackerr reads no UMASK, and Docker starts it under 0022, which takes
+    # Unpackerr reads no UMASK, and Podman starts it under 0022, which takes
     # the group's write from the template's file_mode and dir_mode
     # (pkg/unpackerr/start.go at 1.0.1 logs the umask and sets none). The
     # image's shell sets .env's and hands over to the binary.
@@ -77,10 +102,11 @@ services:
       # Extracts beside the archive, where the *arr expects to import from.
       - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents
     networks:
-      - apps
+      apps:
+        ipv4_address: 172.30.3.13
 
   decluttarr:
-    <<: *hardening
+    <<: [*hardening, *apps-hosts]
     image: ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78
     container_name: media-decluttarr
     profiles: [declutter]
@@ -114,18 +140,20 @@ services:
       - ${CONFIG_ROOT}/rendered/decluttarr:/app/config:ro
       - ${CONFIG_ROOT}/decluttarr/logs:/app/logs
     networks:
-      - apps
+      apps:
+        ipv4_address: 172.30.3.14
 
   profilarr:
-    <<: *hardening
+    <<: [*hardening, *apps-hosts]
     # V1. V2 is published, and upstream calls it a closed beta that is not
     # ready for production.
     image: docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f
     container_name: media-profilarr
     profiles: [profilarr]
-    # Its entrypoint, which takes PUID and PGID, keeps Docker's other default
-    # capabilities. NET_RAW would let it craft packets on media_direct and
-    # media_apps.
+    # Its entrypoint, which takes PUID and PGID, keeps Podman's other default
+    # capabilities. Those leave out NET_RAW, which would let it craft packets
+    # on media_direct and media_apps, and the drop keeps it out should they
+    # change.
     cap_drop:
       - NET_RAW
     environment:
@@ -139,11 +167,12 @@ services:
       - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:6868:6868
     # Its profile database is a git repository it pulls from GitHub.
     networks:
-      - direct
-      - apps
+      direct: {}
+      apps:
+        ipv4_address: 172.30.3.15
 
   qui:
-    <<: *hardening
+    <<: [*hardening, *apps-hosts]
     # autobrr's web interface for qBittorrent. It asks qBittorrent at its
     # gluetun alias with qBittorrent's API key, given once in its UI
     # (docs/02-install.md), and nothing else: on ingress and apps alone, it
@@ -174,7 +203,7 @@ services:
       # What the file would otherwise carry: the key each stored credential,
       # qBittorrent's API key among them, is encrypted with. Read from the
       # file host-prep.sh writes from .env, never from the environment, which
-      # inspect hands to whoever reads Docker (bindOrReadFromFile,
+      # inspect hands to whoever reads the API (bindOrReadFromFile,
       # internal/config/config.go at v1.37.0).
       QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
       QUI__HOST: 0.0.0.0
@@ -207,9 +236,8 @@ services:
       # downloads and MediaInfo. Like the rest of the download side, it sees
       # nothing of the library.
       - ${DATA_ROOT}/torrents:/data/torrents
-      # Root's, readable by the stack's group alone. Missing, Compose refuses
-      # to create qui rather than let Docker make an empty directory in its
-      # place.
+      # Root's, readable by the stack's group alone. Missing, Podman refuses
+      # to create qui rather than start it without one.
       - type: bind
         source: /etc/selfhost-media/qui_session_secret
         target: /run/secrets/qui_session_secret
@@ -219,8 +247,9 @@ services:
     ports:
       - ${VM_MEDIA_HOST}:7476:7476
     networks:
-      - ingress
-      - apps
+      ingress: {}
+      apps:
+        ipv4_address: 172.30.3.16
     # The image's own, here so the gateway's monitor can be compared with it,
     # but at 127.0.0.1: qui listens on IPv4 alone, and localhost may name ::1
     # first. Loopback's GET of /health passes the Host allowlist.
@@ -232,7 +261,7 @@ services:
       start_period: 10s
 
   janitorr:
-    <<: [*hardening, *rendered]
+    <<: [*hardening, *rendered, *apps-hosts]
     image: ghcr.io/schaka/janitorr:v1.8.0@sha256:96d4d363150995ccf07f7515062ccdf1433eee2326ea5818f117844ac8a20906
     container_name: media-janitorr
     profiles: [janitorr]
@@ -242,8 +271,9 @@ services:
     environment:
       TZ: ${TZ}
     volumes:
-      # A directory, not the file: a single-file bind whose source is missing
-      # at create time becomes a directory Docker invents. The image has no
+      # A directory, not the file: a single-file bind keeps the file it was
+      # made with, and config-render writes each render anew, by rename. The
+      # image has no
       # working directory, nor has its base, and reads its configuration from
       # /config/application.yaml and /workspace/application.y[a]ml alone (Jib's
       # jvmFlags in build.gradle.kts at v1.8.0), so the render is bound over
@@ -254,7 +284,8 @@ services:
       # the *arrs use.
       - ${DATA_ROOT}:/data
     networks:
-      - apps
+      apps:
+        ipv4_address: 172.30.3.17
     healthcheck:
       test: ["CMD-SHELL", "wget -T5 -qO- http://localhost:8081/health | grep -q UP"]
       interval: 30s
@@ -267,7 +298,7 @@ services:
     # Upstream's image with Monaco, the editor its plugin and flow pages open,
     # served by Tdarr itself, not jsDelivr (images/tdarr). Tagged with the
     # release images/tdarr/Dockerfile builds from: move the two together.
-    # Compose never pulls it by this name: make build and setup's stack step
+    # Nothing pulls it by this name: make build and setup's stack step
     # take it from the estate's registry where CI built it from these files,
     # or build it (../tools/images.sh), in seconds when nothing changed.
     image: media-tdarr:3.10.00
@@ -276,8 +307,9 @@ services:
     pull_policy: never
     container_name: media-tdarr
     profiles: [tdarr]
-    # Its init, which takes PUID and PGID, keeps Docker's other default
-    # capabilities. NET_RAW would let it craft packets on media_direct.
+    # Its init, which takes PUID and PGID, keeps Podman's other default
+    # capabilities. Those leave out NET_RAW, which would let it craft packets
+    # on media_direct, and the drop keeps it out should they change.
     cap_drop:
       - NET_RAW
     environment:

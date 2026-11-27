@@ -23,11 +23,12 @@
 #   ./scripts/homarr.sh               converge. Makes the account first if Homarr's database needs it
 #   ./scripts/homarr.sh --bootstrap   only make the account and its key, if Homarr's database needs it
 #   ./scripts/homarr.sh --check       report drift, change nothing
-#   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Docker
+#   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Podman
 #
 # With the homarr profile off it does nothing and says so, but for
-# --expected, which validate.sh runs whatever the profiles. Exits 0 when
-# Homarr is as declared, 1 on drift or a failure, 2 when it cannot run.
+# --expected, which validate.sh runs whatever the profiles. Root, but for
+# --expected: the stack is root's Podman. Exits 0 when Homarr is as
+# declared, 1 on drift or a failure, 2 when it cannot run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +44,7 @@ case "${1:-}" in
   '') ;;
   *) echo "usage: $0 [--check|--bootstrap|--expected]" >&2; exit 2 ;;
 esac
+[[ "${mode}" == expected ]] || require_root
 load_env "${ROOT}/.env"
 
 if [[ "${mode}" != expected ]] && ! profile_on homarr; then
@@ -829,7 +831,7 @@ class Homarr:
 # it is stopped once the line is read. As PUID, so SQLite's journal stays
 # Homarr's account's.
 def reset_password():
-    cmd = ["timeout", "60", "docker", "exec", "-u", "%s:%s" % (env["PUID"], env["PGID"]),
+    cmd = ["timeout", "60", "podman", "exec", "-u", "%s:%s" % (env["PUID"], env["PGID"]),
            "media-homarr-bootstrap", "homarr", "reset-password", "-u", ACCOUNT]
     seen = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
@@ -890,7 +892,7 @@ def bootstrap():
     csrf = json.loads(raw)["csrfToken"]
     api.request("POST", "/api/auth/callback/credentials", form={"csrfToken": csrf, "name": ACCOUNT, "password": password})
     if not any(c.name.endswith("session-token") for c in api.jar):
-        fail("%s could not sign in on the one-off: docker logs media-homarr-bootstrap" % ACCOUNT)
+        fail("%s could not sign in on the one-off: sudo podman logs media-homarr-bootstrap" % ACCOUNT)
         return
     if step == "setup":
         # A name no declaration uses: the converge removes whichever board
@@ -1724,19 +1726,21 @@ fi
 # holds. Without its key, a converge makes them again: on a database that has
 # the account, by resetting its password through Homarr's own CLI.
 bootstrap_undo() {
-  docker rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
-  if [[ "$1" == true ]]; then docker compose up -d --no-deps homarr >/dev/null 2>&1 || true; fi
+  pm rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
+  if [[ "$1" == true ]]; then stack_up homarr >/dev/null 2>&1 || true; fi
 }
 bootstrap() {
   local was _
-  was="$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" || true
-  [[ "${was}" == true ]] || was=false
+  was=false
+  [[ "$(pm inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" == true ]] && was=true
   # shellcheck disable=SC2064  # whether it ran before this stopped it
   trap "bootstrap_undo ${was}" EXIT
   echo "      making homarr-converge and its key on a one-off Homarr that publishes nothing"
   local out
-  out="$(docker compose rm -sf homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
-  out="$(docker compose run -d --rm --no-deps --name media-homarr-bootstrap -e AUTH_PROVIDERS=credentials homarr 2>&1)" ||
+  if [[ -e "$(stack_unit_dir)/media-homarr.container" ]]; then
+    out="$(stack_down homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  fi
+  out="$(STACK_RUN_AS=media-homarr-bootstrap stack_run -d -e AUTH_PROVIDERS=credentials -- homarr 2>&1)" ||
     { printf '%s\n' "${out}" >&2; exit 1; }
   for _ in $(seq 1 60); do
     curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null && break
@@ -1744,32 +1748,36 @@ bootstrap() {
   done
   if ! curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null; then
     echo "FAIL  the one-off Homarr did not answer ${BOOT}/api/health/live within five minutes. Its last lines:" >&2
-    docker logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
+    pm logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
     exit 1
   fi
   out="$(api bootstrap)" || { printf '%s\n' "${out}" | grep -v '^RESULT=' >&2; exit 1; }
   printf '%s\n' "${out}" | grep -v '^RESULT='
-  docker stop media-homarr-bootstrap >/dev/null
+  pm stop media-homarr-bootstrap >/dev/null
   for _ in $(seq 1 30); do
-    docker inspect media-homarr-bootstrap >/dev/null 2>&1 || break
+    pm container exists media-homarr-bootstrap || break
     sleep 1
   done
-  out="$(docker compose up -d --no-deps --wait homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  # Started by its unit, which the stack step installs after this on a first
+  # install, and waits for its health then.
+  if [[ -e "$(stack_unit_dir)/media-homarr.container" ]]; then
+    out="$(stack_up homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  fi
   trap - EXIT
   load_env "${ROOT}/.env"
 }
 
-# Where onboarding stands in the database Compose would start Homarr on, read
-# by the image's own node (node:sqlite, Node 24) in a container with no
+# Where onboarding stands in the database Homarr's unit would start it on,
+# read by the image's own node (node:sqlite, Node 24) in a container with no
 # network: "absent" without one. Homarr's every write locks the whole file
 # (journal mode delete), so the read waits up to five seconds for one, as
 # Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js),
 # where node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
 onboarding() {
   local image
-  image="$(docker compose config --images homarr 2>/dev/null)" || return 1
+  image="$(stack_image homarr)" || return 1
   # shellcheck disable=SC2016  # JavaScript, not the shell's
-  docker run --rm --quiet --network none --user "${PUID}:${PGID}" --entrypoint node \
+  pm run --rm --quiet --pull never --network none --user "${PUID}:${PGID}" --entrypoint node \
     --mount "type=bind,src=${CONFIG_ROOT},dst=/config,readonly" "${image}" -e '
       const path = "/config/homarr/db/db.sqlite";
       try { require("node:fs").statSync(path); } catch (e) { if (e.code === "ENOENT") { console.log("absent"); process.exit(0); } throw e; }
@@ -1802,8 +1810,8 @@ if [[ ! "${SSO_WAIT}" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
   exit 2
 fi
 
-if [[ "$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-homarr is not running: docker compose up -d homarr" >&2
+if [[ "$(pm inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
+  echo "FAIL  media-homarr is not running: sudo ../tools/stack.sh . up homarr" >&2
   exit 1
 fi
 
@@ -1829,7 +1837,7 @@ discovery() {
   # A timeout rejects with a DOMException, whose code is the number 23 and
   # whose name is TimeoutError. Node's own errors carry a string code.
   # shellcheck disable=SC2016  # JavaScript, not the shell's
-  out="$(timeout -k 10 30 docker exec -e ENDPOINT="${endpoint}" media-homarr node -e '
+  out="$(timeout -k 10 30 podman exec -e ENDPOINT="${endpoint}" media-homarr node -e '
     fetch(process.env.ENDPOINT + ".well-known/openid-configuration", { signal: AbortSignal.timeout(10000), redirect: "manual" })
       .then(async (r) => {
         const body = await r.text();

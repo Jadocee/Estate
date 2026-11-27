@@ -31,9 +31,11 @@ x-lsio-env: &lsio-env
   UMASK: ${UMASK:?UMASK must be set in .env}
   TZ: ${TZ:?TZ must be set in .env}
 
-# restart: true recreates a member whenever Compose recreates gluetun. A member
-# left holding the old namespace has no interfaces at all: it fails closed,
-# and scripts/heal.sh restarts it when Docker rather than Compose restarted
+# A member's unit Requires= gluetun's, and restart: true makes it PartOf= it
+# too (../tools/quadlet.py), so systemd restarts every member whenever it
+# restarts gluetun, gluetun's own Restart= included. A member left holding
+# an old namespace has no interfaces at all: it fails closed, and
+# scripts/heal.sh restarts it when something outside systemd restarted
 # gluetun.
 x-namespace: &namespace
   network_mode: service:gluetun
@@ -65,7 +67,7 @@ services:
       VPN_TYPE: wireguard
       # .env's WIREGUARD_PRIVATE_KEY, from the file host-prep.sh writes, never
       # this environment, which container inspect hands to whoever reads
-      # Docker, the gateway's Dozzle through the agent among them. gluetun
+      # the API, the gateway's Dozzle through the agent among them. gluetun
       # reads secret files before its environment (sources/secrets/reader.go
       # at v3.41.3).
       WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
@@ -97,8 +99,8 @@ services:
       - ../config/static/gluetun/auth.toml:/gluetun-auth/config.toml:ro
       - ../config/static/gluetun/qbittorrent-port.sh:/gluetun-hooks/qbittorrent-port.sh:ro
       - ../config/static/gluetun/post-rules.txt:/iptables/post-rules.txt:ro
-      # Root's, 0600. Missing, Compose refuses to create gluetun rather than
-      # let Docker make an empty directory in its place.
+      # Root's, 0600. Missing, Podman refuses to create gluetun rather than
+      # start it without one.
       - type: bind
         source: /etc/selfhost-media/wireguard_private_key
         target: /run/secrets/wireguard_private_key
@@ -120,21 +122,37 @@ services:
       - ${VM_MEDIA_HOST}:9191:9191
     networks:
       vpn: {}
-      # Each member is reachable from media_apps under its own service name,
-      # so every URL in docs/03-services.md reads http://<service>:<port>
-      # wherever it is typed.
       apps:
-        aliases:
-          - qbittorrent
-          - prowlarr
-          - flaresolverr
-          - sonarr
-          - radarr
-          - lidarr
-          - bookshelf
-          - bazarr
-          - autobrr
-          - dispatcharr
+        ipv4_address: 172.30.3.10
+    # No network here has a name service (scripts/lib.sh, MEDIA_NETWORKS), so
+    # each service on media_apps holds a fixed address there, outside the
+    # dynamic range, and this list names them all: each member at gluetun's
+    # address under its own service name, every other app at its own. So
+    # every URL in docs/03-services.md reads http://<service>:<port> wherever
+    # it is typed. The members share these lines of gluetun's /etc/hosts, and
+    # every other container on media_apps holds the same list. validate.sh
+    # holds each copy to the addresses the stacks fix.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
@@ -181,7 +199,7 @@ services:
     # Upstream's image with Debian's current packages over it, Chromium among
     # them, and its browser checking certificates (images/flaresolverr).
     # Tagged with the release images/flaresolverr/Dockerfile builds from: move
-    # the two together. Compose never pulls it by this name: make build and
+    # the two together. Nothing pulls it by this name: make build and
     # setup's stack step take it from the estate's registry where CI built it
     # from these files, or build it (../tools/images.sh).
     image: media-flaresolverr:v3.5.2
@@ -297,7 +315,7 @@ services:
     <<: [*hardening, *lsio-caps, *namespace]
     # Upstream's image with its announcements asked of GitHub, not jsDelivr
     # (images/bazarr). Tagged with the release images/bazarr/Dockerfile builds
-    # from: move the two together. Compose never pulls it by this name: make
+    # from: move the two together. Nothing pulls it by this name: make
     # build and setup's stack step take it from the estate's registry where CI
     # built it from these files, or build it (../tools/images.sh).
     image: media-bazarr:1.6.2
@@ -349,8 +367,9 @@ services:
     container_name: media-dispatcharr
     profiles: [iptv]
     # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
-    # v0.34.1), keeps Docker's other default capabilities. NET_RAW would let
-    # it craft packets in the namespace.
+    # v0.34.1), keeps Podman's other default capabilities. Those leave out
+    # NET_RAW, which would let it craft packets in the namespace, and the drop
+    # keeps it out should they change.
     cap_drop:
       - NET_RAW
     environment:

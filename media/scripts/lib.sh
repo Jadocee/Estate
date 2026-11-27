@@ -19,6 +19,18 @@ load_env() {
   done < "${file}"
 }
 
+# The stacks run under root's Podman, each service a unit Quadlet makes from
+# the one tools/quadlet.py renders, its environment kept apart
+# (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT=media STACK_ROOTLESS=0 STACK_ENV_DIR=/etc/selfhost-media/env
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
+
 # Every substitution goes through scripts/render.sh, so the host-side scripts
 # and the config-render container cannot drift apart on what a variable means.
 render_trees() {
@@ -39,14 +51,14 @@ firewall_values() {
   python3 - <<'FWPY'
 import ipaddress, os, re
 env, out = os.environ, []
-docker_range = ipaddress.ip_network("172.30.0.0/16")
+container_range = ipaddress.ip_network("172.30.0.0/16")
 def address(name, value, shown):
     try:
         a = ipaddress.IPv4Address(value)
     except ValueError:
         out.append(f"{shown} is not an IPv4 address")
         return
-    if a in docker_range:
+    if a in container_range:
         out.append(f"{name} {a} is inside 172.30.0.0/16, the stack's container networks")
     if not a.is_private:
         out.append(f"{name} {a} is not a private address")
@@ -169,13 +181,23 @@ backup_lock() {
 # The declared networks: name | subnet | dynamic range | internal | bridge.
 #
 # The bridge name is pinned because the firewall accepts and drops container
-# traffic by interface name, and Docker's generated br-<hash> changes whenever
-# a network is recreated. The dynamic range leaves the bottom of each subnet
-# for fixed addresses, so no container Docker addresses itself can inherit
-# one: the firewall's Authentik exceptions are keyed on Jellyfin's
-# 172.30.1.96 and Homarr's 172.30.2.75. Names stay under 15 characters, the
-# kernel's limit. validate.sh compares this list with the stacks and with the
-# firewall template.
+# traffic by interface name, and Podman's own podman<n> follows the order
+# networks are made in. Bridge names stay under 15 characters, the kernel's
+# limit. The dynamic range leaves the bottom of each subnet for fixed
+# addresses, so no container Podman addresses itself can inherit one: the
+# firewall's Authentik exceptions are keyed on Jellyfin's 172.30.1.96 and
+# Homarr's 172.30.2.75, and each service on media_apps holds one there, the
+# address the stacks' extra_hosts give its name.
+#
+# None has a name service. Podman's, aardvark-dns, answers on an internal
+# network for its containers alone, and NXDOMAIN for any other name, which
+# ends the lookup for an app that also asks the internet's names, Jellyfin's
+# metadata among them. On any other network it asks upstream from the host,
+# where the firewall cannot tell which container asked. So each container
+# asks DNS_SERVERS from its own address, through the forward chain, as under
+# Docker, and finds its neighbours by the hosts lines stacks/vpn.yaml
+# explains. validate.sh compares this list with the stacks, with each network
+# Podman holds and with the firewall template.
 # shellcheck disable=SC2034  # read by every script that sources this file
 MEDIA_NETWORKS=(
   "media_vpn|172.30.0.0/24|172.30.0.128/25|false|media-vpn"
@@ -207,8 +229,8 @@ KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books aut
 # shellcheck disable=SC2034  # read by validate.sh and seed.sh
 QBT_USER_REFUSED='[,;="\\\x00-\x1f]|^[@\s]|\s$'
 
-# The trees every container expects to find. A bind-mount source that does not
-# exist is created by Docker as root, which the containers then cannot write.
+# The trees every container expects to find. Podman refuses a bind-mount
+# source that does not exist, so host-prep.sh makes each.
 media_dirs() {
   printf '%s\n' \
     "${DATA_ROOT}/torrents/tv" "${DATA_ROOT}/torrents/movies" \
@@ -235,10 +257,10 @@ profile_on() {
 jellyfin_wait_healthy() {
   local _
   for _ in $(seq 1 60); do
-    [[ "$(docker inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
+    [[ "$(pm inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
     sleep 5
   done
-  echo "FAIL  media-jellyfin did not come back healthy within five minutes: docker compose logs jellyfin" >&2
+  echo "FAIL  media-jellyfin did not come back healthy within five minutes: ../tools/stack.sh . logs jellyfin" >&2
   return 1
 }
 

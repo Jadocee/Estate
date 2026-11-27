@@ -34,9 +34,9 @@ qbt_conf="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
 jf_net="${CONFIG_ROOT}/jellyfin/network.xml"
 
 if [[ "${mode}" == "converge" ]] &&
-   [[ "$(docker inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" == "true" ]]; then
+   [[ "$(pm inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" == "true" ]]; then
   echo "media-qbittorrent is running, and rewrites its configuration on exit." >&2
-  echo "Stop it first: docker compose stop qbittorrent" >&2
+  echo "Stop it first: sudo ../tools/stack.sh . down qbittorrent" >&2
   exit 1
 fi
 

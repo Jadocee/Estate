@@ -6,10 +6,10 @@
 #   --check   render and check only. Exit 0 when it matches what is loaded
 #             and what the next boot loads
 #
-# Only table inet media is ever touched. Docker's own tables sit beside it and
-# are never flushed, snapshotted or restored from here: a restore of the whole
-# ruleset would bring back Docker's rules as they were before the containers
-# it has since started.
+# Only table inet media is ever touched. netavark's table, inet netavark,
+# sits beside it and is never flushed, snapshotted or restored from here: a
+# restore of the whole ruleset would bring back netavark's rules as they were
+# before the containers Podman has since started.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -54,7 +54,7 @@ in_force=false
 [[ -n "${live_state}" && "${live_state}" == "${want_state}" ]] && in_force=true
 
 # The next boot loads the file only through an enabled nftables.service, and
-# without the drop-in its stop flushes Docker's tables too.
+# without the drop-in its stop flushes netavark's table too.
 on_disk=false
 cmp -s "${candidate}" /etc/nftables.conf && on_disk=true
 dropin=/etc/systemd/system/nftables.service.d/media.conf
@@ -82,13 +82,13 @@ if [[ "${mode}" == "check" ]]; then
     [[ -n "${unit}" && "${unit}" != not-found ]] || unit="not installed"
     echo "nftables.service is ${unit}, not enabled, so the next boot loads no table inet media."
   else
-    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes Docker's tables too."
+    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes netavark's table too."
   fi
   exit 1
 fi
 
 # Debian's unit stops with `nft flush ruleset`, which would also empty
-# Docker's tables and cut every container off until Docker restarted: on
+# netavark's table and cut every container off until each was restarted: on
 # nothing more than `systemctl restart nftables`. Stopping it removes this
 # table and only this table.
 persist() {
@@ -144,7 +144,7 @@ echo "Applied. From ANOTHER session, confirm that you can still log in over SSH:
 echo "  ssh <you>@${VM_MEDIA_HOST}         (from the admin range or the Pi)"
 # On a first install the stack step comes after this one: with nothing
 # published, the Pi's route answers 502 or 503 whatever this table does.
-if [[ "$(docker inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" == true ]]; then
+if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" == true ]]; then
   echo "and that the Pi still reaches the stack:"
   echo "  curl -sI https://media.${DOMAIN}   (from a LAN client, through the Pi)"
 fi

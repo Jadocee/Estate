@@ -57,8 +57,8 @@ fi
 plugins="${CONFIG_ROOT}/jellyfin/data/plugins"
 fail=0 restart=0
 
-if [[ "$(docker inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-jellyfin is not running: docker compose up -d jellyfin" >&2
+if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
+  echo "FAIL  media-jellyfin is not running: sudo ../tools/stack.sh . up jellyfin" >&2
   exit 1
 fi
 
@@ -74,10 +74,10 @@ if [[ "${wanted}" == true ]]; then
   esac
   # Its audio analysis fingerprints with Chromaprint, which Jellyfin's own
   # FFmpeg carries. Without it, every analysis fails at once.
-  # Docker counts a paused container, or one in a restart loop, as running, and
-  # refuses it exec (daemon/exec.go, getActiveContainer).
+  # The exec can fail with the container counted as running, a paused one
+  # say, so its exit is checked before its output is read.
   rc=0
-  muxers="$(timeout -k 5 30 docker exec media-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -muxers \
+  muxers="$(timeout -k 5 30 podman exec media-jellyfin /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -muxers \
              </dev/null 2>&1)" || rc=$?
   if (( rc != 0 )); then
     echo "FAIL  Jellyfin's FFmpeg could not be asked for its muxers (exit ${rc}${muxers:+: $(tail -n 1 <<<"${muxers}")})"
@@ -197,7 +197,7 @@ PY
 
 if (( restart )); then
   echo "      restarting Jellyfin to load the change"
-  docker restart media-jellyfin >/dev/null
+  stack_restart jellyfin >/dev/null
   jellyfin_wait_healthy
 fi
 
@@ -254,14 +254,14 @@ if env["WANTED"] == "false":
           else "OK    Jellyfin lists no Intro Skipper")
     sys.exit()
 if not found:
-    print("FAIL  Jellyfin does not list Intro Skipper. Its log says why: docker compose logs jellyfin")
+    print("FAIL  Jellyfin does not list Intro Skipper. Its log says why: sudo ../tools/stack.sh . logs jellyfin")
     sys.exit()
 status, version = found[0].get("Status"), found[0].get("Version")
 if status == "Active" and version == env["VERSION"]:
     print("OK    Jellyfin runs Intro Skipper %s" % version)
 elif status == "Restart":
     print("FAIL  Intro Skipper waits for Jellyfin to restart, after a change in its dashboard:"
-          " docker restart media-jellyfin")
+          " sudo ../tools/stack.sh . restart jellyfin")
 elif status == "Disabled":
     print("FAIL  Intro Skipper is disabled in Jellyfin's dashboard: enable it under Dashboard > Plugins,"
           " or set JELLYFIN_INTRO_SKIPPER=false")

@@ -1,9 +1,9 @@
 #!/bin/sh
 # Renders config/templates/<tree>/**/*.tmpl into <OUT>/<tree>/...
 #
-# Runs unchanged in the config-render container on every `docker compose up`
-# and on the host from firewall.sh and validate.sh, so the list of variables a
-# template may use exists in exactly one place.
+# Runs unchanged in the config-render container whenever a unit that reads
+# its output starts, and on the host from firewall.sh and validate.sh, so the
+# list of variables a template may use exists in exactly one place.
 #
 # Two guards, both evaluated against COMPOSE_PROFILES:
 #   '# profile: NAME' on a template's first line renders the whole file only
