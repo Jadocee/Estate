@@ -60,34 +60,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Podman for Quadlet, which reads every unit the stacks render, and for
+      # the socket proxy's image, whose template the gateway's copy is held to.
       - name: The tools validate.sh uses where it finds them
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age rclone
+          sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age rclone podman
+          podman --version
           python3 -m venv "${RUNNER_TEMP}/sc"
           "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
           mkdir -p "${RUNNER_TEMP}/bin"
           ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
-
-      # The Compose the hosts run: the release tools/host-packages.txt pins
-      # docker-compose-plugin at, which tools/estate.py fails this apart from,
-      # and sync-compose, which Renovate runs, moves this with, the checksum
-      # the release's own docker-compose-linux-x86_64.sha256. Older releases
-      # leave create_host_path: false out of `docker compose config`, which
-      # the gateway's and the media VM's bind checks read.
-      - name: Docker Compose v5.8.1, at its release's checksum
-        env:
-          COMPOSE_VERSION: v5.8.1
-          COMPOSE_SHA256: cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
-        run: |
-          mkdir -p "${HOME}/.docker/cli-plugins"
-          cd "${RUNNER_TEMP}"
-          curl -fsSLO "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64"
-          echo "${COMPOSE_SHA256}  docker-compose-linux-x86_64" | sha256sum -c -
-          install -m 0755 docker-compose-linux-x86_64 "${HOME}/.docker/cli-plugins/docker-compose"
-          docker version --format 'Docker {{.Server.Version}}'
-          docker compose version
 
       # keepalived -t resolves LAN_IF and runs its script-security checks
       # against the installed probe, as failover-setup.sh installs it.
