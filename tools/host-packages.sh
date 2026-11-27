@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The packages each host runs outside its containers, at the versions
-# tools/host-packages.txt gives them: Docker's engine and plugins, and the
-# gateway's CrowdSec firewall bouncer, each at an exact version from its
-# vendor's repository and held there. Debian's own at or above a floor, which
+# tools/host-packages.txt gives them: the gateway's CrowdSec firewall bouncer
+# at an exact version from its vendor's repository and held there, and
+# Debian's own, Podman's among them, at or above a floor, which
 # unattended-upgrades keeps them above (tools/host-baseline.sh).
 #
 #   tools/host-packages.sh <dir>                  apply. Each setup.sh's packages step
@@ -21,18 +21,14 @@
 #   - Debian's packages: each one missing installed, each under its floor
 #     upgraded, without the packages they only recommend.
 #   - the vendors' packages at their pins, in one transaction, then held.
-#     Every host-prep.sh sets live-restore, which keeps the containers running
-#     while the engine moves within a minor release. Docker does not support
-#     it across one, so for such a move the running containers are stopped
-#     first, and started again after it.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
 #   the network.
 #
-# Refused: Debian's own Docker, docker.io and the packages beside it, which
-# Docker's replace, unless confirmed at a terminal, which then removes them
-# first, and a pinned package that is newer than its pin, which wants the pin
-# moved, not a downgrade nobody chose.
+# Refused: a host that still runs Docker's engine, which would filter and
+# forward its containers' traffic beside Podman's, until tools/from-docker.sh
+# retires it and runs this step itself, and a pinned package that is newer
+# than its pin, which wants the pin moved, not a downgrade nobody chose.
 #
 # --check prints OK, FAIL and note lines, as the smoke tests do, and needs no
 # root.
@@ -83,7 +79,7 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in docker | crowdsec | debian) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | debian) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
@@ -132,14 +128,6 @@ pkg_state() {
 # A vendor's repository, by the names its own instructions give its files.
 source_def() {
   case "$1" in
-    docker)
-      LABEL="Docker's repository"
-      KEYRING=/etc/apt/keyrings/docker.asc
-      SRCFILE=/etc/apt/sources.list.d/docker.sources
-      URI=https://download.docker.com/linux/debian
-      SUITE="${codename}" COMPONENT=stable
-      HOSTRE='download\.docker\.com/linux/debian'
-      ;;
     crowdsec)
       LABEL="CrowdSec's repository"
       KEYRING=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.asc
@@ -167,6 +155,18 @@ other_sources() {
   return 0
 }
 
+# Docker's engine, from its own repository or Debian's, which a host keeps
+# until tools/from-docker.sh moves its data to Podman and removes it.
+docker_left() {
+  local pkg st
+  for pkg in docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+             docker-ce-rootless-extras docker.io docker-cli docker-compose containerd; do
+    st="$(dpkg-query -W -f='${db:Status-Abbrev}' "${pkg}" 2>/dev/null)"
+    [[ -n "${st}" && "${st:1:1}" != [nc] ]] && echo "${pkg}"
+  done
+  return 0
+}
+
 vendors=()
 for e in "${entries[@]}"; do
   src="${e%%|*}"
@@ -184,12 +184,16 @@ if [[ "${mode}" == --check ]]; then
     elif ! cmp -s "${KEYS}/${src}.asc" "${KEYRING}"; then
       bad "${KEYRING} is not the key tools/apt-keys/${src}.asc holds, so apt checks ${LABEL} against another: make packages installs it"
     elif ! cmp -s <(source_text) "${SRCFILE}"; then
-      bad "${SRCFILE} is not the source tools/host-packages.sh writes for ${LABEL} - make packages writes it"
+      bad "${SRCFILE} is not the source tools/host-packages.sh writes for ${LABEL}: make packages writes it"
     fi
     while IFS= read -r f; do
       bad "${f} names ${LABEL} as well as ${SRCFILE}: apt fails on one repository under two keys, and warns of one listed twice. Make packages moves it aside"
     done < <(other_sources)
   done
+
+  left="$(docker_left | paste -sd ' ')"
+  [[ -z "${left}" ]] ||
+    bad "Docker's engine is still installed (${left}): sudo tools/from-docker.sh ${dir} moves its data to Podman and removes it"
 
   floors=0
   for e in "${entries[@]}"; do
@@ -228,14 +232,16 @@ export DEBIAN_FRONTEND=noninteractive
   { echo "Neither /etc/os-release nor dpkg says which release and architecture this is." >&2; exit 1; }
 APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
-# Docker builds each version for one release, and names it, ~debian.13~trixie.
-for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
-  if [[ "${src}" == docker && "${ver}" != *"~${codename}" ]]; then
-    echo "tools/host-packages.txt pins ${pkg} at ${ver}, a build for another release than this host's, ${codename}." >&2
-    exit 1
-  fi
-done
+# Podman is never installed beside Docker: the host would have two engines,
+# each filtering the other's traffic. tools/from-docker.sh removes Docker's,
+# then runs this step itself.
+left="$(docker_left | paste -sd ' ')"
+if [[ -n "${left}" ]]; then
+  echo "Docker's engine is still installed (${left}), and the estate now runs on Podman." >&2
+  echo "sudo tools/from-docker.sh ${dir} stops its containers, removes it, installs" >&2
+  echo "Podman, then moves their volumes to Podman's storage (docs/podman.md)." >&2
+  exit 1
+fi
 
 need_update=0
 for src in "${vendors[@]}"; do
@@ -322,28 +328,6 @@ NEWER
   exit 1
 fi
 
-# Debian's own builds of Docker, which Docker's packages replace and, for
-# docker-buildx and docker-compose, overwrite file for file without declaring
-# it, so dpkg refuses them mid-way: Docker's instructions remove them first.
-present() {
-  local st
-  st="$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null)"
-  [[ -n "${st}" && "${st:1:1}" != [nc] ]]
-}
-debian_docker=()
-if [[ " ${vendor_want[*]}" == *" docker-ce="* ]]; then
-  for pkg in docker.io docker-cli docker-buildx docker-compose docker-doc podman-docker containerd runc; do
-    present "${pkg}" && debian_docker+=("${pkg}")
-  done
-fi
-if (( ${#debian_docker[@]} )); then
-  echo "Debian's own Docker packages are installed: ${debian_docker[*]}. Docker's replace them,"
-  echo "keeping /var/lib/docker and its volumes. Every container restarts on the new engine."
-  reply=n
-  [[ -t 0 ]] && read -r -p "Remove Debian's and install Docker's at their pins? [y/N] " reply
-  [[ "${reply}" == [yY] ]] || { echo "Nothing was installed." >&2; exit 1; }
-fi
-
 # Lists that hold every version wanted, fetched again at most once.
 missing_versions() {
   local pkg cand
@@ -366,7 +350,7 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
   if [[ -n "${gone}" ]]; then
     echo "apt's sources offer none of these, so nothing was installed:" >&2
     sed 's/^/  /' <<<"${gone}" >&2
-    echo "A pin Docker or CrowdSec has not published, or a source that did not update, says why." >&2
+    echo "A pin CrowdSec has not published, or a source that did not update, says why." >&2
     exit 1
   fi
 fi
@@ -377,64 +361,10 @@ if (( ${#debian_want[@]} )); then
     { echo "apt-get could not install ${debian_want[*]}; its output above says why." >&2; exit 1; }
 fi
 
-# The engine's minor release, 29.9 of 5:29.9.3-1~debian.13~trixie, and
-# containerd's: live-restore holds the containers only within one.
-minor_of() { local v="${1#*:}"; v="${v%%-*}"; echo "${v%.*}"; }
-stopped=()
-for want in "${vendor_want[@]}"; do
-  pkg="${want%%=*}"
-  [[ "${pkg}" == docker-ce || "${pkg}" == containerd.io ]] || continue
-  pkg_state "${pkg}"
-  [[ -n "${have}" && "$(minor_of "${have}")" != "$(minor_of "${want#*=}")" ]] || continue
-  if (( ! ${#stopped[@]} )) && systemctl is-active --quiet docker 2>/dev/null; then
-    mapfile -t stopped < <(docker ps -q 2>/dev/null)
-    if (( ${#stopped[@]} )); then
-      echo "${pkg} moves from ${have} to ${want#*=}, across a minor release, which live-restore does not"
-      echo "hold containers through: stopping the ${#stopped[@]} running, to start them again after it."
-      docker stop "${stopped[@]}" >/dev/null ||
-        echo "WARNING: docker stop did not stop them all. Going on with the upgrade." >&2
-    fi
-  fi
-done
-
 if (( ${#vendor_want[@]} )); then
-  if (( ${#debian_docker[@]} )); then
-    echo "Removing Debian's: ${debian_docker[*]}"
-    "${APT[@]}" remove "${debian_docker[@]}" ||
-      { echo "apt-get could not remove ${debian_docker[*]}; its output above says why." >&2; exit 1; }
-  fi
   echo "From the vendors' repositories: ${vendor_want[*]}"
   rc=0
   "${APT[@]}" install --allow-change-held-packages "${vendor_want[@]}" || rc=$?
-  # The packages' scripts restart the engine, and a start refused is not an
-  # install failed: apt carries on. Restarts close together, this move's and a
-  # host step's, can pass docker.service's StartLimitBurst, which only
-  # reset-failed clears.
-  if [[ " ${vendor_want[*]}" == *" docker-ce="* || " ${vendor_want[*]}" == *" containerd.io="* ]] &&
-     [[ -d /run/systemd/system ]] && ! systemctl is-active --quiet docker; then
-    systemctl reset-failed docker.service docker.socket >/dev/null 2>&1
-    if ! systemctl start docker; then
-      echo "docker.service did not start on the new engine: journalctl -u docker says why." >&2
-      exit 1
-    fi
-  fi
-  if (( ${#stopped[@]} )); then
-    # A container in another's network namespace starts only after it, so a
-    # second pass starts what the first could not.
-    for _ in 1 2; do
-      left=()
-      for id in "${stopped[@]}"; do
-        [[ "$(docker inspect -f '{{.State.Running}}' "${id}" 2>/dev/null)" == true ]] ||
-          docker start "${id}" >/dev/null 2>&1 || left+=("${id}")
-      done
-      (( ${#left[@]} )) || break
-    done
-    if (( ${#left[@]} )); then
-      echo "WARNING: these did not start again: ${left[*]}; make reload brings the stack back." >&2
-    else
-      echo "Started the ${#stopped[@]} containers again."
-    fi
-  fi
   (( rc == 0 )) || { echo "apt-get could not install ${vendor_want[*]}; its output above says why." >&2; exit 1; }
 fi
 (( ${#hold[@]} )) && apt-mark hold "${hold[@]}" >/dev/null

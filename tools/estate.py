@@ -23,17 +23,12 @@
     tools/estate.py packages          fail tools/host-packages.txt where
                                       host-packages.sh would refuse it, a key
                                       in tools/apt-keys/ not the one recorded
-                                      here, Docker's engine packages at
-                                      different versions, or CI's Compose not
-                                      the one the hosts pin
+                                      here, or a host without the Podman its
+                                      lib.sh runs, rootful or rootless
     tools/estate.py sync-local-tags   give each image built here the tag of
                                       the release it builds from, as every
                                       validate.sh requires; Renovate runs it
                                       after moving a pin
-    tools/estate.py sync-compose      move CI's Compose to the release the
-                                      hosts' docker-compose-plugin pin names,
-                                      at that release's own checksum; Renovate
-                                      runs it after moving a pin
     tools/estate.py floors [--write] [--json] [--cache DIR]
                                       Debian's floors in tools/host-packages.txt
                                       against Debian's archive, trixie, its
@@ -70,17 +65,19 @@ DIRS = ("gateway", "standby", "media", "apps", "personal", "renovate")
 FACTS = ROOT / "docs" / "facts.md"
 PACKAGES = ROOT / "tools" / "host-packages.txt"
 APT_KEYS = ROOT / "tools" / "apt-keys"
-CI = ROOT / ".github" / "workflows" / "ci.yml"
 # The primary key of each vendor's repository that tools/apt-keys/ holds, by
-# its fingerprint: Docker's is the one docs.docker.com publishes, CrowdSec's
-# the one packagecloud.io/crowdsec/crowdsec/gpgkey served on 2026-11-07, which
-# signs that repository's InRelease. A key file changed without this fails.
+# its fingerprint: CrowdSec's is the one packagecloud.io/crowdsec/crowdsec/gpgkey
+# served on 2026-11-07, which signs that repository's InRelease. A key file
+# changed without this fails.
 KEY_FINGERPRINTS = {
-    "docker": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
     "crowdsec": "6A89E3C2303A901A889971D3376ED5326E93CD0C",
 }
-# Docker releases these three together, at one version.
-ENGINE = ("docker-ce", "docker-ce-cli", "docker-ce-rootless-extras")
+# What every host runs its containers with, PyYAML for tools/quadlet.py,
+# which reads the stacks, and what a rootless host adds: pasta for its
+# networks, newuidmap and newgidmap for its ID ranges, and a session bus for
+# its account's systemd (tools/podman.sh).
+PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "python3-yaml")
+ROOTLESS = ("passt", "uidmap", "dbus-user-session")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
 # What the hosts' Debian packages come from: trixie as its last point release
 # left it, its point updates, and its security suite, each on the two
@@ -680,7 +677,7 @@ def host_packages():
             continue
         src, pkg, ver, hosts = f[:4]
         problems_before = len(problems)
-        if src not in ("docker", "crowdsec", "debian"):
+        if src not in ("crowdsec", "debian"):
             report("error", rel, n, "no source is called '%s'" % src)
         m = re.fullmatch(r"(>=|=)(.+)", ver)
         if not m or not DEB_VERSION.fullmatch(m.group(2)):
@@ -704,11 +701,6 @@ def host_packages():
                     "hosts": DIRS if "all" in named else tuple(named),
                     "when": extra.get("when"), "by": extra.get("by")})
     return out
-
-
-def upstream_version(ver):
-    """5.7.0 of 5.7.0-1~debian.13~trixie, and 29.9.3 of 5:29.9.3-1~..."""
-    return ver.split(":", 1)[-1].rsplit("-", 1)[0]
 
 
 def key_fingerprint(path):
@@ -752,13 +744,14 @@ def key_fingerprint(path):
     raise ValueError("no public key packet")
 
 
-def ci_compose():
-    """CI's COMPOSE_VERSION and its line."""
-    for n, line in enumerate(CI.read_text(encoding="utf-8").split("\n"), 1):
-        m = re.match(r"\s*COMPOSE_VERSION:\s*(\S+)\s*$", line)
-        if m:
-            return m.group(1), n
-    return None, 0
+def rootless_hosts():
+    """The directories whose lib.sh runs the stacks rootless."""
+    out = set()
+    for d in DIRS:
+        lib = ROOT / d / "scripts" / "lib.sh"
+        if lib.is_file() and re.search(r"^STACK_PROJECT=\S+ STACK_ROOTLESS=1 ", lib.read_text(encoding="utf-8"), re.M):
+            out.add(d)
+    return out
 
 
 def cmd_packages():
@@ -772,10 +765,14 @@ def cmd_packages():
                 if e["pkg"] in seen:
                     report("error", rel, e["line"], "%s is listed for %s at line %d too" % (e["pkg"], host, seen[e["pkg"]]))
                 seen[e["pkg"]] = e["line"]
-    engine = {e["ver"] for e in entries if e["pkg"] in ENGINE}
-    if len(engine) > 1:
-        report("error", rel, min(e["line"] for e in entries if e["pkg"] in ENGINE),
-               "%s move together, and are pinned at %s" % (", ".join(ENGINE), ", ".join(sorted(engine))))
+    rootless = rootless_hosts()
+    for host in DIRS:
+        listed = {e["pkg"] for e in entries if host in e["hosts"] and not e["when"]}
+        need = PODMAN + (ROOTLESS if host in rootless else ())
+        lack = [pkg for pkg in need if pkg not in listed]
+        if lack:
+            report("error", rel, 1, "%s runs its stacks %s under Podman, and nothing installs %s there" % (
+                host, "rootless" if host in rootless else "as root", ", ".join(lack)))
     sources = {e["src"] for e in entries if e["src"] != "debian"}
     for src in sorted(sources | set(KEY_FINGERPRINTS)):
         path = APT_KEYS / ("%s.asc" % src)
@@ -800,15 +797,10 @@ def cmd_packages():
     stray = sorted(p.name for p in APT_KEYS.glob("*") if p.stem not in KEY_FINGERPRINTS) if APT_KEYS.is_dir() else []
     for name in stray:
         report("error", "tools/apt-keys/%s" % name, 1, "no source of tools/host-packages.sh uses this key")
-    plugin = next((e for e in entries if e["pkg"] == "docker-compose-plugin"), None)
-    have, line = ci_compose()
-    if plugin and have != "v" + upstream_version(plugin["ver"]):
-        report("error", ".github/workflows/ci.yml", line or 1,
-               "CI runs Compose %s, and the hosts' docker-compose-plugin is pinned at %s: python3 tools/estate.py "
-               "sync-compose" % (have or "from nowhere", plugin["ver"]))
     if len(problems) == before:
-        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. CI's Compose is the hosts'"
-              % (rel, len(entries), sum(1 for e in entries if e["rel"] == "=")))
+        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. Podman on every host, "
+              "rootless on %s" % (rel, len(entries), sum(1 for e in entries if e["rel"] == "="),
+                                  ", ".join(sorted(rootless)) or "none"))
 
 
 def _order(c):
@@ -996,35 +988,9 @@ def cmd_floors(write, as_json, cache):
               % (rel, len({e["pkg"] for e in floors}), where))
 
 
-def cmd_sync_compose():
-    plugin = next((e for e in host_packages() if e["pkg"] == "docker-compose-plugin"), None)
-    if not plugin:
-        report("error", "tools/host-packages.txt", 1, "no docker-compose-plugin pin to follow")
-        return
-    want = "v" + upstream_version(plugin["ver"])
-    have, _ = ci_compose()
-    if have == want:
-        print("OK    CI already runs Compose %s, the hosts' pin" % want)
-        return
-    url = "https://github.com/docker/compose/releases/download/%s/docker-compose-linux-x86_64.sha256" % want
-    with urllib.request.urlopen(url, timeout=60) as r:
-        got = r.read(4096).decode("ascii", "replace").strip()
-    m = re.fullmatch(r"([0-9a-f]{64})\s+\*?docker-compose-linux-x86_64", got)
-    if not m:
-        report("error", ".github/workflows/ci.yml", 1, "%s is not a checksum file: %r" % (url, got[:120]))
-        return
-    text = CI.read_text(encoding="utf-8")
-    new = re.sub(r"(COMPOSE_VERSION:\s*)\S+", lambda x: x.group(1) + want, text, count=1)
-    new = re.sub(r"(COMPOSE_SHA256:\s*)[0-9a-f]{64}", lambda x: x.group(1) + m.group(1), new, count=1)
-    new = re.sub(r"(name: Docker Compose )v\S+(, at its release's checksum)", lambda x: x.group(1) + want + x.group(2),
-                 new, count=1)
-    CI.write_text(new, encoding="utf-8")
-    print("wrote .github/workflows/ci.yml: Compose %s, at %s" % (want, m.group(1)))
-
-
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "sync-local-tags", "sync-compose", "floors", "check"):
+                                   "packages", "sync-local-tags", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1046,8 +1012,6 @@ def main(argv):
         cmd_packages()
     if cmd == "sync-local-tags":
         cmd_sync_local_tags()
-    if cmd == "sync-compose":
-        cmd_sync_compose()
     if cmd == "floors":
         args = argv[1:]
         cache = args[args.index("--cache") + 1] if "--cache" in args[:-1] else None

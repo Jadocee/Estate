@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The images a directory builds from its own Dockerfiles: pulled from the
 # estate's registry when CI has published them for exactly these inputs, and
-# built here when it has not, as before.
+# built here when it has not, as before. Podman builds and holds them as the
+# host runs its stacks: root's on a rootful host, the service account's on a
+# rootless one (tools/podman.sh), and the runner's own in CI.
 #
-#   tools/images.sh <dir>           pull each enabled one, or build it
+#   tools/images.sh <dir>           pull each enabled one, or build it (root)
 #   tools/images.sh <dir> --list    name each one, with the reference its inputs give
 #   tools/images.sh <dir> --push    CI on main: build and publish each one not yet
 #                                   published
@@ -12,25 +14,39 @@
 #
 # An image's reference is IMAGE_REGISTRY/<name>:<tag>-<inputs>, where <inputs>
 # is a hash of its Dockerfile's directory, file by file, its build arguments as
-# Compose resolves them from .env, and the platform it runs on. The same inputs
-# give the same reference wherever it is worked out, so a host pulls only what
-# CI built from the files the host has. Anything else is built here. A
-# reference is written once, by CI on main, and never replaced. A pull
-# request into main builds what it would publish, so a release that breaks a
-# patch fails there.
+# the stacks resolve them from .env (tools/quadlet.py, as Compose did), and the
+# platform it runs on. The same inputs give the same reference wherever it is
+# worked out, so a host pulls only what CI built from the files the host has.
+# Anything else is built here. A reference is written once, by CI on main, and
+# never replaced. A pull request into main builds what it would publish, so a
+# release that breaks a patch fails there.
 #
 # .env may set IMAGE_REGISTRY (ghcr.io/jadocee/selfhost-gateway unless it
 # does), and GHCR_USER and GHCR_TOKEN, a token that reads packages and nothing
-# else. With no token, every image is built here. The token goes to docker
+# else. With no token, every image is built here. The token goes to podman
 # login on stdin, never in an argument.
 set -euo pipefail
 
+usage() { echo "usage: tools/images.sh <dir> [--list|--push|--build]" >&2; exit 2; }
+TOOLS="$(cd "$(dirname "$0")" && pwd)"
 dir="$(cd "${1:?usage: tools/images.sh <dir> [--list|--push|--build]}" && pwd)"
 mode="${2:-pull}"
-case "${mode}" in pull|--list|--push|--build) ;; *) echo "usage: tools/images.sh <dir> [--list|--push|--build]" >&2; exit 2 ;; esac
+case "${mode}" in pull|--list|--push|--build) ;; *) usage ;; esac
 cd "${dir}"
 
-# The value .env gives a key, the last line's, as Compose reads it.
+# The host's Podman, as its lib.sh says it runs the stacks. CI's is the
+# runner's own, as the job's user.
+# shellcheck disable=SC2034  # read by the lib.sh sourced next
+ROOT="${dir}"
+# shellcheck source=/dev/null
+source "${dir}/scripts/lib.sh"
+[[ "${GITHUB_ACTIONS:-}" == true ]] && STACK_ROOTLESS=0
+if [[ "${mode}" == pull && $EUID -ne 0 ]]; then
+  echo "Run as root: the images are root's, or the service account's, and only root reaches both." >&2
+  exit 1
+fi
+
+# The value .env gives a key, the last line's, as the stacks read it.
 env_value() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n1; }
 
 registry="${IMAGE_REGISTRY:-$(env_value IMAGE_REGISTRY)}"
@@ -40,13 +56,14 @@ case "$(basename "${dir}")" in
   *) platform=linux/amd64 ;;
 esac
 
-# Every service Compose would build: with --push or --build all of them,
+# Every service the stacks would build: with --push or --build all of them,
 # every profile on. Otherwise those COMPOSE_PROFILES enables. One line each:
-# service, local image, reference, context, then the build arguments as
-# KEY=VALUE.
+# service, local image, reference, context, Dockerfile, then the build
+# arguments as KEY=VALUE.
 profiles=()
 [[ "${mode}" == --push || "${mode}" == --build ]] && profiles=(--profile '*')
-plan="$(docker compose "${profiles[@]}" config --format json | REGISTRY="${registry}" PLATFORM="${platform}" python3 -c "$(cat <<'PY'
+plan="$(python3 -I "${TOOLS}/quadlet.py" config "${dir}" "${profiles[@]}" --format json |
+  REGISTRY="${registry}" PLATFORM="${platform}" python3 -I -c "$(cat <<'PY'
 import hashlib, json, os, sys
 
 model = json.load(sys.stdin)
@@ -56,6 +73,7 @@ for name, svc in sorted((model.get("services") or {}).items()):
     if not build or not svc.get("image"):
         continue
     context = build["context"]
+    dockerfile = os.path.join(context, build.get("dockerfile") or "Dockerfile")
     args = {k: "" if v is None else str(v) for k, v in (build.get("args") or {}).items()}
     h = hashlib.sha256()
     h.update(("image %s\nplatform %s\n" % (svc["image"], platform)).encode())
@@ -70,7 +88,7 @@ for name, svc in sorted((model.get("services") or {}).items()):
             h.update(("file %s %s\n" % (os.path.relpath(path, context), hashlib.sha256(fh.read()).hexdigest())).encode())
     local = svc["image"]
     repo, _, tag = local.rpartition(":")
-    print("\t".join([name, local, "%s/%s:%s-%s" % (registry, repo, tag, h.hexdigest()[:12]), context]
+    print("\t".join([name, local, "%s/%s:%s-%s" % (registry, repo, tag, h.hexdigest()[:12]), context, dockerfile]
                     + ["%s=%s" % (k, args[k]) for k in sorted(args)]))
 PY
 )")"
@@ -85,28 +103,48 @@ if [[ "${mode}" == --list ]]; then
   exit 0
 fi
 
+# One image built from its context, under the name given, for the platform
+# given, each argument as the stacks give it, a doubled $ one $. A rootless
+# account cannot read an operator's checkout, so its context is a copy of its
+# own, made and removed here.
+build_image() {
+  local tag="$1" context="$2" dockerfile="$3" args="$4" stage="" rc=0 build_args=() kv pairs
+  if [[ -n "${args}" ]]; then
+    IFS=$'\t' read -r -a pairs <<<"${args}"
+    for kv in "${pairs[@]}"; do build_args+=(--build-arg "${kv//\$\$/\$}"); done
+  fi
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    stage="$(mktemp -d)"
+    cp -R "${context}/." "${stage}/"
+    chown -R "$(stack_uid):" "${stage}"
+    chmod 0755 "${stage}"
+    dockerfile="${stage}/${dockerfile#"${context}/"}"
+    context="${stage}"
+  fi
+  pm build --quiet --platform "${platform}" --tag "${tag}" --file "${dockerfile}" "${build_args[@]}" "${context}" >/dev/null || rc=$?
+  [[ -z "${stage}" ]] || rm -rf "${stage:?}"
+  return "${rc}"
+}
+
 if [[ "${mode}" == --push || "${mode}" == --build ]]; then
   # The domain an image is built for is in its build arguments. One built for
   # the fixtures' would never be pulled by a host, so it is not published.
-  publish=(--push)
-  [[ "${mode}" == --build ]] && publish=()
   status=0
-  while IFS=$'\t' read -r name local ref context args; do
+  while IFS=$'\t' read -r name local ref context dockerfile args; do
     if [[ "${args}" == *fixture.test* ]]; then
       echo "skip ${name}: its build arguments name the fixtures' domain. Set ESTATE_DOMAIN to $([[ "${mode}" == --push ]] && echo publish || echo build) it"
       continue
     fi
-    if docker buildx imagetools inspect "${ref}" >/dev/null 2>&1; then
+    if skopeo inspect --raw "docker://${ref}" >/dev/null 2>&1; then
       echo "published already: ${ref}"
       continue
     fi
-    build_args=()
-    if [[ -n "${args}" ]]; then
-      IFS=$'\t' read -r -a pairs <<<"${args}"
-      for kv in "${pairs[@]}"; do build_args+=(--build-arg "${kv}"); done
-    fi
     echo "building ${name} for ${platform} as ${ref}$([[ "${mode}" == --build ]] && echo ', publishing nothing')"
-    docker buildx build --platform "${platform}" "${build_args[@]}" --tag "${ref}" "${publish[@]}" "${context}" || status=1
+    if ! build_image "${ref}" "${context}" "${dockerfile}" "${args}"; then
+      status=1
+      continue
+    fi
+    [[ "${mode}" == --build ]] || pm push --quiet "${ref}" || status=1
   done <<<"${plan}"
   exit "${status}"
 fi
@@ -115,23 +153,23 @@ user="$(env_value GHCR_USER)"
 token="$(env_value GHCR_TOKEN)"
 logged_in=0
 if [[ -n "${user}" && -n "${token}" ]]; then
-  if docker login "${registry%%/*}" -u "${user}" --password-stdin <<<"${token}" >/dev/null 2>&1; then
+  if pm login "${registry%%/*}" -u "${user}" --password-stdin <<<"${token}" >/dev/null 2>&1; then
     logged_in=1
   else
     echo "note: could not log in to ${registry%%/*} as ${user}; every image is built here" >&2
   fi
 fi
 
-while IFS=$'\t' read -r name local ref context args; do
-  if docker image inspect "${ref}" >/dev/null 2>&1; then
-    docker tag "${ref}" "${local}"
+while IFS=$'\t' read -r name local ref context dockerfile args; do
+  if pm image exists "${ref}"; then
+    pm tag "${ref}" "${local}"
     echo "${name}: ${local} is ${ref}, already here"
-  elif [[ ${logged_in} -eq 1 ]] && docker pull -q "${ref}" >/dev/null 2>&1; then
-    docker tag "${ref}" "${local}"
+  elif [[ ${logged_in} -eq 1 ]] && pm pull -q "${ref}" >/dev/null 2>&1; then
+    pm tag "${ref}" "${local}"
     echo "${name}: ${local} pulled as ${ref}"
   else
     echo "${name}: building ${local} here$([[ ${logged_in} -eq 1 ]] && echo ", the registry has none for these inputs")"
-    docker compose build --quiet "${name}"
-    docker tag "${local}" "${ref}"
+    build_image "${local}" "${context}" "${dockerfile}" "${args}"
+    pm tag "localhost/${local}" "${ref}"
   fi
 done <<<"${plan}"

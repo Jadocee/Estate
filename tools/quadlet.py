@@ -13,20 +13,23 @@ systemd services.
         process's environment over the file's as Compose has it
     tools/quadlet.py units DIR OUT [--profile NAME]... [--env-dir PATH]
                      [--target NAME] [--rootless] [--egress FILE]
-        OUT/<service>.container for each service, OUT/env/<service>.env
+        OUT/<container>.container for each service, named for its
+        container as the hosts' names stay unique, OUT/env/<container>.env
         with its environment, and OUT/<target>.target that groups them.
         --rootless renders a service account's units, keep-id where a
-        service runs as PUID:PGID, and --egress the nftables file each
+        service runs as a numeric user:group, so that what it writes is
+        the account's on the host, and --egress the nftables file each
         unit applies inside the account's network namespace
     tools/quadlet.py env DIR SERVICE
         the service's environment file, every profile on
-    tools/quadlet.py run-args DIR SERVICE [--env-file PATH] [--rootless]
+    tools/quadlet.py run-args DIR SERVICE [--env-file PATH] [--rootless] [--name NAME]
         podman run's arguments for one run of it, NUL-separated, as
-        docker compose run --rm ran it
+        docker compose run --rm ran it, under NAME where one is given
 """
 import json
 import os
 import re
+import secrets
 import shlex
 import sys
 from pathlib import Path
@@ -56,11 +59,18 @@ def dotenv(path):
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
+        else:
+            value = value.split(" #", 1)[0].rstrip()
         values[key] = value
     return values
 
 
 VAR = re.compile(r"\$(?:(\$)|\{([^}]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+
+
+# The variables a stack names and nothing sets, each a blank string, which
+# Compose warns of once and main() does the same.
+UNSET = set()
 
 
 def interpolate(text, env, where):
@@ -93,6 +103,8 @@ def interpolate(text, env, where):
             continue
         m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", text[j:])
         if m:
+            if m.group(1) not in env:
+                UNSET.add(m.group(1))
             out.append(env.get(m.group(1), ""))
             i = j + m.end()
             continue
@@ -109,6 +121,8 @@ def expand(body, env, where):
     unset = value is None
     empty = unset or value == ""
     if op is None:
+        if unset:
+            UNSET.add(name)
         return value or ""
     if op in (":-", "-"):
         return interpolate(arg, env, where) if (empty if op == ":-" else unset) else value
@@ -434,12 +448,20 @@ def deploy(spec):
     return out
 
 
+# Keys that take a list or a mapping, which Compose's schema refuses empty.
+COLLECTIONS = {"environment", "labels", "ports", "volumes", "tmpfs", "depends_on", "networks", "extra_hosts",
+               "devices", "cap_add", "cap_drop", "security_opt", "profiles"}
+
+
 def normalise(name, spec, project, model, env, where):
     out = {}
     for key, value in spec.items():
         if key.startswith("x-"):
             continue
         w = "%s.%s" % (where, key)
+        if value is None and key in COLLECTIONS:
+            raise ModelError("%s has no value: give it a list or a mapping, or leave the key out, as Compose required"
+                             % w)
         if key == "environment":
             out[key] = as_dict(value, w, env)
         elif key == "labels":
@@ -614,7 +636,14 @@ def gated(model):
     return healthy, oneshot
 
 
-def container_unit(name, svc, model, env, opts, healthy, oneshot):
+def unit_of(name, model):
+    """A service's unit, named for its container: gw-traefik.service, never a
+    bare traefik.service that a package of the host's could also install."""
+    svc = model["services"][name]
+    return svc.get("container_name", "%s-%s" % (model["name"], name))
+
+
+def container_unit(name, svc, model, opts, healthy, oneshot):
     where = "services.%s" % name
     unknown = sorted(set(svc) - UNIT_KEYS)
     if unknown:
@@ -623,14 +652,20 @@ def container_unit(name, svc, model, env, opts, healthy, oneshot):
     target = opts["target"]
     unit.append("Description=%s %s" % (model["name"], name))
     unit.append("PartOf=%s.target" % target)
+    # A dependency is pulled in and waited for, as Compose started and waited
+    # for it, and its restarts are its own: Requires= would restart the
+    # dependent with every restart of what it depends on, which Compose never
+    # did, and leave it down for good when that failed to start at boot, where
+    # Restart= brings a dependent that started without it back once it is up.
+    # restart: true asks for the first of those, and gets it.
     for dep, cond in (svc.get("depends_on") or {}).items():
         if dep not in model["services"]:
             continue
-        kind = "Requires" if cond.get("required", True) else "Wants"
-        unit.append("%s=%s.service" % (kind, dep))
-        unit.append("After=%s.service" % dep)
+        kind = "Requires" if cond.get("restart") else "Wants"
+        unit.append("%s=%s.service" % (kind, unit_of(dep, model)))
+        unit.append("After=%s.service" % unit_of(dep, model))
         if cond.get("restart"):
-            unit.append("PartOf=%s.service" % dep)
+            unit.append("PartOf=%s.service" % unit_of(dep, model))
     image = svc.get("image")
     if not image:
         raise ModelError("%s: no image" % where)
@@ -643,25 +678,27 @@ def container_unit(name, svc, model, env, opts, healthy, oneshot):
         ctr.append("Image=%s" % image)
     if svc.get("pull_policy") == "never" or svc.get("build") or image in built:
         ctr.append("Pull=never")
-    ctr.append("ContainerName=%s" % svc.get("container_name", "%s-%s" % (model["name"], name)))
+    ctr.append("ContainerName=%s" % unit_of(name, model))
     if svc.get("environment"):
-        ctr.append("EnvironmentFile=%s/%s.env" % (opts["env_dir"], name))
+        ctr.append("EnvironmentFile=%s/%s.env" % (opts["env_dir"], unit_of(name, model)))
     user = svc.get("user")
     if user:
         uid, _, gid = str(user).partition(":")
         ctr.append("User=%s" % uid)
         if gid:
             ctr.append("Group=%s" % gid)
-        if opts["rootless"] and opts.get("keep_id") == "%s:%s" % (uid, gid or uid):
-            ctr.append("UserNS=keep-id:uid=%s,gid=%s" % (uid, gid or uid))
+        if opts["rootless"] and uid.isdigit() and gid.isdigit():
+            ctr.append("UserNS=keep-id:uid=%s,gid=%s" % (uid, gid))
     mode = svc.get("network_mode")
     if mode:
         if mode.startswith("service:"):
-            ctr.append("Network=%s.container" % mode.split(":", 1)[1])
+            ctr.append("Network=%s.container" % unit_of(mode.split(":", 1)[1], model))
         elif mode in ("none", "host"):
             ctr.append("Network=%s" % mode)
         elif mode == "bridge":
             ctr.append("Network=%s" % ("pasta" if opts["rootless"] else "podman"))
+        elif mode == "pasta" and opts["rootless"]:
+            ctr.append("Network=pasta")
         else:
             raise ModelError("%s: network_mode %s" % (where, mode))
     for net, spec in (svc.get("networks") or {}).items():
@@ -750,14 +787,13 @@ def container_unit(name, svc, model, env, opts, healthy, oneshot):
     if name in healthy:
         if not hc or hc.get("disable"):
             raise ModelError("%s: another service waits for it to be healthy, and it has no healthcheck" % where)
-        ctr_name = svc.get("container_name", "%s-%s" % (model["name"], name))
-        service.append("ExecStartPost=/usr/bin/podman wait --condition=healthy %s" % ctr_name)
+        service.append("ExecStartPost=/usr/bin/podman wait --condition=healthy %s" % unit_of(name, model))
         budget = seconds(hc.get("start_period", "0s")) + (seconds(hc.get("interval", "30s")) + seconds(hc.get("timeout", "30s"))) * (hc.get("retries", 3) + 1)
         service.append("TimeoutStartSec=%d" % max(300, budget + 60))
     else:
         service.append("TimeoutStartSec=300")
     if opts["rootless"] and opts.get("egress") and any(model["networks"].get(n) for n in (svc.get("networks") or {})):
-        service.append("ExecStartPost=/usr/bin/podman unshare --rootless-netns nft -f %s" % opts["egress"])
+        service.append("ExecStartPost=/usr/bin/podman unshare --rootless-netns /usr/sbin/nft -f %s" % opts["egress"])
     lines = ["# Rendered by tools/quadlet.py from %s's stacks. Edit the stack, not this file." % model["name"], "",
              "[Unit]"] + unit + ["", "[Container]"] + ctr + ["", "[Service]"] + service + ["", "[Install]",
              "WantedBy=%s.target" % target, ""]
@@ -775,19 +811,19 @@ def env_file(svc, where):
 
 def render_units(directory, out, profiles=(), files=(), rootless=False, env_dir=None, target=None, egress=None):
     model = build_model(directory, files, profiles)
-    env = {**dotenv(Path(directory).resolve() / ".env"), **os.environ}
     target = target or model["name"]
     opts = {"rootless": rootless, "env_dir": env_dir or "/etc/selfhost-%s/env" % model["name"], "target": target,
-            "egress": egress, "keep_id": "%s:%s" % (env.get("PUID", ""), env.get("PGID", "")) if env.get("PUID") else None}
+            "egress": egress}
     healthy, oneshot = gated(model)
     out = Path(out)
     (out / "env").mkdir(parents=True, exist_ok=True)
     written = []
     for name, svc in model["services"].items():
-        (out / ("%s.container" % name)).write_text(container_unit(name, svc, model, env, opts, healthy, oneshot), encoding="utf-8")
-        written.append("%s.container" % name)
+        unit = unit_of(name, model)
+        (out / ("%s.container" % unit)).write_text(container_unit(name, svc, model, opts, healthy, oneshot), encoding="utf-8")
+        written.append("%s.container" % unit)
         if svc.get("environment"):
-            path = out / "env" / ("%s.env" % name)
+            path = out / "env" / ("%s.env" % unit)
             path.write_text(env_file(svc, "services.%s" % name), encoding="utf-8")
             os.chmod(path, 0o600)
     wanted = "default.target" if rootless else "multi-user.target"
@@ -797,13 +833,15 @@ def render_units(directory, out, profiles=(), files=(), rootless=False, env_dir=
     return written
 
 
-def run_args(name, svc, model, env_path, rootless=False, keep_id=None):
+def run_args(name, svc, model, env_path, rootless=False, run_name=None):
     """podman run's arguments for one run of a service, as docker compose run --rm ran it."""
     where = "services.%s" % name
     unknown = sorted(set(svc) - UNIT_KEYS)
     if unknown:
         raise ModelError("%s: %s, which tools/quadlet.py does not render" % (where, ", ".join(unknown)))
-    args = ["--name", svc.get("container_name", "%s-%s" % (model["name"], name))]
+    # Named as docker compose run named a one-off, so that two runs, or a
+    # run beside the service's own container, never meet on one name.
+    args = ["--name", run_name or "%s-run-%s" % (unit_of(name, model), secrets.token_hex(6))]
     built = {s.get("image") for s in model["services"].values() if s.get("build")}
     if svc.get("environment") and env_path:
         args += ["--env-file", env_path]
@@ -811,12 +849,12 @@ def run_args(name, svc, model, env_path, rootless=False, keep_id=None):
     if user:
         args += ["--user", str(user)]
         uid, _, gid = str(user).partition(":")
-        if rootless and keep_id == "%s:%s" % (uid, gid or uid):
-            args += ["--userns", "keep-id:uid=%s,gid=%s" % (uid, gid or uid)]
+        if rootless and uid.isdigit() and gid.isdigit():
+            args += ["--userns", "keep-id:uid=%s,gid=%s" % (uid, gid)]
     mode = svc.get("network_mode")
     if mode == "bridge":
         args += ["--network", "pasta" if rootless else "podman"]
-    elif mode in ("none", "host"):
+    elif mode in ("none", "host") or (mode == "pasta" and rootless):
         args += ["--network", mode]
     elif mode:
         raise ModelError("%s: network_mode %s in a run" % (where, mode))
@@ -857,7 +895,10 @@ def run_args(name, svc, model, env_path, rootless=False, keep_id=None):
     if svc.get("entrypoint"):
         args += ["--entrypoint", json.dumps(svc["entrypoint"])]
     image = svc.get("image")
-    args.append("localhost/%s" % image if svc.get("build") or image in built else image)
+    if svc.get("build") or image in built:
+        args += ["--pull", "never", "localhost/%s" % image]
+    else:
+        args.append(image)
     return args + (svc.get("command") or [])
 
 
@@ -888,7 +929,7 @@ def main(argv):
             profiles.append(args[i + 1]); i += 2; continue
         if a == "--format":
             fmt = args[i + 1]; i += 2; continue
-        if a in ("--env-dir", "--target", "--egress", "--env-file"):
+        if a in ("--env-dir", "--target", "--egress", "--env-file", "--name"):
             i += 2; continue
         if a.startswith("-"):
             flags.add(a); i += 1; continue
@@ -925,10 +966,8 @@ def main(argv):
             if cmd == "env":
                 sys.stdout.write(env_file(svc, "services.%s" % rest[1]))
                 return 0
-            env = {**dotenv(Path(rest[0]).resolve() / ".env"), **os.environ}
-            keep = "%s:%s" % (env.get("PUID", ""), env.get("PGID", "")) if env.get("PUID") else None
-            out = run_args(rest[1], svc, model, next((args[k + 1] for k, a in enumerate(args[:-1]) if a == "--env-file"), None),
-                           "--rootless" in flags, keep)
+            given = lambda flag: next((args[k + 1] for k, a in enumerate(args[:-1]) if a == flag), None)
+            out = run_args(rest[1], svc, model, given("--env-file"), "--rootless" in flags, given("--name"))
             sys.stdout.write("\0".join(out) + "\0")
             return 0
         if cmd == "units":
@@ -947,5 +986,13 @@ def main(argv):
     return 2
 
 
+def warned(argv):
+    """main(), with each variable nothing set named once on stderr, as Compose names it."""
+    rc = main(argv)
+    for name in sorted(UNSET):
+        print('warning: The "%s" variable is not set. Defaulting to a blank string.' % name, file=sys.stderr)
+    return rc
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(warned(sys.argv[1:]))
