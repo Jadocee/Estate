@@ -18,6 +18,11 @@ systemd services.
         --rootless renders a service account's units, keep-id where a
         service runs as PUID:PGID, and --egress the nftables file each
         unit applies inside the account's network namespace
+    tools/quadlet.py env DIR SERVICE
+        the service's environment file, every profile on
+    tools/quadlet.py run-args DIR SERVICE [--env-file PATH] [--rootless]
+        podman run's arguments for one run of it, NUL-separated, as
+        docker compose run --rm ran it
 """
 import json
 import os
@@ -792,6 +797,70 @@ def render_units(directory, out, profiles=(), files=(), rootless=False, env_dir=
     return written
 
 
+def run_args(name, svc, model, env_path, rootless=False, keep_id=None):
+    """podman run's arguments for one run of a service, as docker compose run --rm ran it."""
+    where = "services.%s" % name
+    unknown = sorted(set(svc) - UNIT_KEYS)
+    if unknown:
+        raise ModelError("%s: %s, which tools/quadlet.py does not render" % (where, ", ".join(unknown)))
+    args = ["--name", svc.get("container_name", "%s-%s" % (model["name"], name))]
+    built = {s.get("image") for s in model["services"].values() if s.get("build")}
+    if svc.get("environment") and env_path:
+        args += ["--env-file", env_path]
+    user = svc.get("user")
+    if user:
+        args += ["--user", str(user)]
+        uid, _, gid = str(user).partition(":")
+        if rootless and keep_id == "%s:%s" % (uid, gid or uid):
+            args += ["--userns", "keep-id:uid=%s,gid=%s" % (uid, gid or uid)]
+    mode = svc.get("network_mode")
+    if mode == "bridge":
+        args += ["--network", "pasta" if rootless else "podman"]
+    elif mode in ("none", "host"):
+        args += ["--network", mode]
+    elif mode:
+        raise ModelError("%s: network_mode %s in a run" % (where, mode))
+    for net, spec in (svc.get("networks") or {}).items():
+        extra = ["ip=%s" % spec["ipv4_address"]] if spec and spec.get("ipv4_address") else []
+        args += ["--network", model["networks"][net]["name"] + ((":" + ",".join(extra)) if extra else "")]
+    for v in svc.get("volumes") or []:
+        flags = ["ro"] if v.get("read_only") else []
+        if v["type"] == "bind":
+            args += ["--volume", "%s:%s%s" % (v["source"], v["target"], (":" + ",".join(flags)) if flags else "")]
+        elif v["type"] == "volume":
+            if (v.get("volume") or {}).get("nocopy"):
+                flags.append("nocopy")
+            args += ["--volume", "%s:%s%s" % (model["volumes"][v["source"]]["name"], v["target"], (":" + ",".join(flags)) if flags else "")]
+        elif v["type"] == "tmpfs":
+            t = v.get("tmpfs") or {}
+            parts = (["size=%s" % t["size"]] if "size" in t else []) + (["mode=%o" % t["mode"]] if "mode" in t else [])
+            args += ["--tmpfs", v["target"] + ((":" + ",".join(parts)) if parts else "")]
+    for entry in svc.get("tmpfs") or []:
+        args += ["--tmpfs", tmpfs_option(entry, user, where)]
+    if svc.get("read_only"):
+        args += ["--read-only", "--read-only-tmpfs=false"]
+    for cap in svc.get("cap_drop") or []:
+        args += ["--cap-drop", cap]
+    for cap in svc.get("cap_add") or []:
+        args += ["--cap-add", cap]
+    for opt in svc.get("security_opt") or []:
+        args += ["--security-opt", "no-new-privileges" if opt.startswith("no-new-privileges") else opt]
+    if "pids_limit" in svc:
+        args += ["--pids-limit", str(svc["pids_limit"])]
+    if svc.get("init"):
+        args.append("--init")
+    for h in svc.get("extra_hosts") or []:
+        host, _, ip = h.partition("=")
+        args += ["--add-host", "%s:%s" % (host, ip)]
+    if svc.get("mem_limit"):
+        args.append("--memory=%s" % svc["mem_limit"])
+    if svc.get("entrypoint"):
+        args += ["--entrypoint", json.dumps(svc["entrypoint"])]
+    image = svc.get("image")
+    args.append("localhost/%s" % image if svc.get("build") or image in built else image)
+    return args + (svc.get("command") or [])
+
+
 def escaped(node):
     """The model as Compose prints it: a literal $ written $$, so the output reads back the same."""
     if isinstance(node, str):
@@ -804,7 +873,7 @@ def escaped(node):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("config", "units"):
+    if not argv or argv[0] not in ("config", "units", "env", "run-args"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd, args = argv[0], argv[1:]
@@ -819,7 +888,7 @@ def main(argv):
             profiles.append(args[i + 1]); i += 2; continue
         if a == "--format":
             fmt = args[i + 1]; i += 2; continue
-        if a in ("--env-dir", "--target", "--egress"):
+        if a in ("--env-dir", "--target", "--egress", "--env-file"):
             i += 2; continue
         if a.startswith("-"):
             flags.add(a); i += 1; continue
@@ -836,10 +905,31 @@ def main(argv):
                 print("\n".join(names))
                 return 0
             if "--images" in flags:
-                print("\n".join(sorted({s["image"] for s in model["services"].values() if s.get("image")})))
+                built = {s.get("image") for s in model["services"].values() if s.get("build")}
+                images = {s["image"] for s in model["services"].values() if s.get("image")}
+                if "--pulled" in flags:
+                    images -= built
+                print("\n".join(sorted(images)))
                 return 0
             shown = escaped(model)
             print(json.dumps(shown, indent=2) if fmt == "json" else yaml.safe_dump(shown, sort_keys=False, default_flow_style=False), end="" if fmt != "json" else "\n")
+            return 0
+        if cmd in ("env", "run-args"):
+            if len(rest) != 2:
+                print(__doc__.strip(), file=sys.stderr)
+                return 2
+            model = build_model(rest[0], files, profiles or ["*"])
+            svc = model["services"].get(rest[1])
+            if svc is None:
+                raise ModelError("no service %s" % rest[1])
+            if cmd == "env":
+                sys.stdout.write(env_file(svc, "services.%s" % rest[1]))
+                return 0
+            env = {**dotenv(Path(rest[0]).resolve() / ".env"), **os.environ}
+            keep = "%s:%s" % (env.get("PUID", ""), env.get("PGID", "")) if env.get("PUID") else None
+            out = run_args(rest[1], svc, model, next((args[k + 1] for k, a in enumerate(args[:-1]) if a == "--env-file"), None),
+                           "--rootless" in flags, keep)
+            sys.stdout.write("\0".join(out) + "\0")
             return 0
         if cmd == "units":
             if len(rest) != 2:
