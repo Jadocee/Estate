@@ -626,7 +626,10 @@ stack_account_prepare() {
 # 1024, and Monica's Apache, as 33, could not bind 80. ping_group_range is
 # Podman's own, which a list here replaces: Docker's wider range is refused
 # in a rootless namespace. A container on the host's network is given
-# neither, and the host keeps its own (observed on Podman 5.4.2).
+# neither, and the host keeps its own (observed on Podman 5.4.2). Nor does a
+# container take the proxy variables of whoever runs podman, as Podman's
+# default copies them and Docker never did: a Dozzle run from a shell with
+# HTTPS_PROXY set dialled that proxy for its agent, not the agent (observed).
 stack_containers_conf() {
   local servers options
   toml_list() {
@@ -647,6 +650,7 @@ stack_containers_conf() {
   [[ -n "${options}" ]] && printf 'dns_options = [%s]\n' "${options}"
   printf 'default_sysctls = ["net.ipv4.ping_group_range=0 0", "net.ipv4.ip_unprivileged_port_start=0"]\n'
   printf 'log_driver = "journald"\n'
+  printf 'http_proxy = false\n'
   printf '\n[network]\nfirewall_driver = "nftables"\n'
 }
 

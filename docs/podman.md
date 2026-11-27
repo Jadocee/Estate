@@ -145,6 +145,11 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   Vector's `docker_logs` read a container's lines, Homepage read status and
   stats, and Dozzle's hub read the Pi and an agent on the media VM's
   networks (observed).
+- **No proxy variable reaches a container unasked.** Podman copies the
+  proxy variables of whoever runs `podman run` into the container, where
+  Docker copied none, and a Dozzle hub run from a shell with `HTTPS_PROXY`
+  set dialled that proxy for its agent (observed). Every host's Podman
+  settings turn that off, so a container has what its unit gives it.
 - **NVIDIA's card** reaches Jellyfin through CDI: the host step has
   `nvidia-ctk` write `/etc/cdi/nvidia.yaml`, and the unit names the device
   from it.
