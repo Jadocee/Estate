@@ -1613,6 +1613,18 @@ else
   fi
 fi
 
+# A published port keeps its client's address (AGENTS.md §3, invariant 6):
+# root's Podman translates it in nftables, and conmon only holds it open. A
+# rootlessport, the relay rootless Podman puts in front of each port, would
+# hand Traefik, AdGuard and CrowdSec its own address for every client.
+if ! need pgrep; then
+  skip "whether a relay holds a published port: pgrep is not installed"
+elif pgrep -x rootlessport >/dev/null; then
+  bad "rootlessport is running: a published port is relayed, and Traefik, AdGuard and CrowdSec see the relay for every client"
+else
+  pass "no relay holds a published port, so Traefik, AdGuard and CrowdSec see each client's own address"
+fi
+
 # Registered is not pulling. A bouncer whose key the LAPI does not hold: a
 # database kept from an earlier install, or a key changed in .env since: fails
 # quietly for Traefik: its plugin carries on, and AppSec's 401 becomes a 403 for
