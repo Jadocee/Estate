@@ -33,9 +33,10 @@ docs/records.md. The rest are AGENTS.md's.
    its runs devices hold a path nothing here polices. The Pi itself used to
    forward IPv6, by a `host-prep.sh` sysctl that nothing needed. It no longer
    does, and `make smoke` fails a kernel that does.
-   `host-prep.sh` also creates its networks with `--ipv6=false`, refuses one
-   that has IPv6, and refuses a `daemon.json` that would give Docker's
-   networks IPv6, by `ipv6` or by `default-network-opts`, with this reason.
+   `host-prep.sh` makes its networks without `--ipv6`, which leaves
+   Podman's IPv4 alone, where under Docker it passed `--ipv6=false`, refused
+   a network that had IPv6, and refused a `daemon.json` that would give
+   Docker's networks IPv6, by `ipv6` or by `default-network-opts`.
 3. ~~**Second DNS resolver.** AdGuard is a single point of failure for the whole
    LAN. A secondary on the Proxmox host, with the router advertising both,
    would remove it.~~ **Closed, in a different shape, and optional**: see §5
@@ -173,57 +174,57 @@ docs/records.md. The rest are AGENTS.md's.
    Dozzle at v3.7.18 and v11.4.2 (§7z), Traefik, Dozzle and the plugin at
    v3.7.19, v11.4.3 and v1.8.2 (§7aa), Vector at 0.62.0 (§7ae), Dozzle at
    v11.5.0 (§7ah), and Traefik at v3.8.0 (§7am). `check-tags.sh` watches each
-   for its next stable release.
-   Three findings were confirmed against primary source and fixed:
-   `crowdsecLapiKeyFile` exists (see §5), `dns_v4_first` is `TYPE: obsolete` in
-   Squid 6.6, and Vector's default fingerprinting is `checksum`. The host
-   surface is now audited as well: crowdsec-firewall-bouncer v0.0.36, what
-   packagecloud's `any` index serves (§8), with go-cs-bouncer v0.0.21 and
-   go-cs-lib v0.0.25 (v0.0.38, tagged 2026-09-17, differs only in its iptables
-   and pf backends), its systemd unit and maintainer scripts, and logrotate
-   3.22.0, trixie's 3.22.0-1, with the unit it ships. Each was read at its tag.
-   The bouncer was also built and run in a network namespace against a stand-in
-   LAPI, and the stanza run by trixie's logrotate against Traefik v3.7.13. Every
-   key in the bouncer's template is one it reads, and `validate.sh` now fails
-   one it does not. Since 2026-11-07 `../tools/host-packages.txt` pins the
-   release apt installs, 0.0.38, and `make smoke` fails any other, so the next
-   is read before its pin moves and that key check is trusted again. The table,
-   chains, sets, priority and drop are as `smoke.sh` and the docs expect. Every
-   directive in the stanza does what it is there for, and Traefik reopens its
-   log on `USR1` (§5, the rotation row). Fixed: `validate.sh` refuses a `$` in
-   either bouncer key. Compose interpolates it and `bouncer-setup.sh` registers
-   it literally, which leaves Traefik holding a key the LAPI refuses, and the
-   host bouncer expands its own again from its environment
-   (`csstring.StrictExpand`, run). `bouncer-setup.sh` keeps its configuration
-   through dpkg's conffile question, which without a terminal failed the install
-   outright (dpkg 1.22.22, run), and refuses a
-   `crowdsec-firewall-bouncer.yaml.local` beside the rendered file, which would
-   override any key in it (`cfg.MergedConfig`), as `make smoke` fails one (§7a,
-   agent-26). Also fixed are the comments and docs that said a flush lasts until
-   the bouncer's next refresh, that priority −20 is what makes a ban hold (a
-   drop in any base chain is final and an accept is not, `nf_hook_slow` in the
-   kernel's `net/netfilter/core.c`), and that `copytruncate` leaves a sparse
-   file. Recorded rather than fixed: a range decision is enforced at its first
-   address alone, which the host bouncer drops, because the Traefik plugin
-   matches exact addresses only (v1.7.1, run, and plugin v1.8.2
-   `bouncer.go:391`, read), and a v6 one not at all while IPv6 is off. A bouncer
-   that starts while the LAPI is down exits, and holds no table until it
-   answers. `-t` run by hand removes the live table, and an upgrade stops the
-   bouncer, which a conffile prompt answered Y leaves stopped (§8). Not run: the
-   postrotate's docker CLI under the logrotate unit's `MemoryDenyWriteExecute`
-   and `RestrictNamespaces`, for want of systemd here. Its `logger` reaches the
-   journal through the `/dev/log` link systemd 257 makes in a private `/dev`
-   (`mount_private_dev`). §7a's Third pass took the host surface up as well: the
-   bouncer's sets, restarts and dropped replies against cs-firewall-bouncer
-   v0.0.36 (agent-03, agent-12, agent-27, docs-03), its `.yaml.local` against
-   go-cs-lib v0.0.25 (agent-26), and the rotation window against logrotate
-   3.22.0 (agent-15), each read at the tag and most run. Unbound was audited
-   only as far as its own `unbound-checkconf` at 1.26.2 goes. Of the Third
-   pass's 80 entries, 79 carry a second agent's verdict and are established.
-   agent-17's verifier did not finish, and it stays unverified until the Pi test
-   in §7.7 is run. The independent re-check of the items above them in §7a did
-   not run, so those are reported rather than established. First bring-up should
-   still read the logs of Traefik, Squid and Vector specifically.
+   for its next stable release. Three findings were confirmed against primary
+   source and fixed: `crowdsecLapiKeyFile` exists (see §5), `dns_v4_first` is
+   `TYPE: obsolete` in Squid 6.6, and Vector's default fingerprinting is
+   `checksum`. The host surface is now audited as well:
+   crowdsec-firewall-bouncer v0.0.36, what packagecloud's `any` index serves
+   (§8), with go-cs-bouncer v0.0.21 and go-cs-lib v0.0.25 (v0.0.38, tagged
+   2026-09-17, differs only in its iptables and pf backends), its systemd unit
+   and maintainer scripts, and logrotate 3.22.0, trixie's 3.22.0-1, with the
+   unit it ships. Each was read at its tag. The bouncer was also built and run
+   in a network namespace against a stand-in LAPI, and the stanza run by
+   trixie's logrotate against Traefik v3.7.13. Every key in the bouncer's
+   template is one it reads, and `validate.sh` now fails one it does not. Since
+   2026-11-07 `../tools/host-packages.txt` pins the release apt installs,
+   0.0.38, and `make smoke` fails any other, so the next is read before its pin
+   moves and that key check is trusted again. The table, chains, sets, priority
+   and drop are as `smoke.sh` and the docs expect. Every directive in the stanza
+   does what it is there for, and Traefik reopens its log on `USR1` (§5, the
+   rotation row). Fixed: `validate.sh` refuses a `$` in either bouncer key. The
+   stacks interpolate it and `bouncer-setup.sh` registers it literally, which
+   leaves Traefik holding a key the LAPI refuses, and the host bouncer expands
+   its own again from its environment (`csstring.StrictExpand`, run).
+   `bouncer-setup.sh` keeps its configuration through dpkg's conffile question,
+   which without a terminal failed the install outright (dpkg 1.22.22, run), and
+   refuses a `crowdsec-firewall-bouncer.yaml.local` beside the rendered file,
+   which would override any key in it (`cfg.MergedConfig`), as `make smoke`
+   fails one (§7a, agent-26). Also fixed are the comments and docs that said a
+   flush lasts until the bouncer's next refresh, that priority −20 is what makes
+   a ban hold (a drop in any base chain is final and an accept is not,
+   `nf_hook_slow` in the kernel's `net/netfilter/core.c`), and that
+   `copytruncate` leaves a sparse file. Recorded rather than fixed: a range
+   decision is enforced at its first address alone, which the host bouncer
+   drops, because the Traefik plugin matches exact addresses only (v1.7.1, run,
+   and plugin v1.8.2 `bouncer.go:391`, read), and a v6 one not at all while IPv6
+   is off. A bouncer that starts while the LAPI is down exits, and holds no
+   table until it answers. `-t` run by hand removes the live table, and an
+   upgrade stops the bouncer, which a conffile prompt answered Y leaves stopped
+   (§8). Not run: the postrotate's podman CLI under the logrotate unit's
+   `MemoryDenyWriteExecute` and `RestrictNamespaces`, for want of systemd here.
+   Its `logger` reaches the journal through the `/dev/log` link systemd 257
+   makes in a private `/dev` (`mount_private_dev`). §7a's Third pass took the
+   host surface up as well: the bouncer's sets, restarts and dropped replies
+   against cs-firewall-bouncer v0.0.36 (agent-03, agent-12, agent-27, docs-03),
+   its `.yaml.local` against go-cs-lib v0.0.25 (agent-26), and the rotation
+   window against logrotate 3.22.0 (agent-15), each read at the tag and most
+   run. Unbound was audited only as far as its own `unbound-checkconf` at 1.26.2
+   goes. Of the Third pass's 80 entries, 79 carry a second agent's verdict and
+   are established. agent-17's verifier did not finish, and it stays unverified
+   until the Pi test in §7.7 is run. The independent re-check of the items above
+   them in §7a did not run, so those are reported rather than established. First
+   bring-up should still read the logs of Traefik, Squid and Vector
+   specifically.
 9. **Partly closed: `scripts/smoke.sh` now verifies a running deployment.** It
    asserts what only a live system can show: no container crash-looping, DNS
    answering with the split-horizon rewrite in place, one wildcard in
@@ -613,7 +614,7 @@ docs/records.md. The rest are AGENTS.md's.
     it costs is a certificate lifecycle: two years, renewed on the Zero, copied
     here by hand, with `make smoke` failing on both hosts for the last 30 days.
     Not yet run on the hardware: docs/07-standby.md §11, drill 10.
-24. **Docker states that nftables rules beside it are unsupported.** Its
+24. ~~**Docker states that nftables rules beside it are unsupported.** Its
     Debian install page says "Firewall rules created with nft are not
     supported on a system with Docker installed", and names `DOCKER-USER` as
     the supported hook (docker/docs `engine/install/debian.md:34-37`). Both
@@ -630,7 +631,11 @@ docs/records.md. The rest are AGENTS.md's.
     both, and `ip6tables` too, and refuses a `daemon.json` that selects
     another backend. The arrangement Docker calls unsupported stands, and a
     release that changes it within the iptables backend is a change neither
-    check can see.
+    check can see.~~ **Closed on 2026-11-27**: the Pi and the standby run
+    Podman, whose netavark keeps its rules in a table of its own through its
+    nftables driver, `inet netavark`, and the gateway's `table inet` at
+    `filter - 10` meets netavark's chain, whose policy is accept
+    (docs/02-networking.md, Interaction with netavark).
 25. **`authentik-blueprints.sh` reaches into Authentik's own modules.** Its
     comparison reads the models, the setup flag, the brand
     `get_brand_for_request` picks for `auth.${DOMAIN}` and the default flow's
@@ -969,8 +974,9 @@ docs/records.md. The rest are AGENTS.md's.
     branch's own `images.sh` cannot (§7ac and §7ad). No service but the
     standby's AdGuard has a memory limit (finding 7, decided against until each
     is measured on its host), though every service has a PID limit since
-    2026-11-16 (§7ac). wg-easy keeps Docker's default set in the host's
-    namespace, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata
+    2026-11-16 (§7ac). wg-easy keeps the engine's default set in the host's
+    namespace, `NET_ADMIN` and `NET_RAW` added since Podman's leaves `NET_RAW`
+    out, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata
     2.2.0 and protobufjs 7.2.6 carry code-execution CVEs on input only its
     declared monitors give, though since 2.5.12 jsonata runs in a sandbox of its
     own (finding 5, §7ae). Its capability finding is closed (§5, the `NET_RAW`
@@ -989,3 +995,37 @@ docs/records.md. The rest are AGENTS.md's.
     fails outright, a VM's root password at its console is the way in, and
     so is `qm guest exec` on the Proxmox host. A Pi's root has no password,
     so its way in is its SD card. Closes with a host's first run, recorded.
+46. **The stacks have not run whole under Podman on the Pi** (2026-11-27).
+    Run on Podman 5.4.2 in a Debian 13 test host (the estate's
+    docs/podman.md): the units and their wait for health, fixed addresses
+    and hosts lines on networks with no name service, netavark's DNAT
+    keeping a client's address, the host's own connection keeping its own,
+    the API the proxies read and what it answers unconfined, the LAPI's
+    loopback port held by conmon, each network's default route ranked by
+    name, a unit refusing to start without its external volume, and
+    Podman's errors for a missing network, bind source, held port and
+    address the host lacks. Not run here: the stacks' own services
+    together, wg-easy's hooks with `NET_RAW` in the host's namespace,
+    keepalived's failover with AdGuard's and Unbound's units, Vector's
+    `docker_logs` and Homepage's lookups through Podman's API, Dozzle's hub
+    and the media VM's agent through their proxies, the host bouncer
+    against the LAPI, and AdGuard Home, Unbound, CrowdSec, Vector, Postgres
+    and `config-render` under Podman's default capabilities, which leave out
+    `MKNOD` and `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then
+    `make smoke` on the Pi is the proof of each.
+47. **Nothing refuses an operator's Podman settings read after the
+    estate's.** Podman reads every file in `containers.conf.d` in order, and
+    one after `50-selfhost.conf` can undo a key of it: the firewall driver,
+    the containers' resolvers, `default_sysctls` or the journal for logs.
+    Under Docker `host-prep.sh` refused a `daemon.json` key that contradicted
+    the design (§5, the row on the estate's Podman settings). An undone key
+    shows only where a check happens to look: `make smoke` fails a relay in
+    front of the ports and another holder of the LAPI's port, and names
+    nothing else.
+48. **The Pi's own probe of a `lan-only` route passes now, and nothing
+    uses that.** Under Podman a connection from the Pi to its own published
+    port keeps `${PI_LAN_IP}` (observed), which `lan-only` admits, where
+    Docker gave it a bridge's address that every route refused. So
+    `make smoke` could ask from the Pi what only `client-check.sh` asks from
+    a LAN client, Homarr's refusals at `mediahub.${DOMAIN}` among them (§5,
+    the row on Homarr's MCP endpoints), and does not yet.
