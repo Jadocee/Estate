@@ -255,7 +255,7 @@ stack_conf() {
 # step writes, which the container reads as it starts. No unit names those
 # files' contents, so no change to one shows in its unit.
 stack_stale() {
-  local since s started image ran src
+  local since s started image ran src newest
   since="$(stat -c %Y "$(stack_conf)" 2>/dev/null)" || since=0
   while IFS= read -r s; do
     [[ "$(pm_ctl is-active "${s}.service" 2>/dev/null)" == active ]] || continue
@@ -271,8 +271,17 @@ stack_stale() {
       printf '%s\n' "${s}"
       continue
     fi
+    # A secret is a file bound alone, or one in a directory bound whole, as
+    # secret-files.sh writes the gateway's: the newest file there counts.
     while IFS= read -r src; do
-      if [[ -f "${src}" ]] && (( $(stat -c %Y "${src}") > started )); then
+      newest=0
+      if [[ -f "${src}" ]]; then
+        newest="$(stat -c %Y "${src}")"
+      elif [[ -d "${src}" ]]; then
+        newest="$(find "${src}" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"
+        newest="${newest%.*}"
+      fi
+      if (( ${newest:-0} > started )); then
         printf '%s\n' "${s}"
         break
       fi
