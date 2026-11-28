@@ -33,8 +33,8 @@ services:
       - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096:8096
     networks:
       # Fixed, outside the dynamic range, so the firewall's one exception to
-      # "direct egress is internet only" - single sign-on exchanging its code
-      # with Authentik on the Pi's 443 - can never fall to another container.
+      # "direct egress is internet only" (single sign-on exchanging its code
+      # with Authentik on the Pi's 443) can never fall to another container.
       direct:
         ipv4_address: 172.30.1.96
       apps:

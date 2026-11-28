@@ -203,7 +203,7 @@ if [[ "${mode}" == --check ]]; then
       if [[ -z "${have}" ]]; then
         bad "${pkg} is not installed, and tools/host-packages.txt asks for ${ver} or later: make packages installs it"
       elif ! dpkg --compare-versions "${have}" ge "${ver}"; then
-        bad "${pkg} is ${have}, under its floor in tools/host-packages.txt, ${ver} - make packages upgrades it"
+        bad "${pkg} is ${have}, under its floor in tools/host-packages.txt, ${ver}: make packages upgrades it"
       else
         floors=$((floors + 1))
       fi
@@ -212,11 +212,11 @@ if [[ "${mode}" == --check ]]; then
     how="make packages"
     [[ -z "${by}" ]] || how="setup's ${by} step"
     if [[ -z "${have}" ]]; then
-      bad "${pkg} is not installed, and tools/host-packages.txt pins it at ${ver} - ${how} installs it"
+      bad "${pkg} is not installed, and tools/host-packages.txt pins it at ${ver}: ${how} installs it"
     elif [[ "${have}" != "${ver}" ]]; then
-      bad "${pkg} is ${have}, and tools/host-packages.txt pins it at ${ver} - ${how} moves it there"
+      bad "${pkg} is ${have}, and tools/host-packages.txt pins it at ${ver}: ${how} moves it there"
     elif (( ! held )); then
-      bad "${pkg} is at its pin, ${ver}, but not held there, so an upgrade by hand would move it - ${how} holds it"
+      bad "${pkg} is at its pin, ${ver}, but not held there, so an upgrade by hand would move it: ${how} holds it"
     else
       ok "${pkg} at its pin, ${ver}, and held"
     fi

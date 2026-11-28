@@ -72,7 +72,7 @@ for s in env.get("DNS_SERVERS", "").split(","):
 try:
     admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
     if admin.prefixlen < 24:
-        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24: SSH would be open to most of the LAN")
 except ValueError:
     out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
 port = env.get("VPN_ENDPOINT_PORT", "")
@@ -348,7 +348,7 @@ jellyfin_plugin() {
     other="its assemblies are not the pinned build's"
   fi
   if [[ "${mode}" == check ]]; then
-    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed} - sudo ./scripts/${0##*/}"
+    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed}: sudo ./scripts/${0##*/}"
     return 1
   fi
   [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}; installing it again"

@@ -94,7 +94,7 @@ fi
 
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
-  fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
+  fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" RUN_ONLY_PROFILES="${RUN_ONLY_PROFILES}" \
           PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" python3 - .env <<'VALUES'
 import datetime, ipaddress, os, re, sys
@@ -173,7 +173,7 @@ for k in ("PUID", "PGID"):
     if not re.fullmatch(r"[1-9][0-9]{2,5}", env.get(k, "")):
         fail(f"{k} must be a numeric ID of 100 or more, not root's")
 if env.get("UMASK") not in ("002", "022", "027", "007"):
-    fail(f"UMASK={env.get('UMASK')!r} must be 002, 022, 027 or 007 - kept, as on the media VM, for the first image that reads it")
+    fail(f"UMASK={env.get('UMASK')!r} must be 002, 022, 027 or 007: kept, as on the media VM, for the first image that reads it")
 for k in ("CONFIG_ROOT", "BACKUP_DEST"):
     v = env.get(k, "")
     if v and (not v.startswith("/") or v.rstrip("/") in ("", "/srv", "/mnt", "/home", "/var")):
@@ -186,7 +186,7 @@ if dest and config and within(dest, config):
     fail(f"BACKUP_DEST={dest!r} is inside CONFIG_ROOT, which backup.sh archives whole, each archive would hold every earlier one")
 elif dest and config and within(config, dest):
     fail(f"CONFIG_ROOT={config!r} is inside BACKUP_DEST, which backup.sh keeps root's alone and prunes, drills and sweeps"
-         " - the stack's state would sit among its archives")
+         ", so the stack's state would sit among its archives")
 for k, v in (("CONFIG_ROOT", config), ("BACKUP_DEST", dest)):
     if v.startswith("/") and (within(v, repo) or within(repo, v)):
         fail(f"{k}={v!r} and the repository are one tree or nested: what the containers and backup.sh write"
@@ -194,15 +194,15 @@ for k, v in (("CONFIG_ROOT", config), ("BACKUP_DEST", dest)):
 # backup.sh's prune, the drill's choice and the sweep of a killed run's files
 # each list it with find, which does not follow a link it starts from.
 if dest and os.path.islink(dest.rstrip("/")):
-    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it - "
-         "name the directory it points to")
+    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it. "
+         "Name the directory it points to")
 if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
     fail("BACKUP_KEEP must be a positive number of archives")
 
 # --- secrets --------------------------------------------------------------------
 # setup.sh makes both of these 32 hex characters: the database's sits inside
 # Ghostfolio's DATABASE_URL, where anything else would need escaping.
-for k, why in (("GHOSTFOLIO_DB_PASSWORD", " - DATABASE_URL carries it unescaped"), ("GHOSTFOLIO_REDIS_PASSWORD", "")):
+for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescaped"), ("GHOSTFOLIO_REDIS_PASSWORD", "")):
     if env.get(k) and not re.fullmatch(r"[0-9a-f]{32,}", env[k]):
         fail(f"{k} is not 32 or more lowercase hex characters, the form setup.sh generates{why}")
 for k, least in (("GHOSTFOLIO_ACCESS_TOKEN_SALT", 32), ("GHOSTFOLIO_JWT_SECRET", 32), ("MONICA_HASH_SALT", 16),
@@ -264,7 +264,7 @@ if mailer == "smtp":
     # The firewall lets Monica's two addresses reach the internet on these
     # two ports and nowhere else, so any other would time out every mail.
     if port and port not in ("465", "587"):
-        fail(f"MONICA_MAIL_PORT={port!r}: the firewall lets Monica send on 465 and 587 alone - 465 with ssl, or 587 with tls")
+        fail(f"MONICA_MAIL_PORT={port!r}: the firewall lets Monica send on 465 and 587 alone, so 465 with ssl, or 587 with tls")
     # Monica 4.1.2's mailer encrypts by the port, whatever this says: TLS
     # from the start on 465, the server's certificate checked. On 587,
     # STARTTLS only where the server offers it (MailManager::
@@ -275,7 +275,7 @@ if mailer == "smtp":
     # for the release that reads it.
     if port == "587":
         note("MONICA_MAIL_PORT=587: Monica uses STARTTLS there only when the server offers it, and cannot insist,"
-             " so where the offer is missing or stripped on the way its password and every mail go in clear -"
+             " so where the offer is missing or stripped on the way its password and every mail go in clear."
              " 465 with ssl is TLS from the first byte (.env.example)")
     if enc and enc not in ("tls", "ssl"):
         fail(f"MONICA_MAIL_ENCRYPTION={enc!r} must be ssl, with 465, or tls, with 587")
@@ -396,7 +396,7 @@ def bech32_hrp(s):
 recipient = env.get("BACKUP_AGE_RECIPIENT", "")
 if not recipient:
     fail("BACKUP_AGE_RECIPIENT is empty, and it is required: each archive holds the household's finances and .env,"
-         " sign-in secrets and all - age-keygen -o ~/.age/personal.key, keep the key off this VM, and put its public half here")
+         " sign-in secrets and all: age-keygen -o ~/.age/personal.key, keep the key off this VM, and put its public half here")
 else:
     hrp = bech32_hrp(recipient)
     if not (hrp == "age" and len(recipient) == 62 or hrp and hrp.startswith("age1")):
@@ -407,7 +407,7 @@ if remote:
     # Not echoed: an inline connection string is the credential itself.
     name = remote.split(":", 1)[0]
     if ":" not in remote or not name or re.search(r"[,=]", name):
-        fail("BACKUP_OFFBOX_REMOTE must be a named rclone remote and a path, such as b2:house-backups/personal -"
+        fail("BACKUP_OFFBOX_REMOTE must be a named rclone remote and a path, such as b2:house-backups/personal:"
              " an inline connection string or a ',key=value' override puts the credential on rclone's command line,"
              " and backup-push.sh refuses it")
 else:
@@ -440,7 +440,7 @@ run_only = set(os.environ["RUN_ONLY_PROFILES"].split())
 for p in profiles:
     if p in run_only:
         fail(f"COMPOSE_PROFILES names {p!r}, whose services are run, never started: up would start the household job"
-             " with no command and up --wait fail as it exits - make household, make mirror and its timer run it")
+             " with no command and up --wait fail as it exits: make household, make mirror and its timer run it")
     elif p not in known:
         fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
 
@@ -741,13 +741,13 @@ if not out:
         fail(f"the two tables decide {w.wrong()} of {w.total} walked flows against their model:")
         out.extend(w.report())
     else:
-        out.append(f"OK both tables hold their model, walked over {w.total} flows: SSH from the Pi and ADMIN_SUBNET,"
-                   f" and the ICMP listed, alone; the published ports, {', '.join(map(str, sorted(published)))},"
-                   f" from the Pi alone; nothing routed; UID {account} to DNS_SERVERS, the Pi's 443 and the"
-                   " internet, nothing else at home; in its namespace, personal_direct DNS_SERVERS and the internet,"
-                   " the Pi's 443 from the Authentik clients' addresses alone, personal_ingress its three"
-                   " exceptions alone, the internal networks nothing out; no neighbour on an outward network,"
-                   " nothing across networks; an undeclared bridge nothing")
+        out.append(f"OK both tables hold their model, walked over {w.total} flows. In come SSH from the Pi and ADMIN_SUBNET"
+                   f" and the ICMP listed, alone, and the published ports, {', '.join(map(str, sorted(published)))},"
+                   f" from the Pi alone. Nothing is routed. UID {account} reaches DNS_SERVERS, the Pi's 443 and the"
+                   " internet, nothing else at home. In its namespace personal_direct reaches DNS_SERVERS and the"
+                   " internet, the Pi's 443 from the Authentik clients' addresses alone, personal_ingress its three"
+                   " exceptions alone, and the internal networks nothing out. No neighbour on an outward network"
+                   " reaches another, nothing crosses networks, and an undeclared bridge reaches nothing")
 
 for own, before, after in (("inet personal", sys.argv[3], sys.argv[4]),
                            ("inet personal_netns", sys.argv[5], sys.argv[6])):
@@ -821,7 +821,7 @@ want = {"enable": ("1", "the firewall is off"), "dhcp": ("0", "DHCP passes, for 
         "policy_out": ("DROP", "what no rule admits leaves the VM")}
 for key, (value, why) in want.items():
     if options.get(key) != value:
-        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
+        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value}: {why}")
 if sections.get("IPSET ipfilter-net0") != [str(vm)]:
     fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_PERSONAL_HOST alone: the VM may send as another address")
 
@@ -973,9 +973,9 @@ if groups["wrong"]:
     fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
     out.extend("FAIL   " + w for w in groups["wrong"][:12])
 elif not out:
-    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows: in, the Pi, to the"
-               f" {len(published)} published ports among the rest, and ADMIN_SUBNET's SSH and ping; out, DNS_SERVERS,"
-               f" the Pi's 443 and 3128, and the public IPv4 internet; nothing over IPv6, nothing sent as another"
+    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows. In, the Pi, to the"
+               f" {len(published)} published ports among the rest, and ADMIN_SUBNET's SSH and ping. Out, DNS_SERVERS,"
+               f" the Pi's 443 and 3128, and the public IPv4 internet. Nothing over IPv6, nothing sent as another"
                f" address, and so whatever the policies read")
 print("\n".join(out))
 PVEWALK
@@ -1091,10 +1091,10 @@ looped = set(re.findall(r'iifname\s+"(pers-[a-z0-9-]+)"\s+oifname\s+"\1"[^\n]*\b
 for name, (_, _, _, bridge, icc) in declared.items():
     if not icc and bridge not in looped:
         fail(f"PERSONAL_NETWORKS has icc off on {name}, and the firewall template does not drop {bridge}'s traffic"
-             " to itself - recreated without the option, its containers would reach each other")
+             " to itself: recreated without the option, its containers would reach each other")
     if icc and bridge in looped:
-        fail(f"the firewall template drops {bridge}'s traffic to itself, and PERSONAL_NETWORKS has icc on there -"
-             " what shares it, an app and its database or Actual and the household job, could not talk")
+        fail(f"the firewall template drops {bridge}'s traffic to itself, and PERSONAL_NETWORKS has icc on there,"
+             " so what shares it, an app and its database or Actual and the household job, could not talk")
 
 # Each service's capabilities beyond none: the two images whose start, as
 # root, hands their files to the account they then run as (stacks/*.yaml says
@@ -1144,7 +1144,7 @@ for name, s in sorted(services.items()):
     if mode and mode != "none":
         fail(f"{where} uses network_mode {mode}")
     if s.get("container_name") != f"personal-{name}":
-        fail(f"{where} is named {s.get('container_name')!r}, not personal-{name} - backup.sh, smoke.sh and household.sh"
+        fail(f"{where} is named {s.get('container_name')!r}, not personal-{name}: backup.sh, smoke.sh and household.sh"
              " find it by that name")
     if len(profiles) > 1:
         fail(f"{where} carries profiles {', '.join(profiles)}; the gateway's monitor for it waits for one")
@@ -1164,15 +1164,15 @@ for name, s in sorted(services.items()):
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
     if not caps["cap_drop"] & {"ALL", "NET_RAW"}:
         fail(f"{where} keeps NET_RAW, which a containers.conf can grant: it could craft packets on every network"
-             " it shares; drop ALL, or NET_RAW")
+             " it shares: drop ALL, or NET_RAW")
     beyond = caps["cap_add"] - CAP_ADD.get(name, set())
     if beyond:
-        fail(f"{where} adds {', '.join(sorted(beyond))} - only Wallos and linkding add capabilities, those their"
-             " start as root needs; anything more is reach a compromised container has past itself")
+        fail(f"{where} adds {', '.join(sorted(beyond))}: only Wallos and linkding add capabilities, those their"
+             " start as root needs. Anything more is reach a compromised container has past itself")
     want = RUNS_AS.get(name, puid)
     if s.get("user") != want:
         fail(f"{where} runs as {s.get('user') or 'its image account'}, not {want or 'its image account, root at first'}"
-             " - what it writes would not be what host-prep.sh and a restore give it")
+             ", so what it writes would not be what host-prep.sh and a restore give it")
     for v in s.get("volumes") or []:
         source = v.get("source") or ""
         if "docker.sock" in source or "podman.sock" in source:
@@ -1187,7 +1187,7 @@ for name, s in sorted(services.items()):
             owner = trees.get(os.path.normpath(source))
             if owner is None:
                 fail(f"{where} mounts {source}, which is not a tree host-prep.sh makes (personal_dirs or"
-                     " PERSONAL_IMAGE_OWNED in scripts/lib.sh) - Podman refuses a mount of nothing")
+                     " PERSONAL_IMAGE_OWNED in scripts/lib.sh), and Podman refuses a mount of nothing")
             elif re.fullmatch(r"\d+:\d+", s.get("user") or "") and owner != puid:
                 fail(f"{where} runs as {s['user']}, which keep-id makes the stack's account on the VM, and mounts"
                      f" {source}, which host-prep.sh and a restore give {owner}")
@@ -1254,7 +1254,7 @@ for name, s in sorted(services.items()):
         except (TypeError, ValueError):
             pair = None
         if pair not in written:
-            fail(f"{where} publishes {p.get('published')}:{p.get('target')} in a form the gateway's validate.sh does not read -"
+            fail(f"{where} publishes {p.get('published')}:{p.get('target')} in a form the gateway's validate.sh does not read:"
                  " write it ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:HOST:CONTAINER")
         if pair and pair[0] in bound:
             fail(f"{where} publishes {pair[0]}, which {bound[pair[0]]} publishes too")
@@ -1263,8 +1263,8 @@ for name, s in sorted(services.items()):
     # Wallos's php-fpm answers FastCGI on 9000 to whoever reaches it, which is
     # code execution: nginx's 80 is all it ever publishes.
     if name == "wallos" and {p.get("target") for p in ports} - {80}:
-        fail(f"{where} publishes {', '.join(str(p.get('target')) for p in ports if p.get('target') != 80)} - nginx's 80"
-             " is all it may publish; php-fpm's 9000 runs whatever it is sent")
+        fail(f"{where} publishes {', '.join(str(p.get('target')) for p in ports if p.get('target') != 80)}: nginx's 80"
+             " is all it may publish, as php-fpm's 9000 runs whatever it is sent")
     # The gateway's monitor for a published service asks what its
     # healthcheck asks, read from http://127.0.0.1:<port>/<path> in the test.
     hc = s.get("healthcheck") or {}
@@ -1283,14 +1283,14 @@ for name, s in sorted(services.items()):
             # Up's API is on the internet, and Actual must be out of reach.
             if sorted(netname(key) for key in nets) != ["personal_direct"]:
                 fail(f"{where} is on {', '.join(sorted(str(netname(key)) for key in nets)) or 'no network'}, not personal_direct"
-                     " alone - it reaches Up's API on the internet, and must not reach Actual")
+                     " alone: it reaches Up's API on the internet, and must not reach Actual")
         else:
             for key in nets:
                 if netname(key) in declared and not declared[netname(key)][2]:
                     fail(f"{where} is a run-only job on {netname(key)}, which is not internal: the job needs Actual alone")
     else:
         if s.get("restart") not in ("unless-stopped", "always"):
-            fail(f"{where} has restart {s.get('restart')!r} - it would stay down after a crash or a reboot")
+            fail(f"{where} has restart {s.get('restart')!r}: it would stay down after a crash or a reboot")
         if not hc.get("test") or hc.get("disable") or hc.get("test") == ["NONE"]:
             fail(f"{where} has no healthcheck: depends_on, up --wait and smoke.sh would take it as ready whatever it is doing")
     for dep, cond in (s.get("depends_on") or {}).items():
@@ -1476,16 +1476,16 @@ for item in listed:
         wide |= (set(inif) if inif is not None else bridges) & keyed_from
 if listed:
     for bridge in sorted(wide):
-        fail(f"the namespace's forward chain accepts from {bridge} to the LAN with no fixed source address -"
-             " every container there inherits the exception")
+        fail(f"the namespace's forward chain accepts from {bridge} to the LAN with no fixed source address,"
+             " so every container there inherits the exception")
     clients = {name: {(c or {}).get("ipv4_address") for c in (s.get("networks") or {}).values()} - {None}
                for name, s in services.items() if oidc(s)}
     if unkeyed:
-        fail("the firewall lets any container reach the Pi's 443 - its exception for Authentik must name each client's fixed address")
+        fail("the firewall lets any container reach the Pi's 443: its exception for Authentik must name each client's fixed address")
     for name, own in sorted(clients.items()):
         if not own & to_auth:
             fail(f"service {name} signs in through Authentik, and the firewall lets no fixed address of its reach the"
-                 " Pi's 443 - its code exchange would be dropped")
+                 " Pi's 443: its code exchange would be dropped")
     for a in sorted(to_auth - set().union(*clients.values())):
         fail(f"the firewall lets {a} reach the Pi's 443, which is no Authentik client's fixed address")
 
@@ -1511,10 +1511,10 @@ for line in E["DATABASES"].splitlines():
         fail(f"PERSONAL_DATABASES has {container} as {engine}, and it runs {s.get('image')}")
     elif (envs.get(ukey), envs.get(dkey)) != (user, db):
         fail(f"PERSONAL_DATABASES has {container}'s account and database as {user} and {db}, and the stack makes"
-             f" {envs.get(ukey)} and {envs.get(dkey)} - backup.sh would dump nothing")
+             f" {envs.get(ukey)} and {envs.get(dkey)}: backup.sh would dump nothing")
     if (s.get("profiles") or [""])[0] != profile:
         fail(f"PERSONAL_DATABASES has {container} under profile {profile or 'none'}, and it runs under"
-             f" {(s.get('profiles') or ['none'])[0]} - backup.sh would fail, or pass, on the wrong one")
+             f" {(s.get('profiles') or ['none'])[0]}: backup.sh would fail, or pass, on the wrong one")
     # backup.sh looks for the data of a server that is not running at
     # CONFIG_ROOT/<service>, named from the container as restore.sh names the
     # service it starts, to say when a profile switched off leaves it out.
@@ -1554,7 +1554,7 @@ for name, s in sorted(services.items()) if excludes is not None else ():
         rel = os.path.relpath(source, config_root)
         if not any(rel == e or rel.startswith(e + "/") if "/" in e else e in rel.split("/") for e in excludes):
             fail(f"service {name} keeps its database in {rel}, which EXCLUDES in scripts/backup.sh does not leave out of"
-                 " the tar - each archive would hold its files torn as well as its dump")
+                 " the tar, so each archive would hold its files torn as well as its dump")
 
 # The household job: built here from tools/household, and run against the
 # server it was built for. @actual-app/api runs the budget engine itself, and
@@ -1584,7 +1584,7 @@ else:
         fail(f"the household job's image is {job.get('image')!r}, not personal-household:<the server's version>")
     if len(set(found.values())) != 1 or None in found.values():
         fail("the household job is not in lockstep with Actual: " + ", ".join(f"{k} {v}" for k, v in found.items()) +
-             " - move them together (docs/06-household.md, section 9)")
+             ": move them together (docs/06-household.md, section 9)")
     # What it is built from is pinned as exactly as any image in the stack.
     try:
         froms = re.findall(r"(?mi)^FROM\s+(?:--\S+\s+)*(\S+)", open(os.path.join(context, "Dockerfile")).read())
@@ -1630,15 +1630,15 @@ elif job:
     fenv, jenv = fetcher.get("environment") or {}, job.get("environment") or {}
     held = sorted(k for k in fenv if k in ("HOUSEHOLD_TOKEN", "ACTUAL_SERVER_URL") or "E2E" in k)
     if held:
-        fail("up-fetch is given " + ", ".join(held) + " - it reaches the internet, and must hold nothing of Actual's")
+        fail("up-fetch is given " + ", ".join(held) + ", but it reaches the internet, and must hold nothing of Actual's")
     tokens = sorted(k for k in jenv if k.endswith("_UP_TOKEN"))
     if tokens:
-        fail("the household job is given " + ", ".join(tokens) + " - it reaches Actual, and must hold no Up token")
+        fail("the household job is given " + ", ".join(tokens) + ", but it reaches Actual, and must hold no Up token")
     feeds = os.path.normpath(os.path.join(config_root, "household", "feeds"))
     mounts = [(os.path.normpath(v.get("source") or ""), v.get("target")) for v in fetcher.get("volumes") or []]
     if mounts != [(feeds, "/feeds")]:
         fail(f"up-fetch mounts {', '.join(f'{a}:{b}' for a, b in mounts) or 'nothing'}, not {feeds}:/feeds alone"
-             " - the budgets' copies and the job's lock are not its to read")
+             ": the budgets' copies and the job's lock are not its to read")
     if not fetcher.get("read_only") or not job.get("read_only"):
         fail("up-fetch and the household job must both run on a read-only root")
 
@@ -1702,7 +1702,7 @@ for app, pins in PINS.items():
     have = env_of(app)
     for k, (want, why) in pins.items():
         if have.get(k) != want:
-            fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r} - {why}")
+            fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r}: {why}")
 # openGym's first profile is made admin by nothing, nobody signs in by
 # password, and its server answers its web container alone (api/server.js and
 # web/nginx.conf.template at 1.4.5).
@@ -1710,15 +1710,15 @@ for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be adm
                ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
                                   " address here is the Pi's")):
     if k in env_of("opengym-api"):
-        fail(f"opengym-api sets {k} - {why}")
+        fail(f"opengym-api sets {k}: {why}")
 gym_nets = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
             for name in ("opengym-api", "opengym")}
 if gym_nets["opengym-api"] != ["personal_gym"]:
     fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym alone"
-         " - its web container reaches it there, and it holds both profiles' workouts, which nothing outside needs")
+         ": its web container reaches it there, and it holds both profiles' workouts, which nothing outside needs")
 if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
     fail(f"opengym is on {', '.join(map(str, gym_nets['opengym'])) or 'no network'}, not personal_ingress and"
-         " personal_gym - it answers the Pi on the first and reaches its server on the second, and nothing else")
+         " personal_gym: it answers the Pi on the first and reaches its server on the second, and nothing else")
 if (services.get("opengym-api") or {}).get("ports"):
     fail("opengym-api publishes a port: its server answers its web container alone, which overwrites the address"
          " its sign-in throttle and activity log read")
@@ -1732,7 +1732,7 @@ for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
 if "monica" in services and "monica-scheduler" in services and env_of("monica") != env_of("monica-scheduler"):
     differ = sorted(k for k in set(env_of("monica")) | set(env_of("monica-scheduler"))
                     if env_of("monica").get(k) != env_of("monica-scheduler").get(k))
-    fail("monica and monica-scheduler differ in " + ", ".join(differ) + " - the two would disagree on the key, the database or the mail")
+    fail("monica and monica-scheduler differ in " + ", ".join(differ) + ", so the two would disagree on the key, the database or the mail")
 for app in ("monica", "monica-scheduler"):
     if app in services and not env_of(app).get("MAIL_FROM_ADDRESS"):
         fail(f"{app} has no MAIL_FROM_ADDRESS, without which Monica fails every mail")

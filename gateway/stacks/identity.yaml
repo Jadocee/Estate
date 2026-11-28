@@ -63,7 +63,7 @@ services:
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
       # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # prompt overwrites it, so after setup the tenant's value is the truth,
       # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
@@ -139,7 +139,7 @@ services:
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
       # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # prompt overwrites it, so after setup the tenant's value is the truth,
       # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres

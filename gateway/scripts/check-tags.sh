@@ -381,7 +381,7 @@ for path in (".env.example", ".env"):
 # in AGENTS.md §5. This list only stops a decided question being re-asked daily.
 HELD = {
     "postgres": "a major is a pg_upgrade once there is data, not a tag",
-    "ubuntu/squid": "tracks the 26.04 LTS rock; a 26.10 or 27.04 track is an interim base, not a supported upgrade",
+    "ubuntu/squid": "tracks the 26.04 LTS rock, as a 26.10 or 27.04 track is an interim base, not a supported upgrade",
 }
 
 behind = 0

@@ -136,7 +136,7 @@ if [[ "${mode}" == --check ]]; then
     elif [[ ! -e "${DROPIN}" ]] && ! keyed_account >/dev/null; then
       bad "SSH still takes ${taken}: no account that can sudo has a key in authorized_keys, so the baseline left it. Put yours in ADMIN_SSH_KEYS in .env, then setup's host step again"
     else
-      bad "SSH still takes ${taken} - an earlier file in /etc/ssh/sshd_config.d or a Match block decides it. Sshd -T shows which"
+      bad "SSH still takes ${taken}: an earlier file in /etc/ssh/sshd_config.d or a Match block decides it. Sshd -T shows which"
     fi
   fi
 

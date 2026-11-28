@@ -10,7 +10,7 @@
 # bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
-  [[ -f "${file}" ]] || { echo "Missing ${file} - copy .env.example" >&2; exit 1; }
+  [[ -f "${file}" ]] || { echo "Missing ${file}: copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "${line}" == *=* ]] || continue
@@ -106,7 +106,7 @@ for s in env.get("DNS_SERVERS", "").split(","):
 try:
     admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
     if admin.prefixlen < 24:
-        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24: SSH would be open to most of the LAN")
 except ValueError:
     out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
 print("\n".join(out))

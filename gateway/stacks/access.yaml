@@ -19,12 +19,12 @@ services:
       PORT: "51821"
       # Traefik terminates TLS for vpn.${DOMAIN}, so the browser sees HTTPS and
       # keeps the Secure session cookie. "true" drops Secure: both routes then
-      # work, and a login on the raw port holds an admin session - root in the
-      # host network namespace - whose cookie crosses the LAN in clear.
+      # work, and a login on the raw port holds an admin session (root in the
+      # host network namespace) whose cookie crosses the LAN in clear.
       INSECURE: "false"
       # Read on every start, and only the exact string "true" counts. Without it
       # wg0 takes a ULA address, peers get an IPv6 address, and ip6tables
-      # masquerades their v6 traffic out of LAN_IF - a path gateway.nft's
+      # masquerades their v6 traffic out of LAN_IF, a path gateway.nft's
       # family-agnostic `wg0` accept admits and nothing else here accounts for.
       # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
       # peer's own edits.

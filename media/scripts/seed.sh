@@ -210,7 +210,7 @@ else:
     label = lambda k: k[1].rpartition("\\")[2]
     if wrong and mode != "converge":
         problems.append("qBittorrent's " + ", ".join(map(label, wrong)) +
-                        " differ from .env - stop it and run 'sudo ./scripts/seed.sh --converge'")
+                        " differ from .env: stop it and run 'sudo ./scripts/seed.sh --converge'")
     elif wrong:
         missing = {}
         for k in wrong:

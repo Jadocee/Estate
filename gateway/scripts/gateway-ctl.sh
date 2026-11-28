@@ -344,15 +344,15 @@ leftovers() {
 REMOVED_LIST="every gw- container and gw_ network, every gw_ volume not kept
             below, the stack's units, the schedule's units, the failure
             counters and the rendered configuration"
-KEPT_LIST=".env; the backups in ${DEST}; $([[ ${ACME} -eq 1 ]] || echo "gw_traefik_acme; ")the
-            firewall and the network units; the standby sync's record, the LAN
-            inventory's baseline and the geoblock's list; the images; and the
-            packages, the host bouncer and keepalived disabled"
-LOST_LIST="WireGuard's peers, each device needing a new configuration;
-            Authentik's accounts, a new install giving each person a new
-            identity in every app that signs in through it; AdGuard's
-            settings, its wizard to be done again; CrowdSec's decisions;
-            Uptime Kuma's history; the log archive"
+KEPT_LIST=".env, the backups in ${DEST}, $([[ ${ACME} -eq 1 ]] || echo "gw_traefik_acme, ")the
+            firewall and the network units, the standby sync's record with the LAN
+            inventory's baseline and the geoblock's list, the images, and the
+            packages, with the host bouncer and keepalived disabled"
+LOST_LIST="WireGuard's peers, so each device needs a new configuration.
+            Authentik's accounts, so a new install gives each person a new
+            identity in every app that signs in through it. AdGuard's
+            settings, so its wizard is done again. CrowdSec's decisions,
+            Uptime Kuma's history and the log archive"
 
 do_purge() {
   preconditions

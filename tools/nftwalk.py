@@ -74,7 +74,7 @@ class Table:
                 try:
                     self.walked[name].append(self.readable(rule))
                 except Unreadable as e:
-                    fail(f"the walk cannot read a rule in {label}'s chain {name}: it {e} - "
+                    fail(f"the walk cannot read a rule in {label}'s chain {name}: it {e}: "
                          f"{json.dumps(rule.get('expr'))[:160]}")
 
     def strings(self, right):

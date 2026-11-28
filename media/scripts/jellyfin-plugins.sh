@@ -243,7 +243,7 @@ try:
     found = [p for p in call("/Plugins") if str(p.get("Id", "")).replace("-", "").lower() == guid]
 except urllib.error.HTTPError as exc:
     print("FAIL  Jellyfin answered HTTP %d to /Plugins%s"
-          % (exc.code, " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys" if exc.code == 401 else ""))
+          % (exc.code, ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys" if exc.code == 401 else ""))
     sys.exit()
 except (urllib.error.URLError, OSError, ValueError) as exc:
     print("FAIL  Jellyfin's API could not be used: %s" % exc)

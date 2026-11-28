@@ -302,8 +302,8 @@ revert() {
 }
 
 # From here on, ANY failure or interruption reverts. Previously revert() was
-# reachable only if the operator declined at the prompt, so a failing nft load -
-# or a Ctrl-C: left the addressing switched with no ruleset at all. HUP too:
+# reachable only if the operator declined at the prompt, so a failing nft load
+# (or a Ctrl-C) left the addressing switched with no ruleset at all. HUP too:
 # the address change is the likeliest thing to drop the SSH session running
 # this, and a hang-up must put the box back, not leave the change half-made.
 trap 'revert; exit 1' ERR INT TERM HUP

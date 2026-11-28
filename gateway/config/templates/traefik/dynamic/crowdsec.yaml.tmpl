@@ -38,7 +38,7 @@ http:
           updateIntervalSeconds: "15"
           # -1 is the plugin's documented "never block" sentinel. The default,
           # 0, means the FIRST failed LAPI poll marks the stream unhealthy and
-          # every request on a chain carrying this middleware gets a 403 -
+          # every request on a chain carrying this middleware gets a 403,
           # within ~15s of CrowdSec becoming unreachable, and again at every
           # boot before the agent is ready. That is precisely the failure
           # AGENTS.md §5 says stream mode was chosen to avoid, so the value has

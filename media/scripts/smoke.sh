@@ -199,7 +199,7 @@ else
     pass "the namespace egresses as ${tunnel_ip}, not the home address"
   fi
   no_egress media_vpn "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
-    "media_vpn carries the tunnel and nothing else - the second kill switch holds"
+    "media_vpn carries the tunnel and nothing else: the second kill switch holds"
   no_egress media_ingress "media_ingress reached the internet" "media_ingress has no egress"
   no_egress media_apps "media_apps reached the internet" "media_apps has no egress"
   no_egress media_db "media_db reached the internet" "media_db has no egress"
@@ -207,10 +207,10 @@ fi
 if probe media_direct "nslookup one.one.one.one"; then
   pass "media_direct resolves through DNS_SERVERS"
   probe media_direct "nc -z -w 5 ${PI_LAN_IP} 80" \
-    && bad "media_direct opened a connection to ${PI_LAN_IP}:80 - direct egress reaches the LAN" \
+    && bad "media_direct opened a connection to ${PI_LAN_IP}:80, so direct egress reaches the LAN" \
     || pass "media_direct cannot open connections into the LAN"
 else
-  bad "media_direct cannot resolve through ${DNS_SERVERS} - the LAN check has no control"
+  bad "media_direct cannot resolve through ${DNS_SERVERS}: the LAN check has no control"
 fi
 
 # --- published ports, from inside -------------------------------------------------
@@ -267,7 +267,7 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
     done
   fi
 else
-  bad "media_apps cannot reach http://sonarr:8989 - its hosts lines, gluetun's address there or the namespace is broken"
+  bad "media_apps cannot reach http://sonarr:8989: its hosts lines, gluetun's address there or the namespace is broken"
 fi
 
 # --- authentication -------------------------------------------------------------
@@ -330,7 +330,7 @@ if profile_on flaresolverr; then
   if [[ -z "${chromium_have}" ]]; then
     bad "FlareSolverr has no chromium package to read: is it running?"
   elif ! dpkg --compare-versions "${chromium_have}" ge "${chromium_floor}"; then
-    bad "FlareSolverr runs Chromium ${chromium_have}, older than ${chromium_floor} - it runs an image not built from images/flaresolverr: make build, then make up"
+    bad "FlareSolverr runs Chromium ${chromium_have}, older than ${chromium_floor}, so it runs an image not built from images/flaresolverr: make build, then make up"
   elif pm exec media-flaresolverr grep -qE 'ignore-(certificate|ssl)-errors' /app/utils.py; then
     bad "FlareSolverr's browser ignores certificate errors: it runs an image not built from images/flaresolverr: make build, then make up"
   else
@@ -346,7 +346,7 @@ if [[ "${qbt_anon}" == "403" && -n "${qbt_prefs}" ]]; then
   iface="$(printf '%s' "${qbt_prefs}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("current_network_interface",""))')"
   [[ "${iface}" == "wg0" ]] \
     && pass "qBittorrent is bound to wg0" \
-    || bad "qBittorrent is bound to '${iface}', not wg0 - scripts/seed.sh seeds it"
+    || bad "qBittorrent is bound to '${iface}', not wg0: scripts/seed.sh seeds it"
   # The refusal above is this VM's own connection's, which says nothing of
   # the addresses qBittorrent's bypasses let in: the namespace's loopback,
   # or a subnet it is told to trust, the Pi's among them. So both are read
@@ -476,9 +476,9 @@ if profile_on homarr; then
   done
   login="$(curl -s -m 20 "${hm}/auth/login")"
   if (( ${#icons[@]} == 0 || ${#unserved[@]} )); then
-    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names} - it runs an image not built from images/homarr: make build, then make up"
+    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names}, so it runs an image not built from images/homarr: make build, then make up"
   elif [[ -z "${login}" ]] || grep -q 'cdn\.jsdelivr\.net' <<<"${login}"; then
-    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer} - it runs an image not built from images/homarr: make build, then make up"
+    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer}, so it runs an image not built from images/homarr: make build, then make up"
   else
     pass "Homarr serves the boards' ${#icons[@]} icons itself, and its sign-in page names no jsDelivr"
   fi
@@ -675,7 +675,7 @@ else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
   if [[ -n "${heard}" ]]; then
-    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+    bad "IPv6 reaches the LAN from this VM: $(paste -sd ' ' <<<"${heard}") answered ff02::1, so Proxmox's firewall for this VM is not in force"
   else
     pass "no LAN host answers this VM over IPv6"
   fi
@@ -728,7 +728,7 @@ fi
 # fires at 03:15, up to twenty minutes late, and a run may take two hours and
 # a quarter, so one still running when this test starts, by 05:50, leaves
 # the last archive up to 26 and a half hours old. A backup that fails alerts
-# by itself. One that stopped running: a timer disabled, a unit removed -
+# by itself. One that stopped running (a timer disabled, a unit removed)
 # alerts nothing, and this is where it shows.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${MEDIA_ARCHIVE}" -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
 if [[ -z "${newest}" ]]; then

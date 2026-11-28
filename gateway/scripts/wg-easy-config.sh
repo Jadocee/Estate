@@ -6,9 +6,9 @@
 # applies, on every run, what can change in place: the host and port peers are
 # told to dial, the port wg0 listens on, and the DNS server peers are given. It
 # also sets two values that have no INIT_* variable, whose database defaults
-# would otherwise stand: masquerade device eth0 - on a Pi whose LAN interface is
-# not eth0, peer traffic is then never source-NATed and reaches nothing, and
-# peer keepalive 0.
+# would otherwise stand: masquerade device eth0, with which, on a Pi whose LAN
+# interface is not eth0, peer traffic is never source-NATed and reaches
+# nothing, and peer keepalive 0.
 #
 # The tunnel's CIDR is compared, and changed only with --renumber: wg-easy then
 # gives every peer a new address, which breaks every configuration imported
@@ -116,20 +116,20 @@ out = []
 if step != 0 or users == 0:
     out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
 if dev != lan_if:
-    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN - {fix('Device in Admin > Interface, then Restart Interface there')}")
+    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN: {fix('Device in Admin > Interface, then Restart Interface there')}")
 if cidr != subnet:
     move = (f"put WG_SUBNET back to {cidr} in .env, or Change CIDR in Admin > Interface and Restart Interface there,"
             " which breaks every configuration imported so far") if totp else "make reload RENUMBER=1 moves every peer"
-    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env; {move}")
+    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet}: lan-only, CrowdSec and the firewall follow .env, so {move}")
 if str(iport) != port or str(uport) != port:
     pages = [p for p, off in (("Admin > Interface", str(iport) != port), ("Admin > Config", str(uport) != port)) if off]
-    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port} - {fix('Port in ' + ' and '.join(pages))}")
+    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port}: {fix('Port in ' + ' and '.join(pages))}")
 if uhost != host:
-    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host} - {fix('Host in Admin > Config')}")
+    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host}: {fix('Host in Admin > Config')}")
 if json.loads(udns or "[]") != [dns]:
     out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; {fix('DNS in Admin > Config')}")
 if str(ka) != keepalive:
-    out.append(f"new peers get keepalive {ka}, not {keepalive} - {fix('Persistent Keepalive in Admin > Config')}")
+    out.append(f"new peers get keepalive {ka}, not {keepalive}: {fix('Persistent Keepalive in Admin > Config')}")
 # Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
 # seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
 if "ip6tables" in (post_up or ""):
@@ -141,7 +141,7 @@ if mode == "check":
         state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
         then = (", then change its password under Password there and leave WG_ADMIN_PASSWORD in .env as it is"
                 " (docs/01-install.md, Post-install, step 3)") if name == "admin" else ""
-        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host - "
+        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host: "
                    f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
                    f"and Enable Two Factor Authentication with a code from an authenticator app{then}")
 # A peer's server-side AllowedIPs are the sources wg0 accepts from it: its own
@@ -168,7 +168,7 @@ if mode == "check":
             notes.append(f"note  peer {name}'s Server Allowed IPs {', '.join(dead)} lie outside WG_SUBNET {wg_net}, and the "
                          f"firewall takes nothing else from wg0, so the site-to-site route they ask for carries nothing")
         if claims:
-            admins = " - WG_ADMIN_SUBNET's among them" if admin_net and any(
+            admins = ", WG_ADMIN_SUBNET's among them" if admin_net and any(
                 ipaddress.ip_network(c).overlaps(admin_net) for c in claims) else ""
             out.append(f"peer {name} is given Server Allowed IPs {', '.join(claims)} inside WG_SUBNET {wg_net}, so it can "
                        f"send as another peer{admins}: clear them on its page at https://vpn.{domain}")
@@ -236,10 +236,10 @@ password_check() {
     open=1
     if [[ "${labels[i]}" == WG_ADMIN_PASSWORD* ]]; then
       echo "${labels[i]} opens admin's account ${how}, and the next reload that recreates gw-wg-easy puts it in the container's environment," \
-           "where Dozzle and Vector can read it - change the password in wg-easy's UI once more, or set the line back to the value" \
+           "where Dozzle and Vector can read it: change the password in wg-easy's UI once more, or set the line back to the value" \
            "gw-wg-easy holds, and keep admin's password out of .env (docs/01-install.md, Post-install, step 3)"
     else
-      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how} - change the password" \
+      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how}: change the password" \
            "in wg-easy's UI under Account > Password, and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
     fi
   done
@@ -511,7 +511,7 @@ if [[ ${#notes[@]} -gt 0 && -n "${peers}" ]]; then
   echo
   echo "Every device below imported its configuration before this change and still"
   echo "holds the old values. Import each again: download it, or scan its QR code,"
-  echo "at https://vpn.${DOMAIN:-<DOMAIN>} - and remove the old tunnel on the device:"
+  echo "at https://vpn.${DOMAIN:-<DOMAIN>}, and remove the old tunnel on the device:"
   printf '%s\n' "${peers}"
   printf '%s\n' "${notes[@]}"
 fi

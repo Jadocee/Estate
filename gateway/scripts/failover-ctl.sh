@@ -86,7 +86,7 @@ vip_holder() {
   elif [[ "${vip_mac}" == "${standby_mac}" ]]; then
     echo "the standby (${STANDBY_LAN_IP}, ${vip_mac})"
   else
-    echo "an UNEXPECTED host, ${vip_mac} - neither this Pi nor the standby (${standby_mac})"
+    echo "an UNEXPECTED host, ${vip_mac}: neither this Pi nor the standby (${standby_mac})"
   fi
 }
 

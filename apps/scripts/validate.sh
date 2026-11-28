@@ -96,7 +96,7 @@ fi
 
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
-  fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
+  fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
 have_age=no; command -v age >/dev/null && have_age=yes
 have_rclone=no; command -v rclone >/dev/null && have_rclone=yes
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" \
@@ -190,7 +190,7 @@ for k in ("PUID", "PGID"):
     if not re.fullmatch(r"[1-9][0-9]{2,5}", env.get(k, "")):
         fail(f"{k} must be a numeric ID of 100 or more, not root's")
 if env.get("UMASK") not in ("002", "022", "027", "007"):
-    fail(f"UMASK={env.get('UMASK')!r} - use 002, so the stack's group can write what any member writes")
+    fail(f"UMASK={env.get('UMASK')!r}: use 002, so the stack's group can write what any member writes")
 for k in ("CONFIG_ROOT", "BACKUP_DEST"):
     v = env.get(k, "")
     if v and (not v.startswith("/") or v.rstrip("/") in ("", "/srv", "/mnt", "/home", "/var")):
@@ -204,8 +204,8 @@ if dest and config and within(dest, config):
 # backup.sh's prune, the drill's choice and the sweep of a killed run's files
 # each list it with find, which does not follow a link it starts from.
 if dest and os.path.islink(dest.rstrip("/")):
-    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it - "
-         "name the directory it points to")
+    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it. "
+         "Name the directory it points to")
 if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
     fail("BACKUP_KEEP must be a positive number of archives")
 
@@ -385,7 +385,7 @@ def readable(path, who, fix="644"):
         fail(f"{path} is not a file")
         return False
     if not mode & stat.S_IROTH:
-        fail(f"{path} is mode {stat.S_IMODE(mode):04o}, unreadable by other accounts - {who}: chmod {fix} {path}")
+        fail(f"{path} is mode {stat.S_IMODE(mode):04o}, unreadable by other accounts. {who}: chmod {fix} {path}")
     return True
 
 # SearXNG: the settings the stacks and the gateway rely on, and no secret.
@@ -422,7 +422,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         except ValueError:
             fail(f"{SETTINGS} is not valid YAML: yq could not read it")
     else:
-        note(f"neither PyYAML nor yq is installed here - {SETTINGS} was NOT parsed, nor its settings checked:"
+        note(f"neither PyYAML nor yq is installed here: {SETTINGS} was NOT parsed, nor its settings checked:"
              " sudo apt install python3-yaml")
     def keys(node, path=""):
         if isinstance(node, dict):
@@ -463,7 +463,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
                                   " has lapsed")):
             got = server.get(key)
             if type(got) is not type(want) or got != want:
-                fail(f"{SETTINGS} sets server.{key} to {got!r}, not {want!r} - {why}")
+                fail(f"{SETTINGS} sets server.{key} to {got!r}, not {want!r}: {why}")
         lock = (settings.get("preferences") or {}).get("lock") if isinstance(settings.get("preferences"), dict) else None
         lacking = sorted({"method", "image_proxy"} - set(lock if isinstance(lock, list) else []))
         if lacking:
@@ -471,7 +471,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
                  " its Preferences")
         for key, path in keys(settings):
             if key == "secret_key":
-                fail(f"{SETTINGS} sets {path} - a secret in git. SEARXNG_SECRET in .env is SearXNG's, and wins over"
+                fail(f"{SETTINGS} sets {path}: a secret in git. SEARXNG_SECRET in .env is SearXNG's, and wins over"
                      " the file")
         # A space, which searxng_useragent takes before general.contact_url and
         # then strips (searx/utils.py at 2026.11.26-b5605b8f2). Empty, the
@@ -480,7 +480,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
         outgoing = settings.get("outgoing") if isinstance(settings.get("outgoing"), dict) else {}
         if outgoing.get("useragent_suffix") != " ":
             fail(f"{SETTINGS} sets outgoing.useragent_suffix to {outgoing.get('useragent_suffix')!r}, not a single"
-                 " space - SearXNG would send SEARXNG_CONTACT_URL, or that suffix, to every engine that names"
+                 " space, so SearXNG would send SEARXNG_CONTACT_URL, or that suffix, to every engine that names"
                  " itself, not the contact to Wikipedia and Wikidata alone")
 
 # PrivateBin: a PHP INI file, read by parse_ini_file. PHP 8.5, in the pinned
@@ -511,7 +511,7 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
                  " between pastes per connection, and every connection comes from the Pi")
         if value("model", "class") != "Filesystem" or value("model_options", "dir") != 'PATH "data"':
             fail(f"{CONF} keeps pastes other than as files in PATH \"data\", which is /srv/data, the"
-                 " CONFIG_ROOT/privatebin backup.sh archives - elsewhere they are refused by the read-only root,"
+                 " CONFIG_ROOT/privatebin backup.sh archives. Elsewhere they are refused by the read-only root,"
                  " lost with a tmpfs, or kept where nothing backs them up")
 
 # ConvertX: the soffice every LibreOffice conversion runs, which waits on a
@@ -539,7 +539,7 @@ for root in ("compose.yaml", "stacks", "config"):
             continue
         for k in ("SEARXNG_SECRET", "CONVERTX_JWT_SECRET"):
             if len(os.environ.get(k, "")) >= 16 and os.environ[k] in text:
-                fail(f"{path} holds the value of {k} - a secret belongs in .env alone, which git never sees")
+                fail(f"{path} holds the value of {k}: a secret belongs in .env alone, which git never sees")
 
 # With no YAML parser, SearXNG's file was read for its mode alone, and the OK
 # says no more than that.
@@ -787,10 +787,10 @@ if not out:
     else:
         held = ", ".join(f"{b} {'DNS_SERVERS and the web' if c == 'web' else 'nothing'}" for b, c in bridges.items()
                          if b != STRAY)
-        out.append(f"OK both tables hold their model, walked over {w.total} flows: SSH from the Pi and ADMIN_SUBNET,"
-                   f" and the ICMP listed, alone; the published ports, {', '.join(map(str, sorted(published)))},"
-                   f" from the Pi alone; nothing routed; UID {account} to DNS_SERVERS and the web, never home; in its"
-                   f" namespace, {held}; no container another; an undeclared bridge nothing")
+        out.append(f"OK both tables hold their model, walked over {w.total} flows. In come SSH from the Pi and ADMIN_SUBNET"
+                   f" and the ICMP listed, alone, and the published ports, {', '.join(map(str, sorted(published)))},"
+                   f" from the Pi alone. Nothing is routed. UID {account} reaches DNS_SERVERS and the web, never home. In"
+                   f" its namespace {held}, no container another, and an undeclared bridge nothing")
 
 # Each file holds its own table and nothing else. firewall.sh loads each
 # whole, so another table in one, a prerouting chain giving what arrives on
@@ -863,7 +863,7 @@ want = {"enable": ("1", "the firewall is off"), "dhcp": ("0", "DHCP passes, for 
         "policy_out": ("DROP", "what no rule admits leaves the VM")}
 for key, (value, why) in want.items():
     if options.get(key) != value:
-        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
+        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value}: {why}")
 if sections.get("IPSET ipfilter-net0") != [str(vm)]:
     fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_APPS_HOST alone: the VM may send as another address")
 
@@ -1000,9 +1000,9 @@ if groups["wrong"]:
     fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
     out.extend("FAIL   " + w for w in groups["wrong"][:12])
 elif not out:
-    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows: in, the Pi and "
-               f"ADMIN_SUBNET's SSH and ping; out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
-               f"internet; nothing over IPv6, nothing sent as another address, and so whatever the policies read")
+    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows. In, the Pi and "
+               f"ADMIN_SUBNET's SSH and ping. Out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
+               f"internet. Nothing over IPv6, nothing sent as another address, and so whatever the policies read")
 print("\n".join(out))
 PVEWALK
 )" || pvewalk+="${nl}FAIL the walk of Proxmox's firewall stopped on the error above, so the file was NOT checked"
@@ -1132,10 +1132,10 @@ def drop_line(src, dst):
 for name, (_, _, _, bridge, icc) in declared.items():
     if not icc and not drop_line(bridge, bridge):
         fail(f'{name} has icc false in APPS_NETWORKS, and the namespace table has no plain'
-             f' iifname "{bridge}" oifname "{bridge}" drop - one container would reach another')
+             f' iifname "{bridge}" oifname "{bridge}" drop, so one container would reach another')
     if icc and drop_line(bridge, bridge):
         fail(f"{name} has icc true in APPS_NETWORKS, and the namespace's table drops what passes within {bridge}"
-             " - the containers meant to talk there could not")
+             ", so the containers meant to talk there could not")
 for a in bridges:
     for b in bridges:
         if a != b and not drop_line(a, b):
@@ -1265,7 +1265,7 @@ mounted = set()
 for name, s in sorted(services.items()):
     where = f"service {name}"
     if s.get("container_name") != f"apps-{name}":
-        fail(f"{where} is named {s.get('container_name')!r}, not apps-{name} - smoke.sh, backup.sh and the docs find"
+        fail(f"{where} is named {s.get('container_name')!r}, not apps-{name}: smoke.sh, backup.sh and the docs find"
              " each container by that name")
     mode = s.get("network_mode")
     if not mode and (not s.get("networks") or "default" in s.get("networks", {})):
@@ -1276,7 +1276,7 @@ for name, s in sorted(services.items()):
         gname = (networks.get(net) or {}).get("name")
         if gname in EGRESS and name not in EGRESS[gname]:
             fail(f"{where} joins {gname}, the network with a way out, only " + " and ".join(sorted(EGRESS[gname]))
-                 + " fetch anything themselves; a service that starts no connection goes on apps_ingress")
+                 + " fetch anything themselves: a service that starts no connection goes on apps_ingress")
     if "no-new-privileges:true" not in (s.get("security_opt") or []):
         fail(f"{where} lacks no-new-privileges")
     # A PID limit, at most 2048, so a fork bomb or a thread leak in one
@@ -1322,7 +1322,7 @@ for name, s in sorted(services.items()):
         health = HEALTH.search(test)
         targets = {int(p.get("target") or 0) for p in s["ports"]}
         if not health or int(health.group(1)) not in targets:
-            fail(f"{where}'s healthcheck asks no port it publishes as http://localhost:PORT/PATH - the gateway's"
+            fail(f"{where}'s healthcheck asks no port it publishes as http://localhost:PORT/PATH: the gateway's"
                  " Uptime Kuma reads it there, and asks the published port at the same path")
     # An exact release names its version whole, major.minor.patch. A shorter
     # tag (alpine:3.24, gluetun:v3) is an alias that moves with each release.
@@ -1386,7 +1386,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} keeps {target} in a named volume, which backup.sh never archives")
         elif kind == "bind" and config_root and within(source, config_root):
             if not within(source, os.path.join(config_root, name)):
-                fail(f"{where} mounts {shown(source)} - each service mounts its own tree in CONFIG_ROOT and nothing"
+                fail(f"{where} mounts {shown(source)}: each service mounts its own tree in CONFIG_ROOT and nothing"
                      " else of it")
             elif os.path.normpath(source) not in dirs:
                 fail(f"{where} mounts {shown(source)}, which apps_dirs in scripts/lib.sh does not list: host-prep.sh"
@@ -1396,15 +1396,15 @@ for name, s in sorted(services.items()):
             if not v.get("read_only"):
                 fail(f"{where} mounts {shown(source)} writable: it could rewrite the repository's configuration for itself")
         elif kind != "tmpfs":
-            fail(f"{where} mounts {shown(source) if source else kind} at {target} - nothing but its own tree in"
+            fail(f"{where} mounts {shown(source) if source else kind} at {target}: nothing but its own tree in"
                  f" CONFIG_ROOT and its configuration from config/static/{name}")
     env = s.get("environment") or {}
     for key, (want, why) in PINS.get(name, {}).items():
         if env.get(key) != want:
-            fail(f"{name}'s {key} is {repr(env[key]) if key in env else 'unset'}, not {want!r} - {why}")
+            fail(f"{name}'s {key} is {repr(env[key]) if key in env else 'unset'}, not {want!r}: {why}")
     for key, why in ABSENT.get(name, {}).items():
         if key in env:
-            fail(f"{name} sets {key} - {why}")
+            fail(f"{name} sets {key}: {why}")
     for net, cfg in (s.get("networks") or {}).items():
         addr = (cfg or {}).get("ipv4_address")
         # An undeclared network has failed above, and has no range to hold it to.
@@ -1423,7 +1423,7 @@ for name, files in CONFIG_FILES.items():
     for path, target in files:
         if not any(v.get("target") == target and v.get("read_only") and
                    os.path.realpath(v.get("source") or "") == os.path.realpath(path) for v in vols):
-            fail(f"{name} does not mount {path} read-only at {target} - the file validate.sh checks would not be the one"
+            fail(f"{name} does not mount {path} read-only at {target}: the file validate.sh checks would not be the one"
                  " it reads")
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")
@@ -1446,12 +1446,12 @@ else:
     rates = str((its.get("currency-converter") or {}).get("url") or "")
     langs = str((its.get("ocr-image") or {}).get("lang-url") or "")
     if not rates.startswith("https://") or "jsdelivr" in rates.lower():
-        fail(f"IT-Tools' currency rates come from {rates or 'jsDelivr, its default'} - name the dataset's Cloudflare"
+        fail(f"IT-Tools' currency rates come from {rates or 'jsDelivr, its default'}: name the dataset's Cloudflare"
              " copy, https://latest.currency-api.pages.dev/")
     if not langs or re.match(r"(?i)[a-z][a-z0-9+.-]*:|//", langs):
-        fail(f"IT-Tools' OCR languages come from {langs or 'jsDelivr, its default'} - name a path on this VM")
+        fail(f"IT-Tools' OCR languages come from {langs or 'jsDelivr, its default'}: name a path on this VM")
     if not hidden.search("/short-urls-expander"):
-        fail("IT-Tools shows its Short URL expander, which sends what it fetches through cors.outils-libre.org -"
+        fail("IT-Tools shows its Short URL expander, which sends what it fetches through cors.outils-libre.org:"
              " exclude ^/short-urls-expander$ in tools-filter.json")
     for shown in ("/my-ip", "/currency-converter", "/ocr-image"):
         if hidden.search(shown):

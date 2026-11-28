@@ -252,8 +252,8 @@ try:
         else:
             print("SET   Jellyfin's transcoding to NVENC (%s)" % ", ".join(wrong))
 except urllib.error.HTTPError as exc:
-    hint = {401: " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
-            503: " - Jellyfin is still starting: run this again once make ps shows it healthy"}
+    hint = {401: ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+            503: ". Jellyfin is still starting: run this again once make ps shows it healthy"}
     print("FAIL  Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
     print("FAIL  Jellyfin's API could not be used: %s" % exc)

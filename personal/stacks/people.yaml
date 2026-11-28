@@ -113,7 +113,7 @@ services:
     # Ingress: nothing Monica does needs the internet but its mail.
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for its
-      # mail - SMTP submission and the DNS to find the server - can never
+      # mail (SMTP submission and the DNS to find the server) can never
       # fall to another container.
       ingress:
         ipv4_address: 172.29.2.14

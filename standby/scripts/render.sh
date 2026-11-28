@@ -37,7 +37,7 @@ export VM_HOSTS VM_CLIENT_IPS
 # because Squid drops privileges and could not read a root-owned 0600 file.
 is_secret() {
   # This is the gateway's render.sh. Only VARS and this function may differ
-  # from it: the gateway's make validate compares the rest byte for byte -
+  # from it: the gateway's make validate compares the rest byte for byte,
   # so the header above still names the gateway's callers. Here they are
   # firewall-setup.sh, failover-setup.sh and validate.sh. Nothing the standby
   # renders carries a credential.

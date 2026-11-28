@@ -49,8 +49,8 @@ services:
     environment:
       TZ: ${TZ:?TZ must be set in .env}
       # Memory. AdGuard v1.0.0 builds a second filter engine beside the first
-      # on every list refresh and every filtering write - the gateway's sync
-      # makes some - and at Go's default GOGC of 100 that peak is about three
+      # on every list refresh and every filtering write (the gateway's sync
+      # makes some), and at Go's default GOGC of 100 that peak is about three
       # times the steady heap. GOGC 20 takes about a third off the peak, for
       # some CPU during the rebuild.
       GOGC: "20"

@@ -64,8 +64,8 @@ services:
       - "auth.${DOMAIN}:${PI_LAN_IP}"
     networks:
       # Fixed, outside the dynamic range, so the firewall's one exception for
-      # ingress to the Pi - this server's code exchange with Authentik on its
-      # 443 - can never fall to another container.
+      # ingress to the Pi (this server's code exchange with Authentik on its
+      # 443) can never fall to another container.
       ingress:
         ipv4_address: 172.29.2.10
       # Fixed on apps as well, where the household job finds it by this

@@ -92,7 +92,7 @@ fi
 
 # Two names the AdGuard DNS filter AND HaGeZi Multi both carry as exact rules
 # (checked 2026-09-05: ||pagead2.googlesyndication.com^ and ||adnxs.com^ in
-# both). ad.doubleclick.net was the first choice and is NOT on HaGeZi Multi -
+# both). ad.doubleclick.net was the first choice and is NOT on HaGeZi Multi:
 # only the AdGuard DNS filter's ||doubleclick.net^ covers it, so one list
 # dropping it would have read as filtering being off. Override with
 # BLOCKED_PROBES="a.example b.example" if your lists differ.

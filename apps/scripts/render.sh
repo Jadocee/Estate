@@ -15,8 +15,8 @@
 #   own, keep or drop the lines between. They do not nest.
 set -eu
 
-SRC="${RENDER_SRC:?RENDER_SRC must name the templates directory - run me through render_trees}"
-OUT="${RENDER_OUT:?RENDER_OUT must name the output directory - run me through render_trees}"
+SRC="${RENDER_SRC:?RENDER_SRC must name the templates directory: run me through render_trees}"
+OUT="${RENDER_OUT:?RENDER_OUT must name the output directory: run me through render_trees}"
 TREES="${RENDER_TREES:-nftables}"
 
 # Adding a ${VAR} to a template requires adding it here. validate.sh fails

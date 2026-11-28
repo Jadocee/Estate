@@ -1,11 +1,11 @@
-// converge [--check]: holds both budgets to the model. It creates what a
-// budget lacks: the IOU account, on budget. The Shared group and the
-// categories config/static/household/categories.txt lists. Rules S, G and T -
-// and puts back a rule of its own that someone changed. It deletes nothing,
-// and never touches a rule, account or category it did not make: anything in
-// the way is reported for a person to settle, a rule of its own changed past
-// recognising among it (model.js). --check reports the same and changes
-// nothing, exiting non-zero on any difference.
+// converge [--check]: holds both budgets to the model. It creates what a budget
+// lacks: the IOU account, on budget, the Shared group and the categories
+// config/static/household/categories.txt lists, and rules S, G and T. It puts
+// back a rule of its own that someone changed. It deletes nothing, and never
+// touches a rule, account or category it did not make: anything in the way is
+// reported for a person to settle, a rule of its own changed past recognising
+// among it (model.js). --check reports the same and changes nothing, exiting
+// non-zero on any difference.
 
 import * as log from './log.js';
 import { SHARED_GROUP, iouName } from './config.js';

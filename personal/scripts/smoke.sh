@@ -293,7 +293,7 @@ else
         all_closed "${net} reaches no host at home from a dynamic address: not the Pi's 443, 3128 or 80" \
           "${net} opened, from a dynamic address, a connection into the LAN" "${home[@]}"
       else
-        bad "${net} cannot resolve through ${DNS_SERVERS} - the LAN check has no control"
+        bad "${net} cannot resolve through ${DNS_SERVERS}: the LAN check has no control"
       fi
     else
       all_closed "${net} has no way out: not the internet, not DNS, not the Pi" \
@@ -718,7 +718,7 @@ else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
   if [[ -n "${heard}" ]]; then
-    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+    bad "IPv6 reaches the LAN from this VM: $(paste -sd ' ' <<<"${heard}") answered ff02::1, so Proxmox's firewall for this VM is not in force"
   else
     pass "no LAN host answers this VM over IPv6"
   fi
@@ -771,7 +771,7 @@ fi
 # refuses every night until it is gone: the archive's age would say so only a
 # day later.
 if [[ -e /var/lib/selfhost-personal/restore-unfinished ]]; then
-  bad "a restore has not finished, and backup.sh refuses until it has: $(head -n1 /var/lib/selfhost-personal/restore-unfinished) - run it again (docs/05-operations.md, Backups)"
+  bad "a restore has not finished, and backup.sh refuses until it has: $(head -n1 /var/lib/selfhost-personal/restore-unfinished). Run it again (docs/05-operations.md, Backups)"
 else
   pass "no restore is left unfinished"
 fi
@@ -832,8 +832,8 @@ stray=()
 for t in "${unwanted[@]}"; do
   [[ "$(systemctl is-active "${t}.timer" 2>/dev/null)" == active ]] && stray+=("${t}.timer")
 done
-(( ${#idle[@]} )) && bad "timers .env asks for are not enabled and waiting: $(listed "${idle[@]}") - sudo ./scripts/schedule.sh"
-(( ${#stray[@]} )) && bad "timers .env does not ask for are active: $(listed "${stray[@]}") - sudo ./scripts/schedule.sh"
+(( ${#idle[@]} )) && bad "timers .env asks for are not enabled and waiting: $(listed "${idle[@]}"): sudo ./scripts/schedule.sh"
+(( ${#stray[@]} )) && bad "timers .env does not ask for are active: $(listed "${stray[@]}"): sudo ./scripts/schedule.sh"
 (( ${#idle[@]} + ${#stray[@]} )) || pass "the timers .env asks for are enabled and waiting, and no other: $(listed "${want[@]}")"
 
 # The household mirror's last run. A run in progress is waited for, up to its

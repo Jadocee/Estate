@@ -280,28 +280,28 @@ check(dns.get("upstream_dns") == ["172.28.1.53:53"],
       "public bootstrap servers, never a network's name service" % json.dumps(dns.get("upstream_dns")))
 check(dns.get("cache_ttl_min") == 0,
       "cache_ttl_min is 0, so the TTL-0 probes are never answered from cache",
-      "cache_ttl_min is %r, not 0 - a dead Unbound would still pass keepalived's probe"
+      "cache_ttl_min is %r, not 0: a dead Unbound would still pass keepalived's probe"
       % dns.get("cache_ttl_min"))
 check(dns.get("cache_optimistic") is False,
       "cache_optimistic is off",
-      "cache_optimistic is %s - AdGuard serves expired answers, so a dead Unbound looks alive"
+      "cache_optimistic is %s: AdGuard serves expired answers, so a dead Unbound looks alive"
       % json.dumps(dns.get("cache_optimistic")))
 check(dns.get("ratelimit_subnet_len_ipv4") == 32,
       "ratelimit_subnet_len_ipv4 is 32, so each device has its own rate limit",
-      "ratelimit_subnet_len_ipv4 is %r, not 32 - every device in that prefix shares one budget, and "
+      "ratelimit_subnet_len_ipv4 is %r, not 32: every device in that prefix shares one budget, and "
       "DNS goes intermittent for all of them once this standby serves the LAN"
       % dns.get("ratelimit_subnet_len_ipv4"))
 check(filtering.get("enabled") is True,
       "filtering is enabled",
-      "filtering is disabled - nothing is blocked, and the *.%s rewrite is switched off with it" % domain)
+      "filtering is disabled: nothing is blocked, and the *.%s rewrite is switched off with it" % domain)
 check(rw_settings.get("enabled") is True,
       "DNS rewrites are enabled",
-      "DNS rewrites are disabled - *.%s resolves to the public record" % domain)
+      "DNS rewrites are disabled: *.%s resolves to the public record" % domain)
 wildcard = [r for r in (rw_list or []) if str(r.get("domain", "")).lower().rstrip(".") == "*." + domain
             and r.get("answer") == pi and r.get("enabled") is not False]
 check(bool(wildcard),
       "the rewrite *.%s -> %s is present" % (domain, pi),
-      "no enabled rewrite *.%s -> %s - internal names resolve publicly from here until "
+      "no enabled rewrite *.%s -> %s: internal names resolve publicly from here until "
       "adguard-setup.sh or the gateway's next sync puts it back" % (domain, pi))
 
 # The lists this standby owns. Everything is held in memory twice while a list
@@ -314,17 +314,17 @@ a_rules = sum(int(f.get("rules_count") or 0) for f in allows)
 total = b_rules + a_rules
 check(total <= BUDGET,
       "%d rules loaded (blocklists %d, allowlists %d), within the %d budget" % (total, b_rules, a_rules, BUDGET),
-      "%d rules loaded (blocklists %d, allowlists %d), over the %d budget - a filter rebuild can "
+      "%d rules loaded (blocklists %d, allowlists %d), over the %d budget: a filter rebuild can "
       "exceed sb-adguardhome's memory limit and kill it while it serves the LAN" % (total, b_rules, a_rules, BUDGET))
 check(b_rules > 0,
       "%d enabled blocklist(s) hold rules" % len(blocks),
-      "no enabled blocklist holds any rules - the lists never downloaded, or none is enabled, so "
+      "no enabled blocklist holds any rules: the lists never downloaded, or none is enabled, so "
       "nothing is blocked while this standby serves")
 default = [f for f in blocks if str(f.get("url", "")).rstrip("/").endswith("/filter_1.txt")]
 check(not default,
       "AdGuard's default filter_1 is not enabled",
-      "AdGuard's default filter_1 is enabled (%d rules) - it is outside the memory budget; "
-      "adguard-setup.sh disables it" % sum(int(f.get("rules_count") or 0) for f in default))
+      "AdGuard's default filter_1 is enabled (%d rules): it is outside the memory budget, "
+      "and adguard-setup.sh disables it" % sum(int(f.get("rules_count") or 0) for f in default))
 # Nothing else compares this standby's blocklists: the gateway's sync never
 # pushes them and its divergence guard never reads them. A list added with this
 # AdGuard's password, which the gateway's .env holds too: can answer any name
@@ -340,15 +340,15 @@ else:
                    if f not in default and str(f.get("url", "")) not in named)
     check(not stray,
           "every enabled blocklist but filter_1 is one config/static/adguard/filters.tsv names",
-          "enabled blocklist(s) that config/static/adguard/filters.tsv does not name: %s - added on this "
-          "AdGuard, not by adguard-setup.sh; remove it in the UI (ssh -L), or name it in filters.tsv"
+          "enabled blocklist(s) that config/static/adguard/filters.tsv does not name: %s. Added on this "
+          "AdGuard, not by adguard-setup.sh: remove it in the UI (ssh -L), or name it in filters.tsv"
           % ", ".join(stray))
 
 # The settings this standby owns: a short query log on an SD card, and neither
 # log nor statistics filled with keepalived's probe every two seconds.
 check(querylog.get("interval") == QUERYLOG_MS,
       "the query log keeps 6 hours",
-      "the query log keeps %r ms, not %d (6 h) - on an SD card that is wear for nothing"
+      "the query log keeps %r ms, not %d (6 h): on an SD card that is wear for nothing"
       % (querylog.get("interval"), QUERYLOG_MS))
 probes = {"vrrp-probe." + domain, "alive.gw-health"}
 for label, does, doesnt, cfg in (("the query log", "ignores", "does not ignore", querylog),
@@ -357,7 +357,7 @@ for label, does, doesnt, cfg in (("the query log", "ignores", "does not ignore",
     missing = sorted(probes - ignored)
     check(not missing and cfg.get("ignored_enabled") is not False,
           "%s %s both probe names" % (label, does),
-          "%s %s %s - keepalived's probe lands there every two seconds"
+          "%s %s %s: keepalived's probe lands there every two seconds"
           % (label, doesnt, " or ".join(missing) or "the probe names (ignored_enabled is false)"))
 
 # The certificate the gateway's sync pins, which adguard-setup.sh makes. The
@@ -370,7 +370,7 @@ check(tls.get("enabled") is True and tls.get("port_https") == HTTPS_PORT
       "AdGuard's API answers HTTPS on %d, with plain DNS on and no DoT, DoQ, DNSCrypt or forced "
       "redirect" % HTTPS_PORT,
       "AdGuard's TLS settings are not adguard-setup.sh's (enabled %s, port_https %s, DoT %s, DoQ %s, "
-      "DNSCrypt %s, force_https %s, serve_plain_dns %s) - make adguard puts them back"
+      "DNSCrypt %s, force_https %s, serve_plain_dns %s): make adguard puts them back"
       % tuple(json.dumps(tls.get(k)) for k in ("enabled", "port_https", "port_dns_over_tls",
                                                "port_dns_over_quic", "port_dnscrypt", "force_https",
                                                "serve_plain_dns")))
@@ -382,7 +382,7 @@ except OSError:
     kept = ""
 check(kept and kept == served,
       "tls/adguard.crt is the certificate AdGuard serves",
-      "tls/adguard.crt %s - make adguard writes it from what AdGuard serves, and the gateway must "
+      "tls/adguard.crt %s: make adguard writes it from what AdGuard serves, and the gateway must "
       "hold that one" % ("is missing" if not kept else "differs from the certificate AdGuard serves"))
 try:
     left = (datetime.datetime.fromisoformat(str(tls.get("not_after")).replace("Z", "+00:00"))
@@ -391,7 +391,7 @@ except ValueError:
     left = None
 check(left is not None and left >= RENEW_DAYS,
       "the certificate is valid for %s more days" % left,
-      "the certificate %s - renew it with make adguard, then copy tls/adguard.crt to the gateway's "
+      "the certificate %s: renew it with make adguard, then copy tls/adguard.crt to the gateway's "
       "STANDBY_ADGUARD_CERT; its sync stops at expiry"
       % ("has no readable expiry" if left is None else
          "expired %d days ago" % -left if left < 0 else "expires in %d days" % left))
@@ -407,7 +407,7 @@ if "BEGIN CERTIFICATE" in kept:
         refused = exc
     check(refused is None,
           "a TLS handshake with %s:%d verifies against tls/adguard.crt alone" % (standby, HTTPS_PORT),
-          "a TLS handshake with %s:%d, trusting tls/adguard.crt alone, failed: %s - the gateway's sync "
+          "a TLS handshake with %s:%d, trusting tls/adguard.crt alone, failed: %s, and the gateway's sync "
           "fails the same way" % (standby, HTTPS_PORT, refused))
 print("DONE")
 AGHPY

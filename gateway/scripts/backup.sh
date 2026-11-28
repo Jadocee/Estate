@@ -198,7 +198,7 @@ fi
 pm exec gw-authentik-postgres \
   pg_dump --clean --if-exists -U authentik -d authentik | gzip > "${OUT}/authentik.sql.gz"
 
-# The major that wrote the dump. pg_dump output replays forward, never back -
+# The major that wrote the dump. pg_dump output replays forward, never back:
 # 18's sets transaction_timeout, which 16 rejects, so restore.sh can refuse a
 # dump from a newer major before it stops anything.
 pg_version="$(pm exec gw-authentik-postgres psql -tAX -U authentik -d authentik -c 'show server_version_num')"
@@ -232,7 +232,7 @@ fi
 # (docs/05-router.md §11). The export holds the router's admin credentials and
 # the WAN login, so a plaintext one is refused, and the newest encrypted one
 # rides along with every backup and so leaves the device with it.
-ROUTER_STATE='none - export it by hand (docs/05-router.md §11)'
+ROUTER_STATE='none: export it by hand (docs/05-router.md §11)'
 newest=""
 plain=""
 for f in "${DEST}/router"/*; do

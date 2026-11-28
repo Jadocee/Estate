@@ -189,8 +189,8 @@ systemctl enable --now systemd-networkd
 networkctl reload
 
 # networkd's own address has an infinite lifetime. One still left from a DHCP
-# lease does not. A file that lost to another .network for ${LAN_IF} - netplan
-# renders them too: would leave the lease in place, so this waits for the
+# lease does not. A file that lost to another .network for ${LAN_IF} (netplan
+# renders them too) would leave the lease in place, so this waits for the
 # static address and route rather than trusting the reload.
 applied=0
 for _ in $(seq 1 20); do
@@ -216,7 +216,7 @@ nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
 echo
-echo "Ruleset and addressing applied. Verify from another terminal NOW -"
+echo "Ruleset and addressing applied. Verify from another terminal NOW:"
 echo "SSH to ${STANDBY_LAN_IP} from ADMIN_SUBNET, and that this host still reaches the internet."
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then

@@ -188,7 +188,7 @@ step_stack() {
   # would then live in .env, and the gateway's sign-in already keeps the
   # page to the household. From this host the published port is reached
   # through loopback's accept, and directly, as smoke.sh reaches it:
-  # a proxy in the operator's environment. The Pi's Squid, say, set for apt -
+  # a proxy in the operator's environment (the Pi's Squid, say, set for apt)
   # would answer in ConvertX's place, and the window would pass unsaid.
   if profile_on convert; then
     local answer

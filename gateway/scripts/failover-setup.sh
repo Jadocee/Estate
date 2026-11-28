@@ -191,8 +191,8 @@ install -m 0755 -o root -g root "${ROOT}/config/static/keepalived/dns-health.sh"
 # into place only once it passes, so a bad render never replaces a good file.
 # The test needs both: it resolves the interface and runs the script checks.
 #
-# In a PID namespace of its own, because keepalived before 2.2.8 - bookworm
-# ships 2.2.7 - kills its own config test whenever a script runs as
+# In a PID namespace of its own, because keepalived before 2.2.8 (bookworm
+# ships 2.2.7) kills its own config test whenever a script runs as
 # script_user: it compares getppid() with a main_pid the test never sets
 # (upstream aae8e910), and exits 143 having printed nothing. With its parent
 # outside the namespace getppid() is 0 and matches, so the whole test runs, on

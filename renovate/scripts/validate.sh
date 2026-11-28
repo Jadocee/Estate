@@ -100,7 +100,7 @@ fi
 
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
-  fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
+  fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" RENOVATE_TOKEN_FORM="${RENOVATE_TOKEN_FORM}" \
           python3 -I - .env .env.example <<'VALUES'
 import ipaddress, os, re, sys

@@ -180,8 +180,8 @@ services:
     environment:
       <<: *lsio-env
       # Forms authentication, always. DisabledForLocalAddresses would exempt
-      # every private source, and on this VM every request - Traefik's and
-      # every Pi container's alike - arrives from PI_LAN_IP.
+      # every private source, and on this VM every request (Traefik's and
+      # every Pi container's alike) arrives from PI_LAN_IP.
       PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?PROWLARR_API_KEY must be set in .env}
       PROWLARR__AUTH__METHOD: Forms
       PROWLARR__AUTH__REQUIRED: Enabled
@@ -379,7 +379,7 @@ services:
       # All-in-one: Postgres, Redis, uWSGI and a websocket server inside the
       # container, each listening on every interface of the namespace.
       # config/static/gluetun/post-rules.txt refuses them to anything but
-      # loopback, which every member of the namespace still shares - the price
+      # loopback, which every member of the namespace still shares, the price
       # of keeping IPTV in the tunnel, recorded in AGENTS.md.
       DISPATCHARR_ENV: aio
       # Postgres takes this at its first start. The image's default is 'secret'.

@@ -84,7 +84,7 @@ fi
 
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
-  fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
+  fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" \
           python3 - .env <<'VALUES'
 import ipaddress, os, re, shutil, sys
@@ -153,7 +153,7 @@ for k in ("PUID", "PGID"):
     if not re.fullmatch(r"[1-9][0-9]{2,5}", env.get(k, "")):
         fail(f"{k} must be a numeric ID of 100 or more, not root's")
 if env.get("UMASK") not in ("002", "022", "027", "007"):
-    fail(f"UMASK={env.get('UMASK')!r} - use 002, so the stack's group can write what any member writes")
+    fail(f"UMASK={env.get('UMASK')!r}: use 002, so the stack's group can write what any member writes")
 for k in ("DATA_ROOT", "CONFIG_ROOT", "BACKUP_DEST"):
     v = env.get(k, "")
     if v and (not v.startswith("/") or v.rstrip("/") in ("", "/srv", "/mnt", "/home", "/var")):
@@ -171,8 +171,8 @@ if dest and data and within(dest, data):
 # backup.sh's prune, the drill's choice and the sweep of a killed run's files
 # each list it with find, which does not follow a link it starts from.
 if dest and os.path.islink(dest.rstrip("/")):
-    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it - "
-         "name the directory it points to")
+    fail(f"BACKUP_DEST={dest!r} is a link: the prune, the drill and the sweep would find nothing in it. "
+         "Name the directory it points to")
 if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
     fail("BACKUP_KEEP must be a positive number of archives")
 # An age recipient is bech32: a mistyped character fails its checksum, which
@@ -241,7 +241,7 @@ for s in filter(None, (x.strip() for x in env.get("FIREWALL_OUTBOUND_SUBNETS", "
         fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s!r} is not a network")
         continue
     if net.prefixlen != 32:
-        fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is not a /32 - a download client gets one host, never a range")
+        fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is not a /32: a download client gets one host, never a range")
     if pi and pi in net or any(r in net for r in resolvers):
         fail(f"FIREWALL_OUTBOUND_SUBNETS entry {s} is a resolver: the namespace would have a DNS path outside the tunnel")
 
@@ -309,7 +309,7 @@ if "janitorr" in profiles:
     need += ["JELLYSTAT_API_KEY"] if "stats" in profiles else []
     lacking = [k for k in need if not env.get(k)]
     if lacking:
-        fail("the janitorr profile needs " + ", ".join(lacking) + " - each is created in its app after a first start")
+        fail("the janitorr profile needs " + ", ".join(lacking) + ": each is created in its app after a first start")
     if env.get("JANITORR_DRY_RUN") == "false":
         note("Janitorr is live: it deletes media on the schedule in config/templates/janitorr")
 if env.get("AUTHENTIK_LDAP_TOKEN"):
@@ -336,7 +336,7 @@ if sso and env.get("JELLYFIN_SSO_USER_GROUP") == env.get("JELLYFIN_SSO_ADMIN_GRO
 if "homarr" in profiles:
     lacking = [k for k in ("HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET") if not env.get(k)]
     if lacking:
-        fail("the homarr profile needs " + ", ".join(lacking) + " - the client the gateway's access.yaml declares,"
+        fail("the homarr profile needs " + ", ".join(lacking) + ": the client the gateway's access.yaml declares,"
              " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
     if not env.get("HOMARR_API_KEY"):
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
@@ -347,7 +347,7 @@ if "homarr" in profiles:
 if "qui" in profiles:
     lacking = [k for k in ("QUI_SESSION_SECRET", "QUI_USER", "QUI_PASSWORD") if not env.get(k)]
     if lacking:
-        fail("the qui profile needs " + ", ".join(lacking) + " - host-prep.sh writes qui's secret from the first,"
+        fail("the qui profile needs " + ", ".join(lacking) + ": host-prep.sh writes qui's secret from the first,"
              " and qui-account.sh makes its account from the others; ./scripts/setup.sh --only env generates the"
              " secret and the password")
     if env.get("QUI_USER") and env["QUI_USER"] != env["QUI_USER"].strip():
@@ -367,7 +367,7 @@ if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
 if "logs" in profiles:
     lacking = [k for k in ("DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY") if not env.get(k)]
     if lacking:
-        fail("the logs profile needs " + " and ".join(lacking) + " - the gateway's pair, copied from its .env,"
+        fail("the logs profile needs " + " and ".join(lacking) + ": the gateway's pair, copied from its .env,"
              " where its scripts/dozzle-pair.sh made it")
 if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
     import base64, binascii, socket, ssl, tempfile, threading, time
@@ -405,7 +405,7 @@ if env.get("DOZZLE_AGENT_CERT") or env.get("DOZZLE_AGENT_KEY"):
                     "%Y-%m-%d", time.gmtime(until))
             elif not problem and start > time.time():
                 problem = ("is valid only from %s UTC, and this host's clock reads %s UTC: until then each end refuses"
-                           " it - timedatectl shows whether this clock or the gateway's is wrong" % (
+                           " it, and timedatectl shows whether this clock or the gateway's is wrong" % (
                                time.strftime("%Y-%m-%d %H:%M", time.gmtime(start)),
                                time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
             if not problem:
@@ -580,7 +580,7 @@ if (conf.get("webserver") or {}).get("listen_addr") != "":
     sys.exit("has no empty [webserver] listen_addr: Unpackerr would serve its API on 0.0.0.0:5656, its configuration"
              " and the *arrs' keys behind it, and log a new password at every start")
 if conf.get("keep_history") != 0:
-    sys.exit("keeps history, keep_history not 0 - Unpackerr would write it beside the read-only /config at every"
+    sys.exit("keeps history, keep_history not 0: Unpackerr would write it beside the read-only /config at every"
              " extract")
 TOML
 )" || bad "unpackerr.conf ${toml_out} once rendered ${label}"
@@ -704,7 +704,7 @@ said = [s for s in said + [" ".join("".join(now).split())] if s]
 head, block = ["table inet media", "delete table inet media"], "table inet media { ... }"
 if said[:2] != head or len(said) < 3 or set(said[2:]) != {block}:
     print("FAIL the rendered firewall must replace table inet media and do nothing else: table inet media,"
-          " delete table inet media, then the table - and it reads: " + "; ".join(said))
+          " delete table inet media, then the table, and it reads: " + " | ".join(said))
 else:
     print("OK the firewall's file replaces table inet media and touches no other table")
 ONETABLE
@@ -935,7 +935,7 @@ got = spans("private")
 held = sorted(ipaddress.collapse_addresses(p for lo, hi in got or [] for p in ipaddress.summarize_address_range(lo, hi)))
 if held != sorted(ipaddress.collapse_addresses(RESERVED)):
     fail(f"the firewall's set private holds {listed(got or [])}, not the reserved ranges Proxmox's firewall leaves out of"
-         " the internet - what media_direct and podman0 may reach, and the tunnel may not, is home everywhere else")
+         " the internet: what media_direct and podman0 may reach, and the tunnel may not, is home everywhere else")
 
 # The input chain: what reaches the VM itself.
 ICMP = {"echo-request", "destination-unreachable", "time-exceeded"}
@@ -1112,7 +1112,7 @@ for key, way in (("iifname", "sends"), ("oifname", "is sent")):
              and set(m) == {f"meta {key}"} and m[f"meta {key}"][0] == "!="]
     covering = [i for i in drops if order[i][2][f"meta {key}"][1] <= named]
     if not drops:
-        fail(f"the firewall's forward chain has no drop of what an undeclared bridge {way} - a network made by"
+        fail(f"the firewall's forward chain has no drop of what an undeclared bridge {way}: a network made by"
              " hand would carry traffic none of these rules has seen")
         continue
     if not covering:
@@ -1138,11 +1138,11 @@ for i in sorted(defeats):
     fail(f"the firewall's forward chain accepts, ahead of the drop of {'. Of '.join(what)}: {show(r)}")
 if not out:
     out.append(f"OK the firewall holds its shape: the VM answers SSH from the Pi and ADMIN_SUBNET alone, and hears"
-               f" IPv6 echo replies on {lan}; {lan} reaches a container from the Pi alone, and no container reaches"
-               " a published port; media_vpn sends the tunnel alone; media_direct and podman0 reach DNS_SERVERS"
-               " and the internet and no other host at home, podman0 no container; no network reaches another, and"
-               " media_apps and media_db reach within; the Pi's 443 from fixed addresses alone; an undeclared"
-               " bridge, nothing; and the file makes no other table")
+               f" IPv6 echo replies on {lan}. {lan} reaches a container from the Pi alone, and no container reaches"
+               " a published port. media_vpn sends the tunnel alone. media_direct and podman0 reach DNS_SERVERS"
+               " and the internet and no other host at home, podman0 no container. No network reaches another, and"
+               " media_apps and media_db reach within. The Pi's 443 is reached from fixed addresses alone, an"
+               " undeclared bridge reaches nothing, and the file makes no other table")
 print("\n".join(out))
 SHAPE
 )" || shape="FAIL the check stopped on the error above, so the firewall's shape was NOT checked"
@@ -1197,7 +1197,7 @@ want = {"enable": ("1", "the firewall is off"), "dhcp": ("0", "DHCP passes, for 
         "policy_out": ("DROP", "what no rule admits leaves the VM")}
 for key, (value, why) in want.items():
     if options.get(key) != value:
-        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value} - {why}")
+        fail(f"the Proxmox file sets {key}: {options.get(key)} rather than {value}: {why}")
 if sections.get("IPSET ipfilter-net0") != [str(vm)]:
     fail(f"ipfilter-net0 is {sections.get('IPSET ipfilter-net0')}, not VM_MEDIA_HOST alone: the VM may send as another address")
 
@@ -1346,9 +1346,9 @@ if groups["wrong"]:
     fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
     out.extend("FAIL   " + w for w in groups["wrong"][:12])
 elif not out:
-    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows: in, the Pi and "
-               f"ADMIN_SUBNET's SSH and ping; out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
-               f"internet; nothing over IPv6, nothing sent as another address, and so whatever the policies read")
+    out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows. In, the Pi and "
+               f"ADMIN_SUBNET's SSH and ping. Out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
+               f"internet. Nothing over IPv6, nothing sent as another address, and so whatever the policies read")
 print("\n".join(out))
 PVEWALK
 )"
@@ -1449,7 +1449,7 @@ arrs = {"sonarr": "SONARR", "radarr": "RADARR", "lidarr": "LIDARR", "prowlarr": 
 tunnelled = set(os.environ["TUNNELLED"].split())
 for name in sorted(tunnelled - namespace):
     fail(f"service {name} talks to indexers, trackers or providers and is not in gluetun's namespace"
-         " - it would reach them outside the tunnel" if name in services
+         ", so it would reach them outside the tunnel" if name in services
          else f"MEDIA_TUNNELLED in scripts/lib.sh names {name}, which no stack declares")
 for name in sorted(namespace - tunnelled):
     fail(f"service {name} is in gluetun's namespace but not in MEDIA_TUNNELLED in scripts/lib.sh")
@@ -1494,7 +1494,7 @@ except OSError as exc:
 else:
     if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
         fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
-             " 156.0.8078.108-1~deb12u1 - its build and check-tags.sh read it")
+             " 156.0.8078.108-1~deb12u1: its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.
@@ -1507,7 +1507,7 @@ else:
     named = re.findall(r"\bicon:\s*\"?([^\s\",}]+)", declaration)
     for icon in sorted(set(named) - served):
         fail(f"config/static/homarr/dashboard.yaml names the icon {icon}, which images/homarr/Dockerfile does not fetch"
-             " - an icon is one Homarr serves itself, at /icons/")
+             ": an icon is one Homarr serves itself, at /icons/")
     if "jsdelivr" in re.sub(r"(?m)(^|\s)#.*$", r"\1", declaration).lower():
         fail("config/static/homarr/dashboard.yaml names jsDelivr outside its comments")
 
@@ -1535,10 +1535,10 @@ for name, s in sorted(services.items()):
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
     if name != "gluetun" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
         fail(f"{where} keeps NET_RAW wherever its runtime's defaults hold it: it could craft packets on every network"
-             " it shares; drop ALL, or NET_RAW")
+             " it shares: drop ALL, or NET_RAW")
     for c in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
         if (name, c) != ("gluetun", "NET_ADMIN"):
-            fail(f"{where} adds {c} - a compromised container could reach past itself, into the network or the host;"
+            fail(f"{where} adds {c}: a compromised container could reach past itself, into the network or the host."
                  " gluetun's NET_ADMIN, for its firewall, is the one such grant")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, and for Jellyfin from 12, whose releases have
@@ -1596,14 +1596,14 @@ for name, s in sorted(services.items()):
     env = s.get("environment") or {}
     for key, value in env.items():
         if key.endswith("__AUTH__REQUIRED") and value != "Enabled":
-            fail(f"{where} sets {key}={value} - every request here comes from PI_LAN_IP, which is a local address to it")
+            fail(f"{where} sets {key}={value}: every request here comes from PI_LAN_IP, which is a local address to it")
         if key.endswith("__AUTH__METHOD") and value != "Forms":
             fail(f"{where} sets {key}={value}; External would trust the proxy's address, which every container on the Pi also appears as")
     arr = [k for k in env if k.endswith("__AUTH__APIKEY")]
     if name in arrs:
         lacking = [k for k in (f"{arrs[name]}__AUTH__{v}" for v in ("APIKEY", "METHOD", "REQUIRED")) if k not in env]
         if lacking:
-            fail(f"{where} lacks " + ", ".join(lacking) + " - its authentication would be whatever its UI last saved")
+            fail(f"{where} lacks " + ", ".join(lacking) + ", so its authentication would be whatever its UI last saved")
     elif arr and not ({k.replace("APIKEY", "METHOD") for k in arr} <= set(env) and {k.replace("APIKEY", "REQUIRED") for k in arr} <= set(env)):
         fail(f"{where} pins its API key but not its authentication method and requirement")
     if name in namespace:
@@ -1739,7 +1739,7 @@ for k, v in want.items():
     if genv.get(k) != v:
         fail(f"gluetun's {k} is {genv.get(k)!r}, not {v!r}")
 if "DOT" in genv:
-    fail("gluetun sets DOT, a retro alias for DNS_SERVER at v3.41 - use DNS_SERVER")
+    fail("gluetun sets DOT, a retro alias for DNS_SERVER at v3.41: use DNS_SERVER")
 mounts = {v.get("target") for v in gluetun.get("volumes") or []}
 for target in ("/gluetun-auth/config.toml", "/iptables/post-rules.txt"):
     if target not in mounts:
@@ -1752,7 +1752,7 @@ for target in ("/gluetun-auth/config.toml", "/iptables/post-rules.txt"):
 KEY_FILE, KEY_TARGET = "/etc/selfhost-media/wireguard_private_key", "/run/secrets/wireguard_private_key"
 if str(genv.get("WIREGUARD_PRIVATE_KEY") or "").strip():
     fail("gluetun's environment carries WIREGUARD_PRIVATE_KEY, which inspect hands to whoever reads the API, the"
-         f" gateway's Dozzle among them - gluetun reads its key from {KEY_TARGET}")
+         f" gateway's Dozzle among them: gluetun reads its key from {KEY_TARGET}")
 if genv.get("WIREGUARD_PRIVATE_KEY_SECRETFILE") != KEY_TARGET:
     fail(f"gluetun's WIREGUARD_PRIVATE_KEY_SECRETFILE is {genv.get('WIREGUARD_PRIVATE_KEY_SECRETFILE')!r},"
          f" not {KEY_TARGET!r}, where its key is bound")
@@ -1783,14 +1783,14 @@ for name, s in sorted(services.items()):
 role_file = "config/static/gluetun/auth.toml"
 if genv.get("HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE", "{}") != "{}":
     fail(f"gluetun's HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE is {genv['HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE']!r}, not '{{}}'"
-         " - that role would take every route the role file leaves out, stopping the tunnel among them")
+         ": that role would take every route the role file leaves out, stopping the tunnel among them")
 for v in gluetun.get("volumes") or []:
     if v.get("target") != "/gluetun-auth/config.toml":
         continue
     source = v.get("source") or ""
     if os.path.realpath(source) != os.path.realpath(role_file):
         shown = source if os.path.relpath(source).startswith("..") else os.path.relpath(source)
-        fail(f"gluetun's /gluetun-auth/config.toml is {shown}, not {role_file} - its roles decide who may stop the tunnel")
+        fail(f"gluetun's /gluetun-auth/config.toml is {shown}, not {role_file}: its roles decide who may stop the tunnel")
     elif not v.get("read_only"):
         fail(f"gluetun mounts {role_file} writable: it could rewrite the repository's roles for its control server")
 try:
@@ -1801,7 +1801,7 @@ try:
             and roles[0].get("auth") == "none" and roles[0].get("routes") == ["GET /v1/version"]):
         shown = "no role" if roles is None else json.dumps(roles, default=str)[:200]
         fail(f"{role_file} must define one role, with auth \"none\" and the routes [\"GET /v1/version\"] alone, not {shown}"
-             " - any other route it names is open to every member of the namespace, and with no role gluetun opens its"
+             ": any other route it names is open to every member of the namespace, and with no role gluetun opens its"
              " controls, stopping the tunnel among them, to anyone")
 except ImportError:
     fail(f"{role_file} was NOT read: it needs Python 3.11's tomllib")
@@ -1849,7 +1849,7 @@ for dl in ("qbittorrent", "unpackerr", "qui"):
     for source, target, _ in sorted(binds(dl)):
         if (within(source, data_root) or within(data_root, source)) and \
                 (source, target) != (data_root + "/torrents", "/data/torrents"):
-            fail(f"{dl} mounts {named(source)} at {target} - the download side mounts nothing of DATA_ROOT but"
+            fail(f"{dl} mounts {named(source)} at {target}: the download side mounts nothing of DATA_ROOT but"
                  " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
@@ -1875,7 +1875,7 @@ if "unpackerr" in services:
     umask = (services["unpackerr"].get("environment") or {}).get("UMASK")
     if have != want or umask != os.environ["UMASK"]:
         fail(f"unpackerr's entrypoint is {have!r} with UMASK {umask!r}, not {want!r} with .env's"
-             f" {os.environ['UMASK']!r} - under Podman's 0022 its extracts land 0644 and 0755, which no other"
+             f" {os.environ['UMASK']!r}: under Podman's 0022 its extracts land 0644 and 0755, which no other"
              " member of PGID can change")
 # qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
 # gateway's (internal/config/config.go and docs/configuration at v1.37.0).
@@ -1891,19 +1891,19 @@ if "qui" in services:
                          ("QUI__PROBLEM_REPORTS", "false", "its Report a problem would send a report, logs and all,"
                                                           " to bin.getqui.com once an experimental switch is on")):
         if str(qenv.get(k, "")).lower() != want:
-            fail(f"qui's {k} is {qenv[k] if k in qenv else 'unset'}, not {want} - {why}")
+            fail(f"qui's {k} is {qenv[k] if k in qenv else 'unset'}, not {want}: {why}")
     for k in ("QUI__AUTH_DISABLED", "QUI__I_ACKNOWLEDGE_THIS_IS_A_BAD_IDEA", "QUI__AUTH_DISABLED_ALLOWED_CIDRS"):
         if k in qenv:
-            fail(f"qui sets {k} - with its own sign-in off, anything that sends from PI_LAN_IP, the Pi's"
+            fail(f"qui sets {k}: with its own sign-in off, anything that sends from PI_LAN_IP, the Pi's"
                  " containers among them, reaches every torrent past the gateway's sign-in")
     hosts = [h.strip().lower() for h in str(qenv.get("QUI__ALLOWED_HOSTS", "")).split(",") if h.strip()]
     if f"qui.{os.environ['DOMAIN']}".lower() not in hosts or vm not in hosts:
-        fail(f"qui's QUI__ALLOWED_HOSTS is {qenv.get('QUI__ALLOWED_HOSTS')!r}, not qui.DOMAIN and VM_MEDIA_HOST -"
-             " empty, it answers any Host, which lets a DNS rebinding reach it from a browser; without either,"
+        fail(f"qui's QUI__ALLOWED_HOSTS is {qenv.get('QUI__ALLOWED_HOSTS')!r}, not qui.DOMAIN and VM_MEDIA_HOST."
+             " Empty, it answers any Host, which lets a DNS rebinding reach it from a browser. Without either,"
              " the gateway's route or its monitor is answered 400")
     nets = {model["networks"][n].get("name") for n in services["qui"].get("networks") or {}}
     if nets - {"media_ingress", "media_apps"}:
-        fail(f"qui joins {', '.join(sorted(nets - {'media_ingress', 'media_apps'}))} - it needs qBittorrent's alias on"
+        fail(f"qui joins {', '.join(sorted(nets - {'media_ingress', 'media_apps'}))}: it needs qBittorrent's alias on"
              " media_apps and its port on media_ingress, and no way out")
     # Its configuration file is the repository's, which qui cannot rewrite, and
     # its database stays in /config (cmd/qui/main.go, internal/config/config.go).
@@ -1923,9 +1923,9 @@ if "qui" in services:
     QUI_FILE, QUI_TARGET = "/etc/selfhost-media/qui_session_secret", "/run/secrets/qui_session_secret"
     if "QUI__SESSION_SECRET" in qenv:
         fail(f"qui's environment carries QUI__SESSION_SECRET, which inspect hands to whoever reads the API, the"
-             f" gateway's Dozzle among them - qui reads its secret from {QUI_TARGET}")
+             f" gateway's Dozzle among them: qui reads its secret from {QUI_TARGET}")
     if qenv.get("QUI__SESSION_SECRET_FILE") != QUI_TARGET:
-        fail(f"qui's QUI__SESSION_SECRET_FILE is {qenv.get('QUI__SESSION_SECRET_FILE')!r}, not {QUI_TARGET!r} - with"
+        fail(f"qui's QUI__SESSION_SECRET_FILE is {qenv.get('QUI__SESSION_SECRET_FILE')!r}, not {QUI_TARGET!r}: with"
              " no secret, qui makes a new one at every start, and the credentials it stored stop opening")
     qb = [v for v in services["qui"].get("volumes") or [] if v.get("target") == QUI_TARGET]
     if len(qb) != 1 or qb[0].get("type") != "bind" or qb[0].get("source") != QUI_FILE or not qb[0].get("read_only") \
@@ -1957,7 +1957,7 @@ try:
              " and any under a path listed")
     for k in ("sessionSecret", "authDisabled", "oidcEnabled", "metricsEnabled", "pprofEnabled", "dataDir"):
         if k in qtoml:
-            fail(f"{qui_file} sets {k} - the stack's environment decides it, and a secret has no place in the repository")
+            fail(f"{qui_file} sets {k}: the stack's environment decides it, and a secret has no place in the repository")
 except ImportError:
     fail(f"{qui_file} was NOT read: it needs Python 3.11's tomllib")
 except (OSError, ValueError) as e:
@@ -1969,7 +1969,7 @@ for source, target, ro in sorted(binds("jellyfin")):
     if not ro:
         fail(f"jellyfin mounts {named(source)} at {target} writable: the most exposed service could delete or rewrite what is there")
     if not within(source, data_root + "/media"):
-        fail(f"jellyfin mounts {named(source)} at {target} - beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
+        fail(f"jellyfin mounts {named(source)} at {target}: beyond DATA_ROOT/media, the most exposed service would read more than the library it serves")
 
 # Homarr signs in through Authentik alone, reaches out for nothing itself, and
 # resolves names as the system does.
@@ -1983,7 +1983,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
-        fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r} - {why}")
+        fail(f"homarr's {k} is {repr(henv[k]) if k in henv else 'unset'}, not {want!r}: {why}")
 # From v2.11 the image is Debian's, with neither wget nor curl, so a check
 # through either reports Homarr unhealthy for good: its own asks through Node.
 htest = (services.get("homarr", {}).get("healthcheck") or {}).get("test") or []

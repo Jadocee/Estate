@@ -21,7 +21,7 @@ validate: ## Pre-flight checks: variables, addresses, rendering, the stacks, nft
 # Firewall before the stack, as setup.sh orders it. AdGuard's first start on a
 # fresh sb_adguard_conf volume serves its setup wizard, unauthenticated, to
 # anyone who reaches :3000, and without table inet standby netavark's own chains
-# admit the whole LAN there. A guard that cannot look: no passwordless sudo -
+# admit the whole LAN there. A guard that cannot look (no passwordless sudo)
 # refuses too. FORCE=1 overrides.
 FIREWALL_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  if [ "$$(id -u)" -eq 0 ]; then nft_q=nft; else nft_q="sudo -n nft"; fi; \

@@ -44,7 +44,7 @@ services:
       # its default it fails on every container view and logs at ERROR, into
       # the archive. "off" is the only value that removes the endpoint and the
       # UI affordances. Allowing images in dozzle.cfg would make it work by
-      # widening the proxy and adding registry HEADs from an admin container -
+      # widening the proxy and adding registry HEADs from an admin container,
       # the wrong repair.
       DOZZLE_IMAGE_CHECK_MODE: "off"
       # The release check fetched api.github.com hourly from the Pi. make

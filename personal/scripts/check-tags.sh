@@ -542,7 +542,7 @@ for line in (l.strip() for l in sys.stdin):
     chosen, when = pick
     major = "!" if version(chosen)[:1] != version(tag)[:1] else " "
     young = " (%s waiting, %.1f days old)" % (top[0], days(top[1])) if top and top[0] != chosen else ""
-    say(" %s-> %-52s %s: %s" % (major, image, how, chosen) + young + (" - " + WITH[name] if name in WITH else ""))
+    say(" %s-> %-52s %s: %s" % (major, image, how, chosen) + young + (", " + WITH[name] if name in WITH else ""))
     record(image, "update", chosen, when, major == "!")
     behind += 1
 

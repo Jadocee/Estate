@@ -117,7 +117,7 @@ def report(kind, path, line, message):
 
 
 def split_ref(ref):
-    """name, tag, digest of an image reference; tag or digest may be empty."""
+    """name, tag, digest of an image reference. Tag or digest may be empty."""
     digest = ""
     if "@" in ref:
         ref, digest = ref.split("@", 1)
@@ -516,10 +516,14 @@ TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/
 TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|;(?=\s))\s?(.*)$")
 TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);\s+(?=[A-Za-z])")
 TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}
+# A spaced hyphen standing for a dash: between words, or ending the line to
+# carry a sentence on. Not arithmetic, n - 1, nor a list's bullet.
+TYPOGRAPHY_CODE_DASH = re.compile(r"(?<=[A-Za-z0-9)\"'\u2019*.,%}]) -(?: (?=[A-Za-z(\"'*`$%{][A-Za-z])|\s*$)")
 
 
 def code_typography():
-    """The rest of the tree: an em dash anywhere, a semicolon between words in a comment."""
+    """The rest of the tree: an em dash anywhere, and in a comment a semicolon between words
+    or a spaced hyphen standing for a dash."""
     files = [f for f in tracked() if not TYPOGRAPHY_CODE_SKIP.search(f)]
     found = 0
     for f in files:
@@ -546,8 +550,14 @@ def code_typography():
                 report("error", f, n, "a semicolon in a comment, which the owner's rule keeps out "
                        "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
                 break
+            d = None if re.match(r"\s*-{1,2}\s", text) else TYPOGRAPHY_CODE_DASH.search(text)
+            if d:
+                found += 1
+                report("error", f, n, "a spaced hyphen standing for a dash in a comment, which the owner's "
+                       "rule keeps out (AGENTS.md section 5): ...%s..." % text[max(0, d.start() - 40):d.end() + 30].strip())
     if not found:
-        print("OK    %d other files hold no em dash, and their comments no semicolon between words" % len(files))
+        print("OK    %d other files hold no em dash, and their comments no semicolon between words and no "
+              "spaced hyphen for a dash" % len(files))
 
 
 

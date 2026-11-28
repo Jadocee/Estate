@@ -138,7 +138,7 @@ def held(path):
     if len(starts) == 1 and len(ends) == 1 and starts[0] < ends[0]:
         return rules, starts[0], ends[0]
     raise LookupError("AdGuard's Custom filtering rules hold %d BEGIN and %d END marks of the vacuum's "
-                      "block, not one of each in that order; put them right in Filters, Custom "
+                      "block, not one of each in that order: put them right in Filters, Custom "
                       "filtering rules, then run this again" % (len(starts), len(ends)))
 
 
@@ -182,13 +182,13 @@ def main(argv):
             return 0
         if not want:
             print("FAIL  AdGuard still holds the vacuum's rules, for %s, though IOT_VACUUM_HOST is "
-                  "empty - make reload removes them" % address(mine))
+                  "empty: make reload removes them" % address(mine))
         elif not mine:
-            print("FAIL  AdGuard holds no rules for the vacuum at %s, so it resolves anything - "
+            print("FAIL  AdGuard holds no rules for the vacuum at %s, so it resolves anything: "
                   "make reload writes them" % address(want))
         else:
             print("FAIL  AdGuard's rules for the vacuum are not what IOT_VACUUM_HOST and vacuum.txt "
-                  "give: edited in its UI, or either changed since - make reload writes them")
+                  "give: edited in its UI, or either changed since: make reload writes them")
         return 1
     if cmd == "judge":
         # A check_host answer: "ok", or what AdGuard did instead.
@@ -474,7 +474,7 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
 # 429 once an address has failed five times, for block_auth_min (15 minutes by
 # default), and 200 with a session cookie.
 [[ "${login_code}" == 200 ]] ||
-  checked FAIL "AdGuard refused the login with HTTP ${login_code}, so the vacuum's rules were not read - make adguard-filters says why"
+  checked FAIL "AdGuard refused the login with HTTP ${login_code}, so the vacuum's rules were not read: make adguard-filters says why"
 case "${login_code}" in
   200) ;;
   000) cat >&2 <<ERR

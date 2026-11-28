@@ -867,7 +867,7 @@ def bootstrap():
     step = (api.q("onboard.currentStep") or {}).get("current")
     if step == "group":
         fail("Homarr's onboarding is at its group step, which only Homarr's own onboarding page with OpenID reaches:"
-             " this database was not made by homarr.sh - sudo rm -r %s/homarr, then make dashboard;"
+             " this database was not made by homarr.sh: sudo rm -r %s/homarr, then make dashboard, as"
              " everything in it is declared" % env["CONFIG_ROOT"])
         return
     if step in ("start", "user"):
@@ -1011,7 +1011,7 @@ def header_part(api, want):
         # The CSS still names an old one after a save that failed, so it is
         # read, not assumed.
         named = [m for m in ([good] if good else []) + stale if m["id"] in css]
-        drift("header images %s: %s; the custom CSS names %s" % (
+        drift("header images %s: %s, and the custom CSS names %s" % (
             "besides %s (%s), which the declaration names" % (good["name"], good["id"]) if good else "nothing declares",
             listed("%s (%s)" % (m["name"], m["id"]) for m in stale),
             listed("%s (%s)" % (m["name"], m["id"]) for m in named) if named else "none of them"))
@@ -1651,7 +1651,7 @@ def converge(want):
     step = (api.q("onboard.currentStep") or {}).get("current")
     if step != "finish":
         fail("Homarr's onboarding is at %s, not finished: this database was not made by homarr.sh. sudo rm -r %s/homarr,"
-             " then make dashboard; everything in it is declared" % (step, env["CONFIG_ROOT"]))
+             " then make dashboard, as everything in it is declared" % (step, env["CONFIG_ROOT"]))
         return
     say("OK", "Homarr's onboarding is finished")
     media_id, stale = header_part(api, want["header"])

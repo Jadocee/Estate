@@ -664,7 +664,7 @@ elif lan.version != 4 or lan.prefixlen != 24:
     # 12-lan.network gives PI_LAN_IP a /24 and keepalived adds DNS_VIP as a /24.
     # Only inside the interface's own prefix is the VIP a secondary address,
     # which is what keeps it from becoming this Pi's source address.
-    out.append("FAIL LAN_SUBNET is %s, not a /24 - 12-lan.network and keepalived.conf write /24 "
+    out.append("FAIL LAN_SUBNET is %s, not a /24: 12-lan.network and keepalived.conf write /24 "
                "for PI_LAN_IP and DNS_VIP, and the VIP is a secondary only inside that prefix" % lan)
     lan = None
 
@@ -688,7 +688,7 @@ for name in ("PI_LAN_IP", "ROUTER_IP"):
     if addr.version != 4:
         out.append("FAIL %s is %s: IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, addr))
     elif lan is not None and (addr not in lan or addr in (lan.network_address, lan.broadcast_address)):
-        out.append("FAIL %s %s is not a host on LAN_SUBNET %s - 12-lan.network gives this Pi "
+        out.append("FAIL %s %s is not a host on LAN_SUBNET %s: 12-lan.network gives this Pi "
                    "PI_LAN_IP/24 and routes through ROUTER_IP, so both must be on that /24" % (name, addr, lan))
 
 if env.get("PI_LAN_IP") and same(env["PI_LAN_IP"], env.get("ROUTER_IP", "")):
@@ -794,14 +794,14 @@ if iot:
     try:
         net = ipaddress.ip_network(iot)
     except ValueError:
-        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24 - "
+        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24: "
                    "iot.nft drops the IoT network by it" % iot)
     else:
         rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
         if net.version != 4:
             out.append("FAIL IOT_SUBNET is %s: IPv6 is disabled end to end (AGENTS.md 7.2)" % net)
         elif not any(net.subnet_of(r) for r in rfc1918):
-            out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 - the "
+            out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the "
                        "router's segment is private, and a public range is somebody's internet" % net)
         elif net.prefixlen > 30:
             out.append("FAIL IOT_SUBNET %s holds no room for the router, an access point and an appliance" % net)
@@ -837,7 +837,7 @@ for name, subnet, _, _, _ in rows:
 print("\n".join(out + ["DONE"]))
 ADDRPY
   )" || [[ "${addrs}" != *DONE ]]; then
-  addrs="FAIL the LAN address check did not run to completion - unverified, not passed"
+  addrs="FAIL the LAN address check did not run to completion: unverified, not passed"
 else
   addrs="${addrs%DONE}"
 fi
@@ -872,12 +872,12 @@ env = os.environ
 out = []
 vid = env.get("DMZ_VLAN_ID", "")
 if not re.fullmatch(r"[1-9][0-9]{0,3}", vid) or not 2 <= int(vid) <= 4094:
-    out.append("FAIL DMZ_VLAN_ID %r is not a VLAN ID from 2 to 4094 - VLAN 1 is the LAN's, so a DMZ on it shares "
+    out.append("FAIL DMZ_VLAN_ID %r is not a VLAN ID from 2 to 4094: VLAN 1 is the LAN's, so a DMZ on it shares "
                "the LAN's broadcast domain and its hosts bypass this Pi, and 0 and 4095 are reserved" % vid)
 name, lan_if = env.get("DMZ_IF", ""), env.get("LAN_IF", "")
 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name) or name in (".", ".."):
     out.append("FAIL DMZ_IF %r is not an interface name of at most 15 letters, digits, dots, hyphens and "
-               "underscores - the kernel refuses a longer one, and the DMZ's link never comes up" % name)
+               "underscores: the kernel refuses a longer one, and the DMZ's link never comes up" % name)
 elif name == lan_if:
     out.append("FAIL DMZ_IF is LAN_IF (%s): the DMZ is a VLAN link on it, never the link itself" % name)
 try:
@@ -885,7 +885,7 @@ try:
 except ValueError:
     dmz = None
 if dmz is None or dmz.version != 4 or dmz.prefixlen != 24:
-    out.append("FAIL DMZ_SUBNET %r is not an IPv4 /24 - 11-dmz.network gives DMZ_PI_IP a /24 and the router's "
+    out.append("FAIL DMZ_SUBNET %r is not an IPv4 /24: 11-dmz.network gives DMZ_PI_IP a /24 and the router's "
                "static route names 255.255.255.0, so another size leaves this Pi, the router and the firewall "
                "disagreeing about which hosts are the DMZ's" % env.get("DMZ_SUBNET", ""))
     dmz = None
@@ -912,7 +912,7 @@ for key, role in (("DMZ_PI_IP", "the DMZ's gateway, this Pi's address on DMZ_IF"
 print("\n".join(out + ["DONE"]))
 DMZPY
   )" || [[ "${dmzvals}" != *DONE ]]; then
-  dmzvals="FAIL the DMZ value check did not run to completion - unverified, not passed"
+  dmzvals="FAIL the DMZ value check did not run to completion: unverified, not passed"
 else
   dmzvals="${dmzvals%DONE}"
 fi
@@ -1142,7 +1142,7 @@ for target in map(ipaddress.ip_network, ("10.0.0.0/8", "100.64.0.0/10", "172.16.
 print("\n".join(out + ["DONE"]))
 SQUIDPY
   )" || [[ "${squid}" != *DONE ]]; then
-  squid="FAIL the Squid internal_dst check did not run to completion - unverified, not passed"
+  squid="FAIL the Squid internal_dst check did not run to completion: unverified, not passed"
 else
   squid="${squid%DONE}"
 fi
@@ -2076,7 +2076,7 @@ elif until is not None and until < time.time():
                "agent VM's .env" % time.strftime("%Y-%m-%d", time.gmtime(until)))
 elif start is not None and start > time.time():
     out.append("FAIL the Dozzle pair is valid only from %s UTC, and this host's clock reads %s UTC: until then each end "
-               "refuses it - timedatectl shows whether this clock or the one that made the pair is wrong" % (
+               "refuses it: timedatectl shows whether this clock or the one that made the pair is wrong" % (
                    time.strftime("%Y-%m-%d %H:%M", time.gmtime(start)), time.strftime("%Y-%m-%d %H:%M", time.gmtime())))
 elif until is not None and until < time.time() + 60 * 86400:
     out.append("NOTE the Dozzle pair expires on %s - ./scripts/dozzle-pair.sh --renew makes a new one, to copy into each "
@@ -2180,7 +2180,7 @@ else:
     section = lines[head].split() if head is not None else []
     if section[:2] != ["frontend", "dockerfrontend"]:
         problems.append("the marked block sits in '%s', not in frontend dockerfrontend, which every request "
-                        "passes; there it judges only what reaches that section" % " ".join(section or ["no section"]))
+                        "passes. There it judges only what reaches that section" % " ".join(section or ["no section"]))
     else:
         end = min((i for i in heads if i > head), default=len(lines))
         frontend = range(head + 1, end)
@@ -2331,7 +2331,7 @@ if env.get("INSECURE") == "true":
 # From 15.5.0 WG_INTERFACE names the interface, and wg-easy renames its rows to
 # it at every start (renameInterface, src/server/database/sqlite.ts at v15.5.0).
 if env.get("WG_INTERFACE", "wg0") != "wg0":
-    problems.append("WG_INTERFACE is %r, not wg0 - gateway.nft holds peers to their own addresses on wg0, and "
+    problems.append("WG_INTERFACE is %r, not wg0: gateway.nft holds peers to their own addresses on wg0, and "
                     "wg-easy-config.sh reads the rows named wg0" % env["WG_INTERFACE"])
 if env.get("INIT_ENABLED") != "true":
     problems.append("INIT_ENABLED is not the string true: the first start would open the setup wizard")
@@ -2412,7 +2412,7 @@ if not work or not (work[0].get("volume") or {}).get("nocopy"):
 web = str((agh.get("environment") or {}).get("ADGUARD_HOME_DEFAULT_WEB_PORT") or "")
 routed = str((agh.get("labels") or {}).get("traefik.http.services.adguard.loadbalancer.server.port") or "")
 if not web or web != routed:
-    problems.append("adguardhome's setup wizard suggests admin port %s while Traefik routes to %s - "
+    problems.append("adguardhome's setup wizard suggests admin port %s while Traefik routes to %s: "
                     "accepting the suggestion leaves dns.DOMAIN answering 502 and the container unhealthy"
                     % (web or "80 (ADGUARD_HOME_DEFAULT_WEB_PORT is unset)", routed or "no port"))
 got = ((unbound.get("networks") or {}).get("dns") or {}).get("ipv4_address")
@@ -2588,7 +2588,7 @@ fi
 
 # WG_PORT is the port the router forwards here, and wg-easy, on the host's
 # network, binds it on every address. A UDP port another service publishes on
-# every address, PI_LAN_IP or DNS_VIP: Traefik's 443 for HTTP/3, AdGuard's 53 -
+# every address, PI_LAN_IP or DNS_VIP (Traefik's 443 for HTTP/3, AdGuard's 53)
 # cannot be it as well: whichever of the two starts second cannot bind it.
 if command -v python3 >/dev/null; then
   wgport="$(WG_PORT="${WG_PORT:-}" PI_LAN_IP="${PI_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
@@ -2992,7 +2992,7 @@ FWDPY
   elif [[ "${forwarding}" =~ ^(EP [A-Za-z0-9_ -]+$'\n')+CLEAN$ ]]; then
     while read -r _ what; do
       [[ -n "${what}" ]] || continue
-      bad "entry points setting forwardedHeaders: ${what} - the CrowdSec plugin would take"
+      bad "entry points setting forwardedHeaders: ${what}, and the CrowdSec plugin would take"
       printf '      its client address from X-Forwarded-For, so a caller could name a trusted one\n'
       printf '      and skip the bouncer and the WAF (AGENTS.md §5)\n'
     done <<<"${forwarding%CLEAN}"
@@ -3869,7 +3869,7 @@ def forger(p):
     return who(p)
 
 
-# The catch-all is what keeps every later accept: established, lo, wg0 - from
+# The catch-all is what keeps every later accept (established, lo, wg0) from
 # admitting protocol 112 from anyone else. It is judged by what it stops, not by
 # how it is spelt.
 order = []
@@ -4315,7 +4315,7 @@ if iot_net is not None:
                       lambda p: "the IoT network to the host's tcp %d" % port)
     if not seg:
         print("IOTOK the IoT network %s reaches AdGuard alone of what this Pi forwards: no other published port, "
-              "DMZ host, peer or anything beyond - and neither sshd nor wg-easy's API" % iot_net)
+              "DMZ host, peer or anything beyond, and neither sshd nor wg-easy's API" % iot_net)
 print("\n".join("IOT " + m for m in seg))
 
 # The geoblock. As loaded, geo_allow holds every address, so until
@@ -4593,7 +4593,7 @@ if not any(r.startswith('iifname "%s" ip daddr {' % dmz) and "100.64.0.0/10" in 
 print("\n".join(list(dict.fromkeys(out)) + ["DONE"]))
 SOURCEPY
   )" || [[ "${sources}" != *DONE ]]; then
-    sources="FAIL the source-address check did not run to completion - unverified, not passed"
+    sources="FAIL the source-address check did not run to completion: unverified, not passed"
   else
     sources="${sources%DONE}"
   fi
@@ -4661,7 +4661,7 @@ def shell(text):
     left out; and the line each character came from."""
     kept, at, heredocs, inword, line, i = [], [], [], set(), 1, 0
     # What is open, innermost last: a quote, a `${`, or a command. The script,
-    # a `$(` or arithmetic - with its depth of `(`, whether a [[ ]] test is open
+    # a `$(` or arithmetic, with its depth of `(`, whether a [[ ]] test is open
     # in it, and whether the test's next word is a pattern. `skip` is where the
     # pattern being left out began. `inword` holds each character that ends no
     # word: an escaped one, and the `)` that closes a `$(` or a `$((`.
@@ -4784,7 +4784,7 @@ for f in sorted(pathlib.Path("config").rglob("*.nft")) + sorted(pathlib.Path("co
 print("\n".join(out + ["DONE"]))
 STOPPY
 )" || [[ "${nftstop}" != *DONE ]]; then
-  nftstop="FAIL the nftables.service stop check did not run to completion - unverified, not passed"
+  nftstop="FAIL the nftables.service stop check did not run to completion: unverified, not passed"
 else
   nftstop="${nftstop%DONE}"
 fi
@@ -6217,22 +6217,22 @@ for key in secrets + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
 if homarr_host in waiting:
     homarr_said = "Homarr's client admits by group alone, its route waiting for the media VM"
 else:
-    homarr_said = ("Homarr's client returns to its own route and admits by group alone; at %s Traefik refuses "
+    homarr_said = ("Homarr's client returns to its own route and admits by group alone, and at %s Traefik refuses "
                    "Homarr's MCP endpoints, their discovery documents and any API key or Authorization header ahead "
                    "of Homarr's route" % homarr_host)
 if vms:
-    recovery_said = ("at %s it refuses the VMs every request ahead of the recovery tools, which every other LAN "
+    recovery_said = ("At %s it refuses the VMs every request ahead of the recovery tools, which every other LAN "
                      "address reaches" % ", ".join(recovery_hosts))
 else:
-    recovery_said = "the recovery tools answer every LAN address, with no VM's address set to refuse"
+    recovery_said = "The recovery tools answer every LAN address, with no VM's address set to refuse"
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routes carry forward auth, each host with its own provider in the embedded outpost, which is never "
-      "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each; the "
+      "sent an Authorization header and whose own router answers /outpost.goauthentik.io/ but auth/ on each. The "
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
-      "prefix; the %d on chain-personal admit the personal group alone, as the %d OpenID clients returning there do, "
-      "and nothing else forwards to the personal VM but chain-admin; personal is no invitation's group, sits under "
-      "no group and holds none; invitations lead to Jellyfin, outside gateway-admins, through a second factor; "
-      "%s; %s; security.txt's router takes its path on %s alone; and the admin dashboard on admin.%s alone, its %d "
+      "prefix. The %d on chain-personal admit the personal group alone, as the %d OpenID clients returning there do, "
+      "and nothing else forwards to the personal VM but chain-admin. The personal group is no invitation's, sits under "
+      "no group and holds none. Invitations lead to Jellyfin, outside gateway-admins, through a second factor. "
+      "%s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
       "links each reaching a route from %s, and each status asking what that route's monitor asks, or with none "
       "its backend%s"
       % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_said,
@@ -7129,7 +7129,7 @@ except ValueError:
     lan = None
 if lan is not None and lan.overlaps(cgnat):
     out.append("FAIL LAN_SUBNET %s overlaps 100.64.0.0/10, which forward drops from every gw-* container, so no "
-               "container reaches a LAN host but this Pi; the range is carrier-grade NAT's shared space (RFC 6598), "
+               "container reaches a LAN host but this Pi. The range is carrier-grade NAT's shared space (RFC 6598), "
                "not a LAN's, so the drop stands (AGENTS.md §5): number the LAN outside it" % lan)
 for name, who, url in called:
     if not url:
@@ -7139,7 +7139,7 @@ for name, who, url in called:
     except ValueError:
         host = ""
     if not host:
-        out.append("NOTE %s holds no host this can read, so it was not checked against 100.64.0.0/10 - "
+        out.append("NOTE %s holds no host this can read, so it was not checked against 100.64.0.0/10: "
                    "unverified, not passed" % name)
         continue
     try:
@@ -7155,7 +7155,7 @@ for name, who, url in called:
             continue
     if addr is not None and addr in cgnat:
         out.append("FAIL %s names %s, inside 100.64.0.0/10, which forward drops from every gw-* container, so %s "
-                   "would never reach it; an exception would open that address to every container on the bridge, "
+                   "would never reach it, and an exception would open that address to every container on the bridge, "
                    "so the drop stands (AGENTS.md §5): use an address outside it"
                    % (name, host if host == str(addr) else "%s (%s)" % (host, addr), who))
 if not [o for o in out if o.startswith("FAIL") or o.endswith("unverified, not passed")]:
@@ -7288,7 +7288,7 @@ if "admin-only" in chain_internal:
     out.append("FAIL chain-internal uses admin-only, which locks the household out of its own apps")
 
 # chain-recovery holds the tools that must work while Authentik is down, so
-# they sit behind no second factor: Traefik's dashboard has no login at all -
+# they sit behind no second factor (Traefik's dashboard has no login at all)
 # and answer the LAN alone: never a peer, whose key is all it would take.
 recovery = chain("chain-recovery")
 if not recovery:
@@ -7484,7 +7484,7 @@ for name in ["PROXMOX_HOST"] + os.environ["VMS"].split():
 print("\n".join(out + ["DONE"]))
 CHAINPY
   )" || [[ "${chains}" != *DONE ]]; then
-    chains="FAIL the chain-admin, chain-household and chain-personal check did not run to completion - unverified, not passed"
+    chains="FAIL the chain-admin, chain-household and chain-personal check did not run to completion: unverified, not passed"
   else
     chains="${chains%DONE}"
   fi
@@ -8134,7 +8134,7 @@ else:
 
 same_bytes("config/static/unbound/unbound.conf", "config/static/unbound/gateway.conf",
            "the standby's Unbound includes this unbound.conf byte for byte",
-           "copy it across unchanged; the standby's sizing belongs in its own unbound.conf")
+           "copy it across unchanged: the standby's sizing belongs in its own unbound.conf")
 same_bytes("config/static/keepalived/dns-health.sh", "config/static/keepalived/dns-health.sh",
            "dns-health.sh is byte-identical, so a given fault costs both nodes the same weight",
            "a probe that differs breaks the priority order the weights were chosen for")
@@ -8503,7 +8503,7 @@ if yaml is None:
 if not routed:
     print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
 elif not published:
-    print("FAIL %s/stacks publishes nothing on ${%s} - the pattern this check reads has changed" % (repo, hostvar))
+    print("FAIL %s/stacks publishes nothing on ${%s}: the pattern this check reads has changed" % (repo, hostvar))
 else:
     unrouted, dangling = sorted(set(published) - routed - agent_ports), sorted(routed - set(published))
     if unrouted:
@@ -8571,7 +8571,7 @@ elif yaml:
               "service publishes, and the %d whose healthchecks name a URL ask what those ask"
               % (len(watched), label, len(watched) - len(unchecked)))
     if unchecked:
-        print("NOTE the paths of %s NOT compared - %s's healthcheck for each names no http://127.0.0.1 or localhost "
+        print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http://127.0.0.1 or localhost "
               "URL" % (", ".join(unchecked), name))
 
 # The names each routed service goes by here, from Traefik's routers. An app
@@ -8583,7 +8583,7 @@ model = load(sys.argv[3])
 hosts, checks = {}, {}
 if model is None:
     print("NOTE the names %s's services call themselves NOT compared with the routes, nor Traefik's health checks "
-          "with their healthchecks - Traefik's routers could not be read" % name)
+          "with their healthchecks: Traefik's routers could not be read" % name)
 else:
     http = model["http"]
     for key, r in http["routers"].items():
@@ -8820,7 +8820,7 @@ if envfile.is_file():
 else:
     unread = ["DOMAIN", "PI_LAN_IP", hostvar, "ADMIN_SUBNET", profvar] + (["the client secrets"] if served else []) + \
         (["the Dozzle agent's pair"] if agents else [])
-    print("NOTE %s and %s NOT compared - %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
+    print("NOTE %s and %s NOT compared: %s has no .env" % (", ".join(unread[:-1]), unread[-1], name))
 
 # The agents' ports are no route but addresses Dozzle dials, so each is held
 # to DOZZLE_REMOTE_AGENTS instead: named there exactly while its profile runs,
@@ -8876,7 +8876,7 @@ for w in wrong:
 if agents and not wrong:
     print("OK   %s runs Dozzle's agent as %s, %s" % (
         name, ", ".join(sorted(agents)), "on this hub's release, named in DOZZLE_REMOTE_AGENTS with its monitor" +
-        (" and this .env's pair" if envfile.is_file() else ", its pair NOT compared - %s has no .env" % name)
+        (" and this .env's pair" if envfile.is_file() else ", its pair NOT compared: %s has no .env" % name)
         if any((s.get("profiles") or [None])[0] in mine or not s.get("profiles") for s in agents.values())
         else "off, and named nowhere"))
 print("DONE")

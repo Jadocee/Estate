@@ -87,7 +87,7 @@ services:
     # Direct: exchange rates and logo searches come from the internet.
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for its
-      # single sign-on - the code exchange with Authentik on the Pi's 443 -
+      # single sign-on (the code exchange with Authentik on the Pi's 443)
       # can never fall to another container.
       direct:
         ipv4_address: 172.29.1.12

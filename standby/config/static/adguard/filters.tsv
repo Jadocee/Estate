@@ -2,7 +2,7 @@
 #
 # Format: name <TAB> url, as in the gateway's filters.tsv. Comment a line out
 # with '#' to stop adding that list. The script adds each list here that AdGuard
-# does not already hold, matched by exact URL, and never removes one - so a list
+# does not already hold, matched by exact URL, and never removes one, so a list
 # removed in the UI returns at the next run unless it is commented out here too,
 # and a list disabled in the UI stays disabled.
 #
@@ -10,7 +10,7 @@
 # its blocklists. The gateway's fourteen lists were well over 2.3 million rules
 # on 25 September 2026, 2.29 million of them HaGeZi's full Threat Intelligence
 # Feeds, and AdGuard v1.0.0 builds a second filter engine beside the first at
-# every refresh - roughly 930 MiB at that peak, on a board with 512 MB. These
+# every refresh, roughly 930 MiB at that peak, on a board with 512 MB. These
 # three are HaGeZi's own low-memory recipe (Pro mini with TIF mini) plus the
 # bypass list, which is in no HaGeZi tier: 318,975 rules on 16 October 2026,
 # and anywhere from 271,000 to 324,000 in the three weeks before, estimated at

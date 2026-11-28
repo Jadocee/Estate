@@ -103,7 +103,7 @@ elif lan.version != 4 or lan.prefixlen != 24:
     # 12-lan.network gives STANDBY_LAN_IP a /24 and keepalived adds DNS_VIP as a
     # /24. Only inside the interface's own prefix is the VIP a secondary address,
     # which keeps it from becoming this host's source address.
-    out.append("FAIL LAN_SUBNET is %s, not a /24 - 12-lan.network and keepalived.conf write /24 "
+    out.append("FAIL LAN_SUBNET is %s, not a /24: 12-lan.network and keepalived.conf write /24 "
                "for STANDBY_LAN_IP and DNS_VIP, and the VIP is a secondary only inside that prefix" % lan)
     lan = None
 
@@ -155,14 +155,14 @@ if iot:
     try:
         net = ipaddress.ip_network(iot)
     except ValueError:
-        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24 - "
+        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24: "
                    "standby.nft admits the IoT network to AdGuard by it" % iot)
 if net is not None:
     rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
     if net.version != 4:
         out.append("FAIL IOT_SUBNET is %s: IPv6 is disabled end to end" % net)
     elif not any(net.subnet_of(r) for r in rfc1918):
-        out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 - the "
+        out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the "
                    "router's segment is private, and a public range is somebody's internet" % net)
     elif net.prefixlen > 30:
         out.append("FAIL IOT_SUBNET %s holds no room for the router, an access point and an appliance" % net)
@@ -181,7 +181,7 @@ if net is not None:
                     pass
         clash = [(name, other, why) for name, other, why in others if other is not None and net.overlaps(other)]
         for name, other, why in clash:
-            out.append("FAIL IOT_SUBNET %s overlaps %s %s - %s" % (net, name, other, why))
+            out.append("FAIL IOT_SUBNET %s overlaps %s %s: %s" % (net, name, other, why))
         if not clash and len(others) == 2:
             out.append("FAIL could not read the container bridge's subnet from host-prep.sh's NETWORKS, so "
                        "whether IOT_SUBNET overlaps it is unverified")
@@ -193,7 +193,7 @@ if net is not None:
 print("\n".join(out))
 ADDRPY
   )"; then
-  addrs="FAIL the address check did not run to completion - unverified, not passed"
+  addrs="FAIL the address check did not run to completion: unverified, not passed"
 fi
 iot_ok="$(sed -n 's/^IOTOK //p' <<<"${addrs}")"
 addrs="$(sed '/^IOTOK /d' <<<"${addrs}")"
@@ -383,7 +383,7 @@ if work:
     except OSError:
         prep = ""
     if not re.search(r'(?m)^[ \t]*chmod 0700 "\$\(volume_path %s\)"' % re.escape(str(vol)), prep):
-        problems.append("scripts/host-prep.sh never makes %s 0700 - nocopy keeps whatever mode it has, "
+        problems.append("scripts/host-prep.sh never makes %s 0700: nocopy keeps whatever mode it has, "
                         "and AdGuard warns at every start unless it is 0700" % vol)
 
 nets = unbound.get("networks") or {}
@@ -733,8 +733,8 @@ def number(v):
     return None
 
 def vrrp(r):
-    # A protocol match that takes VRRP, however nft is given it - 112, 0x70,
-    # 0160 or vrrp, alone or in a set, and does not negate it.
+    # A protocol match that takes VRRP, however nft is given it (112, 0x70,
+    # 0160 or vrrp, alone or in a set), and does not negate it.
     for m in re.finditer(r"\b(?:ip protocol|meta l4proto)\s+(?:(!=\s*|ne\s+)|(?:==\s*|eq\s+))?(\{[^}]*\}|\S+)", r):
         if not m.group(1) and any(v == "vrrp" or number(v) == 112 for v in re.split(r"[\s,{}]+", m.group(2)) if v):
             return True
@@ -938,7 +938,7 @@ for r in inp:
 print("\n".join(out))
 NFTPY
   )"; then
-    rules="FAIL the standby.nft structure check did not run to completion - unverified, not passed"
+    rules="FAIL the standby.nft structure check did not run to completion: unverified, not passed"
   fi
   if [[ -z "${rules//[[:space:]]/}" ]]; then
     pass "standby.nft owns only its table, judges VRRP before conntrack, grants published ports on ct status dnat, admits DNS from ${LAN_SUBNET}${IOT_SUBNET:+ and ${IOT_SUBNET}} alone, the Pi's SSH only at STANDBY_LAN_IP, and AdGuard's API only over HTTPS"
@@ -973,12 +973,12 @@ def has(pattern):
     return re.search(pattern, text, re.M) is not None
 
 want = {
-    r"^priority 100$": "priority 100 - the Pi runs at 150, and the weights were chosen for that gap",
+    r"^priority 100$": "priority 100: the Pi runs at 150, and the weights were chosen for that gap",
     r"^state BACKUP$": "state BACKUP",
     r"^virtual_router_id 53$": "virtual_router_id 53",
     r"^unicast_src_ip %s$" % re.escape(env["STANDBY_LAN_IP"]): "unicast_src_ip STANDBY_LAN_IP",
     r"^%s min_ttl 255( max_ttl 255)?$" % re.escape(env["PI_LAN_IP"]):
-        "unicast_peer PI_LAN_IP min_ttl 255 - without it neither the TTL nor the source of an advert is checked",
+        "unicast_peer PI_LAN_IP min_ttl 255: without it neither the TTL nor the source of an advert is checked",
     r"^%s/24 dev %s$" % (re.escape(env["DNS_VIP"]), re.escape(env["LAN_IF"])): "DNS_VIP/24 dev LAN_IF",
     r"^enable_script_security$": "enable_script_security",
     r"^script_user keepalived_script$": "script_user keepalived_script",
@@ -1004,7 +1004,7 @@ probe = 'script "/etc/keepalived/dns-health.sh adguard %s vrrp-probe.%s %s"' % (
 if probe not in body:
     out.append("FAIL the adguard probe does not ask this standby's own address: want %s" % probe)
 if not re.search(r"(?m)^weight -90$", body):
-    out.append("FAIL the adguard probe's weight is not -90 - with the Pi's -120 that keeps a Pi whose "
+    out.append("FAIL the adguard probe's weight is not -90: with the Pi's -120 that keeps a Pi whose "
                "AdGuard is down (30) below a standby whose Unbound is down (40)")
 print("\n".join(out))
 KAPY

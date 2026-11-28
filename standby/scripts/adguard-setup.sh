@@ -10,7 +10,7 @@
 # has to be: this host publishes AdGuard's port 3000 on the LAN, and whoever
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
 # nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
-# script claims the wizard from the host itself, at STANDBY_LAN_IP:3000 -
+# script claims the wizard from the host itself, at STANDBY_LAN_IP:3000, since
 # host-originated traffic takes netavark's OUTPUT DNAT and never meets the
 # forward chain, then proves it is closed.
 #
@@ -395,7 +395,7 @@ def openssl(*args, data=None):
 
 
 def unfit(pem):
-    """Why the certificate in pem cannot stay; empty if it can."""
+    """Why the certificate in pem cannot stay, or empty if it can."""
     if "BEGIN CERTIFICATE" not in pem:
         return ["there is none"]
     san = openssl("x509", "-noout", "-ext", "subjectAltName", data=pem.encode())

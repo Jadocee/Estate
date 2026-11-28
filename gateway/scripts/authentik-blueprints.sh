@@ -158,7 +158,7 @@ def load(name):
     for e in entries:
         for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
             sys.exit("%s: the %s entry %s names !KeyOf %s before any entry with that id, so Authentik refuses the "
-                     "whole file; put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
+                     "whole file: put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
         if e["id"]:
             applied.add(e["id"])
     return entries
@@ -336,7 +336,7 @@ def profile_drift(oidc, upstream, check):
     profiles = [s for s in oidc["scopes"] if s.split(" ", 1)[0] == "profile"]
     if not oidc["profiles"]:
         return ["Jellyfin's client has no profile scope of its own, so its preferred_username is not "
-                "sso-<username>, the name that keeps an invitee off every other Jellyfin account; list access.yaml's "
+                "sso-<username>, the name that keeps an invitee off every other Jellyfin account: list access.yaml's "
                 "scope-jellyfin-profile, and no other profile scope"]
     if len(profiles) > 1:
         return ["Jellyfin's client lists %d profile scopes, which Authentik merges in no set order, so its "
@@ -347,7 +347,7 @@ def profile_drift(oidc, upstream, check):
     out = []
     if not have or not all(PREFERRED.match(line).group(3).startswith(SSO) for line in have):
         out.append("Jellyfin's profile scope has %s for preferred_username, not a line that puts %sbefore its "
-                   "value, the name that keeps an invitee off every other Jellyfin account; put the prefix back in "
+                   "value, the name that keeps an invitee off every other Jellyfin account: put the prefix back in "
                    "access.yaml" % (shown(have), SSO))
     if not check:
         return out
@@ -366,7 +366,7 @@ def profile_drift(oidc, upstream, check):
                  if h[0] != "equal"]
         (_, i1, i2, j1, j2), more = hunks[0], len(hunks) - 1
         out.append("Jellyfin's profile scope is not upstream's beyond its preferred_username line: upstream's has %s "
-                   "where the copy in access.yaml has %s%s; copy upstream's code again, keeping the sso- prefix"
+                   "where the copy in access.yaml has %s%s: copy upstream's code again, keeping the sso- prefix"
                    % (shown(theirs[i1:i2]), shown(mine[j1:j2]),
                       ", and they differ in %d more place%s" % (more, "s" if more > 1 else "") if more else ""))
     return out
@@ -490,7 +490,7 @@ def gate_drift(where, want, have, out, label):
         h = dict(p.split(" sha256:") if " sha256:" in p else (p, "") for p in have.get(key, []))
         what = where if key == "flow" else "%s's stage %s" % (where, key)
         for name in sorted(set(h) - set(w)):
-            out.append((label, "%s runs only when %s allows it, which nothing declares; remove that binding in "
+            out.append((label, "%s runs only when %s allows it, which nothing declares: remove that binding in "
                                "Authentik, since an apply never removes one" % (what, name)))
         for name in sorted(set(w) - set(h)):
             out.append((label, "%s lacks %s, which decides whether it runs" % (what, name)))
@@ -549,7 +549,7 @@ def compare(want, have, check=False):
                         % su["username"]))
     for names in have.get("same_name") or []:
         out.append(("-", "the users %s differ only in case, and Jellyfin's SSO plugin signs them all in as one "
-                         "Jellyfin account; rename all but one in Authentik" % ", ".join(names)))
+                         "Jellyfin account: rename all but one in Authentik" % ", ".join(names)))
     for name, w in sorted(want["forward_auth"].items()):
         h, app = have["forward_auth"].get(name), w["app"] or name
         if not h:
@@ -580,7 +580,7 @@ def compare(want, have, check=False):
             out.append(("access.yaml", "%s has no binding: anyone who can sign in reaches it" % app))
             continue
         for extra in sorted(set(h["bindings"]) - set(w["bindings"])):
-            out.append(("access.yaml", "%s also admits %s, which no blueprint declares; remove that binding "
+            out.append(("access.yaml", "%s also admits %s, which no blueprint declares: remove that binding "
                                        "in Authentik, since an apply adds bindings and never removes one" % (app, extra)))
         for missing in sorted(set(w["bindings"]) - set(h["bindings"])):
             out.append(("access.yaml", "%s lacks its %s binding" % (app, missing)))
@@ -596,7 +596,7 @@ def compare(want, have, check=False):
             if parent not in have["parents"][group]:
                 out.append((blueprint, "group %s does not inherit from %s" % (group, parent)))
         for parent in sorted(set(have["parents"][group]) - set(declared_parents)):
-            out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares; remove that "
+            out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares: remove that "
                                        "parent in Authentik" % (group, parent)))
     household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
     household |= {b.split(":", 1)[1] for o in list(want["oidc"].values()) + list(have["oidc"].values())
@@ -605,14 +605,14 @@ def compare(want, have, check=False):
     for group in sorted(household - {None, "gateway-admins"}):
         if "gateway-admins" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits gateway-admins, so each of its members passes every "
-                                       "chain-admin binding; remove that parent in Authentik" % group))
+                                       "chain-admin binding: remove that parent in Authentik" % group))
     # personal is the couple's, and every other group is kept out of it the
     # same way, gateway-admins too: administering the network is no reason to
     # read the budget (access.yaml).
     for group in sorted((household | {"gateway-admins"}) - {None, "personal"}):
         if "personal" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits personal, so each of its members passes every "
-                                       "chain-personal binding and the personal VM's clients; remove that parent "
+                                       "chain-personal binding and the personal VM's clients: remove that parent "
                                        "in Authentik" % group))
     wo, ho = want["outpost"], have["outpost"]
     if not ho:
@@ -1118,8 +1118,8 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   for svc in "${AUTHENTIK_SERVICES[@]}"; do
     read -r status count <<<"$(container_state "${svc}")"
     case "${status}" in
-      absent) gave_up "${svc} has no container; make up starts it" ;;
-      created) gave_up "${svc} was created and never started; make up starts it" ;;
+      absent) gave_up "${svc} has no container: make up starts it" ;;
+      created) gave_up "${svc} was created and never started: make up starts it" ;;
       exited|dead) gave_up "${svc} has stopped" "${svc}" ;;
     esac
     if (( count - ${restarted[${svc}]} >= 2 )); then
@@ -1147,7 +1147,7 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
     reported="${applied}"
   fi
   if (( SECONDS - moved >= STALL_TIMEOUT )); then
-    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied; reading it: $(unread)" \
+    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied. Reading it: $(unread)" \
       authentik-server authentik-worker
   fi
   if (( waited >= READY_TIMEOUT )); then

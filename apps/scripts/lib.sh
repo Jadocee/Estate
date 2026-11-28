@@ -8,7 +8,7 @@
 # still exports a bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
-  [[ -f "${file}" ]] || { echo "Missing ${file} - copy .env.example" >&2; exit 1; }
+  [[ -f "${file}" ]] || { echo "Missing ${file}: copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "${line}" == *=* ]] || continue
@@ -101,7 +101,7 @@ for s in env.get("DNS_SERVERS", "").split(","):
 try:
     admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
     if admin.prefixlen < 24:
-        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24: SSH would be open to most of the LAN")
 except ValueError:
     out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
 print("\n".join(out))
@@ -257,8 +257,8 @@ profile_on() {
 # --- backups ----------------------------------------------------------------
 # A finished archive: apps-<date>-<time>.tar.gz, named by backup.sh only once
 # it is whole. backup.sh's prune, restore.sh, backup-push.sh and alert.sh all
-# find the newest by this name, so a file of the operator's beside them -
-# the gateway's backups once took a stray 2099-notes as the newest: is never
+# find the newest by this name, so a file of the operator's beside them
+# (the gateway's backups once took a stray 2099-notes as the newest) is never
 # one. A find -name pattern, or a glob.
 # shellcheck disable=SC2034  # read by backup.sh, restore.sh, backup-push.sh and alert.sh
 APPS_ARCHIVE='apps-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz'

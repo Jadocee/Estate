@@ -192,7 +192,7 @@ for entry in "${APPS_NETWORKS[@]}"; do
   elif [[ "${have_bridge}" != "${bridge}" ]]; then
     bad "${net} is on bridge '${have_bridge:-<none>}', not ${bridge}: the namespace's table drops every packet on a bridge it does not name. sudo ./scripts/host-prep.sh says how to recreate it"
   elif [[ "${have_internal}" != "${internal}" ]]; then
-    bad "${net} is $([[ "${have_internal}" == true ]] && echo internal || echo routed), where scripts/lib.sh declares it $([[ "${internal}" == true ]] && echo internal || echo routed) - sudo ./scripts/host-prep.sh says how to recreate it"
+    bad "${net} is $([[ "${have_internal}" == true ]] && echo internal || echo routed), where scripts/lib.sh declares it $([[ "${internal}" == true ]] && echo internal || echo routed): sudo ./scripts/host-prep.sh says how to recreate it"
   else
     pass "${net} is on ${bridge}, $([[ "${internal}" == true ]] && echo "internal, with no route out" || echo "routed")"
   fi
@@ -348,7 +348,7 @@ for net in "${nets[@]}"; do
   done
   for t in "${wrong[@]}"; do
     case "${t}" in
-      dns:*) bad "${net} cannot resolve through ${DNS_SERVERS} - the check that it asks no other resolver has no control" ;;
+      dns:*) bad "${net} cannot resolve through ${DNS_SERVERS}: the check that it asks no other resolver has no control" ;;
       *) bad "a probe on ${net} could not open ${t}, where ${TRACE} is served: the port checks on ${net} have no control" ;;
     esac
   done
@@ -373,10 +373,10 @@ for net in "${nets[@]}"; do
   for t in "${leaks[@]}"; do
     case "${class}:${t}" in
       web:dns:*) bad "a probe on ${net} had an answer from ${t#*@} directly: DNS leaves by other resolvers than ${DNS_SERVERS}" ;;
-      web:"${PI_LAN_IP}":*) bad "a probe on ${net} opened ${t} - direct egress reaches the LAN" ;;
-      web:*) bad "a probe on ${net} opened ${t} - direct egress is wider than the web (tcp 80 and 443, udp 443)" ;;
-      none:dns:*) bad "a probe on ${net} resolved a name - ${net} reaches DNS_SERVERS" ;;
-      *) bad "a probe on ${net} opened ${t} - ${net} reaches the LAN" ;;
+      web:"${PI_LAN_IP}":*) bad "a probe on ${net} opened ${t}: direct egress reaches the LAN" ;;
+      web:*) bad "a probe on ${net} opened ${t}: direct egress is wider than the web (tcp 80 and 443, udp 443)" ;;
+      none:dns:*) bad "a probe on ${net} resolved a name: ${net} reaches DNS_SERVERS" ;;
+      *) bad "a probe on ${net} opened ${t}: ${net} reaches the LAN" ;;
     esac
   done
   if (( ${#wrong[@]} + ${#leaks[@]} + ${#unverified[@]} == 0 )); then
@@ -398,7 +398,7 @@ for net in "${nets[@]}"; do
     # VM_APPS_HOST, where nothing listens, and which the VM's own table
     # refuses the account as a private address besides.
     case "${kind[${t}]}:${via[${t}]:-}" in
-      hairpin:*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack - the VM's table no longer refuses the account a private address" ;;
+      hairpin:*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack, as the VM's table no longer refuses the account a private address" ;;
       "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other. The namespace's drop within ${bridge_of[${net}]} is missing, or br_netfilter is off there" ;;
       *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks. The namespace's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} is missing" ;;
     esac
@@ -567,9 +567,9 @@ if [[ -n "${published[bentopdf]:-}" ]]; then
   done
   csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
   if (( ${#packages[@]} == 0 || ${#fonts[@]} == 0 || ${#missing[@]} )); then
-    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds} - it runs an image not built from images/bentopdf: make build, then make up"
+    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds}, so it runs an image not built from images/bentopdf: make build, then make up"
   elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack|fonts\.(googleapis|gstatic)\.com|https://' <<<"${csp}"; then
-    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing}, so it runs an image not built from images/bentopdf: make build, then make up"
   else
     pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits no host but the site"
   fi
@@ -684,7 +684,7 @@ else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
   if [[ -n "${heard}" ]]; then
-    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+    bad "IPv6 reaches the LAN from this VM: $(paste -sd ' ' <<<"${heard}") answered ff02::1, so Proxmox's firewall for this VM is not in force"
   else
     pass "no LAN host answers this VM over IPv6"
   fi

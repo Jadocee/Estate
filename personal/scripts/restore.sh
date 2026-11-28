@@ -293,7 +293,7 @@ for line in open(owners_file):
         # there. Something that is was not put there by this restore.
         out = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
     except OSError as exc:
-        sys.exit(f"FAIL {rel}: {exc.strerror} - its snapshot was not put back")
+        sys.exit(f"FAIL {rel}: {exc.strerror}, so its snapshot was not put back")
     finally:
         os.close(fd)
     with open(os.path.join(snaps, *parts), "rb") as src, os.fdopen(out, "wb") as dst:

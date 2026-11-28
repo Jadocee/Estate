@@ -5,8 +5,8 @@
 # browser to jsDelivr: BentoPDF is built here with the files its tools would
 # fetch from there (images/bentopdf), and IT-Tools reads its sources from
 # two settings files in this repository. What a browser still fetches for
-# them from elsewhere - fonts from Google, IT-Tools' address lookups and
-# currency rates - is the browser's own, and docs/03-services.md names it.
+# them from elsewhere (fonts from Google, IT-Tools' address lookups and
+# currency rates) is the browser's own, and docs/03-services.md names it.
 
 x-hardening: &hardening
   restart: unless-stopped

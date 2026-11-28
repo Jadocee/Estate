@@ -229,7 +229,7 @@ ExecStart=${ROOT}/scripts/alert.sh %i
 TimeoutStartSec=90s
 ALERT
   chmod 0644 /etc/systemd/system/standby-alert@.service
-  ALERTS="standby-alert@.service                to ALERT_URL: the watch, the heartbeat and the resources after 2 runs, then hourly; smoke after 2 days, or at once for a container restart"
+  ALERTS="standby-alert@.service                to ALERT_URL: the watch, the heartbeat and the resources after 2 runs, then hourly, and smoke after 2 days, or at once for a container restart"
 else
   # Removed rather than left behind: a handler reporting to a URL the operator
   # has since cleared fails every time for a reason nowhere in the configuration.
