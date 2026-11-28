@@ -358,19 +358,22 @@ env_private() {
 # Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
 # for 32-bit ARM. Podman on a 32-bit OS asks for linux/arm/v7, and the pull then
 # fails as "no image found in manifest list for architecture", which reads as a
-# wrong image name rather than the wrong operating system.
+# wrong image name rather than the wrong operating system. Podman asks for the
+# architecture its own build is, which is the system's packages', so dpkg says
+# it with no root and no Podman: the operator's own podman is rootless, not
+# root's that pulls, and asking it would set up a store in the operator's home.
 arch_ok() {
   local arch
-  arch="$(podman info --format '{{.Host.Arch}}' 2>/dev/null)"
+  arch="$(dpkg --print-architecture 2>/dev/null)"
   case "${arch}" in
     arm64|amd64)
       echo "    Podman pulls linux/${arch} images" ;;
     "")
-      echo "    WARNING: the host's architecture not checked. podman info did not answer" ;;
+      echo "    WARNING: the host's architecture not checked. dpkg did not answer" ;;
     *)
-      echo "    Podman runs as linux/${arch}. wg-easy 15 and Authentik publish only arm64" >&2
-      echo "    and amd64 images, so their pulls fail whatever the tag." >&2
-      echo "    Install the 64-bit Raspberry Pi OS." >&2
+      echo "    This system's packages are ${arch}, so Podman asks for 32-bit images." >&2
+      echo "    wg-easy 15 and Authentik publish only arm64 and amd64 images, so their" >&2
+      echo "    pulls fail whatever the tag. Install the 64-bit Raspberry Pi OS." >&2
       return 1 ;;
   esac
 }

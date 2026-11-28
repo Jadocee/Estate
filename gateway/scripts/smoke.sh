@@ -61,6 +61,10 @@ skip() {
 source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
+# timeout runs a program, never a shell function, so under it this names
+# podman itself: the stacks here are root's Podman, which pm runs for root
+# (../tools/podman.sh). timeout pm found no command, and each probe it ran
+# was skipped (observed).
 
 # Failover is optional. With DNS_VIP and STANDBY_LAN_IP empty there is no
 # keepalived, no floating address and no standby, and that is a choice, not a
@@ -941,7 +945,7 @@ else
   # followed, sits unread while the probes below still pass. The running
   # render, its bind line aside, must be this checkout's file.
   # shellcheck disable=SC2016
-  running_cfg="$(timeout 20 pm exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
+  running_cfg="$(timeout 20 podman exec gw-docker-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null |
                  sed 's|^\(    bind \).*|\1${BIND_CONFIG}|')"
   if [[ -z "${running_cfg}" ]]; then
     skip "whether the socket proxy runs this checkout's template: /tmp/haproxy.cfg could not be read in gw-docker-socket-proxy"
@@ -954,7 +958,7 @@ else
   # and ${p} are the probe shell's own. Without its client every path would
   # read as 000, a proxy that never answered, so the image is asked first.
   # shellcheck disable=SC2016
-  sockprobe="$(timeout 120 pm run --rm --pull never --network gw_socket "${socket_hosts[@]}" --read-only \
+  sockprobe="$(timeout 120 podman run --rm --pull never --network gw_socket "${socket_hosts[@]}" --read-only \
       --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
     c=gw-docker-socket-proxy
     m=""
@@ -1020,7 +1024,7 @@ if [[ -z "${proxy_image}" ]]; then
 elif ! pm container exists gw-dozzle; then
   skip "whether Dozzle's setup window is shut: gw-dozzle does not exist"
 else
-  dz_setup="$(timeout 60 pm run --rm --pull never --network gw_logs "${logs_hosts[@]}" --read-only --cap-drop ALL \
+  dz_setup="$(timeout 60 podman run --rm --pull never --network gw_logs "${logs_hosts[@]}" --read-only --cap-drop ALL \
       --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
       -q -T 10 -O - http://dozzle:8080/api/setup </dev/null 2>&1)"
   if [[ "${dz_setup}" == *'"windowOpen":false'* && "${dz_setup}" == *'"canWrite":false'* ]]; then
@@ -1055,7 +1059,7 @@ else
     for target in ${dz_addrs}; do
       # Any answer is a reach: /healthcheck answers 500 while Dozzle's proxy is
       # down or full, which wget reports as a failure.
-      if reply="$(timeout 30 pm run --rm --pull never --network "${net}" --read-only --cap-drop ALL \
+      if reply="$(timeout 30 podman run --rm --pull never --network "${net}" --read-only --cap-drop ALL \
           --security-opt no-new-privileges --entrypoint wget "${proxy_image}" \
           -q -S -T 5 -O - "http://${target}:8080/healthcheck" </dev/null 2>&1)" || [[ "${reply}" == *"HTTP/"* ]]; then
         dz_reached+="${net} to ${target}, "
@@ -1084,7 +1088,7 @@ fi
 if ! pm container exists gw-dozzle-socket-proxy; then
   bad "gw-dozzle-socket-proxy does not exist: Dozzle has no API to read"
 else
-  dz_cfg="$(timeout 20 pm exec gw-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  dz_cfg="$(timeout 20 podman exec gw-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${dz_cfg}" ]]; then
     skip "whether Dozzle's socket proxy runs this checkout's policy: /tmp/haproxy.cfg could not be read in gw-dozzle-socket-proxy"
   elif [[ "${dz_cfg}" != "$(cat config/static/socket-proxy/dozzle.cfg)" ]]; then
@@ -1201,7 +1205,7 @@ PAIRFILES
       # Its last line, a JSON record: zerolog writes the process's version
       # first and the agent's after it, and the last of two keys is the one
       # json.loads keeps.
-      reply="$(timeout 60 pm exec -e DOZZLE_LEVEL=info gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
+      reply="$(timeout 60 podman exec -e DOZZLE_LEVEL=info gw-dozzle /dozzle agent-test "${address}" </dev/null 2>&1 | tail -n 1)"
       read -r verdict agent_release agent_name < <(python3 -I -c '
 import json, sys
 try:
@@ -1240,7 +1244,7 @@ elif ! pm container exists gw-homepage; then
 else
   # ${0} is the probe shell's own: the Host Traefik sends.
   # shellcheck disable=SC2016
-  hp="$(timeout 60 pm run --rm --pull never --network gw_edge "${edge_hosts[@]}" --read-only --cap-drop ALL \
+  hp="$(timeout 60 podman run --rm --pull never --network gw_edge "${edge_hosts[@]}" --read-only --cap-drop ALL \
       --security-opt no-new-privileges --entrypoint sh "${proxy_image}" -c '
     code() { wget -q -S -T 10 -O /dev/null "$@" 2>&1 | sed -n "s/^ *HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p" |
              tail -n 1; }
@@ -1283,7 +1287,7 @@ else
   # template, so a policy changed since its last start sits unread while
   # the probes below still pass. Its policy names no ${BIND_CONFIG}, so the
   # render is the file as it is.
-  dash_cfg="$(timeout 20 pm exec gw-dashboard-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  dash_cfg="$(timeout 20 podman exec gw-dashboard-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${dash_cfg}" ]]; then
     skip "whether the dashboard's socket proxy runs this checkout's policy: /tmp/haproxy.cfg could not be read in gw-dashboard-socket-proxy"
   elif [[ "${dash_cfg}" != "$(cat config/static/socket-proxy/dashboard.cfg)" ]]; then
@@ -1301,7 +1305,7 @@ else
   # which refuses every container path, so the list fails too.
   hp_sock="$(pm inspect -f '{{range .Mounts}}{{if eq .Name "gw_dashboard_socket"}}{{.Destination}}{{end}}{{end}}' gw-homepage 2>/dev/null)"
   # shellcheck disable=SC2016
-  hp_inside="$(timeout 90 pm exec gw-homepage node -e '
+  hp_inside="$(timeout 90 podman exec gw-homepage node -e '
     const http = require("http");
     // A probe reads the status alone: what a refusal would have served may be
     // a stream, and is not waited for.

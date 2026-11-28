@@ -74,7 +74,7 @@ that name.
 
 | Directory | Service | Image | Built from | Upstream | Profiles |
 |---|---|---|---|---|---|
-| gateway | uptime-kuma | `gw-uptime-kuma:2.5.12-slim-rootless` | gateway/images/uptime-kuma | `louislam/uptime-kuma:2.5.12-slim-rootless@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc` (gateway/images/uptime-kuma/Dockerfile:11) | always |
+| gateway | uptime-kuma | `gw-uptime-kuma:2.5.12-slim-rootless` | gateway/images/uptime-kuma | `docker.io/louislam/uptime-kuma:2.5.12-slim-rootless@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc` (gateway/images/uptime-kuma/Dockerfile:11) | always |
 | media | bazarr | `media-bazarr:1.6.2` | media/images/bazarr | `ghcr.io/linuxserver/bazarr:1.6.2@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013` (media/images/bazarr/Dockerfile:8) | subtitles |
 | media | flaresolverr | `media-flaresolverr:v3.5.2` | media/images/flaresolverr | `ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767` (media/images/flaresolverr/Dockerfile:13) | flaresolverr |
 | media | homarr | `media-homarr:v2.14.0` | media/images/homarr | `ghcr.io/homarr-labs/homarr:v2.14.0@sha256:742940b00ed13e8649ddfd81532ad8f4140ad413ed0591f464ff6e4f7ff3c276` (media/images/homarr/Dockerfile:10) | homarr |

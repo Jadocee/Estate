@@ -8,7 +8,7 @@
 # script, which Kuma serves first, is made again from the changed script.
 # stacks/observability.yaml builds this as gw-uptime-kuma, tagged with the
 # release upstream names: move the two together.
-FROM louislam/uptime-kuma:2.5.12-slim-rootless@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc AS upstream
+FROM docker.io/louislam/uptime-kuma:2.5.12-slim-rootless@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc AS upstream
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.

@@ -614,7 +614,14 @@ def cmd_digests():
         name, tag, digest = split_ref(ref)
         if not tag or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             report("error", f, n, "%s is not pinned as name:tag@sha256:<index digest>" % ref)
-    print("OK    %d image references pinned by tag and digest" % len(seen))
+        # A short name is Docker's habit: Podman resolves one only through an
+        # alias or a search registry, and Debian's Podman sets neither, so the
+        # pull or the build fails ("did not resolve to an alias").
+        host = name.split("/", 1)[0]
+        if "/" not in name or not ("." in host or ":" in host or host == "localhost"):
+            report("error", f, n, "%s names no registry, and Podman refuses a short name where no search "
+                   "registry is set, as Debian's sets none: write the registry, docker.io/ for Docker Hub" % ref)
+    print("OK    %d image references pinned by tag and digest, each naming its registry" % len(seen))
 
 
 RENDERABLE = {
