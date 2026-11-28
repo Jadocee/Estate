@@ -6899,6 +6899,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Every timer schedule.sh writes names TZ's zone, and systemd refuses one
+# whose zone it cannot read, so systemd's own parser judges TZ.
+# ---------------------------------------------------------------------------
+if [[ -n "${TZ:-}" ]]; then
+  if ! command -v systemd-analyze >/dev/null; then
+    note "TZ NOT checked as a zone: systemd-analyze is not installed here"
+  elif systemd-analyze calendar "daily ${TZ}" >/dev/null 2>&1; then
+    pass "TZ=${TZ} is a zone systemd reads, which every timer here names"
+  else
+    bad "TZ=${TZ} is not a zone systemd reads, and every timer schedule.sh writes names it: pick one from timedatectl list-timezones"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # OnFailure= belongs in [Unit]. Placed in [Service] systemd warns once and
 # carries on: `systemd-analyze verify` prints "Unknown key name 'OnFailure' in
 # section 'Service', ignoring." and still exits 0, so a misplaced line looks

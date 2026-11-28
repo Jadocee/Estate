@@ -146,7 +146,9 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
 
 ## Backups
 
-`media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15:
+`media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15, each
+time on this page being `TZ`'s, named in its timer whatever zone the VM
+keeps ([the estate's section 6](../../AGENTS.md)):
 
 - every SQLite database under `CONFIG_ROOT`, found by its header rather than a
   list, copied through SQLite's online backup API and checked with

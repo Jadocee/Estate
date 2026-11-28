@@ -261,6 +261,9 @@ the compromise.
 
 ## Timers
 
+Each time is `TZ`'s, named in its timer whatever zone the VM keeps
+([the estate's section 6](../../AGENTS.md)).
+
 | Timer | When | Runs | Bound |
 |---|---|---|---|
 | `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |

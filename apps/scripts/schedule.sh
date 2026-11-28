@@ -28,6 +28,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
@@ -93,15 +99,15 @@ timer() {
 # catch-up at boot behind the account's session.
 service apps-backup 2h "${ROOT}/scripts/backup.sh" "Back up the apps stack's state" Wants
 timer apps-backup "Nightly apps stack backup" \
-  "OnCalendar=*-*-* 02:40" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service apps-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest apps backup restores" Wants
 timer apps-drill "Weekly apps restore drill" \
-  "OnCalendar=Sun *-*-* 05:10" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=Sun *-*-* 05:10 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service apps-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running apps stack works and does not leak"
 timer apps-smoke "Daily apps smoke test" \
-  "OnCalendar=*-*-* 06:00" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 06:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(apps-backup apps-drill apps-smoke)
 
@@ -158,7 +164,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 UNIT
   timer apps-backup-push "Nightly off-box copy of the apps backup" \
-    "OnCalendar=*-*-* 03:30" "RandomizedDelaySec=20min" "Persistent=true"
+    "OnCalendar=*-*-* 03:30 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(apps-backup-push)
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
@@ -181,7 +187,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${tools}/offbox-verify.sh ${ROOT}
 UNIT
     timer apps-offbox-verify "Twice-monthly read-back of the apps backup's off-box copy" \
-      "OnCalendar=*-*-01,15 10:40" "RandomizedDelaySec=20min" "Persistent=true"
+      "OnCalendar=*-*-01,15 10:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
     timers+=(apps-offbox-verify)
   else
     systemctl disable --now apps-offbox-verify.timer >/dev/null 2>&1 || true
@@ -210,4 +216,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, named in each timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'apps-*' --no-pager

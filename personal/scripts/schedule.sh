@@ -26,6 +26,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
@@ -104,7 +110,7 @@ retire() {
 # with its twenty minutes' delay, this one starts by 02:20.
 service personal-backup 2h "${ROOT}/scripts/backup.sh" "Back up the personal stack's state and databases" Wants
 timer personal-backup "Nightly personal stack backup" \
-  "OnCalendar=*-*-* 02:00" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(personal-backup personal-drill personal-smoke)
 
@@ -159,7 +165,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 UNIT
   timer personal-backup-push "Nightly off-VM copy of the personal backup" \
-    "OnCalendar=*-*-* 03:50" "RandomizedDelaySec=20min" "Persistent=true"
+    "OnCalendar=*-*-* 03:50 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(personal-backup-push)
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
@@ -182,7 +188,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${tools}/offbox-verify.sh ${ROOT}
 UNIT
     timer personal-offbox-verify "Twice-monthly read-back of the personal backup's off-box copy" \
-      "OnCalendar=*-*-01,15 11:00" "RandomizedDelaySec=20min" "Persistent=true"
+      "OnCalendar=*-*-01,15 11:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
     timers+=(personal-offbox-verify)
   else
     retire personal-offbox-verify
@@ -201,11 +207,11 @@ fi
 
 service personal-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest personal backup restores"
 timer personal-drill "Weekly personal restore drill" \
-  "OnCalendar=Sun *-*-* 04:10" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=Sun *-*-* 04:10 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service personal-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running personal stack works and does not leak"
 timer personal-smoke "Daily personal smoke test" \
-  "OnCalendar=*-*-* 05:00" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 05:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 # The household mirror. A run against a server being recreated fails, so
 # alert.sh holds the first failure and reports the second in a row, then
@@ -227,4 +233,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, named in each timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'personal-*' --no-pager

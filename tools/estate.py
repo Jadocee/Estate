@@ -25,6 +25,8 @@
                                       in tools/apt-keys/ not the one recorded
                                       here, or a host without the Podman its
                                       lib.sh runs, rootful or rootless
+    tools/estate.py schedules         fail a timer a host's schedule.sh writes
+                                      whose OnCalendar= names no zone
     tools/estate.py sync-local-tags   give each image built here the tag of
                                       the release it builds from, as every
                                       validate.sh requires; Renovate runs it
@@ -41,7 +43,8 @@
                                       each index to ask again only whether it
                                       changed. It asks the network, so check
                                       does not run it
-    tools/estate.py check             all six checks, as CI runs them
+    tools/estate.py check             every check above but sync-local-tags
+                                      and floors, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
 annotation on its line; a warning is printed in the log alone.
@@ -820,6 +823,37 @@ def cmd_packages():
                                   ", ".join(sorted(rootless)) or "none"))
 
 
+# A timer whose OnCalendar= names no zone runs in its host's own, which nothing
+# here sets: a Pi left at UTC would back up at 14:00 in Sydney. Each names
+# ${TZ}, from its host's .env, but Renovate's run, which names Sydney's in
+# renovate/scripts/lib.sh whatever TZ says, and renovate/scripts/validate.sh
+# holds to that form.
+OWN_ZONE = {"renovate": ("${RENOVATE_RUN_AT}",)}
+
+
+def cmd_schedules():
+    count, before = 0, len(problems)
+    for d in DIRS:
+        rel = "%s/scripts/schedule.sh" % d
+        if not (ROOT / rel).is_file():
+            report("error", rel, 1, "missing: each host installs its timers with it")
+            continue
+        for n, line in enumerate((ROOT / rel).read_text(encoding="utf-8").split("\n"), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for m in re.finditer(r"OnCalendar=([^\"\n]*)", line):
+                count += 1
+                value = m.group(1).strip()
+                if not value.endswith(" ${TZ}") and value not in OWN_ZONE.get(d, ()):
+                    report("error", rel, n, "OnCalendar=%s names no zone, so it runs in the host's own, which "
+                           "nothing here sets: end it with ${TZ}" % value)
+    if not count:
+        report("error", "gateway/scripts/schedule.sh", 1, "no OnCalendar= in any schedule.sh: the pattern this "
+               "check reads has changed")
+    elif len(problems) == before:
+        print("OK    %d schedules the hosts' schedule.sh write, each naming its zone" % count)
+
+
 def _order(c):
     """dpkg's weight of one character of a version: '~' below the end, letters
     below everything else (lib/dpkg/version.c, order())."""
@@ -1007,7 +1041,7 @@ def cmd_floors(write, as_json, cache):
 
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "sync-local-tags", "floors", "check"):
+                                   "packages", "schedules", "sync-local-tags", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1027,6 +1061,8 @@ def main(argv):
         cmd_digests()
     if cmd in ("packages", "check"):
         cmd_packages()
+    if cmd in ("schedules", "check"):
+        cmd_schedules()
     if cmd == "sync-local-tags":
         cmd_sync_local_tags()
     if cmd == "floors":

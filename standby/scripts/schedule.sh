@@ -23,6 +23,13 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the Zero was installed with: nothing here sets the host's own. systemd
+# refuses a timer whose zone it cannot read, so one is refused here, before
+# any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 for script in standby-watch.sh smoke.sh alert.sh heartbeat.sh; do
   [[ -x "${ROOT}/scripts/${script}" ]] ||
     { echo "scripts/${script} is missing or not executable." >&2; exit 1; }
@@ -65,12 +72,12 @@ ${CLEARCOUNT}
 TimeoutStartSec=2min
 WATCH
 
-cat >/etc/systemd/system/standby-watch.timer <<'WATCHTIMER'
+cat >/etc/systemd/system/standby-watch.timer <<WATCHTIMER
 [Unit]
 Description=Five-minute watch for a takeover of DNS_VIP
 
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=*:0/5 ${TZ}
 Persistent=false
 
 [Install]
@@ -104,12 +111,12 @@ ${CLEARCOUNT}
 TimeoutStartSec=10min
 SMOKE
 
-cat >/etc/systemd/system/standby-smoke.timer <<'SMOKETIMER'
+cat >/etc/systemd/system/standby-smoke.timer <<SMOKETIMER
 [Unit]
 Description=Daily standby smoke test
 
 [Timer]
-OnCalendar=*-*-* 07:40:00
+OnCalendar=*-*-* 07:40:00 ${TZ}
 Persistent=false
 RandomizedDelaySec=10m
 
@@ -184,12 +191,12 @@ ${CLEARCOUNT}
 TimeoutStartSec=2min
 HEARTBEAT
 
-  cat >/etc/systemd/system/standby-heartbeat.timer <<'HEARTBEATTIMER'
+  cat >/etc/systemd/system/standby-heartbeat.timer <<HEARTBEATTIMER
 [Unit]
 Description=Five-minute heartbeat to HEARTBEAT_URL
 
 [Timer]
-OnCalendar=*:01/5
+OnCalendar=*:01/5 ${TZ}
 Persistent=false
 
 [Install]
@@ -249,6 +256,7 @@ Installed:
   ${ALERTS}
 
 Schedules:  systemctl list-timers 'standby-*'
+Times:      in ${TZ}, named in each timer, and list-timers shows them in this host's zone
 Failures:   systemctl list-units --failed 'standby-*'
 Last watch: journalctl -u standby-watch.service -n 5
 SUMMARY

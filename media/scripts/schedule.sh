@@ -26,6 +26,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
@@ -92,11 +98,11 @@ timer media-heal "Every two minutes, rejoin stale namespace members" \
 # of the stack's running for the rest.
 service media-backup 2h "${ROOT}/scripts/backup.sh" "Back up the media stack's configuration and databases"
 timer media-backup "Nightly media stack backup" \
-  "OnCalendar=*-*-* 03:15" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 03:15 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service media-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest media backup restores"
 timer media-drill "Weekly media restore drill" \
-  "OnCalendar=Sun *-*-* 04:40" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=Sun *-*-* 04:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 # Longer than the fifteen minutes jellyfin-transcode.sh gives the card's
 # probe, which the smoke test reaches only after its own probes have waited
@@ -104,7 +110,7 @@ timer media-drill "Weekly media restore drill" \
 # it still run.
 service media-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running media stack works and does not leak"
 timer media-smoke "Daily media smoke test" \
-  "OnCalendar=*-*-* 05:30" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 05:30 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(media-heal media-backup media-drill media-smoke)
 
@@ -159,7 +165,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 UNIT
   timer media-backup-push "Nightly off-box copy of the media backup" \
-    "OnCalendar=*-*-* 04:15" "RandomizedDelaySec=20min" "Persistent=true"
+    "OnCalendar=*-*-* 04:15 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(media-backup-push)
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
@@ -182,7 +188,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${tools}/offbox-verify.sh ${ROOT}
 UNIT
     timer media-offbox-verify "Twice-monthly read-back of the media backup's off-box copy" \
-      "OnCalendar=*-*-01,15 11:20" "RandomizedDelaySec=20min" "Persistent=true"
+      "OnCalendar=*-*-01,15 11:20 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
     timers+=(media-offbox-verify)
   else
     systemctl disable --now media-offbox-verify.timer >/dev/null 2>&1 || true
@@ -211,4 +217,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, named in each timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'media-*' --no-pager

@@ -23,7 +23,7 @@ runs cannot differ.
 | Unit | When | What |
 |---|---|---|
 | `renovate-run.timer` | Monday 04:47 in Sydney, in either season | `scripts/run.sh`: one run of Renovate's container, from `compose.yaml`'s image, removed when it ends |
-| `renovate-smoke.timer` | daily at 06:15 | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
+| `renovate-smoke.timer` | daily at 06:15, `TZ`'s time ([the estate's section 6](../AGENTS.md)) | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
 | `renovate-health.timer` | every five minutes | `../tools/host-health.sh`, as on every host |
 
 Each reports its failure to `ALERT_URL` through `scripts/alert.sh`. The

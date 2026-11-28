@@ -26,6 +26,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the Pi was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 : "${LOG_RETENTION_DAYS:=14}"
 : "${BACKUP_DEST:=/srv/backup/gateway}"
 
@@ -116,12 +122,12 @@ ExecStart=/usr/bin/find ${ARCHIVE} -mindepth 1 -maxdepth 1 -type d -mtime +${LOG
 TimeoutStartSec=10min
 PRUNE
 
-cat >/etc/systemd/system/gateway-log-prune.timer <<'TIMER'
+cat >/etc/systemd/system/gateway-log-prune.timer <<TIMER
 [Unit]
 Description=Daily prune of the gateway log archive
 
 [Timer]
-OnCalendar=daily
+OnCalendar=daily ${TZ}
 Persistent=true
 RandomizedDelaySec=1h
 
@@ -153,12 +159,12 @@ Nice=10
 TimeoutStartSec=3min
 CSSUMMARY
 
-cat >/etc/systemd/system/gateway-crowdsec-summary.timer <<'CSSUMMARYTIMER'
+cat >/etc/systemd/system/gateway-crowdsec-summary.timer <<CSSUMMARYTIMER
 [Unit]
 Description=Two-minute summary of CrowdSec for the admin dashboard
 
 [Timer]
-OnCalendar=*:0/2:30
+OnCalendar=*:0/2:30 ${TZ}
 AccuracySec=1s
 Persistent=false
 
@@ -204,12 +210,12 @@ Nice=10
 TimeoutStartSec=15min
 UPSUMMARY
 
-cat >/etc/systemd/system/gateway-updates-summary.timer <<'UPSUMMARYTIMER'
+cat >/etc/systemd/system/gateway-updates-summary.timer <<UPSUMMARYTIMER
 [Unit]
 Description=Six-hourly summary of the pins for the admin dashboard
 
 [Timer]
-OnCalendar=00/6:10
+OnCalendar=00/6:10 ${TZ}
 RandomizedDelaySec=20min
 Persistent=true
 
@@ -240,12 +246,12 @@ ${KUMAPUSH}
 TimeoutStartSec=45min
 BACKUP
 
-cat >/etc/systemd/system/gateway-backup.timer <<'BACKUPTIMER'
+cat >/etc/systemd/system/gateway-backup.timer <<BACKUPTIMER
 [Unit]
 Description=Nightly gateway backup
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=*-*-* 03:00:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=15m
 
@@ -273,12 +279,12 @@ ${KUMAPUSH}
 TimeoutStartSec=45min
 DRILL
 
-cat >/etc/systemd/system/gateway-restore-drill.timer <<'DRILLTIMER'
+cat >/etc/systemd/system/gateway-restore-drill.timer <<DRILLTIMER
 [Unit]
 Description=Weekly gateway restore drill
 
 [Timer]
-OnCalendar=Sun 04:00
+OnCalendar=Sun 04:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=30m
 
@@ -312,12 +318,12 @@ ${KUMAPUSH}
 TimeoutStartSec=15min
 SMOKE
 
-cat >/etc/systemd/system/gateway-smoke.timer <<'SMOKETIMER'
+cat >/etc/systemd/system/gateway-smoke.timer <<SMOKETIMER
 [Unit]
 Description=Daily gateway smoke test
 
 [Timer]
-OnCalendar=*-*-* 07:30:00
+OnCalendar=*-*-* 07:30:00 ${TZ}
 Persistent=false
 RandomizedDelaySec=20m
 
@@ -390,12 +396,12 @@ ${KUMAPUSH}
 TimeoutStartSec=2h
 PUSH
 
-  cat >/etc/systemd/system/gateway-backup-push.timer <<'PUSHTIMER'
+  cat >/etc/systemd/system/gateway-backup-push.timer <<PUSHTIMER
 [Unit]
 Description=Nightly off-box copy of the gateway backup
 
 [Timer]
-OnCalendar=*-*-* 03:45:00
+OnCalendar=*-*-* 03:45:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=20m
 
@@ -430,12 +436,12 @@ ${KUMAPUSH}
 TimeoutStartSec=1h
 VERIFY
 
-  cat >/etc/systemd/system/gateway-offbox-verify.timer <<'VERIFYTIMER'
+  cat >/etc/systemd/system/gateway-offbox-verify.timer <<VERIFYTIMER
 [Unit]
 Description=Twice-monthly read-back of the gateway backup's off-box copy
 
 [Timer]
-OnCalendar=*-*-01,15 10:20:00
+OnCalendar=*-*-01,15 10:20:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=20m
 
@@ -497,12 +503,12 @@ ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/podm
 TimeoutStartSec=5min
 SYNC
 
-  cat >/etc/systemd/system/gateway-standby-sync.timer <<'SYNCTIMER'
+  cat >/etc/systemd/system/gateway-standby-sync.timer <<SYNCTIMER
 [Unit]
 Description=Mirror this AdGuard to the standby every 15 minutes
 
 [Timer]
-OnCalendar=*:07/15
+OnCalendar=*:07/15 ${TZ}
 Persistent=false
 
 [Install]
@@ -555,12 +561,12 @@ ${CLEARCOUNT}
 TimeoutStartSec=3min
 HEARTBEAT
 
-  cat >/etc/systemd/system/gateway-heartbeat.timer <<'HEARTBEATTIMER'
+  cat >/etc/systemd/system/gateway-heartbeat.timer <<HEARTBEATTIMER
 [Unit]
 Description=Five-minute heartbeat to HEARTBEAT_URL
 
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=*:0/5 ${TZ}
 Persistent=false
 
 [Install]
@@ -633,12 +639,12 @@ ${KUMAPUSH}
 TimeoutStartSec=20min
 GEO
 
-  cat >/etc/systemd/system/gateway-geo.timer <<'GEOTIMER'
+  cat >/etc/systemd/system/gateway-geo.timer <<GEOTIMER
 [Unit]
 Description=Weekly refresh of the WireGuard geoblock's country list
 
 [Timer]
-OnCalendar=Mon *-*-* 04:40:00
+OnCalendar=Mon *-*-* 04:40:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=30m
 
@@ -721,5 +727,6 @@ Installed:
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}
 Schedules:  systemctl list-timers 'gateway-*'
+Times:      in ${TZ}, named in each timer, and list-timers shows them in this host's zone
 Failures:   systemctl list-units --failed 'gateway-*'
 SUMMARY

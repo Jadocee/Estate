@@ -882,7 +882,10 @@ that no backup exists.
 Both run on their own once `scripts/setup.sh` has installed the schedule:
 `gateway-backup.timer` nightly at 03:00 and `gateway-restore-drill.timer` on
 Sundays at 04:00. Both read `BACKUP_DEST` from `.env`, so the backup and the
-drill cannot end up pointing at different directories.
+drill cannot end up pointing at different directories. Every time here is
+`TZ`'s, named in each timer whatever zone the Pi itself keeps, and
+`systemctl list-timers` shows them in the Pi's own
+([the estate's §6](../../AGENTS.md)).
 
 The backup archives the ACME store, AdGuard config, CrowdSec state, WireGuard
 peers and Authentik media, dumps Postgres with `--clean --if-exists`, writes

@@ -9,9 +9,10 @@
 #   renovate-smoke.timer   daily                   scripts/smoke.sh
 #
 # Renovate's time is lib.sh's RENOVATE_RUN_AT, written in Sydney's zone
-# whatever TZ says, since renovate.json5 reads its own schedule there. A
-# zone in OnCalendar= has been systemd's since 235. Nothing here is backed
-# up (docs/01-proxmox.md, section 3), so there is no backup, push or drill.
+# whatever TZ says, since renovate.json5 reads its own schedule there, and
+# the smoke test's in TZ's. A zone in OnCalendar= has been systemd's since
+# 235. Nothing here is backed up (docs/01-proxmox.md, section 3), so there
+# is no backup, push or drill.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +21,12 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
 
 units=/etc/systemd/system
 tools="$(cd "${ROOT}/.." && pwd)/tools"
@@ -130,7 +137,7 @@ UNIT
 # and how long it has left.
 service renovate-smoke 15min "${ROOT}/scripts/smoke.sh" "Prove the Renovate VM is ready for its next run"
 timer renovate-smoke "Daily Renovate VM smoke test" \
-  "OnCalendar=*-*-* 06:15" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 06:15 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 timers+=(renovate-smoke)
 
 # Resources every five minutes, by the estate's tools/host-health.sh, as on
@@ -163,4 +170,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, the run's Sydney's, each named in its timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'renovate-*' --no-pager

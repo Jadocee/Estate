@@ -72,7 +72,9 @@ or `./scripts/setup.sh --only env` for that step alone.
 
 ## Backups
 
-`apps-backup.timer` runs `scripts/backup.sh` nightly at about 02:40:
+`apps-backup.timer` runs `scripts/backup.sh` nightly at about 02:40, each
+time on this page being `TZ`'s, named in its timer whatever zone the VM
+keeps ([the estate's section 6](../../AGENTS.md)):
 
 - every SQLite database under `CONFIG_ROOT`, found by its header rather than
   a list, copied through SQLite's online backup API and checked with
