@@ -116,7 +116,9 @@ build_image() {
   if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
     stage="$(mktemp -d)"
     cp -R "${context}/." "${stage}/"
-    chown -R "$(stack_uid):" "${stage}"
+    # By name: chown finds the login group a trailing colon asks for only
+    # through a name, and refuses a bare UID's, "invalid spec" (observed).
+    chown -R "$(stack_account):" "${stage}"
     chmod 0755 "${stage}"
     dockerfile="${stage}/${dockerfile#"${context}/"}"
     context="${stage}"

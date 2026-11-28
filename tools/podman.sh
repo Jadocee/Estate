@@ -14,6 +14,12 @@ STACK_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 stack_uid() {
   local uid="${STACK_UID:-${PUID:-}}"
+  # sudo leaves the caller's environment behind, so stack.sh and images.sh,
+  # run through it, read PUID from .env themselves (observed: setup's stack
+  # step and every make target that runs stack.sh stopped here).
+  if [[ -z "${uid}" && -r "${ROOT:-}/.env" ]]; then
+    uid="$(sed -n -E "s/^PUID=['\"]?([0-9]+)['\"]?[[:space:]]*(#.*)?$/\1/p" "${ROOT}/.env" | tail -n 1)"
+  fi
   [[ "${uid}" =~ ^[0-9]+$ ]] || { echo "STACK_UID, or PUID in .env, must name the account's UID." >&2; return 1; }
   getent passwd "${uid}" >/dev/null ||
     { echo "No account has UID ${uid} yet: setup's host step makes it." >&2; return 1; }
@@ -345,11 +351,14 @@ stack_wait() {
 
 # Every image the enabled services pull, at its pin: those COMPOSE_PROFILES
 # enables, or those of the profiles named, which replace it, as Compose's
-# --profile did.
+# --profile did. Each pin names its digest, so an image already here is the
+# one wanted, and only a missing one is pulled: a reload during an internet
+# outage still runs (Podman 5.4.2's pull has no --policy).
 stack_pull() {
   local image p profiles=()
   for p in "$@"; do profiles+=(--profile "${p}"); done
   while IFS= read -r image; do
+    pm image exists "${image}" && continue
     pm pull -q "${image}" >/dev/null || { echo "could not pull ${image}" >&2; return 1; }
   done < <(python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" "${profiles[@]}" --images --pulled)
 }
@@ -597,6 +606,13 @@ stack_account_prepare() {
   install -d -m 0750 -o "${account}" -g "$(id -gn "${account}")" "${home}"
   stack_subids "${account}"
   loginctl enable-linger "${account}"
+  # A rootless unit waits for the system's network-online.target, up to 90
+  # seconds each time (podman-user-wait-network-online.service), and a
+  # netinst VM reaches it only when some unit asks for it. Nothing did, and
+  # the whole stack sat queued behind that wait (observed). So the system
+  # asks for it at every boot, and now.
+  systemctl add-wants multi-user.target network-online.target >/dev/null
+  systemctl start network-online.target
   local u
   u="$(id -u "${account}")"
   systemctl start "user@${u}.service"
