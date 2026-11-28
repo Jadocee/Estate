@@ -595,8 +595,17 @@ def seconds(duration):
     return max(0, int(round(nanos / 1e9)))
 
 
+# Docker's tmpfs starts empty. Podman's copies up what the image holds at that
+# path unless told notmpcopyup, and a file it copies keeps the image's owner:
+# OpenGym's nginx, as PUID, could not write over the default.conf copied into
+# its conf.d, and stopped at start (observed on Podman 5.4.2). Every tmpfs the
+# stacks declare was written for Docker's, so each is made empty.
+TMPFS_EMPTY = "notmpcopyup"
+
+
 def tmpfs_option(entry, user, where):
-    """A Compose tmpfs line as Podman's: uid= and gid= become U, which Podman takes as the container's user."""
+    """A Compose tmpfs line as Podman's: uid= and gid= become U, which Podman takes as the container's user,
+    and the tmpfs starts empty, as Docker's did."""
     path, _, opts = entry.partition(":")
     kept, owner = [], {}
     for opt in [o for o in opts.split(",") if o]:
@@ -611,7 +620,8 @@ def tmpfs_option(entry, user, where):
             raise ModelError("%s: %s belongs to %s:%s, not the service's user %r, and Podman's tmpfs takes no uid=" % (
                 where, path, owner.get("uid"), owner.get("gid"), user or "the image's"))
         kept.append("U")
-    return "%s:%s" % (path, ",".join(kept)) if kept else path
+    kept.append(TMPFS_EMPTY)
+    return "%s:%s" % (path, ",".join(kept))
 
 
 def health_cmd(test):
@@ -728,7 +738,7 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
         elif v["type"] == "tmpfs":
             t = v.get("tmpfs") or {}
             parts = (["size=%s" % t["size"]] if "size" in t else []) + (["mode=%o" % t["mode"]] if "mode" in t else [])
-            ctr.append("Tmpfs=%s%s" % (v["target"], (":" + ",".join(parts)) if parts else ""))
+            ctr.append("Tmpfs=%s:%s" % (v["target"], ",".join(parts + [TMPFS_EMPTY])))
         else:
             raise ModelError("%s: a %s volume" % (where, v["type"]))
     for entry in svc.get("tmpfs") or []:
