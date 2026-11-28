@@ -1010,14 +1010,25 @@ docs/records.md. The rest are AGENTS.md's.
     container at all while an internal network has no gateway, so each
     network is made with one now (docs/podman.md), and the drop of what a
     container on an internal network sends to its bridge's address for a
-    published port was run with that bridge forwarding and without. Not run
-    here: the stacks' own services together, wg-easy's hooks with `NET_RAW`
-    in the host's namespace, keepalived's failover with AdGuard's and
-    Unbound's units, the host bouncer against the LAPI, and AdGuard Home,
-    Unbound, CrowdSec, Vector, Postgres and `config-render` under Podman's
-    default capabilities, which leave out `MKNOD` and `AUDIT_WRITE` as well
-    as `NET_RAW`. `make setup` then `make smoke` on the Pi is the proof of
-    each.
+    published port was run with that bridge forwarding and without. On
+    2026-11-28 the whole install ran there, `setup.sh` step by step as its
+    operator with sudo, on a test host given the Pi's addressing: packages,
+    preflight, validate, host, firewall (applied and kept), stack,
+    authentik, monitors and schedule, then the health check, a backup and
+    its drill, and `make smoke`, 35 checks passing. AdGuard, Authentik with
+    Postgres, Dozzle, Homepage, security.txt, Uptime Kuma and Vector came up
+    healthy, and the three proxies, Squid, Unbound and `config-render`
+    running, each on its real unit under Podman's default capabilities. It
+    found four faults, since fixed: the preflight asked the operator's own
+    Podman for the architecture, Uptime Kuma's build named its base with no
+    registry, `smoke.sh` ran its probes through `timeout pm`, which runs no
+    shell function, and the stack step pulled images it held. Not run here,
+    the test host lacking the internet, WireGuard, VLANs and cgroup v2's
+    controllers: Traefik, which fetches its plugin at every start
+    (decisions.md), CrowdSec and the host bouncer, Unbound's check, wg-easy
+    and its hooks, keepalived's failover with the standby, the DMZ's VLAN,
+    the PID limits, and every service on arm64. `make setup` then
+    `make smoke` on the Pi is the proof of each.
 47. **Nothing refuses an operator's Podman settings read after the
     estate's.** Podman reads every file in `containers.conf.d` in order, and
     one after `50-selfhost.conf` can undo a key of it: the firewall driver,

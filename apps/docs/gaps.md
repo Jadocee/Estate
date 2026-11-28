@@ -262,7 +262,17 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     here (the estate's docs/podman.md): Quadlet's units in the account's
     session and their wait for health, a published port held by the
     account's relay, the account's egress held by its UID, and rules inside
-    its namespace beside netavark's. Not run here: the stack's own services
-    on their units, the namespace's table applied by each unit as its
-    container starts, and `smoke.sh`'s probes against them. `make setup`
-    then `make smoke` on the VM is the proof.
+    its namespace beside netavark's. On 2026-11-28 the whole install ran
+    there, `setup.sh` step by step on the VM's addressing with the Pi on its
+    LAN: the account and its units, the namespace's table applied by each
+    unit as its container starts, ChangeDetection, CyberChef and SearXNG
+    healthy, each published port answering the Pi and no other LAN host, a
+    backup and its drill, and `make smoke`, 27 checks passing. It found
+    three faults, since fixed: `tools/stack.sh` and `tools/images.sh` lost
+    PUID through sudo, a build's copy was handed to the account by a bare
+    UID, which chown refuses, and the units sat behind a wait for
+    `network-online.target`, which nothing on a netinst VM asks for. Not
+    run here: BentoPDF, IT-Tools and PrivateBin, whose nginx stops at start
+    without IPv6, which the test kernel lacks, and `smoke.sh`'s egress
+    probes, which want the internet. `make setup` then `make smoke` on the
+    VM is the proof.

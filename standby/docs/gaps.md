@@ -59,8 +59,15 @@ AGENTS.md's.
    Podman's bind of an address the host lacks, refused without
    `ip_nonlocal_bind` and accepted with it, and `podman network reload
    --all` after a flush were run in a Debian 13 test host (the estate's
-   docs/podman.md). Not run here: the standby's two services on their units,
-   AdGuard's filter rebuild in 512 MB with no daemon beside it, an OOM kill
-   restarted by systemd, keepalived's takeover with the units, and the sync
-   from the Pi. `make setup` then `make smoke` on the Zero, and the
-   gateway's docs/07-standby.md drills, are the proof.
+   docs/podman.md). On 2026-11-28 the whole install ran in a test host given
+   the standby's address, with no gateway on its LAN: packages, preflight,
+   validate, host, firewall, stack, adguard, failover and schedule, then
+   `make smoke`, 37 checks passing. AdGuard came up healthy on its address
+   and on `DNS_VIP`, the adguard step closed its wizard and matched the
+   gateway's settings, and keepalived, hearing no gateway, took `DNS_VIP`,
+   through which a LAN client then resolved. Not run here, the test host
+   lacking the internet and cgroup v2's controllers: Unbound's check, the
+   blocklists, the memory limit, AdGuard's filter rebuild in 512 MB with no
+   daemon beside it, an OOM kill restarted by systemd, keepalived's hand back
+   to the gateway, and the sync from the Pi. `make setup` then `make smoke`
+   on the Zero, and the gateway's docs/07-standby.md drills, are the proof.

@@ -457,5 +457,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (section 8). Not run here: the stack's own services on their units, the
     namespace's table applied by each unit as its container starts,
     `smoke.sh`'s probes against them, and the household job's image built
-    by the account. `make setup` then `make smoke` on the VM is the proof,
-    and AGENTS.md section 1 keeps its item open until then.
+    by the account. On 2026-11-28 the apps VM's whole install ran rootless
+    in a test host through the same tools (apps/docs/gaps.md, item 30), and
+    the three faults it found, since fixed, would have stopped this stack
+    too. `make setup` then `make smoke` on the VM is the proof, and AGENTS.md
+    section 1 keeps its item open until then.

@@ -605,10 +605,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     service's health. And Dozzle's agent through its proxy's policy, on the
     stack's five networks as the host step makes them, a hub reading it,
     which it could not while an internal network had no gateway (the
-    estate's docs/podman.md). Not run here: the stack's own services on
-    their units, heal's repair of a member stranded otherwise, and gluetun,
-    which adds `NET_ADMIN` to what the engine grants and so had `NET_RAW`
-    under Docker, with Jellystat, Dispatcharr, Profilarr and Tdarr, under
-    Podman's default capabilities, which leave out `MKNOD` and
-    `AUDIT_WRITE` as well as `NET_RAW`. `make setup` then `make smoke` on
-    the VM is the proof of each.
+    estate's docs/podman.md). And on 2026-11-28 gluetun, Jellystat,
+    Dispatcharr, Profilarr and Tdarr, each with the stack's own capability
+    flags over Podman's defaults, which leave out `MKNOD` and `AUDIT_WRITE`
+    as well as `NET_RAW`, beside the same with Docker's set restored: each
+    behaved alike under both, refused nothing, gluetun setting up its
+    firewall and WireGuard, and Jellystat reaching for its database. Not run
+    here: the stack's own services on their units, heal's repair of a member
+    stranded otherwise, gluetun's tunnel and health, and the GPU.
+    `make setup` then `make smoke` on the VM is the proof of each.

@@ -150,6 +150,13 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   Docker copied none, and a Dozzle hub run from a shell with `HTTPS_PROXY`
   set dialled that proxy for its agent (observed). Every host's Podman
   settings turn that off, so a container has what its unit gives it.
+- **Every image names its registry.** Docker read a short name as Docker
+  Hub's, and Debian's Podman sets no registry to search, so it refuses one:
+  Uptime Kuma's build stopped at its `FROM` (observed). Every pin, and every
+  build's upstream stage, names its registry, `docker.io/` for Docker Hub,
+  and `tools/estate.py digests` fails one that does not. A pin names its
+  digest as well, so the stack step pulls only an image missing here, and
+  a reload during an internet outage still runs.
 - **NVIDIA's card** reaches Jellyfin through CDI: the host step has
   `nvidia-ctk` write `/etc/cdi/nvidia.yaml`, and the unit names the device
   from it.
@@ -163,7 +170,13 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   service runs with root as the account, and every other ID in the
   account's subordinate ranges, which the host step gives it in
   `/etc/subuid` and `/etc/subgid`. The account's egress is held by its UID
-  in the host's table.
+  in the host's table. Each unit waits for the system's
+  `network-online.target`, up to 90 seconds at a time, and a netinst VM
+  reaches that target only when some unit asks for it: nothing did, and the
+  apps stack sat queued behind the wait (observed), so the host step has
+  the system ask for it at every boot. And sudo leaves the caller's
+  environment behind, so `tools/stack.sh` and `tools/images.sh`, which run
+  through it, read the account's PUID from `.env` themselves.
 
 ## Moving a host from Docker
 
