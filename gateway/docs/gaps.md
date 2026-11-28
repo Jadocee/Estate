@@ -1022,13 +1022,24 @@ docs/records.md. The rest are AGENTS.md's.
     found four faults, since fixed: the preflight asked the operator's own
     Podman for the architecture, Uptime Kuma's build named its base with no
     registry, `smoke.sh` ran its probes through `timeout pm`, which runs no
-    shell function, and the stack step pulled images it held. Not run here,
-    the test host lacking the internet, WireGuard, VLANs and cgroup v2's
-    controllers: Traefik, which fetches its plugin at every start
-    (decisions.md), CrowdSec and the host bouncer, Unbound's check, wg-easy
-    and its hooks, keepalived's failover with the standby, the DMZ's VLAN,
-    the PID limits, and every service on arm64. `make setup` then
-    `make smoke` on the Pi is the proof of each.
+    shell function, and the stack step pulled images it held. Later that day
+    a relay passing only named hosts (Traefik's plugin catalogue, CrowdSec's
+    hub, packagecloud.io and Debian's archive among them) let the rest run:
+    the stack step with all 18 units up, then authentik, monitors, vpn,
+    bouncer, failover (off), schedule and filters, and `make smoke`, 59
+    checks passing. Traefik loaded its plugin and routed on 443, the plugin
+    and the host bouncer pulled decisions, a ban dropped a datagram forged
+    from its address, AppSec answered with 213 virtual patches, CrowdSec
+    attributed a Traefik log line to its client, and wg-easy applied its
+    legacy iptables hooks and agreed with `.env`. wg-easy ran on wireguard-go,
+    through a TUN device given to the test host alone, whose kernel has no
+    WireGuard. It found one fault, since fixed: `smoke.sh` read the empty
+    `acme.json` Traefik keeps until its first ACME save as a missing volume.
+    Not run there: ACME's issuance and Unbound's recursion, the relay
+    answering DNS itself, and so the blocklists' downloads, the kernel's
+    WireGuard, keepalived's failover with the standby, the DMZ's VLAN, the
+    PID limits, and every service on arm64. `make setup` then `make smoke` on
+    the Pi is the proof of each.
 47. **Nothing refuses an operator's Podman settings read after the
     estate's.** Podman reads every file in `containers.conf.d` in order, and
     one after `50-selfhost.conf` can undo a key of it: the firewall driver,
