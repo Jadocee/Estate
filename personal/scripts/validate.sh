@@ -1722,9 +1722,12 @@ if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
 if (services.get("opengym-api") or {}).get("ports"):
     fail("opengym-api publishes a port: its server answers its web container alone, which overwrites the address"
          " its sign-in throttle and activity log read")
-if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != ("opengym-api", env_of("opengym-api").get("PORT")):
+api_addr = next((((v or {}).get("ipv4_address")) for k, v in ((services.get("opengym-api") or {}).get("networks")
+                 or {}).items() if netname(k) == "personal_gym"), None)
+if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != (api_addr, env_of("opengym-api").get("PORT")):
     fail(f"opengym passes /api to {env_of('opengym').get('BACKEND')}:{env_of('opengym').get('PORT')}, not"
-         f" opengym-api:{env_of('opengym-api').get('PORT')}")
+         f" opengym-api's fixed address, {api_addr}:{env_of('opengym-api').get('PORT')}. Its nginx resolves BACKEND"
+         " at each request through Docker's 127.0.0.11, which nothing answers here, so a name answers 502")
 for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
     if k in env_of("linkding"):
         fail(f"linkding sets {k}: a superuser with a password signs in by a posted form, round Authentik")

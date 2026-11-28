@@ -97,7 +97,11 @@ services:
       - ALL
     environment:
       NGINX_PORT: "8080"
-      BACKEND: opengym-api
+      # The server's fixed address, not its name. The template resolves
+      # BACKEND at each request through RESOLVER, Docker's own 127.0.0.11
+      # unless set, and no network here has a name service, so a name
+      # answered 502 on Podman (observed). An address needs no lookup.
+      BACKEND: 172.29.6.10
       PORT: "3000"
     ports:
       - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8383:8080
