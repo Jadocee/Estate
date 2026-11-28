@@ -457,8 +457,19 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (section 8). Not run here: the stack's own services on their units, the
     namespace's table applied by each unit as its container starts,
     `smoke.sh`'s probes against them, and the household job's image built
-    by the account. On 2026-11-28 the apps VM's whole install ran rootless
-    in a test host through the same tools (apps/docs/gaps.md, item 30), and
-    the three faults it found, since fixed, would have stopped this stack
-    too. `make setup` then `make smoke` on the VM is the proof, and AGENTS.md
-    section 1 keeps its item open until then.
+    by the account. On 2026-11-28 the whole install ran there, `setup.sh`
+    step by step on the VM's addressing with the Pi on its LAN, after the
+    apps VM's run had fixed the tools both share (apps/docs/gaps.md, item
+    30): all eleven services healthy on their units in the account's
+    session, the namespace's table letting Ghostfolio's database answer
+    `personal_folio` and refusing it every other network, each published
+    port the account's own relay, a backup and its drill, and `make smoke`,
+    35 checks passing. It found two faults, since fixed: a tmpfs Podman
+    filled from the image, where Docker's starts empty, so OpenGym's nginx
+    could not write its configuration, and OpenGym's web container asking
+    Docker's own resolver for its server by name. Not run here: the
+    household job's image built by the account, whose `npm ci` wants the
+    internet, the single sign-on and egress checks, which want the gateway
+    and the internet, and the first accounts, which a person makes in a
+    browser. `make setup` then `make smoke` on the VM is the proof, and
+    AGENTS.md section 1 keeps its item open until then.

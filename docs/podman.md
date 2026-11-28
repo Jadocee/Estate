@@ -84,7 +84,15 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   expects, and finds a neighbour by a hosts line at the address the stacks
   fix for it, below the range Podman hands out. Each `validate.sh` holds
   every line to the stacks, and the gateway's to every name its rendered
-  configuration dials.
+  configuration dials. An image that asks Docker's own resolver,
+  127.0.0.11, for a neighbour, as OpenGym's nginx asks for its server, is
+  given the neighbour's fixed address instead (observed).
+- **A tmpfs starts empty**, as Docker's did. Podman fills one from what the
+  image holds at that path unless told `notmpcopyup`, and a copied file
+  keeps the image's owner: OpenGym's nginx, as PUID, could not write over
+  the default.conf copied into its conf.d, and stopped at start
+  (observed). `tools/quadlet.py` makes every tmpfs the stacks declare
+  empty.
 - **Nothing keeps one network from another but the estate's rules.** Docker
   dropped what one of its networks sent another, and netavark drops nothing.
   On the Pi, the Zero and the media VM, the host's nftables template drops
