@@ -766,10 +766,14 @@ else
 fi
 
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then
-  acme="$(pm exec gw-traefik cat /var/lib/traefik/acme.json 2>/dev/null)"
-  if [[ -z "${acme}" ]]; then
+  # Traefik creates acme.json empty at start and fills it on its first save, so
+  # an empty file is ACME that has not yet reached Let's Encrypt (observed with
+  # the CA unreachable), not a missing volume.
+  if ! acme="$(pm exec gw-traefik cat /var/lib/traefik/acme.json 2>/dev/null)"; then
     bad "could not read acme.json from the traefik container: the volume is missing,"
     printf '      or Traefik is not running well enough to exec into\n'
+  elif [[ -z "${acme}" ]]; then
+    note "acme.json is empty: Traefik has not yet registered with ACME, so it holds no certificate"
   elif ! need python3; then
     skip "acme.json contents: python3 is not installed"
   else
@@ -874,12 +878,25 @@ rm -f "${st_hdr}"
 # ---------------------------------------------------------------------------
 if need curl; then
   ext="$(http 10 -x "http://${PI_LAN_IP}:3128" http://deb.debian.org/)"
-  if [[ "${ext}" == "000" ]]; then
+  # 000 is curl's for no answer at all: nothing took the connection, or
+  # Squid did and said nothing in time, as it does while its DNS or the
+  # internet is down (observed). Only the first is a Squid not running.
+  if [[ "${ext}" == "000" ]] && ! timeout 3 bash -c ": </dev/tcp/${PI_LAN_IP}/3128" 2>/dev/null; then
     bad "Squid is not listening on ${PI_LAN_IP}:3128"
     printf '      its own FATAL line: sudo podman exec gw-squid pebble logs squid\n'
   elif [[ "${ext}" == "403" ]]; then
     bad "Squid refused an external request (403): this host is not in its allow list"
-  elif [[ "${ext}" =~ ^[23] ]]; then
+  else
+    # The deny answers before Squid connects anywhere, so it is checked
+    # whatever the internet does.
+    outward="proxies outward and denies"
+    if [[ "${ext}" == "000" ]]; then
+      bad "Squid took a connection on ${PI_LAN_IP}:3128 but gave no answer in 10 s for deb.debian.org: its DNS or the internet is down"
+      outward="denies"
+    elif [[ ! "${ext}" =~ ^[23] ]]; then
+      bad "Squid returned ${ext} for an external request: it answers, but cannot fetch outward"
+      outward="denies"
+    fi
     # Proxmox's interface, or with no Proxmox host yet the router: the deny
     # answers before Squid connects, so any LAN address shows it.
     internal="${PROXMOX_HOST:-${ROUTER_IP}}"
@@ -896,7 +913,7 @@ if need curl; then
     elif [[ -z "${edge_ip}" ]]; then
       skip "Squid's deny of container addresses: gw-adguardhome has no gw_edge address to ask for"
     elif [[ "${ctr}" == "403" ]]; then
-      pass "Squid proxies outward and denies private destinations, the containers' included"
+      pass "Squid ${outward} private destinations, the containers' included"
     elif [[ "${ctr}" == "000" ]]; then
       # The deny answers before any connect, so silence is Squid itself.
       bad "Squid gave no answer in 8 s for AdGuard at ${edge_ip}:3000, though it answered for ${internal}"
@@ -917,8 +934,6 @@ if need curl; then
         printf '      network, so any LAN client, container or the media VM reaches its appliances through 3128\n'
       fi
     fi
-  else
-    bad "Squid returned ${ext} for an external request: the proxy is not working"
   fi
 fi
 

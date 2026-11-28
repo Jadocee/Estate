@@ -2363,12 +2363,12 @@ else
 fi
 
 # A port entry with no host address publishes on every address the Pi has, wg0
-# and the DMZ's included, and Compose renders an empty `${DNS_VIP:-}:53:53/udp`
-# exactly that way, so a missing value would widen DNS silently rather than
-# fail. Unbound is AdGuard's upstream by address, the same address on both
-# hosts, because AdGuard resolves an upstream NAME through its public bootstrap
-# servers, never through its container's resolvers. keepalived probes it
-# there too.
+# and the DMZ's included, and the stacks' model renders an empty
+# `${DNS_VIP:-}:53:53/udp` exactly that way, as Compose did, so a missing
+# value would widen DNS silently rather than fail. Unbound is AdGuard's
+# upstream by address, the same address on both hosts, because AdGuard
+# resolves an upstream NAME through its public bootstrap servers, never
+# through its container's resolvers. keepalived probes it there too.
 # AdGuard's work volume is mounted nocopy, or the 0700 it asks for is lost. And
 # its setup wizard suggests the admin port Traefik routes to, since the wizard's
 # own default, 80, leaves dns.DOMAIN answering 502 and the container unhealthy.
