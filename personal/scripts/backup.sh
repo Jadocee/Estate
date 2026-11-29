@@ -259,17 +259,27 @@ done
 # Nothing is stopped, so a plain file can change, shrink or go while tar reads
 # it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
 # and a file that shrank as what it had read, padded with zeros to the size it
-# began with. That is the copy this backup means to take. 2 is a failure. One
-# such file here is a budget's snapshot, Actual's file-*.blob, which it
-# rewrites in place, though only when a budget is made, reset or uploaded
-# whole, never as it syncs. The next night's is whole.
+# began with. 2 is a failure. One such file here is a budget's snapshot,
+# Actual's file-*.blob, which it rewrites in place, though only when a
+# budget is made, reset or uploaded whole, never as it syncs, and a pass
+# that read one mid-rewrite holds it torn. So a pass tar ends with 1 is read
+# again a minute on, twice at most, long after such a rewrite ends, and the
+# first pass that saw no change is the one kept. Three that each saw one
+# keep the third, and tar's warnings in the log name each file.
 #
 # Owners by number: they are the containers' accounts as the VM numbers
 # them, the account's subordinate IDs among them, which no name gives.
-tar_rc=0
-tar -C "${CONFIG_ROOT}" --numeric-owner "${tar_excludes[@]}" \
-    --no-wildcards --exclude-from="${stage}/live.list" \
-    -cf "${stage}/config.tar" . || tar_rc=$?
+for pass in 1 2 3; do
+  if (( pass > 1 )); then
+    echo "a file changed while tar read it, so the tree is read again in a minute (pass ${pass} of 3)"
+    sleep 60
+  fi
+  tar_rc=0
+  tar -C "${CONFIG_ROOT}" --numeric-owner "${tar_excludes[@]}" \
+      --no-wildcards --exclude-from="${stage}/live.list" \
+      -cf "${stage}/config.tar" . || tar_rc=$?
+  (( tar_rc == 1 )) || break
+done
 (( tar_rc <= 1 )) || exit "${tar_rc}"
 rm -f "${stage}/live.list"
 
