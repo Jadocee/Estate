@@ -7,7 +7,7 @@
 # Homarr for it and is answered 404, never sent to jsDelivr.
 # stacks/dashboard.yaml builds this as media-homarr, tagged with the release
 # upstream names: move the two together.
-FROM ghcr.io/homarr-labs/homarr:v2.14.0@sha256:742940b00ed13e8649ddfd81532ad8f4140ad413ed0591f464ff6e4f7ff3c276 AS upstream
+FROM ghcr.io/homarr-labs/homarr:v2.15.0@sha256:d2be161def9e13933e5a0aa85c7bf61e414ac4595645a97d6e29e9efda6b3356 AS upstream
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
@@ -16,11 +16,11 @@ FROM upstream AS site
 # The origin the household reaches Homarr at, https://mediahub.${DOMAIN}:
 # absolute, as Homarr's seed refuses a widget icon that is not an HTTP or
 # HTTPS address and stops at start (seedDefaultCustomWidgetsAsync at
-# v2.14.0).
+# v2.15.0).
 ARG ORIGIN
 
 # The icon of each integration the boards use (packages/definitions/src/
-# integration.ts at v2.14.0), of each app config/static/homarr/dashboard.yaml
+# integration.ts at v2.15.0), of each app config/static/homarr/dashboard.yaml
 # declares, and Homarr's own logo, the sign-in page's wordmark and the
 # language menu's live translation.
 ADD --checksum=sha256:7f53cf083dbb3119ec8c5acbd8049c5033227617e461540f70591ac109124306 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellyfin.svg /tmp/icons/dashboard-icons/svg/jellyfin.svg
@@ -43,7 +43,8 @@ ADD --checksum=sha256:fab2b7dbaf523522e46b51810ab6f1567bb2fa9bb66cca6ceaa530e913
 
 # Homarr's nginx template gains a one-time emptying of each browser's cache
 # of Homarr (clear-site-data.*.conf), checked with nginx -t as Homarr's
-# start renders it.
+# start renders it, each of the five placeholders scripts/run.sh fills
+# emptied or given a stand-in (v2.15.0 added NGINX_PROXY_TEMP_DIRECTIVE).
 COPY clear-site-data.http.conf clear-site-data.location.conf /tmp/nginx/
 
 # Every variant of dashboard-icons' address, with a branch or none, becomes
@@ -75,7 +76,7 @@ RUN set -eu; \
     fi; \
     sed -i -e '/^http {$/r /tmp/nginx/clear-site-data.http.conf' \
       -e '/^        location \/ {$/r /tmp/nginx/clear-site-data.location.conf' "$t"; \
-    sed -e 's/[$]{NGINX_USER}//; s/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
+    sed -e 's/[$]{NGINX_USER}//; s/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{NGINX_PROXY_TEMP_DIRECTIVE}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
       "$t" > /tmp/nginx/rendered.conf; \
     nginx -t -q -c /tmp/nginx/rendered.conf; \
     mkdir -p /out/etc/nginx/templates; \

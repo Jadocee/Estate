@@ -15,7 +15,7 @@ services:
     # images/searxng/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled. setup.sh's stack step and
     # make build build it, in seconds when nothing changed.
-    image: apps-searxng:2026.11.26-b5605b8f2
+    image: apps-searxng:2026.11.29-254cb8159
     build:
       context: ../images/searxng
     pull_policy: never
