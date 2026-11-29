@@ -205,10 +205,11 @@ def image_type(data):
     return None
 
 # What Homarr's sanitiser keeps of an SVG as it serves it: DOMPurify's svg and
-# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts,
-# dompurify 3.4.11, src/tags.ts). Every other element goes, <use> among them,
-# which Illustrator's symbols, Figma's image fills and cairo's glyphs draw
-# through, and a banner drawn so comes out an empty box.
+# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts at
+# v2.15.0, dompurify 3.4.17 as its image ships it, src/tags.ts, the same as
+# at 3.4.11). Every other element goes, <use> among them, which
+# Illustrator's symbols, Figma's image fills and cairo's glyphs draw through,
+# and a banner drawn so comes out an empty box.
 SVG_NS = "{http://www.w3.org/2000/svg}"
 SVG_KEPT = {n.lower() for n in (
     "svg a altglyph altglyphdef altglyphitem animatecolor animatemotion animatetransform circle clippath defs desc ellipse"
@@ -234,6 +235,63 @@ def svg_elements(data):
             name = spelt.setdefault(e.tag[len(SVG_NS):].lower(), e.tag[len(SVG_NS):])
             counted[name] = counted.get(name, 0) + 1
     return counted, None
+
+# And of their attributes, those the same profiles name, DOMPurify's svg and
+# xml lists (src/attrs.ts at 3.4.17), matched by their names in lower case,
+# with any data- or aria- attribute (src/regexp.ts). Every other goes: fr,
+# a radial gradient's focal radius, among them, and a drawing that rests on
+# one comes out otherwise. One in a namespace but xlink's or xml's,
+# Inkscape's or Sodipodi's, goes too, and draws nothing in any browser, so
+# it is not counted. DOMPurify also removes a link whose value it refuses,
+# javascript: say, which only what Homarr serves shows.
+SVG_ATTRS = set((
+    "accent-height accumulate additive alignment-baseline amplitude ascent attributename attributetype azimuth"
+    " basefrequency baseline-shift begin bias by class clip clippathunits clip-path clip-rule color"
+    " color-interpolation color-interpolation-filters color-profile color-rendering cx cy d dx dy diffuseconstant"
+    " direction display divisor dominant-baseline dur edgemode elevation end exponent fill fill-opacity fill-rule"
+    " filter filterunits flood-color flood-opacity font-family font-size font-size-adjust font-stretch font-style"
+    " font-variant font-weight fx fy g1 g2 glyph-name glyphref gradientunits gradienttransform height href id"
+    " image-rendering in in2 intercept k k1 k2 k3 k4 kerning keypoints keysplines keytimes lang lengthadjust"
+    " letter-spacing kernelmatrix kernelunitlength lighting-color local marker-end marker-mid marker-start"
+    " markerheight markerunits markerwidth maskcontentunits maskunits max mask mask-type media method mode min name"
+    " numoctaves offset operator opacity order orient orientation origin overflow paint-order path pathlength"
+    " patterncontentunits patterntransform patternunits pointer-events points preservealpha preserveaspectratio"
+    " primitiveunits r rx ry radius refx refy repeatcount repeatdur restart result rotate scale seed shape-rendering"
+    " slope specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color"
+    " stop-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit"
+    " stroke-opacity stroke stroke-width style surfacescale systemlanguage tabindex tablevalues targetx targety"
+    " transform transform-origin text-anchor text-decoration text-orientation text-rendering textlength type u1 u2"
+    " unicode values vector-effect viewbox visibility version vert-adv-y vert-origin-x vert-origin-y width"
+    " word-spacing wrap writing-mode xchannelselector ychannelselector x x1 x2 xmlns y y1 y2 z zoomandpan"
+    " xlink:href xml:id xlink:title xml:space xmlns:xlink").split())
+XLINK_NS, XML_NS = "{http://www.w3.org/1999/xlink}", "{http://www.w3.org/XML/1998/namespace}"
+
+def svg_attributes(data):
+    """The attributes of an SVG's elements in the SVG namespace, counted as "<element> attribute" in lower case, as
+    DOMPurify matches them: those its lists keep, and those it removes."""
+    import xml.etree.ElementTree as ElementTree
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None, None
+    kept, removed = {}, {}
+    for e in root.iter():
+        if not (isinstance(e.tag, str) and e.tag.startswith(SVG_NS)):
+            continue
+        for name in e.attrib:
+            if name.startswith(XLINK_NS):
+                name = "xlink:" + name[len(XLINK_NS):]
+            elif name.startswith(XML_NS):
+                name = "xml:" + name[len(XML_NS):]
+            elif name.startswith("{"):
+                continue
+            name = name.lower()
+            key = "<%s> %s" % (e.tag[len(SVG_NS):].lower(), name)
+            ok = (name in SVG_ATTRS or re.fullmatch(r"data-[-\w.\u00b7-\uffff]+", name)
+                  or re.fullmatch(r"aria-[-\w]+", name))
+            into = kept if ok else removed
+            into[key] = into.get(key, 0) + 1
+    return kept, removed
 
 # The header image is a media of homarr-converge's, named for its content, and
 # the custom CSS ends with this rule, naming it by the ID Homarr gives it at
@@ -389,18 +447,24 @@ def load():
                 else:
                     elements, why = svg_elements(data) if kind == "image/svg+xml" else (None, None)
                     gone = ["<%s>" % n for n in sorted(elements or (), key=str.lower) if n.lower() not in SVG_KEPT]
+                    attributes, dropped = svg_attributes(data) if kind == "image/svg+xml" else (None, None)
                     if why:
                         bad("header's %s %s, so no browser draws it" % (name, why))
                     elif gone:
                         bad("header's %s holds %s, which Homarr's sanitiser removes as it serves an SVG, so the banner would"
                             " not draw what the file does: flatten the drawing in the editor that made it, or name a PNG,"
                             " JPEG or WebP" % (name, " and ".join(filter(None, (", ".join(gone[:-1]), gone[-1])))))
+                    elif dropped:
+                        bad("header's %s holds attributes Homarr's sanitiser removes as it serves an SVG, %s, so the banner"
+                            " would not draw what the file does: take them out in the editor that made it, or name a PNG,"
+                            " JPEG or WebP" % (name, listed("%s (%d)" % kc for kc in dropped.items())))
                     else:
                         digest = hashlib.sha256(data).hexdigest()
                         header = {"file": name, "media": "header-%s.%s" % (digest[:12], ext), "type": kind, "bytes": len(data),
                                   "sha256": digest, "rule": HEADER_RULE % "<id>"}
                         if elements is not None:
                             header["elements"] = elements
+                            header["attributes"] = attributes
         if css is None or not all(re.search(r"var\(\s*%s\b" % v, css) for v in ("--header-image", "--header-content")):
             bad("header names %r, which no stylesheet draws: css's file must use var(--header-image) and var(--header-content),"
                 " as custom.css's banner rule does" % (name,))
@@ -985,6 +1049,11 @@ def header_part(api, want):
         if lost:
             return "its address serves it without %s, which Homarr's sanitiser removed" % listed(
                 "<%s> (%d of %d)" % (n, want["elements"][n] - served.get(n.lower(), 0), want["elements"][n]) for n in lost)
+        kept = svg_attributes(body)[0] or {}
+        lost = [k for k, count in (want.get("attributes") or {}).items() if kept.get(k, 0) < count]
+        if lost:
+            return "its address serves it without the attributes %s, which Homarr's sanitiser removed" % listed(
+                "%s (%d of %d)" % (k, want["attributes"][k] - kept.get(k, 0), want["attributes"][k]) for k in lost)
         return None
     have = header_medias(api)
     css = stored_css(api)
@@ -1002,7 +1071,7 @@ def header_part(api, want):
     if good and not stale:
         say("OK", "the header image %s is in Homarr as %s, served at /api/user-medias/%s%s"
             % (want["file"], want["media"], good["id"],
-               ", every element it draws with kept" if want["type"] == "image/svg+xml" else " byte for byte"))
+               ", every element and attribute it draws with kept" if want["type"] == "image/svg+xml" else " byte for byte"))
     if want and not good:
         drift("the header image %s is not in Homarr as %s%s%s" % (
             want["file"], want["media"], " (%s)" % "; ".join(why) if why else "",
