@@ -408,6 +408,7 @@ repositories.
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or `WG_ADMIN_SUBNET`'s peers, **and** a session |
 | `chain-status` | `chain-admin`'s, and `fonts-self` | **Uptime Kuma only**: `chain-admin`'s callers, with a policy that takes fonts from Kuma alone, its flags among them (see below) |
 | `chain-household` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session, for the household's browser apps, each application unbound: Homarr, and the apps VM's utilities |
+| `chain-household-sameorigin` | `chain-household`'s, with `security-headers-sameorigin` for the headers | **IT-Tools only**: `chain-household`'s callers, with a page of its own allowed to frame it (see below) |
 | `chain-personal` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session **in the group `personal`**: the personal VM's apps, the couple's alone (see below) |
 
 Every chain carries an `ipAllowList`, so no router answers the internet
@@ -420,11 +421,12 @@ flowchart LR
 
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
-  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, security-txt"| CINT
+  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, ghostfolio-refused,<br/>security-txt"| CINT
   R -->|"dashboard, adguard, wireguard,<br/>recovery-refused"| CREC
   R -->|"pve, dozzle, homepage, qui-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
-  R -->|"homarr, searxng, bentopdf,<br/>it-tools, cyberchef, privatebin,<br/>convertx, changedetection"| CHH
+  R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
+  R -->|"it-tools"| CHHS
   R -->|"actual, ghostfolio, wallos,<br/>linkding, monica"| CPER
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
@@ -440,6 +442,7 @@ flowchart LR
     CADM["chain-admin<br/>security-headers, admin-only, compress, authentik"]
     CSTAT["chain-status<br/>chain-admin's, and fonts-self"]
     CHH["chain-household<br/>security-headers, lan-only, compress, authentik"]
+    CHHS["chain-household-sameorigin<br/>the same, its frames SAMEORIGIN"]
     CPER["chain-personal<br/>security-headers, lan-only, compress, authentik.<br/>Each application admits personal alone"]
   end
 
@@ -447,6 +450,7 @@ flowchart LR
   CIDT --> LAN
   CINT --> LAN
   CHH --> LAN
+  CHHS --> LAN
   CPER --> LAN
   CREC --> HOME(["home-only = ${LAN_SUBNET}"])
   CADM --> ADM(["admin-only = ${ADMIN_SUBNET} + WG_ADMIN_SUBNET,<br/>or ${ADMIN_SUBNET} alone while that is empty"])
@@ -536,6 +540,18 @@ by kind, not by run. So "household apps" on this chain no longer means
 browser apps, unbound. A route here whose application gains a binding is
 narrower than the chain says, and one that should be the couple's alone does
 not belong here at all (below).
+
+`chain-household-sameorigin` is IT-Tools' alone, from 2026-11-30:
+`chain-household`'s middlewares, in order, with `security-headers-sameorigin`
+in place of `security-headers`. The two differ in one header. IT-Tools'
+visual subnet calculator loads a page of its own in a frame, with no
+`frame-ancestors` to override `X-Frame-Options`, and `DENY` left it blank, so
+the variant sends `SAMEORIGIN`: `tools.${DOMAIN}` may frame itself, and
+nothing else may frame it. Where a page names `chain-household`'s callers or
+range, this chain's are the same. `validate.sh` fails the variant unless it
+is `security-headers` but for that header, the chain unless it is
+`chain-household`'s with the variant in its place, and any router on it but
+`it-tools` (§5, the row on IT-Tools' frames).
 
 `chain-personal` is the couple's: the personal VM's Actual Budget,
 Ghostfolio, Wallos, linkding and Monica. Its composition is

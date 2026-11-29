@@ -231,7 +231,8 @@ its monitor and its tile are gone, and `access.yaml` deletes its application.
 Its provider, `Apps VM`, stays in Authentik serving nothing until it is
 deleted by hand (PLAN.md §0, step 12).
 
-Every route is on `chain-household`, and its application in `access.yaml` is
+Every route is on `chain-household`, IT-Tools' on its variant that lets a page
+of its own frame it (AGENTS.md §4), and its application in `access.yaml` is
 bound to no group: the utilities are the whole household's, so anyone who can
 sign in passes, and `make invite` names them among the routes an invitation
 opens. Most have no sign-in of their own, so forward auth is what keeps them
@@ -249,7 +250,7 @@ from every appliance on the LAN (AGENTS.md §4).
 
 | Concern | The gateway | apps/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the seven above on `chain-household`, each forward-auth application unbound, its slug the host's first label | publishes each on `${VM_APPS_HOST}`, in short syntax, and nowhere else |
+| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the seven above on `chain-household`, IT-Tools on `chain-household-sameorigin`, the same chain framed by its own origin, each forward-auth application unbound, its slug the host's first label | publishes each on `${VM_APPS_HOST}`, in short syntax, and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_APPS_HOST}` included | cannot tell a peer from Traefik |
 | Sign-in | forward auth alone. No OpenID client returns to this VM | ConvertX's local account and changedetection.io's optional password, each claimed by whoever passes forward auth first, so made as each comes up |
@@ -258,13 +259,15 @@ from every appliance on the LAN (AGENTS.md §4).
 | The access log | the `searxng` router writes none, since every search is in its URL (AGENTS.md §5) | SearXNG searches by GET and logs no queries itself |
 | Shared values | `DOMAIN`, `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
-Three of the utilities lose a feature to the gateway's headers or its forward
-auth, recorded rather than worked around (AGENTS.md §7.36). IT-Tools loses its
-visual subnet calculator, whose frame `X-Frame-Options: DENY` blocks. BentoPDF
-loses its Office conversions in Safari, which does not support the cross-origin
-isolation BentoPDF asks for. SearXNG loses its OpenSearch one-click add and
-suggestions, so add the engine by hand as
-`https://search.${DOMAIN}/search?q=%s`.
+Two of the utilities lose a feature, accepted rather than worked around
+(AGENTS.md §5, the row on IT-Tools' frames). BentoPDF loses its Office
+conversions in Safari, which does not support the cross-origin isolation
+BentoPDF asks for. SearXNG loses its OpenSearch one-click add and suggestions to
+forward auth, so add the engine by hand as
+`https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet calculator,
+which frames a page of its own, draws from 2026-11-30, its route on
+`chain-household-sameorigin`, which sends `X-Frame-Options: SAMEORIGIN` where
+every other route sends `DENY`.
 
 ## The personal VM
 
@@ -283,9 +286,11 @@ administrator unless one is added by hand like the other partner. Four of the
 apps also sign each partner in through Authentik themselves, by an OpenID client
 of their own bound the same way, so each has an identity of their own inside the
 app. Forward auth stays in front all the same, because what each leaves open to
-a first visitor (Actual's password bootstrap, Ghostfolio's sign-up and token
-sign-in, Wallos's first registration, Monica's first account, openGym's sign-up
-until it is invite-only) is reached only through it.
+a first visitor (Actual's password bootstrap, Ghostfolio's sign-up, Wallos's
+first registration, Monica's first account, openGym's sign-up until it is
+invite-only) is reached only through it. Ghostfolio's token sign-in is refused
+outright, 418 from `ghostfolio-refused` ahead of Ghostfolio's route (AGENTS.md
+§5).
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
 |---|---|---|---|---|---|
@@ -306,7 +311,7 @@ cannot write its data.
 
 | Concern | The gateway | personal/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the six above on `chain-personal`. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
+| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the six above on `chain-personal`, and `ghostfolio-refused` on `chain-internal`, Traefik's own 418 for Ghostfolio's token sign-in. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
@@ -318,15 +323,14 @@ cannot write its data.
 | Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET`, and the four secrets | the same values, the secrets as `<APP>_SSO_CLIENT_SECRET` |
 
 Forward auth costs the couple what it costs everyone, and more of it here
-(AGENTS.md §7.32 to 7.34). linkding's browser extension and phone apps,
-Monica's CardDAV and CalDAV, and every app's API from anything but a browser
-get a sign-in page, and no carve-out is made. A forward-auth session lasts
-about an hour, so Actual or Ghostfolio left open across it stops syncing
-until the page is reloaded. And Actual's sign-in ends at
-`/openid-cb?token=<session token>`, Ghostfolio's at
-`/<language>/auth/<session token>`: Vector blanks both on the way off-box,
-and the local access log and its archive keep them, as they keep every
-credential in a URL.
+(AGENTS.md §7.32 and §7.33). linkding's browser extension and phone apps,
+Monica's CardDAV and CalDAV, and every app's API from anything but a browser get
+a sign-in page, and no carve-out is made. A forward-auth session lasts about an
+hour, so Actual or Ghostfolio left open across it stops syncing until the page
+is reloaded. Actual's sign-in ends at `/openid-cb?token=<session token>`, and
+Ghostfolio's at `/<language>/auth/<session token>`, so from 2026-11-30 neither
+router writes an access log (AGENTS.md §5), and neither session reaches the
+local log or its archive.
 
 ## The Renovate VM, and Renovate on the dashboard
 

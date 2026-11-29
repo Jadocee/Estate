@@ -180,7 +180,7 @@ circular dependency:
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load. It holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
-| The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household` | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
+| The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household`, IT-Tools on `chain-household-sameorigin`, the same chain framed by its own origin | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
 | The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, Monica | `chain-personal` | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants. The four that sign in through Authentik themselves have clients bound the same way |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses

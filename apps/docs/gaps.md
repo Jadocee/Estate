@@ -7,16 +7,20 @@ what closed it. A new one takes the next number. Section numbers are the
 briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 8 docs/records.md. The rest are AGENTS.md's.
 
-1. **IT-Tools' visual subnet calculator is blocked.** It loads a page of its
-   own in a frame and sends no CSP `frame-ancestors`, and the gateway's
+1. ~~**IT-Tools' visual subnet calculator is blocked.** It loads a page of
+   its own in a frame and sends no CSP `frame-ancestors`, and the gateway's
    `security-headers` sends `X-Frame-Options: DENY` on every route
    (`frameDeny`). BentoPDF frames its PDF viewer too, but sends
    `frame-ancestors 'self'`, which browsers honour over the header. The
    headers were measured through Traefik v3.7.14 with the gateway's
-   `security-headers` copied in front of both apps. No browser was tried.
-   A `SAMEORIGIN` variant of the gateway's headers for these routes would
-   restore it: the gateway's decision, recorded there as its section 7,
-   item 36.
+   `security-headers` copied in front of both apps. No browser was tried. A
+   `SAMEORIGIN` variant of the gateway's headers for these routes would
+   restore it: the gateway's decision, recorded there as its section 7, item
+   36.~~ **Closed**: from 2026-11-30 the gateway routes IT-Tools on
+   `chain-household-sameorigin`, whose headers send `X-Frame-Options:
+   SAMEORIGIN`, so the frame of its own is allowed (the gateway's
+   docs/decisions.md, its row on IT-Tools' frames). Measured through Traefik
+   v3.8.0 on the gateway's rendered routes. No browser was tried.
 2. **BentoPDF's Office conversions likely fail in Safari.** Word, Excel,
    PowerPoint and ODF to PDF run LibreOffice in the browser, which needs
    cross-origin isolation. BentoPDF asks for it with
@@ -24,48 +28,62 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    through and Safari is reported not to support. Every other tool works
    without it. Not tried on an iPhone: `window.crossOriginIsolated` there
    says.
-3. **Browsers fetch from third parties for IT-Tools and some of SearXNG's
+3. ~~**Browsers fetch from third parties for IT-Tools and some of SearXNG's
    results**: IT-Tools' address lookups from ipinfo.io and ipify, its
    translator's, background remover's and formula OCR's models from
    `huggingface.co`, and its currency rates from the dataset's Cloudflare
    copy, each when used. None from jsDelivr, from 2026-11-03: BentoPDF's
    engines and its Noto fonts come from the image built here, and IT-Tools'
    OCR languages from this VM, English and Simplified Chinese alone, and My
-   IP's country data from its own image (section 5). From 2026-11-05 BentoPDF
-   asks no outside host at all, its policy admitting none, and IT-Tools' Short
-   URL expander, which sent each URL through the public CORS proxy
-   `cors.outils-libre.org`, is hidden. The files themselves never leave the
-   browser, and the VM fetches none of it. AdGuard blocking any of these hosts
-   breaks the matching feature (docs/03-services.md). BentoPDF's signature
-   tools fetch a certificate's issuers, and its timestamp tool asks a
-   timestamping authority, through a CORS proxy, and the image is built with
-   none: upstream's worker serves bentopdf.com alone, since 2.8.9. So here a
-   signature whose chain must be fetched fails, as does every timestamp, the
-   page's own Content-Security-Policy refusing the direct request. Read in the
-   code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not run in a browser. Until
-   2026-10-22 these docs said both were reached. BentoPDF's first Office
-   conversion downloads some 77 MB through the Pi, cached a year after.
-   SearXNG fetches every thumbnail itself, but a map a member opens loads its
-   tiles from `tile.openstreetmap.org`, sent the search page's origin. A video
-   or track a member opens plays from its provider's site, and a Music results
-   page fetches its Wikimedia Commons audio as it shows. This was read in the
-   pinned image's templates and scripts, not seen in a browser.
-4. **SearXNG's one-click OpenSearch add and the address bar's suggestions
+   IP's country data from its own image (section 5). From 2026-11-05
+   BentoPDF asks no outside host at all, its policy admitting none, and
+   IT-Tools' Short URL expander, which sent each URL through the public CORS
+   proxy `cors.outils-libre.org`, is hidden. The files themselves never
+   leave the browser, and the VM fetches none of it. AdGuard blocking any of
+   these hosts breaks the matching feature (docs/03-services.md). BentoPDF's
+   signature tools fetch a certificate's issuers, and its timestamp tool
+   asks a timestamping authority, through a CORS proxy, and the image is
+   built with none: upstream's worker serves bentopdf.com alone, since
+   2.8.9. So here a signature whose chain must be fetched fails, as does
+   every timestamp, the page's own Content-Security-Policy refusing the
+   direct request. Read in the code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not
+   run in a browser. Until 2026-10-22 these docs said both were reached.
+   BentoPDF's first Office conversion downloads some 77 MB through the Pi,
+   cached a year after. SearXNG fetches every thumbnail itself, but a map a
+   member opens loads its tiles from `tile.openstreetmap.org`, sent the
+   search page's origin. A video or track a member opens plays from its
+   provider's site, and a Music results page fetches its Wikimedia Commons
+   audio as it shows. This was read in the pinned image's templates and
+   scripts, not seen in a browser.~~ **Closed by decision**: see section 5,
+   the row on what browsers fetch from third parties.
+4. ~~**SearXNG's one-click OpenSearch add and the address bar's suggestions
    fail behind forward auth.** Firefox fetches an OpenSearch description and
    suggestions without the page's cookies, so the outpost answers each with
    its sign-in. The engine is added by hand as
    `https://search.${DOMAIN}/search?q=%s` (docs/02-install.md). In-page
    suggestions would work, and are off (section 5). Exempting the paths is
    refused by the gateway, which forbids path-split exemptions. Read in
-   Firefox's source and a forum report, not run.
-5. **The search engines see the home's address.** Household queries are
+   Firefox's source and a forum report, not run.~~ **Closed by decision**:
+   see the gateway's docs/decisions.md, its row on clients that are not
+   browsers. None is carved out.
+5. ~~**The search engines see the home's address.** Household queries are
    pooled, but a household is small, and the engines can link them to it.
-   Section 5 records the ways to hide it, none taken.
-6. **A search typed with no session may still be logged once**, on the
+   Section 5 records the ways to hide it, none taken.~~ **Closed by
+   decision**: see section 5, the row on no VPN for SearXNG, kept on
+   2026-11-30.
+6. ~~**A search typed with no session may still be logged once**, on the
    gateway's `authentik-outpost` router, which takes the sign-in redirect
    with the original URL in `rd=`, and whether Authentik's outpost logs the
    forwarded URI at its log level was not verified (the gateway's AGENTS.md
-   section 7). The `searxng` router itself writes no line.
+   section 7). The `searxng` router itself writes no line.~~ **Closed by
+   decision**: read at Authentik 2026.8.7 on 2026-11-30, the outpost carries
+   the URL asked for, its query whole, in `rd` and again in the OAuth state
+   it sends to `auth.${DOMAIN}` (`redirect_to_start` and `auth_start` in
+   `src/outpost/proxy/application/handlers/mod.rs`). From that day the
+   gateway's off-box copy blanks `rd` as it blanks `state`, run through
+   Vector 0.62.0. The local log and its archive keep both, as they keep
+   every query, for CrowdSec: see the gateway's docs/decisions.md, its row
+   on SearXNG's router.
 7. ~~**CyberChef 11.5.0's own image was not run here.** GHCR's blob host
    refused the pull, so every run used its base,
    `nginxinc/nginx-unprivileged@sha256:9b87ad3dd9f431c733f19dfb278c7eb3dba9dca381942c79818bb42f1a566a83`,
@@ -95,11 +113,18 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    before it (section 5). In the pinned image, five conversions started at
    once lost two documents without it and none with it (section 8). What
    the lock costs is item 23.
-10. **ConvertX's first account goes to whoever opens it first**, and
+10. ~~**ConvertX's first account goes to whoever opens it first**, and
     changedetection.io asks for no password until one is set in its
     Settings. Behind forward auth that is a household member, but any of
     them. `make smoke` fails until ConvertX's account exists, and nothing
-    checks changedetection.io's password.
+    checks changedetection.io's password.~~ **Closed**: from 2026-11-30
+    `make smoke` fails changedetection.io as well until its password is set,
+    asking its `/` as a visitor with no session, which must be sent to
+    `/login`. Run on the pinned 0.70.4: 200 and a failure on a fresh
+    datastore, then a redirect to `/login?redirect=/` and a pass once a
+    password was set. That whoever opens either first claims it is accepted
+    by decision, the owner setting each as it comes up (docs/decisions.md,
+    the row on ConvertX's first account).
 11. ~~**changedetection.io starts with two watches of its own** on a fresh
     datastore, `news.ycombinator.com` and `changedetection.io`'s
     `CHANGELOG.txt`, and no setting turns that off. They fetch until
@@ -130,10 +155,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     count. Run against a stand-in for `ALERT_URL`: nothing on the first
     failure, an alert on the second (docs/records.md, its record of that
     day). The media and personal VMs hold theirs the same way.
-15. **A restore brings back neither `.env` nor `config/static`.** The first
-    is recovered by hand from `env.age` on a rebuilt VM
+15. ~~**A restore brings back neither `.env` nor `config/static`.** The
+    first is recovered by hand from `env.age` on a rebuilt VM
     (docs/01-proxmox.md, section 4). The second is left beside the
-    checkout's as `.bak` (section 5).
+    checkout's as `.bak` (section 5).~~ **Closed by decision**: see section
+    5, the row on a restore and `config/static`. Kept on 2026-11-30: `.env`
+    is recovered from `env.age` by hand, since a restore that wrote it would
+    need the private key on the VM.
 16. ~~**`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
     word. `make smoke` names one in a live tree.~~ **Closed**: from
@@ -180,12 +208,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 19. **The off-box push ran against a local rclone remote**, with wrappers
     standing in for a key that cannot delete and for an upload that lies.
     B2 and S3 and their key scopes were not tried.
-20. **A watch on any port but 80 or 443, or on an address at home, fails**,
-    by the firewall's design (section 5), and changedetection.io fetches
-    without a browser, so a page that needs JavaScript shows nothing.
-21. **ConvertX keeps a day's uploads and results on the VM's one disk**,
+20. ~~**A watch on any port but 80 or 443, or on an address at home,
+    fails**, by the firewall's design (section 5), and changedetection.io
+    fetches without a browser, so a page that needs JavaScript shows
+    nothing.~~ **Closed by decision**: see section 5, the row on direct
+    egress being the web alone, kept on 2026-11-30.
+21. ~~**ConvertX keeps a day's uploads and results on the VM's one disk**,
     outside every archive, so a large video conversion can fill it, and a
-    restore brings back the last day's jobs without their files.
+    restore brings back the last day's jobs without their files.~~ **Closed
+    by decision**: see section 5, the row on ConvertX's day of jobs.
 22. ~~**SearXNG logs two harmless warnings**: at start, that
     `/etc/searxng/limiter.toml` is missing, which it does not read with the
     limiter off, and, for a request without forwarding headers, such as its
@@ -208,15 +239,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     conversion went through, a hung `soffice` ended with its children
     at the limit, and the conversion queued behind it then ran
     (docs/records.md, its record of that day).
-24. **The router's public address is public here.** The firewall's private
-    set and Proxmox's listed internet both take the router's WAN address
-    for the internet, so a URL naming it, through SearXNG's image proxy or
-    a watch, reaches the router from inside. What refuses the VM there is
-    the router's admin interface answering `ADMIN_SUBNET` alone (the
-    gateway's docs/05-router.md, section 11), assumed of the router whatever
-    address it is asked at, not tried on one. Resolving the address into
-    the firewall was weighed and not taken: it changes, and the rule would
-    sit on a stale address between a change and the next render.
+24. ~~**The router's public address is public here.** The firewall's private
+    set and Proxmox's listed internet both take the router's WAN address for
+    the internet, so a URL naming it, through SearXNG's image proxy or a
+    watch, reaches the router from inside. What refuses the VM there is the
+    router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
+    docs/05-router.md, section 11), assumed of the router whatever address
+    it is asked at, not tried on one. Resolving the address into the
+    firewall was weighed and not taken: it changes, and the rule would sit
+    on a stale address between a change and the next render.~~ **Closed by
+    decision**: see section 5, the row on the router's WAN address.
 25. **`smoke.sh`'s IPv6 check has never been run.** The test kernel had no
     IPv6, in the stand-in house as before it, so only the branch for an
     interface with no IPv6 address ran.

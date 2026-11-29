@@ -14,7 +14,7 @@
 | Bookshelf | `media-bookshelf` | 8787 | tunnel | all of it, at `/data` |
 | Bazarr | `media-bazarr` | 6767 | tunnel | `media/` |
 | autobrr | `media-autobrr` | 7474 | tunnel | none |
-| Dispatcharr | `media-dispatcharr` | 9191 | tunnel | none |
+| Dispatcharr | `media-dispatcharr` | 9191 | tunnel | `recordings/`, at `/data/recordings` |
 | Jellyfin | `media-jellyfin` | 8096 | internet only, and Authentik on the Pi's 443 | `media/`, read-only |
 | Seerr | `media-seerr` | 5055 | internet only | none |
 | Profilarr | `media-profilarr` | 6868 | internet only | none |

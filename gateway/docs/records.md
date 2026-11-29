@@ -3638,6 +3638,49 @@ items 47 and 48 closed and items 27 and 30 narrowed:
   namespace, the set in 0.06 seconds and again over itself in 0.09:
   8.8.8.8 refused, and 1.1.1.1 and Telstra's 139.130.4.5 admitted.
 
+**Decided and carried out, later that day.** The owner then asked for the
+rest to be fixed where it can be, and for every decision left to the
+owner to be taken and carried out. By directory: the apps VM's items 1
+and 10 closed by change and 3 to 6, 15, 20, 21 and 24 by decision. The
+personal VM's 19 by change, 15 narrowed by change and closed by decision,
+and 10, 14, 16 to 18, 20, 21, 25, 29 and 36 by decision. The media VM's
+12 by change and 1, 3, 9, 10, 19 to 24, 26 and 41 by decision. The
+standby's 6, and Renovate's 4 and 6, by decision. Here, items 34 and 36
+closed by change, 14 by change and decision, and 5, 11, 19, 25, 26, 28,
+32, 33, 37 and 40 by decision, each with its §5 row:
+- **Ghostfolio's token sign-in refused** (personal/docs/gaps.md, item
+  19). Traefik v3.8.0 with the routes and middlewares rendered from the
+  fixture, as for item 48, under the estate's static `accessLog`
+  settings, `addInternals` included, from a LAN address. `POST
+  /api/v1/auth/anonymous` answered 418 in four spellings of its case and
+  slash, by GET, and through `//`, `/./`, `/x/../`, `%61` and a query,
+  while `/`, `/en/home`, `/api/v1/info`, `/api/v1/health`, both OpenID
+  routes, `/api/v1/auth/anonymous/x` and `/api/v1/auth/anonymousx`
+  reached forward auth, 500 with no Authentik behind it. The refusal was
+  logged, `ghostfolio-refused@file` 418. The smoke block's three probes
+  passed against it, and failed 500 with the router taken out and 000
+  with nothing listening, each named. Read beside it at Ghostfolio
+  3.101.0: the controller's one token route is `POST anonymous`, at
+  version 1 alone.
+- **Actual's and Ghostfolio's routers log nothing** (item 34). Requests to
+  both hosts, a made-up token in each sign-in's URL among them, wrote no
+  line and no token, while `tools.` and `chef.` were logged.
+- **IT-Tools framed by its own origin** (item 36). `tools.${DOMAIN}`
+  answered `X-Frame-Options: SAMEORIGIN`, and `chef.`, `wealth.` and
+  `budget.` `DENY`. No browser was tried. `make validate` failed five
+  broken copies, each naming its fault: the refusal without `(?i)` or the
+  trailing slash, the refusal sent to Ghostfolio, Actual's log turned back
+  on, the variant's HSTS changed and CyberChef put on the variant.
+- **The router's export watched** (item 14). The smoke block over scratch
+  directories: none noted, an export 28 days old passed, one 181 days old
+  noted, a plaintext file failed beside either, named, and a missing
+  directory noted as none.
+- **The outpost's `rd`** (apps/docs/gaps.md, item 6). Read at Authentik
+  2026.8.7: the outpost sends a visitor with no session to `start?rd=`
+  with the URL asked for, its query whole, and carries it again in the
+  OAuth state. Vector 0.62.0, the pin, ran the off-box program with `rd`
+  added over sample lines: `rd`, `code` and `state` came out `REDACTED`,
+  and `ard=` and `q=` whole.
+
 **Left open.** The rest of each directory's gaps need hardware or a
-service only the house has, a decision of the owner's, or upstream, as
-each item says.
+service only the house has, or upstream, as each item says.

@@ -88,15 +88,17 @@ suffix. Everything it keeps is in its Postgres. It signs in through
 Authentik with all three endpoints given, so it discovers nothing and starts
 whether or not the Pi answers. Its issuer carries the trailing slash
 Authentik's ID tokens carry, which it compares exactly. Accounts are keyed
-on Authentik's `sub`. The security-token sign-in is hidden, not removed, so
-no account should have a token (docs/02-install.md, section 4), and sign-up
-is switched off by hand once both partners have signed in. Its sessions last
-180 days. Prisma migrates its database at every start, without asking
-Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init process,
-as upstream's own Compose file runs it, and has a minute to stop, as upstream
-asks: from 3.79.0 it lets open requests and running jobs finish on the stop
-signal. Statistics and subscriptions are off: on, they poll third parties
-and put the hosted service's paywall in front.
+on Authentik's `sub`. The security-token sign-in is hidden, not removed, and
+from 2026-11-30 the gateway refuses its route, so through the Pi a token
+signs nobody in. Still, no account should have one (docs/02-install.md,
+section 4), and sign-up is switched off by hand once both partners have
+signed in. Its sessions last 180 days. Prisma migrates its database at every
+start, without asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs
+with an init process, as upstream's own Compose file runs it, and has a
+minute to stop, as upstream asks: from 3.79.0 it lets open requests and
+running jobs finish on the stop signal. Statistics and subscriptions are
+off: on, they poll third parties and put the hosted service's paywall in
+front.
 
 **Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can

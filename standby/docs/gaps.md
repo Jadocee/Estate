@@ -48,13 +48,14 @@ AGENTS.md's.
 5. **Filtering is narrower during a takeover.** About 320,000 rules against the
    Pi's millions, by design: nothing larger fits 512 MB (§5). Recorded, not
    fixable on this board.
-6. **Split-brain confirmation needs iputils' `arping`**, which
+6. ~~**Split-brain confirmation needs iputils' `arping`**, which
    `failover-setup.sh` installs. Only a second ARP reply for `DNS_VIP` makes
    `standby-watch.sh` say "split-brain CONFIRMED". Where `arping` is absent or
    another implementation, a real split-brain in which the Pi's Unbound still
    answers reads as "its clock probe is failing, it handed over, or VRRP is not
    reaching it (split-brain not confirmed)", and `make failover-status` on the
-   Pi, or `ip addr` on both, has to tell them apart.
+   Pi, or `ip addr` on both, has to tell them apart.~~ **Closed by decision**:
+   see §5, the row on confirming split-brain.
 7. **The standby has not run under Podman on a Zero** (2026-11-27).
    Podman's bind of an address the host lacks, refused without
    `ip_nonlocal_bind` and accepted with it, and `podman network reload

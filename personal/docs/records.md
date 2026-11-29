@@ -2262,3 +2262,12 @@ every run.
     smoke does not know, against real containers on Docker. Each failed
     naming its fault, and each control passed.
   Not run: on this VM.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 10, 14, 16 to
+  18, 20, 21, 25, 29 and 36 closed by decision, each with its section 5 row
+  or the gateway's, 15 narrowed by change and closed by decision, and 19
+  closed by change:
+  - Ghostfolio's token sign-in refused at the gateway (item 19), and
+    Actual's and Ghostfolio's routers writing no access log (item 15),
+    through the gateway's Traefik as its record says.
+  Not run: on this VM.

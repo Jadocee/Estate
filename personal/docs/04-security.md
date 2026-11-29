@@ -22,7 +22,7 @@ repository does.
 | Forward auth bound to `personal`, on the gateway | every LAN device, WireGuard peer and household account that is not one of the couple | the gateway's `validate.sh` (its invariant 14), with this directory beside it |
 | Each app's own sign-in, pinned in its stack file | a way round Authentik in the app itself: a password, a token, a sign-up, a header | `validate.sh` holds every pinned setting (`PINS`) and refuses `LD_SUPERUSER_*`. The smoke test reads each app, below |
 | Actual knows OpenID alone | a password bootstrap by whoever reaches a server that started without Authentik. A password beside OpenID | smoke test: `/account/needs-bootstrap` reports OpenID alone and multi-user, and the account database's `auth` table holds `openid` and nothing else |
-| Ghostfolio: OpenID, token sign-in hidden, sign-up closed | an account made without Authentik once both partners have theirs | smoke test: `/api/v1/info` grants `enableAuthOidc`, and neither `enableAuthToken` nor `createUserAccount` |
+| Ghostfolio: OpenID, token sign-in hidden and refused at the gateway, sign-up closed | an account made without Authentik once both partners have theirs | smoke test: `/api/v1/info` grants `enableAuthOidc`, and neither `enableAuthToken` nor `createUserAccount` |
 | Wallos: one account, no password, no account made at sign-in | a posted password, an account for anyone Authentik admits, the shared account linked to an address nobody vouched for, and Disable Login | `validate.sh` pins each setting. Smoke test: the sign-in page has no password field and links Authentik, and a stranger is asked to sign in, not let in. The shared account was run against a stand-in identity provider (AGENTS.md section 8) |
 | linkding: no account with a usable password. No header sign-in | the hidden form's posted password, round Authentik. A username header anything on the Pi could send | smoke test: counts the accounts with a usable password, as uWSGI's account, and fails any. `validate.sh` holds `LD_ENABLE_AUTH_PROXY` off |
 | Monica: links from `APP_URL`, sign-up closed after the first account, PHP hardened, no code in the uploads | a password-reset link written to another host (CVE-2026-26747), a second registration, PHP's environment from a query string (CVE-2024-52301), and an upload run as PHP | `validate.sh` pins `APP_FORCE_URL`, `APP_DEBUG` and the rest, and the two read-only mounts. Smoke test: with `Host: smoke.invalid` every link still names `https://people.${DOMAIN}`, and `/register` answers 403 |
@@ -162,10 +162,12 @@ outside `personal`.
   to each browser's push service fail where they are made. Putting it on
   `personal_direct` would deliver them, encrypted to each browser, and give
   a taken-over server a way to send both profiles' workouts anywhere public.
-- **Ghostfolio's token sign-in still takes a token.** Hidden, not removed:
-  an account given a security token in its settings could sign in with it
-  round Authentik, from anywhere forward auth admits. None is made by
-  default. Make none: `make smoke` fails one.
+- **Ghostfolio's token sign-in still takes a token, on the VM.** Hidden, not
+  removed. From 2026-11-30 the gateway refuses its route, 418 ahead of
+  Ghostfolio's, and nothing else reaches Ghostfolio's port, so through the
+  Pi a token signs nobody in. A route made around the gateway would let an
+  account given a security token in its settings sign in with it round
+  Authentik. None is made by default. Make none: `make smoke` fails one.
 - **Up's fetch reaches the internet with the Up tokens.** Taken over, it
   could send the fed partners' Up transactions anywhere, though never their
   budgets, which it cannot reach. A token moves no money, but besides reading

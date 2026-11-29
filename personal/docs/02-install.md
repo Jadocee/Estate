@@ -244,14 +244,16 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    administrator: the partner meant to be signs in first. To count in
    Australian dollars, the administrator adds the currency under **Admin
    Control > Market Data**, `+`, **Add Currency**, `AUD`, and each partner
-   sets **My Ghostfolio > Settings > Base Currency** to AUD. Each new account
-   starts with one account of its own in US dollars, to rename and move to
-   AUD. Once both partners have signed in, the administrator switches **User
-   Signup** off under **Admin Control > Settings**: until then anyone who
-   passes forward auth can make an account without Authentik, and `make smoke`
-   fails it open. That switch also stops new accounts through Authentik. Make
-   no security token in an account's settings: the token sign-in is hidden,
-   not removed, and takes one, and `make smoke` fails it.
+   sets **My Ghostfolio > Settings > Base Currency** to AUD. Each new
+   account starts with one account of its own in US dollars, to rename and
+   move to AUD. Once both partners have signed in, the administrator
+   switches **User Signup** off under **Admin Control > Settings**: until
+   then anyone who passes forward auth can make an account without
+   Authentik, and `make smoke` fails it open. That switch also stops new
+   accounts through Authentik. Make no security token in an account's
+   settings: the token sign-in is hidden, not removed, and takes one on the
+   VM. The gateway refuses its route, and `make smoke` fails a token all the
+   same.
 3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of you.
    Before it exists, Wallos sends its first visitor to register it: register
    with the e-mail address of the partner whose Authentik account has

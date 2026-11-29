@@ -21,7 +21,7 @@ from the web reach anything beyond the VM, and then the web alone.
 |---|---|---|---|
 | SearXNG | core | direct: the web, and DNS through `DNS_SERVERS` | `search.${DOMAIN}`, chain-household |
 | BentoPDF | core | none: it runs in the browser | `pdf.${DOMAIN}`, chain-household |
-| IT-Tools | core | none: it runs in the browser | `tools.${DOMAIN}`, chain-household |
+| IT-Tools | core | none: it runs in the browser | `tools.${DOMAIN}`, chain-household-sameorigin |
 | CyberChef | core | none: it runs in the browser | `chef.${DOMAIN}`, chain-household |
 | PrivateBin | `paste` | none | `paste.${DOMAIN}`, chain-household |
 | ConvertX | `convert` | none | `convert.${DOMAIN}`, chain-household |
@@ -96,12 +96,13 @@ where it keeps the LAN out:
 
 Three more carry what the household meets:
 
-- **One sign-in, the gateway's.** Every route is on `chain-household`, each
-  with a forward-auth application of its own bound to no group, so anyone
-  who can sign in to Authentik reaches every utility from any LAN device or
-  over WireGuard, and nothing else on the LAN reaches any of them. ConvertX
-  keeps one local account behind it, made by whoever opens it first, and
-  refuses every account after that one (docs/02-install.md).
+- **One sign-in, the gateway's.** Every route is on `chain-household`,
+  IT-Tools' on its variant that lets a page of its own frame it, each with a
+  forward-auth application of its own bound to no group, so anyone who can
+  sign in to Authentik reaches every utility from any LAN device or over
+  WireGuard, and nothing else on the LAN reaches any of them. ConvertX keeps
+  one local account behind it, made by whoever opens it first, and refuses
+  every account after that one (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
   through its image proxy, so no member's browser shows an image host its

@@ -161,21 +161,23 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    there sent through an undeclared bridge, whose drops counted none. They
    are held to their shape by `validate.sh` (section 3, invariant 16). The
    check from a LAN client in docs/04-security.md is the proof on the VM.
-10. **Monica's mail on 587 is encrypted only where the server offers
+10. ~~**Monica's mail on 587 is encrypted only where the server offers
     STARTTLS.** Laravel 9.52's mailer, over Symfony Mailer 6.4.7, encrypts
     by the port whatever `MONICA_MAIL_ENCRYPTION` says: TLS from the first
     byte on 465, the certificate verified. On 587, STARTTLS when it is
     offered, and AUTH after it either way, with no setting to require it
     (`MailManager::createSmtpTransport`, `EsmtpTransport`). In the stand-in
     house, Monica's two addresses resolved the server's name and opened 587
-    and 465 through their exception, and a server there offering no
-    STARTTLS on 587 received an invitation and a password reset with the
-    mail account's password, all in clear. So `.env.example` ships 465 with
+    and 465 through their exception, and a server there offering no STARTTLS
+    on 587 received an invitation and a password reset with the mail
+    account's password, all in clear. So `.env.example` ships 465 with
     `ssl`, and `make validate` notes 587 (section 5). An owner who sets 587
     takes that risk. Not run: STARTTLS on 587 against a server that offers
     it, and 465 against any server. In the image, the transport Monica
-    builds is implicit TLS for 465 and not for 587 (section 8). No real
-    mail server was reached.
+    builds is implicit TLS for 465 and not for 587 (section 8). No real mail
+    server was reached.~~ **Closed by decision**: see section 5, the row on
+    Monica's mail. Kept on 2026-11-30: 465 ships, and 587, which some
+    providers offer alone, stays a note rather than a refusal.
 11. **The copy off the VM ran against rclone's local backend.** The delete
     probe was proven with wrappers that could and could not delete. B2's
     and S3's behaviour, `--b2-hard-delete` and `--s3-no-check-bucket`
@@ -198,17 +200,18 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     DNAT'd connection, nor the firewall's shape, though it still reads the
     file's statements (section 3, invariant 13). `firewall.sh` still refuses
     to keep a ruleset without that drop.
-14. **Some checks read other files' text.** `validate.sh` reads
-    `EXCLUDES=(...)` in `backup.sh` as one line, reads
-    `package-lock.json`'s structure, and reads the stack files' `image:`
-    lines with `restore.sh`'s own pattern, so a line the stacks take and the
-    drill would miss, quoted say, fails. `firewall.sh` finds the Pi's accept
-    in nft's listing of the input chain by its text. A reformatting breaks
-    them, each failing loudly rather than passing. Until 2026-11-27
-    `validate.sh` also read `host-prep.sh` for Docker's `enable_icc=false`,
-    and `firewall.sh` found the drop of a container's DNAT'd connection the
-    same way.
-15. **Session and ID tokens in URLs stay in the gateway's local access
+14. ~~**Some checks read other files' text.** `validate.sh` reads
+    `EXCLUDES=(...)` in `backup.sh` as one line, reads `package-lock.json`'s
+    structure, and reads the stack files' `image:` lines with `restore.sh`'s
+    own pattern, so a line the stacks take and the drill would miss, quoted
+    say, fails. `firewall.sh` finds the Pi's accept in nft's listing of the
+    input chain by its text. A reformatting breaks them, each failing loudly
+    rather than passing. Until 2026-11-27 `validate.sh` also read
+    `host-prep.sh` for Docker's `enable_icc=false`, and `firewall.sh` found
+    the drop of a container's DNAT'd connection the same way.~~ **Closed by
+    decision**: see section 5, the row on checks that read another file's
+    text.
+15. ~~**Session and ID tokens in URLs stay in the gateway's local access
     log.** Actual's sign-in ends at `/openid-cb?token=<session token>`, and
     with `ACTUAL_TOKEN_EXPIRATION=never` that token never expires.
     Ghostfolio's at `/<language>/auth/<token>`, valid 180 days. The
@@ -225,55 +228,80 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     pattern run over such a line, on 2026-10-22). The gateway's change of
     the same day blanks any name holding `token` (its AGENTS.md section 5,
     the row on Vector), so the off-box copy no longer carries it. The local
-    log and its archive keep it, as they keep the others.
-16. **Forward auth refuses every client that is not a browser.** linkding's
-    browser extension and phone apps, Monica's CardDAV, CalDAV and API,
-    Wallos's iCal feed, Actual's desktop app and Ghostfolio's API all meet
-    Authentik's sign-in page, and no carve-out is made (the gateway's
-    AGENTS.md section 7, item 32). The household job is not one of them: it
-    reaches Actual over `personal_apps`.
-17. **A forward-auth session lapses after about an hour**, and Actual or
-    Ghostfolio left open across it stops syncing until the page is
-    reloaded (the gateway's AGENTS.md section 7, item 33).
-18. **Monica carries published, unpatched holes.** Stored injection in
-    several fields (CVE-2024-54951, -54994, -54996, -54998 and -54999)
-    stays open, for the couple alone to reach behind forward auth. Its
-    invitation links never expire, whatever the mail says: the key alone
-    opens the form until it is used (section 8). Its weekly gravatar lookups
-    are dropped by the firewall, which upstream's code tolerates (read, not
-    run).
-19. **Partly closed: Ghostfolio's token sign-in still answers, and
-    `make smoke` fails a token.** `ENABLE_FEATURE_AUTH_TOKEN` hides it, and
-    `POST /api/v1/auth/anonymous` takes a security token from any account
-    that has one (read at 3.72.0, unchanged at 3.101.0 but for its file's
-    place, and run at 3.82.0 and 3.86.0 on 2026-10-17, at 3.90.0 on
-    2026-10-22, at 3.91.0 on 2026-10-23, at 3.93.0 on 2026-10-27 and at
-    3.94.0 on 2026-10-30, section 8). Accounts made through Authentik have
-    none until one is made in their settings, which docs/02-install.md says
-    never to do. From 2026-11-30 `smoke.sh` counts the accounts holding one
-    in Ghostfolio's database and fails any, and docs/05-operations.md says
-    how to clear them. Run on 3.101.0's migrated database: none of two,
-    one of two once a token was given, and none again once cleared
+    log and its archive keep it, as they keep the others.~~ **Closed by
+    decision**: narrowed on 2026-11-30, when the gateway's `actual` and
+    `ghostfolio` routers stopped writing access-log lines, so neither
+    sign-in's token reaches its local log or the archive (the gateway's
+    docs/decisions.md, its row on those routers). The rest, Wallos's ID
+    token, is accepted: see section 5, the row on what the gateway's local
+    log keeps.
+16. ~~**Forward auth refuses every client that is not a browser.**
+    linkding's browser extension and phone apps, Monica's CardDAV, CalDAV
+    and API, Wallos's iCal feed, Actual's desktop app and Ghostfolio's API
+    all meet Authentik's sign-in page, and no carve-out is made (the
+    gateway's AGENTS.md section 7, item 32). The household job is not one of
+    them: it reaches Actual over `personal_apps`.~~ **Closed by decision**:
+    see the gateway's docs/decisions.md, its row on clients that are not
+    browsers. None is carved out.
+17. ~~**A forward-auth session lapses after about an hour**, and Actual or
+    Ghostfolio left open across it stops syncing until the page is reloaded
+    (the gateway's AGENTS.md section 7, item 33).~~ **Closed by decision**:
+    see the gateway's docs/decisions.md, its row on forward-auth sessions.
+    The hour stays.
+18. ~~**Monica carries published, unpatched holes.** Stored injection in
+    several fields (CVE-2024-54951, -54994, -54996, -54998 and -54999) stays
+    open, for the couple alone to reach behind forward auth. Its invitation
+    links never expire, whatever the mail says: the key alone opens the form
+    until it is used (section 8). Its weekly gravatar lookups are dropped by
+    the firewall, which upstream's code tolerates (read, not run).~~
+    **Closed by decision**: see section 5, the row on Monica 4.1.2 and its
+    exit plan. Kept on 2026-11-30: each hole needs one of the couple to
+    write the injection, behind forward auth bound to `personal`, and an
+    invitation goes to the other partner alone.
+19. ~~**Partly closed: Ghostfolio's token sign-in still answers, and `make
+    smoke` fails a token.** `ENABLE_FEATURE_AUTH_TOKEN` hides it, and `POST
+    /api/v1/auth/anonymous` takes a security token from any account that has
+    one (read at 3.72.0, unchanged at 3.101.0 but for its file's place, and
+    run at 3.82.0 and 3.86.0 on 2026-10-17, at 3.90.0 on 2026-10-22, at
+    3.91.0 on 2026-10-23, at 3.93.0 on 2026-10-27 and at 3.94.0 on
+    2026-10-30, section 8). Accounts made through Authentik have none until
+    one is made in their settings, which docs/02-install.md says never to
+    do. From 2026-11-30 `smoke.sh` counts the accounts holding one in
+    Ghostfolio's database and fails any, and docs/05-operations.md says how
+    to clear them. Run on 3.101.0's migrated database: none of two, one of
+    two once a token was given, and none again once cleared
     (docs/records.md, its record of that day). The route itself still
-    answers, as upstream has no setting that closes it.
-20. **The household job and Actual's owner can read both budgets.** The job
-    downloads both whole, and Actual's administrator can open every budget
-    on the server. End-to-end encryption would need its passwords in `.env`
-    (section 5).
-21. **The mirror's open ends.** Payees it makes in the partner's budget for
-    copied merchants are never removed. Its grace and match periods, 14 and 7
-    days, are constants in `mirror.js`. The zero-sum check counts the IOU
-    accounts' history from before `HOUSEHOLD_SINCE`, which must therefore
-    agree at the cut-over. `config/static/household/categories.txt` is a
-    proposal. A run that waits five minutes for the lock and gives up, exit
-    75, counts as a failure to its timer, as does `smoke.sh`'s model check, as
-    unverified, when the same wait runs out. A purchase the job splits keeps
-    its payee, where a rule's split at import blanks it (cosmetic). `#theirs`
-    added to a purchase already split by the ratio leaves it at the ratio
-    until its lines are edited (docs/06-household.md, section 4), run against
-    26.9.0. **Run Rules** in the register's selection menu, which
+    answers, as upstream has no setting that closes it.~~ **Closed**: from
+    2026-11-30 the gateway refuses the route itself. `ghostfolio-refused`
+    answers `/api/v1/auth/anonymous` in any case, with or without a trailing
+    slash and by any method, 418 from Traefik ahead of Ghostfolio's route,
+    and Ghostfolio's port answers the Pi alone (docs/04-security.md). So a
+    token, were one made, signs nobody in. `make smoke` still fails one. Run
+    on Traefik v3.8.0 with the gateway's rendered routes (the gateway's
+    docs/decisions.md, its row on the refusal).
+20. ~~**The household job and Actual's owner can read both budgets.** The
+    job downloads both whole, and Actual's administrator can open every
+    budget on the server. End-to-end encryption would need its passwords in
+    `.env` (section 5).~~ **Closed by decision**: see section 5, the row on
+    end-to-end encryption, kept on 2026-11-30: the job needs both budgets
+    whole, and their passwords would sit in `.env` beside its token.
+21. ~~**The mirror's open ends.** Payees it makes in the partner's budget
+    for copied merchants are never removed. Its grace and match periods, 14
+    and 7 days, are constants in `mirror.js`. The zero-sum check counts the
+    IOU accounts' history from before `HOUSEHOLD_SINCE`, which must
+    therefore agree at the cut-over.
+    `config/static/household/categories.txt` is a proposal. A run that waits
+    five minutes for the lock and gives up, exit 75, counts as a failure to
+    its timer, as does `smoke.sh`'s model check, as unverified, when the
+    same wait runs out. A purchase the job splits keeps its payee, where a
+    rule's split at import blanks it (cosmetic). `#theirs` added to a
+    purchase already split by the ratio leaves it at the ratio until its
+    lines are edited (docs/06-household.md, section 4), run against 26.9.0.
+    **Run Rules** in the register's selection menu, which
     docs/06-household.md offers as the manual way to split at once, was read
-    in the 26.9.0 and 26.10.0 web bundles (`run-rules`), not clicked.
+    in the 26.9.0 and 26.10.0 web bundles (`run-rules`), not clicked.~~
+    **Closed by decision**: see section 5, the row on the mirror's open
+    ends.
 22. ~~**Some ledger cases were read, not run**: a split with a third line
     added by hand, two IOU legs in one purchase, an IOU account closed or
     taken off budget, and two budgets of one name. A two-line split made by
@@ -315,8 +343,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     root stayed bound to `localhost` (docs/records.md, its record of that
     day). Not run: the script's stop and start of Monica's units on this
     VM.
-25. **A restore onto a host whose `PUID` differs keeps the recorded
-    owners.** It says so, and does not renumber them.
+25. ~~**A restore onto a host whose `PUID` differs keeps the recorded
+    owners.** It says so, and does not renumber them.~~ **Closed by
+    decision**: see section 5, the row on the owners a restore keeps.
 26. ~~**Actual's budget snapshots can be archived torn.** Actual rewrites a
     `file-*.blob` in place when a budget is made, reset or uploaded whole,
     never as it syncs. One rewritten while tar reads it is torn in that
@@ -344,9 +373,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     fetch and decryption. With `BACKUP_OFFBOX_REMOTE` set, root's rclone
     remote is gone with the disk, and the steps there configure it again.
     The smoke test fails the copy off the VM until the first push.
-29. **Administrators outside `personal` are refused the couple's apps by
+29. ~~**Administrators outside `personal` are refused the couple's apps by
     design**, and the gateway's Homepage tile for Actual links to a route
-    that refuses them. Its status dot still works.
+    that refuses them. Its status dot still works.~~ **Closed by decision**:
+    by design: see the gateway's docs/decisions.md, its row on the couple's
+    apps on `chain-personal`. The tile stays, its status dot serving every
+    administrator and its link the couple alone.
 30. ~~**Five pins were behind on the day they were set.** `make check-tags`
     on 2026-10-09 reported actual-server 26.10.0 (with the lockstep), Wallos
     5.8.3, Ghostfolio 3.81.0, MariaDB 12.3.3 and Valkey 9.2 in another tag
@@ -446,14 +478,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     26.9.0 before the fix, and after it the job's splits equal the rules'
     line for line (section 8). On the VM, statements from a real bank were
     not imported.
-36. **A newer client's sync messages pass the job by unannounced.** From
+36. ~~**A newer client's sync messages pass the job by unannounced.** From
     26.10.0 the budget engine defers a synced message for a table or column
     it does not know, as one from a newer Actual would carry, where 26.9.0
     failed the sync. The job then mirrors and checks what it knows, and the
     API's warning goes to the console the job silences (`src/log.js`). The
     web interface comes from the server, at its version, so only Actual's
     desktop app, newer than the server, could send one. Read in
-    `@actual-app/core` at 26.10.0 (`sync/index.ts`, `apply`), not run.
+    `@actual-app/core` at 26.10.0 (`sync/index.ts`, `apply`), not run.~~
+    **Closed by decision**: see section 5, the row on the sync messages the
+    job lets pass.
 37. **Why one run of the household harness was cancelled whole was not
     found.** In the verification of 2026-10-16, one run of six drained its
     event loop about a second into `before()`, inside `startServer()`'s wait

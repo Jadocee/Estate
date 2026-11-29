@@ -717,7 +717,9 @@ kept in the clear.
 3. Copy the `.age` file to `${BACKUP_DEST}/router/` on the Pi. Each nightly
    backup takes the newest as `router.age` and names it in its `MANIFEST`, so
    the off-box copy carries it and the drill checks its checksum. A plaintext
-   file there is left out, with a warning, every night until it goes.
+   file there is left out, with a warning, every night until it goes, and `make
+   smoke` fails it. `make smoke` also notes a directory with no export, or a
+   newest one more than 90 days old.
 
 To restore it: `age -d -i <private key> router.age > router.cfg`, then load it
 on the same backup page. The private key stays off the Pi, as for `env.age`.

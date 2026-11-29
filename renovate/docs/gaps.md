@@ -29,10 +29,11 @@ The rest are AGENTS.md's.
    dashboard's Renovate tiles show its last run and say when it was not
    reached (docs/02-install.md, section 5). Its own alerts still report a
    failed run, smoke test or resources check.
-4. **Its checkout moves only when the operator pulls.** A merged move of
-   Renovate's own pin, or of anything here, reaches the VM at its next
-   `git pull` and `make reload`, as on every host. Until then it runs the
-   release it has.
+4. ~~**Its checkout moves only when the operator pulls.** A merged move of
+   Renovate's own pin, or of anything here, reaches the VM at its next `git
+   pull` and `make reload`, as on every host. Until then it runs the release
+   it has.~~ **Closed by decision**: see section 5, the row on the checkout
+   moving when the operator pulls.
 5. ~~**The firewall is held to its text and order, not walked.**~~ Closed
    on 2026-11-30: `validate.sh` walks the table as the apps VM's does,
    through the estate's `tools/nftwalk.py`, over 29804 flows, and holds the
@@ -42,7 +43,9 @@ The rest are AGENTS.md's.
    accept, fail2ban's table made and deleted, and the account given IPv6
    (docs/records.md, item 9). `make smoke` still proves the same through
    pasta, against a control.
-6. **The token's Workflows permission is not checked.** GitHub's answer for
-   the repository says whether the token may push, not whether it may
+6. ~~**The token's Workflows permission is not checked.** GitHub's answer
+   for the repository says whether the token may push, not whether it may
    change a workflow, which Renovate needs to move the Actions' pins. A
-   token without it fails on that move alone, in the run's log.
+   token without it fails on that move alone, in the run's log.~~ **Closed
+   by decision**: see section 5, the row on the token's Workflows
+   permission.

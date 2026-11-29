@@ -130,9 +130,10 @@ LAN from the VM, then, not from a container on it:
 - **ConvertX's one account is everyone's.** Its first account is made by
   whoever opens it first, and every member then signs in with it, so each
   sees the others' jobs of the last day, and can download their results.
-- **changedetection.io asks for no password until one is set**, so any
-  signed-in member may change its watches and its notifications, whose URLs
-  often carry a credential of wherever they notify.
+- **changedetection.io asks for no password until one is set**, so until
+  then any signed-in member may change its watches and its notifications,
+  whose URLs often carry a credential of wherever they notify. `make smoke`
+  fails until it is set.
 - **Through the Pi's 443 the VM itself is one more LAN client**, Proxmox's
   firewall or not. No container here reaches it. Traefik admits the VM to
   every route a LAN device reaches, each behind Authentik. The gateway's

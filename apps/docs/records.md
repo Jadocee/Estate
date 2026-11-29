@@ -1736,3 +1736,17 @@ Read, not run:
     account's, named ten and the count of the rest, and a tree of root's
     each failed.
   Not run: on this VM.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 3 to 6, 15,
+  20, 21 and 24 closed by decision, each with its section 5 row or the
+  gateway's, and items 1 and 10 by change:
+  - changedetection.io's password (item 10). The smoke block against
+    upstream's 0.70.4, the image `images/changedetection` builds over, on
+    a test host's Docker: on a fresh datastore `/` answered 200 and the
+    block failed, naming it, and with a password in `changedetection.json`
+    `/` answered 302 to `/login?redirect=/` and the block passed. Read
+    beside it: 0.70.4 keeps its settings in `changedetection.json`,
+    migrating `url-watches.json`, and its password on Settings, General.
+  - IT-Tools' frames (item 1), through the gateway's Traefik as its record
+    says.
+  Not run: on this VM, or in a browser.

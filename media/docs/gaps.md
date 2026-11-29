@@ -7,9 +7,12 @@ what closed it. A new one takes the next number. Section numbers are the
 briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 8 docs/records.md. The rest are AGENTS.md's.
 
-1. **Loopback inside the namespace is shared.** Every member reaches every
-   other member's loopback listeners. One gluetun per trust group would close
-   it, at a tunnel each.
+1. ~~**Loopback inside the namespace is shared.** Every member reaches every
+   other member's loopback listeners. One gluetun per trust group would
+   close it, at a tunnel each.~~ **Closed by decision**: see section 5, the
+   row on one commercial tunnel. Kept on 2026-11-30: a tunnel per trust
+   group costs a connection each from the provider, and the namespace's
+   members are the stack's own.
 2. ~~**Tdarr's first registration is its administrator.** With `auth` on,
    registration is open until one account exists (tested: the second attempt
    is refused 403). From the first start until someone registers, anyone who
@@ -20,8 +23,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    as its password, so registration is refused from the first start
    (section 5). 3.01.00, rewritten in Rust, does so as 2.95.01 did. An
    install that already has an account keeps it, and gets no `admin`.
-3. **`media_direct` allows any public destination on any port.** Narrowing it
-   would break metadata sources and live TV on non-web ports.
+3. ~~**`media_direct` allows any public destination on any port.** Narrowing
+   it would break metadata sources and live TV on non-web ports.~~ **Closed
+   by decision**: see section 5, the row on five networks and four egress
+   classes. Kept on 2026-11-30: metadata sources and live TV use ports
+   beyond the web's.
 4. ~~**Not run here, only read**: Decluttarr, Bookshelf and Janitorr, images
    that could not be pulled in the test environment, and autobrr until
    v1.91.0, which pulled and ran on 2026-11-19 (section 8). Their options were
@@ -108,31 +114,35 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    because it tests an indexer on saving and the trackers were out of reach.
    autobrr's against v1.89.0 built from its tag, since its image would not
    pull (section 8).
-9. **autobrr's actions that hand a release to an \*arr are noted, not
+9. ~~**autobrr's actions that hand a release to an \*arr are noted, not
    judged.** autobrr names the release's indexer by its External Identifier
    (`internal/action/run_sonarr.go`), and Sonarr 4.0.20 looks for an indexer
-   of that name (`ReleasePushController.cs`, `ResolveIndexer`). Finding none,
-   it hands qBittorrent no seed configuration (`SeedConfigProvider.cs`), and
-   the torrent takes qBittorrent's limit, 0 by default. Prowlarr names the
-   indexers it syncs `<name> (Prowlarr)` (`Applications/Sonarr/Sonarr.cs`).
-   Radarr and Lidarr were not read, and are presumed the same. Judging these
-   would mean reading each \*arr's indexers and its client's category.
-   `qbittorrent-seeding.sh` names such an action for a private tracker in a
-   note instead.
-10. **An account single sign-on made has no password of its own until the
-    next `make sso`**, which gives it a random one (`jellyfin-sso.sh`, `seal`).
-    Saved meanwhile on its user page in Jellyfin's dashboard, a rename
-    included, it takes Jellyfin's default provider back and with it an empty
-    password, until `make sso`, its next sign-in through Authentik, or the
-    daily smoke test, which fails it. `--check` reads the missing password
-    from Jellyfin's database and does not fail it: marked, the account
-    refuses every password. Only a converge, which writes, gives it one,
-    through Jellyfin's own provider, and for that moment, once per account,
-    an account without one takes an empty password. A run cut short
+   of that name (`ReleasePushController.cs`, `ResolveIndexer`). Finding
+   none, it hands qBittorrent no seed configuration
+   (`SeedConfigProvider.cs`), and the torrent takes qBittorrent's limit, 0
+   by default. Prowlarr names the indexers it syncs `<name> (Prowlarr)`
+   (`Applications/Sonarr/Sonarr.cs`). Radarr and Lidarr were not read, and
+   are presumed the same. Judging these would mean reading each \*arr's
+   indexers and its client's category. `qbittorrent-seeding.sh` names such
+   an action for a private tracker in a note instead.~~ **Closed by
+   decision**: see section 5, the row on judging seeding.
+10. ~~**An account single sign-on made has no password of its own until the
+    next `make sso`**, which gives it a random one (`jellyfin-sso.sh`,
+    `seal`). Saved meanwhile on its user page in Jellyfin's dashboard, a
+    rename included, it takes Jellyfin's default provider back and with it
+    an empty password, until `make sso`, its next sign-in through Authentik,
+    or the daily smoke test, which fails it. `--check` reads the missing
+    password from Jellyfin's database and does not fail it: marked, the
+    account refuses every password. Only a converge, which writes, gives it
+    one, through Jellyfin's own provider, and for that moment, once per
+    account, an account without one takes an empty password. A run cut short
     between the two writes leaves the account with Jellyfin's provider: the
     next `--check` fails it if it has no password or an `sso-` name, and
     passes one with a password and another name, as it passes the
-    administrator.
+    administrator.~~ **Closed by decision**: see section 5, the row on
+    Jellyfin's sign-in through Authentik by the SSO plugin. Kept on
+    2026-11-30: the window is an administrator saving a new account's page
+    before the next `make sso`, and the daily smoke test fails it.
 11. ~~**The rendered YAML is parsed only where `yq` is installed**, and the
     install in docs/02-install.md does not install it. Without it,
     `validate.sh` notes that Decluttarr's and Janitorr's rendered
@@ -151,17 +161,24 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Ubuntu 24.04 carries from Debian, depends on `python3-yaml`. trixie's
     was not read. Nor was Debian 13's `python3-yaml` run: PyYAML 6.0.2,
     the version it is understood to package, ran from PyPI.
-12. **Dispatcharr's recordings are on the SSD, and in no backup.**
+12. ~~**Dispatcharr's recordings are on the SSD, and in no backup.**
     Dispatcharr v0.33.0 records to `/data/recordings`, fixed
-    (`apps/channels/tasks.py`), which is `CONFIG_ROOT/dispatcharr/recordings`
-    on the 64 GiB OS disk. `backup.sh` leaves them out as media, too large to
-    copy nightly and growing while a recording runs, so a lost SSD loses
-    them, and a long recording can fill that disk. A restore moves them aside
-    with the rest of `CONFIG_ROOT` and brings none back: removing that tree
-    removes them, unless they are moved back first, as docs/05-operations.md,
-    Backups, gives. Moving them to the HDD would give Dispatcharr a mount of
-    `DATA_ROOT`, a decision of its own beside the one-`/data`-tree row
-    (section 5).
+    (`apps/channels/tasks.py`), which is
+    `CONFIG_ROOT/dispatcharr/recordings` on the 64 GiB OS disk. `backup.sh`
+    leaves them out as media, too large to copy nightly and growing while a
+    recording runs, so a lost SSD loses them, and a long recording can fill
+    that disk. A restore moves them aside with the rest of `CONFIG_ROOT` and
+    brings none back: removing that tree removes them, unless they are moved
+    back first, as docs/05-operations.md, Backups, gives. Moving them to the
+    HDD would give Dispatcharr a mount of `DATA_ROOT`, a decision of its own
+    beside the one-`/data`-tree row (section 5).~~ **Closed**: from
+    2026-11-30 Dispatcharr mounts `DATA_ROOT/recordings` at
+    `/data/recordings`, its only mount of `DATA_ROOT`, so recordings fill
+    the HDD, not the OS disk, and a restore of `CONFIG_ROOT` leaves them
+    where they are (section 5, the row on Dispatcharr's recordings). They
+    are in no backup, as the library is in none. `host-prep.sh` makes the
+    directory, and `validate.sh` fails Dispatcharr without that mount or
+    with any other of `DATA_ROOT`.
 13. ~~**A backup, a drill or a restore killed outright leaves its working
     files.** A run ended by SIGKILL or a power cut runs no trap, so a backup's
     `.staging-*` directory, a copy of `CONFIG_ROOT`, and its
@@ -295,7 +312,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `media_ingress`, with CrowdSec's plugin a no-op, without this VM's
     firewall in the path, and with Seerr and Jellyfin as stand-ins behind
     their routes. WireGuard was not in it.
-19. **Homarr answers its neighbours around nginx, and around forward
+19. ~~**Homarr answers its neighbours around nginx, and around forward
     auth.** Next.js on 3000 and the websocket server on 3001 listen on every
     interface, so every container on `media_ingress` and `media_apps`
     reaches them without nginx. Redis on 6379 relies on protected mode to
@@ -315,45 +332,54 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     query does. Read and not run. v2.8.2 adds none. Any uploaded image is
     served to them too, by its ID, with no session: here only the header
     image, the household's banner, which hides nothing (section 5, from
-    2026-10-11).
-20. **The converge key is an administrator's credential that never meets
+    2026-10-11).~~ **Closed by decision**: see section 5, the row on what
+    Homarr answers its own networks.
+20. ~~**The converge key is an administrator's credential that never meets
     Authentik.** `HOMARR_API_KEY` opens Homarr's whole API to anything that
     reaches port 7575: the VM itself, and anything on the Pi. It lives in
-    `.env` alone.
-21. **A member taken out of a group keeps its boards until their next
+    `.env` alone.~~ **Closed by decision**: see section 5, the row on what
+    Homarr answers its own networks.
+21. ~~**A member taken out of a group keeps its boards until their next
     sign-in.** Homarr reads the groups claim at sign-in only, and its
     sessions last 12 hours (`AUTH_SESSION_EXPIRY_TIME`), renewed silently
-    while Authentik's session lives. An API key would outlast both, with
-    the groups Homarr last read, and Homarr's MCP endpoints make one from
-    any session that reaches them and consents on Homarr's page, so the
-    gateway refuses those endpoints, and any request carrying a key, at
+    while Authentik's session lives. An API key would outlast both, with the
+    groups Homarr last read, and Homarr's MCP endpoints make one from any
+    session that reaches them and consents on Homarr's page, so the gateway
+    refuses those endpoints, and any request carrying a key, at
     `mediahub.${DOMAIN}` (its AGENTS.md section 5). `homarr.sh --check`
-    names any key but `HOMARR_API_KEY`'s, and a converge removes it.
-22. **What a board shows reaches everyone who views it.** The calendar shows
-    every media user what Sonarr and Radarr monitor, and any signed-in user
-    can list every app with its link and the internal address Homarr pings
-    (`app.selectable`, `packages/api/src/router/app.ts`), the admin apps'
-    included. The cost summary shows every media user what the household
-    spends on the server, line by line, and Homarr adds a "words ·
+    names any key but `HOMARR_API_KEY`'s, and a converge removes it.~~
+    **Closed by decision**: see section 5, the row on what Homarr answers
+    its own networks.
+22. ~~**What a board shows reaches everyone who views it.** The calendar
+    shows every media user what Sonarr and Radarr monitor, and any signed-in
+    user can list every app with its link and the internal address Homarr
+    pings (`app.selectable`, `packages/api/src/router/app.ts`), the admin
+    apps' included. The cost summary shows every media user what the
+    household spends on the server, line by line, and Homarr adds a "words ·
     characters" count under it that no option hides (`notebook/display.ts`
-    L12).
-23. **The bootstrap's one-off answers its networks for its minute.** It
+    L12).~~ **Closed by decision**: see section 5, the row on what Homarr
+    answers its own networks.
+23. ~~**The bootstrap's one-off answers its networks for its minute.** It
     runs with `credentials` on and publishes nothing, but a container on
     `media_ingress` or `media_apps` could reach its sign-in form while it
-    runs, about 13 seconds here.
-24. **An icon the image lacks draws nothing.** From 2026-11-03 Homarr's
+    runs, about 13 seconds here.~~ **Closed by decision**: see section 5,
+    the row on what Homarr answers its own networks.
+24. ~~**An icon the image lacks draws nothing.** From 2026-11-03 Homarr's
     addresses for jsDelivr point at its own origin, and only the icons its
     boards and their pages showed are served (section 5): an integration the
     boards do not use, or an icon repository's picture, in the admin pages,
     answers 404 and draws an empty box. A browser that cached Homarr's
     scripts before the change, which Next marks immutable under the same
     names, empties its cache of Homarr on its first page from the image of
-    2026-11-03: Homarr's nginx sends `Clear-Site-Data: "cache"` with a
-    page while the browser lacks the cookie `homarr_cache` of that date,
-    and the cookie with it (`images/homarr/clear-site-data.*.conf`). A
-    browser that keeps no cookie is cleared at each page. A later change
-    that again alters scripts under their names moves the date, in both
-    places, to ask every browser once more.
+    2026-11-03: Homarr's nginx sends `Clear-Site-Data: "cache"` with a page
+    while the browser lacks the cookie `homarr_cache` of that date, and the
+    cookie with it (`images/homarr/clear-site-data.*.conf`). A browser that
+    keeps no cookie is cleared at each page. A later change that again
+    alters scripts under their names moves the date, in both places, to ask
+    every browser once more.~~ **Closed by decision**: see section 5, the
+    row on Homarr rebuilt without jsDelivr. Kept on 2026-11-30: an icon no
+    board uses draws an empty box in the admin pages, the price of asking
+    jsDelivr for nothing.
 25. ~~**Homarr counted a grant on an integration as everyone's, up to
     v2.6.0.** v2.6.0, as v2.3.0 and v2.4.0, loads every group's grants on
     an integration (`packages/api/src/middlewares/integration.ts`,
@@ -385,7 +411,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     the list was refused 403 and the pause 401, where v2.6.0 had listed the
     torrents (docs/records.md, its record of that day). No integration
     holds a grant here still (section 5).
-26. **What would seed a public torrent is read only from Prowlarr.** With
+26. ~~**What would seed a public torrent is read only from Prowlarr.** With
     the ratio at 0, `make seeding` fails a public indexer's Seed Ratio
     there, but not one set on an indexer added to an \*arr itself, nor an
     autobrr action's Ratio limit, or its category's, for a public tracker.
@@ -393,7 +419,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     daily smoke test misses for one that reaches its ratio within the day.
     Judging them would mean reading each \*arr's indexers, and holding
     autobrr's actions for public trackers to a ratio of 0 as those for
-    private trackers are held to theirs.
+    private trackers are held to theirs.~~ **Closed by decision**: see
+    section 5, the row on judging seeding.
 27. **Proxmox's code was run on the file. A Proxmox host was not.** Its
     packages, source and documentation (`download.proxmox.com`,
     `git.proxmox.com`, `pve.proxmox.com`) are outside the test environment's
@@ -552,25 +579,27 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `javascript:` link passed the upload and the served check caught it
     gone, and a `<use>` was refused (docs/records.md, its record of that
     day). A Homarr pin that moves DOMPurify still moves the lists with it.
-41. **The gateway's Dozzle holds this VM's environment.** With `logs` on,
+41. ~~**The gateway's Dozzle holds this VM's environment.** With `logs` on,
     the agent sends every container's environment to the hub as inspect
     returns it, values and all: the \*arrs' keys, qBittorrent's password,
-    the databases' passwords. The hub shows the names alone while its shell is
-    off, which the gateway's `validate.sh` holds, so the values are readable
-    by code running as the gateway's Dozzle, or as root on the Pi. Whoever
-    reaches that Dozzle reads every container's logs here and pushes
-    notification rules the agent runs: since 2026-10-17 the gateway keeps
-    it on a network only Traefik and its Uptime Kuma share, with no way to
-    the internet, and drops the Pi's own traffic to it, so the
-    administrators past `chain-admin`, Kuma and root on the Pi alone, and no
-    Dozzle Cloud. And the one pair every agent shares lets any agent
-    VM's `.env` read this VM's containers (the gateway's AGENTS.md section
-    7, items 40 and 41, and section 5's row on Dozzle's networks). Refusing
-    inspect at the proxy broke the agent's view instead (section 5). A
-    secret passed as a file rather than a variable does not travel: since
-    2026-10-17 the VPN's private key, the one secret here that is an
-    account elsewhere, reaches gluetun so (section 5). The rest could follow
-    where their images read a file. Not done for them.
+    the databases' passwords. The hub shows the names alone while its shell
+    is off, which the gateway's `validate.sh` holds, so the values are
+    readable by code running as the gateway's Dozzle, or as root on the Pi.
+    Whoever reaches that Dozzle reads every container's logs here and pushes
+    notification rules the agent runs: since 2026-10-17 the gateway keeps it
+    on a network only Traefik and its Uptime Kuma share, with no way to the
+    internet, and drops the Pi's own traffic to it, so the administrators
+    past `chain-admin`, Kuma and root on the Pi alone, and no Dozzle Cloud.
+    And the one pair every agent shares lets any agent VM's `.env` read this
+    VM's containers (the gateway's AGENTS.md section 7, items 40 and 41, and
+    section 5's row on Dozzle's networks). Refusing inspect at the proxy
+    broke the agent's view instead (section 5). A secret passed as a file
+    rather than a variable does not travel: since 2026-10-17 the VPN's
+    private key, the one secret here that is an account elsewhere, reaches
+    gluetun so (section 5). The rest could follow where their images read a
+    file. Not done for them.~~ **Closed by decision**: see the gateway's
+    docs/decisions.md, its row on Dozzle's agent and the media VM's
+    environment.
 42. ~~**A Dispatcharr dump from before its pin's release may not restore
     under it.** `restore.sh` loads each dump with `pg_restore --clean
     --if-exists` into the database the pinned image has just made, which

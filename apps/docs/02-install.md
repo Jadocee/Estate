@@ -175,9 +175,10 @@ most of these, nothing more.
      upstream adds to a fresh datastore (`images/changedetection`). One
      made before 2026-11-06 may still hold them, on `news.ycombinator.com`
      and changedetection.io's `CHANGELOG.txt`: delete both.
-   - It asks for no password until one is set. Set one in Settings, General,
-     if more than the gateway's sign-in should stand in front of it. Leave
-     Settings, API, "access token" ticked, as it is, or `make smoke` fails.
+   - It asks for no password until one is set, and `make smoke` fails until
+     it is: set one in Settings, General, as it comes up, and keep it in the
+     password manager. Leave Settings, API, "access token" ticked, as it is,
+     or `make smoke` fails.
    - It fetches each page plainly, without a browser, and reaches only TCP
      80 and 443 and UDP 443 on public addresses: a page that needs
      JavaScript shows nothing, and a watch on another port or on an address

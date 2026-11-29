@@ -154,8 +154,9 @@ there. Every other tool works. It installs a service worker, so after an
 update a browser may show the old version until it reloads.
 
 **IT-Tools** is the maintained fork, sharevb's. Its visual subnet calculator
-shows a page of its own in a frame, which the gateway's headers forbid, so it
-stays blank. Every other tool works.
+shows a page of its own in a frame, which the gateway allows on IT-Tools'
+route alone, from 2026-11-30: `X-Frame-Options: SAMEORIGIN` there, where
+every other route sends `DENY`.
 
 **CyberChef** is GCHQ's own image, the only one it publishes.
 

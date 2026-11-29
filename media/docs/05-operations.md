@@ -160,8 +160,8 @@ keeps ([the estate's section 6](../../AGENTS.md)):
   it. Until a backup passes again, what changed since the newest archive is
   in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  Dispatcharr's recordings, Homarr's Redis dump, the live database files and
-  `rendered/`, which every `up` writes again.
+  Dispatcharr's recordings made before 2026-11-30, Homarr's Redis dump, the
+  live database files and `rendered/`, which every `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
@@ -169,10 +169,10 @@ keeps ([the estate's section 6](../../AGENTS.md)):
 - a `MANIFEST` of checksums over all of it.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
-just written always among them, and refuses to start unless `BACKUP_KEEP` is a
-positive number: its timer never runs `make validate`. The library and
-Dispatcharr's recordings are not backed up here. docs/01-proxmox.md section 4
-covers rebuilding the VM from the archive.
+just written always among them, and refuses to start unless `BACKUP_KEEP` is
+a positive number: its timer never runs `make validate`. The library and
+Dispatcharr's recordings, both in `DATA_ROOT`, are not backed up here.
+docs/01-proxmox.md section 4 covers rebuilding the VM from the archive.
 
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
 archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
@@ -232,20 +232,22 @@ added, loaded under the pin and was migrated with its account and channel
 kept (2026-11-30, docs/records.md). A dump that does not load commits
 nothing, and fails the restore naming the dump.
 
-Dispatcharr's recordings are in no archive, so a restore leaves them in the
-tree moved aside, and Dispatcharr starts with none. Before removing that tree,
-move them back with Dispatcharr stopped (the moved tree's name is in the
-restore's output):
+Dispatcharr's recordings are in no archive. From 2026-11-30 they are in
+`DATA_ROOT/recordings`, on the HDD, which Dispatcharr mounts at
+`/data/recordings`, so a restore of `CONFIG_ROOT` leaves them where they are.
+A recording made after the archive comes back as a file the restored
+database does not list. Recordings made before then are in
+`CONFIG_ROOT/dispatcharr/recordings`, which the mount hides from Dispatcharr.
+Move them across once, with Dispatcharr stopped:
 
 ```bash
 ../tools/stack.sh . down dispatcharr
-sudo mv /srv/media/config.pre-restore-20261003-101500/dispatcharr/recordings /srv/media/config/dispatcharr/
+sudo mv -n /srv/media/config/dispatcharr/recordings/* /srv/media/data/recordings/
 ../tools/stack.sh . up dispatcharr
 ```
 
-`mv` refuses if Dispatcharr has recorded since the restore: move what it
-recorded into the old `recordings` first. A recording made after the archive
-comes back as a file the restored database does not list.
+After a restore, the same goes for any left in the tree moved aside: its name
+is in the restore's output.
 
 ## The namespace repair
 

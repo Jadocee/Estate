@@ -75,20 +75,21 @@ docs/records.md. The rest are AGENTS.md's.
    provider's versions. The drill and the restore treat every value a backup
    supplies as data, so a forged one fails them rather than running anything.
    Nothing here backs up the router or the access point either. That is §7.14.
-5. **Partly closed: set `ALERT_URL` and failures are reported.**
+5. ~~**Partly closed: set `ALERT_URL` and failures are reported.**
    `scripts/alert.sh`, wired by `OnFailure=` onto the backup, the drill and the
    new daily smoke test, sends the unit name, its result and the age of the
    newest backup, never log output, which carries tokens and addresses. The
-   drill alerts on the first failure because the next signal is a week away.
-   The smoke test holds one failure and reports the second, because it
-   legitimately fails until the post-install wizards are done and a check that
-   cries wolf on every fresh install gets ignored. Its Uptime Kuma push
-   monitor waits two days for the same reason, as does the off-box push's,
-   which `alert.sh` holds too. At one day each paged for the run it held, two
-   hours after holding it. The log prune deliberately
-   does not alert: a failed prune costs disk slowly and shows in the archive.
-   Unset `ALERT_URL` is a valid state and `make validate` says so rather than
-   staying quiet about it.
+   drill alerts on the first failure because the next signal is a week away. The
+   smoke test holds one failure and reports the second, because it legitimately
+   fails until the post-install wizards are done and a check that cries wolf on
+   every fresh install gets ignored. Its Uptime Kuma push monitor waits two days
+   for the same reason, as does the off-box push's, which `alert.sh` holds too.
+   At one day each paged for the run it held, two hours after holding it. The
+   log prune deliberately does not alert: a failed prune costs disk slowly and
+   shows in the archive. Unset `ALERT_URL` is a valid state and `make validate`
+   says so rather than staying quiet about it.~~ **Closed by decision**: see §5,
+   the row on alerts and the heartbeat. `ALERT_URL` stays optional, the owner's
+   to set, and `make validate` notes it while it is unset.
 6. **Closed: two accepted by decision, two answered and fixed.** (a)
    ~~the Authentik container log has no CrowdSec parser in the official hub,
    so IdP brute force produces no decisions (a third-party hub author would
@@ -294,7 +295,7 @@ docs/records.md. The rest are AGENTS.md's.
     `chain-internal` cannot be narrowed at all while Jellyfin is on it, nor
     `chain-recovery` while the recovery property stands. See
     docs/06-segments.md §2.1.
-11. **Partly closed: `scripts/lan-inventory.sh` records who is on the LAN and
+11. ~~**Partly closed: `scripts/lan-inventory.sh` records who is on the LAN and
     what it grants them.** Eight rendered enumerations key on `${LAN_SUBNET}`
     (`admin-only` arrived with §2.1's split, `lan_nets` with the LAN's accept
     into the DMZ, §5, `home-only` with the recovery tools' own chain, §5, and
@@ -330,8 +331,8 @@ docs/records.md. The rest are AGENTS.md's.
     short says less than the truth and an empty one reads as "entitled to
     nothing", the opposite of it. `--baseline` records the set and later runs
     name what has appeared or gone, which is the detection half of this gap. A
-    baseline is refused while any source did not answer, unless
-    `make inventory-baseline FORCE=1`, because every later run that reaches the
+    baseline is refused while any source did not answer, unless `make
+    inventory-baseline FORCE=1`, because every later run that reaches the
     missing source would list what it sees as NEW. wg0's peers are read through
     `gw-wg-easy`'s own `wg` when the host has none, which nothing here installs.
     **What is still open, and is not closable here:** the Pi is not the LAN's
@@ -343,7 +344,9 @@ docs/records.md. The rest are AGENTS.md's.
     NEW/GONE signal is only as trustworthy as the address reservations
     docs/05-router.md §1 asks for, which is why it is deliberately **not** wired
     to `ALERT_URL`: a check that cries wolf on every lease renewal is one people
-    learn to ignore, and §5 already says so about the smoke test.
+    learn to ignore, and §5 already says so about the smoke test.~~ **Closed by
+    decision**: see §5, the row on the LAN inventory. What the Pi cannot see
+    stays the router's, and the inventory a report.
 12. **Router-side DNS enforcement is unconfirmed on this unit.** Whether the
     ER7206 can express an outbound ACL on destination ports 53 and 853 in this
     mode and firmware, and whether "DNS Override" exists at all (it is gated
@@ -368,14 +371,18 @@ docs/records.md. The rest are AGENTS.md's.
     and no IGMP proxy, and discovery stops at every routed boundary by design.
     A reflector is reconsidered only together with a specific segmentation
     plan.
-14. **Partly closed: the router's configuration is backed up, if exported.**
+14. ~~**Partly closed: the router's configuration is backed up, if exported.**
     Only the router's own UI can export it, so a person has to, after each
     change. Encrypted to `BACKUP_AGE_RECIPIENT` and put in
     `${BACKUP_DEST}/router/`, the newest export rides along with every nightly
     backup and so leaves the device with it. A plaintext one there is refused
     with a warning (docs/05-router.md §11). An access point's configuration is
-    still in no backup, and nothing notices a router export going stale.
-    Sits beside §7.4.
+    still in no backup, and nothing notices a router export going stale. Sits
+    beside §7.4.~~ **Closed**: from 2026-11-30 `make smoke` notes a router
+    export never made, or one more than 90 days old, and fails one kept in the
+    clear beside it, from backup.sh's own directory, run on scratch exports
+    (§7ao). An access point's and the Omada switch's configuration stay in no
+    backup, by decision: see §5, the row on the router's export.
 15. ~~**No guest access policy.** The only honest current answer is that handing
     out the Wi-Fi passphrase admits a device to `trusted_admin`, `lan_nets`,
     `lan-only`, the CrowdSec whitelist, `clientTrustedIPs` and Squid, and
@@ -432,31 +439,31 @@ docs/records.md. The rest are AGENTS.md's.
     read says where it forwards, and judging the other lines alone passed one
     in front of an unseen
     upstream (reproduced).
-19. **Mostly closed: the silences page from outside the house, once
-    `HEARTBEAT_URL` is set** (§5, the off-box heartbeat row).
-    `OnFailure=` reports a unit that ran and failed. It cannot
-    report a unit that never ran, a Pi that is powered down, or a WAN outage,
-    and those are silence, which is indistinguishable from everything being
-    well. The construct that covers it is the inverse: an off-box service
-    expecting a periodic check-in and complaining when it stops arriving.
-    The standby is that other machine for one question, and a healthchecks.io
-    check is for the rest.
+19. ~~**Mostly closed: the silences page from outside the house, once
+    `HEARTBEAT_URL` is set** (§5, the off-box heartbeat row). `OnFailure=`
+    reports a unit that ran and failed. It cannot report a unit that never ran,
+    a Pi that is powered down, or a WAN outage, and those are silence, which is
+    indistinguishable from everything being well. The construct that covers it
+    is the inverse: an off-box service expecting a periodic check-in and
+    complaining when it stops arriving. The standby is that other machine for
+    one question, and a healthchecks.io check is for the rest.
     `standby-watch.timer` on the Zero fails every five minutes while it holds
     `${DNS_VIP}` (the Pi off, wedged, unhealthy or handed over), and its
     `alert.sh` reports the second consecutive failure to its own ntfy topic,
-    then hourly while it lasts. So a Pi that is off, or whose DNS is broken,
-    now pages someone within ten minutes. The other direction is covered while
-    the sync is configured: with `STANDBY_ADGUARD_*` and `ALERT_URL` set, a
-    dead standby fails `gateway-standby-sync.service` at "cannot read the
-    standby's AdGuard", which reports its second consecutive failure, about 30
-    minutes in, and then reminds hourly.
-    **What the heartbeat now covers.** `scripts/heartbeat.sh`, run by
-    `gateway-heartbeat.timer` every five minutes, pings `HEARTBEAT_URL` while
-    AdGuard, Unbound, Traefik, both CrowdSec bouncers and Uptime Kuma are
-    healthy, and sends the reasons to its `/fail` after a second failed run.
-    The standby's own `heartbeat.sh` does the same for its AdGuard, its Unbound
-    and keepalived, to a check of its own. With each check at a 5-minute
-    period and a 10-minute grace:
+    then hourly while it lasts. So a Pi that is off, or whose DNS is broken, now
+    pages someone within ten minutes. The other direction is covered while the
+    sync is configured: with `STANDBY_ADGUARD_*` and `ALERT_URL` set, a dead
+    standby fails `gateway-standby-sync.service` at "cannot read the standby's
+    AdGuard", which reports its second consecutive failure, about 30 minutes in,
+    and then reminds hourly. **What the heartbeat now covers.**
+    `scripts/heartbeat.sh`, run by `gateway-heartbeat.timer` every five minutes,
+    pings `HEARTBEAT_URL` while AdGuard, Unbound, Traefik, both CrowdSec
+    bouncers and Uptime Kuma are healthy, and sends the reasons to its `/fail`
+    after a second failed run. The standby's own `heartbeat.sh` does the same
+    for its AdGuard, its Unbound and keepalived, to a check of its own. With
+    each check at a 5-minute period and a 10-minute grace:~~ **Closed by
+    decision**: see §5, the row on alerts and the heartbeat. `HEARTBEAT_URL`
+    stays optional, the owner's to set.
     - a WAN outage pages within 15 minutes, from both checks, through
       healthchecks' own channels.
     - so does a power cut that takes both boxes, or either one.
@@ -635,61 +642,61 @@ docs/records.md. The rest are AGENTS.md's.
     nftables driver, `inet netavark`, and the gateway's `table inet` at
     `filter - 10` meets netavark's chain, whose policy is accept
     (docs/02-networking.md, Interaction with netavark).
-25. **`authentik-blueprints.sh` reaches into Authentik's own modules.** Its
+25. ~~**`authentik-blueprints.sh` reaches into Authentik's own modules.** Its
     comparison reads the models, the setup flag, the brand
     `get_brand_for_request` picks for `auth.${DOMAIN}` and the default flow's
-    blueprint inside the image, and its apply disables the bootstrap
-    blueprint's instance and drives the blueprint
-    `Importer` and records `BlueprintInstance` status as the worker's task
-    does, where `ak apply_blueprint` records nothing and took minutes before
-    deadlocking. Both are internal to Authentik, verified at 2026.8.3 and run
-    again at 2026.8.4 (§7f) and 2026.8.5 (§7j). An
+    blueprint inside the image, and its apply disables the bootstrap blueprint's
+    instance and drives the blueprint `Importer` and records `BlueprintInstance`
+    status as the worker's task does, where `ak apply_blueprint` records nothing
+    and took minutes before deadlocking. Both are internal to Authentik,
+    verified at 2026.8.3 and run again at 2026.8.4 (§7f) and 2026.8.5 (§7j). An
     Authentik bump therefore re-runs, on a scratch database: a fresh start,
-    `authentik-blueprints.sh`, `--check`, and one drifted value converged.
-    A change there fails the `authentik` step and `make smoke` as Authentik
-    that could not be read or applied. It cannot pass silently. A change to
-    Authentik's own profile scope does not fail that step, whose converge
-    cannot follow it: `--check`, and so `make smoke`, names it, and the copy
-    in `access.yaml` then takes upstream's new code and keeps its `sso-`
-    prefix (§5).
-26. **`uptime-kuma.sh` drives Kuma's socket.io API**, the one its UI uses, which
-    Kuma does not document as stable: the events, their arguments, the fields
-    `editMonitor` copies and the order of the first messages after a connection
-    (Kuma drops any event sent before its `info`) were read from 2.5.5's
-    `server/server.js` and verified against 2.5.5, then 2.5.6. A Kuma bump
-    therefore re-runs, on a scratch volume: a converge from empty, `--check`, a
-    monitor edited and removed in the UI converged, and `--push`. A change fails
-    the monitors step and `make smoke` as Kuma that could not be read. It cannot
-    pass silently. At 2.5.6 (2026-10-10) `server/server.js`, `server/client.js`,
-    `server/socket-handlers/` and `server/model/` are byte-identical to 2.5.5's,
-    and every event the script sends or listens for is there. Run against
-    `louislam/uptime-kuma:2.5.6-slim-rootless` with the stack's flags: a
-    converge from empty made the account, the settings, every group and monitor,
-    and the status page. `--check` was clean. A monitor renamed with its
-    interval changed, and another deleted, both through the UI's own events,
-    were named by `--check` (exit 1) and put back by the next converge, after
-    which `--check` and a second converge changed nothing.
+    `authentik-blueprints.sh`, `--check`, and one drifted value converged. A
+    change there fails the `authentik` step and `make smoke` as Authentik that
+    could not be read or applied. It cannot pass silently. A change to
+    Authentik's own profile scope does not fail that step, whose converge cannot
+    follow it: `--check`, and so `make smoke`, names it, and the copy in
+    `access.yaml` then takes upstream's new code and keeps its `sso-` prefix
+    (§5).~~ **Closed by decision**: see §5, the row on the scripts that drive
+    Authentik's and Uptime Kuma's internals.
+26. ~~**`uptime-kuma.sh` drives Kuma's socket.io API**, the one its UI uses,
+    which Kuma does not document as stable: the events, their arguments, the
+    fields `editMonitor` copies and the order of the first messages after a
+    connection (Kuma drops any event sent before its `info`) were read from
+    2.5.5's `server/server.js` and verified against 2.5.5, then 2.5.6. A Kuma
+    bump therefore re-runs, on a scratch volume: a converge from empty,
+    `--check`, a monitor edited and removed in the UI converged, and `--push`. A
+    change fails the monitors step and `make smoke` as Kuma that could not be
+    read. It cannot pass silently. At 2.5.6 (2026-10-10) `server/server.js`,
+    `server/client.js`, `server/socket-handlers/` and `server/model/` are
+    byte-identical to 2.5.5's, and every event the script sends or listens for
+    is there. Run against `louislam/uptime-kuma:2.5.6-slim-rootless` with the
+    stack's flags: a converge from empty made the account, the settings, every
+    group and monitor, and the status page. `--check` was clean. A monitor
+    renamed with its interval changed, and another deleted, both through the
+    UI's own events, were named by `--check` (exit 1) and put back by the next
+    converge, after which `--check` and a second converge changed nothing.
     `--push gateway-backup` exited 0 and its monitor's newest beat read up,
-    `OK`, while a push for a job nothing declares exited 1.
-    `heartbeat.sh`'s read of the newest heartbeat row worked on that
-    database. At 2.5.7 (2026-10-24) the four are byte-identical to 2.5.6's,
+    `OK`, while a push for a job nothing declares exited 1. `heartbeat.sh`'s
+    read of the newest heartbeat row worked on that database. At 2.5.7
+    (2026-10-24) the four are byte-identical to 2.5.6's,
     `server/monitor-types/tcp.js` the only server file changed, and the walk
-    passed again, over 2.5.6's data and from empty (§7l). At 2.5.8
-    (2026-10-27) `server/server.js` and `server/model/monitor.js` each lost
-    the one line that carried `expectedTlsAlert`, 2.5.7's TCP TLS field,
-    which nothing here sends. `server/client.js` and
-    `server/socket-handlers/` are 2.5.7's, every event the script sends or
-    listens for is there, and the walk passed again, over 2.5.7's data and
-    from empty (§7q). At 2.5.9 (2026-11-03) `server/server.js` and the socket
-    handlers changed only the module their response cache comes from.
-    `server/client.js` is 2.5.8's, and the walk passed again, over 2.5.8's
-    data and from empty (§7u). At 2.5.11 (2026-11-13) nothing under
-    `server/` changed but the embedded MariaDB's stop and its password
-    reset, which SQLite never reaches, and the walk passed again, over
-    2.5.9's data and from empty (§7z). At 2.5.12 (2026-11-19) jsonata runs
-    in a sandbox of its own and nothing else under `server/` changed but
-    where it comes from, and the walk passed again, over 2.5.11's data and
-    from empty (§7ae).
+    passed again, over 2.5.6's data and from empty (§7l). At 2.5.8 (2026-10-27)
+    `server/server.js` and `server/model/monitor.js` each lost the one line that
+    carried `expectedTlsAlert`, 2.5.7's TCP TLS field, which nothing here sends.
+    `server/client.js` and `server/socket-handlers/` are 2.5.7's, every event
+    the script sends or listens for is there, and the walk passed again, over
+    2.5.7's data and from empty (§7q). At 2.5.9 (2026-11-03) `server/server.js`
+    and the socket handlers changed only the module their response cache comes
+    from. `server/client.js` is 2.5.8's, and the walk passed again, over 2.5.8's
+    data and from empty (§7u). At 2.5.11 (2026-11-13) nothing under `server/`
+    changed but the embedded MariaDB's stop and its password reset, which SQLite
+    never reaches, and the walk passed again, over 2.5.9's data and from empty
+    (§7z). At 2.5.12 (2026-11-19) jsonata runs in a sandbox of its own and
+    nothing else under `server/` changed but where it comes from, and the walk
+    passed again, over 2.5.11's data and from empty (§7ae).~~ **Closed by
+    decision**: see §5, the row on the scripts that drive Authentik's and Uptime
+    Kuma's internals.
 27. **Partly closed: Squid's entrypoint repeats the end of its logs when
     Pebble restarts Squid.** The
     rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
@@ -724,26 +731,25 @@ docs/records.md. The rest are AGENTS.md's.
     container still running, repeats its tails. The lines Squid writes as it
     stops are no longer repeated at the next start, as the container is gone,
     and whether its `tail` passes them on before it ends was not run.
-28. **Homarr's sign-out ends Homarr's session and the outpost's, not
+28. ~~**Homarr's sign-out ends Homarr's session and the outpost's, not
     Authentik's.** media/ sends it to
-    `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends
-    the outpost's sessions for `mediahub` and the provider's tokens and shows
+    `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends the
+    outpost's sessions for `mediahub` and the provider's tokens and shows
     Authentik's "logged out" page, as §7a item 5 reads from 2026.8.3's source.
     Authentik's own session lives on until that page's "Log out of authentik",
     so the next load of `mediahub.${DOMAIN}` passes without a second factor. Two
-    more costs of forward auth in front of an application that signs in
-    itself, both accepted: an outpost session that lapses while a board is
-    open turns the board's fetches into redirects until the page is loaded
-    again, and Homarr reads an account's groups only at sign-in, so a member
-    removed from `jellyfin-users` keeps that board until Homarr's session
-    ends, up to the 12 hours media/ sets. The sign-out was run
-    against Authentik 2026.8.3 with the blueprints applied and a stand-in
-    for Homarr's image (media/ AGENTS.md section 8): Homarr's
-    Log-out landed on Authentik's "You've logged out of Homarr forward auth"
-    page, which offers "Log out of authentik", and the next load of the
-    dashboard, then at `home.${DOMAIN}`, signed straight back in with no
-    second factor asked.
-    The other two were not run against Authentik.
+    more costs of forward auth in front of an application that signs in itself,
+    both accepted: an outpost session that lapses while a board is open turns
+    the board's fetches into redirects until the page is loaded again, and
+    Homarr reads an account's groups only at sign-in, so a member removed from
+    `jellyfin-users` keeps that board until Homarr's session ends, up to the 12
+    hours media/ sets. The sign-out was run against Authentik 2026.8.3 with the
+    blueprints applied and a stand-in for Homarr's image (media/ AGENTS.md
+    section 8): Homarr's Log-out landed on Authentik's "You've logged out of
+    Homarr forward auth" page, which offers "Log out of authentik", and the next
+    load of the dashboard, then at `home.${DOMAIN}`, signed straight back in
+    with no second factor asked. The other two were not run against Authentik.~~
+    **Closed by decision**: see §5, the row on Homarr's sign-out.
 29. **The IoT network's router half is configuration this repository cannot
     render or validate** (docs/09-iot.md). Its Pi and standby halves were
     closed on 2026-10-07 by `IOT_SUBNET` (§5): the segment is declared,
@@ -786,50 +792,56 @@ docs/records.md. The rest are AGENTS.md's.
     documentation being out of reach from here (docs/03-security.md). A copy
     published elsewhere is not checked by `make smoke`, so its `Expires` is
     renewed by hand when this one is.
-32. **Forward auth refuses the apps and personal VMs' non-browser clients,
-    and no carve-out is made.** Every route to both VMs carries forward auth,
-    which answers anything that is not a browser holding the outpost's
-    cookie with a redirect to `auth.${DOMAIN}`. So linkding's browser
-    extension and mobile apps, which send `Authorization: Token <key>`
-    across origins, Monica's CardDAV and CalDAV at `/dav` and its REST API,
-    Ghostfolio's and Actual's APIs, `@actual-app/api` scripts run from
-    elsewhere and any phone app all fail. A top-level navigation, such as
-    linkding's bookmarklet, works. Traefik never sends `Authorization` to the
-    outpost (§5), so a token is no way past it either. A carve-out would be a
-    router on the same host for those paths on a chain without forward auth,
-    which is the path split §5 rejects for Jellyfin's API for the same
-    reason: every exempted prefix is trusted to the application and drifts
-    between its releases, and `validate.sh` fails a provider's
-    `skip_path_regex`. Choosing one, for linkding's extension or Monica's
-    phone sync, is the owner's decision and a §5 row. The jobs selfhost-
-    personal runs itself, its household mirror among them, talk to Actual
-    on the VM, not through this Pi, and are unaffected.
-33. **A forward-auth session lapses after about an hour, and a single-page
-    app open across it fails its background requests until reloaded.** No
-    provider in `access.yaml` sets `access_token_validity`, so each takes
-    Authentik's default, `hours=1`, and the outpost's cookie lives that long
-    (`providers/oauth2/models.py` and `src/outpost/proxy/application/mod.rs`
-    at 2026.8.3, read). A navigation then signs back in silently from
-    Authentik's own session, but a script's `fetch` gets a redirect to
-    another origin and fails. Homarr already bears this (item 28). Actual
-    and Ghostfolio, which sync in the background, now do too. Lengthening
-    those providers' validity is a gateway decision not taken: a longer
-    cookie is a longer replay for a stolen one.
-34. **Credentials in URLs stay in the local access log and the archive.**
-    Actual's sign-in ends at `/openid-cb?token=<session token>`, a token
-    that by default never expires, and Ghostfolio's at
-    `/<language>/auth/<JWT>`, valid 180 days. `remote_redacted` blanks both
-    on the way off-box (§5, the Vector row), and the archive keeps them, as
-    it keeps every credential in a URL, because CrowdSec's scenarios read
-    the access log as written. Anyone who can read `gw_logs_archive`, or the
-    live log, holds a session for each sign-in kept there. The option, not
-    taken, is `observability.accessLogs: false` on the `actual` and
-    `ghostfolio` routers, as `searxng` has, at the cost of the record for
-    two routes. And a signed-out browser asking for a search is sent to
-    `/outpost.goauthentik.io/start?rd=<that URL>` on `authentik-outpost`,
-    which logs like every router, so its query may land in the log once
-    there. Whether the 2026.8.3 outpost carries `rd` that way was not
-    checked, and that router serves every host, so it was left alone.
+32. ~~**Forward auth refuses the apps and personal VMs' non-browser clients, and
+    no carve-out is made.** Every route to both VMs carries forward auth, which
+    answers anything that is not a browser holding the outpost's cookie with a
+    redirect to `auth.${DOMAIN}`. So linkding's browser extension and mobile
+    apps, which send `Authorization: Token <key>` across origins, Monica's
+    CardDAV and CalDAV at `/dav` and its REST API, Ghostfolio's and Actual's
+    APIs, `@actual-app/api` scripts run from elsewhere and any phone app all
+    fail. A top-level navigation, such as linkding's bookmarklet, works. Traefik
+    never sends `Authorization` to the outpost (§5), so a token is no way past
+    it either. A carve-out would be a router on the same host for those paths on
+    a chain without forward auth, which is the path split §5 rejects for
+    Jellyfin's API for the same reason: every exempted prefix is trusted to the
+    application and drifts between its releases, and `validate.sh` fails a
+    provider's `skip_path_regex`. Choosing one, for linkding's extension or
+    Monica's phone sync, is the owner's decision and a §5 row. The jobs
+    selfhost- personal runs itself, its household mirror among them, talk to
+    Actual on the VM, not through this Pi, and are unaffected.~~ **Closed by
+    decision**: see §5, the row on clients that are not browsers. None is carved
+    out.
+33. ~~**A forward-auth session lapses after about an hour, and a single-page app
+    open across it fails its background requests until reloaded.** No provider
+    in `access.yaml` sets `access_token_validity`, so each takes Authentik's
+    default, `hours=1`, and the outpost's cookie lives that long
+    (`providers/oauth2/models.py` and `src/outpost/proxy/application/mod.rs` at
+    2026.8.3, read). A navigation then signs back in silently from Authentik's
+    own session, but a script's `fetch` gets a redirect to another origin and
+    fails. Homarr already bears this (item 28). Actual and Ghostfolio, which
+    sync in the background, now do too. Lengthening those providers' validity is
+    a gateway decision not taken: a longer cookie is a longer replay for a
+    stolen one.~~ **Closed by decision**: see §5, the row on forward-auth
+    sessions. The hour stays.
+34. ~~**Credentials in URLs stay in the local access log and the archive.**
+    Actual's sign-in ends at `/openid-cb?token=<session token>`, a token that by
+    default never expires, and Ghostfolio's at `/<language>/auth/<JWT>`, valid
+    180 days. `remote_redacted` blanks both on the way off-box (§5, the Vector
+    row), and the archive keeps them, as it keeps every credential in a URL,
+    because CrowdSec's scenarios read the access log as written. Anyone who can
+    read `gw_logs_archive`, or the live log, holds a session for each sign-in
+    kept there. The option, not taken, is `observability.accessLogs: false` on
+    the `actual` and `ghostfolio` routers, as `searxng` has, at the cost of the
+    record for two routes. And a signed-out browser asking for a search is sent
+    to `/outpost.goauthentik.io/start?rd=<that URL>` on `authentik-outpost`,
+    which logs like every router, so its query may land in the log once there.
+    Whether the 2026.8.3 outpost carries `rd` that way was not checked, and that
+    router serves every host, so it was left alone.~~ **Closed**: see §5, the
+    row on Actual's and Ghostfolio's routers. From 2026-11-30 neither writes an
+    access-log line, so neither sign-in's session reaches the local log or the
+    archive, run on Traefik v3.8.0 (§7ao). A signed-out request's URL is logged
+    once on `authentik-outpost` and in the OAuth state on `auth.${DOMAIN}`, and
+    blanked off-box from 2026-11-30, as the SearXNG row says.
 35. **The personal VM's Authentik side was never applied to Authentik.**
     Authentik's image could not be pulled where this was built, so the group
     `personal`, the twelve forward-auth providers, the four clients,
@@ -846,33 +858,38 @@ docs/records.md. The rest are AGENTS.md's.
     `email_verified: true` on each partner's account once their address is known
     to be theirs, without which Wallos signs nobody in. The fourth is the
     router's reservation and pool exclusion for `${VM_PERSONAL_HOST}`.
-36. **Some of the apps VM's utilities meet the gateway's headers and lose a
-    feature.** `security-headers` sends `X-Frame-Options: DENY` on every
-    route, replacing an app's own `SAMEORIGIN`, and IT-Tools' visual subnet
-    calculator loads a page of its own in a frame, with no CSP
-    `frame-ancestors` to override the header, so it is blocked. BentoPDF
-    frames its PDF viewer too, but sends `frame-ancestors 'self'`, which
-    browsers honour over the header. BentoPDF's Office conversions need
-    cross-origin isolation, which it asks for itself with
-    `Cross-Origin-Embedder-Policy: credentialless`, and Traefik passes
-    through. Safari does not support `credentialless`, so there they likely
-    fail. And SearXNG's OpenSearch one-click add and its suggestions fail
+36. ~~**Some of the apps VM's utilities meet the gateway's headers and lose a
+    feature.** `security-headers` sends `X-Frame-Options: DENY` on every route,
+    replacing an app's own `SAMEORIGIN`, and IT-Tools' visual subnet calculator
+    loads a page of its own in a frame, with no CSP `frame-ancestors` to
+    override the header, so it is blocked. BentoPDF frames its PDF viewer too,
+    but sends `frame-ancestors 'self'`, which browsers honour over the header.
+    BentoPDF's Office conversions need cross-origin isolation, which it asks for
+    itself with `Cross-Origin-Embedder-Policy: credentialless`, and Traefik
+    passes through. Safari does not support `credentialless`, so there they
+    likely fail. And SearXNG's OpenSearch one-click add and its suggestions fail
     behind forward auth, so the engine is added by hand as
-    `https://search.${DOMAIN}/search?q=%s`. The headers were run through
-    Traefik v3.7.14 with this `security-headers` in front of BentoPDF 2.8.8
-    and IT-Tools 2026.9.27. No browser was tried. A `SAMEORIGIN` variant of
+    `https://search.${DOMAIN}/search?q=%s`. The headers were run through Traefik
+    v3.7.14 with this `security-headers` in front of BentoPDF 2.8.8 and IT-Tools
+    2026.9.27. No browser was tried. A `SAMEORIGIN` variant of
     `security-headers` for those routes would restore the frames. It is a
-    decision about one header on one chain, not taken.
-37. **The sibling parity was first proved against checkouts still being built.**
-    The real apps/ and personal/ have no `.env`, as no checkout does, so their
-    shared values, profiles and client secrets are compared only in scratch
-    copies given one (§7b). Their docs exist now, and docs/08-proxmox.md section
-    10 matches them: each VM's docs/01-proxmox.md gives its settings, and its
-    `make proxmox-firewall` prints Proxmox's firewall. Its reading has limits
-    worth knowing. A service's scopes are compared only where it sets a variable
-    ending in `SCOPE` or `SCOPES`, so Actual's fixed `openid email profile` is
-    not read, while linkding's default is, since personal/ names it as
-    `OIDC_RP_SCOPES` for this comparison. A routed service that names another
+    decision about one header on one chain, not taken.~~ **Closed**: see §5, the
+    row on IT-Tools' frames. From 2026-11-30 IT-Tools' router is on
+    `chain-household-sameorigin`, which sends `X-Frame-Options: SAMEORIGIN`, so
+    the frame of its own is allowed, run on Traefik v3.8.0 with no browser
+    (§7ao). BentoPDF's Office conversions in Safari and SearXNG's OpenSearch add
+    are accepted there, the first a browser's limit and the second forward
+    auth's, with no route carved out.
+37. ~~**The sibling parity was first proved against checkouts still being
+    built.** The real apps/ and personal/ have no `.env`, as no checkout does,
+    so their shared values, profiles and client secrets are compared only in
+    scratch copies given one (§7b). Their docs exist now, and docs/08-proxmox.md
+    section 10 matches them: each VM's docs/01-proxmox.md gives its settings,
+    and its `make proxmox-firewall` prints Proxmox's firewall. Its reading has
+    limits worth knowing. A service's scopes are compared only where it sets a
+    variable ending in `SCOPE` or `SCOPES`, so Actual's fixed `openid email
+    profile` is not read, while linkding's default is, since personal/ names it
+    as `OIDC_RP_SCOPES` for this comparison. A routed service that names another
     route's host in its environment fails, which none does today but a future
     cross-link would. A healthcheck that names no `http://127.0.0.1` or
     `localhost` URL leaves that monitor's path, and Traefik's health check's,
@@ -882,7 +899,8 @@ docs/records.md. The rest are AGENTS.md's.
     client's return path is compared where a `*_REDIRECT_URL` or
     `*_CALLBACK_URL` names it, or, for Actual, Ghostfolio and linkding, as the
     app builds it (§5, the personal clients' row). For any other app that names
-    none, it is noted, not compared.
+    none, it is noted, not compared.~~ **Closed by decision**: see §5, the row
+    on the sibling parity's reading.
 38. ~~**What Traefik answers itself leaves no access-log line.** Traefik v3
     logs a request to one of its internal services only under
     `accessLog.addInternals`, which is off here. So the 418s of
@@ -914,18 +932,19 @@ docs/records.md. The rest are AGENTS.md's.
     rule, refusing 53 from a source that is not private, would close it and
     keep that working. It is a new rule, wanting its own packet walk in a
     namespace and docs/09-iot.md beside it.
-40. **The media VM's environment sits in Dozzle's memory.** Its agent
-    sends every container's environment to Dozzle as inspect returns it,
-    values included: the \*arrs' keys, qBittorrent's password, the
-    databases' passwords. Dozzle shows the names alone while
-    `DOZZLE_ENABLE_SHELL` is false, which `validate.sh` holds, so the values
-    are readable by code running as Dozzle, or as root on the Pi, as the
-    Pi's own containers' environments already are through its socket proxy.
-    The media VM's proxy refusing inspect broke the agent's view of every
-    container, health and ports included (media/ AGENTS.md section
-    5). A secret passed to a container as a file does not travel: since
-    2026-10-17 the VPN's private key reaches gluetun so, a file only root
-    reads on the VM, and the rest could follow where their images read one.
+40. ~~**The media VM's environment sits in Dozzle's memory.** Its agent sends
+    every container's environment to Dozzle as inspect returns it, values
+    included: the \*arrs' keys, qBittorrent's password, the databases'
+    passwords. Dozzle shows the names alone while `DOZZLE_ENABLE_SHELL` is
+    false, which `validate.sh` holds, so the values are readable by code running
+    as Dozzle, or as root on the Pi, as the Pi's own containers' environments
+    already are through its socket proxy. The media VM's proxy refusing inspect
+    broke the agent's view of every container, health and ports included (media/
+    AGENTS.md section 5). A secret passed to a container as a file does not
+    travel: since 2026-10-17 the VPN's private key reaches gluetun so, a file
+    only root reads on the VM, and the rest could follow where their images read
+    one.~~ **Closed by decision**: see §5, the row on Dozzle's agent and the
+    media VM's environment.
 41. ~~**Whoever reaches Dozzle reads the media VM's logs.** Dozzle asks no
     one to sign in (`none`), and every container on `gw_edge` and
     `gw_socket` reaches it directly, as do the administrators past

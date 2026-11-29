@@ -280,8 +280,10 @@ The contract, all of it:
   `search.${DOMAIN}` and `watch.${DOMAIN}`, the gateway's routes to them.
   Its `validate.sh` checks each app's own address against its route.
 - Every route is on `chain-household`: headers, `lan-only`, compress and
-  Authentik forward auth, with no rate limit. Each has a forward-auth
-  provider and application of its own in the gateway's
+  Authentik forward auth, with no rate limit. IT-Tools' is on
+  `chain-household-sameorigin`, the same with `X-Frame-Options: SAMEORIGIN`
+  for `DENY`, so its subnet calculator may frame a page of its own. Each has
+  a forward-auth provider and application of its own in the gateway's
   `config/static/authentik/blueprints/access.yaml`, slugs `search`, `pdf`,
   `tools`, `chef`, `paste`, `convert` and `watch`, each bound to no group,
   so anyone who can sign in passes, with the second factor the gateway's

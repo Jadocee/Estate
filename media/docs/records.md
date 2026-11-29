@@ -4640,3 +4640,18 @@ model `COMPOSE_FILE` starts.
     and the stand-in received her one stop, and with no session the list
     was refused 403 and the pause 401.
   Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 1, 3, 9, 10,
+  19 to 24, 26 and 41 closed by decision, each with its section 5 row or
+  the gateway's, and item 12 by change:
+  - Dispatcharr's recordings on the HDD (item 12). Dispatcharr 0.34.1, the
+    pin, on a test host's Docker with the stack's environment, its config
+    at `/data` and a second directory at `/data/recordings`, owned by
+    `PUID` and setgid as `host-prep.sh` makes it: answering in 12 seconds,
+    its init warning of nothing for the mount, `/data/recordings` the
+    second directory, still `PUID`'s and 2775, and a file written there
+    as `PUID` landing in it, the config's own `recordings` an empty mount
+    point. Podman 5.4.2, in the test host's image, mounted the two in
+    either order with the same result. `make validate` failed Dispatcharr
+    without the mount and with `DATA_ROOT/media` beside it, each named.
+  Not run: on this VM, or a real recording.
