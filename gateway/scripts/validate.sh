@@ -5899,6 +5899,31 @@ for name in ("actual", "ghostfolio"):
         problems.append("router %s writes an access log, and its sign-in's session token reaches the log, its "
                         "archive and Vector's copies with it: observability.accessLogs false" % name)
 
+# security-headers-sameorigin is security-headers but for X-Frame-Options,
+# SAMEORIGIN for DENY, and IT-Tools' route alone takes it, through
+# chain-household-sameorigin, chain-household's composition but for it.
+base = (middlewares.get("security-headers") or {}).get("headers") or {}
+variant = (middlewares.get("security-headers-sameorigin") or {}).get("headers") or {}
+if variant:
+    want = {k: v for k, v in base.items() if k not in ("framedeny", "customframeoptionsvalue")}
+    got = {k: v for k, v in variant.items() if k not in ("framedeny", "customframeoptionsvalue")}
+    if got != want:
+        problems.append("security-headers-sameorigin differs from security-headers in more than X-Frame-Options: %s"
+                        % ", ".join(sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))))
+    if str(variant.get("customframeoptionsvalue", "")).upper() != "SAMEORIGIN" or variant.get("framedeny"):
+        problems.append("security-headers-sameorigin does not send X-Frame-Options: SAMEORIGIN alone")
+    mine = [m.split("@")[0] for m in ((middlewares.get("chain-household-sameorigin") or {}).get("chain") or {})
+            .get("middlewares") or []]
+    theirs = [m.split("@")[0] for m in ((middlewares.get("chain-household") or {}).get("chain") or {})
+              .get("middlewares") or []]
+    if mine != ["security-headers-sameorigin" if m == "security-headers" else m for m in theirs]:
+        problems.append("chain-household-sameorigin is %s, not chain-household's composition with "
+                        "security-headers-sameorigin for security-headers" % (", ".join(mine) or "nothing"))
+    takers = sorted(n for n, c in chain_of.items() if "chain-household-sameorigin" in c)
+    if takers not in ([], ["it-tools"]):
+        problems.append("chain-household-sameorigin is taken by %s: IT-Tools alone frames a page of its own"
+                        % ", ".join(takers))
+
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here
 # reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
 # redirects to them. A router on noop@internal must take each, whatever its

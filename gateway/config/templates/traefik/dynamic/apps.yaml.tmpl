@@ -63,13 +63,15 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # chain-household's frame option relaxed to SAMEORIGIN, as its visual
+    # subnet calculator frames a page of its own (middlewares.yaml).
     it-tools:
       rule: 'Host(`tools.${DOMAIN}`)'
       entryPoints:
         - websecure
       service: it-tools
       middlewares:
-        - chain-household
+        - chain-household-sameorigin
       tls:
         certResolver: letsencrypt
         domains:
