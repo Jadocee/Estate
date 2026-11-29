@@ -251,7 +251,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    passes forward auth can make an account without Authentik, and `make smoke`
    fails it open. That switch also stops new accounts through Authentik. Make
    no security token in an account's settings: the token sign-in is hidden,
-   not removed, and takes one.
+   not removed, and takes one, and `make smoke` fails it.
 3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of you.
    Before it exists, Wallos sends its first visitor to register it: register
    with the e-mail address of the partner whose Authentik account has

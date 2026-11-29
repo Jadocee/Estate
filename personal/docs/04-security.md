@@ -165,7 +165,7 @@ outside `personal`.
 - **Ghostfolio's token sign-in still takes a token.** Hidden, not removed:
   an account given a security token in its settings could sign in with it
   round Authentik, from anywhere forward auth admits. None is made by
-  default. Make none.
+  default. Make none: `make smoke` fails one.
 - **Up's fetch reaches the internet with the Up tokens.** Taken over, it
   could send the fed partners' Up transactions anywhere, though never their
   budgets, which it cannot reach. A token moves no money, but besides reading

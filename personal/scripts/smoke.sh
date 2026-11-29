@@ -557,6 +557,20 @@ wrong = [w for w, bad in (("OpenID Connect is off", "enableAuthOidc" not in p),
 print("; ".join(wrong) or "ok")' 2>/dev/null)"
   [[ "${verdict}" == ok ]] && pass "Ghostfolio signs in through Authentik alone, and its sign-up is closed" \
     || bad "Ghostfolio's /api/v1/info: ${verdict:-no answer} (docs/02-install.md)"
+  # ENABLE_FEATURE_AUTH_TOKEN hides the security-token sign-in, but POST
+  # /api/v1/auth/anonymous still takes one from any account that holds one
+  # (validateAnonymousLogin, apps/api/src/app/endpoints/auth/auth.service.ts
+  # at 3.101.0). An account made through Authentik holds none until one is
+  # made in its settings, which docs/02-install.md says never to do.
+  tokens="$(pm exec personal-ghostfolio-db psql -U ghostfolio -d ghostfolio -At -c \
+    'SELECT count(*) FILTER (WHERE "accessToken" IS NOT NULL) || $$ of $$ || count(*) FROM "User"' 2>/dev/null)"
+  if [[ "${tokens}" =~ ^0\ of\ [0-9]+$ ]]; then
+    pass "none of Ghostfolio's ${tokens#0 of } accounts holds a security token, which would sign in around Authentik"
+  elif [[ "${tokens}" =~ ^[0-9]+\ of\ [0-9]+$ ]]; then
+    bad "Ghostfolio's accounts holding a security token: ${tokens}, and POST /api/v1/auth/anonymous signs in with one around Authentik (docs/05-operations.md)"
+  else
+    bad "whether a Ghostfolio account holds a security token was NOT checked: personal-ghostfolio-db did not answer"
+  fi
 else
   bad "personal-ghostfolio is not running, so Ghostfolio's checks did not run"
 fi
