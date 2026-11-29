@@ -391,6 +391,12 @@ services:
       DISPATCHARR_TRUSTED_PROXIES: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
     volumes:
       - ${CONFIG_ROOT}/dispatcharr:/data
+      # Its DVR writes to /data/recordings, fixed (apps/channels/tasks.py at
+      # v0.34.1), which its init makes and owns like its other data
+      # directories, a mount of their own included
+      # (docker/init/03-init-dispatcharr.sh). So recordings fill the HDD, not
+      # the 64 GiB OS disk, and nothing else of DATA_ROOT is mounted here.
+      - ${DATA_ROOT}/recordings:/data/recordings
 
 networks:
   vpn:

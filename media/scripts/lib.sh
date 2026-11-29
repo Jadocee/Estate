@@ -245,7 +245,7 @@ media_dirs() {
     "${DATA_ROOT}/torrents/music" "${DATA_ROOT}/torrents/books" \
     "${DATA_ROOT}/media/tv" "${DATA_ROOT}/media/movies" \
     "${DATA_ROOT}/media/music" "${DATA_ROOT}/media/books" \
-    "${DATA_ROOT}/transcode"
+    "${DATA_ROOT}/transcode" "${DATA_ROOT}/recordings"
   local app
   for app in gluetun qbittorrent prowlarr sonarr radarr lidarr bookshelf bazarr \
              autobrr dispatcharr jellyfin seerr homarr profilarr qui decluttarr/logs \

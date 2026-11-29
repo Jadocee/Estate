@@ -1853,6 +1853,20 @@ for dl in ("qbittorrent", "unpackerr", "qui"):
                  " torrents/ at /data/torrents, so that it can neither read nor damage the library")
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
+# Dispatcharr records to /data/recordings, fixed (apps/channels/tasks.py at
+# v0.34.1), inside the config tree it mounts at /data. DATA_ROOT/recordings
+# is mounted over it, so a recording fills the HDD and not the OS disk, and
+# nothing else of DATA_ROOT: it streams IPTV in the tunnel, with no use for
+# the library or the downloads.
+if "dispatcharr" in services:
+    if (data_root + "/recordings", "/data/recordings", False) not in binds("dispatcharr"):
+        fail("dispatcharr does not mount DATA_ROOT/recordings at /data/recordings: its recordings would fill the"
+             " OS disk under CONFIG_ROOT")
+    for source, target, _ in sorted(binds("dispatcharr")):
+        if (within(source, data_root) or within(data_root, source)) and \
+                (source, target) != (data_root + "/recordings", "/data/recordings"):
+            fail(f"dispatcharr mounts {named(source)} at {target}: it mounts nothing of DATA_ROOT but recordings/"
+                 " at /data/recordings")
 # Lidarr loads any plugin under /config/plugins at every start, and installs
 # one from any GitHub repository for whoever holds its key or a session
 # (src/NzbDrone.Host/Bootstrap.cs and src/NzbDrone.Core/Plugins at
