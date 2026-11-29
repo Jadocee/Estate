@@ -4,8 +4,8 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down restart pull update logs ps smoke \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags \
-        household household-check settle mirror feeds
+        backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
+        check-tags household household-check settle mirror feeds
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -68,6 +68,9 @@ drill: ## Prove the newest backup restores, touching nothing live
 restore: ## Restore ARCHIVE=/path/to/personal-*.tar.gz over CONFIG_ROOT
 	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=..."; exit 2; }
 	@sudo ./scripts/restore.sh "$(ARCHIVE)"
+
+monica-root: ## Give MariaDB's root MONICA_DB_ROOT_PASSWORD, after a lost value was set anew by hand
+	@sudo ./scripts/monica-root.sh
 
 firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 	@sudo ./scripts/firewall.sh
