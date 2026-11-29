@@ -266,7 +266,7 @@ Each time is `TZ`'s, named in its timer whatever zone the VM keeps
 
 | Timer | When | Runs | Bound |
 |---|---|---|---|
-| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |
+| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed. Again at 03:00 as `--nightly`, which does nothing when that night's archive is there, the backup on the night the clocks go forward | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |
 | `personal-backup-push.timer` | nightly at 03:50, likewise. With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours. It needs the network, not the account's session |
 | `personal-offbox-verify.timer` | the 1st and the 15th at 11:00, likewise. With the push | `../tools/offbox-verify.sh` | 1 hour |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |

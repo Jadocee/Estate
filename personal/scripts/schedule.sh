@@ -107,10 +107,13 @@ retire() {
 # (systemd.unit(5)), and backup.sh needs Podman only for the database dumps.
 # Ahead of the apps VM's 02:40 and the media VM's 03:15 on the same
 # Proxmox host, whose one disk two backups at once would read twice over:
-# with its twenty minutes' delay, this one starts by 02:20.
-service personal-backup 2h "${ROOT}/scripts/backup.sh" "Back up the personal stack's state and databases" Wants
+# with its twenty minutes' delay, this one starts by 02:20. 03:00 is the
+# night the clocks go forward, when TZ keeps daylight saving: 02:00 does not
+# come then and systemd skips it, and any other night --nightly finds
+# tonight's archive and does nothing.
+service personal-backup 2h "${ROOT}/scripts/backup.sh --nightly" "Back up the personal stack's state and databases" Wants
 timer personal-backup "Nightly personal stack backup" \
-  "OnCalendar=*-*-* 02:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:00 ${TZ}" "OnCalendar=*-*-* 03:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(personal-backup personal-drill personal-smoke)
 

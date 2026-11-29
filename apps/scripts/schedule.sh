@@ -96,10 +96,13 @@ timer() {
 # Wants=, not Requires=: a required unit that fails to start cancels this one
 # (systemd.unit(5)), and neither the backup nor the drill asks Podman here:
 # nothing on this VM is dumped through a container. After= still keeps a
-# catch-up at boot behind the account's session.
-service apps-backup 2h "${ROOT}/scripts/backup.sh" "Back up the apps stack's state" Wants
+# catch-up at boot behind the account's session. 03:40 is the night the
+# clocks go forward, when TZ keeps daylight saving: 02:40 does not come
+# then and systemd skips it, and any other night --nightly finds tonight's
+# archive and does nothing.
+service apps-backup 2h "${ROOT}/scripts/backup.sh --nightly" "Back up the apps stack's state" Wants
 timer apps-backup "Nightly apps stack backup" \
-  "OnCalendar=*-*-* 02:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:40 ${TZ}" "OnCalendar=*-*-* 03:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service apps-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest apps backup restores" Wants
 timer apps-drill "Weekly apps restore drill" \

@@ -17,6 +17,18 @@
 # opens and is wrong.
 set -euo pipefail
 
+# The timer runs this twice a night, the second time an hour after the
+# first, as --nightly. Where TZ keeps daylight saving, the first time does
+# not exist on the night the clocks go forward, and systemd skips it, so the
+# second run is that night's backup. Any other night it finds tonight's
+# archive and does nothing. A person's run takes no option.
+nightly=0
+case "${1:-}" in
+  --nightly) nightly=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--nightly]" >&2; exit 2 ;;
+esac
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
@@ -40,6 +52,13 @@ if [[ -e "${APPS_RESTORE_MARKER}" ]]; then
   echo "A restore has not finished ($(head -n 1 "${APPS_RESTORE_MARKER}")). Refusing to archive what it left." >&2
   echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${APPS_RESTORE_MARKER}." >&2
   exit 1
+fi
+# After the lock, so a run still writing tonight's archive is waited for
+# and then found. A finished archive alone has the name: a .partial is not
+# one.
+if [[ ${nightly} -eq 1 && -n "$(find "${BACKUP_DEST}" -maxdepth 1 -name "${APPS_ARCHIVE}" -mmin -720 -print -quit 2>/dev/null)" ]]; then
+  echo "An archive finished in the last 12 hours is there already: nothing to do."
+  exit 0
 fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
