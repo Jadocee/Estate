@@ -144,6 +144,14 @@ require_root() {
 # shellcheck disable=SC2034  # read by backup.sh and backup-push.sh
 MEDIA_ARCHIVE='media-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz'
 
+# restore.sh writes this when it moves CONFIG_ROOT aside and removes it once
+# the stack is back, its databases loaded. In between, the tree is half a
+# restore, and its archive would become the newest and, night by night,
+# prune the good ones, so backup.sh refuses while it stands and smoke.sh
+# names it. A restore that failed leaves it, and running it again finishes.
+# shellcheck disable=SC2034  # read by backup.sh, restore.sh and smoke.sh
+MEDIA_RESTORE_STATE=/var/lib/selfhost-media/restore-unfinished
+
 # One backup, drill or restore at a time, and what a run killed outright left
 # in BACKUP_DEST removed once the lock is held. Each makes its working files
 # there, a backup its .staging-* and media-*.tar.gz.partial and a drill or a

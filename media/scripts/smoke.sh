@@ -723,6 +723,14 @@ fi
   || bad "torrents/ and media/ are on different filesystems: every import is a copy"
 
 # --- backups ------------------------------------------------------------------
+# A restore that stopped part-way leaves CONFIG_ROOT half restored, and
+# backup.sh refuses every night until it is finished (MEDIA_RESTORE_STATE in
+# lib.sh).
+if [[ -e "${MEDIA_RESTORE_STATE}" ]]; then
+  bad "a restore has not finished, and backup.sh refuses until it has: $(head -n1 "${MEDIA_RESTORE_STATE}"). Run it again (docs/05-operations.md, Backups)"
+else
+  pass "no restore is left unfinished"
+fi
 # The newest of backup.sh's finished archives, by the name it gives one only
 # once it is whole (MEDIA_ARCHIVE in lib.sh). Within 27 hours: the timer
 # fires at 03:15, up to twenty minutes late, and a run may take two hours and

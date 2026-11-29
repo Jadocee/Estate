@@ -33,6 +33,11 @@ python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is requi
 # refused, the night would have no archive. An hour is half the unit's
 # TimeoutStartSec (schedule.sh), and the stamp is taken once it has the lock.
 backup_lock 60
+if [[ -f "${MEDIA_RESTORE_STATE}" ]]; then
+  echo "A restore has not finished ($(tr '\n' ' ' < "${MEDIA_RESTORE_STATE}")). Nothing was backed up." >&2
+  echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${MEDIA_RESTORE_STATE}." >&2
+  exit 1
+fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 install -d -m 0700 "${BACKUP_DEST}"

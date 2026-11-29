@@ -110,6 +110,16 @@ read -r -p "Type 'restore' to stop the stack and replace CONFIG_ROOT: " answer
 cd "${ROOT}"
 "${ROOT}/../tools/stack.sh" "${ROOT}" down
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
+# The line a failed restore left stays: the tree it set aside held the
+# stack as it was before any restore, and this one sets aside only what
+# that one left.
+install -d -m 0700 "${MEDIA_RESTORE_STATE%/*}"
+earlier="$(cat "${MEDIA_RESTORE_STATE}" 2>/dev/null || true)"
+{
+  printf 'archive %s, previous tree at %s, started %s\n' "${archive}" "${aside}" "$(date -Is)"
+  [[ -z "${earlier}" ]] || printf '%s\n' "${earlier}"
+} > "${MEDIA_RESTORE_STATE}.new"
+mv "${MEDIA_RESTORE_STATE}.new" "${MEDIA_RESTORE_STATE}"
 mv "${CONFIG_ROOT}" "${aside}"
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 tar -C "${CONFIG_ROOT}" -xf "${scratch}/config.tar"
@@ -164,4 +174,5 @@ restore_pg dispatcharr media-dispatcharr "${scratch}/postgres/dispatcharr.dump" 
 # and Homarr would offer its onboarding to the first person through Authentik.
 "${ROOT}/scripts/homarr.sh" --bootstrap
 "${ROOT}/../tools/stack.sh" "${ROOT}" up
+rm -f "${MEDIA_RESTORE_STATE}"
 echo "Restored. Check the apps, then remove ${aside} once satisfied."

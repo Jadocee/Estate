@@ -218,7 +218,11 @@ It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks
 the archive, reloads each Postgres dump into a fresh server in one transaction,
 once its container has settled (Dispatcharr's after its own migrations), and
 starts everything again. The drill runs first. A restore of an archive that
-fails it does not begin.
+fails it does not begin. From the moment it moves `CONFIG_ROOT` aside until
+the stack is back, it holds `/var/lib/selfhost-media/restore-unfinished`, and
+while that stands `backup.sh` refuses and `make smoke` says so: a restore that
+stopped part-way is finished by running it again, and its half-restored tree
+never becomes the newest archive.
 
 An archive restores under the pins it was taken with. A Dispatcharr dump
 from before a move may not load under the new release: 0.33.0 adds a table
@@ -303,6 +307,7 @@ stacks hang in their start.
 | `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
 | `media-heal` fails with "no unit runs them to restart" | A container no unit of the stacks runs, one started by hand into gluetun's namespace, was stranded when gluetun restarted. The members have rejoined. `sudo podman rm -f` the container it names |
+| `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
 | `media-drill` fails with "podman could not run pg_restore" | Podman could not pull `postgres:18.7-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
