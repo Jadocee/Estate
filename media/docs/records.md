@@ -4571,3 +4571,40 @@ model `COMPOSE_FILE` starts.
     with Chromium and ChromeDriver 156.0.8078.114: a plain page and a
     trusted one loaded, a forged certificate was refused with
     `ERR_CERT_AUTHORITY_INVALID`, and solving took 25 tasks at most.
+
+- **The open gaps fixed where they can be here, on 2026-11-30**, as the
+  owner asked, with the round of the gateway's docs/records.md, section
+  7ao. GHCR's blobs reached this test host at last, so images it had
+  refused before ran from their registries, each with the stack's flags,
+  on a test host's Docker, removed afterwards:
+  - A failed push held to its second night. `alert.sh` against a stand-in
+    for `ALERT_URL`: nothing on the push's first failure, an alert on its
+    second, and a drill's failure alerted at once.
+  - Homarr v2.15.0 as `images/homarr` builds it (docs/gaps.md, item 17):
+    the real image, Debian 13's with nginx 1.30.7 and Redis 8.8.4, healthy
+    in 2 seconds by the stack's check, every process as `PUID` with no
+    capability left, `/appdata` `PUID`'s. Redis answered `DENIED` from
+    another container on its network and `PONG` on loopback alone, its
+    protected mode on. Each `extra_hosts` name resolved to its pin. On a
+    one-off with credentials on, an account made through the onboarding
+    API, then `reset-password` as `PUID` gave a password that signed in,
+    where the first no longer did, and the service then came up healthy on
+    the same data, nothing logged as an error.
+  - qui v1.37.0's published image (item 44): healthy in 2 seconds by the
+    stack's check, Alpine 3.23 holding curl, bash, su-exec and tzdata, as
+    `PUID`, read-only, with no capability, its database `PUID`'s, its time
+    Sydney's, and a Host outside `QUI__ALLOWED_HOSTS` answered 400.
+  - Item 4's images. Decluttarr v2.2.0, read-only as `PUID`, wrote its log
+    into the bound `logs` and reached for the instances its rendered
+    `config.yaml` names, none answering. Bookshelf
+    softcover-v0.4.21.182, healthy in 4 seconds, the app as `PUID` with no
+    capability under s6 holding the five linuxserver capabilities, its API
+    200 with the key and 401 without. Janitorr v1.8.0 on the rendered
+    `application.yml` over `/workspace`: it served on the file's port,
+    8978, and called exactly the clients the file enables, Sonarr, Radarr,
+    Jellyfin and Seerr, at their pins, and with stand-ins answering them
+    was healthy in 4 seconds, as `PUID` with no capability. Without them it
+    stopped at start on Seerr. Jellystat 1.1.12 without `NET_RAW` made its
+    19 tables in its PostgreSQL 18.7, which ran as `PUID` with every
+    capability dropped.
+  Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.

@@ -110,8 +110,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    2026-10-23 (section 8), and the preflight no longer asks for IPv6.
    nginx on `[::]:80` for both families, the VM's case with IPv6 on, has
    not been run here.
-7. **No systemd, `ip` or `ping` in the test environment.** The timers never
-   fired. The units were checked with `systemd-analyze verify`, and
+7. **Partly closed: no systemd, `ip` or `ping` in the test environment.**
+   The timers never fired. The units were checked with `systemd-analyze verify`, and
    `alert.sh` ran with `systemctl` and `journalctl` answering nothing.
    `smoke.sh`'s fixed-address, IPv6, timer and household checks ran against
    stubs, and its `firewall.sh --check` and `pgrep` for their failures
@@ -125,8 +125,14 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    changed in `smoke.sh` (an unfinished restore, the household model, a
    backend that publishes a port) came after the stand-in house, and ran
    as its code cut from the file, against stubs, not in a run of
-   `smoke.sh`.
-8. **The host was changed only in copies, but for the stand-in house.**
+   `smoke.sh`. Since then a test host has had all three: on 2026-11-28 the
+   whole install ran in Debian 13 under systemd 257 as PID 1, `make smoke`
+   included (item 41), and on 2026-11-30 the health timer fired there on
+   its own, five minutes after start, and a failed drill reached
+   `alert.sh` through `OnFailure=`, which alerted a stand-in for
+   `ALERT_URL` with the unit and its result (docs/records.md, its record
+   of that day). A calendar timer at its time is still not run.
+8. **Partly closed: the host was changed only in copies, but for the stand-in house.**
    `host-prep.sh`'s write of `daemon.json` and Docker's restart went to a
    private copy of `/etc` in every run, its merge into an existing file
    (section 5) included, and the real daemon was never restarted by it. In
@@ -136,7 +142,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    registry mirror added, installed and restarted by hand. Elsewhere
    `firewall.sh` wrote a private copy of `/etc`. `nftables.service` never
    loaded the file at a boot. Proxmox's firewall was absent from the
-   stand-in house, and emulated in the smoke harness by one drop.
+   stand-in house, and emulated in the smoke harness by one drop. Docker's
+   `daemon.json` went with the move to Podman. On 2026-11-28 the whole
+   install changed a Debian 13 test host itself, its account, Podman's
+   settings, the firewall applied and kept, and the units (item 41).
+   `nftables.service` at a boot and Proxmox's firewall are still not run.
 9. ~~**The firewall's LAN side was loaded, not exercised.** The forward
    chain's `LAN_IF` rules, the Pi's accept and the LAN's drop, and the
    undeclared-bridge drops were parsed by nft and loaded in a scratch
@@ -232,15 +242,20 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     opens the form until it is used (section 8). Its weekly gravatar lookups
     are dropped by the firewall, which upstream's code tolerates (read, not
     run).
-19. **Ghostfolio's token sign-in still answers.**
-    `ENABLE_FEATURE_AUTH_TOKEN` hides it, and `POST /api/v1/auth/anonymous`
-    takes a security token from any account that has one (read at 3.72.0,
-    unchanged at 3.94.0 but for its file's place, and run at 3.82.0 and
-    3.86.0 on 2026-10-17, at 3.90.0 on 2026-10-22, at 3.91.0 on 2026-10-23,
-    at 3.93.0 on 2026-10-27 and at 3.94.0 on 2026-10-30, section 8).
-    Accounts made through Authentik have none until one is made in their
-    settings, which docs/02-install.md says never to do. Nothing checks that
-    none was.
+19. **Partly closed: Ghostfolio's token sign-in still answers, and
+    `make smoke` fails a token.** `ENABLE_FEATURE_AUTH_TOKEN` hides it, and
+    `POST /api/v1/auth/anonymous` takes a security token from any account
+    that has one (read at 3.72.0, unchanged at 3.101.0 but for its file's
+    place, and run at 3.82.0 and 3.86.0 on 2026-10-17, at 3.90.0 on
+    2026-10-22, at 3.91.0 on 2026-10-23, at 3.93.0 on 2026-10-27 and at
+    3.94.0 on 2026-10-30, section 8). Accounts made through Authentik have
+    none until one is made in their settings, which docs/02-install.md says
+    never to do. From 2026-11-30 `smoke.sh` counts the accounts holding one
+    in Ghostfolio's database and fails any, and docs/05-operations.md says
+    how to clear them. Run on 3.101.0's migrated database: none of two,
+    one of two once a token was given, and none again once cleared
+    (docs/records.md, its record of that day). The route itself still
+    answers, as upstream has no setting that closes it.
 20. **The household job and Actual's owner can read both budgets.** The job
     downloads both whole, and Actual's administrator can open every budget
     on the server. End-to-end encryption would need its passwords in `.env`
@@ -266,21 +281,44 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     batch the interface saves a split with, not clicked, a 70/30 split was
     copied as a rule's is, with its first non-transfer line's category,
     stamped, and never split again (section 8).
-23. **MariaDB's upgrade of its system tables was not run.**
+23. ~~**MariaDB's upgrade of its system tables was not run.**
     `MARIADB_AUTO_UPGRADE` upgrades them at the first start of a newer major
     or minor, from a server started without grants (read in its entrypoint).
     A patch is not one: 12.3.2's tree started under 12.3.3 on its tables as
-    they were, the entrypoint saying no upgrade was required (section 8).
-24. **A lost `MONICA_DB_ROOT_PASSWORD` is not scripted.** `setup.sh`
+    they were, the entrypoint saying no upgrade was required (section 8).~~
+    **Closed**: run on 2026-11-30 with the stack's flags, a minor apart.
+    12.2.2's tree, with a row written, started under the pin, 12.3.4,
+    which backed its system database up into the data directory, upgraded
+    the system tables alone, kept the row, and was healthy in 6 seconds.
+    Its next start found no upgrade required (docs/records.md, its record
+    of that day). Each such backup, 617 kB here, stays in the data
+    directory, which the nightly archive leaves out, as it dumps the
+    database.
+24. ~~**A lost `MONICA_DB_ROOT_PASSWORD` is not scripted.** `setup.sh`
     refuses to generate one over the database. A new value set by hand
     starts the stack, and root keeps the old one until reset by hand
-    (docs/05-operations.md).
+    (docs/05-operations.md).~~ **Closed**: from 2026-11-30 `make
+    monica-root` gives root the value `.env` holds, by MariaDB's own reset,
+    in a one-off of the service with no network and without its grant
+    tables. Run on 12.3.4 with the stack's flags, once with a password
+    holding a quote, a backslash and a dollar sign: root signed in with
+    the new value and not the old, Monica's account and rows were kept, and
+    root stayed bound to `localhost` (docs/records.md, its record of that
+    day). Not run: the script's stop and start of Monica's units on this
+    VM.
 25. **A restore onto a host whose `PUID` differs keeps the recorded
     owners.** It says so, and does not renumber them.
-26. **Actual's budget snapshots can be archived torn.** Actual rewrites a
+26. ~~**Actual's budget snapshots can be archived torn.** Actual rewrites a
     `file-*.blob` in place when a budget is made, reset or uploaded whole,
     never as it syncs. One rewritten while tar reads it is torn in that
-    night's archive, and whole in the next.
+    night's archive, and whole in the next.~~ **Closed**: from 2026-11-30 a
+    pass tar ends with 1, a file changed as it read it, is read again a
+    minute on, twice at most, and the first that saw no change is kept. Run
+    on the step as `backup.sh` holds it, against a 64 MiB blob rewritten in
+    place: a rewrite in the first pass was archived whole by the second, a
+    minute later, and one through all three passes kept the third, with
+    tar's warning for each (docs/records.md, its record of that day). Not
+    run: the whole backup on this VM.
 27. ~~**The remedy for an Actual that did not bootstrap was not run.**
     docs/02-install.md, section 4, removes its account database for a fresh
     first start, which was run. The removal itself, and the export and
@@ -300,16 +338,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 29. **Administrators outside `personal` are refused the couple's apps by
     design**, and the gateway's Homepage tile for Actual links to a route
     that refuses them. Its status dot still works.
-30. **Five pins were behind on the day they were set.** `make check-tags` on
-    2026-10-09 reported actual-server 26.10.0 (with the lockstep), Wallos
+30. ~~**Five pins were behind on the day they were set.** `make check-tags`
+    on 2026-10-09 reported actual-server 26.10.0 (with the lockstep), Wallos
     5.8.3, Ghostfolio 3.81.0, MariaDB 12.3.3 and Valkey 9.2 in another tag
     shape. None was moved that day: each is the owner's to read and decide.
-    actual-server moved to 26.10.0, with the lockstep, on 2026-10-10, and
-    Ghostfolio to 3.82.0, Wallos to 5.8.3 and MariaDB to 12.3.3 the same
-    day. Valkey's 9.2 was a release candidate's alias, which `check-tags.sh`
-    no longer counts (section 5). ~~Whether this VM's timers clash with
-    the apps VM's on the same disk was not checked either.~~ **Closed**:
-    they did: the backup's window, 02:30 to 02:50, overlapped
+    Whether this VM's timers clash with the apps VM's on the same disk was
+    not checked either.~~ **Closed**: actual-server moved to 26.10.0, with
+    the lockstep, on 2026-10-10, and Ghostfolio to 3.82.0, Wallos to 5.8.3
+    and MariaDB to 12.3.3 the same day. Valkey's 9.2 was a release
+    candidate's alias, which `check-tags.sh` no longer counts (section 5).
+    The timers did clash: the backup's window, 02:30 to 02:50, overlapped
     the apps VM's, 02:40 to 03:00. It now starts at 02:00, by 02:20
     (section 5).
 31. **Some of `smoke.sh`'s failures were read, not driven.** Its nine runs

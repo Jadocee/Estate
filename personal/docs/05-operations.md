@@ -100,8 +100,11 @@ snapshots are under `sqlite/`. A database file copied while it is written can
 restore to something that does not open, or opens and is wrong. Everything
 else is copied live, without stopping anything. One kind of file can still be
 caught mid-write: Actual rewrites a budget's `file-*.blob` when the budget is
-made, reset or uploaded whole, and one rewritten as tar reads it is torn in
-that night's archive and whole in the next. openGym's JSON files are not:
+made, reset or uploaded whole. tar says when a file changed as it read it, and
+the backup then reads the tree again a minute on, twice at most, keeping the
+first pass that saw no change, so a rewrite torn in one pass is whole in the
+next. A file rewritten through all three is archived as the third read it,
+and the log names it. openGym's JSON files are not caught so:
 each is written to a temporary name, flushed and renamed over the last, so tar
 reads one whole, though two of them may be a moment apart.
 
@@ -336,6 +339,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | An app asks for Authentik, then refuses the account | It is not in `personal`: add it under **Directory > Groups > personal** in Authentik (docs/02-install.md, section 2) |
 | Actual or Ghostfolio stops saving or syncing after being left open | The gateway's forward-auth session lapsed, after about an hour: reload the page |
 | `make smoke` says Ghostfolio's sign-up is open | Switch **User Signup** off under **Admin Control > Settings**, once both partners have signed in (docs/02-install.md, section 4) |
+| `make smoke` counts Ghostfolio accounts holding a security token | One was made in an account's settings, or an account was made with one while sign-up was open, and `POST /api/v1/auth/anonymous` signs in with it, around Authentik. Delete an account neither of you made under **Admin Control > Users**, then clear the rest: `../tools/stack.sh . exec ghostfolio-db psql -U ghostfolio -d ghostfolio -c 'UPDATE "User" SET "accessToken" = NULL'`. An account made through Authentik needs none to sign in |
 | Ghostfolio's sign-in returns with an error | Its `OIDC_ISSUER` must equal Authentik's issuer exactly, trailing slash included, or it refuses the ID token. The gateway's `make validate` compares it |
 | `make smoke` says Wallos has no account yet | Its first visitor would register the account you both share: register it now (docs/02-install.md, section 4) |
 | `make smoke` says Wallos sent a stranger on rather than asking them to sign in | **Disable Login** is on in its admin page, which signs every visitor in as the shared account: switch it off |
@@ -357,7 +361,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `../tools/stack.sh . logs monica-scheduler` |
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4), or remove that directory to start the database afresh, losing what it holds |
-| The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. Resetting root is MariaDB's own procedure, a start with `--skip-grant-tables`. Not scripted, nor run here |
+| The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. `make monica-root` then gives root the new value, by MariaDB's own reset: the server started once without its grant tables and with no network, Monica and its scheduler stopped for the minute it takes |
 | Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
 | The household mirror alerts, or `make smoke` says its last run failed | docs/06-household.md, section 8 |
 | `make smoke` says the budgets differ from the household's model | A rule, the IOU account or the `Shared` group was changed in Actual, and the mirror copies whatever the rules now split. The lines after it are `make household-check`'s, naming each. `make household` puts back what is the job's and reports the rest (docs/06-household.md, section 3, step 6) |

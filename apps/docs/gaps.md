@@ -121,10 +121,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     smoke` (docs/02-install.md).~~ **Closed**: `setup.sh` has a `backup`
     step between `schedule` and `smoke`, run as root and not by `--reload`,
     which makes the first archive (docs/02-install.md, section 3).
-14. **One failed push alerts at once.** The gateway's `alert.sh` holds a
+14. ~~**One failed push alerts at once.** The gateway's `alert.sh` holds a
     failed push until the second night, so a network blip says nothing.
     This one reports the first. The next night's push sends what it left,
-    as each run sends every archive since the newest pushed (section 5).
+    as each run sends every archive since the newest pushed (section 5).~~
+    **Closed**: on 2026-11-30 `alert.sh` holds a failed push until its
+    second night, as the gateway's does, and the push's success clears the
+    count. Run against a stand-in for `ALERT_URL`: nothing on the first
+    failure, an alert on the second (docs/records.md, its record of that
+    day). The media and personal VMs hold theirs the same way.
 15. **A restore brings back neither `.env` nor `config/static`.** The first
     is recovered by hand from `env.age` on a rebuilt VM
     (docs/01-proxmox.md, section 4). The second is left beside the
@@ -132,8 +137,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 16. **`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
     word. `make smoke` names one in a live tree.
-17. **Nothing ran on a Debian 13 VM, under systemd as PID 1, or on a Proxmox
-    host.** The stand-in house ran the stack on Ubuntu 24.04 with no systemd
+17. **Partly closed: nothing ran on a Debian 13 VM or on a Proxmox host.**
+    The stand-in house ran the stack on Ubuntu 24.04 with no systemd
     (section 8). There as before it, `systemctl` and `modprobe` were
     stand-ins, kernel IPv6 was faked under `/proc/sys/net`, `host-prep.sh`
     wrote `daemon.json` into a scratch `/etc/docker` and Docker's restart was
@@ -145,7 +150,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `validate.sh` alone, and stood in for in the house by one rule, the VM's
     drop at the Pi's 80: unlike media's, it was never run through
     pve-firewall's own parser and simulator, though its renderer prints
-    media's file but for one comment.
+    media's file but for one comment. Since then systemd as PID 1 has run
+    it: on 2026-11-28 the whole install ran in a Debian 13 test host under
+    systemd 257 (item 30), and on 2026-11-30 the health timer fired there
+    on its own, five minutes after start, and a failed drill reached
+    `alert.sh` through `OnFailure=`, which alerted a stand-in for
+    `ALERT_URL` with the unit and its result (docs/records.md, its record
+    of that day). Still not run: a calendar timer at its time,
+    `nftables.service` loading the file at a boot, Proxmox's firewall file
+    through pve-firewall, and a VM on a Proxmox host.
 18. ~~**table inet apps was never loaded beside a Docker carrying real
     traffic.** Its whole was loaded in scratch network namespaces, and its
     forward chain as a scoped copy on scratch bridges, since loading it on
@@ -166,17 +179,28 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 21. **ConvertX keeps a day's uploads and results on the VM's one disk**,
     outside every archive, so a large video conversion can fill it, and a
     restore brings back the last day's jobs without their files.
-22. **SearXNG logs two harmless warnings**: at start, that
+22. ~~**SearXNG logs two harmless warnings**: at start, that
     `/etc/searxng/limiter.toml` is missing, which it does not read with the
     limiter off, and, for a request without forwarding headers, such as its
-    healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.
-23. **A LibreOffice conversion that never ends holds every later one.**
+    healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.~~
+    **Closed**: on 2026-11-30 an empty `limiter.toml` is mounted beside
+    `settings.yml`, and the healthcheck sends `X-Real-IP` from 127.0.0.1,
+    which SearXNG trusts by default. Run with the stack's flags, the
+    healthcheck first: neither line was logged (docs/records.md, its
+    record of that day).
+23. ~~**A LibreOffice conversion that never ends holds every later one.**
     ConvertX runs `soffice` with no time limit
     (`src/converters/libreoffice.ts` at v0.20.0), and the lock that takes
     conversions in turn (section 5) is held until it exits, so every
     document conversion after it waits, where before the lock each would
     have failed at once. `../tools/stack.sh . restart convertx` ends it. Read in
-    the code, not run.
+    the code, not run.~~
+    **Closed**: on 2026-11-30 `config/static/convertx/soffice` runs it
+    under GNU timeout, 15 minutes, then a kill a minute on. Run in
+    v0.20.0's image with the stack's account and read-only root: a
+    conversion went through, a hung `soffice` ended with its children
+    at the limit, and the conversion queued behind it then ran
+    (docs/records.md, its record of that day).
 24. **The router's public address is public here.** The firewall's private
     set and Proxmox's listed internet both take the router's WAN address
     for the internet, so a URL naming it, through SearXNG's image proxy or
@@ -213,7 +237,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     or the two lines move (`images/changedetection`, 2026-11-06). A
     self-signed stand-in was refused, and one under a CA the fetcher trusted
     fetched (docs/decisions.md).
-27. **`validate.sh` catches a firewall file deleting netavark's table, and
+27. ~~**`validate.sh` catches a firewall file deleting netavark's table, and
     no other.** It parses each file in an empty network namespace, so a
     delete of a table missing there fails, and loads it in another beside a
     stand-in for netavark's, failing a file that leaves any table there but
@@ -222,7 +246,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     name made and then deleted in the file, `table inet f2b-table` then
     `delete table inet f2b-table`, leaves the namespace as it found it and
     passes, though on the VM it would delete fail2ban's table (section 8).
-    The templates have none. A change that adds one is read, not walked.
+    The templates have none. A change that adds one is read, not walked.~~
+    **Closed**: on 2026-11-30 each file's own text is held to its table
+    too, through `named_tables` in `../tools/nftwalk.py`: a table it names
+    beside its own fails, and so does a flush of the whole ruleset. A copy
+    of the template given `table inet f2b-table` then `delete table inet
+    f2b-table` failed (docs/records.md, its record of that day). The
+    personal VM's check holds the same.
 28. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). Those that reach this VM: its
     operating system is outside the repository, with no unattended security

@@ -3583,3 +3583,42 @@ read, moved and run as each directory's records say. Here:
 - **Renovate's lookup** of the whole tree after the moves, at 45.4.0:
   "No config migration necessary", exit 0 after 48 seconds, 86 pins read and
   3 updates proposed, the Postgres 19 majors the estate holds.
+
+## 7ao. The open gaps fixed where they can be here: what was run, 2026-11-30
+
+The owner asked on 2026-11-30 for every problem to be fixed: the two
+reported that day, and each open gap that can be fixed here, in code,
+without hardware, a service only the house has, or a decision of the
+owner's. Each was run as its directory's records say, on test hosts
+removed afterwards.
+
+**Reported.** The apps and personal VMs' backups skipped the night the
+clocks go forward, their 02:40 and 02:00 not existing then: each timer
+runs `backup.sh --nightly` an hour later as well, which does nothing when
+that night's archive is there. FlareSolverr's certificate test was run
+again on Chromium 156.0.8078.114 (media/docs/records.md).
+
+**Fixed, by directory.** The apps VM: its gaps items 14, 22, 23 and 27
+closed and 17 narrowed. The personal VM: 23, 24, 26 and 30 closed, and 7,
+8 and 19 narrowed, with `make monica-root` new. The media VM: 4 and 17
+closed and 44 narrowed. Renovate's VM: 5 closed, its firewall walked by
+`tools/nftwalk.py` as the apps VM's is. The walk's `named_tables` holds
+each VM firewall file's own text to its table. Here, items 27 and 30
+narrowed:
+- **Squid's repeated logs** (docs/gaps.md, item 27). Podman 5.4.2's Quadlet
+  generator, run dry over a unit for Squid, writes `podman run ... --replace
+  --rm` and a stop that removes the container, so each start of the unit
+  begins with empty logs and repeats nothing. Pebble's restart of a failed
+  Squid, inside a running container, was not run.
+- **The geoblock's list** (item 30). `download.db-ip.com` answered, and
+  `dbip-country-lite-2026-11.csv.gz`, 4,623,153 bytes and 732,796 ranges,
+  fetched in 0.7 seconds with `geo-allow.sh`'s own curl flags. Its builder,
+  as the script holds it, made Australia's set in 0.67 seconds on a 4-vCPU
+  x86 test host: 12,277 IPv4 prefixes, 57,061,157 addresses, 207,781 bytes.
+  `geo.nft`, rendered with port 51820, and then the set loaded in a scratch
+  namespace, the set in 0.06 seconds and again over itself in 0.09:
+  8.8.8.8 refused, and 1.1.1.1 and Telstra's 139.130.4.5 admitted.
+
+**Left open.** The rest of each directory's gaps need hardware or a
+service only the house has, a decision of the owner's, or upstream, as
+each item says.

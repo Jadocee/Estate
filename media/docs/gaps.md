@@ -22,7 +22,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    install that already has an account keeps it, and gets no `admin`.
 3. **`media_direct` allows any public destination on any port.** Narrowing it
    would break metadata sources and live TV on non-web ports.
-4. **Not run here, only read**: Decluttarr, Bookshelf and Janitorr, images
+4. ~~**Not run here, only read**: Decluttarr, Bookshelf and Janitorr, images
    that could not be pulled in the test environment, and autobrr until
    v1.91.0, which pulled and ran on 2026-11-19 (section 8). Their options were
    verified against their source at the pinned tags. Run `make smoke` after
@@ -52,7 +52,23 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    process run as `PUID` holds no capability to lose. `make smoke` after
    enabling each is the proof. Dispatcharr 0.31.0 to 0.33.0, and Tdarr 2.95.01
    and 3.01.00, have since run without it, from Docker Hub's copies under
-   GHCR's digests (section 8).
+   GHCR's digests (section 8).~~
+   **Closed**: each image named here ran on 2026-11-30 from its
+   registry, GHCR's blobs reachable at last, with the stack's flags and
+   the fixture's renders (docs/records.md, its record of that day).
+   Decluttarr v2.2.0 ran as `PUID`, read-only, holding no capability,
+   wrote its log into the bound `logs`, and reached for the instances its
+   render names, at qBittorrent's 8080 and the \*arrs' ports. Bookshelf was
+   healthy in 4 seconds by the stack's check, the app as `PUID` with no
+   capability, its API answering 200 with the key and 401 without.
+   Janitorr v1.8.0 read the render bound over `/workspace`: it served on
+   the render's port, 8978, and called exactly the clients the render
+   enables, healthy in 4 seconds against stand-ins for them, as `PUID`.
+   Jellystat 1.1.12 without `NET_RAW` made its 19 tables in its Postgres,
+   which ran as `PUID` with every capability dropped. Not run: any of them
+   against a real \*arr, Jellyfin or Seerr, which `make smoke` proves on
+   the VM.
+
 5. **No GPU in the test environment.** The Intel file was resolved by
    Compose, and is rendered by `tools/quadlet.py` since 2026-11-27, not
    exercised. Nor has the NVIDIA card's CDI spec, which the host step has
@@ -222,7 +238,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Jellyfin's account (section 8). An old version planted while its pin
     is missing is named by `--check`, but a converge that installs the pin
     removes it first, as it removes every other version of that plugin.
-17. **Homarr's image was not run here.** GHCR's blob host refused the pull,
+17. ~~**Homarr's image was not run here.** GHCR's blob host refused the pull,
     so every Homarr run in section 8 used a stand-in: the tag's app rebuilt
     on `node:24.18.0-slim`, with the tag's own `entrypoint.sh` and `run.sh`
     unchanged, nginx, Redis, `envsubst` and `openssl` from Debian images,
@@ -256,7 +272,21 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     Alpine's. v2.7.0, pinned on 2026-10-22, and v2.8.2, pinned on
     2026-10-23, have not run even as stand-ins: a build needs more disk than
     the test host had to spare, and their changes were read alone (section
-    8).
+    8).~~
+    **Closed**: v2.15.0 as `images/homarr` builds it from the real image
+    ran on 2026-11-30 with the stack's flags. The real image is Debian 13's
+    now, not Alpine's: nginx 1.30.7, and Redis 8.8.4 of its own build.
+    Its entrypoint dropped every process to `PUID` with no capability
+    left, `/appdata` stayed `PUID`'s, and the stack's healthcheck passed in
+    2 seconds. Redis kept protected mode on: another container on its
+    network was answered `DENIED`, and only loopback `PONG`. Each
+    `extra_hosts` name resolved to its pin, Homarr's DNS cache off. On a
+    one-off with credentials on, as `homarr.sh` runs it, an account made
+    through the onboarding API, then `reset-password` as `PUID` gave a
+    password that signed in, where the first one no longer did, and the
+    service then came up healthy on the same data (docs/records.md, its
+    record of that day).
+
 18. **Sign-in has not run through the Pi itself.** It ran against
     Authentik 2026.8.3 with the gateway's blueprints, its embedded outpost
     and Traefik v3.7.13 serving the gateway's rendered routes and
@@ -530,10 +560,10 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     over to the binary (section 5). Through Compose, an archive's files
     landed `0664` and its folder `0775` at `002` (section 8).
 
-44. **qui ran from a rebuilt image, and behind a stand-in for Authentik.**
-    GHCR serves qui's manifests, but its blobs come from
-    pkg-containers.githubusercontent.com, which this host's proxy refuses,
-    and no other registry carries qui. Its runs used v1.33.1's, v1.34.0's
+44. **Partly closed: qui's published image ran, behind a stand-in for
+    Authentik.** GHCR served qui's manifests, but its blobs came from
+    pkg-containers.githubusercontent.com, which this host's proxy refused
+    until 2026-11-30, and no other registry carries qui. Its runs used v1.33.1's, v1.34.0's
     and v1.35.0's release binaries, each checked against the release's
     `checksums.txt`, in an image rebuilt from its Dockerfile's final stage
     on Docker Hub's `alpine:3.23`, without the apk extras Alpine's mirror
@@ -545,7 +575,14 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     answered as Authentik's outpost. The real outpost, its sign-in and Let's
     Encrypt were not run. Nor were its time zones without tzdata, its
     hardlink cross-seeding, or its automations and backups against real
-    torrents.
+    torrents. On 2026-11-30 the published v1.37.0 ran from GHCR with the
+    stack's flags: healthy by the stack's check in 2 seconds, as `PUID`,
+    read-only, holding no capability, its database `PUID`'s, and a Host
+    outside `QUI__ALLOWED_HOSTS` answered 400. It carries curl, bash,
+    su-exec and tzdata after all, and `TZ` gave it Sydney's time
+    (docs/records.md, its record of that day). Still not run: the real
+    outpost, its sign-in, Let's Encrypt, hardlink cross-seeding, and its
+    automations and backups against real torrents.
 45. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). The first is this VM's:
     its nightly archives sit on the Proxmox host's own HDD and never leave

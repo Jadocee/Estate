@@ -690,7 +690,8 @@ docs/records.md. The rest are AGENTS.md's.
     in a sandbox of its own and nothing else under `server/` changed but
     where it comes from, and the walk passed again, over 2.5.11's data and
     from empty (§7ae).
-27. **Squid's entrypoint repeats the end of its logs at every start.** The
+27. **Partly closed: Squid's entrypoint repeats the end of its logs when
+    Pebble restarts Squid.** The
     rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
     `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
     `cache.log`, and `tail` begins with the last ten lines of each. Every start
@@ -715,7 +716,14 @@ docs/records.md. The rest are AGENTS.md's.
     tails stay silent. Ending the repeat means replacing the image's
     entrypoint, and a `tail` started at the end would lose the stopping lines
     instead. Pruning by the day a directory names, not its mtime, would remove
-    a recreated one at the next run. None of these is done.
+    a recreated one at the next run. None of these is done. Under Podman each
+    start of the unit is a new container: Quadlet runs it with `--replace
+    --rm` and its stop removes it (Podman 5.4.2's generator, read on
+    2026-11-30), so a restart of the unit and a host reboot begin with empty
+    logs and repeat nothing. Only Pebble's restart of a failed Squid, inside a
+    container still running, repeats its tails. The lines Squid writes as it
+    stops are no longer repeated at the next start, as the container is gone,
+    and whether its `tail` passes them on before it ends was not run.
 28. **Homarr's sign-out ends Homarr's session and the outpost's, not
     Authentik's.** media/ sends it to
     `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends
@@ -749,13 +757,18 @@ docs/records.md. The rest are AGENTS.md's.
     other's `.env`. The Pi's validate says so. And the access point's
     configuration is in no backup (§7.14). Since 2026-11-23 the access point
     hangs off the Omada switch, whose VLANs are in no backup either.
-30. **The geoblock's list was never fetched from here** (§5).
-    `download.db-ip.com` is refused by this environment's proxy, so
-    `geo-allow.sh` was proven against files written in DB-IP's documented
-    `start,end,country` form, not against a month DB-IP published: the size
-    of Australia's list and the time a Pi takes to build it are unmeasured.
-    The first `make schedule` with `GEO_ALLOW` set shows both, and a file in
-    another form fails the build rather than loading. The kernel the proofs
+30. **Partly closed: the geoblock's list was fetched from here, and never
+    built on a Pi** (§5). `download.db-ip.com` was refused by this
+    environment's proxy, so `geo-allow.sh` was proven against files written
+    in DB-IP's documented `start,end,country` form. On 2026-11-30 it fetched,
+    and November's list, 4.6 MB and 732,796 ranges, built Australia's set
+    with `geo-allow.sh`'s own builder: 12,277 IPv4 prefixes holding
+    57,061,157 addresses, a 207,781-byte file, built in 0.67 seconds and
+    loaded beside `geo.nft` in a scratch namespace in 0.06, on a 4-vCPU x86
+    test host. 8.8.8.8 was refused and Telstra's 139.130.4.5 admitted
+    (docs/records.md, its record of that day). A Pi's build time is still
+    unmeasured, and the first `make schedule` with `GEO_ALLOW` set shows it.
+    A file in another form fails the build rather than loading. The kernel the proofs
     ran on has no IPv6, so `geo_input`'s IPv6 drop was loaded, never sent a
     packet, and the restore unit ran under a user manager, not the Pi's
     system one, whose services order after `sysinit.target` and

@@ -185,7 +185,8 @@ so it fails when the loop, the database or Monica's own code stops.
 Its root password, `MONICA_DB_ROOT_PASSWORD`, is read only when the data
 directory is first made, and good only from inside the container. Monica
 never uses it. A newer pin upgrades its system tables at its first start
-(`MARIADB_AUTO_UPGRADE`). It is held at 12.3, the long-term line. The
+(`MARIADB_AUTO_UPGRADE`), after backing them up into its data directory, run
+from 12.2.2 to 12.3.4. It is held at 12.3, the long-term line. The
 backup dumps it in one transaction, and the weekly drill loads that dump into
 a throwaway server (docs/05-operations.md, Backups).
 

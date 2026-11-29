@@ -2193,3 +2193,54 @@ every run.
   - MariaDB 12.3.3 from empty with a row written, then 12.3.4 over its data
     directory: healthy in 3 seconds, "MariaDB upgrade not required", the row
     kept and in the dump.
+
+- **The open gaps fixed where they can be here, on 2026-11-30**, as the
+  owner asked, with the round of the gateway's docs/records.md, section
+  7ao. Each change was run as follows, on a test host's Docker unless named
+  otherwise, and removed afterwards:
+  - The backup on the night the clocks go forward (docs/decisions.md, the
+    row on `TZ`'s time). In a Debian 13 test host with systemd 257 as PID
+    1, its own zone UTC: on 2027-10-03 the timer's 02:00 falls on the
+    Monday, and its 03:00 on the Sunday, the timer loaded with both.
+    `backup.sh --nightly` is the apps VM's step, under this VM's archive
+    name, and ran there (apps/docs/records.md, its record of that day).
+    This VM's own was not run.
+  - The firewall file's own text held to its table, as on the apps VM,
+    where a copy given fail2ban's table, made and deleted, failed. The
+    fixture's files passed here.
+  - A failed push held to its second night. `alert.sh` against a stand-in
+    for `ALERT_URL`: nothing on the push's first failure, an alert on its
+    second, and a drill's failure alerted at once.
+  - Ghostfolio's security tokens (docs/gaps.md, item 19). The check's query
+    and verdict, against 3.101.0's database migrated on PostgreSQL 18.7:
+    none of 0 accounts, none of 2 OpenID accounts, "1 of 2" once a token
+    was given to one, none of 2 once the remedy in docs/05-operations.md
+    cleared it, and NOT checked with the database stopped.
+  - MariaDB's upgrade of its system tables (item 23). 12.2.2 from empty
+    with the stack's flags and a row written, then 12.3.4 over its data
+    directory: its entrypoint backed the system database up to
+    `system_mysql_backup_12.2.2-MariaDB.sql.zst`, 617 kB, as `PUID`, ran
+    `mariadb-upgrade` on the system tables alone, kept the row, and was
+    healthy in 6 seconds. The next start said "MariaDB upgrade not
+    required".
+  - `make monica-root` (item 24). Its reset, as the script runs it, in
+    12.3.4 with the stack's flags over a database made with one root
+    password, once with a new one of 28 characters and once with one
+    holding a quote, a backslash, a double quote and a dollar sign: each
+    time root signed in with the new value and not the old, Monica's
+    account and row were kept, root's account kept its form, and root
+    stayed bound to `localhost`, refused over TCP. Against a directory
+    with no database the reset ended 1. Not run: the script's stop and
+    start of Monica's units.
+  - Actual's snapshots read again (item 26). The tar step as `backup.sh`
+    holds it, against a 64 MiB `file-a.blob` rewritten in place: a rewrite
+    through the first pass alone was archived whole by the second, a
+    minute later, and one through all three kept the third, each with
+    tar's warning.
+  - The timers and `OnFailure=` under systemd (items 7 and 8). In the same
+    kind of test host, `schedule.sh` with `ALERT_URL` at a local listener:
+    the health timer fired on its own five minutes after start and its
+    check passed, and the drill, started by hand with no archive to read,
+    failed and reached `alert.sh` through `OnFailure=`, and the listener
+    received "personal-drill.service ended with result 'exit-code'".
+  Not run: on this VM.
