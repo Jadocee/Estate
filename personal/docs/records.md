@@ -2243,4 +2243,22 @@ every run.
     check passed, and the drill, started by hand with no archive to read,
     failed and reached `alert.sh` through `OnFailure=`, and the listener
     received "personal-drill.service ended with result 'exit-code'".
+  - The ledger cases read, not run (item 22), each a test of the household
+    job's own against actual-server 26.11.0 on Docker: a third line added
+    by hand left one share with line 1's category and stamped all three
+    lines, two IOU legs in one purchase became two shares each naming its
+    leg, a closed IOU account and one taken off budget were refused by
+    `converge --check` and the mirror, which copied nothing, and two budgets
+    of one name were refused by name. The closed account's first run found
+    the mirror would write into it: `openIou` now refuses a closed account
+    as converge does. All 56 of the job's tests passed.
+  - The smoke test's faults read, not driven (item 31), each check run as
+    `smoke.sh` holds it: Wallos's page with no link to Authentik and a
+    listener on 9000, Ghostfolio's `/api/v1/info` without `enableAuthOidc`
+    and with `enableAuthToken`, linkding's accounts unreadable, and Monica's
+    `/login` answering 500 or writing a link from the request's Host and its
+    `/register` 302 or 418, each against a stand-in, and Ghostfolio's
+    database publishing 5432, its cache on `personal_direct` and an engine
+    smoke does not know, against real containers on Docker. Each failed
+    naming its fault, and each control passed.
   Not run: on this VM.

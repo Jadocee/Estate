@@ -3599,12 +3599,23 @@ that night's archive is there. FlareSolverr's certificate test was run
 again on Chromium 156.0.8078.114 (media/docs/records.md).
 
 **Fixed, by directory.** The apps VM: its gaps items 14, 22, 23 and 27
-closed and 17 narrowed. The personal VM: 23, 24, 26 and 30 closed, and 7,
-8 and 19 narrowed, with `make monica-root` new. The media VM: 4, 17, 28
-and 29 closed and 44 narrowed. Renovate's VM: 5 closed, its firewall
-walked by `tools/nftwalk.py` as the apps VM's is. The walk's
+closed and 17 narrowed, and 16 closed after. The personal VM: 23, 24, 26
+and 30 closed, and 7, 8 and 19 narrowed, with `make monica-root` new, and
+22 and 31 closed after. The media VM: 4, 17, 28 and 29 closed and 44
+narrowed, and 25, 40 and 42 closed after. Renovate's VM: 5 closed, its
+firewall walked by `tools/nftwalk.py` as the apps VM's is. The walk's
 `named_tables` holds each VM firewall file's own text to its table. Here,
-item 47 closed and items 27 and 30 narrowed:
+items 47 and 48 closed and items 27 and 30 narrowed:
+- **Homarr's refusals asked from the Pi** (docs/gaps.md, item 48). `make
+  smoke` sends Homarr's MCP registration, a discovery document and a
+  request with an `ApiKey` header to `mediahub.${DOMAIN}` at the Pi's own
+  address, and fails any answer but 418, naming it. Run on Traefik v3.8.0
+  with the routes and middlewares rendered from the fixture, the ACME
+  resolver and the CrowdSec plugin left out, which no chain asked uses:
+  from an address on the LAN all three were 418, from one outside it 403,
+  with `homarr-refused` taken out 500 from forward auth with no Authentik
+  behind it, and with no media route 404, each named, and the routes as
+  rendered passed again.
 - **The estate's Podman settings held** (docs/gaps.md, item 47). In the
   Pi's test host image, Podman 5.4.2 took `log_driver` from a drop-in
   sorting after `50-selfhost.conf` over the estate's, and not from the same

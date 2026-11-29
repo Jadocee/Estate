@@ -1073,10 +1073,20 @@ docs/records.md. The rest are AGENTS.md's.
     drop-in undoing `firewall_driver`, a broken one and an account's
     drop-in giving other resolvers, and passed the rest (docs/records.md,
     its record of that day).
-48. **The Pi's own probe of a `lan-only` route passes now, and nothing
+48. ~~**The Pi's own probe of a `lan-only` route passes now, and nothing
     uses that.** Under Podman a connection from the Pi to its own published
     port keeps `${PI_LAN_IP}` (observed), which `lan-only` admits, where
     Docker gave it a bridge's address that every route refused. So
     `make smoke` could ask from the Pi what only `client-check.sh` asks from
     a LAN client, Homarr's refusals at `mediahub.${DOMAIN}` among them (§5,
-    the row on Homarr's MCP endpoints), and does not yet.
+    the row on Homarr's MCP endpoints), and does not yet.~~ **Closed**: from
+    2026-11-30 `make smoke` asks from the Pi that Traefik refuses Homarr's
+    MCP registration, a discovery document and a request carrying an
+    `ApiKey` header, 418 each, and names what any other answer means: 403
+    `lan-only` refusing the Pi, 302 forward auth in `homarr-refused`'s
+    place, 404 no router. Run on Traefik v3.8.0 with the routes rendered
+    from the fixture: from an address on the LAN all three were 418, from
+    one outside it 403, with `homarr-refused` taken out 500 from forward
+    auth with no Authentik behind it, and with no media route 404, each
+    named (docs/records.md, §7ao). The chain split, `lan-only` against
+    `admin-only`, still wants a LAN client, as the Pi is one address.

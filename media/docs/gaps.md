@@ -354,7 +354,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     browser that keeps no cookie is cleared at each page. A later change
     that again alters scripts under their names moves the date, in both
     places, to ask every browser once more.
-25. **Homarr counted a grant on an integration as everyone's, up to
+25. ~~**Homarr counted a grant on an integration as everyone's, up to
     v2.6.0.** v2.6.0, as v2.3.0 and v2.4.0, loads every group's grants on
     an integration (`packages/api/src/middlewares/integration.ts`,
     `groupPermissions: true`) and counts them for whoever asks
@@ -374,7 +374,17 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     groups' (#7243), so at the pin a grant should count for its holders
     alone. That was read in the source and not run, and going back to
     v2.6.0 would open it again.
-    Upstream's to fix. Worth reporting.
+    Upstream's to fix. Worth reporting.~~
+    **Closed** upstream, from v2.7.0, and run at the pin on 2026-11-30.
+    v2.15.0's middleware loads the caller's own grants and those of the
+    caller's groups alone (`packages/api/src/middlewares/integration.ts`,
+    `getCallerPermissionRelationsAsync`). Run on v2.15.0's image with
+    `interact` on a qBittorrent stand-in granted to a group holding alice
+    and not bob: bob's list and pause were refused 403, alice's both
+    answered and the stand-in received her one stop, and with no session
+    the list was refused 403 and the pause 401, where v2.6.0 had listed the
+    torrents (docs/records.md, its record of that day). No integration
+    holds a grant here still (section 5).
 26. **What would seed a public torrent is read only from Prowlarr.** With
     the ratio at 0, `make seeding` fails a public indexer's Seed Ratio
     there, but not one set on an indexer added to an \*arr itself, nor an
@@ -519,7 +529,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     gateway the image is one more request under forward auth, carrying
     neither `ApiKey` nor `Authorization`, which the gateway's refusal router
     turns away at `mediahub.${DOMAIN}`. Not run.
-40. **An SVG banner's attributes are not compared, and no Homarr has served
+40. ~~**An SVG banner's attributes are not compared, and no Homarr has served
     one through the checks of 2026-10-16.** `homarr.sh` judges a served SVG
     by its parsing as XML and by its elements (section 5). DOMPurify also
     drops attributes outside its list. Inkscape's and Sodipodi's, which draw
@@ -529,7 +539,19 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     that output (section 8). Homarr's image was not run for them (item 17).
     A Homarr pin that moves DOMPurify can change what it keeps: the served
     SVG is still judged, but `--expected`'s list is 3.4.11's until it is
-    moved with the pin.
+    moved with the pin.~~
+    **Closed**: from 2026-11-30 `--expected` refuses an attribute
+    DOMPurify's lists drop, by its name in lower case, those in Inkscape's
+    or Sodipodi's namespace left out, and the served SVG is held to each
+    attribute counted, so one dropped for its value shows too. The lists
+    are DOMPurify 3.4.17's, which Homarr v2.15.0's image ships, its
+    elements the same as 3.4.11's. Run through v2.15.0's own sanitiser,
+    each file uploaded and its address read: a clean banner and an
+    Inkscape one passed and were served whole, one with `fr` and
+    `enable-background` was refused and both were indeed dropped, a
+    `javascript:` link passed the upload and the served check caught it
+    gone, and a `<use>` was refused (docs/records.md, its record of that
+    day). A Homarr pin that moves DOMPurify still moves the lists with it.
 41. **The gateway's Dozzle holds this VM's environment.** With `logs` on,
     the agent sends every container's environment to the hub as inspect
     returns it, values and all: the \*arrs' keys, qBittorrent's password,
@@ -549,7 +571,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     2026-10-17 the VPN's private key, the one secret here that is an
     account elsewhere, reaches gluetun so (section 5). The rest could follow
     where their images read a file. Not done for them.
-42. **A Dispatcharr dump from before its pin's release may not restore
+42. ~~**A Dispatcharr dump from before its pin's release may not restore
     under it.** `restore.sh` loads each dump with `pg_restore --clean
     --if-exists` into the database the pinned image has just made, which
     drops only what the dump names. 0.33.0's `accounts_userappdata`
@@ -561,8 +583,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (docs/05-operations.md). The same dump loaded into an emptied schema,
     and 0.33.0 migrated it at its next start with the account and channel
     intact (section 8, 2026-10-24), so `restore_pg` could empty the schema
-    first. Not done.
-
+    first. Not done.~~
+    **Closed**: from 2026-11-30 `restore_pg` empties the schema and loads
+    the dump in one transaction, the dump made SQL in full first, with a
+    two-minute lock timeout. Run with the function as `restore.sh` holds
+    it, against 0.34.1 from empty: the load as it was failed on
+    `accounts_user_pkey` and committed nothing, a dump cut in half failed
+    and left the database as it was, and 0.32.0's dump, with an account
+    and a channel, loaded, after which 0.34.1 migrated it at its restart
+    with both kept and no migration left (docs/records.md, its record of
+    that day).
 ---
 
 43. ~~**Unpackerr's extracts are not group-writable.** The template's

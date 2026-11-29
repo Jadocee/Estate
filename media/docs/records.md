@@ -4618,4 +4618,25 @@ model `COMPOSE_FILE` starts.
     one failed naming `data`, and the hash through the link, given its
     base, matched no pin. With the plugin's own directory a link, the new
     check named it.
+  - A dump from before a move (item 42). Dispatcharr 0.32.0 from empty with
+    an account and a channel, dumped as `backup.sh` dumps it, 236767 bytes.
+    Under 0.34.1 from empty, the load as `restore_pg` ran it before failed
+    on `accounts_user_pkey`, exit 1, and committed nothing. `restore_pg` as
+    it stands now, its Podman calls given to Docker, failed a dump cut in
+    half and left the database as it was, then loaded the 0.32.0 dump into
+    the emptied schema in 3 seconds, and after its restart 0.34.1 migrated
+    it, the account and the channel kept and no migration left unapplied.
+  - An SVG banner's attributes (item 40), through v2.15.0's own sanitiser,
+    DOMPurify 3.4.17 in its image: each file uploaded through the API as
+    `homarr.sh` uploads one and its address read. A clean banner and an
+    Inkscape one passed the new check and were served whole, Inkscape's
+    and Sodipodi's markup dropped. One with `fr` and `enable-background`
+    was refused at upload, and Homarr dropped both. One with a
+    `javascript:` link passed the upload and the served check found the
+    link gone. One drawn with `<use>` was refused.
+  - Integration grants at the pin (item 25), on v2.15.0's image with a
+    qBittorrent stand-in: `interact` granted to a group holding alice and
+    not bob. Bob's list and pause were refused 403, alice's both answered
+    and the stand-in received her one stop, and with no session the list
+    was refused 403 and the pause 401.
   Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.

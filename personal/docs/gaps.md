@@ -274,13 +274,22 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     26.9.0. **Run Rules** in the register's selection menu, which
     docs/06-household.md offers as the manual way to split at once, was read
     in the 26.9.0 and 26.10.0 web bundles (`run-rules`), not clicked.
-22. **Some ledger cases were read, not run**: a split with a third line
+22. ~~**Some ledger cases were read, not run**: a split with a third line
     added by hand, two IOU legs in one purchase, an IOU account closed or
     taken off budget, and two budgets of one name. A two-line split made by
     hand, one line into the IOU account, is now run: saved through the
     batch the interface saves a split with, not clicked, a 70/30 split was
     copied as a rule's is, with its first non-transfer line's category,
-    stamped, and never split again (section 8).
+    stamped, and never split again (section 8).~~ **Closed**: each is a
+    test of the household job's own from 2026-11-30, run against
+    actual-server 26.11.0: a third line added by hand left one share, with
+    line 1's category, and all three lines stamped. Two IOU legs in one
+    purchase were copied as two shares, each naming its leg. A closed IOU
+    account, and one taken off budget, were refused by name by converge,
+    and by the mirror, which copied nothing: the run found the mirror wrote
+    to a closed one, which it now refuses as converge does. Two budgets of
+    one name were refused by name, and the job opened neither. All 56 of
+    the job's tests passed (docs/records.md, its record of that day).
 23. ~~**MariaDB's upgrade of its system tables was not run.**
     `MARIADB_AUTO_UPGRADE` upgrades them at the first start of a newer major
     or minor, from a server started without grants (read in its entrypoint).
@@ -350,7 +359,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     The timers did clash: the backup's window, 02:30 to 02:50, overlapped
     the apps VM's, 02:40 to 03:00. It now starts at 02:00, by 02:20
     (section 5).
-31. **Some of `smoke.sh`'s failures were read, not driven.** Its nine runs
+31. ~~**Some of `smoke.sh`'s failures were read, not driven.** Its nine runs
     planted most faults (section 8), but not Wallos's sign-in page without its
     link to Authentik, or Ghostfolio's `enableAuthOidc` missing or
     `enableAuthToken` present, where only `createUserAccount` was planted. Nor
@@ -359,7 +368,19 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     unreadable, or Monica's `/login` or `/register` answering something
     unexpected. A database or cache publishing a port was driven only as the
     backend loop cut from the file, against stubs, after review. Each reads as
-    able to fail. None has been seen to.
+    able to fail. None has been seen to.~~
+    **Closed**: each was driven on 2026-11-30, its check run as `smoke.sh`
+    holds it, taken from the file whole, and each failed naming its fault
+    beside a control that passed. Against stand-ins answering as each app
+    would: Wallos's sign-in page with no link to Authentik, and a listener
+    answering 9000. Ghostfolio's `/api/v1/info` without `enableAuthOidc`,
+    and with `enableAuthToken`. linkding's accounts unreadable. Monica's
+    `/login` answering 500 and its `/register` 302, then `/login` writing a
+    link from the Host it was asked for and `/register` 418. Against real
+    containers, Docker's, whose inspect reads as Podman's for these fields:
+    Ghostfolio's database publishing 5432, its cache on `personal_direct`
+    as well, and an engine `PERSONAL_DATABASES` names that smoke does not
+    know (docs/records.md, its record of that day).
 32. ~~**`validate.sh` read the firewall's exceptions, not its shape.** It
     printed `invariants hold: networks, firewall, ...` while reading only the
     drops and accepts keyed to fixed addresses. On a scratch copy in the live

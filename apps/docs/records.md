@@ -1729,4 +1729,10 @@ Read, not run:
     passed, and the drill, started by hand with no archive to read, failed
     and reached `alert.sh` through `OnFailure=`, and the listener received
     "apps-drill.service ended with result 'exit-code'".
+  - Every file's owner held to the account (item 16), the check as
+    `restore.sh` holds it, on archives made as `backup.sh` makes them: a
+    tree all the account's passed, 8 entries, and a file of root's deep in
+    a tree, one of the account's with root's group, twelve of another
+    account's, named ten and the count of the rest, and a tree of root's
+    each failed.
   Not run: on this VM.

@@ -134,9 +134,16 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     is recovered by hand from `env.age` on a rebuilt VM
     (docs/01-proxmox.md, section 4). The second is left beside the
     checkout's as `.bak` (section 5).
-16. **`OWNERS` records the top-level trees alone.** A file deeper in a tree
+16. ~~**`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
-    word. `make smoke` names one in a live tree.
+    word. `make smoke` names one in a live tree.~~ **Closed**: from
+    2026-11-30 the drill, and so the restore, holds every entry `config.tar`
+    records to the account `OWNERS` names, and fails any other's by name,
+    ten at most and a count of the rest. Run, the check as `restore.sh`
+    holds it, on archives made as `backup.sh` makes them: a tree all the
+    account's passed, and a file of root's deep in a tree, one with root's
+    group, twelve of another account's and a tree of root's each failed
+    (docs/records.md, its record of that day).
 17. **Partly closed: nothing ran on a Debian 13 VM or on a Proxmox host.**
     The stand-in house ran the stack on Ubuntu 24.04 with no systemd
     (section 8). There as before it, `systemctl` and `modprobe` were
