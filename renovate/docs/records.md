@@ -175,3 +175,14 @@ references to section 8 read here. New records go at the end.
    `host-prep.sh` merges it. `validate.sh --strict --pull` under Compose
    5.8.1 in Ubuntu 26.04: exit 0, 13 OK, no FAIL. Not run: on this VM,
    or against GitHub.
+
+8. **Run on 2026-11-29**, with the round of the gateway's docs/records.md,
+   section 7an: Renovate moved from 45.3.0 to 45.4.0, built on 2026-11-28.
+   Read: its eight commits, Renovate's base image to 14.1.1 and then 14.2.0
+   and dependency bumps, none touching an option or a manager this
+   configuration uses. Run on a test host's Docker: 45.4.0 under
+   `compose.yaml`'s hardening validated `renovate.json5` strictly, and its
+   lookup of this tree after the round's moves said "No config migration
+   necessary", exit 0 after 48 seconds, 86 pins read and 3 updates proposed,
+   the Postgres 19 majors the estate holds. Not run: on this VM, or against
+   GitHub.

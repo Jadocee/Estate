@@ -2157,3 +2157,39 @@ every run.
   another container's network namespace as the image-based run joins the
   server's, reached it and wrote its file as the caller's own UID. Not run:
   the steps in the built image, `HOUSEHOLD_TEST_IMAGE`, or on this VM.
+
+- **Wallos 5.13.0, Ghostfolio 3.101.0 and MariaDB 12.3.4, on 2026-11-29**,
+  as the owner asked, with the round of the gateway's docs/records.md,
+  section 7an. Wallos 5.12.0 and 5.13.0 were published that day, and
+  Ghostfolio 3.101.0 the day before. Read:
+  - Wallos's six commits from 5.11.3. Its start now finishes its schema
+    changes before it serves, and installs `/etc/cron.d/cronjobs` where
+    5.11.3's deleted root's crontab, so from 5.12.0 its scheduled jobs run
+    at last: the reminders and email queues, the exchange rates, and the
+    six-hourly check for a newer release that docs/03-services.md names.
+    Saved AI providers arrive, with migrations 000071 and 000072.
+    `login.php`, the OpenID callback, the logo search's addresses and the
+    start's renumbering of `www-data` are byte for byte the same, and every
+    citation moved. New in `includes/http_client.php`, a list of the
+    catalogues' hosts let past Wallos's own address checks while a proxy is
+    set names jsDelivr. `tools/wallos` now takes jsDelivr off that list, as
+    nothing here asks it and no proxy is set, and its build failed on the
+    name until then, as it is meant to.
+  - Ghostfolio 3.101.0: translations, dependencies, Prisma 7.10.1 with no
+    new migration, and fixes to the holding chart and the admin lists.
+  - MariaDB 12.3.4, released on 2026-11-16: fixes to InnoDB's crash
+    recovery and to corruption, the Connect engine's, and
+    `slave_connections_needed_for_purge` back to 0 for replication, which
+    nothing here runs. No CVE is named.
+  Run, on a test host's Docker, removed afterwards, each with the stack's
+  flags:
+  - Wallos 5.11.3 as built here from empty, then 5.13.0 over its database
+    and logos: healthy in 2 seconds each, 69 migrations then 71, the
+    database still the account's, no password field on the sign-in page,
+    and the crontab empty under 5.11.3 and holding 11 jobs under 5.13.0,
+    `crond` running.
+  - Ghostfolio 3.101.0 from empty on the stack's PostgreSQL 18.7 and
+    Valkey 9.2.1: healthy in 7 seconds, its 133 migrations applied.
+  - MariaDB 12.3.3 from empty with a row written, then 12.3.4 over its data
+    directory: healthy in 3 seconds, "MariaDB upgrade not required", the row
+    kept and in the dump.

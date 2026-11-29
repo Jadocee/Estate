@@ -1682,3 +1682,15 @@ Read, not run:
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM. A search answered by an engine, and a paste read
   back in a browser.
+
+- **SearXNG at 2026.11.29-254cb8159, on 2026-11-29**, published that day, as
+  the owner asked, with the round of the gateway's docs/records.md, section
+  7an. Read: its nine commits, data refreshes, translations, the web
+  client's build, and certifi 2026.11.20, PyYAML 6.0.4 and granian 2.8.9.
+  `searx/settings.yml`, `utils.py`, `webapp.py`, the Wikipedia engine and the
+  tracker list are byte for byte the same, and every citation moved. Run,
+  built here, with this stack's flags and `settings.yml`, on a test host's
+  Docker: healthy in 2 seconds, the healthcheck as the stack runs it
+  passing, 80 engines on, the contact in Wikipedia's and Wikidata's
+  User-Agent alone, and without a contact those engines and OpenStreetMap
+  refusing to load, as before.

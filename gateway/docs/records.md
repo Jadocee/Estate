@@ -3555,3 +3555,31 @@ host. The standby had 19, the media VM 17, the apps and personal VMs 16 and
 16, and `renovate/` 13.
 
 Not run: on the Pi, the Zero or the VMs, or on arm64.
+
+## 7an. Every pin an eighth time, and the Pi's holds matched again: what was run, 2026-11-29
+
+The owner asked on 2026-11-29 for everything to be updated.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`,
+`tools/estate.py floors` and a look at the pins neither reads, found six
+releases newer than their pins, three pins rebuilt under their tags and
+Debian's next Chromium for FlareSolverr. Debian's 33 floors, the bouncer,
+`actions/checkout`, ShellCheck and `@actual-app/api` were current. Wallos
+5.12.0 and 5.13.0 and SearXNG's build were published that day, so each is
+younger than the three days Renovate waits, and moved now as asked. Each was
+read, moved and run as each directory's records say. Here:
+- **Squid's rock**, rebuilt under `7.2-26.04_edge`: both builds hold the same
+  75 packages at the same versions, by chisel's manifest, run Squid 7.7, and
+  parse this tree's rendered `gateway.conf` alike, with nothing fatal and the
+  same four warnings.
+- **The holds in `check-tags.sh`** had matched no pin since every reference
+  named its registry. It looked `postgres` and `ubuntu/squid` up where the
+  stacks now write `docker.io/library/postgres` and `docker.io/ubuntu/squid`,
+  so Postgres 19 was reported as newer and Squid's 26.04 track was guarded by
+  nothing. Each hold is keyed now as the stacks write the reference, and a
+  hold that matches no pin is reported and counted. Run: `postgres:18-alpine`
+  held at its tag, its digest unmoved, and a copy with the old key reported
+  the hold as idle.
+- **Renovate's lookup** of the whole tree after the moves, at 45.4.0:
+  "No config migration necessary", exit 0 after 48 seconds, 86 pins read and
+  3 updates proposed, the Postgres 19 majors the estate holds.

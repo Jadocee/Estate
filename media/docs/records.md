@@ -4542,3 +4542,29 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks. Prowlarr against its indexers
   or through FlareSolverr, and Tdarr's transcodes.
+
+- **Every pin at its newest release an eighth time, on 2026-11-29**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7an:
+  Homarr to v2.15.0, of 2026-11-28, qBittorrent 5.3.1 and Sonarr 4.0.20
+  rebuilt under their tags as linuxserver's builds ls491 and ls7, and
+  FlareSolverr's Chromium floor to 156.0.8078.114-1~deb12u1. Read: v2.15.0's
+  47 commits, and each file cited here at both tags. Homarr's nginx template
+  gains a fifth placeholder, `${NGINX_PROXY_TEMP_DIRECTIVE}`, which its
+  `scripts/run.sh` fills at each start, so `images/homarr`'s own `nginx -t`
+  now empties it with the other four, where the build would have failed on
+  it. `packages/validation/src/app.ts` gains an optional link from an app to
+  a Docker container, which `homarr.sh` neither sends nor compares, and the
+  `openIn` rewriting cited here moved to `app-model.ts` unchanged. The
+  pfSense and Youtarr integrations arrive, neither used here, their icons
+  sent to Homarr's own origin with the rest. Every other file cited here is
+  byte for byte the same, and every citation moved. Run, on a test host's
+  Docker, removed afterwards:
+  - Homarr v2.15.0 as built here: the build's checks passed, and it was
+    healthy in 2 seconds as the stack's check asks, its rendered
+    `nginx.conf` holding `proxy_temp_path` and the cache clearing with no
+    placeholder left, an icon served from its own origin, no file naming
+    jsDelivr, and its first start's seed logging no error.
+  - qBittorrent's and Sonarr's new builds, each from an empty `/config` as
+    the fixture's account: healthy in 2 and 17 seconds, no error logged.
+  - FlareSolverr rebuilt on Chromium 156.0.8078.114-1~deb12u1: ready in 2
+    seconds. The certificate test of 2026-11-27 was not run again.
