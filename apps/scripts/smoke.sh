@@ -633,6 +633,16 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key: in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
+  # Its pages ask for no password until one is set in its Settings, and then
+  # send a visitor without a session to /login (check_authentication in
+  # flask_app.py at 0.70.4). Until then any household member the gateway lets
+  # in can change or delete every watch.
+  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
+  case "${code} ${where:-}" in
+    "302 "*/login*) pass "changedetection.io has its password, and sends every visitor to sign in" ;;
+    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: set one in its Settings, General" ;;
+    *) bad "changedetection.io answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
+  esac
   # Its diff page's two scripts come from changedetection.io itself, not
   # jsDelivr (images/changedetection).
   cd_static="http://${VM_APPS_HOST}:${published[changedetection]}/static/js"
