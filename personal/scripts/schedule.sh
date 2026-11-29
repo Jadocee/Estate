@@ -166,6 +166,7 @@ Type=oneshot
 TimeoutStartSec=2h
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
+ExecStartPost=-/bin/rm -f /var/lib/personal-alert/%n.failures /var/lib/personal-alert/%n.sent
 UNIT
   timer personal-backup-push "Nightly off-VM copy of the personal backup" \
     "OnCalendar=*-*-* 03:50 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"

@@ -163,6 +163,7 @@ Type=oneshot
 TimeoutStartSec=2h
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
+ExecStartPost=-/bin/rm -f /var/lib/media-alert/%n.failures /var/lib/media-alert/%n.sent
 UNIT
   timer media-backup-push "Nightly off-box copy of the media backup" \
     "OnCalendar=*-*-* 04:15 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"

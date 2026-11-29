@@ -165,6 +165,7 @@ Type=oneshot
 TimeoutStartSec=2h
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
+ExecStartPost=-/bin/rm -f /var/lib/apps-alert/%n.failures /var/lib/apps-alert/%n.sent
 UNIT
   timer apps-backup-push "Nightly off-box copy of the apps backup" \
     "OnCalendar=*-*-* 03:30 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
