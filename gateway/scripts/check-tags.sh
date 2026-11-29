@@ -377,12 +377,14 @@ for path in (".env.example", ".env"):
                 k, _, v = line.strip().partition("=")
                 env[k] = v
 
-# Pins held deliberately. The reason lives beside the pin in the stack file and
-# in AGENTS.md §5. This list only stops a decided question being re-asked daily.
+# Pins held deliberately, each by its reference as the stacks write it. The
+# reason lives beside the pin in the stack file and in AGENTS.md §5. This list
+# only stops a decided question being re-asked daily.
 HELD = {
-    "postgres": "a major is a pg_upgrade once there is data, not a tag",
-    "ubuntu/squid": "tracks the 26.04 LTS rock, as a 26.10 or 27.04 track is an interim base, not a supported upgrade",
+    "docker.io/library/postgres": "a major is a pg_upgrade once there is data, not a tag",
+    "docker.io/ubuntu/squid": "tracks the 26.04 LTS rock, as a 26.10 or 27.04 track is an interim base, not a supported upgrade",
 }
+SEEN = set()
 
 behind = 0
 untagged = 0
@@ -403,6 +405,7 @@ for line in sys.stdin:
         behind += 1
         continue
     repo, _, tag = image.rpartition(":")
+    SEEN.add(repo)
     if not repo or "/" in tag:
         # No tag floats on :latest, so nothing pins the image and nothing here
         # can say whether it runs on the Pi. A colon before the last slash is a
@@ -526,6 +529,7 @@ if os.path.exists(template):
         escaped = re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), module)
         label = "plugin %s" % module.rsplit("/", 1)[-1]
         name = module.rsplit("/", 1)[-1]
+        SEEN.add(module)
         try:
             latest = fetch("https://proxy.golang.org/%s/@latest" % escaped)["Version"]
         except Exception as exc:                   # noqa: BLE001 - report, continue
@@ -563,6 +567,13 @@ if os.path.exists(template):
                 say(" %s-> %-46s %s, newer: %s" % ("!" if major else " ", label, pinned, cand))
                 behind += 1
             record(name, module, pinned, status, cand, when, major, note)
+
+# A hold matching no pin holds nothing, as both did once every reference named
+# its registry (observed: postgres reported newer at 19-alpine), so it counts.
+for key in sorted(set(HELD) - SEEN):
+    say("  !! %-46s held, but no pin here is that reference: the hold is idle" % key)
+    record(short(key), key, None, "unverified", note="a hold that matches no pin")
+    behind += 1
 
 if JSON:
     print(json.dumps({"repo": "gateway", "checked": iso(NOW), "min_age_days": MIN_AGE, "pins": PINS},
