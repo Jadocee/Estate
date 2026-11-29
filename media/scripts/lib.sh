@@ -280,16 +280,36 @@ jellyfin_wait_healthy() {
 # file, to the size it had then and no more than 64 MiB. Jellyfin loads every
 # .dll in the tree, not only the plugin's own (PluginManager.cs,
 # TryGetPluginDlls), and reports the version the assembly itself declares.
+# Given a base, root's, the path below it is walked a directory at a time,
+# following no link either: a link in the middle, data or plugins replaced
+# by one, would have root read a tree Jellyfin does not load, and reads as
+# unreadable, so no pin matches it.
+#   plugin_assemblies <dir> [base]
 plugin_assemblies() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-}" <<'PY'
 import hashlib, os, stat, sys
 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 def kind(mode):
     return {stat.S_IFDIR: b"d", stat.S_IFCHR: b"c", stat.S_IFBLK: b"b", stat.S_IFIFO: b"p",
             stat.S_IFSOCK: b"s", stat.S_IFREG: b"f"}.get(stat.S_IFMT(mode), b"U")
+def walk_down(path, base):
+    rel = os.path.relpath(path, base)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        raise OSError("outside its base")
+    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    for part in ([] if rel == os.curdir else rel.split(os.sep)):
+        try:
+            down = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = down
+    return fd
 listed, summed = [], []
 try:
-    todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
+    if sys.argv[2]:
+        todo = [(walk_down(sys.argv[1], sys.argv[2]), b".")]
+    else:
+        todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
 except OSError:
     todo, listed = [], [b"? . "]
 while todo:
@@ -347,9 +367,28 @@ PY
 #   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll> <assemblies sha256>
 jellyfin_plugin() {
   local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7" assemblies="$8"
-  local dir="${plugins}/${name}_${version}" tmp got other=""
-  if [[ -f "${dir}/${dll}" && ! -L "${dir}" ]]; then
-    if [[ "$(plugin_assemblies "${dir}")" == "${assemblies}" ]]; then
+  local dir="${plugins}/${name}_${version}" tmp got other="" base="" at part link=""
+  local -a parts=()
+  # Below CONFIG_ROOT, Jellyfin's account owns every directory on the way,
+  # and could make one a link: each is looked at, none followed.
+  if [[ "${dir}" == "${CONFIG_ROOT%/}"/* ]]; then
+    base="${CONFIG_ROOT%/}"
+    at="${base}"
+    IFS=/ read -ra parts <<< "${dir#"${base}"/}"
+    for part in "${parts[@]}"; do
+      at+="/${part}"
+      if [[ -L "${at}" ]]; then link="${at}"; break; fi
+    done
+  elif [[ -L "${dir}" ]]; then
+    link="${dir}"
+  fi
+  if [[ -n "${link}" ]]; then
+    echo "FAIL  ${link} is a link, which Jellyfin's account could point at a tree Jellyfin does not load: nothing under it" \
+         "was read or installed. Make it a directory again, then sudo ./scripts/${0##*/}"
+    return 1
+  fi
+  if [[ -f "${dir}/${dll}" ]]; then
+    if [[ "$(plugin_assemblies "${dir}" "${base}")" == "${assemblies}" ]]; then
       echo "OK    the ${name} plugin ${version} is installed, its assemblies the pinned build's"
       return 0
     fi
