@@ -765,6 +765,47 @@ else
   skip "HTTPS checks: curl is not installed"
 fi
 
+# ---------------------------------------------------------------------------
+# What lan-only admits, asked from the Pi. Under Podman a connection from the
+# Pi to its own published 443 reaches Traefik from ${PI_LAN_IP} (observed),
+# where Docker gave it a bridge's address every route refused, and lan-only
+# admits it as it does the LAN, so these are asked here and not only by
+# client-check.sh. Homarr's MCP endpoints, their discovery documents and any
+# request carrying an API key are answered by Traefik itself, 418 from
+# homarr-refused on chain-internal, ahead of Homarr's route
+# (config/templates/traefik/dynamic/media.yaml.tmpl). The chain split itself,
+# lan-only against admin-only, still wants a LAN client: the Pi is one
+# address.
+# ---------------------------------------------------------------------------
+if [[ -z "${VM_MEDIA_HOST:-}" ]]; then
+  skip "Homarr's refused endpoints: VM_MEDIA_HOST is empty, so no media route is rendered"
+elif need curl; then
+  hr_pin=(--resolve "mediahub.${DOMAIN}:443:${PI_LAN_IP}")
+  hr_asked=0
+  hr_wrong=()
+  for hr_probe in "POST /api/mcp/oauth/register" "GET /.well-known/oauth-authorization-server" "GET / ApiKey"; do
+    read -r hr_method hr_path hr_key <<<"${hr_probe}"
+    hr_args=(-X "${hr_method}")
+    [[ "${hr_method}" == POST ]] && hr_args+=(-H 'Content-Type: application/json' -d '{"redirect_uris":["https://example.invalid/cb"]}')
+    [[ -n "${hr_key}" ]] && hr_args+=(-H "ApiKey: smoke-not-a-key")
+    code="$(http 8 -k "${hr_pin[@]}" "${hr_args[@]}" "https://mediahub.${DOMAIN}${hr_path}")"
+    hr_asked=$((hr_asked + 1))
+    [[ "${code}" == 418 ]] || hr_wrong+=("${hr_method} ${hr_path}${hr_key:+ with an ${hr_key} header} -> ${code}")
+  done
+  if (( ${#hr_wrong[@]} == 0 )); then
+    pass "Traefik refuses Homarr's MCP endpoints, discovery documents and API keys at mediahub.${DOMAIN} (418, ${hr_asked} asked from ${PI_LAN_IP})"
+  else
+    case "${hr_wrong[0]##* }" in
+      000) hr_why="nothing answered on ${PI_LAN_IP}:443" ;;
+      404) hr_why="no router matched, neither homarr-refused nor Homarr's route is loaded" ;;
+      403) hr_why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
+      302) hr_why="forward auth answered instead: homarr-refused is not loaded, so a signed-in session reaches Homarr's MCP endpoints and can make an API key" ;;
+      *)   hr_why="not Traefik's 418: homarr-refused is not loaded, or not ahead of Homarr's route" ;;
+    esac
+    bad "mediahub.${DOMAIN} answered ${hr_wrong[*]}: ${hr_why}"
+  fi
+fi
+
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then
   # Traefik creates acme.json empty at start and fills it on its first save, so
   # an empty file is ACME that has not yet reached Let's Encrypt (observed with
