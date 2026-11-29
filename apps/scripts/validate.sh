@@ -515,18 +515,21 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
                  " lost with a tmpfs, or kept where nothing backs them up")
 
 # ConvertX: the soffice every LibreOffice conversion runs, which waits on a
-# lock for the one before it. PUID runs it, so other accounts must be able to
-# execute it. Without the lock, conversions started together share one
-# profile, and all but one fail without a word.
+# lock for the one before it, under a time limit. PUID runs it, so other
+# accounts must be able to execute it. Without the lock, conversions started
+# together share one profile, and all but one fail without a word. Without
+# the limit, one that never ends holds the lock, and every later one waits.
 if readable(SOFFICE, "ConvertX runs it as PUID, and every document conversion fails", "755"):
     mode = os.stat(SOFFICE).st_mode
     if not mode & stat.S_IXOTH:
         fail(f"{SOFFICE} is mode {stat.S_IMODE(mode):04o}, which other accounts cannot execute. ConvertX runs it as"
              f" PUID, and every document conversion fails: chmod 755 {SOFFICE}")
     text = open(SOFFICE, encoding="utf-8", errors="replace").read()
-    if not text.startswith("#!/bin/sh\n") or not re.search(r'^exec flock /tmp/\S+ /usr/bin/soffice "\$@"$', text, re.M):
-        fail(f"{SOFFICE} is not a /bin/sh script ending in exec flock /tmp/<lock> /usr/bin/soffice \"$@\": LibreOffice"
-             " conversions started together share one profile, and all but one fail")
+    if not text.startswith("#!/bin/sh\n") or not re.search(
+            r'^exec flock /tmp/\S+ timeout --kill-after=\S+ \S+ /usr/bin/soffice "\$@"$', text, re.M):
+        fail(f"{SOFFICE} is not a /bin/sh script ending in exec flock /tmp/<lock> timeout --kill-after=<grace> <limit>"
+             " /usr/bin/soffice \"$@\": without the lock, LibreOffice conversions started together share one profile,"
+             " and all but one fail, and without the limit, one that never ends holds every later one")
 
 # And no secret in anything git holds: a value .env carries, pasted into a
 # stack file or a configuration.
