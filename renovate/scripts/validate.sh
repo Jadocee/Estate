@@ -215,90 +215,172 @@ fi
 # on Debian 13, else root, or passwordless sudo, each in an empty network
 # namespace, as the apps VM's validate.sh checks its own.
 nft_file="${work}/real/nftables/renovate.nft"
+: > "${work}/nft.json"
 if [[ ! -f "${nft_file}" ]]; then
   bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
   note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
-    nft_out="$(unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare --net)
   elif unshare -rn true 2>/dev/null; then
-    nft_out="$(unshare -rn nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare -rn)
   elif sudo -n true 2>/dev/null; then
-    nft_out="$(sudo -n unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(sudo -n unshare --net)
   else
-    nft_rc=200
+    scratch=()
+  fi
+  nft_rc=200
+  if (( ${#scratch[@]} )); then
+    nft_out="$("${scratch[@]}" nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
   fi
   case "${nft_rc}" in
     0) pass "the firewall parses (nft -c)" ;;
     200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
+  # The table as nft reads it, for the walk below, loaded in a scratch
+  # namespace beside a stand-in for a table another tool keeps on the VM, and
+  # the whole ruleset listed before the file and after it: the walk holds the
+  # file to its own table.
+  if [[ "${nft_rc}" -eq 0 ]]; then
+    printf 'table inet other {\n  chain output {\n    type filter hook output priority filter; policy accept;\n    counter\n  }\n}\n' \
+      > "${work}/other.nft"
+    "${scratch[@]}" sh -c 'nft -f "$2" && nft -j list ruleset > "$3" && nft -f "$1" &&
+      nft -j list ruleset > "$4" && nft -j list table inet renovate' sh "${nft_file}" "${work}/other.nft" \
+      "${work}/before.json" "${work}/after.json" > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
+  fi
 fi
 
-# What the rendered table must say, in the order it must say it. The apps
-# VM walks its table over every flow. This one has three chains of a few
-# rules, held to their text and order: the one service in is SSH from the
-# Pi and the admin range, nothing is forwarded, and the account Renovate
-# runs as, by its UID, reaches the resolvers' 53, then nothing at home,
-# then HTTPS, then nothing, while every other account passes.
-if [[ -f "${nft_file}" ]]; then
-  rules="$(STACK_UID="${STACK_UID}" python3 -I - "${nft_file}" <<'RULES'
-import os, re, sys
-text = open(sys.argv[1]).read()
-out = []
-def chain(name):
-    m = re.search(r"chain %s \{(.*?)\n  \}" % name, text, re.S)
-    if not m:
-        return None
-    rules, held = [], ""
-    for l in m.group(1).splitlines():
-        l = l.strip()
-        if not l or l.startswith("#"):
-            continue
-        # A rule nft reads across lines, a set's elements broken after a comma.
-        held = (held + " " + l).strip() if held else l
-        if not held.endswith(","):
-            rules.append(held)
-            held = ""
-    return rules
-inp, fwd, outp = chain("input"), chain("forward"), chain("output")
-if inp is None or fwd is None or outp is None:
-    print("FAIL the rendered table lacks its input, forward or output chain")
-    sys.exit()
-if not inp[0].startswith("type filter hook input priority filter; policy drop;"):
-    out.append("FAIL the input chain's policy is not drop")
-accepts = [l for l in inp[1:] if re.search(r"\baccept\b", l)]
-allowed = (r"ct state established,related accept", r"iif lo accept", r"ip protocol icmp icmp type \{",
-           r"icmpv6 type \{", r"udp sport 67 udp dport 68 accept",
-           r'iifname "[^"]+" ip saddr @ssh_from tcp dport 22 accept')
-for l in accepts:
-    if not any(re.match(a, l) for a in allowed):
-        out.append("FAIL the input chain accepts more than SSH from the Pi and the admin range: " + l)
-if not any(re.match(allowed[-1], l) for l in inp):
-    out.append("FAIL the input chain has no SSH accept for the Pi and the admin range, so setup would lock itself out")
-if not fwd[0].startswith("type filter hook forward priority filter; policy drop;"):
-    out.append("FAIL the forward chain's policy is not drop, and nothing on this VM routes")
-for l in fwd[1:]:
-    if re.search(r"\baccept\b", l):
-        out.append("FAIL the forward chain accepts something: " + l)
-uid = os.environ["STACK_UID"]
-want = [r"type filter hook output priority filter; policy accept;",
-        r"ct state established,related accept",
-        r"meta skuid != %s accept$" % re.escape(uid),
-        r'oifname "[^"]+" ip daddr @resolvers meta l4proto \{ tcp, udp \} th dport 53 accept',
-        r"meta nfproto ipv6 counter drop",
-        r"ip daddr @private counter drop",
-        r"tcp dport 443 accept",
-        r"counter drop"]
-got = [re.sub(r' comment "[^"]*"$', "", l) for l in outp]
-if len(got) != len(want) or not all(re.match(w, g) for w, g in zip(want, got)):
-    out.append("FAIL the output chain is not, in order: %s" % " | ".join(want))
-print("\n".join(out) if out else "OK the firewall admits SSH from the Pi and the admin range alone, forwards nothing, "
-      "and gives UID %s the resolvers' 53 and HTTPS to the internet, after refusing home" % uid)
-RULES
-)" || rules="FAIL the check of the table's rules stopped on the error above"
-  report "the check of the table's rules" "${rules}"
+# --- the firewall, walked ---------------------------------------------------
+# That nft reads the file says nothing of what it does, so the table it
+# listed above is walked as the kernel evaluates it, through the walk the
+# VMs share (../tools/nftwalk.py): every chain on a hook sees each new
+# connection, the first verdict in each decides, else its policy, and a drop
+# in any is final. In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, and
+# nothing else but the ICMP types the input chain lists, with its policy
+# drop. Nothing is forwarded. Out: every account as before but the one
+# Renovate runs as, by its UID, which reaches DNS_SERVERS' 53, then HTTPS on
+# the internet over IPv4, and never home. Renovate runs on pasta, so its
+# containers' connections are that account's own sockets, and no bridge of
+# its own reaches the forward hook. Every address and port the table names
+# is walked at its edges, and a rule the walk cannot read fails rather than
+# passing unread. And the file is held to its own table: firewall.sh loads
+# it whole, so another table in it would take effect unwalked.
+if [[ -s "${work}/nft.json" ]]; then
+  fwwalk="$(STACK_UID="${STACK_UID}" STACK_TOOLS="${STACK_TOOLS}" python3 -I - "${work}/nft.json" \
+            "${work}/before.json" "${work}/after.json" "${nft_file}" <<'FWWALK'
+import os, sys
+sys.path.insert(0, os.environ["STACK_TOOLS"])
+from nftwalk import named_tables, DHCP, HOME, LISTED, Table, Walk, alone, edges, flows_for, home, ip, net
+env, out = os.environ, []
+def fail(msg): out.append("FAIL " + msg)
+lan_if = env["LAN_IF"]
+vm, pi = ip(env["VM_RENOVATE_HOST"]), ip(env["PI_LAN_IP"])
+admin = net(env["ADMIN_SUBNET"], strict=False)
+resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
+account = int(env["STACK_UID"])
+
+host = Table(sys.argv[1], "table inet renovate", fail)
+for hook in sorted(set(host.hooks) - {"input", "forward", "output"}):
+    fail(f"table inet renovate has a chain on the {hook} hook, which the walk does not model")
+for hook in ("input", "forward", "output"):
+    if hook not in host.hooks:
+        fail(f"table inet renovate has no chain on the {hook} hook")
+for chain in host.hooks.get("input", []) + host.hooks.get("forward", []):
+    if chain.get("policy", "accept") != "drop":
+        fail(f"table inet renovate's {chain['hook']} chain {chain['name']} has the policy"
+             f" {chain.get('policy', 'accept')}, so whatever no rule names passes")
+
+if not out:
+    named, flows, others = flows_for((host,))
+    lan = net(f"{vm}/24", strict=False)
+    near = [pi, *sorted(resolvers), lan.network_address + 1, vm - 1, vm + 1, admin.network_address,
+            admin.broadcast_address, lan.broadcast_address - 1, ip("1.1.1.1"), ip("8.8.8.8")]
+    v4 = sorted(a for a in named if a.version == 4)
+    sources = [a for a in dict.fromkeys(near + v4) if a != vm]
+    targets = [a for a in dict.fromkeys(near + v4 + sorted(a for h in HOME for a in edges(h[0], h[-1]))) if a != vm]
+    w = Walk()
+
+    # The VM's input: SSH from the Pi and ADMIN_SUBNET on LAN_IF, DHCP's
+    # answer and the ICMP listed, and nothing else to this VM, from the LAN.
+    v6 = [ip("fe80::1"), ip("fd00::1"), ip("2606:4700:4700::1111"), *sorted(a for a in named if a.version == 6)]
+    for src in sources + list(dict.fromkeys(v6)):
+        for proto, sport, dport in flows + others[src.version]:
+            if (proto, sport, dport) == DHCP or (proto, dport) in LISTED:
+                continue
+            ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
+            w.expect(host, "pass" if ssh else "drop", "input",
+                     "SSH from the Pi and ADMIN_SUBNET" if ssh else "nothing else from the LAN reaches this VM",
+                     lan_if, src, None, vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
+    for src in (pi, admin.network_address):
+        w.expect(host, "drop", "input", "SSH on LAN_IF alone", "wg0", src, None, vm, "tcp", 40000, 22)
+
+    # The VM routes nothing.
+    for src in sources:
+        for dst in (lan.network_address + 1, ip("1.1.1.1")):
+            for proto, sport, dport in flows + others[4]:
+                w.expect(host, "drop", "forward", "this VM routes nothing", lan_if, src, lan_if, dst, proto, sport,
+                         dport)
+
+    # The VM's output: every account but Renovate's as before, and Renovate's,
+    # by its UID, to DNS_SERVERS' 53, then HTTPS on the internet, and never
+    # home.
+    for uid in (0, 1000, account):
+        for dst in targets + [ip("2606:4700:4700::1111")]:
+            for proto, sport, dport in flows + others[dst.version]:
+                if uid != account:
+                    want, label = "pass", "every other account's traffic passes"
+                elif dst.version == 6:
+                    want, label = "drop", "Renovate's account has no IPv6"
+                elif dst in resolvers and dport == 53 and proto in ("tcp", "udp"):
+                    want, label = "pass", "Renovate's account to DNS_SERVERS' 53"
+                elif home(dst):
+                    want, label = "drop", "Renovate's account never home"
+                elif not dst.is_global:
+                    continue
+                else:
+                    want = "pass" if (proto, dport) == ("tcp", 443) else "drop"
+                    label = "Renovate's account to HTTPS" if want == "pass" else "Renovate's account to nothing past HTTPS"
+                w.expect(host, want, "output", label, None, vm if dst.version == 4 else ip("fe80::2"), lan_if, dst,
+                         proto, sport, dport, uid=uid)
+
+    if w.wrong():
+        fail(f"the table decides {w.wrong()} of {w.total} walked flows against its model:")
+        out.extend(w.report())
+    else:
+        out.append(f"OK the table holds its model, walked over {w.total} flows. In come SSH from the Pi and"
+                   " ADMIN_SUBNET and the ICMP listed, alone. Nothing is routed. UID"
+                   f" {account} reaches DNS_SERVERS and HTTPS on the internet, never home, and every other"
+                   " account passes")
+
+# The file holds its own table and nothing else, in its text as well: a
+# table made and deleted within it leaves the namespace above as it found
+# it, and on the VM would delete a table of that name.
+own = "inet renovate"
+beside, touched = alone(own, sys.argv[2], sys.argv[3])
+named, flushes = named_tables(sys.argv[4])
+others = sorted(named - {own})
+if flushes:
+    fail(f"table {own}'s file flushes the whole ruleset: on the VM that empties every other table")
+if others:
+    fail(f"table {own}'s file names table {', '.join(others)} beside its own: one made and deleted there"
+         " leaves this check's namespace as it found it, and on the VM deletes that table")
+if beside:
+    fail(f"table {own}'s file defines table {', '.join(beside)} beside it: firewall.sh would load it, and"
+         " nothing here walks it")
+if touched:
+    fail(f"table {own}'s file flushes, deletes or adds to table {', '.join(touched)}, standing here for"
+         " another tool's: firewall.sh would do the same to it")
+if not beside and not touched and not others and not flushes:
+    out.append(f"OK table {own}'s file holds that table alone, names no other, and leaves the tables beside it as"
+               " it found them")
+print("\n".join(out))
+FWWALK
+)" || fwwalk+="${nl}FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
+  report "the walk of the firewall" "${fwwalk}"
+else
+  note "the firewall was NOT walked against its model: nft did not list it in a scratch namespace"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------

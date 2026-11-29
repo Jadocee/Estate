@@ -186,3 +186,20 @@ references to section 8 read here. New records go at the end.
    necessary", exit 0 after 48 seconds, 86 pins read and 3 updates proposed,
    the Postgres 19 majors the estate holds. Not run: on this VM, or against
    GitHub.
+
+9. **Run on 2026-11-30**, as the owner asked that every gap fixable here be
+   fixed: `validate.sh` walks the firewall rather than reading its text and
+   order (docs/gaps.md, item 5). The table as nft lists it, loaded in a
+   scratch namespace beside a stand-in for another tool's, is walked by the
+   estate's `tools/nftwalk.py`, the walk the apps and personal VMs use, over
+   29804 flows: SSH from the Pi and the admin range on `LAN_IF` passes and
+   nothing else in does, nothing is forwarded, and UID 2000 reaches the
+   resolvers' 53 and HTTPS on the internet and never home, while every
+   other account passes. The file is held to its own table, in its text as
+   well. Run on the fixture: 17 OK, no FAIL. Then on seven copies of the
+   template, each broken once, and each failed, naming what it broke: SSH
+   from anywhere (53 flows wrong), HTTPS accepted before home is refused
+   (152), `tcp dport { 80, 443 }` for the account (16), port 8080 accepted
+   in (57), the forward chain's policy `accept`, `table inet f2b-table`
+   made and deleted, and the account's IPv6 drop removed (4). Not run: on
+   this VM.
