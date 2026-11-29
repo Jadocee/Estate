@@ -137,8 +137,9 @@ echo "Previous tree kept at ${aside}."
 # docker_temp_server_start). Dispatcharr's entrypoint starts its server, then
 # makes the database and migrates it under set -e (v0.34.1,
 # docker/entrypoint.sh), and a load that overlaps the migration takes the
-# container down with it. One transaction, so a load that fails commits
-# nothing. Then a restart, so Dispatcharr serves nothing it read from the
+# container down with it. One transaction, the schema emptied first, so a
+# load that fails commits nothing and leaves the migrated database as it
+# was. Then a restart, so Dispatcharr serves nothing it read from the
 # empty database. A unit is installed only while its profile is on: one that
 # is off is run once instead, as its unit would run it, and removed after
 # the load, which leaves the database ready for the day it is on.
@@ -157,7 +158,25 @@ restore_pg() {
     (( ++tries < 60 )) || { echo "FAIL ${container} never settled: ${probe[*]}" >&2; exit 1; }
     sleep 5
   done
-  pm exec -i "${container}" pg_restore --clean --if-exists --single-transaction "$@" < "${dump}" ||
+  # Into an emptied schema, in one transaction with the emptying: --clean
+  # drops only what the dump names, so a table a newer release added that
+  # refers to one the dump makes again stops the load, as 0.33.0's
+  # accounts_userappdata (migration 0008) did a 0.32.0 dump's accounts_user.
+  # Emptied, the schema takes the dump whole, and the app's next start
+  # migrates it forward. A lock the running app holds fails the load in two
+  # minutes rather than holding it. The dump is made SQL in full before psql
+  # reads a line, so a dump pg_restore cannot read whole loads nothing.
+  # shellcheck disable=SC2016  # the container's shell expands "$@"
+  pm exec -i "${container}" sh -c 'f="$(mktemp)" || exit 1
+    if pg_restore --clean --if-exists -f "$f"; then
+      { printf "SET client_min_messages = warning;\nSET lock_timeout = '"'"'2min'"'"';\nDROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n"; cat "$f"; } |
+        psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$@" >/dev/null
+      rc=$?
+    else
+      rc=1
+    fi
+    rm -f "$f"
+    exit "$rc"' sh "$@" < "${dump}" ||
     { echo "FAIL $(basename "${dump}") did not load, and none of it was committed" >&2; exit 1; }
   if ${unit}; then stack_restart "${service}"; else pm rm -f "${container}" >/dev/null; fi
   echo "postgres: $(basename "${dump}") restored"

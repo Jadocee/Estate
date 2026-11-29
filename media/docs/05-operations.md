@@ -224,14 +224,13 @@ while that stands `backup.sh` refuses and `make smoke` says so: a restore that
 stopped part-way is finished by running it again, and its half-restored tree
 never becomes the newest archive.
 
-An archive restores under the pins it was taken with. A Dispatcharr dump
-from before a move may not load under the new release: 0.33.0 adds a table
-that refers to the accounts, which a 0.32.0 dump cannot drop and make
-again, so its load stops, commits nothing and fails the restore, naming the
-dump (AGENTS.md section 7). Check out the commit the archive was taken
-under, which `git log --oneline -- stacks/vpn.yaml` lists, restore, then
-check the branch out again and `make update`, which migrates it
-(2026-10-24).
+A dump from before a move restores under the new release. Each loads into
+its database's schema emptied first, in the one transaction with the load,
+and the app's next start migrates it forward: a dump from Dispatcharr's
+release before last, which once stopped on a table the release after it
+added, loaded under the pin and was migrated with its account and channel
+kept (2026-11-30, docs/records.md). A dump that does not load commits
+nothing, and fails the restore naming the dump.
 
 Dispatcharr's recordings are in no archive, so a restore leaves them in the
 tree moved aside, and Dispatcharr starts with none. Before removing that tree,
