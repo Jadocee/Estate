@@ -43,13 +43,15 @@ export function recentFrom(day) {
 }
 
 /**
- * Opens a partner's budget and finds its IOU account.
+ * Opens a partner's budget and finds its IOU account: open and on budget, as
+ * converge holds it, so nothing is read from or written to one the household
+ * closed or took off budget.
  * @returns {Promise<{syncId: string, iouId: string}>}
  */
 export async function openIou(p) {
   const { syncId } = await openBudget(p.budget, p.e2ePassword);
-  const iou = (await api.getAccounts()).find((x) => x.name === iouName(p) && !x.offbudget);
-  if (!iou) throw new Error(`${p.name}'s budget has no on-budget account ${iouName(p)}: make household`);
+  const iou = (await api.getAccounts()).find((x) => x.name === iouName(p) && !x.offbudget && !x.closed);
+  if (!iou) throw new Error(`${p.name}'s budget has no open, on-budget account ${iouName(p)}: make household`);
   return { syncId, iouId: iou.id };
 }
 

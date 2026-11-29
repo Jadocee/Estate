@@ -433,7 +433,7 @@ make settle
 | `Actual refused HOUSEHOLD_TOKEN` | the bot's session is gone: `actual-bot` was disabled or deleted in Actual, or `account.sqlite` came back from an older backup | section 3, step 3 |
 | `no budget named "..." is open to the bot` | the budget was renamed, or its owner took the bot's access away | correct `HOUSEHOLD_<X>_BUDGET`, or grant access again (section 3, step 4) |
 | `cannot open the budget "...": ... encrypted` | its owner turned on end-to-end encryption | set `HOUSEHOLD_<X>_E2E_PASSWORD`, or turn it off (section 3, Privacy) |
-| `... has no on-budget account IOU ...` or `... has no category group Shared` | the account or group was renamed, closed or deleted | `make household`, which reports what is in its way |
+| `... has no open, on-budget account IOU ...` or `... has no category group Shared` | the account or group was renamed, closed or deleted | `make household`, which reports what is in its way |
 | `another run has held ... household.lock` | a run by hand outlasted the five-minute wait, or one is stuck | `../tools/stack.sh . podman ps` for a `personal-household-run-*` container |
 | `personal-actual is exited` (or `starting`, `unhealthy`) | Actual is down. The job never starts it | `make up` |
 | `... shares changed during this run` (note) | someone edited the payer's budget mid-run | nothing: the next run copies it |

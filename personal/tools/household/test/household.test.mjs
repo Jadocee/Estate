@@ -835,6 +835,118 @@ test('a split made by hand, with a line into the IOU account, is copied as a rul
   assert.doesNotMatch(r.out, /^SET/m);
 });
 
+test('a split with a third line added by hand is copied by its IOU line alone', async () => {
+  await headroom(150);
+  // 50% kept, 30% the partner's, and 20% put by hand into a category of its
+  // own: one share, whatever else the split holds, carrying line 1's
+  // category, and every line stamped.
+  let b = await open(A);
+  await b.import('A Everyday', [{ date: day(2), amount: -10000, payee_name: 'KMART', imported_id: 'a40' }]);
+  await api.sync();
+  b = await open(A);
+  const a40 = parentOf(await b.rows('A Everyday'), 'a40');
+  const transfer = (await api.getPayees()).find((p) => p.transfer_acct === b.id('IOU Bob')).id;
+  const line = (fields) => ({ id: crypto.randomUUID(), account: a40.account, date: a40.date, cleared: true, is_child: true, parent_id: a40.id, ...fields });
+  await b.batch({
+    added: [line({ amount: -5000, category: b.category('Household'), payee: a40.payee, sort_order: 0 }),
+      line({ amount: -3000, payee: transfer, notes: "Bob's share", sort_order: -1 }),
+      line({ amount: -2000, category: b.category('Groceries'), payee: a40.payee, sort_order: -2 })],
+    updated: [{ id: a40.id, is_parent: true, category: null }],
+  });
+  await api.sync();
+  let r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Alice's budget: gave 3 split lines an import ID/);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: 1 added, 0 changed, 0 deleted/);
+  assert.match(r.out, /OK {4}IOU Bob and IOU Alice agree/);
+  quiet(r.out);
+  b = await open(A);
+  assert.deepEqual(parentOf(await b.rows('A Everyday'), 'a40').subtransactions.map((t) => t.imported_id), ['a40#1', 'a40#2', 'a40#3']);
+  b = await open(B);
+  assert.deepEqual((await b.copies('IOU Alice')).filter((t) => t.notes === 'Alice paid: Kmart').map((t) => [t.amount, b.categoryName(t.category), t.notes]),
+    [[-3000, 'Household', 'Alice paid: Kmart']]);
+  r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /^SET/m);
+});
+
+test('two IOU legs in one purchase are copied as two shares', async () => {
+  await headroom(150);
+  let b = await open(A);
+  await b.import('A Everyday', [{ date: day(2), amount: -9000, payee_name: 'WOOLWORTHS METRO', imported_id: 'a50' }]);
+  await api.sync();
+  b = await open(A);
+  const a50 = parentOf(await b.rows('A Everyday'), 'a50');
+  const transfer = (await api.getPayees()).find((p) => p.transfer_acct === b.id('IOU Bob')).id;
+  const line = (fields) => ({ id: crypto.randomUUID(), account: a50.account, date: a50.date, cleared: true, is_child: true, parent_id: a50.id, ...fields });
+  await b.batch({
+    added: [line({ amount: -3000, category: b.category('Household'), payee: a50.payee, sort_order: 0 }),
+      line({ amount: -4000, payee: transfer, notes: "Bob's share", sort_order: -1 }),
+      line({ amount: -2000, payee: transfer, notes: "Bob's share", sort_order: -2 })],
+    updated: [{ id: a50.id, is_parent: true, category: null }],
+  });
+  await api.sync();
+  let r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Alice's shares in Bob's IOU Alice: 2 added, 0 changed, 0 deleted/);
+  assert.match(r.out, /OK {4}IOU Bob and IOU Alice agree/);
+  quiet(r.out);
+  b = await open(A);
+  const legs = (await b.rows('IOU Bob')).filter((t) => t.transfer_id);
+  b = await open(B);
+  const copies = (await b.copies('IOU Alice')).filter((t) => t.notes === 'Alice paid: Woolworths Metro');
+  assert.deepEqual(copies.map((t) => [t.amount, b.categoryName(t.category)]).sort((x, y) => x[0] - y[0]), [[-4000, 'Household'], [-2000, 'Household']]);
+  for (const t of copies) {
+    assert.equal(legs.find((l) => l.id === t.imported_id.split(':')[2])?.amount, -t.amount, 'each copy names its own leg');
+  }
+  r = await job(['mirror']);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /^SET/m);
+});
+
+test('an IOU account closed or taken off budget is refused by name, and nothing is copied', async () => {
+  await headroom(150);
+  for (const [fields, said] of [[{ closed: true }, /IOU Bob is closed: reopen it in Actual/],
+    [{ offbudget: true }, /IOU Bob is off budget, which the model cannot use/]]) {
+    await open(A);
+    const iou = (await api.getAccounts()).find((x) => x.name === 'IOU Bob');
+    await api.updateAccount(iou.id, fields);
+    await api.sync();
+    let r = await job(['converge', '--check']);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, said);
+    const before = await (async () => { const b = await open(B); return (await b.copies('IOU Alice')).length; })();
+    r = await job(['mirror']);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /Alice's budget has no open, on-budget account IOU Bob: make household/);
+    const b = await open(B);
+    assert.equal((await b.copies('IOU Alice')).length, before, 'nothing copied while the account is unusable');
+    await open(A);
+    await api.updateAccount(iou.id, Object.fromEntries(Object.keys(fields).map((k) => [k, false])));
+    await api.sync();
+    r = await job(['converge', '--check']);
+    assert.equal(r.code, 0, r.out);
+  }
+});
+
+test('two budgets of one name are refused by name, and the job opens neither', async () => {
+  await headroom(150);
+  await lib.send('create-budget', { budgetName: B });
+  await api.sync();
+  const twin = (await api.getBudgets()).filter((x) => x.state === 'remote' && x.name === B && x.groupId !== syncId[B]);
+  assert.equal(twin.length, 1, 'the second budget named as B reached the server');
+  await lib.send('close-budget');
+  let r = await job(['balance']);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /2 budgets open to the bot are named "Household test B": rename all but one in Actual/);
+  r = await job(['mirror']);
+  assert.equal(r.code, 1, r.out);
+  assert.doesNotMatch(r.out, /added|changed|deleted/);
+  await lib.send('delete-budget', { id: twin[0].id, cloudFileId: twin[0].cloudFileId });
+  r = await job(['balance']);
+  assert.equal(r.code, 0, r.out);
+});
+
 test('the model is still whole after all of it', async () => {
   const r = await job(['converge', '--check']);
   assert.equal(r.code, 0, r.out);
