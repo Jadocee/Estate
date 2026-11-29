@@ -100,11 +100,14 @@ for row in "${APPS_DATABASES[@]}"; do
 done
 echo "profiles when archived: ${archived:-none}; every database they need is there"
 
-# The restore below gives every tree to PUID:PGID, which is right only while
-# every tree belonged to that account: a tree that did not is one some
-# container writes as another, and the restore would lock it out.
-python3 - "${scratch}/OWNERS" <<'OWNERS'
-import sys
+# The restore below gives every file to PUID:PGID, which is right only while
+# every file belonged to that account: one that did not is something a
+# container writes as another, or a copy made by hand as root, and the
+# restore would change its owner without a word. OWNERS names the account
+# and each tree's owner, and config.tar records every file's, so both are
+# held to the account, and a stranger fails the drill by name.
+python3 -I - "${scratch}/OWNERS" "${scratch}/config.tar" <<'OWNERS'
+import sys, tarfile
 lines = open(sys.argv[1]).read().splitlines()
 account = lines[0].split()[1] if lines and lines[0].startswith("account ") else None
 if account is None:
@@ -114,9 +117,20 @@ for line in others:
     owner, mode, path = line.split(" ", 2)
     print(f"FAIL {path} belonged to {owner}, not the stack's account {account}: restore.sh would give it to"
           " PUID:PGID", file=sys.stderr)
-if others:
+strangers, count = [], 0
+with tarfile.open(sys.argv[2]) as archive:
+    for member in archive:
+        count += 1
+        if f"{member.uid}:{member.gid}" != account:
+            strangers.append(f"{member.name} ({member.uid}:{member.gid})")
+for name in strangers[:10]:
+    print(f"FAIL config.tar holds {name}, not the stack's account {account}'s: restore.sh would give it to"
+          " PUID:PGID", file=sys.stderr)
+if len(strangers) > 10:
+    print(f"FAIL and {len(strangers) - 10} more files of other owners in config.tar", file=sys.stderr)
+if others or strangers:
     sys.exit(1)
-print(f"owners: every tree belonged to {account}")
+print(f"owners: every tree, and all {count} entries in config.tar, belonged to {account}")
 OWNERS
 tar -tf "${scratch}/config.tar" >/dev/null || { echo "FAIL config.tar does not list" >&2; exit 1; }
 

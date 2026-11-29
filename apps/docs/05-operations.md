@@ -91,7 +91,9 @@ backup. Each archive holds:
   files.
 - `config/static` as it ran, an edit not yet committed included.
 - `PROFILES` and `OWNERS`, the record the drill holds the archive to: the
-  profiles that were on, and the owner of each tree.
+  profiles that were on, and the owner of each tree. The drill holds every
+  file `config.tar` records to that owner too, as the restore gives each to
+  `PUID:PGID`, and names any other's.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
