@@ -4567,4 +4567,7 @@ model `COMPOSE_FILE` starts.
   - qBittorrent's and Sonarr's new builds, each from an empty `/config` as
     the fixture's account: healthy in 2 and 17 seconds, no error logged.
   - FlareSolverr rebuilt on Chromium 156.0.8078.114-1~deb12u1: ready in 2
-    seconds. The certificate test of 2026-11-27 was not run again.
+    seconds. The certificate test of 2026-11-27, run again on 2026-11-30
+    with Chromium and ChromeDriver 156.0.8078.114: a plain page and a
+    trusted one loaded, a forged certificate was refused with
+    `ERR_CERT_AUTHORITY_INVALID`, and solving took 25 tasks at most.
