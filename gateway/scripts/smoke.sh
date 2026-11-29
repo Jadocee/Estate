@@ -2477,6 +2477,40 @@ ROUTERPY
   fi
 fi
 
+# ---------------------------------------------------------------------------
+# The router's exported configuration (docs/05-router.md §11). Only its own UI
+# exports it, by hand after a change, so nothing else notices an export never
+# made or gone stale: a note for either, at 90 days. A plaintext export there
+# holds the router's admin credentials and the WAN login in the clear, which
+# backup.sh leaves out with a warning every night: a failure here. The
+# directory is backup.sh's own, under BACKUP_DEST or its default.
+# ---------------------------------------------------------------------------
+rx_dir="${BACKUP_DEST:-/srv/backup/gateway}/router"
+rx_newest=""
+rx_plain=()
+for rx_f in "${rx_dir}"/*; do
+  [[ -f "${rx_f}" ]] || continue
+  if [[ "${rx_f}" != *.age ]]; then
+    rx_plain+=("${rx_f##*/}")
+  elif [[ -z "${rx_newest}" || "${rx_f}" -nt "${rx_newest}" ]]; then
+    rx_newest="${rx_f}"
+  fi
+done
+if (( ${#rx_plain[@]} )); then
+  bad "${rx_dir} holds a router export in the clear, its admin credentials and WAN login readable: ${rx_plain[*]}. Encrypt it to BACKUP_AGE_RECIPIENT, then delete it (docs/05-router.md §11)"
+fi
+if [[ -z "${rx_newest}" ]]; then
+  note "no encrypted router export in ${rx_dir}, so no backup holds the router's configuration: export it by hand (docs/05-router.md §11)"
+else
+  rx_days=$(( ($(date +%s) - $(stat -c %Y "${rx_newest}")) / 86400 ))
+  if (( rx_days > 90 )); then
+    note "the newest router export, ${rx_newest##*/}, is ${rx_days} days old: export the router's configuration again if anything changed since (docs/05-router.md §11)"
+  else
+    rx_clear=", and none is kept in the clear"
+    (( ${#rx_plain[@]} )) && rx_clear=""
+    pass "the newest router export, ${rx_newest##*/}, is ${rx_days} days old${rx_clear}"
+  fi
+fi
 
 # ---------------------------------------------------------------------------
 # The public record. Nothing here creates it but the optional DDNS updater,
