@@ -631,6 +631,7 @@ stack_account_prepare() {
   fi
   rm -f -- "${candidate}"
   chown -R "${account}:" "${home}/.config"
+  stack_conf_refuse_undone "${conf}" "${home}/.config/containers/containers.conf.d" ""
 }
 
 # Podman's settings as the estate gives them: the containers' resolvers,
@@ -680,4 +681,50 @@ stack_host_prepare() {
     echo "Podman's settings: ${conf}."
   fi
   rm -f -- "${candidate}"
+  stack_conf_refuse_undone "${conf}" "${conf%/*}" "${conf##*/}"
+}
+
+# Podman reads each .conf in a containers.conf.d in byte order, after the
+# file beside it, and a later one wins key by key: one sorting after the
+# estate's could undo the firewall driver, the containers' resolvers, their
+# sysctls, the journal for logs or the proxy kept out, and nothing would say
+# so, as Docker's daemon.json once refused a key that contradicted the
+# design. The host step refuses each such key, naming its file. One that
+# sets a key to the estate's own value, or sets a key the estate leaves
+# alone, is left be. Rootful, the drop-ins after 50-selfhost.conf. Rootless,
+# every drop-in of the account's, read after its containers.conf.
+#   stack_conf_refuse_undone <the estate's file> <drop-in directory> <the estate's name there, or "">
+stack_conf_refuse_undone() {
+  local undone
+  undone="$(python3 -I - "$1" "$2" "$3" <<'PY'
+import os, sys, tomllib
+own_path, drop_ins, own_name = sys.argv[1:4]
+with open(own_path, "rb") as f:
+    own = tomllib.load(f)
+try:
+    names = sorted(n for n in os.listdir(os.fsencode(drop_ins)) if n.endswith(b".conf"))
+except FileNotFoundError:
+    names = []
+for name in names:
+    if own_name and name <= os.fsencode(own_name):
+        continue
+    path = os.path.join(os.fsencode(drop_ins), name).decode(errors="replace")
+    try:
+        with open(path, "rb") as f:
+            later = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        print(f"{path}: cannot be read as TOML ({e}), and Podman would refuse it too")
+        continue
+    for table, keys in own.items():
+        for key, value in keys.items():
+            got = (later.get(table) or {}).get(key)
+            if got is not None and got != value:
+                print(f"{path}: [{table}] {key} = {got!r}, where the estate's is {value!r}")
+PY
+)" || return 1
+  [[ -z "${undone}" ]] && return 0
+  echo "Podman reads these after the estate's settings, ${1}, and they undo what the stacks rest on:" >&2
+  printf '%s\n' "${undone}" | sed 's/^/  /' >&2
+  echo "Take those keys out, or the files, then run this step again (the estate's docs/podman.md)." >&2
+  return 1
 }

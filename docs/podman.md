@@ -158,6 +158,12 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   Docker copied none, and a Dozzle hub run from a shell with `HTTPS_PROXY`
   set dialled that proxy for its agent (observed). Every host's Podman
   settings turn that off, so a container has what its unit gives it.
+- **The estate's Podman settings are not undone unsaid.** Podman reads each
+  `.conf` in `containers.conf.d` in byte order, a later one winning key by
+  key (observed on Podman 5.4.2), so the host step refuses each key of the
+  estate's that a drop-in read after its own sets otherwise, naming the
+  file, and on a rootless VM each of the account's own drop-ins
+  ([tools/podman.sh](../tools/podman.sh), `stack_conf_refuse_undone`).
 - **Every image names its registry.** Docker read a short name as Docker
   Hub's, and Debian's Podman sets no registry to search, so it refuses one:
   Uptime Kuma's build stopped at its `FROM` (observed). Every pin, and every
