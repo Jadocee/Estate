@@ -57,6 +57,9 @@ services:
       # is the only time it reads it. Readable by every account, as git
       # checks it out: unreadable by 977, SearXNG stops at start.
       - ../config/static/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      # Read for its existence alone, the limiter off: without it SearXNG
+      # warns at each start that it is missing.
+      - ../config/static/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     ports:
       - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8080:8080
     # Every search asks the engines, and every thumbnail is fetched through
@@ -64,9 +67,12 @@ services:
     networks:
       - direct
     # /healthz answers without asking any engine, so a search site that is
-    # down or refusing this address does not mark SearXNG unhealthy.
+    # down or refusing this address does not mark SearXNG unhealthy. Its
+    # X-Real-IP, from 127.0.0.1, which SearXNG trusts, spares the error each
+    # start logged for a first request with no forwarding header
+    # (searx/botdetection/trusted_proxies.py).
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--header", "X-Real-IP: 127.0.0.1", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
