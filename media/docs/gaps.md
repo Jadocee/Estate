@@ -400,21 +400,38 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     direction forward. The file section 6 prints holds one address in that
     set and no such rule, so the run of 6.0.6 stands for it, read and not
     run (section 8).
-28. **A restore that fails after moving `CONFIG_ROOT` aside leaves the
+28. ~~**A restore that fails after moving `CONFIG_ROOT` aside leaves the
     half-restored tree in its place**, and the next backup, nightly or
     `make backup`, archives it as the newest, which the drill then checks
     and the prune counts. The gateway's `restore.sh` records an unfinished
     restore in `/var/lib/gateway-restore/unfinished` and refuses a backup
     while it stands. This directory's does not. Found closing item 13.
     The lock keeps a backup from running beside a restore, not after one
-    that failed.
-29. **`plugin_assemblies` and `jellyfin_plugin` follow a link in the middle
+    that failed.~~
+    **Closed**: from 2026-11-30 `restore.sh` records an unfinished restore
+    in `/var/lib/selfhost-media/restore-unfinished` before it moves
+    `CONFIG_ROOT` aside, keeping the line a failed one left, and removes it
+    once the stack is back with its databases loaded. While it stands,
+    `backup.sh` refuses and `make smoke` fails, as on the personal VM. Run:
+    the mark written by the step as `restore.sh` holds it, twice over, kept
+    both restores' lines, and `backup.sh` with it in place refused, exit 1,
+    and wrote nothing (docs/records.md, its record of that day). Not run: a
+    whole restore that fails part-way.
+29. ~~**`plugin_assemblies` and `jellyfin_plugin` follow a link in the middle
     of the path** to a plugin's directory: `data` or `plugins` replaced by a
     link would have them read, as root, a tree Jellyfin may not load. The
     whole-directory check of item 16 opens `jellyfin`, `data` and `plugins`
     without following one and fails such a link by name, daily in
     `make smoke`, and the install writes as Jellyfin's account, but
-    `jellyfin-sso.sh --check` run alone passes it.
+    `jellyfin-sso.sh --check` run alone passes it.~~
+    **Closed**: from 2026-11-30 `jellyfin_plugin` looks at each directory
+    below `CONFIG_ROOT` on the way to a plugin and fails one that is a link,
+    naming it, reading and installing nothing under it, and
+    `plugin_assemblies`, given that base, opens each without following a
+    link, so a link there matches no pin. Run on a scratch tree: with
+    `data` replaced by a link to a copy, the check before passed and this
+    one failed naming `data`, and with the plugin's own directory a link it
+    named that (docs/records.md, its record of that day).
 30. ~~**A container can open a published port at `VM_MEDIA_HOST`.** Docker
     DNATs a connection from any bridge to the VM's own address, forwards it
     to the app's bridge and accepts it there. The forward chain accepted the

@@ -4607,4 +4607,15 @@ model `COMPOSE_FILE` starts.
     stopped at start on Seerr. Jellystat 1.1.12 without `NET_RAW` made its
     19 tables in its PostgreSQL 18.7, which ran as `PUID` with every
     capability dropped.
+  - An unfinished restore recorded (item 28). The step that writes the
+    mark, as `restore.sh` holds it, run twice over a scratch state file,
+    kept both restores' lines, the newer first. `backup.sh` with the mark in
+    place said "A restore has not finished", exited 1 and made nothing in
+    `BACKUP_DEST`.
+  - No link followed on the way to a plugin (item 29). On a scratch tree
+    holding a plugin at its pin, the check passed. With `data` replaced by
+    a link to a copy of the tree, the check as it was passed and the new
+    one failed naming `data`, and the hash through the link, given its
+    base, matched no pin. With the plugin's own directory a link, the new
+    check named it.
   Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.

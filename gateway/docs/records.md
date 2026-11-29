@@ -3600,11 +3600,19 @@ again on Chromium 156.0.8078.114 (media/docs/records.md).
 
 **Fixed, by directory.** The apps VM: its gaps items 14, 22, 23 and 27
 closed and 17 narrowed. The personal VM: 23, 24, 26 and 30 closed, and 7,
-8 and 19 narrowed, with `make monica-root` new. The media VM: 4 and 17
-closed and 44 narrowed. Renovate's VM: 5 closed, its firewall walked by
-`tools/nftwalk.py` as the apps VM's is. The walk's `named_tables` holds
-each VM firewall file's own text to its table. Here, items 27 and 30
-narrowed:
+8 and 19 narrowed, with `make monica-root` new. The media VM: 4, 17, 28
+and 29 closed and 44 narrowed. Renovate's VM: 5 closed, its firewall
+walked by `tools/nftwalk.py` as the apps VM's is. The walk's
+`named_tables` holds each VM firewall file's own text to its table. Here,
+item 47 closed and items 27 and 30 narrowed:
+- **The estate's Podman settings held** (docs/gaps.md, item 47). In the
+  Pi's test host image, Podman 5.4.2 took `log_driver` from a drop-in
+  sorting after `50-selfhost.conf` over the estate's, and not from the same
+  file sorting before it, nor from a `.bak`. The host step's new check, on
+  scratch drop-ins, refused a later one setting `firewall_driver` to
+  iptables and a broken one, naming each, passed one repeating the
+  estate's value and one setting another key, and refused an account's
+  drop-in giving the containers other resolvers.
 - **Squid's repeated logs** (docs/gaps.md, item 27). Podman 5.4.2's Quadlet
   generator, run dry over a unit for Squid, writes `podman run ... --replace
   --rm` and a stop that removes the container, so each start of the unit

@@ -1053,7 +1053,7 @@ docs/records.md. The rest are AGENTS.md's.
     WireGuard, keepalived's failover with the standby, the DMZ's VLAN, the
     PID limits, and every service on arm64. `make setup` then `make smoke` on
     the Pi is the proof of each.
-47. **Nothing refuses an operator's Podman settings read after the
+47. ~~**Nothing refuses an operator's Podman settings read after the
     estate's.** Podman reads every file in `containers.conf.d` in order, and
     one after `50-selfhost.conf` can undo a key of it: the firewall driver,
     the containers' resolvers, `default_sysctls` or the journal for logs.
@@ -1061,7 +1061,18 @@ docs/records.md. The rest are AGENTS.md's.
     the design (§5, the row on the estate's Podman settings). An undone key
     shows only where a check happens to look: `make smoke` fails a relay in
     front of the ports and another holder of the LAPI's port, and names
-    nothing else.
+    nothing else.~~
+    **Closed**: from 2026-11-30 the host step refuses each key of the
+    estate's that a `.conf` drop-in read after `50-selfhost.conf` sets
+    otherwise, naming the file and the key, and on a rootless VM each one
+    of the account's drop-ins, read after its `containers.conf`
+    (`stack_conf_refuse_undone`, `tools/podman.sh`). One that sets a key to
+    the estate's value, or a key the estate leaves alone, is left be. Run:
+    Podman 5.4.2 took a later drop-in's `log_driver` over the estate's, and
+    not an earlier one's nor a `.bak`'s, and the check refused the later
+    drop-in undoing `firewall_driver`, a broken one and an account's
+    drop-in giving other resolvers, and passed the rest (docs/records.md,
+    its record of that day).
 48. **The Pi's own probe of a `lan-only` route passes now, and nothing
     uses that.** Under Podman a connection from the Pi to its own published
     port keeps `${PI_LAN_IP}` (observed), which `lan-only` admits, where
