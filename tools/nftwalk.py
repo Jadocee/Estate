@@ -5,6 +5,7 @@ directory on sys.path. Standard library only.
 """
 import ipaddress
 import json
+import re
 
 ip, net = ipaddress.ip_address, ipaddress.ip_network
 
@@ -301,6 +302,26 @@ def tables_of(path):
         if kind != "metainfo":
             held.setdefault(f"{body['family']} {body['name' if kind == 'table' else 'table']}", []).append(node)
     return held
+
+
+# A statement naming a table: table, add, create, delete, destroy or flush
+# table, with its family, which is ip where none is written.
+NAMED_TABLE = re.compile(r"(?:^|[;{}\s])(?:(?:add|create|delete|destroy|flush)\s+)?table\s+"
+                         r"(?:(ip|ip6|inet|arp|bridge|netdev)\s+)?([A-Za-z_][A-Za-z0-9_.-]*)")
+FLUSH_RULESET = re.compile(r"(?:^|[;{}\s])flush\s+ruleset\b")
+
+
+def named_tables(path):
+    """Each table a file's own statements name, by family and name, and
+    whether one flushes the whole ruleset. A table made and then deleted in
+    the file leaves a scratch namespace as it found it, so only the text
+    shows it would delete a table of that name on the host."""
+    names, flushes = set(), False
+    for line in open(path):
+        line = line.split("#", 1)[0]
+        flushes = flushes or bool(FLUSH_RULESET.search(line))
+        names.update("%s %s" % (m.group(1) or "ip", m.group(2)) for m in NAMED_TABLE.finditer(line))
+    return names, flushes
 
 
 def alone(own, before_path, after_path):

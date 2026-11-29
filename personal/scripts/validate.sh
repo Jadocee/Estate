@@ -583,10 +583,10 @@ if [[ -s "${work}/nft.json" && -s "${work}/netns.json" ]]; then
   fwwalk="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
             PERSONAL_PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
             python3 -I - "${work}/nft.json" "${work}/netns.json" "${work}/before.json" "${work}/after.json" \
-            "${work}/ns-before.json" "${work}/ns-after.json" <<'FWWALK'
+            "${work}/ns-before.json" "${work}/ns-after.json" "${nft_file}" "${netns_file}" <<'FWWALK'
 import os, sys
 sys.path.insert(0, os.environ["STACK_TOOLS"])
-from nftwalk import DHCP, HOME, LISTED, Table, Walk, alone, edges, flows_for, home, ip, net
+from nftwalk import named_tables, DHCP, HOME, LISTED, Table, Walk, alone, edges, flows_for, home, ip, net
 env, out = os.environ, []
 def fail(msg): out.append("FAIL " + msg)
 lan_if = env["LAN_IF"]
@@ -749,17 +749,29 @@ if not out:
                    " exceptions alone, and the internal networks nothing out. No neighbour on an outward network"
                    " reaches another, nothing crosses networks, and an undeclared bridge reaches nothing")
 
-for own, before, after in (("inet personal", sys.argv[3], sys.argv[4]),
-                           ("inet personal_netns", sys.argv[5], sys.argv[6])):
+for own, before, after, raw in (("inet personal", sys.argv[3], sys.argv[4], sys.argv[7]),
+                                ("inet personal_netns", sys.argv[5], sys.argv[6], sys.argv[8])):
     beside, touched = alone(own, before, after)
+    # A table made and deleted within the file leaves the namespace above as
+    # it found it, and on the VM would delete a table of that name, such as
+    # fail2ban's, so the file's own text is held to its table too.
+    named, flushes = named_tables(raw)
+    others = sorted(named - {own})
+    if flushes:
+        fail(f"table {own}'s file flushes the whole ruleset: on the VM that empties netavark's table and every"
+             " other")
+    if others:
+        fail(f"table {own}'s file names table {', '.join(others)} beside its own: one made and deleted there"
+             " leaves this check's namespace as it found it, and on the VM deletes that table")
     if beside:
         fail(f"table {own}'s file defines table {', '.join(beside)} beside it: firewall.sh would load it, and"
              " nothing here walks it")
     if touched:
         fail(f"table {own}'s file flushes, deletes or adds to table {', '.join(touched)}, standing here for"
              " netavark's own: firewall.sh would do the same to it")
-    if not beside and not touched:
-        out.append(f"OK table {own}'s file holds that table alone, and leaves the tables beside it as it found them")
+    if not beside and not touched and not others and not flushes:
+        out.append(f"OK table {own}'s file holds that table alone, names no other, and leaves the tables beside it as"
+                   " it found them")
 print("\n".join(out))
 FWWALK
 )" || fwwalk+=$'\n'"FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
