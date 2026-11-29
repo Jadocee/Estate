@@ -64,6 +64,9 @@ unmonitored:
   # block requires: VM_HOSTS
   recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
+  # block requires: VM_PERSONAL_HOST
+  ghostfolio-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  # end block
 
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
 # every monitor below, by group, in this order. Kuma serves it without a login,

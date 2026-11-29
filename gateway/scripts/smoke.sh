@@ -806,6 +806,41 @@ elif need curl; then
   fi
 fi
 
+# Ghostfolio's token sign-in, POST /api/v1/auth/anonymous, signs in as any
+# account whose security token is given, around the account's own Authentik
+# sign-in. Traefik answers it itself, 418 from ghostfolio-refused on
+# chain-internal, in any case and with or without a trailing slash, as
+# Express matches it (config/templates/traefik/dynamic/personal.yaml.tmpl).
+# The probes carry no session, so were the refusal gone, forward auth would
+# stop them before Ghostfolio.
+if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
+  skip "Ghostfolio's refused token sign-in: VM_PERSONAL_HOST is empty, so no personal route is rendered"
+elif need curl; then
+  gf_pin=(--resolve "wealth.${DOMAIN}:443:${PI_LAN_IP}")
+  gf_asked=0
+  gf_wrong=()
+  for gf_probe in "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous"; do
+    read -r gf_method gf_path <<<"${gf_probe}"
+    gf_args=(-X "${gf_method}")
+    [[ "${gf_method}" == POST ]] && gf_args+=(-H 'Content-Type: application/json' -d '{}')
+    code="$(http 8 -k "${gf_pin[@]}" "${gf_args[@]}" "https://wealth.${DOMAIN}${gf_path}")"
+    gf_asked=$((gf_asked + 1))
+    [[ "${code}" == 418 ]] || gf_wrong+=("${gf_method} ${gf_path} -> ${code}")
+  done
+  if (( ${#gf_wrong[@]} == 0 )); then
+    pass "Traefik refuses Ghostfolio's token sign-in at wealth.${DOMAIN} (418, ${gf_asked} asked from ${PI_LAN_IP})"
+  else
+    case "${gf_wrong[0]##* }" in
+      000) gf_why="nothing answered on ${PI_LAN_IP}:443" ;;
+      404) gf_why="no router matched, neither ghostfolio-refused nor Ghostfolio's route is loaded" ;;
+      403) gf_why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
+      302) gf_why="forward auth answered instead: ghostfolio-refused is not loaded, so a signed-in household member can sign in as any account whose token they hold" ;;
+      *)   gf_why="not Traefik's 418: ghostfolio-refused is not loaded, or not ahead of Ghostfolio's route" ;;
+    esac
+    bad "wealth.${DOMAIN} answered ${gf_wrong[*]}: ${gf_why}"
+  fi
+fi
+
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then
   # Traefik creates acme.json empty at start and fills it on its first save, so
   # an empty file is ACME that has not yet reached Let's Encrypt (observed with
@@ -2441,6 +2476,7 @@ ROUTERPY
     done <<<"${routercheck}"
   fi
 fi
+
 
 # ---------------------------------------------------------------------------
 # The public record. Nothing here creates it but the optional DDNS updater,

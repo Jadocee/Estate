@@ -5860,6 +5860,45 @@ for method, path, header, refused in (
         problems.append("%s is refused by router %s: Homarr's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
+# with any account's token around Authentik (auth.controller.ts at 3.101.0),
+# and NestJS on Express takes its route in any case and with a trailing
+# slash. Each request below must be taken on wealth.${DOMAIN} by a router on
+# noop@internal, and Ghostfolio's own pages, API and sign-in by none.
+folio_host = "wealth.%s" % domain
+for method, path, refused in (
+        ("POST", "/api/v1/auth/anonymous", True), ("POST", "/API/V1/Auth/Anonymous", True),
+        ("POST", "/api/v1/auth/anonymous/", True), ("GET", "/api/v1/auth/anonymous", True),
+        ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
+        ("GET", "/api/v1/health", False), ("GET", "/api/v1/auth/oidc", False),
+        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False)):
+    if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
+        break
+    what = "%s %s on %s" % (method, path, folio_host)
+    winner, why = taken({"host": folio_host, "path": path, "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Ghostfolio's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: the token sign-in signs in around "
+                        "Authentik with any account's token" % (what, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
+                        % (what, winner[0]))
+
+# The routes whose URLs carry a sign-in's session token, Actual's
+# /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
+# log, so no token of theirs reaches the log, its archive or the off-box copy.
+for name in ("actual", "ghostfolio"):
+    if not os.environ.get("VM_PERSONAL_HOST"):
+        break
+    key = next((k for k in http["routers"] if k.rsplit("@", 1)[0] == name), None)
+    if key is None:
+        problems.append("no router %s, whose URLs carry a sign-in's session token" % name)
+    elif (http["routers"][key].get("observability") or {}).get("accesslogs") is not False:
+        problems.append("router %s writes an access log, and its sign-in's session token reaches the log, its "
+                        "archive and Vector's copies with it: observability.accessLogs false" % name)
+
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here
 # reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
 # redirects to them. A router on noop@internal must take each, whatever its
