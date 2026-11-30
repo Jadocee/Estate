@@ -4680,3 +4680,59 @@ model `COMPOSE_FILE` starts.
     at most with the banner's rule.
   Not run: on this VM, or a recording through Valkey's Celery queue.
 
+- **The download side declared and converged, on 2026-11-30**, as the
+  owner asked for downloading ready to go. On a test host's Docker,
+  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
+  Lidarr and Bookshelf, and FlareSolverr's upstream image, in one holder's
+  network namespace as gluetun holds them, every name on its loopback, one
+  `/data`, and qBittorrent seeded as `seed.sh` seeds it, `wg0` aside.
+  - With Forms required and no account, each app's `/` sent a browser to
+    its login, `/initialize.json` too, and a sign-in with any name failed,
+    so the first visit the install page described could not happen. Each
+    took a login through `config/host` with its API key, and Radarr 7 then
+    signed in with its form's `rememberMe=true`, answering 400 to `on`.
+    While it had none, each refused any change to its host settings.
+  - Each \*arr's qBittorrent client takes qBittorrent's API key, and each
+    tested it as it saved it. Their own default categories are
+    `tv-sonarr`, `radarr`, `lidarr` and `readarr`, Bookshelf's in
+    Readarr's `musicCategory`.
+  - Prowlarr 3.1.0 fetched its definitions only through the test host's
+    proxy, the Internet Archive's among them, `internetarchive`, v11.
+  - From empty, the converge set every login, the four categories, each
+    root folder and client, Prowlarr's four applications and the indexer,
+    each tested as it saved it, and `--check` then passed 35 checks.
+    Prowlarr's FlareSolverr proxy failed its test, FlareSolverr's browser
+    having no way out here, and the rest went on. Saved without its test,
+    the proxy passed the check.
+  - Planted through each app's API as a hand in its UI would make them, each
+    reported and then put back: Sonarr's client sending to `tv-sonarr`,
+    Radarr's holding a wrong API key, which only Radarr's own test found,
+    Sonarr copying instead of hardlinking, Lidarr's root folder gone,
+    qBittorrent's `music` saving elsewhere and its automatic management off,
+    and Prowlarr's Bookshelf application at the wrong port. A login changed
+    in Lidarr and an indexer made in Prowlarr's UI were noted and left
+    alone.
+  - An indexer declared was made and tagged, and dropped from the file was
+    removed. Bookshelf then refused the same name again, "Should be
+    unique": it still held the first copy, whose sync had outlasted
+    Prowlarr's wait, so Prowlarr's removal missed it. The converge now
+    removes such copies, and follows Prowlarr's sync to its end, which
+    took two minutes and 45 seconds for three indexers and four \*arrs.
+  - With `books` off, Prowlarr's Bookshelf application was removed, and
+    made again with it on.
+  - Radarr searched Night of the Living Dead, 1968, through the Internet
+    Archive: 78 releases, 65 of them naming no quality, which Radarr's
+    widest profile, Any, rejects as Unknown, and the larger of the rest
+    rejected for size and disk space. It grabbed a 1080p one, and
+    qBittorrent held it in `movies`, at `/data/torrents/movies`, under
+    automatic torrent management. A Trip to the Moon, 1902, came back with
+    16, the first of them a trailer at 1080p and the next five Unknown.
+  - `downloads.sh --expected` refused twelve faults planted in the file,
+    each named, and passed it as shipped and with a private tracker
+    declared as it should be.
+  Not run: on this VM, through gluetun's tunnel, against a private
+  tracker, a download completing and imported, or FlareSolverr's test
+  with a way out. When archive.org's searches timed out through the test
+  host's proxy, Prowlarr held the indexer back, and Radarr its copy,
+  "blocked till" a time "due to failures", for a minute at first and
+  longer after each failure, and a search came back empty meanwhile.

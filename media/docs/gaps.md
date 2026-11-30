@@ -727,3 +727,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     here: the stack's own services on their units, heal's repair of a member
     stranded otherwise, gluetun's tunnel and health, and the GPU.
     `make setup` then `make smoke` on the VM is the proof of each.
+49. **The download side has not run on this VM** (2026-11-30). Its converge
+    ran on the pinned images in one network namespace as gluetun's, with the
+    internet through a test host's proxy rather than the tunnel: from empty,
+    against changes planted as each UI would make them, and through a search
+    and grab of a film the Internet Archive holds (section 8). Not run here:
+    a private tracker, an indexer through FlareSolverr, whose browser had no
+    way out, and a download completing and imported. `make setup`, then
+    `make smoke`, on the VM is the proof of each.
