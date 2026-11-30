@@ -1483,6 +1483,7 @@ BUILT = {
     "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
               "the npm registry's monaco-editor"),
     "bazarr": ("images/bazarr", {}, None, None),
+    "dispatcharr": ("images/dispatcharr", {}, None, None),
     "flaresolverr": ("images/flaresolverr", {}, None, None),
 }
 for name in sorted(set(BUILT) - set(services)):

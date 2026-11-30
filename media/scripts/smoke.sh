@@ -260,7 +260,7 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
     # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.33.0).
-    for server in Postgres:5432 uWSGI:5656 Redis:6379 Daphne:8001; do
+    for server in Postgres:5432 uWSGI:5656 Valkey:6379 Daphne:8001; do
       probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
         && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}): post-rules.txt does not refuse it, or gluetun did not apply the file" \
         || pass "Dispatcharr's ${server%:*} is loopback only"
@@ -492,12 +492,12 @@ if profile_on homarr; then
     bad "a probe on media_ingress cannot reach Homarr, so the Pi's 443 check has no control"
   fi
   if probe media_apps "wget -q -T 5 -O /dev/null http://homarr:7575/api/health/live"; then
-    # Redis's protected mode answers DENIED, never PONG, off loopback.
+    # Valkey's protected mode answers DENIED, never PONG, off loopback.
     probe media_apps "printf 'PING\r\n' | nc -w 3 homarr 6379 | grep -q PONG" \
-      && bad "Homarr's Redis answers on media_apps" \
-      || pass "Homarr's Redis refuses media_apps"
+      && bad "Homarr's Valkey answers on media_apps" \
+      || pass "Homarr's Valkey refuses media_apps"
   else
-    bad "a probe on media_apps cannot reach Homarr, so the Redis check has no control"
+    bad "a probe on media_apps cannot reach Homarr, so the Valkey check has no control"
   fi
 fi
 

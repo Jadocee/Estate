@@ -891,7 +891,7 @@ class Homarr:
 
 
 # --- bootstrap ---------------------------------------------------------------------
-# The CLI prints the password and then never exits (an open Redis handle), so
+# The CLI prints the password and then never exits (an open Valkey handle), so
 # it is stopped once the line is read. As PUID, so SQLite's journal stays
 # Homarr's account's.
 def reset_password():

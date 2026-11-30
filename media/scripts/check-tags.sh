@@ -53,12 +53,13 @@ done
 
 # An image built here (images/, media-<service>:<tag> in its stack) is
 # checked by the release its Dockerfile's upstream stage builds from, which
-# validate.sh holds its tag to.
+# validate.sh holds its tag to, and by any other stage it takes from a
+# registry, Valkey's among them.
 {
   grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
     grep -vE '^media-[a-z0-9-]+:'
-  sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*$/\1/p' images/*/Dockerfile 2>/dev/null
+  sed -nE 's#^FROM[[:space:]]+((docker\.io|ghcr\.io)/[^[:space:]]+)[[:space:]]+AS[[:space:]]+[a-z0-9-]+[[:space:]]*$#\1#p' images/*/Dockerfile 2>/dev/null
 } |
   sort -u |
 python3 -c '
@@ -87,6 +88,7 @@ WITH = {
     "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
                                  " images/tdarr/Dockerfile the Monaco release its page asks for",
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
+    "ghcr.io/dispatcharr/dispatcharr": "move the media-dispatcharr tag in stacks/vpn.yaml with it",
     "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
 }
 

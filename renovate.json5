@@ -175,6 +175,15 @@
       prBodyNotes: ["Fetch in media/images/tdarr/Dockerfile the Monaco release its page asks for."],
     },
     {
+      matchPackageNames: ["ghcr.io/dispatcharr/dispatcharr"],
+      prBodyNotes: ["media/images/dispatcharr/Dockerfile purges this release's Redis packages and has docker/uwsgi.ini start valkey-server in Redis's place: its build fails when that line moves."],
+    },
+    {
+      matchPackageNames: ["docker.io/valkey/valkey"],
+      matchFileNames: ["media/images/**"],
+      prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],
+    },
+    {
       description: "Held, as each check-tags.sh holds it: a Postgres major is a pg_upgrade once there is data, not a tag.",
       matchPackageNames: ["postgres", "docker.io/library/postgres"],
       matchUpdateTypes: ["major"],

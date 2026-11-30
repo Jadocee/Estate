@@ -49,7 +49,7 @@ trap 'rm -rf "${stage}" "${archive}.partial"' EXIT
 mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
 # Directories whose contents are caches, logs or regenerated on demand, as
-# Homarr's Redis dump is: widget caches, log history and sessions with the
+# Homarr's Valkey dump is: widget caches, log history and sessions with the
 # integrations (packages/redis at v2.15.0). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed at
