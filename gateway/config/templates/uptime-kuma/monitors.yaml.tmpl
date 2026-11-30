@@ -73,9 +73,14 @@ unmonitored:
 # naming each monitor, its type and whether it is up, never a URL or a
 # heartbeat's message (Kuma 2.5.12), to anything that reaches Kuma: through
 # Traefik only chain-admin's administrators, on gw_edge every container there.
+# Its look is the admin dashboard's liquid glass, drawn by status-page.css
+# beside this file, in light or dark as each visitor's system asks (auto, or
+# light or dark for one alone).
 status_page:
   slug: gateway
   title: Gateway
+  theme: auto
+  stylesheet: status-page.css
 
 monitors:
   traefik:

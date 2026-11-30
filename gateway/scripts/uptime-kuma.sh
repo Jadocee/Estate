@@ -12,9 +12,9 @@
 # the file, so a rename in the UI is renamed back rather than duplicated. A
 # monitor without the tag was made by hand and is left alone. A declared one
 # paused in the UI stays paused: the file decides what exists, the UI what is
-# watched today. The status page is the one at the declared slug: its title and
-# which monitors it lists, by group, are the file's, and its look is the UI's.
-# A page at any other slug is left alone.
+# watched today. The status page is the one at the declared slug: its title,
+# which monitors it lists, by group, and its look, the theme and the stylesheet
+# the file names, are the file's. A page at any other slug is left alone.
 #
 #   (none)      converge
 #   --check     compare only, and change nothing. What make smoke runs.
@@ -104,7 +104,31 @@ if pages:
         sys.exit("status_page's slug %r is not lower-case letters and digits joined by single hyphens" % slug)
     if not title:
         sys.exit("status_page has no title")
-    page = {"slug": slug, "title": title}
+    # Its look: auto follows each visitor's system, light or dark. The
+    # stylesheet is a file beside this one, and Kuma puts it in every
+    # visitor's page, so it may name no address: a browser would fetch each,
+    # from wherever it points. CSS reads function and at-rule names in any
+    # case, and decodes a backslash escape anywhere, so u\72l( is url(: an
+    # escape outside a comment is refused outright.
+    theme, sheet, css = str(pages[0].get("theme") or "auto"), str(pages[0].get("stylesheet") or ""), ""
+    if theme not in ("auto", "light", "dark"):
+        sys.exit("status_page's theme %r is not auto, light or dark" % theme)
+    if sheet:
+        path = os.path.join(tree, sheet)
+        if os.path.basename(sheet) != sheet or not sheet.endswith(".css") or not os.path.isfile(path):
+            sys.exit("status_page's stylesheet %r is not a .css file beside it" % sheet)
+        css = open(path, encoding="utf-8").read()
+        bare = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        if "\\" in bare:
+            sys.exit("%s carries a backslash escape, which can spell url( or an address the check cannot read: "
+                     "write it out" % sheet)
+        asks = re.search(r"(?i)(?:url|src|image|image-set)\(|@import", bare)
+        if asks:
+            sys.exit("%s names an address with %s: every visitor's browser would fetch it. Draw it with CSS alone"
+                     % (sheet, asks.group(0)))
+    page = {"slug": slug, "title": title, "theme": theme, "stylesheet": sheet or None}
+    if mode == "input":
+        page["css"] = css
 
 # Each VM's COMPOSE_PROFILES as this .env records it, by the group its
 # monitors are in. A profile is only ever one VM's: read against another's,
@@ -353,9 +377,10 @@ async function main() {
             () => must("deleteMonitor", m.id, false));
     }
 
-    // The status page lists every declared monitor under its group, and shows
-    // no URL, tag or certificate. Which groups and monitors it shows is read
-    // from Kuma's own public answer, as the dashboard reads it.
+    // The status page lists every declared monitor under its group, shows no
+    // URL, tag or certificate, and looks as the file says. Which groups and
+    // monitors it shows is read from Kuma's own public answer, as the
+    // dashboard reads it.
     const page = input.status_page;
     if (page) {
         // In the order declared: the keys above arrive sorted.
@@ -385,11 +410,13 @@ async function main() {
             if (config.title !== page.title) stale.push("title");
             if (!same(have.map((g) => [g.name, g.ids]), want.map((g) => [g.name, g.ids]))) stale.push("monitors");
             if (have.some((g) => g.urls) || config.showTags || config.showCertificateExpiry) stale.push("what it shows");
+            if (config.theme !== page.theme || (config.customCSS || "") !== page.css) stale.push("look");
             if (stale.length) {
                 await change("the status page " + page.slug + " differs: " + stale.join(", "),
                     "updated the status page " + page.slug + ": " + stale.join(", "),
                     () => must("saveStatusPage", page.slug, {
-                        ...config, slug: page.slug, title: page.title, showTags: false, showCertificateExpiry: false,
+                        ...config, slug: page.slug, title: page.title, theme: page.theme, customCSS: page.css,
+                        showTags: false, showCertificateExpiry: false,
                         analyticsType: config.analyticsType ?? null,
                         domainNameList: Array.isArray(config.domainNameList) ? config.domainNameList : [],
                     }, config.icon || "", want.map((g) => ({
