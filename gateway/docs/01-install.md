@@ -4,7 +4,7 @@
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown $USER: /opt/selfhost
-git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost   # the whole estate, of which the Pi's part is gateway/
+git clone https://github.com/Jadocee/Estate.git /opt/selfhost   # the whole estate, of which the Pi's part is gateway/
 cd /opt/selfhost/gateway
 make setup
 ```

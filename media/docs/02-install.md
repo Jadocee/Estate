@@ -73,7 +73,7 @@ And qui's, for the `qui` profile: the route `qui.${DOMAIN}` on
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set media tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/media
 cp .env.example .env && chmod 600 .env

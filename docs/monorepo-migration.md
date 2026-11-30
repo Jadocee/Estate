@@ -140,7 +140,7 @@ this repository first, or `MONOREPO_URL=` naming an address it can reach.
 
 ```bash
 sudo install -d -o "$USER" -g "$USER" /opt/selfhost
-git clone --branch dev https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --branch dev https://github.com/Jadocee/Estate.git /opt/selfhost
 /opt/selfhost/tools/migrate.sh gateway --dry-run
 /opt/selfhost/tools/migrate.sh gateway
 ```
@@ -168,8 +168,8 @@ Unbound are recreated.
   from it: `make reload` in `/opt/gateway` or `/opt/<vm>`, or `make up` and
   `make schedule` in `/opt/standby`, which rewrite the units back.
 - **On GitHub**, once `dev` carries this repository: archive the four old
-  repositories, each with a notice in its README pointing here. To rename
-  this one `selfhost`, first rename or delete the older `Jadocee/selfhost`,
-  which holds that name. GitHub then redirects the old address, and each
-  host's remote can be moved at leisure:
-  `git -C /opt/selfhost remote set-url origin https://github.com/Jadocee/selfhost.git`.
+  repositories, each with a notice in its README pointing here. This one was
+  renamed from `Jadocee/selfhost-gateway` to `Jadocee/Estate`, and GitHub
+  redirects the old address, so each host's remote can be moved at leisure:
+  `git -C /opt/selfhost remote set-url origin https://github.com/Jadocee/Estate.git`.
+  A redirect holds only until another repository takes the old name.

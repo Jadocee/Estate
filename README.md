@@ -50,16 +50,16 @@ carries another's configuration.
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 
 # the Pi
-git clone https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone https://github.com/Jadocee/Estate.git /opt/selfhost
 
 # the Zero, if there is one: standby/, with tools/, the scripts the hosts share
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set standby tools
 
 # each VM: <dir> is media, apps, personal or renovate, with tools/, the
 # scripts the hosts share, among them the one that pulls or builds the
 # images made here
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set <dir> tools
 ```
 
