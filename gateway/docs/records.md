@@ -3684,3 +3684,39 @@ closed by change, 14 by change and decision, and 5, 11, 19, 25, 26, 28,
 
 **Left open.** The rest of each directory's gaps need hardware or a
 service only the house has, or upstream, as each item says.
+
+## 7ap. Valkey in Redis's place, and the dashboards in liquid glass: what was run, 2026-11-30
+
+The owner asked on 2026-11-30 for Valkey instead of Redis, and for the
+dashboards' look and use reworked in a liquid glass design. Redis was left
+in two images, both the media VM's, and each now carries Valkey 9.2.1 in
+its place (media/docs/records.md, its record of that day). Authentik has
+used none since 2025.10 (§5), and the personal VM's Ghostfolio already
+used Valkey.
+
+- **Homepage, the admin dashboard** (§5, the row on liquid glass). Homepage
+  v2.8.0, the pin, on the gateway fixture's rendered configuration, with
+  stand-ins for what its tiles ask: small HTTP servers at each tool's
+  address, Uptime Kuma's status page among them, sample CrowdSec and update
+  summaries where the timers write theirs, and Podman's container list,
+  health filters and stats on its socket. In Chromium at 1440 by 900 and
+  as an iPhone 14, dark and light: every pane glass over the field, rows of
+  equal height, statuses and gauges lit, and quick launch a glass sheet over
+  a veiled page. With less transparency, more contrast and less motion
+  emulated: opaque panes, no backdrop filter, no orbs, firm edges. Two
+  findings shaped the file: Homepage paints `html`, `body` and `#__next`
+  unlayered after it, so the field moved to the root, and it reads
+  `useEqualHeights` only at start, sizing a card to its row less 0.5rem, so
+  the card's margin is 0.5rem. `make validate` passed the stylesheet, which
+  names no address but the banner and holds no backslash.
+- **Homarr, the household's dashboard.** The image built with Valkey, on a
+  test board made as `homarr.sh` makes them: its six tiles, the calendar
+  and the costs notebook, the banner uploaded and the stylesheet set as the
+  custom theme, 13,433 characters with the banner's rule. The same views,
+  and Ctrl+K's search. The canvas Homarr zooms gave the scaled lengths a
+  declaration of their own inside it, and Homarr's red and orange accents
+  became the board's violet and coral.
+
+Not run: on the Pi or the media VM, or in Safari, where `backdrop-filter`
+needs its prefix, written beside each.
+

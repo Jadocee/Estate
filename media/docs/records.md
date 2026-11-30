@@ -4655,3 +4655,28 @@ model `COMPOSE_FILE` starts.
     either order with the same result. `make validate` failed Dispatcharr
     without the mount and with `DATA_ROOT/media` beside it, each named.
   Not run: on this VM, or a real recording.
+- **Valkey in Redis's place, and Homarr in liquid glass, on 2026-11-30**,
+  as the owner asked, with the round of the gateway's docs/records.md,
+  section 7ap. On a test host's Docker, removed afterwards:
+  - Redis 8.8.4, the version Homarr's image copied in, wrote a dump of RDB
+    format 14, and Valkey 9.2.1 refused it: "Can't handle RDB format
+    version 14", then exited. So Homarr's Valkey writes `valkey.rdb`.
+  - Homarr's image built with Valkey 9.2.1's server and client in place of
+    Redis's, under the stack's flags with a Redis dump planted in
+    `/appdata/redis`: healthy in 9 seconds, `valkey-server` running as
+    `PUID` from `/app/valkey.conf`, `server_name:valkey`, three keys
+    written by Homarr, the planted dump left unread. Another container got
+    `DENIED` from its protected mode. A key written, saved and the
+    container restarted was there after, in `valkey.rdb`, `PUID`'s.
+  - Dispatcharr's image built with Redis's two packages purged and Valkey's
+    server and client in `/usr/bin`, `ldd` finding every library on Ubuntu
+    26.04's glibc 2.43. Run with the stack's environment: the web answered
+    in 15 seconds and the API 200, uWSGI spawned `valkey-server` as `PUID`,
+    both Celery workers answered `inspect ping`, two nodes online, Daphne
+    listened, and Valkey held 19 keys, Celery's results, bindings and
+    heartbeats among them. `dpkg` listed no Redis package.
+  - `check-tags.sh` read the Valkey stage of both Dockerfiles and found it
+    current, and `make validate` passed the stylesheet, 13,441 characters
+    at most with the banner's rule.
+  Not run: on this VM, or a recording through Valkey's Celery queue.
+

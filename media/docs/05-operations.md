@@ -160,7 +160,7 @@ keeps ([the estate's section 6](../../AGENTS.md)):
   it. Until a backup passes again, what changed since the newest archive is
   in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  Dispatcharr's recordings made before 2026-11-30, Homarr's Redis dump, the
+  Dispatcharr's recordings made before 2026-11-30, Homarr's Valkey dump, the
   live database files and `rendered/`, which every `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
@@ -458,8 +458,8 @@ in `/srv/docker/data/media/<app>/config` and mounted `/mnt/hdd1/media` at
 7. `make setup`, then `make smoke`.
 
 Two things from the old stack are gone on purpose: Dragonfly, because
-Dispatcharr's all-in-one image runs its own Redis, and Wizarr, whose
+Dispatcharr's all-in-one image runs its own cache, and Wizarr, whose
 invitations made local Jellyfin accounts outside Authentik. The gateway's
-`make invite` replaces it, and the old `wizarr` directory is not copied.
-The accounts it made are local, with no second factor: once their owners
-can sign in through Authentik, delete them in Jellyfin's Dashboard, Users.
+`make invite` replaces it, and the old `wizarr` directory is not copied. The
+accounts it made are local, with no second factor: once their owners can
+sign in through Authentik, delete them in Jellyfin's Dashboard, Users.

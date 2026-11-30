@@ -360,17 +360,21 @@ not converge. `make validate` runs it.
   one. Everyone who views the media board sees the table, outside users
   included.
 - **Its look** is `config/static/homarr/custom.css`, Homarr's custom CSS,
-  which `css:` in `dashboard.yaml` names: an aurora behind the page, a
-  frosted header, glass cards that lift on hover inside a turning gradient
-  ring, glass menus and inputs, a cyan focus ring, and no scrollbars, so a
-  widget that scrolls shows no sign of it. Anyone whose system asks for
-  reduced motion gets none. Homarr puts it in every page, the sign-in page
-  included, so everyone sees it. To change the look, edit the file and run
-  `make dashboard`. `make validate` refuses a file Homarr would not keep
-  whole, over 16,384 characters, or one holding `</`, which could end its
-  `<style>` early. `make smoke` names a CSS changed in Homarr's settings by
-  its length and the start of its SHA-256, which `sha256sum` prints for the
-  file.
+  which `css:` in `dashboard.yaml` names: liquid glass, as the gateway's
+  admin dashboard is. Each pane is translucent, blurred and saturated over a
+  slow field of purplecoral's violet and coral with orchid, amber and aqua,
+  lit along its upper edge and lifted by a soft shadow, and rises a little
+  under the pointer. Menus, the search and dialogs are glass sheets, today's
+  date a lit pill, the costs' rows set in wells, and the focus ring aqua.
+  Scrollbars are thin, never hidden. Anyone whose system asks for less
+  transparency gets opaque panes, for more contrast firmer edges and text,
+  and for less motion a still field. Homarr puts it in every page, the
+  sign-in page included, so everyone sees it. To change the look, edit the
+  file and run `make dashboard`. `make validate` refuses a file Homarr would
+  not keep whole, over 16,384 characters, or one holding `</`, which could
+  end its `<style>` early. `make smoke` names a CSS changed in Homarr's
+  settings by its length and the start of its SHA-256, which `sha256sum`
+  prints for the file.
 - **Its header** is the household's purplecoral banner, across the top of each
   board, as wide as its cards and with their corners. Its height follows the
   window's width, up to 208 pixels, and goes past that only where a slimmer
