@@ -22,7 +22,7 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate host firewall seed stack seeding sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
@@ -32,6 +32,7 @@ declare -A WHAT=(
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
   [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables (root)"
+  [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
@@ -40,7 +41,7 @@ declare -A WHAT=(
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall seed stack seeding sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -288,6 +289,10 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # Only the first password of qui's account: qui-account.sh leaves one that
   # exists alone.
   [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
+  # Only the first login downloads.sh gives Prowlarr and each *arr that has
+  # none: one that exists is left alone. A .env from before it gets admin.
+  [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
+  [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
 
@@ -336,6 +341,7 @@ step_stack() {
   # for until it is healthy (tools/stack.sh).
   as_root "${stack}" "${ROOT}" up
 }
+step_downloads() { ./scripts/downloads.sh; }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }

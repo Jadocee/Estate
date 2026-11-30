@@ -104,6 +104,7 @@ make setup
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy |
 | `stack` | root | pulls the pinned images and pulls or builds those made here, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and qui's, then brings the units up and waits for every container |
+| `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder and qBittorrent client, and Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 11 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory but the pinned plugins and Jellyfin's own, another plugin among it, and removes none of it. It follows `sso`, which replaces the SSO plugin's previous version once its pin moves |
@@ -122,32 +123,34 @@ The order below avoids doing anything twice. Every URL is the gateway's route,
 from a machine in `ADMIN_SUBNET` or on WireGuard. Each admin route asks for an
 Authentik session first and then for the app's own login.
 
-1. **qBittorrent** at `https://qbit.${DOMAIN}`, log in as `QBITTORRENT_USER`
-   with `QBITTORRENT_PASSWORD`. The save path, the `wg0` binding and the
-   reverse-proxy settings are seeded. Add the categories `tv`, `movies`,
-   `music` and `books`. With automatic torrent management on, each lands in
-   `/data/torrents/<category>`. Leave Options, BitTorrent, Seeding Limits
-   alone: the `seeding` step sets them from `QBITTORRENT_SEED_RATIO`, and the
-   next `make reload` would put them back.
-2. **Sonarr, Radarr, Lidarr, Bookshelf**: each asks for its own username and
-   password on first visit (Forms authentication is fixed in `.env`, the API
-   key already is). Then in each:
-   - Media Management: root folder `/data/media/tv` (`movies`, `music`,
-     `books`), and "Use hardlinks instead of copy" left on.
-   - Download Clients: qBittorrent, named `qBittorrent`, host `localhost`,
-     port `8080`, the qBittorrent account, category `tv` (`movies`, `music`,
-     `books`). Leave Initial State at Started and Remove Completed on: with
-     qBittorrent's share limit, they import each download by moving it and
-     then remove the torrent (docs/03-services.md, seeding).
-   - Connect: Jellyfin at `jellyfin:8096`, with an API key made in Jellyfin
-     (step 4), so new imports appear without a library scan.
-3. **Prowlarr**: its own login, then Settings, Apps: add each \*arr with
-   Prowlarr server `http://prowlarr:9696`, the app at `http://sonarr:8989` (and
-   so on) and the app's key from `.env`. With the `flaresolverr` profile on,
-   add an indexer proxy of type FlareSolverr at `http://localhost:8191` and tag
-   the indexers that need it. Give every private indexer a Seed Ratio, or its
-   torrents stop as they complete, a hit-and-run (docs/03-services.md,
-   seeding).
+1. **The download side** is wired by the `downloads` step from
+   `config/static/downloads/downloads.yaml`, and `make downloads` puts it
+   back whenever an app's UI has changed it (docs/03-services.md,
+   downloads). It gives Prowlarr and each \*arr the login `ARR_USER` with
+   `ARR_PASSWORD`: with Forms required and no account, their pages admit no
+   one. Then qBittorrent's categories `tv`, `movies`, `music` and `books`,
+   each saving to `/data/torrents/<category>`, each \*arr's root folder in
+   `/data/media` and its qBittorrent client in its category, by
+   qBittorrent's API key, and Prowlarr's application for each \*arr, its
+   FlareSolverr proxy with the `flaresolverr` profile on, and the declared
+   indexers, which Prowlarr hands every \*arr. Sign in at
+   `https://qbit.${DOMAIN}` as `QBITTORRENT_USER`, and at each \*arr's and
+   Prowlarr's route as `ARR_USER`. Leave qBittorrent's Seeding Limits
+   alone: the `seeding` step sets them from `QBITTORRENT_SEED_RATIO`, and
+   the next `make reload` would put them back.
+2. **Where downloads come from** is the household's choice. The file ships
+   the Internet Archive, a library of films, television, music and books,
+   mostly in the public domain, so the chain can be tried from the first
+   install. Most of its releases name no quality in their titles, 65 of the
+   78 Radarr found for one film, and Radarr's widest quality profile, Any,
+   rejects those as Unknown. Add a tracker the household belongs to under
+   `indexers:` by its Prowlarr definition's name, its account in `.env` as
+   `${NAME}`, and a private one with `private: true` and a `seed_ratio` or
+   `seed_time`, or its torrents stop as they complete, a hit-and-run. Then
+   `make downloads`.
+3. **Jellyfin in each \*arr**, once its API key exists (step 4): Settings,
+   Connect, Jellyfin at `jellyfin:8096` with `JELLYFIN_API_KEY`, so new
+   imports appear without a library scan.
 4. **Jellyfin** at `https://media.${DOMAIN}`: the wizard, then libraries at
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
    the wizard makes stays the one local administrator, with a long password

@@ -101,6 +101,17 @@ it: 5.2 then starts without the account, so going back is to the archive
 from before the move. It keeps fifteen web sessions and drops the least
 recently used, which the \*arrs and Decluttarr sign in again for.
 
+**Downloads.** A request in Seerr, or a search in an \*arr, goes to
+Prowlarr's indexers, which Prowlarr hands each \*arr as `<name> (Prowlarr)`.
+The \*arr sends what it picks to qBittorrent in its category, signed in by
+qBittorrent's API key, and qBittorrent files it under
+`/data/torrents/<category>` by automatic torrent management, all of it
+through gluetun's tunnel. The \*arr then imports it into its root folder
+in `/data/media`, by hardlink on the one filesystem, and removes the
+torrent once qBittorrent stops it (seeding, below).
+`config/static/downloads/downloads.yaml` declares the whole chain, and
+`scripts/downloads.sh` holds it (section 5).
+
 **Seeding.** None, by default. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent
 one share limit, a ratio of 0, with the action Stop, matched as any, its
 default, so each torrent stops the moment it completes. Sonarr and Radarr

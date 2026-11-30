@@ -49,6 +49,11 @@ each twice.
       checked by `homarr.sh`. Run on stand-ins for v2.4.0 and v2.6.0 and on
       Docker Hub's copies of v2.9.1, v2.10.0 and v2.10.1, and read, not run, at
       v2.7.0 and v2.8.2 (section 8)
+- [x] The download side wired from one declaration, converged and checked
+      daily: each app's login, qBittorrent's categories, each \*arr's root
+      folder and client, and Prowlarr's applications, proxy and indexers,
+      the Internet Archive's among them. Run on the pinned images in a
+      namespace as gluetun's, not through its tunnel (section 8)
 
 ---
 

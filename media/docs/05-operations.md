@@ -144,6 +144,17 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
    Authentik, which revokes the token (its docs/01-install.md, Post-install,
    step 4), and take `ldap` out of `MEDIA_PROFILES`.
 
+## The download side
+
+`make downloads` converges what `config/static/downloads/downloads.yaml`
+declares, and `make downloads CHECK=1` compares it, as `make smoke` does
+daily. To add a tracker, declare it under `indexers:` with its account in
+`.env`, then `make downloads`: Prowlarr tests it as it saves it, and hands
+it to every \*arr that can search it. One that fails, a site down or an
+account refused, is named and changes nothing. After a failure Prowlarr
+holds an indexer back for a while, and each \*arr its copy, longer after
+each failure, so a search can come back empty until then.
+
 ## Backups
 
 `media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15, each

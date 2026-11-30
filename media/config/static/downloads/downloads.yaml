@@ -1,0 +1,76 @@
+# The download side's wiring, declared: what each app does with what the
+# others hand it. scripts/downloads.sh converges it through each app's API
+# (make downloads, and setup's downloads step), and make smoke compares it
+# daily. No secret is written here: a value of the form ${NAME} is read from
+# .env, and validate.sh fails one that names nothing there.
+#
+# A request in Seerr, or a search in an *arr, goes to Prowlarr's indexers,
+# which Prowlarr hands every *arr below. The *arr sends what it picks to
+# qBittorrent in its category, qBittorrent files it under the category's path
+# in /data/torrents, all of it through gluetun's tunnel, and the *arr imports
+# it into its root folder in /data/media, by hardlink or move on the one
+# filesystem (docs/03-services.md).
+
+# qBittorrent's categories, one for each *arr. Automatic torrent management,
+# which seed.sh turns on by default, files each torrent under its category's
+# path. Categories not named here are left alone, and none takes a share
+# limit of its own (qbittorrent-seeding.sh).
+categories:
+  tv: /data/torrents/tv
+  movies: /data/torrents/movies
+  music: /data/torrents/music
+  books: /data/torrents/books
+
+# Each *arr, under the Compose profile it runs with (none: always). Its root
+# folder, where it keeps its library, and the category its qBittorrent client
+# sends downloads to. Lidarr's and Bookshelf's root folders also need the
+# profiles a new artist or author is given, by name.
+arrs:
+  sonarr:
+    root: /data/media/tv
+    category: tv
+  radarr:
+    root: /data/media/movies
+    category: movies
+  lidarr:
+    profile: music
+    root: /data/media/music
+    category: music
+    quality_profile: Standard
+    metadata_profile: Standard
+  bookshelf:
+    profile: books
+    root: /data/media/books
+    category: books
+    quality_profile: eBook
+    metadata_profile: Standard
+
+# Where downloads come from: Prowlarr's indexers, by the definition Prowlarr
+# names each site with. Which sites belong here is the household's choice:
+# what may lawfully be fetched depends on what it is and where. The Internet
+# Archive, a library of films, television, music and books, mostly in the
+# public domain, needs no account, so the chain can be tried from the first
+# install. Most of its releases name no quality, which an *arr's quality
+# profiles reject as Unknown (docs/02-install.md, section 4).
+#
+# A private tracker is declared with private: true and a seed_ratio or a
+# seed_time (minutes), which Prowlarr hands each *arr for its torrents, so
+# nothing is a hit-and-run while QBITTORRENT_SEED_RATIO stops the rest at
+# completion (docs/03-services.md, seeding). Its account goes in settings as
+# ${NAME}, its value in .env. flaresolverr: true routes an indexer through
+# FlareSolverr, with the flaresolverr profile on. Indexers made in Prowlarr's
+# UI are left alone.
+#
+#   my-tracker:
+#     definition: <Prowlarr's definition name>
+#     name: <as the *arrs will show it, with " (Prowlarr)" after>
+#     private: true
+#     seed_ratio: 1.0
+#     settings:
+#       apikey: ${MY_TRACKER_API_KEY}
+indexers:
+  internet-archive:
+    definition: internetarchive
+    name: Internet Archive
+    settings:
+      titleOnly: true

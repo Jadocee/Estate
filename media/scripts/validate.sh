@@ -106,7 +106,7 @@ required = """TZ DOMAIN LAN_IF VM_MEDIA_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
 DATA_ROOT CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE
 VPN_SERVICE_PROVIDER WIREGUARD_PRIVATE_KEY WIREGUARD_ADDRESSES VPN_ENDPOINT_PORT
 VPN_PORT_FORWARDING QBITTORRENT_USER QBITTORRENT_PASSWORD QBITTORRENT_API_KEY
-SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY
+SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY ARR_USER ARR_PASSWORD
 JELLYSTAT_DB_PASSWORD JELLYSTAT_JWT_SECRET DISPATCHARR_DB_PASSWORD TDARR_API_KEY
 HOMARR_SECRET_ENCRYPTION_KEY DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST BACKUP_KEEP""".split()
 missing = [k for k in required if not env.get(k)]
@@ -277,7 +277,7 @@ for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWOR
 if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
-for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD"):
+for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
@@ -2289,6 +2289,18 @@ if h:
   *) bad "config/static/homarr/dashboard.yaml does not declare a Homarr that homarr.sh can converge:"
      sed -e '/^$/d' -e 's/^FAIL  //' -e 's/^/      /' "${work}/homarr.json" ;;
 esac
+
+# --- the download side's wiring ---------------------------------------------
+# Its checks are downloads.sh's, asking no app, so a declaration that could
+# not converge fails here before the downloads step would refuse it.
+downloads_rc=0
+"${ROOT}/scripts/downloads.sh" --expected > "${work}/downloads.txt" 2>&1 || downloads_rc=$?
+if [[ ${downloads_rc} -eq 0 ]]; then
+  pass "$(tail -n1 "${work}/downloads.txt")"
+else
+  bad "config/static/downloads/downloads.yaml does not declare a download side downloads.sh can converge:"
+  sed -e '/^$/d' -e 's/^FAIL  config\/static\/downloads\/downloads.yaml: //' -e 's/^/      /' "${work}/downloads.txt"
+fi
 
 # --- scripts ----------------------------------------------------------------
 for f in scripts/*.sh config/static/gluetun/qbittorrent-port.sh; do

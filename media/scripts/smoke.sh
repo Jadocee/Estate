@@ -366,6 +366,17 @@ else
   bad "qBittorrent: anonymous ${qbt_anon}, and the .env API key was $([[ -n "${qbt_prefs}" ]] || echo "not ")accepted"
 fi
 
+# The download side's wiring, as config/static/downloads/downloads.yaml
+# declares it: each login, category, root folder, client, application and
+# indexer, and what reached each *arr from Prowlarr.
+if downloads_out="$("${ROOT}/scripts/downloads.sh" --check 2>&1)"; then
+  pass "the download side is as config/static/downloads/downloads.yaml declares it, $(grep -c '^OK' <<<"${downloads_out}") checks"
+  grep '^note' <<<"${downloads_out}" | sed 's/^/      /' || true
+else
+  bad "the download side differs from config/static/downloads/downloads.yaml:"
+  grep -v '^OK' <<<"${downloads_out}" | sed 's/^/      /'
+fi
+
 if profile_on tdarr; then
   tdarr_url="http://${VM_MEDIA_HOST}:8265/api/v2/cruddb"
   tdarr_body='{"data":{"collection":"NodeJSONDB","mode":"getAll"}}'

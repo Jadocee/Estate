@@ -76,6 +76,9 @@ every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed
 at Forms authentication, required for every address, by environment variable.
 The setting cannot be relaxed in their UIs. Tdarr's authentication is switched
 on the same way, with its internal node given the API key it then needs.
+With Forms required and no account, an \*arr's page admits no one, so
+`downloads.sh` gives Prowlarr and each \*arr the login `ARR_USER` before
+anyone opens them, and leaves alone one that exists.
 qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr, Dispatcharr and
 qui have logins of their own, qui's made before it serves anyone, and Homarr
 signs its users in through Authentik itself. Bazarr ships without one, and

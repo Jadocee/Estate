@@ -4,7 +4,7 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down restart pull build update logs ps smoke heal \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding plugins sso dashboard transcode \
         tunnel-key
 
 help:
@@ -94,6 +94,9 @@ firewall-check: ## Compare the firewall loaded now and at the next boot with wha
 
 proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/pve/firewall/<vmid>.fw
 	@./scripts/proxmox-firewall.sh
+
+downloads: ## Converge the download side's wiring to config/static/downloads/downloads.yaml (CHECK=1 compares only)
+	@./scripts/downloads.sh $(if $(filter 1,$(CHECK)),--check)
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
