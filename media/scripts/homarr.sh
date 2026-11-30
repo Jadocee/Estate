@@ -165,10 +165,12 @@ LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCou
 # From v2.13.0 it leaves the colours and the item radius unset, to follow the
 # theme, whose radius is md, and keeps them on the boards it finds
 # (migrations/sqlite/0054_board_theme_inheritance.sql): every board is held to
-# these, so one made now looks as one made before.
+# these, so one made now looks as one made before. The colours are
+# purplecoral's violet and coral, the accents custom.css's liquid glass is
+# drawn in, from 2026-11-30 (Homarr's red and orange before).
 BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconImageUrl": None,
          "backgroundImageUrl": None, "backgroundImageAttachment": "fixed", "backgroundImageRepeat": "no-repeat",
-         "backgroundImageSize": "cover", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "opacity": 100,
+         "backgroundImageSize": "cover", "primaryColor": "#8b5cf6", "secondaryColor": "#ff6b5b", "opacity": 100,
          "customCss": None, "iconColor": None, "itemRadius": "lg", "disableStatus": False}
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
@@ -962,7 +964,7 @@ def bootstrap():
         # A name no declaration uses: the converge removes whichever board
         # this names or touches.
         api.m("onboard.completeSetup", {"server": {"defaultLocale": "en-gb", "defaultColorScheme": "auto", "analyticsEnabled": False},
-                                         "board": {"name": "onboarding", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "itemRadius": "lg"}})
+                                         "board": {"name": "onboarding", "primaryColor": BOARD["primaryColor"], "secondaryColor": BOARD["secondaryColor"], "itemRadius": "lg"}})
     for invite in api.q("invite.getAll") or []:
         api.m("invite.deleteInvite", {"id": invite["id"]})
     for key in api.q("apiKeys.getAll") or []:
