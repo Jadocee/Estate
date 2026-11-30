@@ -98,13 +98,13 @@ make setup
 |---|---|---|
 | `packages` | root | Podman, netavark, aardvark-dns, crun, conmon and catatonit, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, `/dev/net/tun`, the device or toolkit the GPU file needs, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
-| `env` | you | generates every empty secret. Never replaces one bound to existing state |
+| `env` | you | generates every empty secret, and adopts Seerr's key from its settings once Seerr has made one. Never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account, the trees, Podman's settings and its API socket, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy |
 | `stack` | root | pulls the pinned images and pulls or builds those made here, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and qui's, then brings the units up and waits for every container |
-| `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder and qBittorrent client, and Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved |
+| `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder and qBittorrent client, and Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved. Then each \*arr's release profile for an indexer whose releases it refuses by words, its Jellyfin connection once `JELLYFIN_API_KEY` exists (step 3 below), and Seerr's Radarr and Sonarr and its sign-in once Seerr's setup is done (step 6 below) |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 11 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory but the pinned plugins and Jellyfin's own, another plugin among it, and removes none of it. It follows `sso`, which replaces the SSO plugin's previous version once its pin moves |
@@ -141,16 +141,21 @@ Authentik session first and then for the app's own login.
 2. **Where downloads come from** is the household's choice. The file ships
    the Internet Archive, a library of films, television, music and books,
    mostly in the public domain, so the chain can be tried from the first
-   install. Most of its releases name no quality in their titles, 65 of the
-   78 Radarr found for one film, and Radarr's widest quality profile, Any,
-   rejects those as Unknown. Add a tracker the household belongs to under
-   `indexers:` by its Prowlarr definition's name, its account in `.env` as
-   `${NAME}`, and a private one with `private: true` and a `seed_ratio` or
-   `seed_time`, or its torrents stop as they complete, a hit-and-run. Then
-   `make downloads`.
-3. **Jellyfin in each \*arr**, once its API key exists (step 4): Settings,
-   Connect, Jellyfin at `jellyfin:8096` with `JELLYFIN_API_KEY`, so new
-   imports appear without a library scan.
+   install. It is searched through the estate's copy of Prowlarr's
+   definition, `config/static/prowlarr/internetarchive-quality.yml`, which
+   names each release's quality from the formats the archive lists for it,
+   `[WEBRip]`, `[FLAC]` or `[EPUB]`, where most of the archive's own titles
+   name none and an \*arr's profiles reject each as Unknown. A book's
+   release leads with its author, which Bookshelf matches it by, and the
+   \*arrs refuse its trailers, which otherwise outrank the films they trail.
+   Add a tracker the household belongs to under `indexers:` by its Prowlarr
+   definition's name, its account in `.env` as `${NAME}`, and a private one
+   with `private: true` and a `seed_ratio` or `seed_time`, or its torrents
+   stop as they complete, a hit-and-run. Then `make downloads`.
+3. **Jellyfin in each \*arr** needs nothing by hand: once step 4 has put
+   `JELLYFIN_API_KEY` in `.env`, `make downloads` connects Jellyfin to
+   Sonarr, Radarr and Lidarr, each tested against it, so a new import
+   appears without a library scan.
 4. **Jellyfin** at `https://media.${DOMAIN}`: the wizard, then libraries at
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
    the wizard makes stays the one local administrator, with a long password
@@ -189,11 +194,13 @@ Authentik session first and then for the app's own login.
    `make sso` again: the plugin makes each account with no password, and
    `make sso` gives it a random one (docs/04-security.md).
 6. **Seerr** (`requests`) at `https://requests.${DOMAIN}`: set it up with
-   Jellyfin at `http://jellyfin:8096` as the local administrator, then add
-   Sonarr and Radarr at `sonarr:8989` and `radarr:7878` with their `.env`
-   keys. In Settings, Users, keep Jellyfin sign-in on and turn local sign-in
-   off: the household then signs in with Jellyfin, by Quick Connect, so every
-   account still comes from Authentik.
+   Jellyfin at `http://jellyfin:8096` as the local administrator, which only
+   that administrator's password can do. Then `make reload`: the `env` step
+   adopts Seerr's key from its settings, and the `downloads` step adds
+   Radarr and Sonarr, with their root folders and the quality profile
+   `downloads.yaml` names under `requests:`, Any as shipped, and turns local
+   sign-in off. The household then signs in with Jellyfin, by Quick
+   Connect, so every account still comes from Authentik.
 7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET` into
    `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as `homarr`), add
    `homarr` to `COMPOSE_PROFILES`, and `make reload`. The `env` step makes

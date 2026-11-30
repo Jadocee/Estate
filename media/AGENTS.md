@@ -54,6 +54,12 @@ each twice.
       folder and client, and Prowlarr's applications, proxy and indexers,
       the Internet Archive's among them. Run on the pinned images in a
       namespace as gluetun's, not through its tunnel (section 8)
+- [x] The Internet Archive's releases named with their quality, a book's
+      with its author, by the estate's copy of Prowlarr's definition, and
+      its trailers refused. Jellyfin connected to each \*arr, and Seerr to
+      Radarr and Sonarr, once each one's setup is done. Run on the pinned
+      images, with Jellyfin and Seerr, but not through the tunnel
+      (section 8)
 
 ---
 

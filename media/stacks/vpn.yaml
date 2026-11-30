@@ -187,6 +187,10 @@ services:
       PROWLARR__AUTH__REQUIRED: Enabled
     volumes:
       - ${CONFIG_ROOT}/prowlarr:/config
+      # The estate's own definitions (config/static/prowlarr), read-only. The
+      # directory, not each file, so that a file a pull replaces is the one
+      # Prowlarr reads, where a file's own mount would keep the old one.
+      - ../config/static/prowlarr:/config/Definitions/Custom:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9696/ping"]
       interval: 30s

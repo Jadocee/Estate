@@ -155,6 +155,14 @@ account refused, is named and changes nothing. After a failure Prowlarr
 holds an indexer back for a while, and each \*arr its copy, longer after
 each failure, so a search can come back empty until then.
 
+A change to a definition in `config/static/prowlarr` reaches Prowlarr at
+its next definition update, which `make downloads` asks for, or which
+Prowlarr runs daily and as it starts. A word added to an indexer's
+`must_not_contain` reaches each \*arr's release profile for it. Jellyfin's
+connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
+Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
+`make reload` adopts. Until then each says so, and `make smoke` passes.
+
 ## Backups
 
 `media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15, each

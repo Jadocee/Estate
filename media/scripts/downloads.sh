@@ -14,14 +14,20 @@
 #     to its category and removing a torrent once it is imported or failed.
 #   Prowlarr's application for each *arr that runs, its FlareSolverr proxy
 #     with the flaresolverr profile on, and the declared indexers, tagged
-#     declared, which Prowlarr hands every *arr.
+#     declared, which Prowlarr hands every *arr. A definition of the estate's
+#     own, from config/static/prowlarr, is read again first.
+#   each *arr's release profile for an indexer whose releases it refuses by
+#     words, and its Jellyfin connection once JELLYFIN_API_KEY exists.
+#   Seerr's Radarr and Sonarr, with the requests profile on, once Seerr's own
+#     setup is done and SEERR_API_KEY exists, and its local sign-in.
 #
 # What the file does not name is left alone: another category, root folder or
-# client, or an indexer made in Prowlarr's UI. An indexer tagged declared that
-# the file no longer names is removed. Each app tests what it is given as it
-# saves it, the client against qBittorrent, an application against its *arr,
-# an indexer against its site through the tunnel, so a save that fails names
-# what failed and changes nothing.
+# client, an indexer made in Prowlarr's UI, another release profile or
+# connection, or another server in Seerr. An indexer tagged declared that the
+# file no longer names is removed. Each app tests what it is given as it saves
+# it, the client against qBittorrent, an application against its *arr, an
+# indexer against its site through the tunnel, Jellyfin's connection against
+# Jellyfin, so a save that fails names what failed and changes nothing.
 #
 #   ./scripts/downloads.sh              converge
 #   ./scripts/downloads.sh --check      compare, change nothing. What make smoke runs
@@ -45,8 +51,9 @@ load_env "${ROOT}/.env"
 # The data directories host-prep.sh makes, as the containers see them.
 dirs="$(DATA_ROOT=/data CONFIG_ROOT=/config media_dirs | grep '^/data/')"
 
-MODE="${mode}" DECL="${ROOT}/config/static/downloads/downloads.yaml" STACK="${ROOT}/stacks/vpn.yaml" DIRS="${dirs}" python3 - <<'PY'
-import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+MODE="${mode}" DECL="${ROOT}/config/static/downloads/downloads.yaml" STACK="${ROOT}/stacks/vpn.yaml" DIRS="${dirs}" \
+FORKS="${ROOT}/config/static/prowlarr" python3 - <<'PY'
+import glob, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 import yaml
 
 env = os.environ
@@ -71,7 +78,20 @@ ARRS = {
 PROWLARR = dict(port=9696, api="v1", key="PROWLARR_API_KEY", title="Prowlarr")
 CLIENT = "qBittorrent"
 FLARESOLVERR = "FlareSolverr"
+JELLYFIN = "Jellyfin"
 MASKED = "********"
+# The *arrs whose libraries Jellyfin serves, and whose Emby / Jellyfin
+# connection, MediaBrowser, tells it of each change to their files.
+JELLYFIN_ARRS = ("sonarr", "radarr", "lidarr")
+JELLYFIN_EVENTS = ("onDownload", "onReleaseImport", "onUpgrade", "onRename", "onSeriesDelete", "onEpisodeFileDelete",
+                   "onEpisodeFileDeleteForUpgrade", "onMovieDelete", "onMovieFileDelete", "onMovieFileDeleteForUpgrade",
+                   "onAlbumDelete", "onArtistDelete", "onTrackRetag")
+# Release profiles keep a name in Sonarr and Radarr alone. Lidarr's and
+# Bookshelf's are known by the indexer they are given for.
+NAMED_PROFILES = ("sonarr", "radarr")
+SEERR = dict(port=5055, title="Seerr")
+# Seerr's media server type for Jellyfin (server/constants/server.ts).
+SEERR_JELLYFIN = 2
 
 
 def say(kind, text):
@@ -181,6 +201,35 @@ def enabled(spec):
     return not spec.get("profile") or spec["profile"] in profiles
 
 
+def seerr(path, method="GET", body=None, key=True):
+    url = "http://%s:%d/api/v1%s" % (host, SEERR["port"], path)
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["X-Api-Key"] = env.get("SEERR_API_KEY", "")
+    request = urllib.request.Request(url, method=method, headers=headers,
+                                     data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused(reason(error), error.code) from None
+    except OSError as error:
+        raise Refused("Seerr did not answer at %s:%d: %s" % (host, SEERR["port"], error)) from None
+    return json.loads(raw) if raw.strip() else None
+
+
+def forks():
+    """The definitions the estate keeps for Prowlarr, by file name, as config/static/prowlarr holds them."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(env["FORKS"], "*"))):
+        stem, ext = os.path.splitext(os.path.basename(path))
+        try:
+            out[stem] = (ext, yaml.safe_load(open(path, encoding="utf-8")) or {})
+        except (OSError, yaml.YAMLError) as error:
+            out[stem] = (ext, error)
+    return out
+
+
 # ------------------------------------------------------------ the declaration
 # Read before anything is asked of an app, so a declaration that could not
 # converge changes nothing.
@@ -188,9 +237,10 @@ def declaration():
     problems = []
     stack = (yaml.safe_load(open(env["STACK"], encoding="utf-8")) or {}).get("services") or {}
     dirs = set(env["DIRS"].split())
-    unknown = sorted(set(decl) - {"categories", "arrs", "indexers"})
+    unknown = sorted(set(decl) - {"categories", "arrs", "indexers", "requests"})
     if unknown:
-        problems.append("it holds %s, which nothing reads: categories, arrs and indexers alone" % ", ".join(unknown))
+        problems.append("it holds %s, which nothing reads: categories, arrs, indexers and requests alone"
+                        % ", ".join(unknown))
     categories = decl.get("categories") or {}
     for name, path in categories.items():
         if not re.fullmatch(r"[a-z0-9-]+", str(name)) or path != "/data/torrents/%s" % name or path not in dirs:
@@ -204,6 +254,13 @@ def declaration():
             problems.append("%s is no *arr this converges, which are %s" % (name, ", ".join(ARRS)))
             continue
         spec = spec or {}
+        extra = sorted(set(spec) - {"profile", "root", "category", "quality_profile", "metadata_profile", "jellyfin"})
+        if extra:
+            problems.append("%s holds %s, which nothing reads" % (name, ", ".join(extra)))
+        if "jellyfin" in spec and (not isinstance(spec["jellyfin"], bool) or spec["jellyfin"] and name not in JELLYFIN_ARRS):
+            titles = [ARRS[a]["title"] for a in JELLYFIN_ARRS]
+            problems.append("%s's jellyfin is true or false, and true for %s and %s alone, whose libraries Jellyfin"
+                            " serves" % (name, ", ".join(titles[:-1]), titles[-1]))
         want = ((stack.get(name) or {}).get("profiles") or [None])[0]
         if spec.get("profile") != want:
             problems.append("%s is declared under the profile %s, and stacks/vpn.yaml runs it under %s"
@@ -229,9 +286,14 @@ def declaration():
         if not re.fullmatch(r"[a-z0-9._-]+", str(spec.get("definition") or "")):
             problems.append("the indexer %s names no definition, as Prowlarr names its sites" % label)
         unknown = sorted(set(spec) - {"definition", "name", "private", "seed_ratio", "seed_time", "flaresolverr",
-                                      "enable", "priority", "settings"})
+                                      "enable", "priority", "settings", "must_not_contain"})
         if unknown:
             problems.append("the indexer %s holds %s, which nothing reads" % (label, ", ".join(unknown)))
+        terms = spec.get("must_not_contain")
+        if terms is not None and (not isinstance(terms, list) or not terms or not all(
+                isinstance(t, str) and t.strip() == t and t and "," not in t for t in terms)):
+            problems.append("the indexer %s's must_not_contain is a list of words, none empty, padded or holding a comma"
+                            % label)
         if spec.get("flaresolverr") and "flaresolverr" not in profiles:
             problems.append("the indexer %s goes through FlareSolverr, and the flaresolverr profile is off" % label)
         limits = [k for k in ("seed_ratio", "seed_time") if k in spec]
@@ -261,6 +323,33 @@ def declaration():
     for label, keys in labels.items():
         if len(keys) > 1:
             problems.append("%s are all named %s" % (", ".join(sorted(keys)), label))
+    # The estate's own definitions, which Prowlarr reads from a directory the
+    # stack mounts, under their files' names.
+    held_forks = forks()
+    for stem, (ext, d) in held_forks.items():
+        where = "config/static/prowlarr/%s%s" % (stem, ext)
+        if ext != ".yml":
+            problems.append("%s is no .yml file, and Prowlarr reads nothing else there" % where)
+        elif not isinstance(d, dict):
+            problems.append("%s does not parse: %s" % (where, str(d).splitlines()[0]))
+        elif d.get("id") != stem or not d.get("name") or not (d.get("search") or {}).get("fields"):
+            problems.append("%s needs the id %s, its file's name, a name of its own and a search with fields" % (where, stem))
+    mounts = (stack.get("prowlarr") or {}).get("volumes") or []
+    if held_forks and "../config/static/prowlarr:/config/Definitions/Custom:ro" not in mounts:
+        problems.append("stacks/vpn.yaml mounts config/static/prowlarr nowhere as Prowlarr's Definitions/Custom, "
+                        "read-only, so Prowlarr reads none of the definitions there")
+    requests = decl.get("requests") or {}
+    extra = sorted(set(requests) - {"radarr", "sonarr", "local_sign_in"})
+    if extra:
+        problems.append("requests holds %s, which nothing reads: radarr, sonarr and local_sign_in alone" % ", ".join(extra))
+    for name in ("radarr", "sonarr"):
+        if name in requests:
+            spec = requests[name] or {}
+            if set(spec) != {"quality_profile"} or not isinstance(spec["quality_profile"], str) or not spec["quality_profile"]:
+                problems.append("requests' %s gives quality_profile alone, the name of one of %s's profiles"
+                                % (name, ARRS[name]["title"]))
+    if "local_sign_in" in requests and not isinstance(requests["local_sign_in"], bool):
+        problems.append("requests' local_sign_in is true or false")
     return problems
 
 
@@ -509,9 +598,11 @@ try:
     declared = tag("declared")
     defs = {d.get("definitionName"): d for d in call(p, "/indexer/schema")}
     wanted_defs = {spec["definition"] for spec in (decl.get("indexers") or {}).values()}
-    if not check and wanted_defs - set(defs):
+    if not check and (wanted_defs - set(defs) or wanted_defs & set(forks())):
         # Prowlarr fetches its definitions through the tunnel as it starts,
-        # and again on its schedule. A fresh install can be asked before.
+        # and again daily, and only then reads its custom ones again. A fresh
+        # install can be asked before, and one of the estate's own may have
+        # changed since.
         run("IndexerDefinitionUpdate")
         defs = {d.get("definitionName"): d for d in call(p, "/indexer/schema")}
     profiles_held = call(p, "/appprofile")
@@ -542,7 +633,9 @@ try:
                 say("FAIL", "Prowlarr's indexer %s %s: make downloads" % (
                     label, "is missing" if have is None else "differs in %s" % ", ".join(wrong)))
             else:
-                item = dict(with_fields(have or schema, values), name=label, tags=tags, **top)
+                # An indexer moved to another definition takes that one's fields.
+                base = have if have is not None and have.get("definitionName") == spec["definition"] else schema
+                item = dict(with_fields(base, values), name=label, tags=tags, **top)
                 # The template's sync profile is 0, which Prowlarr refuses.
                 if not item.get("appProfileId"):
                     item["appProfileId"] = profiles_held[0]["id"]
@@ -644,6 +737,175 @@ try:
                 say("OK", "%s holds every declared indexer it can search, from Prowlarr" % title)
 except Refused as error:
     say("FAIL", "the indexers each *arr holds: %s" % error)
+
+
+# ------------------------------------------- each *arr, once Prowlarr synced
+def matches(have, want):
+    """The keys a saved item holds otherwise than wanted, a list compared as a set."""
+    return sorted(k for k, v in want.items() if (sorted(have.get(k) or []) != sorted(v) if isinstance(v, list)
+                                                    else have.get(k) != v))
+
+
+for name, spec in (decl.get("arrs") or {}).items():
+    app = ARRS[name]
+    if not enabled(spec):
+        continue
+    title = app["title"]
+    # A release profile for each indexer whose releases the *arr refuses by
+    # words, given for that indexer alone, so another indexer's are untouched.
+    try:
+        copies = {i.get("name"): i for i in call(app, "/indexer")}
+        release_profiles = call(app, "/releaseprofile")
+        for key, ispec in (decl.get("indexers") or {}).items():
+            terms = ispec.get("must_not_contain")
+            copy = copies.get("%s (Prowlarr)" % ispec["name"])
+            if not terms or copy is None:
+                continue
+            want = {"enabled": True, "required": [], "ignored": list(terms), "indexerId": copy["id"], "tags": []}
+            if name in NAMED_PROFILES:
+                want["name"] = copy["name"]
+            mine = [r for r in release_profiles if r.get("indexerId") == copy["id"]
+                    or name in NAMED_PROFILES and r.get("name") == copy["name"]]
+            have = mine[0] if mine else None
+            wrong = ["missing"] if have is None else matches(have, want)
+            what = "%s refuses a release from %s that holds %s" % (title, copy["name"], " or ".join(terms))
+            if not wrong:
+                say("OK", what)
+            elif check:
+                say("FAIL", "%s's release profile for %s %s: make downloads" % (
+                    title, copy["name"], "is missing" if have is None else "differs in %s" % ", ".join(wrong)))
+            elif have is None:
+                call(app, "/releaseprofile", "POST", want)
+                say("SET", what)
+            else:
+                call(app, "/releaseprofile/%d" % have["id"], "PUT", dict(have, **want))
+                say("SET", what)
+    except Refused as error:
+        say("FAIL", "%s's release profiles: %s" % (title, error))
+
+    # Jellyfin told of each change to the *arr's files, once its key exists,
+    # which is made in Jellyfin's dashboard after Jellyfin's own setup.
+    if not spec.get("jellyfin"):
+        continue
+    try:
+        mine = [n for n in call(app, "/notification") if n.get("name") == JELLYFIN]
+        have = mine[0] if mine else None
+        if not env.get("JELLYFIN_API_KEY"):
+            say("note", "%s tells Jellyfin of nothing until JELLYFIN_API_KEY is in .env, and make downloads then"
+                " connects it (docs/02-install.md, section 4, step 4)" % title)
+            continue
+        schema = [x for x in call(app, "/notification/schema") if x.get("implementation") == "MediaBrowser"][0]
+        known = {f["name"] for f in schema.get("fields", [])}
+        values = {k: v for k, v in {"host": "jellyfin", "port": 8096, "useSsl": False, "urlBase": "",
+                                    "apiKey": env["JELLYFIN_API_KEY"], "notify": False, "updateLibrary": True,
+                                    "mapFrom": "", "mapTo": ""}.items() if k in known}
+        top = {e: True for e in JELLYFIN_EVENTS if schema.get("supports" + e[0].upper() + e[1:])}
+        top["implementation"] = "MediaBrowser"
+        wrong = ["missing"] if have is None else differs(have, top, values)
+        broken = None if wrong else tested(app, "/notification", have)
+        if not wrong and not broken:
+            say("OK", "%s tells Jellyfin of each import" % title)
+        elif check:
+            say("FAIL", "%s's connection %s %s: make downloads" % (title, JELLYFIN, "is missing" if have is None else
+                "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
+        else:
+            item = dict(with_fields(have or schema, values), name=JELLYFIN, tags=[], **top)
+            if have is None:
+                call(app, "/notification", "POST", item)
+            else:
+                call(app, "/notification/%d" % have["id"], "PUT", item)
+            say("SET", "%s tells Jellyfin of each import, by JELLYFIN_API_KEY" % title)
+    except Refused as error:
+        say("FAIL", "%s's connection to Jellyfin: %s" % (title, error))
+
+
+# ------------------------------------------------------------------- Seerr
+# Its own setup signs Jellyfin's administrator in, which nothing here can do,
+# so what follows waits for it, and for its key, which the env step adopts
+# from Seerr's settings into .env.
+def seerr_servers(requests):
+    for name in ("radarr", "sonarr"):
+        if name not in requests:
+            continue
+        app, spec = ARRS[name], (decl.get("arrs") or {})[name]
+        wanted = requests[name]["quality_profile"]
+        try:
+            found = seerr("/settings/%s/test" % name, "POST", {"hostname": name, "port": app["port"],
+                                                                "apiKey": env[app["key"]], "useSsl": False, "baseUrl": ""})
+            profile = [x for x in found.get("profiles") or [] if x.get("name") == wanted]
+            if not profile:
+                raise Refused("%s has no quality profile %s, only %s" % (app["title"], wanted, ", ".join(
+                    str(x.get("name")) for x in found.get("profiles") or [])))
+            if spec["root"] not in {str(f.get("path", "")).rstrip("/") for f in found.get("rootFolders") or []}:
+                raise Refused("%s has no root folder %s to send requests to" % (app["title"], spec["root"]))
+            want = {"name": app["title"], "hostname": name, "port": app["port"], "apiKey": env[app["key"]],
+                    "useSsl": False, "baseUrl": "", "activeProfileId": profile[0]["id"], "activeProfileName": wanted,
+                    "activeDirectory": spec["root"], "is4k": False, "isDefault": True, "syncEnabled": False,
+                    "preventSearch": False}
+            if name == "radarr":
+                want["minimumAvailability"] = "released"
+            else:
+                want.update(seriesType="standard", animeSeriesType="anime", activeAnimeProfileId=profile[0]["id"],
+                            activeAnimeProfileName=wanted, activeAnimeDirectory=spec["root"], enableSeasonFolders=True,
+                            monitorNewItems="all")
+            mine = [x for x in seerr("/settings/%s" % name) or []
+                    if not x.get("is4k") and (x.get("hostname") == name or x.get("name") == app["title"])]
+            have = mine[0] if mine else None
+            wrong = ["missing"] if have is None else sorted(k for k, v in want.items() if have.get(k) != v)
+            what = "Seerr sends requests to %s, into %s, with the profile %s" % (app["title"], spec["root"], wanted)
+            if not wrong:
+                say("OK", what)
+            elif check:
+                say("FAIL", "Seerr's server %s %s: make downloads" % (app["title"], "is missing" if have is None else
+                    "differs in %s" % ", ".join(wrong)))
+            elif have is None:
+                extra = {"tags": [], "tagRequests": False, "overrideRule": [], "externalUrl": ""}
+                if name == "sonarr":
+                    extra["animeTags"] = []
+                seerr("/settings/%s" % name, "POST", dict(want, **extra))
+                say("SET", what)
+            else:
+                # Seerr refuses a body that names the server's id, which the
+                # path gives (request/body/id is read-only).
+                body = {k: v for k, v in dict(have, **want).items() if k != "id"}
+                seerr("/settings/%s/%d" % (name, have["id"]), "PUT", body)
+                say("SET", what)
+        except Refused as error:
+            say("FAIL", "Seerr's server %s: %s" % (app["title"], error))
+
+
+def seerr_sign_in(local):
+    main = seerr("/settings/main") or {}
+    want = {"localLogin": local, "mediaServerLogin": True}
+    wrong = sorted(k for k, v in want.items() if main.get(k) != v)
+    what = "Seerr signs people in with Jellyfin%s" % (" or a local account" if local else " alone")
+    if not wrong:
+        say("OK", what)
+    elif main.get("mediaServerType") != SEERR_JELLYFIN:
+        say("FAIL", "Seerr's sign-in is left as it is: its media server is not Jellyfin, whose sign-in could then admit"
+            " no one")
+    elif check:
+        say("FAIL", "Seerr's %s differs from the file: make downloads" % ", ".join(wrong))
+    else:
+        seerr("/settings/main", "POST", want)
+        say("SET", what)
+
+
+requests = decl.get("requests") or {}
+if requests and "requests" in profiles:
+    try:
+        if not (seerr("/settings/public", key=False) or {}).get("initialized"):
+            say("note", "Seerr's own setup is not done, so it sends requests nowhere yet: sign in to it with Jellyfin's"
+                " administrator (docs/02-install.md, section 4, step 6), then make reload")
+        elif not env.get("SEERR_API_KEY"):
+            say("note", "SEERR_API_KEY is not in .env, so Seerr is left as it is: make reload adopts it from Seerr's"
+                " settings")
+        else:
+            seerr_servers(requests)
+            if "local_sign_in" in requests:
+                seerr_sign_in(requests["local_sign_in"])
+    except Refused as error:
+        say("FAIL", "Seerr: %s" % error)
 
 if failed:
     sys.exit(1)

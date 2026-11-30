@@ -24,20 +24,25 @@ categories:
 # Each *arr, under the Compose profile it runs with (none: always). Its root
 # folder, where it keeps its library, and the category its qBittorrent client
 # sends downloads to. Lidarr's and Bookshelf's root folders also need the
-# profiles a new artist or author is given, by name.
+# profiles a new artist or author is given, by name. jellyfin: true has the
+# *arr tell Jellyfin of each import, so it appears without a library scan,
+# once JELLYFIN_API_KEY is in .env (docs/02-install.md, section 4, step 4).
 arrs:
   sonarr:
     root: /data/media/tv
     category: tv
+    jellyfin: true
   radarr:
     root: /data/media/movies
     category: movies
+    jellyfin: true
   lidarr:
     profile: music
     root: /data/media/music
     category: music
     quality_profile: Standard
     metadata_profile: Standard
+    jellyfin: true
   bookshelf:
     profile: books
     root: /data/media/books
@@ -50,8 +55,15 @@ arrs:
 # what may lawfully be fetched depends on what it is and where. The Internet
 # Archive, a library of films, television, music and books, mostly in the
 # public domain, needs no account, so the chain can be tried from the first
-# install. Most of its releases name no quality, which an *arr's quality
-# profiles reject as Unknown (docs/02-install.md, section 4).
+# install. It is searched through config/static/prowlarr's copy of Prowlarr's
+# definition, which names each release's quality, and each book's author, from
+# what the archive lists for its item: without it most of its releases name
+# no quality, which an *arr's profiles reject as Unknown.
+#
+# must_not_contain lists words each *arr refuses in a release from that
+# indexer alone, as a release profile it is given for it. The archive holds
+# trailers beside the films they trail, named as the films are, and in better
+# quality.
 #
 # A private tracker is declared with private: true and a seed_ratio or a
 # seed_time (minutes), which Prowlarr hands each *arr for its torrents, so
@@ -70,7 +82,22 @@ arrs:
 #       apikey: ${MY_TRACKER_API_KEY}
 indexers:
   internet-archive:
-    definition: internetarchive
+    definition: internetarchive-quality
     name: Internet Archive
     settings:
       titleOnly: true
+    must_not_contain: [trailer, teaser]
+
+# Seerr's requests, with the requests profile on: sent to Radarr and Sonarr
+# in their root folders, with this quality profile, by name. Converged once
+# Seerr's own setup is done, which signs Jellyfin's administrator in, and its
+# key is in .env, which make reload then adopts from Seerr's settings
+# (docs/02-install.md, section 4, step 6). local_sign_in: false leaves
+# Jellyfin's sign-in, by Quick Connect, the only way into Seerr, so every
+# account still comes from Authentik.
+requests:
+  radarr:
+    quality_profile: Any
+  sonarr:
+    quality_profile: Any
+  local_sign_in: false

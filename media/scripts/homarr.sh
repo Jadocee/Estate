@@ -131,7 +131,7 @@ SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_
 LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
          "AUTOBRR_API_KEY": "make one in autobrr's Settings, API keys",
          "JELLYFIN_API_KEY": "make one in Jellyfin's Dashboard, API Keys",
-         "SEERR_API_KEY": "copy Seerr's from its Settings, General",
+         "SEERR_API_KEY": "make reload adopts Seerr's from its settings once Seerr has started",
          "JELLYSTAT_API_KEY": "make one in Jellystat's Settings, API Keys"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every

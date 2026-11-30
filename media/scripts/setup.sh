@@ -295,6 +295,26 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+  # Seerr makes its key as it first starts, in its settings, and it is adopted
+  # from there once it exists, for downloads.sh, Homarr and Janitorr. Before
+  # that, nothing is generated: Seerr would not know it.
+  if [[ -z "${SEERR_API_KEY:-}" ]]; then
+    file="${CONFIG_ROOT}/seerr/settings.json"
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import json, re, sys
+try:
+    key = (json.load(sys.stdin).get("main") or {}).get("apiKey") or ""
+except (ValueError, AttributeError):
+    key = ""
+print(key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9+/=]{20,}", key) else "")')" || return 1
+      if [[ -n "${existing}" ]]; then
+        put SEERR_API_KEY "${existing}"
+        echo "adopted SEERR_API_KEY from ${file}"
+      fi
+    fi
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."

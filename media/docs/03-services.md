@@ -107,10 +107,21 @@ The \*arr sends what it picks to qBittorrent in its category, signed in by
 qBittorrent's API key, and qBittorrent files it under
 `/data/torrents/<category>` by automatic torrent management, all of it
 through gluetun's tunnel. The \*arr then imports it into its root folder
-in `/data/media`, by hardlink on the one filesystem, and removes the
-torrent once qBittorrent stops it (seeding, below).
-`config/static/downloads/downloads.yaml` declares the whole chain, and
-`scripts/downloads.sh` holds it (section 5).
+in `/data/media`, by hardlink on the one filesystem, removes the torrent
+once qBittorrent stops it (seeding, below), and tells Jellyfin.
+`config/static/downloads/downloads.yaml` declares the whole chain, Seerr's
+end of it included, and `scripts/downloads.sh` holds it (section 5).
+
+**The Internet Archive's releases** reach the \*arrs through the estate's
+copy of Prowlarr's definition (`config/static/prowlarr`), which Prowlarr
+reads from a directory mounted read-only. Each release's title ends with
+the quality its item holds, `[WEBRip]` for a film or a series unless the
+title names a source, `[FLAC]`, `[FLAC 24bit]` or `[MP3 VBR V2]` for music,
+`[EPUB]`, `[MOBI]` or `[PDF]` for a book, and a book's leads with its
+author. A book's or an album's search looks for the title in the archive's
+titles and the author or artist among its creators. Each \*arr refuses a
+release from it that holds `trailer` or `teaser`, by a release profile
+given for that indexer alone.
 
 **Seeding.** None, by default. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent
 one share limit, a ratio of 0, with the action Stop, matched as any, its
