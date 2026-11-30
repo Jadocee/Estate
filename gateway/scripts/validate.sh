@@ -6494,11 +6494,12 @@ if not units:
     problems.append("found no units in schedule.sh: the pattern this check reads has changed")
 
 # The status page's look, which uptime-kuma.sh has already refused if its
-# stylesheet names an address.
+# stylesheet names an address or its logo is not a PNG.
 page = declared.get("status_page") or {}
-look = ("" if not page else ", and the status page %s %s" % (page["slug"], "in the theme %s with %s, which names no "
-        "address" % (page["theme"], page["stylesheet"]) if page.get("stylesheet") else
-        "in the theme %s with Kuma's own look" % page["theme"]))
+look = ("" if not page else ", and the status page %s in the theme %s with %s and %s" % (
+    page["slug"], page["theme"],
+    "%s, which names no address," % page["stylesheet"] if page.get("stylesheet") else "Kuma's own styles",
+    "the logo %s" % page["logo"] if page.get("logo") else "Kuma's own logo"))
 print("\n".join("FAIL " + p for p in problems) if problems else
       "OK %d routers are each watched at their own backend or listed as unmonitored with a reason, and every job "
       "that alerts on failure reports success to one of the %d push monitors, or is the heartbeat (%d monitors, %d "

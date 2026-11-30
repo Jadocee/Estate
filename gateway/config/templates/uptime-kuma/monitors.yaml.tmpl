@@ -75,12 +75,14 @@ unmonitored:
 # Traefik only chain-admin's administrators, on gw_edge every container there.
 # Its look is the admin dashboard's liquid glass, drawn by status-page.css
 # beside this file, in light or dark as each visitor's system asks (auto, or
-# light or dark for one alone).
+# light or dark for one alone). Its logo, and the icon of its tab, is the
+# household's mark on the banner's navy, a PNG in config/static/uptime-kuma.
 status_page:
   slug: gateway
   title: Gateway
   theme: auto
   stylesheet: status-page.css
+  logo: purplecoral-icon.png
 
 monitors:
   traefik:

@@ -13,8 +13,9 @@
 # monitor without the tag was made by hand and is left alone. A declared one
 # paused in the UI stays paused: the file decides what exists, the UI what is
 # watched today. The status page is the one at the declared slug: its title,
-# which monitors it lists, by group, and its look, the theme and the stylesheet
-# the file names, are the file's. A page at any other slug is left alone.
+# which monitors it lists, by group, and its look, the theme, the stylesheet and
+# the logo the file names, are the file's. A page at any other slug is left
+# alone.
 #
 #   (none)      converge
 #   --check     compare only, and change nothing. What make smoke runs.
@@ -75,10 +76,10 @@ require_pyyaml "$(basename "$0")" || exit 2
 # defaults applied, and a VM's monitors whose profile is off there set aside as
 # skipped, where validate.sh still compares them.
 DECLARED_PY="$(cat <<'PY'
-import glob, hashlib, json, os, re, sys
+import base64, glob, hashlib, json, os, re, sys
 import yaml
 
-mode, tree = sys.argv[1], sys.argv[2]
+mode, tree, static = sys.argv[1], sys.argv[2], sys.argv[3]
 env = os.environ
 groups, monitors, unmonitored, defaults, pages = {}, {}, {}, {}, []
 for path in sorted(glob.glob(os.path.join(tree, "*.yaml"))):
@@ -126,9 +127,26 @@ if pages:
         if asks:
             sys.exit("%s names an address with %s: every visitor's browser would fetch it. Draw it with CSS alone"
                      % (sheet, asks.group(0)))
-    page = {"slug": slug, "title": title, "theme": theme, "stylesheet": sheet or None}
+    # Its logo: a PNG in config/static/uptime-kuma, the one form Kuma takes a
+    # page's logo in. Kuma keeps it with its data and serves it itself, so the
+    # page asks no other address for it. It arrives over Kuma's socket.io,
+    # whose messages stop at a megabyte, as base64, a third larger.
+    logo, png = str(pages[0].get("logo") or ""), b""
+    if logo:
+        path = os.path.join(static, logo)
+        if os.path.basename(logo) != logo or not logo.endswith(".png") or not os.path.isfile(path):
+            sys.exit("status_page's logo %r is not a .png file in config/static/uptime-kuma" % logo)
+        png = open(path, "rb").read()
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            sys.exit("%s is not a PNG, the one form Kuma takes a page's logo in" % logo)
+        if len(png) > 262144:
+            sys.exit("%s is %d bytes, more than the 262144 a logo may be here" % (logo, len(png)))
+    page = {"slug": slug, "title": title, "theme": theme, "stylesheet": sheet or None, "logo": logo or None}
     if mode == "input":
         page["css"] = css
+        if logo:
+            page["logoData"] = "data:image/png;base64," + base64.b64encode(png).decode()
+            page["logoSha256"] = hashlib.sha256(png).hexdigest()
 
 # Each VM's COMPOSE_PROFILES as this .env records it, by the group its
 # monitors are in. A profile is only ever one VM's: read against another's,
@@ -411,6 +429,20 @@ async function main() {
             if (!same(have.map((g) => [g.name, g.ids]), want.map((g) => [g.name, g.ids]))) stale.push("monitors");
             if (have.some((g) => g.urls) || config.showTags || config.showCertificateExpiry) stale.push("what it shows");
             if (config.theme !== page.theme || (config.customCSS || "") !== page.css) stale.push("look");
+            // Kuma keeps a logo it was sent as /upload/logo<id>.png, the time
+            // it was saved after it, and serves that file itself, so the file
+            // it serves is what is compared. Without a logo declared, the page
+            // shows Kuma's own.
+            const icon = config.icon || "";
+            let logo = icon !== "" && icon !== "/icon.svg";
+            if (page.logo) {
+                const at = /^\/upload\/[^?#]+/.exec(icon);
+                const got = at && await fetch("http://127.0.0.1:3001" + at[0], { signal: AbortSignal.timeout(10000) });
+                const sum = got && got.ok
+                    ? require("crypto").createHash("sha256").update(Buffer.from(await got.arrayBuffer())).digest("hex") : "";
+                logo = sum !== page.logoSha256;
+            }
+            if (logo) stale.push("logo");
             if (stale.length) {
                 await change("the status page " + page.slug + " differs: " + stale.join(", "),
                     "updated the status page " + page.slug + ": " + stale.join(", "),
@@ -419,7 +451,7 @@ async function main() {
                         showTags: false, showCertificateExpiry: false,
                         analyticsType: config.analyticsType ?? null,
                         domainNameList: Array.isArray(config.domainNameList) ? config.domainNameList : [],
-                    }, config.icon || "", want.map((g) => ({
+                    }, logo ? page.logoData || "" : icon, want.map((g) => ({
                         id: (have.find((h) => h.name === g.name) || {}).id, name: g.name,
                         monitorList: g.ids.map((id) => ({ id, sendUrl: false })),
                     }))));
@@ -444,11 +476,12 @@ if ! render_trees "${ROOT}" "${stage}" uptime-kuma >/dev/null 2>"${stage}/.err";
 fi
 
 if [[ ${MODE} == expected ]]; then
-  python3 -c "${DECLARED_PY}" expected "${stage}/uptime-kuma"
+  python3 -c "${DECLARED_PY}" expected "${stage}/uptime-kuma" "${ROOT}/config/static/uptime-kuma"
   exit $?
 fi
 
-input="$(KUMA_USER="${KUMA_USER}" KUMA_MODE="${MODE}" python3 -c "${DECLARED_PY}" input "${stage}/uptime-kuma")" || exit 2
+input="$(KUMA_USER="${KUMA_USER}" KUMA_MODE="${MODE}" python3 -c "${DECLARED_PY}" input "${stage}/uptime-kuma" \
+  "${ROOT}/config/static/uptime-kuma")" || exit 2
 
 # Kuma runs its migrations on a first start before it listens.
 # stdin is /dev/null: from a terminal, a podman exec under timeout is stopped

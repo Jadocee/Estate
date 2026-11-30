@@ -206,7 +206,8 @@ body::after {
   pointer-events: none;
 }
 
-/* The title, beside its logo set in a glass tile. */
+/* The title, beside its logo: the household's mark on the banner's navy, an
+   icon whose corners are its own, lifted off the field. */
 #app .title-flex {
   gap: 0.875rem;
   font-size: 2rem;
@@ -218,14 +219,9 @@ body::after {
 #app .title-flex .logo {
   width: 3.25rem;
   height: 3.25rem;
-  padding: 0.5rem;
-  border-radius: 1rem;
+  border-radius: 22.5%;
   object-fit: contain;
-  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
-  box-shadow:
-    inset 0 1px 0 var(--lg-rim),
-    inset 0 0 0 1px var(--lg-edge),
-    var(--lg-shadow);
+  box-shadow: 0 0 0 1px var(--lg-edge), var(--lg-shadow);
 }
 
 /* The overall state: its icon lit in the state's colour, and the same light

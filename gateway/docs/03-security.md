@@ -1216,11 +1216,13 @@ anything that reaches Kuma, naming each monitor, its type and whether it is up,
 never a URL or a heartbeat's message (Kuma 2.5.12 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-status`. On `gw_edge`, any
 container there, which reaches Kuma already. Its title, which monitors it lists
-and its look, the theme `auto` and the stylesheet `status-page.css` beside the
-monitors, are the file's, and `make smoke` compares them daily. The monitors
-step refuses a stylesheet that names an address or holds a backslash outside
-its comments, so the page asks a visitor's browser for nothing more. A page at
-any other slug is left alone.
+and its look, the theme `auto`, the stylesheet `status-page.css` beside the
+monitors and the logo `config/static/uptime-kuma/purplecoral-icon.png`, are the
+file's, and `make smoke` compares them daily. The monitors step refuses a
+stylesheet that names an address or holds a backslash outside its comments, and
+a logo that is not a PNG, which Kuma keeps with its data and serves itself, so
+the page asks a visitor's browser for nothing more. A page at any other slug is
+left alone.
 
 **Access and hardening.** Two logins: Authentik with its second factor, then
 Kuma's own `admin`. Kuma's own two-factor stays off, because the monitors step
