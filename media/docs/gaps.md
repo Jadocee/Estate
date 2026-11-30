@@ -730,8 +730,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 49. **The download side has not run on this VM** (2026-11-30). Its converge
     ran on the pinned images in one network namespace as gluetun's, with the
     internet through a test host's proxy rather than the tunnel: from empty,
-    against changes planted as each UI would make them, and through a search
-    and grab of a film the Internet Archive holds (section 8). Not run here:
-    a private tracker, an indexer through FlareSolverr, whose browser had no
-    way out, and a download completing and imported. `make setup`, then
+    against changes planted as each UI would make them, through a search and
+    grab of a film the Internet Archive holds, with the archive's releases
+    named by the estate's definition, and with Jellyfin and Seerr connected
+    (section 8). Not run here: a private tracker, an indexer through
+    FlareSolverr, whose browser had no way out, an album searched through
+    the estate's definition, a book through Bookshelf's own search, and a
+    download completing, imported, and reaching Jellyfin. `make setup`, then
     `make smoke`, on the VM is the proof of each.

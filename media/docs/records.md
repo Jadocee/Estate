@@ -4736,3 +4736,62 @@ model `COMPOSE_FILE` starts.
   host's proxy, Prowlarr held the indexer back, and Radarr its copy,
   "blocked till" a time "due to failures", for a minute at first and
   longer after each failure, and a search came back empty meanwhile.
+- **The Internet Archive's releases named with their quality, its trailers
+  refused, and Jellyfin and Seerr wired, on 2026-11-30**, as the owner asked
+  to extend the downloads source to improve the quality profile, and whether
+  the next steps could be automatic. On a test host's Docker, removed
+  afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr, Lidarr,
+  Bookshelf, Jellyfin and Seerr, the download apps in one holder's network
+  namespace as gluetun's, Jellyfin beside it as on media_apps, and the
+  internet through the test host's proxy.
+  - The archive lists each item's formats. For Grateful Dead's 1977-05-08,
+    Flac, 24bit Flac, VBR MP3, Ogg Vorbis and Shorten among 22 items, for
+    Pride and Prejudice EPUB and Text PDF beside page scans, and for films
+    MPEG4, h.264 and Ogg Video, and no resolution. Its VBR MP3s averaged 174
+    to 207 kbit/s across three items, LAME's V2.
+  - Each *arr's own parser read the words. Radarr and Sonarr read WEBRip as
+    WEBRip-480p, and beside a title's 720p or 1080p as WEBRip-720p or
+    WEBRip-1080p. Lidarr read FLAC, FLAC 24bit, ALAC, MP3 VBR V2 and MP3
+    128, and read MP3 VBR, MP3 V2 and Vorbis alone as Unknown. Bookshelf
+    read EPUB, MOBI and PDF once the title led with its author and the word
+    was in brackets or after a year.
+  - Bookshelf enforces no size: its check returns, "size restriction not
+    implemented", before it compares, so its 350 MB a book, which the
+    archive's books pass with their page scans, refuses nothing.
+  - Prowlarr 3.1.0 read the definition from the read-only directory,
+    linuxserver's start-up saying it could not change the mount's owner, as
+    it says of Lidarr's plugins mount. Night of the Living Dead's 78
+    releases became 67 WEBRip-480p, 5 WEBRip-1080p, 2 WEBRip-720p, one
+    Remux-2160p, one Bluray-1080p, one SDTV and one Unknown, 57 approved. A
+    Trip to the Moon's 21 all carried a quality, its trailer was refused for
+    its word, and the film was grabbed and filed in movies. Pride and
+    Prejudice by Jane Austen, searched by author and title, returned 100
+    releases, `Jane Austen - Pride and Prejudice [EPUB]` among them, in 69
+    seconds. Prowlarr's request for The Adventures of Tom Sawyer: A Novel
+    read title:(The Adventures of Tom Sawyer A Novel) AND creator:(Mark
+    Twain), the colon stripped, as the template's rendering beforehand had
+    it.
+  - Jellyfin 12.4.0's wizard and a key, and Seerr v3.5.2 signed in by
+    Jellyfin's administrator, as a person would: the converge then connected
+    Jellyfin to Sonarr, Radarr and Lidarr, each testing it, gave Seerr
+    Radarr and Sonarr with Any and their root folders, and turned its local
+    sign-in off. The env step's lines read Seerr's 68-character key from the
+    settings Seerr wrote.
+  - Planted, each reported and then put back: Radarr's release profile
+    narrowed to trailer, Lidarr's gone, Sonarr's Jellyfin connection with a
+    wrong key, Radarr's gone, Seerr's Radarr on HD-1080p, its Sonarr gone,
+    its local sign-in on, and Prowlarr's Internet Archive back on the
+    original definition. A release profile of the household's own for every
+    indexer and a 4K Radarr of its own in Seerr were left alone. --check
+    then passed 45 checks.
+  - Seerr refused the first converge's update of a server, which named the
+    server's id: "request/body/id is read-only". The converge no longer
+    sends it.
+  - --expected refused fourteen faults planted in the file, the definitions
+    directory and the stack, each named, and passed them as shipped.
+  Not run: on the VM, through the tunnel, an album searched through the
+  definition, a book through Bookshelf's own search, which held its copy of
+  the indexer back after the test host's proxy timed out, and an import
+  reaching Jellyfin. After a while each of Prowlarr's requests through the
+  test host's proxy timed out, until a restart of Prowlarr, as after a
+  pooled connection gone stale.
