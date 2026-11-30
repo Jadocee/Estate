@@ -3720,3 +3720,58 @@ used Valkey.
 Not run: on the Pi or the media VM, or in Safari, where `backdrop-filter`
 needs its prefix, written beside each.
 
+## 7aq. The status page in liquid glass, declared: what was run, 2026-11-30
+
+The owner took up the offer, made with §7ap, of the dashboards' liquid glass
+for Uptime Kuma's status page too. Its look had been the UI's, Kuma's own
+greens on white or near black. It is now the file's (§5, the row on the
+status page): `config/templates/uptime-kuma/status-page.css`, in the admin
+dashboard's palette and material, and the theme `auto`, both declared beside
+the monitors and set and compared by `uptime-kuma.sh` as the title and the
+monitors are.
+
+- **Read first.** Kuma 2.5.12's page, from the image built here. It renders
+  `customCSS` as a text node in a style element after the app's own
+  stylesheet (`dist/assets/index-Jx5YQFgc.js`), so nothing in it is read as
+  markup. Kuma's rules for the page carry each component's scope attribute
+  and the theme's class on body, up to four classes and an attribute, and
+  its uptime pills' fills carry `!important`, as Bootstrap's `.bg-*` do,
+  with their opacity in `--bs-bg-opacity`. The heartbeat bar is a canvas,
+  drawn in colours read from the root's `--bs-primary`, `--bs-danger`,
+  `--bs-warning` and `--maintenance` and its own `--beat-empty-color`, at
+  each draw and each change of theme. The tooltip over a beat is moved to
+  the end of the body. `saveStatusPage` stores `theme` and `customCSS` as
+  given, and `addStatusPage` sets `theme` to `auto`.
+- **Run.** The image built from `images/uptime-kuma`, on a volume the
+  converge filled from empty with the gateway fixture's 45 monitors and the
+  page listing them. Small stand-ins answered at every address a monitor
+  asks: HTTP servers for the VMs, the DMZ and the gateway's own containers
+  by name, HTTPS for Proxmox, and for `auth.home.fixture.test` with a
+  certificate from a throwaway authority Kuma was told to trust, answering
+  403 as Traefik does, a DNS server for the two DNS monitors, a listener on
+  the Renovate VM's SSH port, and each push monitor pushed through Kuma's
+  API with its derived token. `--check` reported `the status page gateway
+  differs: look`, the converge `updated the status page gateway: look`, and
+  `--check` after it was clean. In Chromium at 1440 by 900 and as an iPhone
+  14, dark and light: every pane glass over the field, the pills and beats
+  in the states' colours, the overall state lit in its own, and the beat's
+  tooltip a glass bubble. With one stand-in stopped, the page degraded and
+  its monitor went pending, then down. With an incident posted, a pane
+  tinted in its style's colour. With less transparency, more contrast and
+  less motion emulated: opaque panes, no backdrop filter, no orbs, firm
+  edges. No request failed and the console logged no error.
+- **Found.** A pill's glow outside its ring was cut square by the row, whose
+  name and pill Kuma clips to their line, so a pill keeps its ring and an
+  inner glow alone. Kuma gives a group's name the toggle's class, so the
+  orchid is the chevron's alone.
+- **Refused**, each in a copy of the rendered tree: `url(` in either case,
+  `@import`, `image-set(` with a bare string, `-webkit-image-set(`, `src(`,
+  a backslash escape spelling `url(`, the theme `sepia`, and a stylesheet
+  that is missing, a path, or not a `.css` file. Passed: a comment naming
+  `url(`, the theme `dark`, and neither a stylesheet nor a theme, which
+  holds Kuma's own look. `tests/validate.sh --strict` passed every
+  directory's checks, its notes those that need the hosts themselves.
+
+Not run: on the Pi, or in Safari, where `backdrop-filter` needs its prefix,
+written beside each.
+
