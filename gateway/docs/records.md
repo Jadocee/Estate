@@ -3775,3 +3775,41 @@ monitors are.
 Not run: on the Pi, or in Safari, where `backdrop-filter` needs its prefix,
 written beside each.
 
+## 7ar. The status page's logo, the household's mark: what was run, 2026-11-30
+
+The owner said yes to the household's mark as the status page's logo, which
+had been Kuma's own. It is the file's now (§5, the row on the status page):
+`config/static/uptime-kuma/purplecoral-icon.png`, named by `status_page`'s
+`logo`, which `uptime-kuma.sh` sends and holds.
+
+- **Made.** The estate's one image of the mark is the banner,
+  `purplecoral-header.jpg`, where it stands at x 474 to 719 and y 142 to 368
+  on a navy field of (25, 29, 40), with faint grid lines and glows. Cut out
+  of that field, the branches' crossings, which the banner draws in its
+  navy, read grey on a light page, so the mark was set back on the navy
+  instead. Each pixel's share of the mark was measured against the field
+  read around it, glow and grid included, and against the nearest branch's
+  own colour, then drawn on flat #191d28, 184 pixels wide in a square of 256
+  with corners of 58: 35,099 bytes, legible at 16 pixels.
+- **Read first.** Kuma 2.5.12's `saveStatusPage` takes a logo as a PNG's data
+  address alone, writes it to `/upload/logo<id>.png`, and names it with the
+  time it was saved after it. Kuma serves `/upload` itself
+  (`server/server.js`). Its socket.io sets no message limit of its own, so
+  engine.io's 1,000,000 bytes holds (`engine.io/build/server.js`).
+- **Run.** The image built from `images/uptime-kuma`, on an empty volume, with
+  §7aq's stand-ins. The converge added the page and updated it for
+  `monitors, look, logo`, and `--check` after it was clean. The file Kuma
+  served had the declared file's SHA-256, the page Kuma rendered named it as
+  the tab's icon, and the page's own script drew the tab's icon from it. A
+  red PNG saved at the same path, as the UI would, was reported by
+  `--check` as `logo` and put back by the converge. With no logo declared,
+  the converge restored Kuma's own, `/icon.svg`, and with it declared again
+  sent it again. In Chromium at 1440 by 900 and as an iPhone 14, dark and
+  light: the logo loaded, 52 pixels square, every monitor up and no error.
+- **Refused**, each in a copy: a logo that is missing, a path, not named
+  `.png`, not a PNG, or over 262,144 bytes. Passed: no logo declared.
+  `tests/validate.sh --strict` passed every directory's checks, its notes
+  those that need the hosts themselves.
+
+Not run: on the Pi, or in Safari.
+
