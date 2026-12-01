@@ -148,12 +148,13 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
 
 `make downloads` converges what `config/static/downloads/downloads.yaml`
 declares, and `make downloads CHECK=1` compares it, as `make smoke` does
-daily. To add a tracker, declare it under `indexers:` with its account in
+daily. To add an indexer, declare it under `indexers:` with any account in
 `.env`, then `make downloads`: Prowlarr tests it as it saves it, and hands
-it to every \*arr that can search it. One that fails, a site down or an
-account refused, is named and changes nothing. After a failure Prowlarr
-holds an indexer back for a while, and each \*arr its copy, longer after
-each failure, so a search can come back empty until then.
+it to every \*arr that can search it. A private tracker is refused while
+`seeding` is false (docs/03-services.md, seeding). One that fails, a site
+down or an account refused, is named and changes nothing. After a failure
+Prowlarr holds an indexer back for a while, and each \*arr its copy, longer
+after each failure, so a search can come back empty until then.
 
 A change to a definition in `config/static/prowlarr` reaches Prowlarr at
 its next definition update, which `make downloads` asks for, or which
@@ -162,6 +163,16 @@ Prowlarr runs daily and as it starts. A word added to an indexer's
 connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
 Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
 `make reload` adopts. Until then each says so, and `make smoke` passes.
+Bazarr's integration waits for its key in the same way.
+
+Profilarr's database stays at the commit `make downloads` cloned, and its
+daily sync repeats that commit's profiles. A newer one is pulled in
+Profilarr's UI, which the next sync carries into Sonarr and Radarr.
+`make downloads` holds the branch, each instance and that each \*arr holds
+the profiles `quality:` names, so a profile the database renames fails
+`make smoke` until the file names it too. A request for something the
+curated profiles refuse, a film only the Internet Archive or YTS holds,
+waits in Radarr: give that film Radarr's own Any profile.
 
 ## Backups
 
@@ -347,7 +358,9 @@ stacks hang in their start.
 | The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
 | `make smoke` says `media-dozzle-socket-proxy` started from another policy than `config/static/socket-proxy/dozzle-agent.cfg` | The policy changed in the checkout since the proxy started, a pull among the ways, and a comment counts: nothing restarts a container when a file of the checkout it binds changes, and the proxy reads its policy only as it starts. `sudo ../tools/stack.sh . restart dozzle-socket-proxy`, as the message says |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
-| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it: in Settings, General, Security, set Authentication to Form, with a username and password |
+| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. `make reload` adopts the key into `BAZARR_API_KEY`, and its `downloads` step gives Bazarr the login `ARR_USER` |
+| `make downloads` says an \*arr holds every declared indexer but one, which it refuses on its test | The \*arr tests an indexer by its latest releases in the \*arr's categories, and refuses one that gives none. Prowlarr offers it again at each sync, so it arrives once its feed holds one. LimeTorrents' never will for Radarr, Lidarr or Bookshelf: Prowlarr's definition files each of its latest releases but a series' under Other |
+| Radarr finds releases for a film and grabs none | Its quality profile is one Profilarr syncs, which asks a score only a release from a ranked group reaches, and refuses YTS's and a release naming no group. Radarr's Interactive Search shows each release's score. Give the film Radarr's own Any to take what it finds |
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
 | "Sign in with Authentik" returns to Jellyfin with an error | The provider's redirect URI is not exactly `https://media.${DOMAIN}/sso/OID/redirect/authentik`, or its slug is not `jellyfin`. `sudo ./scripts/jellyfin-sso.sh --check` says which half fails |
 | Authentik signs someone in but Jellyfin refuses them | They are in neither `JELLYFIN_SSO_USER_GROUP` nor `JELLYFIN_SSO_ADMIN_GROUP` in Authentik |

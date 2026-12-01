@@ -51,12 +51,13 @@ the app round the gateway's forward authentication (docs/04-security.md).
 | From | To | Address |
 |---|---|---|
 | any \*arr | qBittorrent | `localhost:8080`: same namespace, no name lookup |
+| Prowlarr | qBittorrent, for its search page's grabs | `localhost:8080`, in the category `manual`: set by `make downloads` |
 | any \*arr | Jellyfin | `jellyfin:8096` |
 | Prowlarr | an \*arr | `http://sonarr:8989`, and Prowlarr itself as `http://prowlarr:9696` |
 | Prowlarr | FlareSolverr | `http://localhost:8191`: loopback is the only way in |
-| Bazarr | Sonarr, Radarr | `localhost:8989`, `localhost:7878` |
+| Bazarr | Sonarr, Radarr | `localhost:8989`, `localhost:7878`: set by `make downloads` |
 | autobrr | qBittorrent, Sonarr, Radarr | `localhost:8080`, `localhost:8989`, `localhost:7878`: same namespace |
-| Profilarr | Sonarr, Radarr | `http://sonarr:8989`, `http://radarr:7878` |
+| Profilarr | Sonarr, Radarr | `http://sonarr:8989`, `http://radarr:7878`: set by `make downloads` |
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
@@ -110,7 +111,35 @@ through gluetun's tunnel. The \*arr then imports it into its root folder
 in `/data/media`, by hardlink on the one filesystem, removes the torrent
 once qBittorrent stops it (seeding, below), and tells Jellyfin.
 `config/static/downloads/downloads.yaml` declares the whole chain, Seerr's
-end of it included, and `scripts/downloads.sh` holds it (section 5).
+end of it included, Profilarr's quality and Bazarr's subtitles, and
+`scripts/downloads.sh` holds it (section 5). Prowlarr's own client sends
+what its search page grabs to qBittorrent in `manual`, which no \*arr
+imports.
+
+**Where downloads come from** is `indexers:` in `downloads.yaml`, chosen on
+2026-12-01 by reputation and each run on the pinned Prowlarr (section 5):
+Nyaa, its trusted uploads alone, Knaben, a search of the large public
+sites, 1337x and EZTV among them, whose own pages Cloudflare keeps from
+Prowlarr, The Pirate Bay, LimeTorrents and the Internet Archive. Each has a
+priority, which orders releases that are otherwise equal, and each public
+index but the archive asks at least three seeders of a release, which
+Prowlarr hands the \*arrs, since nothing here seeds it back. YTS is left
+out: every profile Profilarr syncs refuses its releases. An \*arr tests an
+indexer it is handed by the indexer's latest releases in the \*arr's own
+categories, and refuses one that gives none. Prowlarr's definition of
+LimeTorrents files every latest release but a series' under Other, so
+Sonarr alone takes it, and The Pirate Bay's and Nyaa's latest seldom hold a
+book for Bookshelf. Prowlarr offers each again at every sync. `make smoke`
+reads the same feed, so it reports such a refusal in its OK line, and fails
+only an indexer an \*arr lacks otherwise.
+
+**What qBittorrent never downloads** is a file whose name matches
+`excluded_files` in `downloads.yaml`: programs, scripts and shortcuts,
+which no \*arr imports and which fakes on public indexers carry. It leaves
+such a file unselected in every torrent. Decluttarr's bad-file job, once
+`DECLUTTARR_TEST_RUN` is false, unselects every other file no \*arr
+imports, and removes a torrent left with none or one its peers cannot
+complete. With the `unpack` profile on, it keeps archives for Unpackerr.
 
 **The Internet Archive's releases** reach the \*arrs through the estate's
 copy of Prowlarr's definition (`config/static/prowlarr`), which Prowlarr
@@ -123,9 +152,13 @@ titles and the author or artist among its creators. Each \*arr refuses a
 release from it that holds `trailer` or `teaser`, by a release profile
 given for that indexer alone.
 
-**Seeding.** None, by default. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent
-one share limit, a ratio of 0, with the action Stop, matched as any, its
-default, so each torrent stops the moment it completes. Sonarr and Radarr
+**Seeding.** None, by the household's rule (2026-12-01): `seeding: false`
+in `downloads.yaml`, which `make validate` holds to a
+`QBITTORRENT_SEED_RATIO` of 0, and which refuses a private indexer, since
+each requires seeding, and an indexer's seed limit.
+`QBITTORRENT_SEED_RATIO=0` gives qBittorrent one share limit, a ratio of 0,
+with the action Stop, matched as any, its default, so each torrent stops
+the moment it completes. Sonarr and Radarr
 then find it complete and past its limit: they import it by moving the file,
 a rename on the one filesystem, and, with Remove Completed on as it is by
 default, remove the torrent and whatever is left of it. A ratio of 1 would
@@ -145,13 +178,14 @@ hardlinked copies.
   fails too while an enabled public indexer in Prowlarr has a Seed Ratio,
   which the \*arrs would hand each of its torrents. A semi-private indexer's
   is noted, and so is a private tracker's torrent that seeds on.
-- **Private trackers** count seeding against the account, and a torrent that
-  stops as it completes is a hit-and-run. Give each private indexer a Seed
-  Ratio in Prowlarr (Indexers, edit), and a Seed Time too to stop at whichever
-  comes first. Prowlarr syncs both to the \*arrs, which hand them to
-  qBittorrent with each torrent, and that torrent seeds to them. A Seed Time
-  alone is not enough, since a blank ratio falls back to the global 0, and
-  `make seeding` fails while an enabled private indexer has no Seed Ratio.
+- **Private trackers**, only with `seeding: true`, count seeding against the
+  account, and a torrent that stops as it completes is a hit-and-run. Give
+  each private indexer a Seed Ratio in Prowlarr (Indexers, edit), and a Seed
+  Time too to stop at whichever comes first. Prowlarr syncs both to the
+  \*arrs, which hand them to qBittorrent with each torrent, and that torrent
+  seeds to them. A Seed Time alone is not enough, since a blank ratio falls
+  back to the global 0, and `make seeding` fails while an enabled private
+  indexer has no Seed Ratio.
 - **autobrr** pushes straight to qBittorrent with the limits in each
   action's Limits, so give every action for a private tracker a Ratio limit
   at least the Seed Ratio its indexer has in Prowlarr. A Ratio limit of 0,
@@ -228,7 +262,19 @@ Unpackerr expect.
 Jellyseerr configuration directory migrates in place.
 
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it a
-closed beta not ready for production.
+closed beta not ready for production. It manages Sonarr's and Radarr's
+quality: `make downloads` gives it the login `ARR_USER`, clones
+Dictionarry's database, `quality:` in `downloads.yaml`, and checks out its
+`stable` branch, since the default branch is now V2's layout, which V1
+cannot read. It then gives Profilarr Sonarr and Radarr, each synced daily
+with the declared profiles, 1080p Balanced, 1080p Efficient and 2160p
+Balanced, and the custom formats they score. Each asks a score of 20000,
+which only a release from a group the database ranks reaches, and scores
+YTS's, YIFY's and a release naming no group at -999999, so the Internet
+Archive's are refused under them: Radarr's own Any takes those. Nothing
+pulls the database after the clone, so a newer one is the household's to
+take, in Profilarr's UI. With a login of its own, not `ARR_USER`'s,
+Profilarr is left as it is, and `make downloads` says so.
 
 **Tdarr** runs with its own authentication on (`auth`), which it shipped
 without until 3.00.00. Its internal node presents `TDARR_API_KEY`, which the
@@ -244,7 +290,11 @@ the page asks Tdarr for it.
 
 **Bazarr** runs an image the VM builds as well (images/bazarr), which asks
 GitHub for its announcements, four times a day, where upstream's asks
-jsDelivr first.
+jsDelivr first. Its key, which it makes at its first start, is adopted
+into `.env` by `make reload`, and `make downloads` then gives it the login
+`ARR_USER`, Sonarr and Radarr, a language profile of `subtitles:` in
+`downloads.yaml`, English as shipped, which each new series and film is
+given, and the providers named there, none of which needs an account.
 
 **FlareSolverr** runs one too (images/flaresolverr): upstream's with
 Debian's current packages over it, Chromium among them, and a browser that

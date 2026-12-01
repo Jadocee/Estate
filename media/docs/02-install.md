@@ -125,33 +125,41 @@ Authentik session first and then for the app's own login.
 
 1. **The download side** is wired by the `downloads` step from
    `config/static/downloads/downloads.yaml`, and `make downloads` puts it
-   back whenever an app's UI has changed it (docs/03-services.md,
-   downloads). It gives Prowlarr and each \*arr the login `ARR_USER` with
-   `ARR_PASSWORD`: with Forms required and no account, their pages admit no
-   one. Then qBittorrent's categories `tv`, `movies`, `music` and `books`,
-   each saving to `/data/torrents/<category>`, each \*arr's root folder in
-   `/data/media` and its qBittorrent client in its category, by
-   qBittorrent's API key, and Prowlarr's application for each \*arr, its
-   FlareSolverr proxy with the `flaresolverr` profile on, and the declared
-   indexers, which Prowlarr hands every \*arr. Sign in at
-   `https://qbit.${DOMAIN}` as `QBITTORRENT_USER`, and at each \*arr's and
-   Prowlarr's route as `ARR_USER`. Leave qBittorrent's Seeding Limits
-   alone: the `seeding` step sets them from `QBITTORRENT_SEED_RATIO`, and
-   the next `make reload` would put them back.
-2. **Where downloads come from** is the household's choice. The file ships
-   the Internet Archive, a library of films, television, music and books,
-   mostly in the public domain, so the chain can be tried from the first
-   install. It is searched through the estate's copy of Prowlarr's
-   definition, `config/static/prowlarr/internetarchive-quality.yml`, which
-   names each release's quality from the formats the archive lists for it,
-   `[WEBRip]`, `[FLAC]` or `[EPUB]`, where most of the archive's own titles
-   name none and an \*arr's profiles reject each as Unknown. A book's
-   release leads with its author, which Bookshelf matches it by, and the
-   \*arrs refuse its trailers, which otherwise outrank the films they trail.
-   Add a tracker the household belongs to under `indexers:` by its Prowlarr
-   definition's name, its account in `.env` as `${NAME}`, and a private one
-   with `private: true` and a `seed_ratio` or `seed_time`, or its torrents
-   stop as they complete, a hit-and-run. Then `make downloads`.
+   back whenever an app's UI has changed it (docs/03-services.md, downloads).
+   It gives Prowlarr and each \*arr the login `ARR_USER` with `ARR_PASSWORD`:
+   with Forms required and no account, their pages admit no one. Then
+   qBittorrent's categories `tv`, `movies`, `music` and `books`, each saving
+   to `/data/torrents/<category>`, and `manual`, for what Prowlarr's search
+   page grabs, and the file names qBittorrent never downloads, each \*arr's
+   root folder in `/data/media` and its qBittorrent client in its category,
+   by qBittorrent's API key, and Prowlarr's application for each \*arr, its
+   own qBittorrent client, its FlareSolverr proxy with the `flaresolverr`
+   profile on, and the declared indexers, with their priorities and minimum
+   seeders, which Prowlarr hands every \*arr. With the `profilarr` profile
+   on, Profilarr gets the login `ARR_USER` too, and syncs the declared
+   quality profiles into Sonarr and Radarr, daily (docs/03-services.md,
+   Profilarr). Sign in at `https://qbit.${DOMAIN}` as `QBITTORRENT_USER`, and
+   at each \*arr's and Prowlarr's route as `ARR_USER`. Leave qBittorrent's
+   Seeding Limits alone: the `seeding` step sets them from
+   `QBITTORRENT_SEED_RATIO`, and the next `make reload` would put them back.
+2. **Where downloads come from** is the household's choice, and what may
+   lawfully be fetched stays the household's to judge. The file ships five
+   public indexers, chosen by reputation (docs/03-services.md, where
+   downloads come from), the Internet Archive among them, a library of films,
+   television, music and books, mostly in the public domain, so the chain can
+   be tried from the first install. It is searched through the estate's copy
+   of Prowlarr's definition,
+   `config/static/prowlarr/internetarchive-quality.yml`, which names each
+   release's quality from the formats the archive lists for it, `[WEBRip]`,
+   `[FLAC]` or `[EPUB]`, where most of the archive's own titles name none and
+   an \*arr's profiles reject each as Unknown. A book's release leads with
+   its author, which Bookshelf matches it by, and the \*arrs refuse its
+   trailers, which otherwise outrank the films they trail. Add another under
+   `indexers:` by its Prowlarr definition's name, with any account in `.env`
+   as `${NAME}`, then `make downloads`. Nothing here seeds, the household's
+   rule (`seeding: false`), so `make validate` refuses a private tracker,
+   whose every download would be a hit-and-run. Joining one takes
+   `seeding: true`, `private: true` and a `seed_ratio` or `seed_time` for it.
 3. **Jellyfin in each \*arr** needs nothing by hand: once step 4 has put
    `JELLYFIN_API_KEY` in `.env`, `make downloads` connects Jellyfin to
    Sonarr, Radarr and Lidarr, each tested against it, so a new import
@@ -198,8 +206,9 @@ Authentik session first and then for the app's own login.
    that administrator's password can do. Then `make reload`: the `env` step
    adopts Seerr's key from its settings, and the `downloads` step adds
    Radarr and Sonarr, with their root folders and the quality profile
-   `downloads.yaml` names under `requests:`, Any as shipped, and turns local
-   sign-in off. The household then signs in with Jellyfin, by Quick
+   `downloads.yaml` names under `requests:`, 1080p Balanced as shipped, one
+   Profilarr syncs, and turns local sign-in off. The household then signs
+   in with Jellyfin, by Quick
    Connect, so every account still comes from Authentik.
 7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET` into
    `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as `homarr`), add
@@ -223,13 +232,13 @@ Authentik session first and then for the app's own login.
    autobrr's and Bazarr's widgets wait for their keys, which each app makes
    after its first start: `make validate` names each one that is empty and
    where to get it. Put it in `.env`, then `make dashboard`.
-8. **Bazarr** (`subtitles`), `https://bazarr.${DOMAIN}`: Settings, General,
-   Security, set Authentication to Form, with a username and password. Bazarr
-   ships with none, and with none hands its API key to anyone who opens it,
-   which `make smoke` fails. Everything on the Pi reaches the VM as the Pi
-   does. Then Sonarr at `localhost:8989` and Radarr at `localhost:7878` with
-   their keys. Copy its own API key, under Security on the same page, into
-   `BAZARR_API_KEY` for Homarr's admin board.
+8. **Bazarr** (`subtitles`) needs nothing by hand: `make reload` adopts its
+   key from its settings into `BAZARR_API_KEY`, and the `downloads` step
+   then gives it the login `ARR_USER`, Sonarr and Radarr, the languages and
+   providers `downloads.yaml` names, and a language profile for each new
+   series and film. Bazarr ships with no login, and with none hands its key
+   to anyone who opens it, which `make smoke` fails. Sign in at
+   `https://bazarr.${DOMAIN}` as `ARR_USER`.
 9. **Tdarr** (`tdarr`): open `https://tdarr.${DOMAIN}` and sign in as
    `admin`, with `TDARR_API_KEY` from `.env` as the password: Tdarr makes that
    account at its first start, and registers no one. Change the password in
@@ -250,8 +259,9 @@ Authentik session first and then for the app's own login.
    lists it (docs/03-services.md). On the Pi, add `qui` to the gateway's
    `MEDIA_PROFILES` and `make reload` there, so Uptime Kuma watches it.
 11. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
-   Jellyfin at `http://jellyfin:8096`. autobrr, Profilarr and Dispatcharr each
-   at their route, each with its own login. docs/03-services.md lists every
+   Jellyfin at `http://jellyfin:8096`. autobrr and Dispatcharr each at their
+   route, each with its own login, and Profilarr as `ARR_USER`.
+   docs/03-services.md lists every
    address one app is given for another, always a name and never
    `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every
    container. Once autobrr's account exists, make a key in its Settings, API

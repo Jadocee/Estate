@@ -78,15 +78,16 @@ The setting cannot be relaxed in their UIs. Tdarr's authentication is switched
 on the same way, with its internal node given the API key it then needs.
 With Forms required and no account, an \*arr's page admits no one, so
 `downloads.sh` gives Prowlarr and each \*arr the login `ARR_USER` before
-anyone opens them, and leaves alone one that exists.
-qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr, Dispatcharr and
-qui have logins of their own, qui's made before it serves anyone, and Homarr
-signs its users in through Authentik itself. Bazarr ships without one, and
-with none hands its API key to anyone who opens it: turn it on
-(docs/02-install.md). `make smoke` fails until it is. And the gateway closes
-the gap from its side as well, by refusing WireGuard peers everything on
-`VM_MEDIA_HOST`, SSH included, as on every other address at home, so they
-reach the stack through Traefik and nothing else.
+anyone opens them, and leaves alone one that exists. It does the same for
+Profilarr, whose first visitor would otherwise make its one account, and
+for Bazarr, which ships without one and with none hands its API key to
+anyone who opens it, once `make reload` has adopted that key: `make smoke`
+fails until it is done. qBittorrent, Seerr, Jellyfin, Jellystat, autobrr,
+Dispatcharr and qui have logins of their own, qui's made before it serves
+anyone, and Homarr signs its users in through Authentik itself. And the
+gateway closes the gap from its side as well, by refusing WireGuard peers
+everything on `VM_MEDIA_HOST`, SSH included, as on every other address at
+home, so they reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 

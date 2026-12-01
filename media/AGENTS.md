@@ -60,6 +60,12 @@ each twice.
       Radarr and Sonarr, once each one's setup is done. Run on the pinned
       images, with Jellyfin and Seerr, but not through the tunnel
       (section 8)
+- [x] Five public indexers chosen by reputation, each with a priority and
+      a minimum of seeders, nothing seeding by the household's rule,
+      qBittorrent refusing programs by name, Prowlarr's own client,
+      Profilarr's curated quality in Sonarr and Radarr, and Bazarr wired,
+      each converged and checked daily. Run on the pinned images, not
+      through the tunnel (section 8)
 
 ---
 

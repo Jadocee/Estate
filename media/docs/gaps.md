@@ -736,5 +736,11 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     (section 8). Not run here: a private tracker, an indexer through
     FlareSolverr, whose browser had no way out, an album searched through
     the estate's definition, a book through Bookshelf's own search, and a
-    download completing, imported, and reaching Jellyfin. `make setup`, then
-    `make smoke`, on the VM is the proof of each.
+    download completing, imported, and reaching Jellyfin. On 2026-12-01 the
+    five indexers, the no-seeding rule, qBittorrent's excluded names,
+    Prowlarr's own client, Profilarr's quality and Bazarr's wiring ran the
+    same way. Not run here: the indexers through Mullvad's addresses, which
+    a site may treat otherwise than the test host's, Decluttarr's jobs, a
+    torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
+    fetched, and Profilarr's daily sync firing on its own. `make setup`,
+    then `make smoke`, on the VM is the proof of each.

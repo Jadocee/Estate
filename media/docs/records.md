@@ -4795,3 +4795,59 @@ model `COMPOSE_FILE` starts.
   reaching Jellyfin. After a while each of Prowlarr's requests through the
   test host's proxy timed out, until a restart of Prowlarr, as after a
   pooled connection gone stale.
+- **Indexers by reputation, nothing seeding, Profilarr's quality, Bazarr
+  wired and qBittorrent's excluded names, on 2026-12-01**, as the owner asked
+  to configure qBittorrent as the download client, configure Cleanuparr, add
+  indexers to Prowlarr by their reputation, integrate every *arr, manage
+  quality with Prowlarr, and not seed. Asked, the owner chose Profilarr for
+  quality and left the cleaner to the estate. On a test host's Docker,
+  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
+  Lidarr, Bookshelf, Profilarr and Bazarr, in one holder's network namespace
+  as gluetun's, and the internet through the test host's proxy.
+  - Candidates, each made from its definition, tested, searched for a film
+    and a series on Prowlarr 3.1.0, then removed: The Pirate Bay, Nyaa,
+    LimeTorrents, YTS and Knaben passed. EZTV and 1337x answered "blocked by
+    CloudFlare Protection". Torrent Downloads and Uindex were refused.
+  - The first converge, from *arrs with no login, categories or indexers,
+    set everything it owns in 2 minutes 55 seconds, and failed three *arrs
+    for indexers they lacked. Each had refused them on its test, "Query
+    successful, but no results in the configured categories". Read from
+    Prowlarr's Torznab feed as each *arr's test reads it, Bookshelf's
+    categories gave 0 releases from LimeTorrents, Nyaa and The Pirate Bay,
+    and Radarr's and Lidarr's 0 from LimeTorrents, where every pair that
+    synced gave 2 to 148. LimeTorrents' keywordless page gave 150 releases,
+    116 under Other, plainly films, and 34 under TV, as its definition's
+    own note says. Prowlarr's health stayed clear. The check now reports
+    such a refusal in its OK line.
+  - Profilarr v1.1.5: its clone of Dictionarry's database landed on the
+    branch v2, V2's layout, and a checkout of `stable` followed. A sync into
+    Radarr took 8 seconds and gave it 152 custom formats and the three
+    profiles, 1080p Balanced asking 20000, with 82 formats scored, Banned
+    Groups among them at -999999, whose 46 entries include YTS, YIFY, RARBG
+    and a release naming no group. Emptied and started again, Profilarr took
+    its account, the clone, the branch and both instances from one converge,
+    17 seconds in all. Stopped as a check began and started 25 seconds
+    later, it was waited for, and the check passed at 28 seconds.
+  - Bazarr 1.6.2 keeps its key under `auth` in `config/config.yaml`, which
+    the env step's lines read, as they read a quoted key and refuse one
+    under another section. One converge gave it the login, Sonarr and
+    Radarr, an English profile for each new series and film, and five
+    providers. It keeps a base URL without its trailing slash, so `/` read
+    back empty and the next check failed it, and the converge now asks for
+    none. Once the login was set, `/` answered 200 holding neither the key
+    nor its name.
+  - qBittorrent 5.3.1 kept the 19 excluded names as set, read back.
+  - Planted, each reported by --check and put back by the converge:
+    qBittorrent's excluded names cut to one, Prowlarr's client in tv,
+    Knaben's minimum seeders at 1, Profilarr's Radarr synced hourly with
+    Radarr's 2160p Balanced deleted, Bazarr's providers cut to one and its
+    Radarr off. Then Sonarr's 1080p Efficient deleted alone was reported and
+    synced back. A wrong `ARR_PASSWORD` left Profilarr alone with a note.
+  - --expected refused twelve faults planted in the file and .env, each
+    named, accepted Knaben's definition named in capitals, as Prowlarr
+    names it, and passed the file as shipped.
+  - Decluttarr's template rendered with and without `unpack`, and parsed:
+    `keep_archives` was true with it alone.
+  Not run: on the VM, through the tunnel, Decluttarr's jobs, a torrent
+  whose excluded file qBittorrent skipped, a subtitle Bazarr fetched, and
+  Profilarr's daily sync firing on its own.
