@@ -415,7 +415,7 @@ test('a configuration that cannot work is refused before anything connects', asy
   assert.match(r.out, /HOUSEHOLD_B_UP_SINCE is empty, and HOUSEHOLD_B_UP_ACCOUNTS is set/);
   r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_ACCOUNTS: '' });
   assert.equal(r.code, 2, r.out);
-  assert.match(r.out, /both empty, so there is no Up feed to import/);
+  assert.match(r.out, /HOUSEHOLD_A_UP_ACCOUNTS, HOUSEHOLD_B_UP_ACCOUNTS and HOUSEHOLD_JOINT_UP_ACCOUNTS are all empty, so there is no Up feed to import/);
   r = await job(['mirror'], { HOUSEHOLD_UP: 'yes', HOUSEHOLD_UP_TAGS: 'no' });
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /HOUSEHOLD_UP=yes is not true or false/);
@@ -706,7 +706,7 @@ test('a budget without the account a partner names, or a file that is no feed, f
   assert.equal(r.code, 0, r.out);
   r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Saver=Up Savings' });
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, new RegExp(`^FAIL  Alice's Up feed: the budget "${A}" has no open account Up Savings for Up's Saver \\(HOUSEHOLD_A_UP_ACCOUNTS\\)$`, 'm'));
+  assert.match(r.out, new RegExp(`^FAIL  Alice's Up feed: the budget "${A}" has no open account Up Savings for Up's Saver \\(HOUSEHOLD_A_UP_ACCOUNTS\\): make household makes it$`, 'm'));
   assert.match(r.out, /^SET {3}Bob's B Up: 1 transaction added from Up/m, "Bob's import goes on");
   assert.deepEqual([feedFiles('A').length, feedFiles('B').length], [1, 0]);
 

@@ -2271,3 +2271,47 @@ every run.
     Actual's and Ghostfolio's routers writing no access log (item 15),
     through the gateway's Traefik as its record says.
   Not run: on this VM.
+- **Actual set up by `make household`, and 2Up fed, on 2026-12-01**, as
+  the owner asked ("Auto setup actual; finish integrating Up bank and add
+  2Up support"), against actual-server 26.11.0 on Docker in this container:
+  - Read in the 26.11.0 source: a token is checked against `sessions` and
+    `users` alone, `expires_at` in seconds and -1 never
+    (`validate-user.ts`). The multiuser migration makes the hidden `''`
+    owner, and the first named OpenID sign-in becomes the owner while no
+    named user exists (`accounts/openid.ts`). `countUserAccess` counts a
+    file's owner, so `POST /admin/access` for the owner answered 400,
+    `user-already-have-access` (observed), and a transfer of ownership
+    leaves the old owner nothing.
+  - `scripts/household.sh identity`, as root, against a database the stack's
+    account (UID 2000) owned under a running server: with no owner, it
+    failed naming `https://budget.<DOMAIN>`, and made nothing. With one, it
+    made `actual-bot`, its session, and the token in `.env`, whose owner and
+    mode 0600 it kept, and Actual took the token as `actual-bot`, `BASIC`.
+    A second run changed nothing, and the database stayed the account's,
+    with no journal left.
+  - `tools/household/test/setup.test.mjs`, seven steps: the job's account
+    and session, each budget made and handed to its partner with the job's
+    access, the joint budget opened to both, Bob, an ordinary user, seeing
+    his and the joint budget alone, the accounts and categories made, the
+    access taken away and given back, two budgets of one name, the bot
+    disabled, made an administrator or the owner, another's token and an
+    expired session, each refused or renewed. Then 2Up read once with
+    Alice's token, contributions in `Contributions` under each name, joint
+    purchases noted `by` who made them, a hold left, starting balances the
+    day before the cut-over on each fed account, every balance agreeing with
+    Up's, a second run changing nothing, Alice's token refused and Bob's
+    reading 2Up, and a partner's own account named as the joint one refused.
+    All passed. Five faults planted in turn, each failing its step:
+    contributions uncategorised, a handover without the job's access, the
+    starting balance on the cut-over, the joint account picked as any, and
+    an administrator taken as the bot.
+  - The whole suite then, 63 tests across the household, lock, Up and setup
+    files, all passed. Two of the Up feed's messages changed and their tests
+    with them.
+  - `make validate` against the fixture, and against values for the joint
+    budget and 2Up, good and each wrong: a partner named `actual-bot`, a
+    joint owner C, a joint budget that is a partner's, the joint feed's two
+    values apart, and a joint feed with no budget or no token, each named.
+  - The gateway's `access.yaml` keeping `actual-bot`, run against Authentik
+    2026.8.7 as the gateway's record says.
+  Not run: on this VM, and against Up itself (section 7, items 38 and 42).

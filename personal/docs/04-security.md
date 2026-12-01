@@ -76,9 +76,10 @@ reach the stack through Traefik and nothing else.
   member, or whoever holds a leaked invitation, reaches none of this. The
   gateway's administrators are not in it unless they are one of the couple,
   and then by an everyday account, never their `gateway-admins` one
-  (docs/02-install.md, section 2). The household job's `actual-bot` is in
-  it only long enough to sign in to Actual once (docs/06-household.md,
-  section 3).
+  (docs/02-install.md, section 2). The household job's `actual-bot` has no
+  Authentik account to put in it: `make household` makes it in Actual
+  alone, and the gateway keeps its name by an account no one can sign in
+  as (docs/06-household.md, section 3).
 - **A second factor at every sign-in**, which the gateway's Authentik
   requires of every login. This VM relies on it and does not repeat
   it, but for Monica, whose own second factor each partner turns on.

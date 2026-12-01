@@ -60,17 +60,24 @@ async function json(url, init = {}) {
 /**
  * Starts the server and signs in.
  * @param {string} prefix the container's name starts with this
+ * @param {{dataDir?: string}} options dataDir: a directory of the caller's
+ *   that holds the server's /data, as CONFIG_ROOT/actual does on the VM, so
+ *   a test can read and write its account database as the host does.
+ *   Otherwise /data is a tmpfs
  * @returns {Promise<{name: string, url: string, token: string, stop: () => void}>}
  */
-export async function startServer(prefix) {
+export async function startServer(prefix, { dataDir } = {}) {
   const name = `${prefix}-${process.pid}-${Date.now().toString(36)}`;
   const stop = () => remove(name);
   started.add(name);
   try {
     // Podman refuses a tmpfs's uid= and gid=, and gives it the container's
-    // user with U, which Docker does not know.
-    engine('run', '-d', '--name', name, '--user', '1001:1001', '--read-only',
-      '--tmpfs', PODMAN ? '/data:rw,U,mode=0700' : '/data:rw,uid=1001,gid=1001,mode=0700', '--cap-drop', 'ALL',
+    // user with U, which Docker does not know. A directory of the caller's
+    // is written as the caller.
+    const data = dataDir
+      ? ['--user', `${process.getuid()}:${process.getgid()}`, ...OWN_IDS, '-v', `${dataDir}:/data`]
+      : ['--user', '1001:1001', '--tmpfs', PODMAN ? '/data:rw,U,mode=0700' : '/data:rw,uid=1001,gid=1001,mode=0700'];
+    engine('run', '-d', '--name', name, ...data, '--read-only', '--cap-drop', 'ALL',
       '--security-opt', 'no-new-privileges:true', '-e', 'ACTUAL_HOSTNAME=0.0.0.0',
       '-p', '127.0.0.1::5006', IMAGE);
     const port = engine('port', name, '5006/tcp').split('\n')[0].split(':').pop();

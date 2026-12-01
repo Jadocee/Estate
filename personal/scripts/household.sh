@@ -7,6 +7,11 @@
 #
 #   ./scripts/household.sh build               build personal-household:26.11.0
 #                                              from tools/household's lock file
+#   ./scripts/household.sh identity            the job's own account in Actual,
+#                                              actual-bot, its session in .env
+#                                              as HOUSEHOLD_TOKEN, and its access
+#                                              to each budget .env names. converge
+#                                              runs it first, check compares it
 #   ./scripts/household.sh converge            create what either budget lacks
 #                                              of the model, and put back the
 #                                              rules the job owns
@@ -53,13 +58,13 @@ cd "${ROOT}"
 source "${ROOT}/scripts/lib.sh"
 
 usage() {
-  echo "usage: $0 build | converge | check | mirror [--dry-run] | feeds [--dry-run] | balance" >&2
+  echo "usage: $0 build | identity | converge | check | mirror [--dry-run] | feeds [--dry-run] | balance" >&2
   exit 2
 }
 command="${1:-}"
 (( $# )) && shift
 case "${command}" in
-  build|converge|check|balance) (( $# == 0 )) || usage ;;
+  build|identity|converge|check|balance) (( $# == 0 )) || usage ;;
   mirror|feeds) [[ $# -eq 0 || ( $# -eq 1 && "$1" == --dry-run ) ]] || usage ;;
   *) usage ;;
 esac
@@ -82,13 +87,217 @@ if [[ "${command}" == build ]]; then
   exit
 fi
 
+# The job's own account in Actual, made here rather than by a person through
+# Authentik and a private window, as it was until 2026-12-01. It is written
+# into Actual's account database, which a session token is checked against
+# alone (account-db, validateSession, at actual-server 26.11.0), as the
+# OpenID sign-in would have: actual-bot, an ordinary user, enabled, never an
+# owner, and a session that never expires, its token generated here into
+# .env as HOUSEHOLD_TOKEN. Only once Actual has an owner: the first account
+# to sign in becomes the owner only while no named user exists
+# (accounts/openid.ts), and an actual-bot made before would take that from
+# the household. Then each budget .env names that the job cannot open is
+# opened to it, as its owner's User Access Management would, and the joint
+# budget to both partners. A budget nobody has made yet is the job's to make
+# (converge). One the job made is handed to its partner, as Actual's
+# transfer of ownership would, the job keeping its access, which Actual's own
+# routes cannot do (converge.js): converge runs this again as it ends, with
+# handover. A token .env already holds, from the old way, is kept when it is
+# actual-bot's. The gateway keeps the name actual-bot in Authentik for an
+# account no one can sign in as, so no one reaches Actual under it.
+#
+# The database is the stack's account's, so the account writes it: root
+# writes only .env. With check, it compares and changes nothing. Exit 0, or 1
+# on a failure, Actual having no owner yet among them.
+identity() {
+  local mode="$1" db="${CONFIG_ROOT}/actual/server-files/account.sqlite" new=0 rc=0
+  [[ -f "${db}" ]] || { say FAIL "Actual has no account database at ${db}: make up, and wait for it to be healthy"; return 1; }
+  if [[ -z "${HOUSEHOLD_TOKEN:-}" && "${mode}" == converge ]]; then
+    HOUSEHOLD_TOKEN="$(python3 -I -c 'import uuid; print(uuid.uuid4())')"
+    export HOUSEHOLD_TOKEN
+    new=1
+  fi
+  # In the environment, never an argument, which every account could read.
+  as_account python3 -I - "${db}" "${mode}" <<'PY' || rc=$?
+import os, sqlite3, sys, time, uuid
+
+db_path, mode = sys.argv[1:3]
+check = mode == "check"
+# The second pass, as converge ends: the account was said once already.
+again = mode == "handover"
+BOT = "actual-bot"
+failed = 0
+
+
+def say(level, msg):
+    global failed
+    print("%-5s %s" % (level, msg), flush=True)
+    failed += level == "FAIL"
+
+
+db = sqlite3.connect(db_path, timeout=30)
+tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+if not {"users", "sessions", "files", "user_access"} <= tables:
+    say("FAIL", "Actual's account database has no users, sessions or files tables: is Actual bootstrapped? make smoke says")
+    sys.exit(1)
+if not db.execute("SELECT 1 FROM users WHERE user_name <> '' AND owner = 1").fetchone():
+    say("FAIL", "Actual has no owner yet, and the first account to sign in at https://budget.%s becomes it, so"
+                " the job's own account waits until someone has (docs/06-household.md, section 3)"
+                % (os.environ.get("DOMAIN") or "<domain>"))
+    sys.exit(1)
+
+row = db.execute("SELECT id, enabled, role, owner FROM users WHERE user_name = ?", (BOT,)).fetchone()
+if row is None and check:
+    say("FAIL", "Actual has no account %s for the job: make household makes it" % BOT)
+    sys.exit(1)
+if row is None:
+    bot = str(uuid.uuid4())
+    db.execute("INSERT INTO users (id, user_name, display_name, enabled, owner, role) VALUES (?, ?, ?, 1, 0, 'BASIC')",
+               (bot, BOT, "Household job"))
+    say("SET", "made %s, the job's own account in Actual, an ordinary user" % BOT)
+else:
+    bot, enabled, role, owner = row
+    if not enabled:
+        say("FAIL", "%s is disabled in Actual's User Directory, which takes the job's access away: enable it there"
+                    " to give it back" % BOT)
+        sys.exit(1)
+    if role != "BASIC" or owner:
+        say("FAIL", "%s is %s in Actual, where the job must be an ordinary user: it would open every budget on"
+                    " the server" % (BOT, "the owner" if owner else "an administrator"))
+        sys.exit(1)
+
+token = os.environ.get("HOUSEHOLD_TOKEN", "").strip()
+if not token:
+    say("FAIL", "HOUSEHOLD_TOKEN is empty: make household makes the job's session and writes it to .env")
+    sys.exit(1)
+session = db.execute("SELECT user_id, expires_at FROM sessions WHERE token = ?", (token,)).fetchone()
+if session is not None and session[0] != bot:
+    say("FAIL", "HOUSEHOLD_TOKEN is the session of another account in Actual, not %s's: empty it in .env, and"
+                " make household makes the job's own" % BOT)
+    sys.exit(1)
+if session is None and check:
+    say("FAIL", "Actual has no session for HOUSEHOLD_TOKEN: make household makes it")
+    sys.exit(1)
+if session is None:
+    db.execute("INSERT INTO sessions (token, expires_at, user_id, auth_method) VALUES (?, -1, ?, 'openid')",
+               (token, bot))
+    say("SET", "made the job's session in Actual, which never expires")
+elif session[1] != -1 and session[1] <= time.time():
+    if check:
+        say("FAIL", "the job's session in Actual has expired: make household renews it")
+        sys.exit(1)
+    db.execute("UPDATE sessions SET expires_at = -1 WHERE token = ?", (token,))
+    say("SET", "renewed the job's session in Actual, which now never expires")
+elif not again:
+    say("OK", "%s is the job's account in Actual, an ordinary user, and HOUSEHOLD_TOKEN its session" % BOT)
+# The account and its session hold from here, whatever a budget says.
+db.commit()
+
+users = {name: uid for name, uid in db.execute("SELECT user_name, id FROM users WHERE user_name <> '' AND enabled = 1")}
+
+
+def partner(key):
+    name = os.environ.get("HOUSEHOLD_%s_USER" % key, "").strip()
+    return name, users.get(name)
+
+
+def grant(uid, who, file_id, name):
+    if db.execute("SELECT 1 FROM files WHERE id = ? AND owner = ?", (file_id, uid)).fetchone() or \
+            db.execute("SELECT 1 FROM user_access WHERE user_id = ? AND file_id = ?", (uid, file_id)).fetchone():
+        if uid == bot and not again:
+            say("OK", "the job may open %s" % name)
+    elif check:
+        say("FAIL", "%s may not open %s: make household gives %s access, as its owner's User Access Management"
+                    " would" % (who, name, "it" if uid == bot else "them"))
+    else:
+        db.execute("INSERT INTO user_access (user_id, file_id) VALUES (?, ?)", (uid, file_id))
+        say("SET", "gave %s access to %s, as its owner's User Access Management would" % (who, name))
+
+
+for key in ("A", "B", "JOINT"):
+    name = os.environ.get("HOUSEHOLD_%s_BUDGET" % key, "").strip()
+    if not name:
+        continue
+    owner_key = key if key != "JOINT" else (os.environ.get("HOUSEHOLD_JOINT_OWNER", "").strip() or "A")
+    user, uid = partner(owner_key)
+    files = db.execute("SELECT id, owner FROM files WHERE name = ? AND NOT deleted", (name,)).fetchall()
+    if uid and len(files) > 1:
+        files = [f for f in files if f[1] in (uid, bot)] or files
+    if not files:
+        if not again:
+            print("note  no budget named %s exists yet: converge makes it, once its owner has signed in to Actual"
+                  % name, flush=True)
+        continue
+    if len(files) > 1:
+        say("FAIL", "%d budgets are named %s in Actual: rename all but one, or name its owner in .env"
+                    % (len(files), name))
+        continue
+    file_id, owner = files[0]
+    if owner == bot and not uid:
+        say("FAIL", "the job made %s, and holds it until HOUSEHOLD_%s_USER names an account that has signed in to"
+                    " Actual, to hand it over" % (name, owner_key))
+    elif owner == bot and check:
+        say("FAIL", "the job still owns %s: make household hands it to %s" % (name, user))
+    elif owner == bot:
+        # The job's own access is given next, in the same transaction, so
+        # nothing sees the file without it.
+        db.execute("UPDATE files SET owner = ? WHERE id = ?", (uid, file_id))
+        say("SET", "handed %s to %s, who owns it now, as Actual's transfer of ownership would" % (name, user))
+    grant(bot, "the job", file_id, name)
+    if key == "JOINT":
+        other_user, other = partner("B" if owner_key == "A" else "A")
+        if other:
+            grant(other, other_user, file_id, name)
+        elif not again:
+            print("note  %s is not open to the other partner, who has no account in Actual named in .env yet"
+                  % name, flush=True)
+db.commit()
+sys.exit(4 if failed else 0)
+PY
+  # 4: the account and its session hold, and a budget does not.
+  if (( new )) && (( rc == 0 || rc == 4 )); then
+    if PUT_VALUE="${HOUSEHOLD_TOKEN}" python3 -I - "${ROOT}/.env" <<'PUT'
+import os, re, sys
+path = sys.argv[1]
+st = os.stat(path)
+line = "HOUSEHOLD_TOKEN=" + os.environ["PUT_VALUE"]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+text, n = re.subn(r"(?m)^HOUSEHOLD_TOKEN=.*$", lambda m: line, text, count=1)
+if not n:
+    text = text.rstrip("\n") + "\n" + line + "\n"
+part = "%s.%d.tmp" % (path, os.getpid())
+fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(text)
+os.chown(part, st.st_uid, st.st_gid)
+os.chmod(part, st.st_mode & 0o7777)
+os.replace(part, path)
+PUT
+    then
+      say SET "wrote the job's session token to .env as HOUSEHOLD_TOKEN"
+    else
+      say FAIL "could not write HOUSEHOLD_TOKEN to .env, so the next run makes the job another session"
+      return 1
+    fi
+  fi
+  (( rc == 4 )) && return 1
+  return "${rc}"
+}
+if [[ "${command}" == identity ]]; then
+  identity converge
+  exit
+fi
+
 # What each command needs, as the job itself checks it, so that a missing
 # value is named here without starting a container. Every command opens both
-# budgets by name with the bot's token. Converge builds the rules, which name
-# the accounts, the split and the settlement text. The mirror starts at the
-# cut-over date, and first splits what the rules left whole on those accounts
-# by that split. The job then checks each value's shape.
-need=(HOUSEHOLD_TOKEN HOUSEHOLD_A_NAME HOUSEHOLD_A_BUDGET HOUSEHOLD_B_NAME HOUSEHOLD_B_BUDGET)
+# budgets by name with the bot's token, which converge makes first when .env
+# has none. Converge builds the rules, which name the accounts, the split and
+# the settlement text. The mirror starts at the cut-over date, and first
+# splits what the rules left whole on those accounts by that split. The job
+# then checks each value's shape.
+need=(HOUSEHOLD_A_NAME HOUSEHOLD_A_BUDGET HOUSEHOLD_B_NAME HOUSEHOLD_B_BUDGET)
+[[ "${command}" == converge ]] || need+=(HOUSEHOLD_TOKEN)
 case "${command}" in
   converge|check)
     need+=(HOUSEHOLD_SPLIT HOUSEHOLD_A_ACCOUNTS HOUSEHOLD_A_SETTLE_MATCH HOUSEHOLD_B_ACCOUNTS HOUSEHOLD_B_SETTLE_MATCH) ;;
@@ -118,6 +327,12 @@ if [[ "${state}" != healthy ]]; then
   exit 1
 fi
 
+# The job's account, session and access first, then the job, which reads the
+# token converge may just have written.
+if [[ "${command}" == converge || "${command}" == check ]]; then
+  identity "${command}" || exit 1
+fi
+
 # The job's image, up-fetch's too, built first if it is missing, as Compose
 # built it.
 image="$(COMPOSE_PROFILES="jobs" python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json |
@@ -141,6 +356,10 @@ args=("${command}" "$@")
 # timer.
 ran=0
 stack_run household "${args[@]}" || ran=$?
+# A budget converge made, handed to its partner, whatever else failed.
+if [[ "${command}" == converge ]]; then
+  identity handover || (( ran )) || ran=1
+fi
 # The job's status first, then the fetch's: a fetch that failed fails the
 # run, though the job's own work went on.
 (( ran )) && exit "${ran}"

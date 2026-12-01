@@ -17,6 +17,21 @@
 // line be: each line an import could meet is given an import ID first, as
 // the mirror gives the lines of shares (ledger.js).
 //
+// The joint accounts, such as 2Up, come in once, into the joint budget, from
+// FEEDS/J (up-fetch.js). There, money a partner moved in from an account of
+// their own is that partner's contribution: an income row with their name as
+// payee, in Contributions. In each partner's own budget, money they moved
+// into a joint account their budget does not hold is spending, in the joint
+// category, 2Up unless HOUSEHOLD_JOINT_CATEGORY says otherwise, so neither
+// budget counts the joint account's money as its own. A joint purchase
+// carries who made it in its notes, as Up names the customer.
+//
+// An account the feed fills from its cut-over date, holding nothing yet, is
+// given a starting balance the day before, so that its balance agrees with
+// Up's from the first import: Up's settled balance less what the feed holds
+// since, when a file reaches back to that date. One that does not is left
+// for a person to give one.
+//
 // A file is deleted once its transactions are in and synced, and kept,
 // failing the run, while they are not. A file is a trust boundary, read here
 // as strictly as up-fetch read Up. Every line printed is a count, a date or
@@ -25,6 +40,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as log from './log.js';
+import { CONTRIBUTIONS, JOINT_GROUP } from './config.js';
 import { api, openBudget, query, sync, writeTransactions } from './actual.js';
 import { localDay } from './day.js';
 import { lineStamps } from './ledger.js';
@@ -41,7 +57,7 @@ function isTransaction(t) {
   return Boolean(t) && isString(t.id) && t.id !== '' && (t.status === 'SETTLED' || t.status === 'HELD')
     && isString(t.createdAt) && !Number.isNaN(Date.parse(t.createdAt)) && Number.isSafeInteger(t.amount)
     && isString(t.description) && stringOrNull(t.rawText) && stringOrNull(t.message) && stringOrNull(t.note)
-    && stringOrNull(t.category) && stringOrNull(t.transferAccount)
+    && stringOrNull(t.category) && stringOrNull(t.transferAccount) && (t.by === undefined || stringOrNull(t.by))
     && (t.foreign === null || (Boolean(t.foreign) && isString(t.foreign.currencyCode) && isString(t.foreign.value)))
     && (t.cashback === null || (Boolean(t.cashback) && isString(t.cashback.description) && Number.isSafeInteger(t.cashback.amount)));
 }
@@ -63,6 +79,13 @@ export function readFeed(file, key) {
   if (feed?.version !== 1) throw bad('version');
   if (feed.partner !== key) throw bad('partner');
   if (!Array.isArray(feed.accounts)) throw bad('accounts');
+  if (!isString(feed.from)) throw bad('from');
+  const ids = (v) => Array.isArray(v) && v.every((x) => isString(x) && x !== '');
+  if (key === 'J') {
+    if (!feed.partners || typeof feed.partners !== 'object' || !Object.values(feed.partners).every(ids)) throw bad('partners');
+  } else {
+    for (const field of ['joint', 'own']) if (feed[field] !== undefined && !ids(feed[field])) throw bad(field);
+  }
   feed.accounts.forEach((a, i) => {
     if (!a || !isString(a.up) || !isString(a.upId) || !Number.isSafeInteger(a.settledBalance) || !Array.isArray(a.transactions)) {
       throw bad(`accounts[${i}]`);
@@ -79,12 +102,17 @@ export function readFeed(file, key) {
  * against it, which Up reports inside the purchase and pays in as money of
  * its own.
  * @param {import('./up.js').Transaction} t
- * @param {{date: string, payee: string|null, tags: boolean}} options
- *   payee: the transfer payee of the partner's other fed account, for a transfer between them
+ * @param {{date: string, payee: string|null, tags: boolean, payeeName?: string|null,
+ *   category?: string|null, by?: boolean}} options
+ *   payee: the transfer payee of the partner's other fed account, for a transfer between them.
+ *   payeeName: the payee to name instead of Up's, a partner's for a contribution.
+ *   category: the category it lands in, the joint category or Contributions.
+ *   by: whether its notes say who made it, as on a joint account.
  */
-export function rowsOf(t, { date, payee, tags }) {
+export function rowsOf(t, { date, payee, tags, payeeName = null, category = null, by = false }) {
   const foreign = t.foreign ? `${t.foreign.currencyCode} ${t.foreign.value.replace(/^-/, '')}` : null;
-  const notes = [t.note, t.message, foreign, tags && t.category ? `#up-${t.category}` : null].filter(Boolean).join(' · ');
+  const notes = [t.note, t.message, foreign, by && t.by ? `by ${t.by}` : null,
+    tags && t.category ? `#up-${t.category}` : null].filter(Boolean).join(' · ');
   const row = {
     date,
     amount: t.amount,
@@ -95,7 +123,8 @@ export function rowsOf(t, { date, payee, tags }) {
     cleared: true,
   };
   if (payee) row.payee = payee;
-  else row.payee_name = t.description || t.rawText || 'Up';
+  else row.payee_name = payeeName || t.description || t.rawText || 'Up';
+  if (category && !payee) row.category = category;
   if (notes) row.notes = notes;
   const rows = [row];
   if (t.cashback) {
@@ -157,6 +186,58 @@ export async function importFeeds(config, { dryRun }) {
       log.fail(`${p.name}'s Up feed: ${e?.message || e}`);
     }
   }
+  if (config.joint?.up) {
+    try {
+      await importPartner(config, config.joint, { dryRun });
+    } catch (e) {
+      log.fail(`The joint accounts' Up feed: ${e?.message || e}`);
+    }
+  }
+}
+
+/** The day before a YYYY-MM-DD date. */
+function dayBefore(date) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * How a transaction lands in this budget beyond Up's own fields: a
+ * contribution into the joint budget, or one into a joint account from a
+ * partner's own.
+ */
+function landing(config, p, feeds, categories) {
+  const jointKey = p.key === 'J';
+  const owners = new Map();
+  const jointIds = new Set();
+  for (const feed of feeds) {
+    if (jointKey) {
+      for (const [key, list] of Object.entries(feed.partners)) for (const id of list) owners.set(id, key);
+    } else {
+      for (const id of feed.joint ?? []) jointIds.add(id);
+    }
+  }
+  const byKey = new Map(config.partners.map((x) => [x.key, x]));
+  const contributions = categories.find((c) => c.name === CONTRIBUTIONS && c.is_income);
+  const jointCategory = config.joint ? categories.find((c) => c.name === config.joint.category && c.group === JOINT_GROUP) : null;
+  const missing = new Set();
+  return {
+    missing,
+    of(t, fedHere) {
+      if (!t.transferAccount || fedHere) return { by: jointKey };
+      if (jointKey && owners.has(t.transferAccount)) {
+        const who = byKey.get(owners.get(t.transferAccount));
+        if (!contributions) missing.add(CONTRIBUTIONS);
+        return { payeeName: who.name, category: contributions?.id ?? null };
+      }
+      if (!jointKey && config.joint && jointIds.has(t.transferAccount)) {
+        if (!jointCategory) missing.add(`${JOINT_GROUP}'s ${config.joint.category}`);
+        return { category: jointCategory?.id ?? null };
+      }
+      return { by: jointKey };
+    },
+  };
 }
 
 async function importPartner(config, p, { dryRun }) {
@@ -178,12 +259,15 @@ async function importPartner(config, p, { dryRun }) {
   const fed = new Map();
   for (const [upName, actualName] of p.up.accounts) {
     const account = open.find((x) => x.name === actualName);
-    if (!account) throw new Error(`the budget "${p.budget}" has no open account ${actualName} for Up's ${upName} (HOUSEHOLD_${p.key}_UP_ACCOUNTS)`);
+    if (!account) throw new Error(`the budget "${p.budget}" has no open account ${actualName} for Up's ${upName} (HOUSEHOLD_${p.key === 'J' ? 'JOINT' : p.key}_UP_ACCOUNTS): make household makes it`);
     fed.set(upName, account);
   }
   const transferPayee = new Map((await api.getPayees()).filter((x) => x.transfer_acct).map((x) => [x.transfer_acct, x.id]));
   const byUpId = new Map();
   for (const feed of feeds) for (const a of feed.accounts) if (fed.has(a.up)) byUpId.set(a.upId, fed.get(a.up));
+  const groups = await api.getCategoryGroups();
+  const categories = (await api.getCategories()).map((c) => ({ ...c, group: groups.find((g) => g.id === c.group_id)?.name }));
+  const land = landing(config, p, feeds, categories);
 
   // Each transaction once per account, the newest file's copy winning.
   const rows = new Map();
@@ -202,12 +286,40 @@ async function importPartner(config, p, { dryRun }) {
         if (date < p.up.since) continue;
         const other = t.transferAccount ? byUpId.get(t.transferAccount) : null;
         const payee = other && other.id !== account.id ? transferPayee.get(other.id) ?? null : null;
-        for (const row of rowsOf(t, { date, payee, tags: config.upTags })) rows.get(account.id).set(row.imported_id, row);
+        const how = land.of(t, Boolean(other));
+        for (const row of rowsOf(t, { date, payee, tags: config.upTags, ...how })) rows.get(account.id).set(row.imported_id, row);
       }
     }
   }
   if (dropped.size) {
-    log.note(`${p.name}'s Up feed holds ${[...dropped].join(', ')}, no longer in HOUSEHOLD_${p.key}_UP_ACCOUNTS: left out`);
+    log.note(`${p.name}'s Up feed holds ${[...dropped].join(', ')}, no longer in HOUSEHOLD_${p.key === 'J' ? 'JOINT' : p.key}_UP_ACCOUNTS: left out`);
+  }
+  if (land.missing.size) {
+    log.note(`${p.budget} has no ${[...land.missing].join(' or ')} category, so what lands there comes in uncategorised: make household`);
+  }
+
+  // A starting balance for an account that holds nothing yet, when a file
+  // reaches back to the cut-over: Up's settled balance less what the feed
+  // brings since, the day before it.
+  const covering = feeds.some((f) => f.from === p.up.since);
+  const newest = new Map(feeds[feeds.length - 1].accounts.map((a) => [a.up, a]));
+  const startingCategory = categories.find((c) => c.name === 'Starting Balances' && c.is_income);
+  const openings = new Map();
+  for (const [upName, account] of fed) {
+    const { data } = await api.aqlQuery(api.q('transactions').filter({ account: account.id })
+      .select(['id']).options({ splits: 'all' }).withDead());
+    if (data.length || !newest.has(upName)) continue;
+    if (!covering) {
+      log.note(`${p.name}'s ${account.name} holds nothing yet, and no file reaches back to ${p.up.since}: give it its starting balance in Actual`);
+      continue;
+    }
+    const brought = [...(rows.get(account.id)?.values() ?? [])].reduce((sum, row) => sum + row.amount, 0);
+    const amount = newest.get(upName).settledBalance - brought;
+    if (!amount) continue;
+    const row = { date: dayBefore(p.up.since), amount, imported_id: `up:opening:${newest.get(upName).upId}`,
+      payee_name: 'Starting Balance', cleared: true };
+    if (startingCategory) row.category = startingCategory.id;
+    openings.set(account.id, row);
   }
 
   // In the order HOUSEHOLD_<X>_UP_ACCOUNTS lists them, so that a transfer's
@@ -217,6 +329,12 @@ async function importPartner(config, p, { dryRun }) {
   for (const account of fed.values()) {
     const known = await knownIds(account.id);
     const list = [...(rows.get(account.id)?.values() ?? [])].filter((row) => !known.has(row.imported_id));
+    const opening = openings.get(account.id);
+    if (opening) {
+      list.unshift(opening);
+      if (dryRun) log.note(`${p.name}'s ${account.name}: would give it a starting balance on ${opening.date}`);
+      else log.set(`${p.name}'s ${account.name}: a starting balance on ${opening.date}, as Up's balance less what the feed brings since`);
+    }
     if (!list.length) {
       log.ok(`${p.name}'s ${account.name}: nothing new from Up`);
       continue;
@@ -257,7 +375,7 @@ async function importPartner(config, p, { dryRun }) {
   }
   if (differ.length) {
     log.note(`${p.name}'s ${differ.join(', ')}: the balance in Actual differs from Up's without its holds, so a transaction is`
-      + ` missing, doubled, or from before HOUSEHOLD_${p.key}_UP_SINCE and never entered (docs/06-household.md, section 11)`);
+      + ` missing, doubled, or from before HOUSEHOLD_${p.key === 'J' ? 'JOINT' : p.key}_UP_SINCE and never entered (docs/06-household.md, section 11)`);
   } else {
     log.ok(`${p.name}'s fed accounts hold Up's balances, without its holds`);
   }

@@ -97,8 +97,8 @@ export function client(apiURL, token) {
 
   return {
     /**
-     * The token's accounts.
-     * @returns {Promise<Array<{id: string, name: string, balance: number}>>}
+     * The token's accounts, a joint one such as 2Up among them.
+     * @returns {Promise<Array<{id: string, name: string, balance: number, joint: boolean}>>}
      */
     async accounts() {
       return (await all('/accounts')).map(readAccount);
@@ -131,8 +131,9 @@ function isMoney(m) {
 const isTime = (s) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 
 /**
- * One account, checked: its ID, its name in the Up app, and its available
- * balance in cents, which counts what is held.
+ * One account, checked: its ID, its name in the Up app, its available
+ * balance in cents, which counts what is held, and whether it is joint, as
+ * 2Up is: ownershipType INDIVIDUAL or JOINT, the two values Up returns.
  * @param {any} a
  */
 export function readAccount(a, i) {
@@ -140,7 +141,13 @@ export function readAccount(a, i) {
   need(a && typeof a.id === 'string' && a.id, `${at}.id`);
   need(a.attributes && typeof a.attributes.displayName === 'string', `${at}.attributes.displayName`);
   need(isMoney(a.attributes.balance) && a.attributes.balance.currencyCode === 'AUD', `${at}.attributes.balance`);
-  return { id: a.id, name: a.attributes.displayName, balance: a.attributes.balance.valueInBaseUnits };
+  need(a.attributes.ownershipType === 'INDIVIDUAL' || a.attributes.ownershipType === 'JOINT', `${at}.attributes.ownershipType`);
+  return {
+    id: a.id,
+    name: a.attributes.displayName,
+    balance: a.attributes.balance.valueInBaseUnits,
+    joint: a.attributes.ownershipType === 'JOINT',
+  };
 }
 
 /**
@@ -164,6 +171,10 @@ export function readTransaction(t, i) {
     && isMoney(a.cashback.amount) && a.cashback.amount.currencyCode === 'AUD'), `${at}.attributes.cashback`);
   need(a.note === null || a.note === undefined || typeof a.note.text === 'string', `${at}.attributes.note`);
   need(isTime(a.createdAt), `${at}.attributes.createdAt`);
+  // Who made it: on a joint account, whose card was used.
+  need(a.performingCustomer === null || a.performingCustomer === undefined
+    || (typeof a.performingCustomer === 'object' && typeof a.performingCustomer.displayName === 'string'),
+  `${at}.attributes.performingCustomer`);
   need(a.settledAt === null || isTime(a.settledAt), `${at}.attributes.settledAt`);
   const r = t.relationships;
   need(r && typeof r === 'object', `${at}.relationships`);
@@ -184,6 +195,7 @@ export function readTransaction(t, i) {
     foreign: a.foreignAmount ? { currencyCode: a.foreignAmount.currencyCode, value: a.foreignAmount.value } : null,
     cashback: a.cashback ? { description: a.cashback.description, amount: a.cashback.amount.valueInBaseUnits } : null,
     note: a.note?.text ?? null,
+    by: a.performingCustomer?.displayName ?? null,
     category: ref('category', 'categories'),
     transferAccount: ref('transferAccount', 'accounts'),
   };
@@ -198,6 +210,7 @@ export function readTransaction(t, i) {
  * @property {number} amount cents, negative for money out
  * @property {string} description Up's cleaned name for the merchant or person
  * @property {string|null} rawText the merchant's own text
+ * @property {string|null} by the customer who made it, whose card it was on a joint account
  * @property {string|null} message a payment's or transfer's message, its reference included
  * @property {{currencyCode: string, value: string}|null} foreign
  * @property {{description: string, amount: number}|null} cashback paid back instantly, in cents

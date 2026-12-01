@@ -23,9 +23,9 @@ src/up-fetch.js     up-fetch's command line: each fed partner's settled Up trans
 src/up.js           Up's API, GET requests alone, every field it uses checked
 src/feeds.js        the feeds phase: up-fetch's files imported, each Up transaction once
 src/day.js          a moment as the local day Actual writes
-src/actual.js       the connection, budgets opened by name, the awaited batch write
+src/actual.js       the connection, budgets opened by name and made, the awaited batch write
 src/model.js        rules S, G and T, how they are recognised, how drift is put in words
-src/converge.js     converge and its --check
+src/converge.js     converge and its --check, the budgets and accounts .env names made first
 src/ledger.js       an IOU account's shares and settlements, the mirror's reconcile, the zero-sum check
 src/split.js        the split S or G would have made, for a purchase categorised or tagged after its import
 src/mirror.js       one mirror run: the missing splits, then the copies both ways, then the check
@@ -62,12 +62,23 @@ has it, the local day, a hold settling at another amount, a row typed by
 hand matched, split lines stamped before an import, a deleted row kept
 deleted, the balance check, a dry run, and the feed before the mirror.
 
-Both need Podman and Node 22 or later, 26 being the image's, and remove
+`test/setup.test.mjs` runs a server whose `/data` is a directory of the
+harness's, as `CONFIG_ROOT/actual` is on the VM, and runs the identity step
+of `scripts/household.sh` from its own text, as the script holds it,
+against that server's account database: the job's own account and session,
+each budget the job makes and the step hands over, the joint budget opened
+to both, the accounts made, the access refused and given back, and then 2Up,
+read once with either partner's token, into the joint budget, with each
+partner's money moved in as their contribution and the starting balances.
+It also needs `python3`, as the VM has.
+
+All need Podman and Node 22 or later, 26 being the image's, and remove
 their containers when done, or when Ctrl-C or SIGTERM ends the run. Run
 rootless, each container is given the caller's own IDs (`--userns
 keep-id`), so what the job writes to the work directory is the caller's.
 `HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 passed
-under rootless Podman 5.4.2 on 2026-11-27 (docs/records.md). `.npmrc`
+under rootless Podman 5.4.2 on 2026-11-27, and all 63, with the setup file,
+on Docker on 2026-12-01 (docs/records.md). `.npmrc`
 keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
 binary needs no build, so no Python or compiler is needed either:
 

@@ -297,15 +297,20 @@ mirror = h("MIRROR") or "false"
 if mirror not in ("true", "false"):
     fail("HOUSEHOLD_MIRROR must be true or false")
 if mirror == "true":
-    lacking = ["HOUSEHOLD_" + k for k in ("TOKEN", "SINCE", "SPLIT", "A_NAME", "A_BUDGET", "A_ACCOUNTS", "A_SETTLE_MATCH",
+    lacking = ["HOUSEHOLD_" + k for k in ("SINCE", "SPLIT", "A_NAME", "A_BUDGET", "A_ACCOUNTS", "A_SETTLE_MATCH",
                                          "B_NAME", "B_BUDGET", "B_ACCOUNTS", "B_SETTLE_MATCH") if not h(k)]
     if lacking:
         fail("HOUSEHOLD_MIRROR is true, and the mirror needs " + ", ".join(lacking) + " (docs/06-household.md, section 3)")
+    # make household makes the job's session and writes it here.
+    if not h("TOKEN"):
+        note("HOUSEHOLD_MIRROR is true and HOUSEHOLD_TOKEN is empty: make household makes the job's session, which the"
+             " mirror signs in with (docs/06-household.md, section 3)")
     if not env.get("ALERT_URL"):
         note("HOUSEHOLD_MIRROR is true and ALERT_URL is empty: a mirror that fails, or IOU accounts that disagree, tell no one")
 # Actual makes every session token a UUID (account-db at 26.11.0, as 26.9.0).
 if h("TOKEN") and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", h("TOKEN")):
-    fail("HOUSEHOLD_TOKEN is not a session token, which Actual makes a UUID: copy the token alone (docs/06-household.md, section 3)")
+    fail("HOUSEHOLD_TOKEN is not a session token, which Actual makes a UUID: empty it, and make household makes the job's"
+         " own (docs/06-household.md, section 3)")
 if h("SINCE"):
     try:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", h("SINCE")):
@@ -318,6 +323,10 @@ if h("SPLIT") and not (re.fullmatch(r"[0-9]{1,2}", h("SPLIT")) and 1 <= int(h("S
 for p, o in (("A", "B"), ("B", "A")):
     if len(h(p + "_NAME")) > 40:
         fail(f"HOUSEHOLD_{p}_NAME is longer than 40 characters")
+    if re.search(r"\s", h(p + "_USER")):
+        fail(f"HOUSEHOLD_{p}_USER holds a space: it is the Authentik username the partner signs in to Actual with")
+    if h(p + "_USER") == "actual-bot":
+        fail(f"HOUSEHOLD_{p}_USER is actual-bot, the job's own account, which no partner signs in as")
     names = h(p + "_ACCOUNTS")
     accounts = [a.strip() for a in names.split(",")] if names else []
     if any(not a for a in accounts):
@@ -334,6 +343,13 @@ if h("A_NAME") and h("A_NAME").lower() == h("B_NAME").lower():
     fail("HOUSEHOLD_A_NAME and HOUSEHOLD_B_NAME are the same name")
 if h("A_BUDGET") and h("A_BUDGET") == h("B_BUDGET"):
     fail("HOUSEHOLD_A_BUDGET and HOUSEHOLD_B_BUDGET name the same budget")
+if h("A_USER") and h("A_USER") == h("B_USER"):
+    fail("HOUSEHOLD_A_USER and HOUSEHOLD_B_USER name the same account")
+# The joint budget (docs/06-household.md, section 12).
+if h("JOINT_BUDGET") and h("JOINT_BUDGET") in (h("A_BUDGET"), h("B_BUDGET")):
+    fail("HOUSEHOLD_JOINT_BUDGET names a partner's own budget")
+if (h("JOINT_OWNER") or "A") not in ("A", "B"):
+    fail(f"HOUSEHOLD_JOINT_OWNER={h('JOINT_OWNER')!r} is not A or B")
 
 # Up's feed (docs/06-household.md, section 11), checked as up-fetch and the
 # job check it (tools/household/src/config.js): a partner is fed with a token,
@@ -343,39 +359,64 @@ if up not in ("true", "false"):
     fail("HOUSEHOLD_UP must be true or false")
 if (h("UP_TAGS") or "true") not in ("true", "false"):
     fail("HOUSEHOLD_UP_TAGS must be true or false")
-fed = []
+def up_map(var, raw, iou):
+    pairs = [x.split("=") for x in raw.split(",")] if raw else []
+    if any(len(x) != 2 or not x[0].strip() or not x[1].strip() for x in pairs):
+        fail(f"{var} is not Up name=Actual name, comma-separated")
+        return
+    ups, actuals = [x[0].strip() for x in pairs], [x[1].strip() for x in pairs]
+    if len(set(ups)) != len(ups):
+        fail(f"{var} names an Up account twice")
+    if len(set(actuals)) != len(actuals):
+        fail(f"{var} feeds two Up accounts into one Actual account")
+    if iou and iou in actuals:
+        fail(f"{var} feeds into {iou}, the IOU account itself")
+
+
+def up_day(var, since):
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+            raise ValueError
+        datetime.date.fromisoformat(since)
+    except ValueError:
+        fail(f"{var}={since!r} is not a day as YYYY-MM-DD")
+
+
+joint_raw, joint_since = h("JOINT_UP_ACCOUNTS"), h("JOINT_UP_SINCE")
+fed, readers = [], []
 for p, o in (("A", "B"), ("B", "A")):
     token, raw, since = h(p + "_UP_TOKEN"), h(p + "_UP_ACCOUNTS"), h(p + "_UP_SINCE")
     if not (token or raw or since):
+        continue
+    if re.search(r"\s", token):
+        fail(f"HOUSEHOLD_{p}_UP_TOKEN holds a space: copy the token alone")
+    # A token alone reads the joint accounts and feeds nothing of the partner's.
+    if token and not raw and not since and joint_raw:
+        readers.append(p)
         continue
     lacking = [f"HOUSEHOLD_{p}_UP_{k}" for k, v in (("TOKEN", token), ("ACCOUNTS", raw), ("SINCE", since)) if not v]
     if lacking:
         fail(f"HOUSEHOLD_{p}'s Up feed lacks " + ", ".join(lacking) + ": a partner is fed with all three, or none")
     else:
         fed.append(p)
-    if re.search(r"\s", token):
-        fail(f"HOUSEHOLD_{p}_UP_TOKEN holds a space: copy the token alone")
-    pairs = [x.split("=") for x in raw.split(",")] if raw else []
-    if any(len(x) != 2 or not x[0].strip() or not x[1].strip() for x in pairs):
-        fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS is not Up name=Actual name, comma-separated")
-    else:
-        ups, actuals = [x[0].strip() for x in pairs], [x[1].strip() for x in pairs]
-        if len(set(ups)) != len(ups):
-            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS names an Up account twice")
-        if len(set(actuals)) != len(actuals):
-            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS feeds two Up accounts into one Actual account")
-        if h(o + "_NAME") and f"IOU {h(o + '_NAME')}" in actuals:
-            fail(f"HOUSEHOLD_{p}_UP_ACCOUNTS feeds into IOU {h(o + '_NAME')}, the IOU account itself")
+        readers.append(p)
+    up_map(f"HOUSEHOLD_{p}_UP_ACCOUNTS", raw, f"IOU {h(o + '_NAME')}" if h(o + "_NAME") else "")
     if since:
-        try:
-            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
-                raise ValueError
-            datetime.date.fromisoformat(since)
-        except ValueError:
-            fail(f"HOUSEHOLD_{p}_UP_SINCE={since!r} is not a day as YYYY-MM-DD")
+        up_day(f"HOUSEHOLD_{p}_UP_SINCE", since)
+if joint_raw or joint_since:
+    if not (joint_raw and joint_since):
+        fail("HOUSEHOLD_JOINT_UP_ACCOUNTS and HOUSEHOLD_JOINT_UP_SINCE go together: the joint accounts are fed with both, or neither")
+    if not h("JOINT_BUDGET"):
+        fail("HOUSEHOLD_JOINT_UP_ACCOUNTS is set, and HOUSEHOLD_JOINT_BUDGET, the budget it feeds, is empty")
+    if not readers:
+        fail("HOUSEHOLD_JOINT_UP_ACCOUNTS is set, and neither partner has an Up token to read it with")
+    up_map("HOUSEHOLD_JOINT_UP_ACCOUNTS", joint_raw, "")
+    if joint_since:
+        up_day("HOUSEHOLD_JOINT_UP_SINCE", joint_since)
 if up == "true":
-    if not fed:
-        fail("HOUSEHOLD_UP is true, and no partner has an Up token, accounts and a cut-over date (docs/06-household.md, section 11)")
+    if not fed and not joint_raw:
+        fail("HOUSEHOLD_UP is true, and no partner has an Up token, accounts and a cut-over date, nor the joint accounts"
+             " a token to read them with (docs/06-household.md, section 11)")
     if mirror != "true":
         note("HOUSEHOLD_UP is true and HOUSEHOLD_MIRROR is false: the feed runs only by hand, make feeds")
 

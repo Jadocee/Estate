@@ -46,8 +46,9 @@ services:
       # only the budgets shared with them.
       ACTUAL_USER_CREATION_MODE: login
       # A session never expires: the household job signs in with one, made
-      # once by an account of its own (docs/06-household.md). This is the
-      # default, written down so that a change to it is a decision.
+      # for an account of its own by scripts/household.sh
+      # (docs/06-household.md). This is the default, written down so that a
+      # change to it is a decision.
       ACTUAL_TOKEN_EXPIRATION: never
       # X-Forwarded-For is believed from the Pi alone, where Traefik is, so
       # the per-address limit on failed sign-ins counts each client and
@@ -122,20 +123,28 @@ services:
       HOUSEHOLD_DATA_DIR: /data
       HOUSEHOLD_CONFIG_DIR: /config
       # Empty while HOUSEHOLD_MIRROR is false. validate.sh checks each one's
-      # shape once it is set.
+      # shape once it is set. HOUSEHOLD_TOKEN is the job's session, which
+      # scripts/household.sh makes and writes to .env.
       HOUSEHOLD_TOKEN: ${HOUSEHOLD_TOKEN:-}
       HOUSEHOLD_SINCE: ${HOUSEHOLD_SINCE:-}
       HOUSEHOLD_SPLIT: ${HOUSEHOLD_SPLIT:-}
       HOUSEHOLD_A_NAME: ${HOUSEHOLD_A_NAME:-}
+      HOUSEHOLD_A_USER: ${HOUSEHOLD_A_USER:-}
       HOUSEHOLD_A_BUDGET: ${HOUSEHOLD_A_BUDGET:-}
       HOUSEHOLD_A_ACCOUNTS: ${HOUSEHOLD_A_ACCOUNTS:-}
       HOUSEHOLD_A_SETTLE_MATCH: ${HOUSEHOLD_A_SETTLE_MATCH:-}
       HOUSEHOLD_A_E2E_PASSWORD: ${HOUSEHOLD_A_E2E_PASSWORD:-}
       HOUSEHOLD_B_NAME: ${HOUSEHOLD_B_NAME:-}
+      HOUSEHOLD_B_USER: ${HOUSEHOLD_B_USER:-}
       HOUSEHOLD_B_BUDGET: ${HOUSEHOLD_B_BUDGET:-}
       HOUSEHOLD_B_ACCOUNTS: ${HOUSEHOLD_B_ACCOUNTS:-}
       HOUSEHOLD_B_SETTLE_MATCH: ${HOUSEHOLD_B_SETTLE_MATCH:-}
       HOUSEHOLD_B_E2E_PASSWORD: ${HOUSEHOLD_B_E2E_PASSWORD:-}
+      # The joint budget, for a joint account such as 2Up, fed once for both.
+      HOUSEHOLD_JOINT_BUDGET: ${HOUSEHOLD_JOINT_BUDGET:-}
+      HOUSEHOLD_JOINT_OWNER: ${HOUSEHOLD_JOINT_OWNER:-}
+      HOUSEHOLD_JOINT_CATEGORY: ${HOUSEHOLD_JOINT_CATEGORY:-}
+      HOUSEHOLD_JOINT_E2E_PASSWORD: ${HOUSEHOLD_JOINT_E2E_PASSWORD:-}
       # Up's feed, imported from what up-fetch wrote to /data/feeds. The
       # job is never given an Up token, as up-fetch is never given
       # HOUSEHOLD_TOKEN (validate.sh holds both).
@@ -145,6 +154,8 @@ services:
       HOUSEHOLD_A_UP_SINCE: ${HOUSEHOLD_A_UP_SINCE:-}
       HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
       HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
+      HOUSEHOLD_JOINT_UP_ACCOUNTS: ${HOUSEHOLD_JOINT_UP_ACCOUNTS:-}
+      HOUSEHOLD_JOINT_UP_SINCE: ${HOUSEHOLD_JOINT_UP_SINCE:-}
     volumes:
       # The API's copy of each budget, the job's lock, and the Up feed's
       # files in feeds/, kept between runs so a run downloads only what
@@ -199,6 +210,9 @@ services:
       HOUSEHOLD_B_UP_TOKEN: ${HOUSEHOLD_B_UP_TOKEN:-}
       HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
       HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
+      # The joint accounts, such as 2Up, read with either partner's token.
+      HOUSEHOLD_JOINT_UP_ACCOUNTS: ${HOUSEHOLD_JOINT_UP_ACCOUNTS:-}
+      HOUSEHOLD_JOINT_UP_SINCE: ${HOUSEHOLD_JOINT_UP_SINCE:-}
     volumes:
       - ${CONFIG_ROOT}/household/feeds:/feeds
     networks:

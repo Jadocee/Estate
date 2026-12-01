@@ -217,9 +217,10 @@ you import from it. Those leave from your device, not the VM.
 `make` targets and `personal-household.timer` run it once, a container of
 the `jobs` profile's service removed when it ends (`stack_run`,
 ../tools/podman.sh), once Actual is healthy.
-It reads and writes both partners' budgets with the session of its own
-Authentik account, `actual-bot`, an ordinary user both partners have given
-access. `CONFIG_ROOT/household` keeps its copy of each budget, which the
+It reads and writes both partners' budgets, and the joint budget, with the
+session of its own account in Actual, `actual-bot`, an ordinary user given
+access to each, which `make household` makes (docs/06-household.md,
+section 3). `CONFIG_ROOT/household` keeps its copy of each budget, which the
 backup leaves out, and its lock. docs/06-household.md is the whole of it.
 
 **Up's fetch.** The job's own image, run with its second entrypoint,

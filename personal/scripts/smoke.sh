@@ -526,9 +526,9 @@ except (ValueError, KeyError, TypeError):
     elif [[ "${anon}" != 401 ]]; then
       bad "Actual answered an anonymous session check ${anon} (want 401)"
     elif [[ "${role}" == ADMIN ]]; then
-      bad "HOUSEHOLD_TOKEN is an administrator's session: the household job's own account, actual-bot, is an ordinary user (docs/06-household.md, section 3)"
+      bad "HOUSEHOLD_TOKEN is an administrator's session, and the household job's own account, actual-bot, is an ordinary user: empty it in .env, and make household makes the job's own (docs/06-household.md, section 3)"
     elif [[ "${role}" == refused ]]; then
-      bad "Actual refuses HOUSEHOLD_TOKEN, so the household job cannot sign in (docs/06-household.md, section 3)"
+      bad "Actual refuses HOUSEHOLD_TOKEN, so the household job cannot sign in: make household makes its session again (docs/06-household.md, section 3)"
     else
       bad "Actual's answer to HOUSEHOLD_TOKEN was ${role:-empty}, so whether the household job can sign in is unverified"
     fi

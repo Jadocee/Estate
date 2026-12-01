@@ -12,6 +12,7 @@ import path from 'node:path';
 import api from '@actual-app/api';
 
 let lib = null;
+let server = null;
 
 /**
  * Connects with the bot's session token. A token is checked against the
@@ -22,6 +23,7 @@ let lib = null;
 export async function connect({ serverURL, dataDir, token }) {
   const budgets = path.join(dataDir, 'budgets');
   fs.mkdirSync(budgets, { recursive: true, mode: 0o700 });
+  server = { url: serverURL.replace(/\/+$/, ''), token };
   try {
     lib = await api.init({ serverURL, dataDir: budgets, sessionToken: token });
   } catch (e) {
@@ -68,6 +70,45 @@ export async function openBudget(name, password) {
 /** Uploads what this process changed in the open budget. */
 export async function sync() {
   await api.sync();
+}
+
+/**
+ * Reads from the server itself, as the job, by its session token, such as
+ * the users there are.
+ * @param {string} route such as /admin/users/
+ */
+export async function serverCall(route) {
+  const response = await fetch(`${server.url}${route}`, { headers: { 'x-actual-token': server.token } });
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Not JSON: the status says enough.
+  }
+  if (!response.ok || data?.status === 'error') {
+    throw new Error(`Actual answered ${route} with ${response.status}${data?.reason ? `, ${data.reason}` : ''}`);
+  }
+  return data?.data ?? data;
+}
+
+/**
+ * Makes a budget, as Actual's own interface makes a new file, with its
+ * default categories, and puts it on the server, where its owner is the job
+ * until scripts/household.sh hands it over.
+ * @param {string} name
+ * @returns {Promise<string>} the server's ID for its file
+ */
+export async function createBudget(name) {
+  const made = await lib.send('create-budget', { budgetName: name });
+  if (made?.error) throw new Error(`cannot make the budget "${name}": ${made.error}`);
+  // create-budget swallows a failed upload, so it is asked for again here,
+  // where a failure is seen.
+  const sent = await lib.send('upload-budget');
+  if (sent?.error) throw new Error(`cannot put the budget "${name}" on the server: ${sent.error.reason || 'refused'}`);
+  const file = (await api.getBudgets()).find((f) => f.name === name && f.cloudFileId);
+  if (!file?.cloudFileId) throw new Error(`the server does not list the budget "${name}" just made`);
+  return file.cloudFileId;
 }
 
 /**

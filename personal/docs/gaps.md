@@ -566,3 +566,24 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     and the internet, and the first accounts, which a person makes in a
     browser. `make setup` then `make smoke` on the VM is the proof, and
     AGENTS.md section 1 keeps its item open until then.
+
+42. **2Up was not run against Up** (2026-12-01). The joint feed reads 2Up
+    with one partner's token and tells each partner's contribution by the
+    account it came from, as that 2Up transaction's `transferAccount`. Up's
+    published API marks 2Up `ownershipType` `JOINT` and lists it for both
+    customers. Whether it names the other partner's own account there, read
+    with one partner's token, is the stand-in's assumption
+    (`tools/household/test/setup.test.mjs`), not read from Up. Should Up
+    leave it out, that partner's contributions arrive uncategorised under
+    Up's description, the balance check still agreeing, and the fix is to
+    tell them by the `performingCustomer` Up names instead. The first real
+    month settles it (docs/06-household.md, section 12).
+43. **The job's own account was made in a database Actual had open**
+    (2026-12-01). The identity step writes `account.sqlite` while Actual
+    runs, as the stack's account, through SQLite's own locking, and Actual
+    reads sessions and access from the database at every request
+    (`validate-user.ts`, `user-service.ts` at 26.11.0). Run against
+    actual-server 26.11.0 in this container, by the household tests and by
+    `household.sh identity` as root against a database the stack's account
+    owned. Not run on the VM's own Podman, whose `make household` is the
+    proof.

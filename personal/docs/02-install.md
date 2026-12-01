@@ -111,8 +111,9 @@ section 0, step 12, gives in full:
   scope passes that attribute on, where Authentik's own sends `false` for
   everyone. Wallos links its account by a verified address alone, and
   linkding finds an account by address, so each partner needs one.
-- **The household job's account**, `actual-bot`, is made when the ledger is
-  set up, after the couple's budgets. docs/06-household.md, section 3,
+- **The household job's account**, `actual-bot`, is made in Actual by
+  `make household`, never in Authentik, where the gateway keeps its name by
+  an account no one can sign in as. docs/06-household.md, section 3,
   describes it.
 
 Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
@@ -354,14 +355,14 @@ nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
 
 ## 5. The household ledger
 
-The ledger needs both partners' budgets in Actual, and is set up after
-them: docs/06-household.md, section 3, gives each step. In short, the job
-gets an Authentik account, `actual-bot`, which signs in to Actual once, and
-its session goes into `.env` as `HOUSEHOLD_TOKEN`. The account is then
-removed from `personal` and deactivated, and the session keeps working. Each
-partner gives it access to their budget. The `HOUSEHOLD_*` values name the
-two budgets, their accounts, the split, the settlement reference and the
-first day. `make household` gives both budgets the model, and
+The ledger needs each partner to have signed in to Actual once:
+docs/06-household.md, section 3, gives each step. In short, the
+`HOUSEHOLD_*` values name each partner's account in Actual, the two budgets,
+their accounts, the split, the settlement reference and the first day, and
+a joint budget for 2Up if you share one. `make household` then makes the
+job's own account in Actual, `actual-bot`, and its session, written to
+`.env` as `HOUSEHOLD_TOKEN`, each budget a partner does not have yet, handed
+to them, the accounts `.env` names, and the model in both budgets.
 `HOUSEHOLD_MIRROR=true` with `make reload` installs the timer that, every
 fifteen minutes, splits what was categorised after its import and mirrors
 the shares. `make validate` checks each value's shape once it is set, and

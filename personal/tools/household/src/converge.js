@@ -6,10 +6,24 @@
 // reported for a person to settle, a rule of its own changed past recognising
 // among it (model.js). --check reports the same and changes nothing, exiting
 // non-zero on any difference.
+//
+// Before that, what a household starts with: a budget a partner has none of
+// yet is made, as Actual's own interface makes a new file, once
+// HOUSEHOLD_<X>_USER names their account in Actual and they have signed in.
+// So is the joint budget, for HOUSEHOLD_JOINT_OWNER's partner and the other.
+// scripts/household.sh hands each to its owner as the run ends, the job
+// keeping its access: Actual's own routes cannot, as they count an owner as
+// having access already (countUserAccess, app-admin.js at 26.11.0), so the
+// job's access would go with the file. Each account
+// HOUSEHOLD_<X>_ACCOUNTS or an Up map names, missing, is made on budget with
+// nothing in it, for Up's feed to give its starting balance. With a joint
+// budget, each partner's budget gains the group Joint and its category for
+// what they move into the joint account, and the joint budget the income
+// category Contributions.
 
 import * as log from './log.js';
-import { SHARED_GROUP, iouName } from './config.js';
-import { api, openBudget, sync } from './actual.js';
+import { CONTRIBUTIONS, JOINT_GROUP, SHARED_GROUP, iouName } from './config.js';
+import { api, createBudget, openBudget, serverCall, sync } from './actual.js';
 import { KINDS, classify, desiredRules, differences } from './model.js';
 
 /**
@@ -18,12 +32,20 @@ import { KINDS, classify, desiredRules, differences } from './model.js';
  * @param {{check: boolean}} options
  */
 export async function converge(config, categories, { check }) {
+  const absent = await ensureBudgets(config, check);
   const shared = {};
   for (const me of config.partners) {
+    if (absent.has(me.budget)) continue;
     await openBudget(me.budget, me.e2ePassword);
-    shared[me.key] = await convergeBudget(me, categories, check);
+    shared[me.key] = await convergeBudget(me, categories, check, config.joint);
     if (!check) await sync();
   }
+  if (config.joint && !absent.has(config.joint.budget)) {
+    await openBudget(config.joint.budget, config.joint.e2ePassword);
+    await convergeJoint(config.joint, check);
+    if (!check) await sync();
+  }
+  if (absent.size) return;
   // The mirror maps a share's category to the other budget's by name, so a
   // share in a category only one budget has arrives uncategorised, for its
   // owner to set.
@@ -35,10 +57,112 @@ export async function converge(config, categories, { check }) {
 }
 
 /**
+ * Makes each budget the household names and the bot cannot open, for the
+ * partner whose account HOUSEHOLD_<X>_USER names, once that account and any
+ * it is to be shared with exist. The job owns it until scripts/household.sh
+ * hands it over.
+ * @returns {Promise<Set<string>>} the budgets still missing
+ */
+async function ensureBudgets(config, check) {
+  const wanted = config.partners.map((p) => ({ name: p.budget, owner: p, shared: [] }));
+  if (config.joint) {
+    wanted.push({ name: config.joint.budget, owner: config.joint.owner,
+      shared: config.partners.filter((p) => p !== config.joint.owner) });
+  }
+  const open = new Set((await api.getBudgets()).filter((f) => f.state === 'remote').map((f) => f.name));
+  const absent = new Set();
+  let users = null;
+  for (const w of wanted.filter((x) => !open.has(x.name))) {
+    absent.add(w.name);
+    const forWhom = w.owner.user ? `${w.owner.name}, as ${w.owner.user}` : w.owner.name;
+    if (check) {
+      log.fail(`no budget named "${w.name}" is open to the job: make household makes it for ${forWhom}`);
+      continue;
+    }
+    const need = [w.owner, ...w.shared];
+    const unnamed = need.filter((p) => !p.user);
+    if (unnamed.length) {
+      log.fail(`no budget named "${w.name}" is open to the job, and ${unnamed.map((p) => `HOUSEHOLD_${p.key}_USER`).join(' and ')}`
+        + ` ${unnamed.length === 1 ? 'is' : 'are'} empty, so it cannot be made for them: make it in Actual, or name`
+        + ` ${unnamed.length === 1 ? 'that account' : 'those accounts'} (docs/06-household.md, section 3)`);
+      continue;
+    }
+    users ??= await serverCall('/admin/users/');
+    const ids = need.map((p) => users.find((u) => u.userName === p.user && u.enabled));
+    const never = need.filter((p, i) => !ids[i]).map((p) => p.user);
+    if (never.length) {
+      log.fail(`the budget "${w.name}" waits until ${never.join(' and ')} ${never.length === 1 ? 'has' : 'have'} signed in to Actual once,`
+        + ' which makes their account there: make household then makes it');
+      continue;
+    }
+    await createBudget(w.name);
+    absent.delete(w.name);
+    log.set(`made the budget "${w.name}", which scripts/household.sh hands to ${w.owner.user}`
+      + `${w.shared.length ? `, and opens to ${w.shared.map((p) => p.user).join(' and ')},` : ''} as the run ends`);
+  }
+  return absent;
+}
+
+/**
+ * The accounts a budget's configuration names, made on budget with nothing in
+ * them where missing.
+ * @returns {Promise<object[]>} the budget's accounts afterwards
+ */
+async function ensureAccounts(where, names, check, made) {
+  const accounts = await api.getAccounts();
+  const missing = [...new Set(names)].filter((n) => !accounts.some((x) => x.name === n));
+  for (const name of missing) {
+    if (check) {
+      log.fail(`${where} has no account named ${name}: make household makes it`);
+    } else {
+      await api.createAccount({ name, offbudget: false }, 0);
+      made(`created the account ${name}, on budget, empty`);
+    }
+  }
+  return missing.length && !check ? api.getAccounts() : accounts;
+}
+
+/** A category in a group, both made where missing. */
+async function ensureCategory(where, groupName, name, { income, check, made }) {
+  const groups = await api.getCategoryGroups();
+  let group = groups.find((g) => (income ? g.is_income : g.name === groupName && !g.is_income));
+  if (!group && (check || income)) {
+    log.fail(`${where} has no ${income ? 'income group' : `category group ${groupName}`}: make household`);
+    return;
+  }
+  if (!group) {
+    await api.createCategoryGroup({ name: groupName });
+    group = (await api.getCategoryGroups()).find((g) => g.name === groupName && !g.is_income);
+    made(`created the category group ${groupName}`);
+  }
+  const all = await api.getCategories();
+  if (all.some((c) => c.name === name && c.group_id === group.id)) return;
+  if (check) log.fail(`${where}: ${group.name} lacks ${name}: make household`);
+  else {
+    await api.createCategory({ name, group_id: group.id, is_income: Boolean(income) });
+    made(`created ${name} in ${group.name}`);
+  }
+}
+
+/** The joint budget: its Up accounts and Contributions. */
+async function convergeJoint(joint, check) {
+  const where = `the joint budget, ${joint.budget},`;
+  let changed = 0;
+  const made = (what) => {
+    changed += 1;
+    log.set(`${where} ${what}`);
+  };
+  const failedBefore = log.failureCount();
+  await ensureAccounts(where, [...joint.upMap.values()], check, made);
+  await ensureCategory(where, null, CONTRIBUTIONS, { income: true, check, made });
+  if (changed === 0 && log.failureCount() === failedBefore) log.ok(`${where} holds its accounts and ${CONTRIBUTIONS}`);
+}
+
+/**
  * Converges the open budget, one partner's.
  * @returns {Promise<string[]>} the Shared group's category names afterwards
  */
-async function convergeBudget(me, categories, check) {
+async function convergeBudget(me, categories, check, joint) {
   const where = `${me.name}'s budget`;
   const failedBefore = log.failureCount();
   let changed = 0;
@@ -50,7 +174,8 @@ async function convergeBudget(me, categories, check) {
   // The IOU account: on budget, so a transfer to it from a real account
   // needs no category and moves no money out of the budget, and a share the
   // other paid can carry one (docs/06-household.md, section 1).
-  const accounts = await api.getAccounts();
+  const accounts = await ensureAccounts(where, [...me.accounts, ...me.upMap.values()], check, made);
+  if (joint) await ensureCategory(where, JOINT_GROUP, joint.category, { income: false, check, made });
   let iou = accounts.find((x) => x.name === iouName(me));
   if (!iou && check) {
     log.fail(`${where} has no account ${iouName(me)}: make household`);
@@ -70,7 +195,7 @@ async function convergeBudget(me, categories, check) {
   for (const name of me.accounts) {
     const real = accounts.find((x) => x.name === name);
     if (real) accountIds.push(real.id);
-    else log.fail(`${where} has no account named ${name}, which HOUSEHOLD_${me.key}_ACCOUNTS lists`);
+    else if (!check) log.fail(`${where} has no account named ${name}, which HOUSEHOLD_${me.key}_ACCOUNTS lists`);
   }
 
   // The group and its categories. A listed category that lives in another

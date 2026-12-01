@@ -88,7 +88,7 @@ check-tags: ## Report pinned images that have moved on upstream
 # which hands it its environment in a file only that account reads.
 # Building is cheap once the layers are cached, and makes converge run on
 # the image the lock file describes.
-household: ## Build the household job if needed, then converge both budgets on the shared model
+household: ## Make the job's own account in Actual and the budgets .env names, then converge them on the shared model
 	@sudo ./scripts/household.sh build
 	@sudo ./scripts/household.sh converge
 

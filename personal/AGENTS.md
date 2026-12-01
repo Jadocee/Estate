@@ -55,8 +55,9 @@ VM only encrypted.
       (section 8)
 - [x] The household ledger: its model converged on both budgets, the mirror,
       the zero-sum check and who owes whom, run against actual-server 26.9.0 <!-- not a pin -->
-      and again at 26.10.0 and 26.11.0 (section 8). The bot's own sign-in run
-      against a stand-in for Authentik, not Authentik itself (section 7)
+      and again at 26.10.0 and 26.11.0 (section 8). The job's own account,
+      the budgets it makes and hands over, and 2Up's joint budget, run
+      against actual-server 26.11.0, not on the VM (section 7, items 42, 43)
 - [x] Each mirror run first splits, as rule S or G would, every shared
       purchase categorised or tagged `#theirs` after its import, which
       Actual's rules never see. Tested against actual-server 26.9.0, the <!-- not a pin -->
@@ -278,24 +279,27 @@ openGym's 8383:8080.
     that let the LAN or SSH in would pass every check here and meet
     Proxmox's firewall alone (section 7, item 32).
 17. **The household job changes no transaction but its own, and writes them
-    only through the awaited `transactions-batch-update`.** Beside the
-    model `make household` converges (the IOU account, the `Shared` group
-    and rules S, G and T), it adds, changes and deletes, in an IOU account,
-    only rows whose import ID starts `mirror:`, dated on or after
+    only through the awaited `transactions-batch-update`.** Beside the model
+    `make household` converges (the IOU account, the `Shared` group and
+    rules S, G and T, the accounts `.env` names, made empty, the `Joint`
+    category and the joint budget's `Contributions`, and a budget a partner
+    lacks, made and handed to them), it adds, changes and deletes, in an IOU
+    account, only rows whose import ID starts `mirror:`, dated on or after
     `HOUSEHOLD_SINCE`. In the budget a share comes from, it writes only the
-    import IDs of a shared purchase's split lines, and the split rule S or
-    G would have made of a whole purchase they never saw: on an account
+    import IDs of a shared purchase's split lines, and the split rule S or G
+    would have made of a whole purchase they never saw: on an account
     `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, in
     a `Shared` category without `#theirs` or tagged `#theirs`. Never a
-    split, a split's line, a transfer, a starting balance, a zero amount,
-    or a row in the IOU account. Never the API's
-    `updateTransaction` on a split (actualbudget/actual#9104). Up's feed
-    imports into the accounts `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, through
+    split, a split's line, a transfer, a starting balance, a zero amount, or
+    a row in the IOU account. Never the API's `updateTransaction` on a split
+    (actualbudget/actual#9104). Up's feed imports into the accounts
+    `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, and the joint budget's, through
     Actual's own import, which gives a row typed by hand, or a transfer's
     far side, the matching transaction's ID, and stamps those accounts'
-    split lines (invariant 18). The harness in `tools/household/test` holds
-    each against actual-server 26.11.0, the rows it must leave alone among
-    them (section 5).
+    split lines (invariant 18), with a starting balance only in an account
+    that holds nothing yet. The harness in `tools/household/test` holds each
+    against actual-server 26.11.0, the rows it must leave alone among them
+    (section 5).
 18. **Up's feed is split by what each half holds, and `validate.sh` holds
     the split.** `up-fetch` is the household job's own image, never
     pulled, with `node /app/src/up-fetch.js` as its entrypoint, on
