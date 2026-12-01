@@ -171,7 +171,11 @@ def services(d):
             if anchor:
                 m = re.match(r"^  image:\s*(.+?)\s*(?:\s#.*)?$", line)
                 if m:
-                    anchors[anchor] = (interpolate(m.group(1).strip("'\""), env), n)
+                    anchors.setdefault(anchor, {})["image"] = (interpolate(m.group(1).strip("'\""), env), n)
+                m = re.match(r"^  profiles:\s*\[([^\]]*)\]", line)
+                if m:
+                    anchors.setdefault(anchor, {})["profiles"] = [
+                        p.strip().strip("'\"") for p in m.group(1).split(",") if p.strip()]
                 continue
             if re.match(r"^services:\s*$", line):
                 inside = True
@@ -189,10 +193,13 @@ def services(d):
             if svc is None:
                 continue
             m = re.match(r"^    <<:\s*\[?([^\]#]*)\]?", line)
-            if m and not svc["image"]:
+            if m:
                 for ref in re.findall(r"\*([A-Za-z0-9_-]+)", m.group(1)):
-                    if ref in anchors:
-                        svc["image"], svc["image_line"] = anchors[ref]
+                    held = anchors.get(ref) or {}
+                    if "image" in held and not svc["image"]:
+                        svc["image"], svc["image_line"] = held["image"]
+                    if held.get("profiles") and not svc["profiles"]:
+                        svc["profiles"] = list(held["profiles"])
             m = re.match(r"^    image:\s*(.+?)\s*(?:\s#.*)?$", line)
             if m:
                 svc["image"], svc["image_line"] = interpolate(m.group(1).strip("'\""), env), n
