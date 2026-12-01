@@ -257,7 +257,10 @@ aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # a failed one left stays too: the tree it set aside held the stack as it was
 # before any restore, and this one sets aside only what that one left.
 RESTORE_STATE=/var/lib/selfhost-personal/restore-unfinished
-install -d -m 0700 "${RESTORE_STATE%/*}"
+# 0755, as host-prep.sh makes it: it holds the stack's account's home, and
+# 0700 would lock the account out of its own Podman for the rest of this
+# restore (observed in a test host, 2026-12-01).
+install -d -m 0755 "${RESTORE_STATE%/*}"
 earlier="$(cat "${RESTORE_STATE}" 2>/dev/null || true)"
 {
   printf 'archive %s, previous tree at %s, started %s\n' "${archive}" "${aside}" "$(date -Is)"

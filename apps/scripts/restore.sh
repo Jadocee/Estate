@@ -152,7 +152,10 @@ cd "${ROOT}"
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # From here until the tree is whole, a backup would archive whatever this
 # left, and the drill would pass it as the newest.
-install -d -m 0700 "$(dirname "${APPS_RESTORE_MARKER}")"
+# 0755, as host-prep.sh makes it: it holds the stack's account's home, and
+# 0700 would lock the account out of its own Podman for the rest of this
+# restore (observed on the personal VM's, in a test host, 2026-12-01).
+install -d -m 0755 "$(dirname "${APPS_RESTORE_MARKER}")"
 printf 'restore of %s, started %s, old tree at %s\n' "$(basename "${archive}")" "$(date -Is)" "${aside}" \
   > "${APPS_RESTORE_MARKER}"
 mv "${CONFIG_ROOT}" "${aside}"
