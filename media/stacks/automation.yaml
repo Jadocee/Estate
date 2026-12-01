@@ -24,6 +24,8 @@ x-apps-hosts: &apps-hosts
     - "bazarr:172.30.3.10"
     - "autobrr:172.30.3.10"
     - "dispatcharr:172.30.3.10"
+    - "sabnzbd:172.30.3.10"
+    - "slskd:172.30.3.10"
     - "jellyfin:172.30.3.11"
     - "seerr:172.30.3.12"
     - "unpackerr:172.30.3.13"
@@ -33,19 +35,20 @@ x-apps-hosts: &apps-hosts
     - "janitorr:172.30.3.17"
     - "jellystat:172.30.3.18"
     - "homarr:172.30.3.19"
+    - "soularr:172.30.3.20"
 
 services:
   # Renders the configuration files whose content depends on which profiles
-  # are on. Decluttarr warns every cycle about an instance that does not
-  # answer, so its list has to follow COMPOSE_PROFILES rather than name
-  # everything. It runs whenever one of the three services that read its
-  # output starts, before it: a oneshot unit each of theirs requires
-  # (../tools/quadlet.py). It carries their profiles, so it has a unit only
-  # where one of them does.
+  # are on, or which carry a secret from .env. Decluttarr warns every cycle
+  # about an instance that does not answer, so its list has to follow
+  # COMPOSE_PROFILES rather than name everything. It runs whenever one of the
+  # services that read its output starts, before it: a oneshot unit each of
+  # theirs requires (../tools/quadlet.py). It carries their profiles, so it
+  # has a unit only where one of them does.
   config-render:
     image: docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     container_name: media-config-render
-    profiles: [unpack, declutter, janitorr]
+    profiles: [unpack, declutter, janitorr, soulseek]
     restart: "no"
     network_mode: none
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
@@ -59,7 +62,7 @@ services:
     pids_limit: 2048
     command: ["sh", "/render.sh"]
     environment:
-      RENDER_TREES: decluttarr unpackerr janitorr
+      RENDER_TREES: decluttarr unpackerr janitorr slskd soularr
       COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       SONARR_API_KEY: ${SONARR_API_KEY:?SONARR_API_KEY must be set in .env}
       RADARR_API_KEY: ${RADARR_API_KEY:?RADARR_API_KEY must be set in .env}
@@ -73,6 +76,12 @@ services:
       JELLYSTAT_API_KEY: ${JELLYSTAT_API_KEY:-}
       JANITORR_JELLYFIN_USER: ${JANITORR_JELLYFIN_USER:-}
       JANITORR_JELLYFIN_PASSWORD: ${JANITORR_JELLYFIN_PASSWORD:-}
+      ARR_USER: ${ARR_USER:-}
+      ARR_PASSWORD: ${ARR_PASSWORD:-}
+      SLSKD_API_KEY: ${SLSKD_API_KEY:-}
+      SLSKD_SOULSEEK_USERNAME: ${SLSKD_SOULSEEK_USERNAME:-}
+      SLSKD_SOULSEEK_PASSWORD: ${SLSKD_SOULSEEK_PASSWORD:-}
+      SABNZBD_API_KEY: ${SABNZBD_API_KEY:-}
     volumes:
       - ../config/templates:/templates:ro
       - ../scripts/render.sh:/render.sh:ro
@@ -126,6 +135,9 @@ services:
       bookshelf:
         condition: service_healthy
         required: false
+      sabnzbd:
+        condition: service_healthy
+        required: false
     # The image runs as root and reads PUID from nowhere. Its one file of its
     # own is its log, ./logs/logs.txt under its working directory, /app: it
     # stops at start when it cannot open it (src/utils/log_setup.py at v2.2.0).
@@ -141,6 +153,49 @@ services:
     networks:
       apps:
         ipv4_address: 172.30.3.14
+
+  # Every five minutes, the albums Lidarr wants, searched on Soulseek through
+  # slskd, downloaded, filed and handed to Lidarr to import. It asks only
+  # Lidarr and slskd, by name on media_apps, so it is on that network alone,
+  # from which nothing leaves the VM.
+  soularr:
+    <<: [*hardening, *apps-hosts]
+    image: docker.io/mrusse08/soularr:v1.2.3@sha256:e448d49d0ca6091a35653ff9198ebb4a3acf42abfc2f2056490a9a0f0cffd210
+    container_name: media-soularr
+    profiles: [soulseek]
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      lidarr:
+        condition: service_healthy
+      slskd:
+        condition: service_healthy
+    # The image runs as root, and needs nothing of root: it reads its
+    # configuration, keeps its state in --var-dir, and moves what slskd
+    # downloaded, which is PUID's.
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    # Its configuration is rendered, read-only, and its state, the page of
+    # the wanted list it reached and the imports that failed, its own.
+    command: ["/app/run.sh", "--config-dir", "/config", "--var-dir", "/state"]
+    environment:
+      TZ: ${TZ}
+      SCRIPT_INTERVAL: "300"
+      # Its web interface serves config.ini, both API keys in it, to anyone
+      # who asks, and replaces the file with whatever is posted, all without
+      # a login (webui/webui.py at v1.2.3). Off, nothing listens.
+      WEBUI_ENABLED: "false"
+    volumes:
+      - ${CONFIG_ROOT}/rendered/soularr:/config:ro
+      - ${CONFIG_ROOT}/soularr:/state
+      - ${DATA_ROOT}/soulseek:/data/soulseek
+    networks:
+      apps:
+        ipv4_address: 172.30.3.20
 
   profilarr:
     <<: [*hardening, *apps-hosts]
@@ -274,6 +329,8 @@ services:
       - "bazarr:172.30.3.10"
       - "autobrr:172.30.3.10"
       - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
       - "jellyfin:172.30.3.11"
       - "seerr:172.30.3.12"
       - "unpackerr:172.30.3.13"
@@ -283,6 +340,7 @@ services:
       - "janitorr:172.30.3.17"
       - "jellystat:172.30.3.18"
       - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for its
       # single sign-on (its code exchange with Authentik on the Pi's 443) can

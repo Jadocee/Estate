@@ -257,6 +257,11 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
       && bad "FlareSolverr answers on media_apps: post-rules.txt does not refuse it, or gluetun did not apply the file" \
       || pass "FlareSolverr is loopback only"
   fi
+  if profile_on soulseek; then
+    probe media_apps "nc -z -w 5 slskd 50300" \
+      && bad "slskd's Soulseek listener answers on media_apps: post-rules.txt does not refuse it, or gluetun did not apply the file" \
+      || pass "slskd's Soulseek listener is refused on media_apps"
+  fi
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
     # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.33.0).
@@ -291,6 +296,48 @@ check_arr Radarr 7878 "${RADARR_API_KEY}" v3
 check_arr Prowlarr 9696 "${PROWLARR_API_KEY}" v1
 profile_on music && check_arr Lidarr 8686 "${LIDARR_API_KEY}" v1
 profile_on books && check_arr Bookshelf 8787 "${BOOKSHELF_API_KEY}" v1
+
+# SABnzbd tells anyone its version, and nothing more without its key
+# (sabnzbd/interface.py, check_apikey, at 5.1.3), and its page asks for the
+# login. The key goes in the body, which curl reads from stdin.
+if profile_on usenet; then
+  sab="http://${VM_MEDIA_HOST}:8085"
+  sab_anon="$(curl -s -m 10 -d 'mode=queue&output=json' "${sab}/api")"
+  sab_keyed="$(curl -s -m 10 -d @- "${sab}/api" <<<"mode=queue&output=json&apikey=${SABNZBD_API_KEY}")"
+  sab_page="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${sab}/")"
+  if [[ "${sab_anon}" == *'"queue"'* ]]; then
+    bad "SABnzbd hands its queue to an anonymous API call"
+  elif [[ "${sab_keyed}" != *'"queue"'* ]]; then
+    bad "SABnzbd refuses the API key from .env: sudo ./scripts/seed.sh --check says why"
+  elif [[ "${sab_page}" == 200 ]]; then
+    bad "SABnzbd's page opens without a login: make downloads gives it ARR_USER's"
+  else
+    pass "SABnzbd refuses anonymous API calls, asks for a login, and takes the key from .env"
+  fi
+fi
+
+# slskd answers its health to anyone, its API to its login or soularr's key
+# alone, and soularr's key from soularr's address alone (the template).
+# soularr's own web interface, which would hand out both keys, is off.
+if profile_on soulseek; then
+  slskd_url="http://${VM_MEDIA_HOST}:5030/api/v0"
+  slskd_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${slskd_url}/application")"
+  slskd_key="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- "${slskd_url}/application" <<<"X-API-Key: ${SLSKD_API_KEY}")"
+  slskd_login="$(python3 -c 'import json, os; print(json.dumps({"username": os.environ["ARR_USER"], "password": os.environ["ARR_PASSWORD"]}))' |
+    curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d @- "${slskd_url}/session")"
+  if [[ "${slskd_anon}" == 401 && "${slskd_key}" == 401 && "${slskd_login}" == 200 ]]; then
+    pass "slskd refuses anonymous API calls, refuses soularr's key from this VM, and takes ARR_USER's login"
+  else
+    bad "slskd: anonymous ${slskd_anon}, soularr's key from this VM ${slskd_key}, ARR_USER's login ${slskd_login} (want 401, 401 and 200)"
+  fi
+  if ! pm exec media-soularr true 2>/dev/null; then
+    bad "media-soularr is not running"
+  elif pm exec media-soularr python -c 'import socket; socket.create_connection(("127.0.0.1", 8265), 3)' 2>/dev/null; then
+    bad "soularr's web interface answers, which hands out its configuration and both keys: WEBUI_ENABLED must be false"
+  else
+    pass "soularr's web interface is off"
+  fi
+fi
 
 # Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and
 # with none it writes the key into the page it serves anyone. With Forms or

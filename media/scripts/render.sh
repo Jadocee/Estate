@@ -14,7 +14,7 @@ set -eu
 
 SRC="${RENDER_SRC:-/templates}"
 OUT="${RENDER_OUT:-/out}"
-TREES="${RENDER_TREES:-decluttarr unpackerr janitorr}"
+TREES="${RENDER_TREES:-decluttarr unpackerr janitorr slskd soularr}"
 
 # Adding a ${VAR} to a template requires adding it here, and to the
 # config-render environment in stacks/automation.yaml if a container-side tree
@@ -24,7 +24,10 @@ SONARR_API_KEY RADARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY
 QBITTORRENT_API_KEY
 DECLUTTARR_TEST_RUN JANITORR_DRY_RUN
 JELLYFIN_API_KEY SEERR_API_KEY JELLYSTAT_API_KEY
-JANITORR_JELLYFIN_USER JANITORR_JELLYFIN_PASSWORD'
+JANITORR_JELLYFIN_USER JANITORR_JELLYFIN_PASSWORD
+ARR_USER ARR_PASSWORD
+SLSKD_API_KEY SLSKD_SOULSEEK_USERNAME SLSKD_SOULSEEK_PASSWORD
+SABNZBD_API_KEY'
 
 profiles=",$(printf '%s' "${COMPOSE_PROFILES:-}" | tr -d ' '),"
 enabled() { case "${profiles}" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }

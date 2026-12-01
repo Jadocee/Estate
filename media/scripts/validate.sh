@@ -252,6 +252,16 @@ for k in ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "LIDARR_API_KE
 keys = [env.get(k) for k in ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY") if env.get(k)]
 if len(keys) != len(set(keys)):
     fail("two *arr API keys are the same. Each app must be revocable on its own")
+for k in ("SABNZBD_API_KEY", "SABNZBD_NZB_KEY"):
+    if env.get(k) and not re.fullmatch(r"[0-9a-f]{32}", env[k]):
+        fail(f"{k} is not 32 lowercase hex characters, the form SABnzbd makes its keys in")
+if env.get("SABNZBD_API_KEY") and env.get("SABNZBD_API_KEY") == env.get("SABNZBD_NZB_KEY"):
+    fail("SABNZBD_API_KEY and SABNZBD_NZB_KEY are the same: the NZB key only adds downloads, and would open everything")
+if env.get("SLSKD_API_KEY") and not re.fullmatch(r"[A-Za-z0-9]{16,255}", env["SLSKD_API_KEY"]):
+    fail("SLSKD_API_KEY is not 16 to 255 letters or digits: slskd refuses a shorter key, and the rendered configuration"
+         " carries no other character safely")
+if env.get("SLSKD_SOULSEEK_USERNAME") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", env["SLSKD_SOULSEEK_USERNAME"]):
+    fail("SLSKD_SOULSEEK_USERNAME is not 1 to 30 letters, digits, dots, hyphens or underscores")
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
@@ -271,13 +281,15 @@ if env.get("HOMARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", 
          " empty it, and make dashboard makes a new one")
 # These travel inside double-quoted YAML and TOML strings in the rendered
 # configurations, where a quote or a backslash would end or escape them.
-for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWORD", "JANITORR_JELLYFIN_USER"):
+for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWORD", "JANITORR_JELLYFIN_USER",
+          "ARR_USER", "ARR_PASSWORD", "SLSKD_SOULSEEK_PASSWORD"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
         fail(f"{k} contains a quote, a backslash or whitespace, which the rendered configurations cannot carry")
 if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
-for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD"):
+for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD",
+          "SLSKD_SOULSEEK_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
@@ -303,6 +315,8 @@ for p in profiles:
         fail("COMPOSE_PROFILES names 'ldap', and the LDAP outpost is gone: Jellyfin signs in through single sign-on, devices by Quick Connect")
     elif p not in known:
         fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
+if "soulseek" in profiles and "music" not in profiles:
+    fail("the soulseek profile needs music: soularr fetches only the albums Lidarr wants, and has Lidarr import them")
 if "janitorr" in profiles:
     need = ["JELLYFIN_API_KEY", "JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD"]
     need += ["SEERR_API_KEY"] if "requests" in profiles else []
@@ -498,7 +512,7 @@ fi
 # wait until the day it is switched on.
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
-if render_out="$(render_trees "${ROOT}" "${work}/real" nftables decluttarr unpackerr janitorr 2>&1)"; then
+if render_out="$(render_trees "${ROOT}" "${work}/real" nftables decluttarr unpackerr janitorr slskd soularr 2>&1)"; then
   pass "every template renders with this .env"
 else
   bad "a template does not render with this .env:"
@@ -507,7 +521,7 @@ fi
 all_profiles="$(tr ' ' ',' <<<"${KNOWN_PROFILES}")"
 if render_all="$(COMPOSE_PROFILES="${all_profiles}" JELLYFIN_API_KEY=stand-in SEERR_API_KEY=stand-in \
       JELLYSTAT_API_KEY=stand-in JANITORR_JELLYFIN_USER=stand-in JANITORR_JELLYFIN_PASSWORD=stand-in \
-      render_trees "${ROOT}" "${work}/all" decluttarr unpackerr janitorr 2>&1)"; then
+      render_trees "${ROOT}" "${work}/all" decluttarr unpackerr janitorr slskd soularr 2>&1)"; then
   pass "every template renders with every profile on"
 else
   bad "a template fails with every profile on:"
@@ -590,6 +604,103 @@ if conf.get("keep_history") != 0:
              " extract")
 TOML
 )" || bad "unpackerr.conf ${toml_out} once rendered ${label}"
+done
+
+# slskd and soularr, once rendered, and soularr's service: what keeps the
+# two closed (config/templates/slskd, config/templates/soularr).
+for tree in real all; do
+  label="with this .env"
+  [[ "${tree}" == all ]] && label="with every profile on"
+  [[ -f "${work}/${tree}/slskd/slskd.yml" ]] || continue
+  if [[ "${yaml_with}" != pyyaml ]]; then
+    note "PyYAML is not installed here: slskd's rendered configuration was NOT read: sudo apt install python3-yaml"
+    break
+  fi
+  soulseek_out="$(python3 -I - "${work}/${tree}" stacks <<'SOULSEEK' 2>&1
+import configparser, glob, ipaddress, sys
+import yaml
+
+out = []
+conf = yaml.safe_load(open(sys.argv[1] + "/slskd/slskd.yml", encoding="utf-8")) or {}
+stack = {}
+for f in sorted(glob.glob(sys.argv[2] + "/*.yaml")):
+    stack.update((yaml.safe_load(open(f, encoding="utf-8")) or {}).get("services") or {})
+soularr = stack.get("soularr") or {}
+def fixed(service):
+    return ((((stack.get(service) or {}).get("networks") or {}).get("apps")) or {}).get("ipv4_address")
+# Each key's holder, and the most it may do: soularr searches and downloads.
+ROLES = {"soularr": ("readonly", "readwrite")}
+for key, what in (("remote_configuration", "its web interface could rewrite its settings, the scripts it runs among them"),
+                  ("remote_file_management", "its web interface could delete files on disk")):
+    if conf.get(key) is not False:
+        out.append(f"slskd.yml's {key} is not false: {what}")
+if (conf.get("flags") or {}).get("no_version_check") is not True:
+    out.append("slskd.yml's flags.no_version_check is not true: it would ask GitHub for releases, which arrive here as a pin")
+web = conf.get("web") or {}
+auth = web.get("authentication") or {}
+if auth.get("disabled") is not False or not auth.get("username") or not auth.get("password"):
+    out.append("slskd.yml's web interface does not require its login, ARR_USER's")
+for name, key in (auth.get("api_keys") or {}).items():
+    key = key or {}
+    if name not in ROLES:
+        out.append(f"slskd.yml gives an API key to {name}, which is not soularr: each key is named for the service"
+                   " that holds it, and soularr alone needs one")
+        continue
+    if key.get("role") not in ROLES[name]:
+        out.append(f"slskd.yml's API key {name} has the role {key.get('role')!r}, and {name} needs "
+                   f"{ROLES[name][-1]} at most: an administrator's could change slskd itself")
+    try:
+        nets = [ipaddress.ip_network(c.strip()) for c in str(key.get("cidr") or "").split(",") if c.strip()]
+    except ValueError:
+        nets = []
+    if not fixed(name) or [str(n) for n in nets] != [f"{fixed(name)}/32"]:
+        out.append(f"slskd.yml's API key {name} is taken from {key.get('cidr')!r}, not {name}'s fixed address alone"
+                   f" ({fixed(name)}/32): any container that reached slskd could use it")
+integrations = conf.get("integrations") or {}
+if integrations.get("scripts"):
+    out.append("slskd.yml runs scripts on its events: a command run as the stack's account on whatever a peer sends")
+if (conf.get("relay") or {}).get("enabled"):
+    out.append("slskd.yml turns its relay on, which hands another slskd control of this one")
+ini = configparser.RawConfigParser()
+try:
+    ini.read_string(open(sys.argv[1] + "/soularr/config.ini", encoding="utf-8").read())
+except (OSError, configparser.Error) as e:
+    out.append(f"soularr's config.ini does not parse: {e}")
+else:
+    if ini.get("Lidarr", "host_url", fallback="") != "http://lidarr:8686" or ini.get("Slskd", "host_url", fallback="") != "http://slskd:5030":
+        out.append("soularr's config.ini does not ask Lidarr and slskd by their names on media_apps")
+    if ini.get("Logging", "log_to_file", fallback="True").strip().lower() not in ("false", "no", "0", "off"):
+        out.append("soularr's config.ini logs to a file of its own, beside its state, as well as to the journal")
+    # What Lidarr 3.1.6's own profiles import, by extension: soularr would
+    # otherwise fetch an album the profile Lidarr gives it then refuses.
+    # ALAC, lossless, and AAC, lossy, share m4a.
+    TAKES = {"Standard": {"mp3", "ogg", "m4a", "wma"}, "Lossless": {"flac", "m4a", "ape", "wv"}}
+    decl = yaml.safe_load(open("config/static/downloads/downloads.yaml", encoding="utf-8")) or {}
+    profile = (((decl.get("arrs") or {}).get("lidarr")) or {}).get("quality_profile")
+    types = [x.strip().split(" ")[0].lower()
+             for x in ini.get("Search Settings", "allowed_filetypes", fallback="flac,mp3").split(",") if x.strip()]
+    # Only the files of the type it chose, so a shared folder's programs and
+    # scripts never arrive (soularr.py, download_filter, at v1.2.3).
+    if ini.get("Download Settings", "download_filtering", fallback="False").strip().lower() not in ("true", "yes", "1", "on") \
+            or ini.get("Download Settings", "use_extension_whitelist", fallback="False").strip().lower() in ("true", "yes", "1", "on"):
+        out.append("soularr's config.ini does not limit an album's files to the audio type it chose: download_filtering"
+                   " True and use_extension_whitelist False, or a peer's programs come with the album")
+    if profile in TAKES and set(types) - TAKES[profile]:
+        out.append(f"soularr fetches {', '.join(sorted(set(types) - TAKES[profile]))}, and Lidarr's {profile} profile, which"
+                   " downloads.yaml gives its music, imports none of it")
+env = soularr.get("environment") or {}
+if str(env.get("WEBUI_ENABLED", "true")).lower() != "false":
+    out.append("soularr's WEBUI_ENABLED is not false: its web interface hands config.ini, both keys in it, to anyone,"
+               " and replaces it with whatever is posted, without a login")
+if soularr.get("ports"):
+    out.append("soularr publishes a port, and serves nothing anyone should reach")
+if set((soularr.get("networks") or {})) != {"apps"}:
+    out.append("soularr joins a network other than media_apps, and needs no way out of the VM")
+print("\n".join(out))
+sys.exit(1 if out else 0)
+SOULSEEK
+)" && pass "slskd and soularr keep their settings, files and keys closed, rendered ${label}" \
+    || { bad "slskd or soularr, rendered ${label}:"; printf '%s\n' "${soulseek_out}" | sed 's/^/      /'; }
 done
 
 # A template may only use what render.sh substitutes, and a container-side

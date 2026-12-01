@@ -222,14 +222,14 @@ MEDIA_NETWORKS=(
 # compares this list with the namespace both ways, and smoke.sh fails one
 # running outside it.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
-MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
+MEDIA_TUNNELLED=(qbittorrent sabnzbd slskd prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on. homarr.sh refuses a
 # declared entry whose profile is not here.
 # shellcheck disable=SC2034  # read by validate.sh and homarr.sh
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui"
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui usenet soulseek"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern. seed.sh says why. Here so that validate.sh, the gate, refuses
@@ -244,13 +244,16 @@ media_dirs() {
     "${DATA_ROOT}/torrents/tv" "${DATA_ROOT}/torrents/movies" \
     "${DATA_ROOT}/torrents/music" "${DATA_ROOT}/torrents/books" \
     "${DATA_ROOT}/torrents/manual" \
+    "${DATA_ROOT}/usenet/incomplete" "${DATA_ROOT}/usenet/complete" \
+    "${DATA_ROOT}/soulseek/incomplete" "${DATA_ROOT}/soulseek/downloads" \
     "${DATA_ROOT}/media/tv" "${DATA_ROOT}/media/movies" \
     "${DATA_ROOT}/media/music" "${DATA_ROOT}/media/books" \
     "${DATA_ROOT}/transcode" "${DATA_ROOT}/recordings"
   local app
-  for app in gluetun qbittorrent prowlarr sonarr radarr lidarr bookshelf bazarr \
-             autobrr dispatcharr jellyfin seerr homarr profilarr qui decluttarr/logs \
-             janitorr/logs tdarr/server tdarr/configs tdarr/logs jellystat-db rendered; do
+  for app in gluetun qbittorrent sabnzbd slskd soularr prowlarr sonarr radarr lidarr \
+             bookshelf bazarr autobrr dispatcharr jellyfin seerr homarr profilarr qui \
+             decluttarr/logs janitorr/logs tdarr/server tdarr/configs tdarr/logs \
+             jellystat-db rendered; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }

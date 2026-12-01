@@ -8665,9 +8665,12 @@ elif yaml:
             unchecked.append(key)
             continue
         asks[key] = (int(health.group(1)), health.group(2))
-        if asks[key] != (inner, url.path or "/"):
+        # With its query, which some health routes need: SABnzbd's version
+        # is mode=version on its API.
+        path = (url.path or "/") + ("?" + url.query if url.query else "")
+        if asks[key] != (inner, path):
             wrong.append("monitor %s asks :%s%s (the container's :%s), and %s's healthcheck for %s asks :%s%s"
-                         % (key, url.port, url.path or "/", inner, name, key, health.group(1), health.group(2)))
+                         % (key, url.port, path, inner, name, key, health.group(1), health.group(2)))
     unknown = sorted(mine - used)
     if unknown:
         wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))

@@ -268,6 +268,34 @@ entries:
       attrs: {order: 0}
 
     - model: authentik_providers_proxy.proxyprovider
+      id: provider-sabnzbd
+      identifiers: {name: SABnzbd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://sabnzbd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-sabnzbd
+      identifiers: {slug: sabnzbd}
+      attrs: {name: SABnzbd, group: Media, provider: !KeyOf provider-sabnzbd}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-sabnzbd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-slskd
+      identifiers: {name: slskd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://slskd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-slskd
+      identifiers: {slug: slskd}
+      attrs: {name: slskd, group: Media, provider: !KeyOf provider-slskd}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-slskd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
       id: provider-autobrr
       identifiers: {name: autobrr}
       attrs:
@@ -882,6 +910,8 @@ entries:
           - !KeyOf provider-bazarr
           - !KeyOf provider-lidarr
           - !KeyOf provider-bookshelf
+          - !KeyOf provider-sabnzbd
+          - !KeyOf provider-slskd
           - !KeyOf provider-autobrr
           - !KeyOf provider-iptv
           - !KeyOf provider-stats

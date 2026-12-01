@@ -46,6 +46,8 @@ services:
       - "bazarr:172.30.3.10"
       - "autobrr:172.30.3.10"
       - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
       - "jellyfin:172.30.3.11"
       - "seerr:172.30.3.12"
       - "unpackerr:172.30.3.13"
@@ -55,6 +57,7 @@ services:
       - "janitorr:172.30.3.17"
       - "jellystat:172.30.3.18"
       - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
       - "jellystat-db:172.30.4.10"
     depends_on:
       jellystat-db:

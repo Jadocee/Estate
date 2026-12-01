@@ -224,6 +224,18 @@ monitors:
     profile: books
     url: http://${VM_MEDIA_HOST}:8787/ping
     routers: [bookshelf]
+  sabnzbd:
+    name: SABnzbd
+    group: media
+    profile: usenet
+    url: http://${VM_MEDIA_HOST}:8085/api?mode=version
+    routers: [sabnzbd]
+  slskd:
+    name: slskd
+    group: media
+    profile: soulseek
+    url: http://${VM_MEDIA_HOST}:5030/health
+    routers: [slskd]
   autobrr:
     name: autobrr
     group: media

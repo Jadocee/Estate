@@ -106,12 +106,12 @@ def changed(noun, done, gone):
 # (widget-integration-map.ts). A notebook takes none, and holds only what this
 # script writes from costs. A stats widget shows every figure its
 # integrations' providers offer (packages/integrations/src/stats/providers).
-KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "bazarr", "autobrr", "jellyfin", "seerr",
-         "jellystat"}
+KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "sabNzbd", "bazarr", "autobrr", "jellyfin",
+         "seerr", "jellystat"}
 METRICS = {"autobrr": ("approvedPushes", "rejectedPushes", "filters", "indexers"),
            "jellystat": ("songs", "movies", "episodes", "other")}
 WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
-           "downloads": ({"qBittorrent"}, True, None),
+           "downloads": ({"qBittorrent", "sabNzbd"}, True, None),
            "indexerManager": ({"prowlarr"}, True, None),
            "mediaMissing": ({"sonarr", "radarr"}, True, None),
            "mediaServer": ({"jellyfin"}, True, None),
@@ -122,8 +122,8 @@ WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
            "stats": (set(METRICS), True, None),
            "notebook": (set(), False, None)}
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY", "PROWLARR_API_KEY",
-           "QBITTORRENT_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY", "SEERR_API_KEY",
-           "JELLYSTAT_API_KEY"}
+           "QBITTORRENT_API_KEY", "SABNZBD_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY",
+           "SEERR_API_KEY", "JELLYSTAT_API_KEY"}
 # The keys that exist only in each app, after its first start, and where to
 # get them. setup.sh generates the rest. While one is empty, its integration
 # waits for it, with every widget it leaves with none, and says so rather
@@ -175,10 +175,11 @@ BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconIma
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
 # The owner's split: the household views, and the gateway's administrators
-# alone act through the integrations and see qBittorrent's, Prowlarr's,
-# Jellyfin's and Seerr's. Homarr asks the last two with their administrators'
-# keys, so either would show every viewer what everyone watches or requests.
-OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr", "jellyfin", "seerr"}
+# alone act through the integrations and see qBittorrent's, SABnzbd's,
+# Prowlarr's, Jellyfin's and Seerr's. Homarr asks the last two with their
+# administrators' keys, so either would show every viewer what everyone
+# watches or requests. SABnzbd's key runs its whole queue.
+OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "sabNzbd", "prowlarr", "jellyfin", "seerr"}
 
 # A text's length as Homarr limits it: JavaScript's, in UTF-16 code units.
 def js_len(s):
@@ -594,7 +595,7 @@ def load():
                 if p is not None and entry.get("profile") not in (None, p):
                     bad("%s has the profile %s and names the integration %s, whose profile is another" % (ww, p, i))
                 if entry.get("kind") in OPERATED and viewers - {OPERATORS}:
-                    bad("%s shows %s to %s: a widget on qBittorrent, Prowlarr, Jellyfin or Seerr goes only on a board %s"
+                    bad("%s shows %s to %s: a widget on qBittorrent, SABnzbd, Prowlarr, Jellyfin or Seerr goes only on a board %s"
                         " alone view" % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
             for layout in ("base", "mobile"):
                 position("%s.%s" % (ww, layout), w.get(layout), layout)

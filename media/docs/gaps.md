@@ -751,3 +751,20 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     file qBittorrent skipped, a subtitle Bazarr fetched, and Profilarr's
     daily sync firing on its own. `make setup`, then `make smoke`, on the VM
     is the proof of each.
+
+50. **Soulseek has not been reached** (2026-12-01). slskd ran on its pin
+    and rendered file, and soularr against Lidarr, but the sandbox refused
+    the connection to Soulseek's server, so slskd's sign-in, a search, a
+    download and soularr's whole path from a wanted album to Lidarr's
+    import were not run. `make setup`, an artist in Lidarr, then `make
+    smoke` on the VM is the proof.
+51. **SABnzbd has met a stand-in provider and indexer alone** (2026-12-01).
+    Both spoke the protocols, and a grab reached SABnzbd, but no article
+    was downloaded, unpacked or imported by an \*arr, and Homarr's SABnzbd
+    integration was not run.
+52. **slskd takes no incoming connection from a peer.** The tunnel forwards
+    it no port, and gluetun's one forwarded port, where a provider gives
+    one, is qBittorrent's. slskd reaches peers that accept connections,
+    and through Soulseek's server those that ask, so a peer behind a
+    firewall of its own is out of reach both ways.
+

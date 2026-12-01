@@ -6,16 +6,21 @@
 #
 # A request in Seerr, or a search in an *arr, goes to Prowlarr's indexers,
 # which Prowlarr hands every *arr below. The *arr sends what it picks to
-# qBittorrent in its category, qBittorrent files it under the category's path
-# in /data/torrents, all of it through gluetun's tunnel, and the *arr imports
-# it into its root folder in /data/media, by hardlink or move on the one
-# filesystem (docs/03-services.md).
+# qBittorrent in its category, or a Usenet release to SABnzbd in the same
+# category, the client files it under the category's path in /data/torrents
+# or /data/usenet/complete, all of it through gluetun's tunnel, and the *arr
+# imports it into its root folder in /data/media, by hardlink or move on the
+# one filesystem (docs/03-services.md). With the soulseek profile on, soularr
+# also searches Soulseek for each album Lidarr wants, through slskd, and has
+# Lidarr import what it fetched (config/templates/soularr).
 
 # The household's rule (2026-12-01): nothing seeds once it is complete.
 # qBittorrent stops each torrent as it completes, QBITTORRENT_SEED_RATIO
 # being 0, and the *arr removes it once imported. So no private tracker
 # belongs here, since each requires seeding, and no indexer gives a seed
-# limit: make validate refuses either, and a seed ratio other than 0.
+# limit: make validate refuses either, and a seed ratio other than 0. slskd
+# shares nothing on Soulseek, which make validate holds its template to.
+# Usenet uploads nothing.
 seeding: false
 
 # qBittorrent's categories, one for each *arr, and manual, for what is
@@ -57,8 +62,27 @@ excluded_files:
 
 # Prowlarr's own download client, qBittorrent by its API key, for a release
 # grabbed by hand from Prowlarr's search page, which no *arr imports.
+# SABnzbd's, with the usenet profile on, takes the same category.
 prowlarr:
   category: manual
+
+# Usenet, with the usenet profile on. SABnzbd, at localhost:8085 in the
+# namespace each *arr shares with it, is every *arr's Usenet client, by its
+# API key, in the *arr's category above, and Prowlarr's in manual. Each
+# category saves under /data/usenet/complete/<its name>, and a download
+# holding a file excluded_files names fails. The news servers are the
+# household's provider's, its account from .env: with SABNZBD_SERVER_HOST
+# empty SABnzbd has none, downloads nothing, and make downloads says so.
+# Always over TLS, the certificate checked strictly.
+usenet:
+  profile: usenet
+  servers:
+    provider:
+      host: ${SABNZBD_SERVER_HOST}
+      port: ${SABNZBD_SERVER_PORT}
+      username: ${SABNZBD_SERVER_USERNAME}
+      password: ${SABNZBD_SERVER_PASSWORD}
+      connections: ${SABNZBD_SERVER_CONNECTIONS}
 
 # Each *arr, under the Compose profile it runs with (none: always). Its root
 # folder, where it keeps its library, and the category its qBittorrent client
@@ -118,6 +142,20 @@ arrs:
 # trailers beside the films they trail, named as the films are.
 # flaresolverr: true routes an indexer through FlareSolverr, with the
 # flaresolverr profile on. Indexers made in Prowlarr's UI are left alone.
+#
+# A Usenet indexer needs an account, its key in .env, and usenet: true,
+# which the seeding rules then pass by, with the usenet profile on. For one
+# that speaks Newznab:
+#
+#   nzbgeek:
+#     definition: Newznab
+#     name: NZBgeek
+#     usenet: true
+#     priority: 5
+#     settings:
+#       baseUrl: https://api.nzbgeek.info
+#       apiPath: /api
+#       apiKey: ${NZBGEEK_API_KEY}
 indexers:
   nyaa:
     definition: nyaasi

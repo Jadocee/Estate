@@ -6,6 +6,8 @@
 |---|---|---|---|---|
 | gluetun | `media-gluetun` | publishes the namespace's ports | the tunnel, and only it | none |
 | qBittorrent | `media-qbittorrent` | 8080 | tunnel, bound to `wg0` | `torrents/` |
+| SABnzbd | `media-sabnzbd` | 8085 | tunnel | `usenet/`, at `/data/usenet` |
+| slskd | `media-slskd` | 5030 | tunnel | `soulseek/`, at `/data/soulseek` |
 | Prowlarr | `media-prowlarr` | 9696 | tunnel | none |
 | FlareSolverr | `media-flaresolverr` | 8191, loopback only | tunnel | none |
 | Sonarr | `media-sonarr` | 8989 | tunnel | all of it, at `/data` |
@@ -24,6 +26,7 @@
 | qui | `media-qui` | 7476 | Authentik on the Pi's 443, nothing else | `torrents/` |
 | Dozzle's agent | `media-dozzle-agent` | 7007 | none | none |
 | Unpackerr | `media-unpackerr` | none | none | `torrents/` |
+| soularr | `media-soularr` | none | none | `soulseek/`, at `/data/soulseek` |
 | Decluttarr | `media-decluttarr` | none | none | none |
 | Janitorr | `media-janitorr` | none | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | none | none, `media_db` only | none |
@@ -52,6 +55,9 @@ the app round the gateway's forward authentication (docs/04-security.md).
 |---|---|---|
 | any \*arr | qBittorrent | `localhost:8080`: same namespace, no name lookup |
 | Prowlarr | qBittorrent, for its search page's grabs | `localhost:8080`, in the category `manual`: set by `make downloads` |
+| any \*arr, and Prowlarr | SABnzbd, for a Usenet release | `localhost:8085`, in the \*arr's category, Prowlarr's in `manual`: set by `make downloads` |
+| soularr | Lidarr, slskd | `http://lidarr:8686`, `http://slskd:5030`, from its fixed `172.30.3.20`, the one address slskd takes its key from |
+| Decluttarr | SABnzbd, with `usenet` on | `http://sabnzbd:8085`, rendered from `config/templates/decluttarr` |
 | any \*arr | Jellyfin | `jellyfin:8096` |
 | Prowlarr | an \*arr | `http://sonarr:8989`, and Prowlarr itself as `http://prowlarr:9696` |
 | Prowlarr | FlareSolverr | `http://localhost:8191`: loopback is the only way in |
@@ -268,6 +274,39 @@ deletes without the preview, and its grace period at a day, where qui's own
 is ten minutes. Whatever qui does to a torrent it does through
 qBittorrent's API, and `make smoke` judges what it changes, a share limit or
 a forced start, as it judges any other client's (seeding, above).
+
+**SABnzbd** is every \*arr's Usenet client, with the `usenet` profile on.
+The image gives it a host and no port, so it listens where `sabnzbd.ini`
+says, and its default, 8080, is qBittorrent's in the namespace they share:
+`seed.sh` writes the file before its first start, port 8085, its keys from
+`.env` and `ARR_USER`'s login, and `make downloads` converges the rest
+(`config/static/downloads/downloads.yaml`, `usenet:`). It downloads nothing
+until `.env` names the household's news provider, `SABNZBD_SERVER_HOST`
+with its port, account and connections, always over TLS with the
+certificate checked strictly. A download holding a file whose extension
+`excluded_files` names fails. A Usenet indexer needs an account, and is
+declared with `usenet: true` (the file's own example).
+
+**slskd** is the Soulseek client, with the `soulseek` profile on. Its
+configuration is `config/templates/slskd/slskd.yml.tmpl`, rendered and
+mounted read-only, so its web interface changes neither its settings nor
+files on disk: a setting changes in the template, then `make reload`. It
+shares nothing, by the household's rule, and some peers refuse a user who
+shares nothing. No peer can reach its listener through the tunnel, which
+forwards it no port, so it reaches only peers that accept connections, or
+through Soulseek's server those that ask. Its account,
+`SLSKD_SOULSEEK_USERNAME`, is made at its first login with the generated
+`SLSKD_SOULSEEK_PASSWORD`. `make smoke` fails while it is not signed in.
+
+**soularr** searches Soulseek through slskd every five minutes for the
+albums Lidarr wants, a page of the wanted list at a time, fetches the
+files of one audio type, files them in a folder named for the artist,
+album and year, and has Lidarr import them. It takes the types Lidarr's profile for music imports:
+`mp3 320`, then any MP3, under `Standard`. To fetch FLAC, give Lidarr's
+root folder `Lossless` in `downloads.yaml` and soularr's template `flac`
+together, which `make validate` holds together. Its web interface, which
+would hand anyone its configuration and both keys, is off. An album it
+could not import waits in `/data/soulseek/downloads/failed_imports`.
 
 **Bookshelf** is the maintained fork of Readarr, which was retired upstream in
 2025. It still reports itself as Readarr, which is what Decluttarr and

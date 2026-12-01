@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Seeds what two applications need before their first start and cannot take
-# from an environment variable:
+# Seeds what three applications need before their first start and cannot
+# take from an environment variable:
 #   qBittorrent. The WebUI account and API key from .env, the save path, the
 #                 binding to gluetun's wg0, and the Pi as its trusted proxy
 #   Jellyfin    - the Pi as a known proxy, so sessions show the real client
+#   SABnzbd     - with the usenet profile on: its port, 8085, since the image
+#                 gives it none and its default is qBittorrent's in the
+#                 namespace they share, its keys from .env, its login and its
+#                 folders. downloads.sh converges the rest through its API.
 #
 # A file that already exists belongs to its application and is left alone.
 # qBittorrent's account and key are still compared with .env, because the
 # consumers read them from there, and so is a static forwarded port, which
-# reaches qBittorrent no other way. --converge rewrites just those keys, and
-# only while the container is stopped, since qBittorrent rewrites its own file
-# on exit.
+# reaches qBittorrent no other way, and SABnzbd's port and API key likewise.
+# --converge rewrites just those keys, and only while the container is
+# stopped, since each rewrites its own file.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,15 +36,21 @@ load_env "${ROOT}/.env"
 
 qbt_conf="${CONFIG_ROOT}/qbittorrent/qBittorrent/qBittorrent.conf"
 jf_net="${CONFIG_ROOT}/jellyfin/network.xml"
+sab_ini="${CONFIG_ROOT}/sabnzbd/sabnzbd.ini"
+sab_on=no
+profile_on usenet && sab_on=yes
 
-if [[ "${mode}" == "converge" ]] &&
-   [[ "$(pm inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" == "true" ]]; then
-  echo "media-qbittorrent is running, and rewrites its configuration on exit." >&2
-  echo "Stop it first: sudo ../tools/stack.sh . down qbittorrent" >&2
-  exit 1
+if [[ "${mode}" == "converge" ]]; then
+  for svc in qbittorrent sabnzbd; do
+    if [[ "$(pm inspect -f '{{.State.Running}}' "media-${svc}" 2>/dev/null)" == "true" ]]; then
+      echo "media-${svc} is running, and rewrites its configuration itself." >&2
+      echo "Stop it first: sudo ../tools/stack.sh . down ${svc}" >&2
+      exit 1
+    fi
+  done
 fi
 
-MODE="${mode}" QBT_CONF="${qbt_conf}" JF_NET="${jf_net}" \
+MODE="${mode}" QBT_CONF="${qbt_conf}" JF_NET="${jf_net}" SAB_INI="${sab_ini}" SAB_ON="${sab_on}" \
 PUID="${PUID}" PGID="${PGID}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" python3 - <<'SEED'
 import base64, hashlib, hmac, os, re, secrets, sys
 
@@ -249,6 +259,76 @@ if jf_text is None:
         print(f"seeded   {jf_net}")
 elif f"<string>{pi}</string>" not in jf_text:
     print(f"note     Jellyfin's known proxies do not list {pi}: Dashboard -> Networking")
+
+# -------------------------------------------------------------------- SABnzbd
+# ConfigObj's INI, as SABnzbd 5.1.3 reads it (sabnzbd/config.py). The
+# password in its own encoded form, which it decodes as it reads and which
+# no character of the password can break: a comma would make a list, and a
+# hash a comment.
+def sab_password(secret):
+    return "!!!encoded!!!" + "".join("%02x" % ord(c) for c in secret)
+
+if os.environ["SAB_ON"] == "yes":
+    sab_ini = os.environ["SAB_INI"]
+    sab_key = os.environ.get("SABNZBD_API_KEY", "")
+    sab_text = read(sab_ini)
+    if not re.fullmatch(r"[0-9a-f]{32}", sab_key) or not re.fullmatch(r"[0-9a-f]{32}", os.environ.get("SABNZBD_NZB_KEY", "")):
+        problems.append("SABNZBD_API_KEY and SABNZBD_NZB_KEY are not both 32 hex characters in .env: the env step makes them")
+    elif sab_text is None:
+        if mode == "check":
+            problems.append(f"{sab_ini} does not exist yet. setup.sh seeds it before the first start")
+        elif any(ord(c) > 126 or ord(c) < 33 for c in os.environ.get("ARR_PASSWORD", "") + os.environ.get("ARR_USER", "")):
+            problems.append("ARR_USER and ARR_PASSWORD must be printable ASCII without spaces for SABnzbd's login")
+        else:
+            seeded = "\n".join([
+                "__version__ = 19",
+                "__encoding__ = utf-8",
+                "[misc]",
+                "port = 8085",
+                f"api_key = {sab_key}",
+                f"nzb_key = {os.environ['SABNZBD_NZB_KEY']}",
+                f"username = {os.environ.get('ARR_USER', '')}",
+                f"password = {sab_password(os.environ.get('ARR_PASSWORD', ''))}",
+                "download_dir = /data/usenet/incomplete",
+                "complete_dir = /data/usenet/complete",
+                "check_new_rel = 0",
+                "auto_browser = 0",
+                f"host_whitelist = sabnzbd.{os.environ.get('DOMAIN', '')},",
+                "[logging]",
+                "",
+            ])
+            write(sab_ini, seeded, 0o600)
+            print(f"seeded   {sab_ini}")
+    else:
+        lines = sab_text.splitlines()
+        section, found = None, {}
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped.strip("[]")
+            elif section == "misc" and "=" in stripped and not stripped.startswith("#"):
+                k, v = stripped.split("=", 1)
+                found[k.strip()] = (i, v.strip().strip('"').strip("'"))
+        want = {"port": "8085", "api_key": sab_key}
+        wrong = [k for k, v in want.items() if found.get(k, (None, None))[1] != v]
+        if wrong and mode != "converge":
+            problems.append("SABnzbd's " + ", ".join(wrong) + " differ from what the stack and .env give it: stop it and"
+                            " run 'sudo ./scripts/seed.sh --converge'")
+        elif wrong:
+            for k in wrong:
+                if k in found:
+                    lines[found[k][0]] = f"{k} = {want[k]}"
+                else:
+                    try:
+                        at = [l.strip() for l in lines].index("[misc]") + 1
+                    except ValueError:
+                        lines += ["[misc]"]
+                        at = len(lines)
+                    lines.insert(at, f"{k} = {want[k]}")
+            write(sab_ini, "\n".join(lines) + "\n", 0o600)
+            print("converged SABnzbd: " + ", ".join(wrong))
+        else:
+            print("ok       SABnzbd's port and API key match the stack and .env")
 
 for p in problems:
     print("FAIL     " + p, file=sys.stderr)

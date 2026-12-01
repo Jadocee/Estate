@@ -31,6 +31,14 @@
 #   qui's instance, qBittorrent by its API key with the downloads at
 #     qBittorrent's own path, and its orphan scan's grace and auto-cleanup,
 #     with the qui profile on.
+#   SABnzbd, with the usenet profile on: its login, its folders under
+#     /data/usenet, the extensions it refuses, a category for each of
+#     qBittorrent's, and the household's news servers from .env, over TLS
+#     with the certificate checked strictly. Then each *arr's SABnzbd client
+#     and Prowlarr's, by its API key, in the same categories.
+#   slskd, with the soulseek profile on, which its rendered configuration
+#     declares, so nothing is set there: whether it is signed in to Soulseek,
+#     and that it shares nothing and keeps its own settings out of reach.
 #
 # What the file does not name is left alone: another category, root folder or
 # client, an indexer made in Prowlarr's UI, another release profile or
@@ -63,7 +71,7 @@ load_env "${ROOT}/.env"
 dirs="$(DATA_ROOT=/data CONFIG_ROOT=/config media_dirs | grep '^/data/')"
 
 MODE="${mode}" DECL="${ROOT}/config/static/downloads/downloads.yaml" STACK="${ROOT}/stacks/vpn.yaml" DIRS="${dirs}" \
-FORKS="${ROOT}/config/static/prowlarr" python3 - <<'PY'
+FORKS="${ROOT}/config/static/prowlarr" SLSKD_TEMPLATE="${ROOT}/config/templates/slskd/slskd.yml.tmpl" python3 - <<'PY'
 import glob, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 import yaml
 
@@ -104,6 +112,9 @@ SEERR = dict(port=5055, title="Seerr")
 PROFILARR = dict(port=6868, title="Profilarr")
 BAZARR = dict(port=6767, title="Bazarr")
 QUI = dict(port=7476, title="qui")
+SAB = dict(port=8085, title="SABnzbd")
+SAB_CLIENT = "SABnzbd"
+SLSKD = dict(port=5030, title="slskd")
 # Seerr's media server type for Jellyfin (server/constants/server.ts).
 SEERR_JELLYFIN = 2
 
@@ -294,6 +305,51 @@ def qui(cookie, path, method="GET", body=None):
     return json.loads(raw) if raw.strip() else None
 
 
+def sab(mode, **params):
+    """SABnzbd's API by its key, every parameter in the body rather than a URL any log would keep."""
+    form = dict(params, mode=mode, output="json", apikey=env.get("SABNZBD_API_KEY", ""))
+    request = urllib.request.Request("http://%s:%d/api" % (host, SAB["port"]),
+                                     data=urllib.parse.urlencode(form, doseq=True).encode())
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused("SABnzbd answered %d to %s" % (error.code, mode), error.code) from None
+    except OSError as error:
+        raise Refused("SABnzbd did not answer at %s:%d: %s" % (host, SAB["port"], error)) from None
+    try:
+        out = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        raise Refused("SABnzbd answered %s with no JSON: %s" % (mode, raw[:80].decode(errors="replace"))) from None
+    if isinstance(out, dict) and out.get("status") is False:
+        raise Refused("SABnzbd refused %s: %s" % (mode, out.get("error") or "no reason given"))
+    return out
+
+
+def slskd(token, path):
+    """slskd's API, by the session its login gives, or its login itself without one."""
+    headers = {"Content-Type": "application/json"}
+    body = None
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    else:
+        body = json.dumps({"username": env.get("ARR_USER", ""), "password": env.get("ARR_PASSWORD", "")}).encode()
+    request = urllib.request.Request("http://%s:%d/api/v0%s" % (host, SLSKD["port"], path), data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused("slskd answered %d to %s" % (error.code, path), error.code) from None
+    except OSError as error:
+        raise Refused("slskd did not answer at %s:%d: %s" % (host, SLSKD["port"], error)) from None
+    return json.loads(raw) if raw.strip() else None
+
+
+def extensions(patterns):
+    """The extensions excluded_files names as *.<extension>, as SABnzbd keeps them."""
+    return sorted({x[2:].lower() for x in patterns or [] if re.fullmatch(r"\*\.[A-Za-z0-9]+", x)})
+
+
 def forks():
     """The definitions the estate keeps for Prowlarr, by file name, as config/static/prowlarr holds them."""
     out = {}
@@ -314,7 +370,7 @@ def declaration():
     stack = (yaml.safe_load(open(env["STACK"], encoding="utf-8")) or {}).get("services") or {}
     dirs = set(env["DIRS"].split())
     known = {"seeding", "categories", "excluded_files", "prowlarr", "arrs", "indexers", "quality", "requests",
-             "subtitles", "qui"}
+             "subtitles", "qui", "usenet"}
     unknown = sorted(set(decl) - known)
     if unknown:
         problems.append("it holds %s, which nothing reads: %s alone" % (", ".join(unknown), ", ".join(sorted(known))))
@@ -382,9 +438,19 @@ def declaration():
         if not re.fullmatch(r"[A-Za-z0-9._-]+", str(spec.get("definition") or "")):
             problems.append("the indexer %s names no definition, as Prowlarr names its sites" % label)
         unknown = sorted(set(spec) - {"definition", "name", "private", "seed_ratio", "seed_time", "flaresolverr",
-                                      "enable", "priority", "settings", "must_not_contain", "min_seeders"})
+                                      "enable", "priority", "settings", "must_not_contain", "min_seeders", "usenet"})
         if unknown:
             problems.append("the indexer %s holds %s, which nothing reads" % (label, ", ".join(unknown)))
+        nzb = spec.get("usenet", False)
+        if not isinstance(nzb, bool):
+            problems.append("the indexer %s's usenet is true or false" % label)
+        elif nzb:
+            torrent_only = sorted(set(spec) & {"private", "seed_ratio", "seed_time", "min_seeders"})
+            if torrent_only:
+                problems.append("the indexer %s is a Usenet indexer, and %s are a torrent's" % (label, ", ".join(torrent_only)))
+            if not (isinstance(decl.get("usenet"), dict) and decl["usenet"].get("profile", "usenet") in profiles):
+                problems.append("the indexer %s is a Usenet indexer, and the usenet profile is off, so no *arr could"
+                                " download what it finds" % label)
         terms = spec.get("must_not_contain")
         if terms is not None and (not isinstance(terms, list) or not terms or not all(
                 isinstance(t, str) and t.strip() == t and t and "," not in t for t in terms)):
@@ -393,7 +459,7 @@ def declaration():
         seeders = spec.get("min_seeders")
         if seeders is not None and (not isinstance(seeders, int) or isinstance(seeders, bool) or seeders < 1):
             problems.append("the indexer %s's min_seeders is a whole number of at least 1" % label)
-        if seeding is False and spec.get("private"):
+        if nzb is not True and seeding is False and spec.get("private"):
             problems.append("the indexer %s is private, and seeding is false: a private tracker requires seeding, and"
                             " nothing here seeds" % label)
         elif seeding is False and ("seed_ratio" in spec or "seed_time" in spec):
@@ -427,6 +493,45 @@ def declaration():
     for label, keys in labels.items():
         if len(keys) > 1:
             problems.append("%s are all named %s" % (", ".join(sorted(keys)), label))
+    usenet = decl.get("usenet")
+    if usenet is not None:
+        want = ((stack.get("sabnzbd") or {}).get("profiles") or [None])[0]
+        if not isinstance(usenet, dict) or set(usenet) - {"profile", "servers"}:
+            problems.append("usenet gives profile and servers, and nothing else")
+        else:
+            if usenet.get("profile") != want:
+                problems.append("usenet is declared under the profile %s, and stacks/vpn.yaml runs SABnzbd under %s"
+                                % (usenet.get("profile"), want))
+            servers = usenet.get("servers") or {}
+            if not isinstance(servers, dict):
+                problems.append("usenet's servers name each news server, each with its host, port, username,"
+                                " password and connections")
+                servers = {}
+            for name, spec in servers.items():
+                if not re.fullmatch(r"[a-z0-9-]+", str(name)) or not isinstance(spec, dict) \
+                        or set(spec) != {"host", "port", "username", "password", "connections"}:
+                    problems.append("the news server %s needs a name of lower-case letters, digits and hyphens, and"
+                                    " host, port, username, password and connections, and nothing else" % name)
+                    continue
+                for field, value in spec.items():
+                    if field == "password" and not (isinstance(value, str) and re.fullmatch(r"\$\{[A-Z][A-Z0-9_]*\}", value)):
+                        problems.append("the news server %s's password is not a ${NAME} that .env holds" % name)
+                    # Absent or empty in .env, the server waits for it.
+                    for ref in re.findall(r"\$\{([^}]*)\}", value) if isinstance(value, str) else []:
+                        if not re.fullmatch(r"[A-Z][A-Z0-9_]*", ref):
+                            problems.append("the news server %s's %s names ${%s}, not a variable's name"
+                                            % (name, field, ref))
+    # Sharing on Soulseek is seeding, so slskd's template shares nothing
+    # while the rule holds.
+    try:
+        rendered = yaml.safe_load(open(env["SLSKD_TEMPLATE"], encoding="utf-8")) or {}
+        shared = ((rendered.get("shares") or {}).get("directories")) or []
+    except (OSError, yaml.YAMLError, AttributeError) as error:
+        rendered, shared = None, []
+        problems.append("config/templates/slskd/slskd.yml.tmpl could not be read: %s" % str(error).splitlines()[0])
+    if seeding is False and shared:
+        problems.append("seeding is false, and config/templates/slskd/slskd.yml.tmpl shares %s on Soulseek, which is"
+                        " seeding it" % ", ".join(map(str, shared)))
     # The estate's own definitions, which Prowlarr reads from a directory the
     # stack mounts, under their files' names.
     held_forks = forks()
@@ -586,6 +691,174 @@ try:
 except Refused as error:
     say("FAIL", str(error))
 
+# ----------------------------------------------------------------- SABnzbd
+usenet = decl.get("usenet")
+sab_on = isinstance(usenet, dict) and enabled(usenet)
+
+
+def sab_misc(misc, key, want):
+    """Whether one of SABnzbd's settings holds what is wanted, as get_config reports it."""
+    have = misc.get(key)
+    if isinstance(want, list):
+        held = have if isinstance(have, list) else [x.strip() for x in str(have or "").split(",")]
+        return sorted(x for x in held if x) == sorted(want)
+    return str(have) == str(want)
+
+
+if sab_on:
+    try:
+        misc = (sab("get_config", section="misc").get("config") or {}).get("misc") or {}
+        user = misc.get("username") or ""
+        if user == env.get("ARR_USER"):
+            say("OK", "SABnzbd signs in as %s" % user)
+        elif user:
+            say("note", "SABnzbd keeps its own login, %s, not ARR_USER's" % user)
+        elif check:
+            say("FAIL", "SABnzbd has no login, so its page admits whoever passes the gateway: make downloads gives it"
+                " ARR_USER's")
+        elif not env.get("ARR_USER") or not env.get("ARR_PASSWORD"):
+            say("FAIL", "SABnzbd has no login, and ARR_USER or ARR_PASSWORD is empty in .env")
+        else:
+            sab("set_config", section="misc", keyword="username", value=env["ARR_USER"])
+            sab("set_config", section="misc", keyword="password", value=env["ARR_PASSWORD"])
+            say("SET", "SABnzbd signs in as %s, with ARR_PASSWORD" % env["ARR_USER"])
+        # Its folders under /data/usenet, where every *arr finds them by the
+        # same path. No release check: updates arrive as a new pin. No script
+        # folder, so no category runs a script on what it downloads. Each
+        # extension excluded_files names fails its download. Downloads it
+        # fetches by URL are checked against their certificates.
+        want = {"download_dir": "/data/usenet/incomplete", "complete_dir": "/data/usenet/complete",
+                "check_new_rel": 0, "enable_https_verification": 1, "script_dir": ""}
+        refused = extensions(decl.get("excluded_files"))
+        if refused:
+            want.update(unwanted_extensions=refused, unwanted_extensions_mode=0, action_on_unwanted_extensions=2)
+        wrong = [k for k, v in want.items() if not sab_misc(misc, k, v)]
+        what = "SABnzbd downloads to /data/usenet, checks no release of its own, runs no script, and fails a" \
+               " download holding %d extensions, %s among them" % (len(refused), (refused or ["none"])[0])
+        if not wrong:
+            say("OK", what)
+        elif check:
+            say("FAIL", "SABnzbd's %s %s from the file's: make downloads" % (
+                ", ".join(wrong), "differs" if len(wrong) == 1 else "differ"))
+        else:
+            for key in wrong:
+                value = want[key]
+                sab("set_config", section="misc", keyword=key,
+                    value=",".join(value) if isinstance(value, list) else str(value))
+            misc = (sab("get_config", section="misc").get("config") or {}).get("misc") or {}
+            kept = [k for k in wrong if not sab_misc(misc, k, want[k])]
+            if kept:
+                raise Refused("SABnzbd did not keep its %s" % ", ".join(kept))
+            say("SET", "%s, its %s" % (what, ", ".join(wrong)))
+
+        # A category for each of qBittorrent's, saving under the complete
+        # folder by its own name, so each *arr's downloads are its own.
+        # SABnzbd makes its defaults, tv and movies among them, the first time
+        # it lists its categories, and they would replace any made before
+        # (sabnzbd/config.py, get_categories, at 5.1.3), so it lists them
+        # first.
+        sab("get_cats")
+        held = {c.get("name"): c for c in (sab("get_config", section="categories").get("config") or {}).get(
+            "categories") or []}
+        for name in decl.get("categories") or {}:
+            have = held.get(name)
+            if have is not None and (have.get("dir") or "").strip("/") == name:
+                say("OK", "SABnzbd's category %s saves to /data/usenet/complete/%s" % (name, name))
+            elif check:
+                say("FAIL", "SABnzbd's category %s %s: make downloads" % (
+                    name, "is missing" if have is None else "saves to %s, not %s" % (have.get("dir") or "the folder itself", name)))
+            else:
+                sab("set_config", section="categories", keyword=name, dir=name)
+                say("SET", "SABnzbd's category %s, saving to /data/usenet/complete/%s" % (name, name))
+
+        # The household's news servers. One whose host is empty in .env
+        # waits for it, and SABnzbd then downloads nothing.
+        servers = {s.get("name"): s for s in (sab("get_config", section="servers").get("config") or {}).get(
+            "servers") or []}
+        for name, spec in (usenet.get("servers") or {}).items():
+            try:
+                given = {k: re.sub(r"\$\{([A-Z][A-Z0-9_]*)\}", lambda m: env.get(m.group(1), ""), str(v))
+                         for k, v in spec.items()}
+                if not given["host"]:
+                    say("note", "SABnzbd's news server %s waits for its host in .env, %s: until then SABnzbd"
+                        " downloads nothing" % (name, spec["host"]))
+                    continue
+                lacking_fields = [k for k in ("port", "username", "password", "connections") if not given[k]]
+                if lacking_fields:
+                    raise Refused("its %s are empty in .env" % ", ".join(lacking_fields))
+                if not re.fullmatch(r"[0-9]+", given["port"]) or not re.fullmatch(r"[0-9]+", given["connections"]):
+                    raise Refused("its port and connections are whole numbers")
+                values = {"host": given["host"].lower(), "port": int(given["port"]), "username": given["username"],
+                          "connections": int(given["connections"]), "ssl": 1, "ssl_verify": 3, "enable": 1}
+                have = servers.get(name)
+                wrong = ["missing"] if have is None else [k for k, v in values.items() if str(have.get(k)) != str(v)]
+                what = "SABnzbd downloads from %s:%s over TLS, its certificate checked strictly" % (
+                    values["host"], values["port"])
+                broken = None
+                if not wrong:
+                    # The password is masked, so SABnzbd tests the one it holds.
+                    test = sab("config", name="test_server", server=name, password="*" * 10,
+                               **{k: str(v) for k, v in values.items()})
+                    value = test.get("value") or {}
+                    broken = None if value.get("result") else (value.get("message") or "its test failed")
+                if not wrong and not broken:
+                    say("OK", what)
+                elif check:
+                    say("FAIL", "SABnzbd's news server %s %s: make downloads" % (
+                        name, "is missing" if have is None else "differs in %s" % ", ".join(wrong) if wrong
+                        else "fails its test: %s" % broken))
+                else:
+                    sab("set_config", section="servers", keyword=name, displayname=name, password=given["password"],
+                        **{k: str(v) for k, v in values.items()})
+                    test = sab("config", name="test_server", server=name, password="*" * 10,
+                               **{k: str(v) for k, v in values.items()})
+                    value = test.get("value") or {}
+                    if not value.get("result"):
+                        say("FAIL", "SABnzbd's news server %s was saved, and fails its test: %s" % (
+                            name, value.get("message") or "no reason given"))
+                    else:
+                        say("SET", "%s, its %s" % (what, ", ".join(wrong) if wrong else "credentials"))
+            except Refused as error:
+                say("FAIL", "SABnzbd's news server %s: %s" % (name, error))
+    except Refused as error:
+        say("FAIL", "SABnzbd: %s" % error)
+
+
+def arr_client(app, label, implementation, values, top, what):
+    """One of an *arr's download clients, by its name: made, compared, tested and put back."""
+    title = app["title"]
+    mine = [c for c in call(app, "/downloadclient") if c.get("name") == label]
+    if not mine:
+        if check:
+            say("FAIL", "%s has no download client %s: make downloads" % (title, label))
+            return
+        schema = [s for s in call(app, "/downloadclient/schema") if s.get("implementation") == implementation][0]
+        call(app, "/downloadclient", "POST", dict(with_fields(schema, values), name=label, priority=1, tags=[], **top))
+        say("SET", "%s %s, by its API key" % (title, what))
+        return
+    have = mine[0]
+    wrong = differs(have, top, values)
+    broken = None if wrong else tested(app, "/downloadclient", have)
+    if not wrong and not broken:
+        say("OK", "%s %s" % (title, what))
+    elif check:
+        say("FAIL", "%s's download client %s %s: make downloads" % (
+            title, label, "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
+    else:
+        call(app, "/downloadclient/%d" % have["id"], "PUT", dict(with_fields(have, values), **top))
+        say("SET", "%s's download client %s, its %s" % (title, label, ", ".join(wrong) if wrong else "credentials"))
+
+
+def no_client(app, label, why):
+    """An *arr's or Prowlarr's client for a downloader whose profile is off, removed."""
+    for have in [c for c in call(app, "/downloadclient") if c.get("name") == label]:
+        if check:
+            say("FAIL", "%s has a download client %s, and %s: make downloads removes it" % (app["title"], label, why))
+        else:
+            call(app, "/downloadclient/%d" % have["id"], "DELETE")
+            say("SET", "%s no longer has a download client %s: %s" % (app["title"], label, why))
+
+
 # -------------------------------------------------------------- each *arr
 for name, spec in (decl.get("arrs") or {}).items():
     app = ARRS[name]
@@ -633,26 +906,17 @@ for name, spec in (decl.get("arrs") or {}).items():
                   app["category"]: spec["category"], app["imported"]: "",
                   "initialState": 0, "sequentialOrder": False, "firstAndLast": False}
         top = {"enable": True, "removeCompletedDownloads": True, "removeFailedDownloads": True}
-        mine = [c for c in call(app, "/downloadclient") if c.get("name") == CLIENT]
-        if not mine:
-            if check:
-                say("FAIL", "%s has no download client %s: make downloads" % (title, CLIENT))
-                continue
-            schema = [s for s in call(app, "/downloadclient/schema") if s.get("implementation") == "QBittorrent"][0]
-            call(app, "/downloadclient", "POST", dict(with_fields(schema, values), name=CLIENT, priority=1, tags=[], **top))
-            say("SET", "%s sends downloads to qBittorrent in %s, by its API key" % (title, spec["category"]))
-            continue
-        have = mine[0]
-        wrong = differs(have, top, values)
-        broken = None if wrong else tested(app, "/downloadclient", have)
-        if not wrong and not broken:
-            say("OK", "%s sends downloads to qBittorrent in %s" % (title, spec["category"]))
-        elif check:
-            say("FAIL", "%s's download client %s %s: make downloads" % (
-                title, CLIENT, "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
+        arr_client(app, CLIENT, "QBittorrent", values, top, "sends downloads to qBittorrent in %s" % spec["category"])
+        # SABnzbd in the same namespace, for a Usenet release, in the same
+        # category, by its key, and removed once the usenet profile is off.
+        if sab_on:
+            values = {"host": "localhost", "port": SAB["port"], "useSsl": False, "urlBase": "",
+                      "apiKey": env.get("SABNZBD_API_KEY", ""), "username": "", "password": "",
+                      app["category"]: spec["category"]}
+            arr_client(app, SAB_CLIENT, "Sabnzbd", values, top,
+                       "sends Usenet downloads to SABnzbd in %s" % spec["category"])
         else:
-            call(app, "/downloadclient/%d" % have["id"], "PUT", dict(with_fields(have, values), **top))
-            say("SET", "%s's download client %s, its %s" % (title, CLIENT, ", ".join(wrong) if wrong else "credentials"))
+            no_client(app, SAB_CLIENT, "the usenet profile is off")
     except Refused as error:
         say("FAIL", "%s: %s" % (title, error))
 
@@ -754,29 +1018,41 @@ for name, spec in (decl.get("arrs") or {}).items() if held is not None else []:
     except Refused as error:
         say("FAIL", "Prowlarr's application %s: %s" % (app["title"], error))
 
-# Prowlarr's own client, for what its search page grabs by hand, in the
-# namespace it shares with qBittorrent.
+# Prowlarr's own clients, for what its search page grabs by hand, in the
+# namespace it shares with qBittorrent and SABnzbd.
 if decl.get("prowlarr"):
-    try:
-        mine = [c for c in call(p, "/downloadclient") if c.get("name") == CLIENT]
-        have = mine[0] if mine else None
-        values = {"host": "localhost", "port": 8080, "useSsl": False, "urlBase": "", "apiKey": env["QBITTORRENT_API_KEY"],
-                  "username": "", "password": "", "category": decl["prowlarr"]["category"], "initialState": 0,
-                  "sequentialOrder": False, "firstAndLast": False}
-        top = {"enable": True}
-        wrong = ["missing"] if have is None else differs(have, top, values)
-        broken = None if wrong else tested(p, "/downloadclient", have)
-        what = "Prowlarr sends what its search page grabs to qBittorrent in %s, by its API key" % values["category"]
-        if not wrong and not broken:
-            say("OK", what)
-        elif check:
-            say("FAIL", "Prowlarr's download client %s %s: make downloads" % (CLIENT, "is missing" if have is None else
-                "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
-        else:
-            schema = [x for x in call(p, "/downloadclient/schema") if x.get("implementation") == "QBittorrent"][0]
-            save("/downloadclient", have, dict(with_fields(have or schema, values), name=CLIENT, tags=[], **top), what)
-    except Refused as error:
-        say("FAIL", "Prowlarr's download client: %s" % error)
+    category = decl["prowlarr"]["category"]
+    own = [(CLIENT, "QBittorrent", "qBittorrent", {
+        "host": "localhost", "port": 8080, "useSsl": False, "urlBase": "", "apiKey": env["QBITTORRENT_API_KEY"],
+        "username": "", "password": "", "category": category, "initialState": 0, "sequentialOrder": False,
+        "firstAndLast": False})]
+    if sab_on:
+        own.append((SAB_CLIENT, "Sabnzbd", "SABnzbd", {
+            "host": "localhost", "port": SAB["port"], "useSsl": False, "urlBase": "",
+            "apiKey": env.get("SABNZBD_API_KEY", ""), "username": "", "password": "", "category": category}))
+    for label, implementation, client, values in own:
+        try:
+            mine = [c for c in call(p, "/downloadclient") if c.get("name") == label]
+            have = mine[0] if mine else None
+            top = {"enable": True}
+            wrong = ["missing"] if have is None else differs(have, top, values)
+            broken = None if wrong else tested(p, "/downloadclient", have)
+            what = "Prowlarr sends what its search page grabs to %s in %s, by its API key" % (client, category)
+            if not wrong and not broken:
+                say("OK", what)
+            elif check:
+                say("FAIL", "Prowlarr's download client %s %s: make downloads" % (label, "is missing" if have is None else
+                    "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
+            else:
+                schema = [x for x in call(p, "/downloadclient/schema") if x.get("implementation") == implementation][0]
+                save("/downloadclient", have, dict(with_fields(have or schema, values), name=label, tags=[], **top), what)
+        except Refused as error:
+            say("FAIL", "Prowlarr's download client %s: %s" % (label, error))
+    if not sab_on:
+        try:
+            no_client(p, SAB_CLIENT, "the usenet profile is off")
+        except Refused as error:
+            say("FAIL", "Prowlarr's download client %s: %s" % (SAB_CLIENT, error))
 
 # The declared indexers, matched by name and tagged declared.
 declared = None
@@ -1430,6 +1706,41 @@ if decl.get("qui") and "qui" in profiles:
         qui_frontend(decl["qui"])
     except Refused as error:
         say("FAIL", "qui: %s" % error)
+
+# ------------------------------------------------------------------- slskd
+# Its configuration is rendered and read-only, so there is nothing to set:
+# what it runs with is read back, signed in as ARR_USER, whose session is
+# its administrator's. Soulseek's server can take a minute to answer a new
+# client, so the converge waits that long before it says so.
+if "soulseek" in profiles:
+    try:
+        token = (slskd(None, "/session") or {}).get("token")
+        if not token:
+            raise Refused("it gave no session to ARR_USER")
+        options = slskd(token, "/options") or {}
+        shared = (options.get("shares") or {}).get("directories") or []
+        if decl.get("seeding") is False and shared:
+            say("FAIL", "slskd shares %s on Soulseek, and seeding is false: its configuration is not the template's"
+                % ", ".join(map(str, shared)))
+        else:
+            say("OK", "slskd shares nothing on Soulseek")
+        loose = [k for k in ("remoteConfiguration", "remoteFileManagement") if options.get(k) is not False]
+        if loose:
+            say("FAIL", "slskd lets its web interface change %s: its configuration is not the template's"
+                % " and ".join({"remoteConfiguration": "its settings", "remoteFileManagement": "files on disk"}[k]
+                               for k in loose))
+        for _ in range(1 if check else 12):
+            server = slskd(token, "/server") or {}
+            if server.get("isLoggedIn"):
+                break
+            time.sleep(5)
+        if server.get("isLoggedIn"):
+            say("OK", "slskd is signed in to Soulseek as %s" % ((options.get("soulseek") or {}).get("username") or "its account"))
+        else:
+            say("FAIL" if check else "note", "slskd is not signed in to Soulseek: its state is %s. Its log says why: "
+                "sudo ../tools/stack.sh . logs slskd" % (server.get("state") or "unknown"))
+    except Refused as error:
+        say("FAIL", "slskd: %s" % error)
 
 if failed:
     sys.exit(1)

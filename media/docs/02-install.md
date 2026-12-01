@@ -162,6 +162,12 @@ Authentik session first and then for the app's own login.
    rule (`seeding: false`), so `make validate` refuses a private tracker,
    whose every download would be a hit-and-run. Joining one takes
    `seeding: true`, `private: true` and a `seed_ratio` or `seed_time` for it.
+   Usenet, with the `usenet` profile on, needs the household's news
+   provider in `.env`, `SABNZBD_SERVER_HOST` and its account, and an
+   indexer with an account, declared with `usenet: true` (the file's own
+   example). Soulseek, with the `soulseek` profile on, needs nothing: the
+   env step makes slskd's account, and soularr searches for each album
+   Lidarr wants once an artist is added there.
 3. **Jellyfin in each \*arr** needs nothing by hand: once step 4 has put
    `JELLYFIN_API_KEY` in `.env`, `make downloads` connects Jellyfin to
    Sonarr, Radarr and Lidarr, each tested against it, so a new import

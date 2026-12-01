@@ -4901,3 +4901,63 @@ model `COMPOSE_FILE` starts.
   key. `CONFIG_ROOT` set to `/srv` was refused as too near the root, and
   set to `/srv/media`, which holds `DATA_ROOT`, refused naming it. Not run:
   on the VM, and its `setup.sh` after a purge.
+- **SABnzbd, slskd and soularr, and the tunnel's preshared key, on
+  2026-12-01**, as the owner asked, in Docker in the sandbox: SABnzbd
+  5.1.3, slskd 0.26.2, soularr v1.2.3, Lidarr 3.1.6, Prowlarr 3.1.0, Sonarr
+  4.0.20, Radarr 7.0.3 and qBittorrent 5.3.1, each on its pin, the
+  namespace members joined to a stand-in for gluetun's at `172.30.3.10` on
+  a network standing in for `media_apps`, soularr at `172.30.3.20` beside
+  it, with the stack's capabilities, users and read-only roots.
+  - The seed step wrote `sabnzbd.ini` before SABnzbd's first start, and it
+    came up on 8085. config-render, in its pinned Alpine as `PUID`, rendered
+    slskd's, soularr's and Decluttarr's files at 0600.
+  - The converge from empty: SABnzbd's settings and five categories, a
+    SABnzbd client in Sonarr, Radarr, Lidarr and Prowlarr, each tested by
+    its app as it saved, and slskd read back. Its first run lost `tv` and
+    `movies`: SABnzbd made its default categories as it first listed them,
+    over the two just made. The converge now lists them first, and a fresh
+    SABnzbd held all five from the first run.
+  - A stand-in news server, TLS on 563 with a test authority added to the
+    running SABnzbd's certifi bundle alone: the server saved and its test
+    passed. Eight faults planted through the APIs were each reported and
+    put back: the release check on, the refused extensions cut to one,
+    `tv` saving into the folder itself, the server's certificate unchecked
+    and its connections cut, Sonarr's client in another category, Radarr's
+    removed, Lidarr's with a wrong key, Prowlarr's removed. A password
+    changed at the provider and in `.env` failed the check, 481, and the
+    converge sent it again. A certificate for another name failed the
+    strict check. A script folder planted was reported and cleared. The
+    `usenet` profile off removed the four clients, and on again made them.
+  - A stand-in Newznab indexer, declared with `usenet: true`: Prowlarr
+    tested and saved it and synced it to the three \*arrs, and a release
+    grabbed from Prowlarr's search reached SABnzbd in `manual`, which
+    signed in to the news server and failed the job for want of articles,
+    which the stand-in holds none of.
+  - The seed's check found a port of 8090 and another API key planted in
+    `sabnzbd.ini`, and its converge, SABnzbd stopped, put back both.
+  - slskd on its rendered file: soularr's key from soularr's address 200,
+    from Homarr's 401, and with a forged `X-Forwarded-For`, `X-Real-IP` or
+    `Forwarded` 401. readwrite was refused its options and the server's
+    state, 403, which is why Homarr, whose slskd integration tests its key
+    there, is given none. A share and remote configuration planted in the
+    rendered file reached slskd through its watcher, and the check
+    reported both. Soulseek's server refused the connection from the
+    sandbox, so slskd was never signed in, and the check said so.
+  - soularr as `PUID` on its read-only root read Lidarr's wanted list with
+    the rendered key and found nothing wanted. Nothing answered on 8265.
+    Decluttarr reported SABnzbd `OK`. Lidarr's Standard profile took
+    lossy formats from 192 kbit/s.
+  - gluetun v3.41.3 with an empty preshared key file listed none and set
+    the tunnel up, and with a key listed it.
+  - `make validate`, this VM's or the gateway's, failed each of 14 faults
+    planted in the files: remote
+    configuration on, soularr's key from anywhere or an administrator's, a
+    share, scripts on events, soularr's web interface on, its FLAC against
+    Standard, its download filter off, `soulseek` without `music`,
+    SABnzbd's two keys alike, a Usenet indexer with seeders, SABnzbd's
+    port unpublished, gluetun's preshared key unbound, and a preshared key
+    that is none.
+  Not run: on the VM, Soulseek's sign-in and a search through slskd, an
+  album through soularr into Lidarr, a real provider and indexer, and
+  Homarr's SABnzbd integration.
+

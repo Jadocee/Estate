@@ -26,6 +26,9 @@ that the download side has no path to the internet but the tunnel.
 | FlareSolverr | `flaresolverr` | tunnel | none: Prowlarr's, on loopback |
 | Bazarr | `subtitles` | tunnel | `bazarr.${DOMAIN}`, chain-admin |
 | Lidarr | `music` | tunnel | `lidarr.${DOMAIN}`, chain-admin |
+| SABnzbd, the Usenet client | `usenet` | tunnel | `sabnzbd.${DOMAIN}`, chain-admin |
+| slskd, the Soulseek client | `soulseek` | tunnel | `slskd.${DOMAIN}`, chain-admin |
+| soularr, Lidarr's wanted albums from Soulseek | `soulseek` | none | none |
 | Bookshelf (Readarr's fork) | `books` | tunnel | `bookshelf.${DOMAIN}`, chain-admin |
 | autobrr | `autobrr` | tunnel | `autobrr.${DOMAIN}`, chain-admin |
 | Dispatcharr | `iptv` | tunnel | `iptv.${DOMAIN}`, chain-admin |

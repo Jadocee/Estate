@@ -1,0 +1,59 @@
+# profile: soulseek
+# Rendered by scripts/render.sh whenever slskd starts, and mounted read-only.
+# Edit this template, not the output. Every key is slskd 0.26.2's
+# (config/slskd.example.yml at 0.26.2), and validate.sh holds the ones that
+# keep it closed.
+
+# Its web interface may not rewrite this file or delete files on disk.
+remote_configuration: false
+remote_file_management: false
+flags:
+  # Updates arrive as a new pin, never from inside the container.
+  no_version_check: true
+directories:
+  incomplete: /data/soulseek/incomplete
+  downloads: /data/soulseek/downloads
+# Nothing is shared: sharing is seeding, which the household's rule refuses
+# (config/static/downloads/downloads.yaml, seeding). validate.sh fails a
+# share while the rule holds. Some peers refuse a user who shares nothing.
+shares:
+  directories: []
+transfers:
+  # slskd refuses fewer than one slot. With nothing shared, nothing is
+  # uploaded through it.
+  upload:
+    slots: 1
+    speed_limit: 1
+soulseek:
+  # The account is made at its first login, and its password crosses the
+  # network to Soulseek's server unencrypted, so the env step generates one
+  # used nowhere else.
+  username: "${SLSKD_SOULSEEK_USERNAME}"
+  password: "${SLSKD_SOULSEEK_PASSWORD}"
+  # A client that answers no searches carries none of others' either.
+  distributed_network:
+    disabled: true
+web:
+  port: 5030
+  # Every IPv4 address of gluetun's namespace. Kestrel's default adds [::],
+  # which fails at start where the namespace has no IPv6.
+  ip_address: 0.0.0.0
+  # The gateway's Traefik terminates TLS.
+  https:
+    disabled: true
+  authentication:
+    disabled: false
+    username: "${ARR_USER}"
+    password: "${ARR_PASSWORD}"
+    api_keys:
+      # soularr's, which searches and downloads, from its fixed address on
+      # media_apps alone: slskd refuses the key from any other, and reads no
+      # forwarding header for it. readwrite reaches neither the settings nor
+      # the server's state, which are an administrator's.
+      soularr:
+        key: "${SLSKD_API_KEY}"
+        role: readwrite
+        cidr: 172.30.3.20/32
+logger:
+  # The journal keeps its log, as every other service's.
+  no_disk: true

@@ -30,9 +30,9 @@ declare -A WHAT=(
   [validate]="scripts/validate.sh"
   [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
-  [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
+  [seed]="qBittorrent's account, key and static port, Jellyfin's known proxy, and SABnzbd's port and keys (root)"
   [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables (root)"
-  [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers"
+  [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers, SABnzbd, and slskd's state"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
@@ -139,6 +139,9 @@ elif kind == "qbt":
     print("qbt_" + "".join(secrets.choice(alnum) for _ in range(28)))
 elif kind == "tdarr":
     print("tapi_" + secrets.token_hex(16))
+elif kind == "user":
+    print(secrets.choice(string.ascii_lowercase) +
+          "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(11)))
 else:
     print("".join(secrets.choice(alnum) for _ in range(int(kind))))
 GEN
@@ -295,6 +298,37 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+  # SABnzbd's keys, which seed.sh writes into sabnzbd.ini before its first
+  # start. Once the file exists, they are adopted from it.
+  file="${CONFIG_ROOT}/sabnzbd/sabnzbd.ini"
+  for pair in api_key:SABNZBD_API_KEY nzb_key:SABNZBD_NZB_KEY; do
+    app="${pair%%:*}" key="${pair#*:}"
+    [[ -z "${!key:-}" ]] || continue
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import re, sys
+m = re.search(r"^%s = ([0-9a-f]{32})[ \t]*$" % sys.argv[1], sys.stdin.read(), re.M)
+print(m.group(1) if m else "")' "${app}")" || return 1
+      if [[ -z "${existing}" ]]; then
+        echo "${file} exists and holds no ${app} this can adopt. Set ${key} by hand." >&2
+        return 1
+      fi
+      put "${key}" "${existing}"
+      echo "adopted ${key} from ${file}"
+    else
+      put "${key}" "$(gen hex)"
+      echo "generated ${key}"
+    fi
+  done
+  # soularr's key for slskd, rendered into both configurations. A new one
+  # reaches both at their next start.
+  [[ -n "${SLSKD_API_KEY:-}" ]] || { put SLSKD_API_KEY "$(gen hex)"; echo "generated SLSKD_API_KEY"; }
+  # Soulseek makes an account at its first login, with whatever password
+  # that login gives, and slskd sends it to Soulseek's server unencrypted,
+  # so it is one used nowhere else. A new pair is simply a new account.
+  [[ -n "${SLSKD_SOULSEEK_USERNAME:-}" ]] || { put SLSKD_SOULSEEK_USERNAME "$(gen user)"; echo "generated SLSKD_SOULSEEK_USERNAME"; }
+  [[ -n "${SLSKD_SOULSEEK_PASSWORD:-}" ]] || { put SLSKD_SOULSEEK_PASSWORD "$(gen 24)"; echo "generated SLSKD_SOULSEEK_PASSWORD"; }
   # Seerr makes its key as it first starts, in its settings, and it is adopted
   # from there once it exists, for downloads.sh, Homarr and Janitorr. Before
   # that, nothing is generated: Seerr would not know it.
@@ -344,13 +378,11 @@ step_firewall() {
   fi
   as_root ./scripts/firewall.sh
 }
-step_seed() {
-  if [[ "${mode}" == reload ]]; then
-    as_root ./scripts/seed.sh --check
-  else
-    as_root ./scripts/seed.sh
-  fi
-}
+# The same at a reload: a file that exists is only compared, and one an app
+# has not written yet is seeded, since the stack step then starts the app.
+# A profile turned on since the last run, usenet's SABnzbd among them, needs
+# its file before that first start.
+step_seed() { as_root ./scripts/seed.sh; }
 step_stack() {
   # Resumed with --from, no earlier step has read .env into this process.
   load_env .env

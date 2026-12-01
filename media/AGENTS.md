@@ -71,6 +71,13 @@ each twice.
       converged and checked daily, signing in through Authentik once its
       secret is here. Run on the pinned images with the gateway's Authentik
       and Traefik, not through its TLS or in a real browser (section 8)
+- [x] Usenet and Soulseek beside the torrents: SABnzbd, every \*arr's
+      Usenet client, its port and keys seeded and the rest converged and
+      checked daily, slskd configured by a read-only rendered file that
+      shares nothing, and soularr fetching what Lidarr wants with its web
+      interface off. Run on the pinned images with stand-ins for a news
+      server and a Usenet indexer, not through the tunnel, and without
+      reaching Soulseek's server (section 8)
 
 ---
 
@@ -87,6 +94,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
  └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat homarr
    flaresolverr sonarr radarr lidarr    profilarr tdarr             qui dozzle-agent
    bookshelf bazarr autobrr dispatcharr
+   sabnzbd slskd
       │                                       │                          │
       ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS,   ✗ no egress but Homarr
    the provider                            Jellyfin to the Pi's 443        and qui to the Pi's 443
@@ -235,8 +243,8 @@ The contract, all of it:
   services that run here and no others. The gateway's `validate.sh` fails
   when either differs.
 - Each port the gateway routes to (8096, 8080, 9696, 8989, 7878, 8686, 8787,
-  6767, 7474, 9191, 5055, 3000, 6868, 8265, 7575) is published here on
-  `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
+  6767, 7474, 9191, 8085, 5030, 5055, 3000, 6868, 8265, 7575) is published
+  here on `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that against
   `stacks/*.yaml`.
 - Each Uptime Kuma monitor the gateway keeps of this VM is keyed by a
   service's name here, waits for the profile that service runs

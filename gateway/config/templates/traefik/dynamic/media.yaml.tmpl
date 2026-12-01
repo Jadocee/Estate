@@ -186,6 +186,34 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    sabnzbd:
+      rule: 'Host(`sabnzbd.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: sabnzbd
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    slskd:
+      rule: 'Host(`slskd.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: slskd
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     autobrr:
       rule: 'Host(`autobrr.${DOMAIN}`)'
       entryPoints:
@@ -373,6 +401,18 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:8787'
+
+    sabnzbd:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8085'
+
+    slskd:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:5030'
 
     autobrr:
       loadBalancer:
