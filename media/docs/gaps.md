@@ -739,8 +739,9 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     download completing, imported, and reaching Jellyfin. On 2026-12-01 the
     five indexers, the no-seeding rule, qBittorrent's excluded names,
     Prowlarr's own client, Profilarr's quality and Bazarr's wiring ran the
-    same way. Not run here: the indexers through Mullvad's addresses, which
-    a site may treat otherwise than the test host's, Decluttarr's jobs, a
-    torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
-    fetched, and Profilarr's daily sync firing on its own. `make setup`,
-    then `make smoke`, on the VM is the proof of each.
+    same way, and Decluttarr in test mode. Not run here: the indexers
+    through Mullvad's addresses, which a site may treat otherwise than the
+    test host's, Decluttarr acting on a download, a torrent whose excluded
+    file qBittorrent skipped, a subtitle Bazarr fetched, and Profilarr's
+    daily sync firing on its own. `make setup`, then `make smoke`, on the VM
+    is the proof of each.

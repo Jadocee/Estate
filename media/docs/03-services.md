@@ -140,6 +140,8 @@ such a file unselected in every torrent. Decluttarr's bad-file job, once
 `DECLUTTARR_TEST_RUN` is false, unselects every other file no \*arr
 imports, and removes a torrent left with none or one its peers cannot
 complete. With the `unpack` profile on, it keeps archives for Unpackerr.
+It signs in by qBittorrent's API key, and as it starts, test mode or not,
+turns on qBittorrent's Keep unselected files in ".unwanted" folder.
 
 **The Internet Archive's releases** reach the \*arrs through the estate's
 copy of Prowlarr's definition (`config/static/prowlarr`), which Prowlarr

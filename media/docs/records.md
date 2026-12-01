@@ -4847,7 +4847,15 @@ model `COMPOSE_FILE` starts.
     named, accepted Knaben's definition named in capitals, as Prowlarr
     names it, and passed the file as shipped.
   - Decluttarr's template rendered with and without `unpack`, and parsed:
-    `keep_archives` was true with it alone.
-  Not run: on the VM, through the tunnel, Decluttarr's jobs, a torrent
-  whose excluded file qBittorrent skipped, a subtitle Bazarr fetched, and
-  Profilarr's daily sync firing on its own.
+    `keep_archives` was true with it alone. Decluttarr v2.2.0, the pinned
+    image, ran on the rendered file in test mode, in the same namespace.
+    Signed in by the WebUI password, it was refused 401, the test host's
+    qBittorrent having been given its API key and no password, and said
+    that 5.3.1 takes an API key. Its README at v2.2.0 calls `api_key` the
+    recommended way, so the template now renders qBittorrent's key in the
+    password's place. On that file it signed in to qBittorrent and the four
+    *arrs, ran its jobs on each, which held nothing to act on, and turned on
+    qBittorrent's Keep unselected files in ".unwanted" folder as it started.
+  Not run: on the VM, through the tunnel, Decluttarr acting on a download, a
+  torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
+  fetched, and Profilarr's daily sync firing on its own.

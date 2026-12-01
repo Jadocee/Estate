@@ -68,9 +68,10 @@ instances:
 #% end
 
 # The name must match the download client's name in each *arr, which
-# Decluttarr checks at start: call it qBittorrent there.
+# Decluttarr checks at start: call it qBittorrent there. It signs in by
+# qBittorrent's API key, as every other client does, so no WebUI password
+# is rendered here.
 download_clients:
   qbittorrent:
     - base_url: "http://qbittorrent:8080"
-      username: "${QBITTORRENT_USER}"
-      password: "${QBITTORRENT_PASSWORD}"
+      api_key: "${QBITTORRENT_API_KEY}"
