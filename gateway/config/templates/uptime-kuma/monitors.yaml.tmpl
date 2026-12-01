@@ -59,7 +59,7 @@ unmonitored:
   # block requires: VM_MEDIA_HOST
   homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   dispatcharr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
-  qui-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  qbittorrent-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
   # block requires: VM_HOSTS
   recovery-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
@@ -170,11 +170,13 @@ monitors:
     group: media
     url: http://${VM_MEDIA_HOST}:8096/health
     routers: [jellyfin]
+  # qbit.DOMAIN's router is qui's monitor's, below, since qui answers it
+  # while it is up. This says whether qBittorrent itself does, which is what
+  # answers there while qui does not.
   qbittorrent:
     name: qBittorrent
     group: media
     url: http://${VM_MEDIA_HOST}:8080/
-    routers: [qbittorrent]
   prowlarr:
     name: Prowlarr
     group: media
@@ -255,7 +257,7 @@ monitors:
     group: media
     profile: qui
     url: http://${VM_MEDIA_HOST}:7476/health
-    routers: [qui]
+    routers: [qbittorrent]
   # Dozzle's agent answers only a client holding the pair, so this asks that
   # it accepts connections, as Squid's does. make smoke asks it with the pair.
   dozzle-agent:

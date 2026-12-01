@@ -53,7 +53,7 @@ required=(
   AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
   ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-  LINKDING_OIDC_CLIENT_SECRET
+  LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET
   SECURITY_CONTACT SECURITY_EXPIRES
 )
 
@@ -192,7 +192,7 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-              LINKDING_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
+              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -315,7 +315,8 @@ done
 # in the media VM's .env, the other four in the personal VM's), so each is
 # kept to characters none of them treats specially.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
-           GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET; do
+           GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
+           QUI_OIDC_CLIENT_SECRET; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -5559,12 +5560,22 @@ for host, (pname, p) in sorted(providers.items()):
 chain_of = {name: [m.split("@")[0] for m in mws] for name, (_, mws) in routers.items()}
 
 
-def backends(name):
-    key = next(k for k in http["routers"] if k.rsplit("@", 1)[0] == name)
-    ref = str(http["routers"][key].get("service") or "")
-    svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, key.rsplit("@", 1)[1])) or {}
+# The servers behind a service, a failover's main and fallback both, since it
+# forwards to either.
+def servers_of(ref, provider, seen=()):
+    key = ref if "@" in ref else "%s@%s" % (ref, provider)
+    svc = http["services"].get(key) or {}
+    failover = svc.get("failover")
+    if isinstance(failover, dict) and key not in seen:
+        return [u for part in ("service", "fallback")
+                for u in servers_of(str(failover.get(part) or ""), key.rsplit("@", 1)[1], seen + (key,))]
     return [str(u) for u in svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers")
                                                 or []]]
+
+
+def backends(name):
+    key = next(k for k in http["routers"] if k.rsplit("@", 1)[0] == name)
+    return servers_of(str(http["routers"][key].get("service") or ""), key.rsplit("@", 1)[1])
 
 
 personal_routes, personal_vm = 0, os.environ.get("VM_PERSONAL_HOST", "")
@@ -5609,9 +5620,7 @@ OUTPOST_AUTH = ["/outpost.goauthentik.io/auth/" + p for p in ("traefik", "nginx"
                                                               "envoyx", "x")]
 for key, r in sorted(http["routers"].items()):
     name, provider = key.rsplit("@", 1)
-    ref = str(r.get("service") or "")
-    svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, provider)) or {}
-    urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
+    urls = servers_of(str(r.get("service") or ""), provider)
     if not any(re.match(r"https?://authentik-server[:/]", str(u)) for u in urls):
         continue
     try:
@@ -5929,9 +5938,9 @@ if variant:
 # redirects to them. A router on noop@internal must take each, whatever its
 # case or trailing slash, and none may take the apps' own pages or schemas.
 for sub, app, path, refused in (
-        ("qui", "qui", "/api/docs", True), ("qui", "qui", "/API/Docs/", True),
-        ("qui", "qui", "/", False), ("qui", "qui", "/api/openapi.json", False),
-        ("qui", "qui", "/api/instances", False), ("qui", "qui", "/api/docsearch", False),
+        ("qbit", "qui", "/api/docs", True), ("qbit", "qui", "/API/Docs/", True),
+        ("qbit", "qui", "/", False), ("qbit", "qui", "/api/openapi.json", False),
+        ("qbit", "qui", "/api/instances", False), ("qbit", "qui", "/api/docsearch", False),
         ("iptv", "Dispatcharr", "/api/swagger/", True), ("iptv", "Dispatcharr", "/api/swagger", True),
         ("iptv", "Dispatcharr", "/API/ReDoc/", True), ("iptv", "Dispatcharr", "/swagger", True),
         ("iptv", "Dispatcharr", "/redoc/", True), ("iptv", "Dispatcharr", "/", False),
@@ -6158,9 +6167,7 @@ for name, tile in tiles if admin_addr else []:
                             % (name, status or "nothing", winner[0], watching[winner[0]]))
     else:
         key = next(k for k in http["routers"] if k.rsplit("@", 1)[0] == winner[0])
-        ref = winner[1] if "@" in winner[1] else "%s@%s" % (winner[1], key.rsplit("@", 1)[1])
-        svc = http["services"].get(ref) or {}
-        urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
+        urls = servers_of(winner[1], key.rsplit("@", 1)[1])
         if origin(status) not in {origin(str(u)) for u in urls}:
             problems.append("homepage tile %s's status asks %s, and router %s, which no monitor watches, forwards "
                             "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
@@ -6359,6 +6366,20 @@ routers, services = {}, {}
 for key, svc in http["services"].items():
     servers = ((svc or {}).get("loadbalancer") or {}).get("servers") or []
     services[key] = [str(x.get("url")) for x in servers] if key.endswith("@file") else svc.get("urls") or []
+
+
+# A failover forwards to its main service or its fallback, so a monitor of
+# either watches it.
+def resolve(key, seen=()):
+    failover = (http["services"].get(key) or {}).get("failover")
+    if not isinstance(failover, dict) or key in seen:
+        return services.get(key) or []
+    provider = key.rsplit("@", 1)[1]
+    return [u for part in ("service", "fallback") for u in resolve(
+        (lambda r: r if "@" in r else "%s@%s" % (r, provider))(str(failover.get(part) or "")), seen + (key,))]
+
+
+services = {key: resolve(key) for key in services}
 for key, r in http["routers"].items():
     name, provider = key.rsplit("@", 1)
     svc = str(r.get("service") or "")
@@ -8671,14 +8692,25 @@ if model is None:
           "with their healthchecks: Traefik's routers could not be read" % name)
 else:
     http = model["http"]
+
+    # Each load balancer behind a service, with its health check and servers:
+    # a failover's main service and its fallback, each with its own.
+    def parts(ref, provider, seen=()):
+        key = ref if "@" in ref else "%s@%s" % (ref, provider)
+        svc = http["services"].get(key) or {}
+        failover = svc.get("failover")
+        if isinstance(failover, dict) and key not in seen:
+            return [found for part in ("service", "fallback")
+                    for found in parts(str(failover.get(part) or ""), key.rsplit("@", 1)[1], seen + (key,))]
+        return [((svc.get("loadbalancer") or {}).get("healthcheck"),
+                 svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []])]
+
     for key, r in http["routers"].items():
         router = key.rsplit("@", 1)[0]
-        ref = str(r.get("service") or "")
-        svc = http["services"].get(ref if "@" in ref else "%s@%s" % (ref, key.rsplit("@", 1)[1])) or {}
-        urls = svc.get("urls") or [s.get("url") for s in (svc.get("loadbalancer") or {}).get("servers") or []]
-        if any(urlsplit(str(u)).hostname == vm for u in urls):
+        found = parts(str(r.get("service") or ""), key.rsplit("@", 1)[1])
+        if any(urlsplit(str(u)).hostname == vm for _, urls in found for u in urls):
             hosts[router] = {h.lower() for h in re.findall(r"\bHost\(`([^`]+)`\)", str(r.get("rule") or ""))}
-            checks[router] = ((svc.get("loadbalancer") or {}).get("healthcheck"), urls)
+            checks[router] = found
     wrong, naming = [], set()
     for router, key in sorted(behind.items()):
         svc = theirs.get(key)
@@ -8707,17 +8739,17 @@ else:
     # monitor alone, a path corrected there would leave this one behind.
     wrong, compared = [], set()
     for router, key in sorted(behind.items()):
-        check, urls = checks.get(router, (None, []))
-        if not check or key not in asks:
-            continue
-        compared.add(router)
-        for u in urls:
-            port = int(check.get("port") or urlsplit(str(u)).port or 80)
-            got = (published.get(port, (port, None))[0], str(check.get("path") or "/"))
-            if got != asks[key]:
-                wrong.append("router %s's health check asks :%s%s (the container's :%s), and %s's healthcheck for %s "
-                             "asks :%s%s: Traefik takes a server out of the route while its check fails"
-                             % (router, port, got[1], got[0], name, key, asks[key][0], asks[key][1]))
+        for check, urls in checks.get(router, []):
+            if not check or key not in asks:
+                continue
+            compared.add(router)
+            for u in urls:
+                port = int(check.get("port") or urlsplit(str(u)).port or 80)
+                got = (published.get(port, (port, None))[0], str(check.get("path") or "/"))
+                if got != asks[key]:
+                    wrong.append("router %s's health check asks :%s%s (the container's :%s), and %s's healthcheck "
+                                 "for %s asks :%s%s: Traefik takes a server out of the route while its check fails"
+                                 % (router, port, got[1], got[0], name, key, asks[key][0], asks[key][1]))
     for w in wrong:
         print("FAIL " + w)
     if not wrong and compared:
@@ -8978,6 +9010,7 @@ if sibling_parity media "${MEDIA_REPO}" VM_MEDIA_HOST config/templates/traefik/d
      MEDIA_PROFILES 0; then
   media="$(JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
            HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
+           QUI_OIDC_CLIENT_SECRET="${QUI_OIDC_CLIENT_SECRET:-}" \
            AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
 import json, os, pathlib, re, sys
@@ -9104,6 +9137,48 @@ if env.is_file():
             print("FAIL the media VM's " + "; ".join(wrong))
         else:
             print("OK   the media VM's Homarr client ID and secret are the ones access.yaml declares")
+
+    # qui's likewise, and its issuer and return address, which it is given
+    # in its environment: a mismatch shows only as a failed sign-in. With no
+    # secret there, qui keeps its own password alone.
+    sso = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(QUI_SSO_CLIENT_(?:ID|SECRET))=(.*)$", line)
+        if m:
+            sso[m.group(1)] = m.group(2).strip()
+    qui = clients.get("qui") if clients is not None else None
+    if not qui:
+        print("NOTE the media VM's qui client NOT compared: access.yaml could not be read, or declares none")
+    elif not sso.get("QUI_SSO_CLIENT_SECRET"):
+        print("NOTE the media VM's qui signs in with its own password alone: its QUI_SSO_CLIENT_SECRET is this"
+              " .env's QUI_OIDC_CLIENT_SECRET")
+    else:
+        wrong = []
+        if sso.get("QUI_SSO_CLIENT_ID") != qui["client_id"]:
+            wrong.append("QUI_SSO_CLIENT_ID is %r, not %r" % (sso.get("QUI_SSO_CLIENT_ID"), qui["client_id"]))
+        if sso["QUI_SSO_CLIENT_SECRET"] != os.environ["QUI_OIDC_CLIENT_SECRET"]:
+            wrong.append("QUI_SSO_CLIENT_SECRET is not this .env's QUI_OIDC_CLIENT_SECRET")
+        service = next((((yaml.safe_load(open(f)) or {}).get("services") or {}).get("qui")
+                        for f in sorted((repo / "stacks").glob("*.yaml"))
+                        if "qui" in ((yaml.safe_load(open(f)) or {}).get("services") or {})), None) if yaml else None
+        environment = (service or {}).get("environment") or {}
+        issuer = str(environment.get("QUI__OIDC_ISSUER") or "")
+        back = str(environment.get("QUI__OIDC_REDIRECT_URL") or "")
+        slug = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/", issuer)
+        if service and (not slug or slug.group(1) != qui["app"]):
+            wrong.append("qui asks %r for its issuer, not https://auth.${DOMAIN}/application/o/%s/, the application "
+                         "access.yaml declares for its client" % (issuer, qui["app"]))
+        returns = [u.split(" ", 1)[1] for u in qui.get("redirect_uris") or []]
+        host = re.fullmatch(r"https://([a-z0-9-]+)\.[^/]+(/.*)", returns[0]) if len(returns) == 1 else None
+        if service and (not host or not re.fullmatch(r"https://%s\.\$\{DOMAIN(?::?[?-][^}]*)?\}%s"
+                                                      % (host.group(1), re.escape(host.group(2))), back)):
+            wrong.append("qui returns to %r, not the one address its client allows, %s"
+                         % (back, ", ".join(returns) or "none"))
+        if wrong:
+            print("FAIL the media VM's " + "; ".join(wrong))
+        else:
+            print("OK   the media VM's qui client ID and secret are the ones access.yaml declares, and qui asks "
+                  "its issuer and returns where its client allows")
 print("DONE")
 MEDIAPY
 )"

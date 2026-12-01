@@ -1,10 +1,12 @@
 # Every Authentik login presents a second factor. The default authentication
 # flow's MFA stage waves through anyone who has none. This makes them enrol a
-# passkey or TOTP at their next login instead. The worker applies it when it
-# first finds it and whenever this file changes, not otherwise, so an edit to
-# the stage in Authentik's UI stands until then. make smoke reads back the live
-# stage, the flow that runs it, the policies that decide whether it runs and
-# the brand that picks the flow, and names the command that applies it again.
+# passkey or TOTP at their next login instead, and lets a passkey that proves
+# its device's PIN or biometric sign in alone, as both. The worker applies it
+# when it first finds it and whenever this file changes, not otherwise, so an
+# edit to the stage in Authentik's UI stands until then. make smoke reads back
+# the live stage, the flow that runs it, the policies that decide whether it
+# runs and the brand that picks the flow, and names the command that applies
+# it again.
 version: 1
 metadata:
   name: Gateway - Require a second factor
@@ -47,6 +49,37 @@ entries:
       configuration_stages:
         - !Find [authentik_stages_authenticator_webauthn.authenticatorwebauthnstage, [name, default-authenticator-webauthn-setup]]
         - !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+  # Passkeys as a first factor: the sign-in page offers the browser's saved
+  # passkeys in its username field's autofill, and one that signs in skips
+  # the password and the second factor, as upstream's own policies on the
+  # default flow skip both after a passkey (2026.8.7). It stands for both only
+  # with user verification, the device's PIN or biometric, which this stage
+  # therefore requires, and make smoke holds there. A passkey enrolled
+  # above, or a security key with no PIN, still serves as a second factor.
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: passkey
+    identifiers:
+      name: gateway-passkey-sign-in
+    attrs:
+      device_classes:
+        - webauthn
+      webauthn_user_verification: required
+      # Never asked for here: the page offers a passkey or none. Stated so
+      # that a flow that bound this stage would refuse, never enrol.
+      not_configured_action: deny
+      last_auth_threshold: seconds=0
+  - model: authentik_stages_identification.identificationstage
+    identifiers:
+      name: default-authentication-identification
+    attrs:
+      # Upstream's own, stated because Authentik validates an entry whole:
+      # without it, the stage reads as matching no field at all.
+      user_fields:
+        - email
+        - username
+      webauthn_stage: !KeyOf passkey
+      # No separate passwordless flow: the autofill above is the way in.
+      passwordless_flow: null
   # The stage asks only in the flow that runs it. The default brand answers
   # for auth.<domain>, and its upstream blueprint sets its sign-in flow once and
   # never again, so it is stated here, where an apply puts it back.
