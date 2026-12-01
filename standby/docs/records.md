@@ -122,3 +122,11 @@ Run as the gateway's docs/records.md §7al records, in a Debian 13 container
 with Raspberry Pi OS's four drop-ins and a first account granted sudo with
 no password, as `010_pi-nopasswd` grants it. Not run: on the Zero itself,
 or on arm64.
+
+10. **Run on 2026-12-01**, as the owner asked for a clean install option on
+    every host: `make purge` and `make reinstall`, by `../tools/reinstall.sh`,
+    in the test host of the personal VM's record. An `sb-` container, the
+    `sb_` volumes and network, and a schedule unit were planted, and the
+    purge removed them and kept `tls/`. `make reinstall RESTORE=1` was
+    refused, the standby keeping no backup. Not run: on the Zero, and its
+    `setup.sh` after a purge.

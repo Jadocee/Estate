@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: help setup packages reload validate run status logs pull smoke firewall firewall-check proxmox-firewall
+.PHONY: help setup purge reinstall packages reload validate run status logs pull smoke firewall firewall-check proxmox-firewall
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -47,3 +47,12 @@ firewall-check: ## Compare the firewall loaded now and at the next boot with wha
 
 proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/pve/firewall/<vmid>.fw
 	@./scripts/proxmox-firewall.sh
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh). Renovate's cache goes, and
+# the next run fills it again.
+purge: ## Stop, then remove what the install made, keeping .env (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Purge, then install again from nothing (YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(YES)),--yes)

@@ -2315,3 +2315,41 @@ every run.
   - The gateway's `access.yaml` keeping `actual-bot`, run against Authentik
     2026.8.7 as the gateway's record says.
   Not run: on this VM, and against Up itself (section 7, items 38 and 42).
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked ("Add a clean install option to completely reinstall
+  everything"), in a test host: the Debian 13.8 image this VM's runs used,
+  under systemd, with Podman 5.4.2, tmpfs under the stores, since rootless
+  overlay storage refuses an overlayfs below it, and `modprobe` stood in
+  for, the kernel there having no module files.
+  - This VM's own `host-prep.sh` made the account and its six networks, and
+    `tools/stack.sh install` its units. Planted on them: a running
+    container, a one-off run's, a volume, a timer and its service, the
+    alert template, data in `CONFIG_ROOT`, a failure counter, a key file
+    beside the stack's environment, and an archive. `make purge` removed one
+    timer, one service, two containers, one volume, six networks, three unit
+    files, the stack's units, environment files and target, and
+    `CONFIG_ROOT`, and kept `.env`, the archive, the key file, the account
+    and its image. A second purge found nothing to do.
+  - Found and fixed: `systemctl list-unit-files` exits 1 when nothing
+    matches, which ended the leftovers check silently, and the first record
+    of a run, made with `install -d -m 0700 /var/lib/selfhost-personal`,
+    locked the account out of its own home, `lstat ... permission denied`
+    from its Podman. The record now has a directory of its own. The same
+    line was in this VM's `restore.sh` and the apps VM's, where the marker
+    of an unfinished restore is written, so a restore would have lost the
+    account its Podman part way: both now keep that directory 0755, as
+    `host-prep.sh` makes it.
+  - `make reinstall`, against stand-ins for `validate.sh`, `setup.sh`,
+    `backup.sh` and `restore.sh`: from nothing, a backup, its drill, the
+    purge and the install, the record cleared, and the archive named for
+    `make restore`. With the install failing, the record kept and the line
+    to run again named, `FROM=` that archive, and a plain run refused.
+    That line run, no new backup, the drill, the install, the record
+    cleared. `RESTORE=1`: a backup, its drill, the purge, the install, and
+    the restore answered `restore`. `RESTORE=1` with `NO_BACKUP=1` and no
+    archive, and `make purge RESTORE=1`, refused. The directory stayed 0755
+    and the account's Podman answered throughout.
+  - The media VM's purge on root's Podman, and the standby's, ran in the
+    same host, as their records say.
+  Not run: a host's own `setup.sh` after a purge, and a real backup and
+  restore, on any VM.

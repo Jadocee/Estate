@@ -3,7 +3,7 @@ SHELL := /bin/bash
 # them, which asks for sudo itself (../tools/stack.sh).
 STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages validate up down restart logs ps smoke firewall failover schedule adguard \
+.PHONY: help setup purge reinstall packages validate up down restart logs ps smoke firewall failover schedule adguard \
         status pull update
 
 help:
@@ -120,3 +120,12 @@ update: ## Pull and apply the pinned images, then prune (refuses without the fir
 	$(STACK) pull
 	$(STACK) up
 	$(STACK) prune
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh). The Pi's sync then pushes
+# its settings here again.
+purge: ## Stop, then remove what the install made, keeping .env and the certificate in tls/ (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Purge, then install again from nothing (YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(YES)),--yes)

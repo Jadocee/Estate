@@ -3,7 +3,7 @@ SHELL := /bin/bash
 # estate's one tool for them, which asks for sudo itself (../tools/stack.sh).
 STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages reload validate up down restart pull build update logs ps smoke \
+.PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags
 
 help:
@@ -79,3 +79,12 @@ proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/p
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh).
+purge: ## Stop, then remove what the install made, CONFIG_ROOT included, keeping .env and the backups (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data back (FROM=archive, NO_BACKUP=1, YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(RESTORE)),--restore) $(if $(FROM),--from $(FROM)) \
+	  $(if $(filter 1,$(NO_BACKUP)),--no-backup) $(if $(filter 1,$(YES)),--yes)

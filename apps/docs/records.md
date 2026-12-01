@@ -1750,3 +1750,11 @@ Read, not run:
   - IT-Tools' frames (item 1), through the gateway's Traefik as its record
     says.
   Not run: on this VM, or in a browser.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked, by `../tools/reinstall.sh`, which the personal VM's
+  record says was run in a test host for that VM, rootless as this one is.
+  The same run found that `restore.sh` set the directory holding the
+  account's home to 0700 as it wrote the marker of an unfinished restore,
+  which locked the personal VM's account out of its Podman: here it now
+  keeps that directory 0755, as `host-prep.sh` makes it. Not run: on this
+  VM's stack.

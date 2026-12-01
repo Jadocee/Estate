@@ -4892,3 +4892,12 @@ model `COMPOSE_FILE` starts.
   Not run: on the VM, qui reaching Authentik through this firewall's
   exception, and its sign-in through the gateway's TLS and forward auth in
   a real browser.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked, by `../tools/reinstall.sh`, in the test host of the
+  personal VM's record. `tools/stack.sh install` rendered this VM's units
+  on root's Podman, and a container, a volume, a network, a timer, data in
+  `CONFIG_ROOT`, a film in `DATA_ROOT` and the VPN's key were planted. The
+  purge removed the first five and the units, and kept the film and the
+  key. `CONFIG_ROOT` set to `/srv` was refused as too near the root, and
+  set to `/srv/media`, which holds `DATA_ROOT`, refused naming it. Not run:
+  on the VM, and its `setup.sh` after a purge.

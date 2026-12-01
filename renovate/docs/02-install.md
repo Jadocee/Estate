@@ -118,3 +118,23 @@ key, which the Pi then refuses until `RENOVATE_HOST_KEY` is the new one.
   neither.
 - **Stopping it**, for a week: `sudo systemctl stop renovate-run.timer`.
   `make smoke` fails until it runs again, and `make reload` restarts it.
+
+## 7. Reinstalling from nothing
+
+`make reinstall` removes what this VM's install made and installs it again,
+as the gateway's own does for the Pi (`../tools/reinstall.sh`).
+
+1. It validates `.env`. This VM keeps no backup, so none is taken: the next
+   run fills the cache again.
+2. It asks you to type `reinstall`, then stops the timers and the stack, and
+   removes every `renovate-` container and `renovate_` volume and network,
+   the stack's units, environment files and target, the schedule's units, the
+   failure counters, and Renovate's cache.
+3. It runs `setup.sh` from the start, so everything is as on a first install.
+
+It keeps `.env`, the keys in `/etc/selfhost-renovate` beside the stack's
+environment, the firewall, the service account and its images, and the
+packages. A run that stops part way is recorded, and the next goes on from
+where it stopped. `make purge` stops and removes alone. `YES=1` asks nothing,
+for either. Not run on this VM's own stack: the personal VM's, by the same
+code, rootless as this one is, was (the personal VM's docs/records.md).

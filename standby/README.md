@@ -219,6 +219,26 @@ Carrying on first would start AdGuard with its memory limit unenforced and the
 Wi-Fi radio possibly still holding a `LAN_SUBNET` address. `make smoke` reports
 "reboot pending" for as long as the controller is inactive.
 
+## Reinstalling from nothing
+
+`make reinstall` removes what this Pi's install made and installs it again, as
+the gateway's own does for the main Pi (`../tools/reinstall.sh`).
+
+1. It validates `.env`. The standby keeps no backup, so none is taken: the Pi's
+   next sync pushes its settings here again.
+2. It asks you to type `reinstall`, then stops the timers and the stack, and
+   removes every `sb-` container and `sb_` volume and network, the stack's
+   units, environment files and target, the schedule's units, the failure
+   counters, and AdGuard's own settings.
+3. It runs `setup.sh` from the start, so everything is as on a first install.
+
+It keeps `.env`, the keys in `/etc/selfhost-standby` beside the stack's
+environment, the certificate in `tls/`, which the Pi's sync trusts, the
+firewall, the images, and the packages. A run that stops part way is recorded,
+and the next goes on from where it stopped. `make purge` stops and removes
+alone. `YES=1` asks nothing, for either. Its purge was run in a test host on
+Debian 13 with Podman 5.4.2 (the personal VM's docs/records.md).
+
 ## Then, on the gateway
 
 1. In the gateway's `.env`, set `STANDBY_ADGUARD_USER` and

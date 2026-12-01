@@ -203,3 +203,7 @@ references to section 8 read here. New records go at the end.
    in (57), the forward chain's policy `accept`, `table inet f2b-table`
    made and deleted, and the account's IPv6 drop removed (4). Not run: on
    this VM.
+
+10. **A clean install, on 2026-12-01**: `make purge` and `make reinstall`,
+    by `../tools/reinstall.sh`, which the personal VM's record says was run
+    for that VM, rootless as this one is. Not run: on this VM's stack.

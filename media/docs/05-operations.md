@@ -228,30 +228,26 @@ just written always among them, and refuses to start unless `BACKUP_KEEP` is
 a positive number: its timer never runs `make validate`. The library and
 Dispatcharr's recordings, both in `DATA_ROOT`, are not backed up here.
 docs/01-proxmox.md section 4 covers rebuilding the VM from the archive.
-
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
-archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
-Debian 13 holds in memory), verifies every checksum, runs `integrity_check` on
-every database, and has `pg_restore` read every dump to its end. It touches
-nothing live, which is why it can run unattended. Both refuse a corrupted
-database and a tampered archive. That was tested.
-
-`media-backup-push.timer`, installed only with `BACKUP_OFFBOX_REMOTE` and
-`BACKUP_AGE_RECIPIENT` both set, runs `scripts/backup-push.sh` nightly at
-about 04:15: each archive since the last it pushed, encrypted to the
-recipient, copied with `rclone copyto` and its size checked on the remote,
-then a `.pushed` marker beside it, which the prune removes with its
-archive. It refuses to send anything in the clear, and fails when its key
-can delete. docs/01-proxmox.md section 4 says which key to give it and how
-to fetch a copy back. `media-offbox-verify.timer`, installed with it,
-reads the newest copy back on the 1st and the 15th of the month at about
-11:20 and fails unless every byte is what left (`make backup-verify` runs
-it now): an object expired, replaced or truncated, or a key that can no
-longer read, shows then and not on the day it is needed. `make smoke`
-fails when the newest archive is more than 27 hours old, and, with a
-remote set, when the newest copied off the VM is more than 28.
-
-A backup, a drill and a restore take one lock,
+archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which Debian
+13 holds in memory), verifies every checksum, runs `integrity_check` on every
+database, and has `pg_restore` read every dump to its end. It touches nothing
+live, which is why it can run unattended. Both refuse a corrupted database
+and a tampered archive. That was tested.  `media-backup-push.timer`,
+installed only with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` both
+set, runs `scripts/backup-push.sh` nightly at about 04:15: each archive since
+the last it pushed, encrypted to the recipient, copied with `rclone copyto`
+and its size checked on the remote, then a `.pushed` marker beside it, which
+the prune removes with its archive. It refuses to send anything in the clear,
+and fails when its key can delete. docs/01-proxmox.md section 4 says which
+key to give it and how to fetch a copy back. `media-offbox-verify.timer`,
+installed with it, reads the newest copy back on the 1st and the 15th of the
+month at about 11:20 and fails unless every byte is what left (`make
+backup-verify` runs it now): an object expired, replaced or truncated, or a
+key that can no longer read, shows then and not on the day it is needed.
+`make smoke` fails when the newest archive is more than 27 hours old, and,
+with a remote set, when the newest copied off the VM is more than 28.  A
+backup, a drill and a restore take one lock,
 `/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
 waits up to an hour for the run that holds it and a drill up to half an hour,
 each saying so, and then fails naming the lock. A restore refuses at once, so
@@ -261,48 +257,53 @@ Holding the lock, each first removes what a run killed outright left in
 `BACKUP_DEST`, and names it: a backup's `.staging-*` directory and
 `media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`. SIGKILL,
 or a power cut, runs none of a run's own cleanup, and these are a copy of
-`CONFIG_ROOT` or a whole archive unpacked.
-
-To restore:
-
-```bash
-make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
-```
-
-It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks
-the archive, reloads each Postgres dump into a fresh server in one transaction,
+`CONFIG_ROOT` or a whole archive unpacked.  To restore:  ```bash make restore
+ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz ```  It stops the
+stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks the
+archive, reloads each Postgres dump into a fresh server in one transaction,
 once its container has settled (Dispatcharr's after its own migrations), and
 starts everything again. The drill runs first. A restore of an archive that
 fails it does not begin. From the moment it moves `CONFIG_ROOT` aside until
 the stack is back, it holds `/var/lib/selfhost-media/restore-unfinished`, and
-while that stands `backup.sh` refuses and `make smoke` says so: a restore that
-stopped part-way is finished by running it again, and its half-restored tree
-never becomes the newest archive.
-
-A dump from before a move restores under the new release. Each loads into
-its database's schema emptied first, in the one transaction with the load,
-and the app's next start migrates it forward: a dump from Dispatcharr's
-release before last, which once stopped on a table the release after it
-added, loaded under the pin and was migrated with its account and channel
-kept (2026-11-30, docs/records.md). A dump that does not load commits
-nothing, and fails the restore naming the dump.
-
+while that stands `backup.sh` refuses and `make smoke` says so: a restore
+that stopped part-way is finished by running it again, and its half-restored
+tree never becomes the newest archive.  A dump from before a move restores
+under the new release. Each loads into its database's schema emptied first,
+in the one transaction with the load, and the app's next start migrates it
+forward: a dump from Dispatcharr's release before last, which once stopped on
+a table the release after it added, loaded under the pin and was migrated
+with its account and channel kept (2026-11-30, docs/records.md). A dump that
+does not load commits nothing, and fails the restore naming the dump.
 Dispatcharr's recordings are in no archive. From 2026-11-30 they are in
 `DATA_ROOT/recordings`, on the HDD, which Dispatcharr mounts at
 `/data/recordings`, so a restore of `CONFIG_ROOT` leaves them where they are.
-A recording made after the archive comes back as a file the restored
-database does not list. Recordings made before then are in
+A recording made after the archive comes back as a file the restored database
+does not list. Recordings made before then are in
 `CONFIG_ROOT/dispatcharr/recordings`, which the mount hides from Dispatcharr.
-Move them across once, with Dispatcharr stopped:
-
-```bash
-../tools/stack.sh . down dispatcharr
-sudo mv -n /srv/media/config/dispatcharr/recordings/* /srv/media/data/recordings/
-../tools/stack.sh . up dispatcharr
-```
-
-After a restore, the same goes for any left in the tree moved aside: its name
-is in the restore's output.
+Move them across once, with Dispatcharr stopped:  ```bash ../tools/stack.sh .
+down dispatcharr sudo mv -n /srv/media/config/dispatcharr/recordings/*
+/srv/media/data/recordings/ ../tools/stack.sh . up dispatcharr ```  After a
+restore, the same goes for any left in the tree moved aside: its name is in
+the restore's output.  ## Reinstalling from nothing  `make reinstall` removes
+what this VM's install made and installs it again, as the gateway's own does
+for the Pi (`../tools/reinstall.sh`).  1. It validates `.env`, then takes a
+backup and drills it, and stops before it changes anything if either fails.
+`FROM=<archive>` uses that archive instead, and `NO_BACKUP=1` takes none. 2.
+It asks you to type `reinstall`, then stops the timers and the stack, and
+removes every `media-` container and `media_` volume and network, the stack's
+units, environment files and target, the schedule's units, the failure
+counters and `CONFIG_ROOT`, every app's data with it. 3. It runs `setup.sh`
+from the start, so every app starts empty, as on a first install. With
+`RESTORE=1` it then restores the archive over the new install.  It keeps
+`.env`, the backups, the media library in `DATA_ROOT`, the keys in
+`/etc/selfhost-media` beside the stack's environment, such as the VPN's and
+Dozzle's pairing, the firewall, the images, and the packages. A run that
+stops part way is recorded, and the next refuses until it is told what the
+first started from, which it names: `make reinstall FROM=<archive>`, never a
+backup of what the first left. `make purge` stops and removes alone, with no
+backup: `make backup` first. `YES=1` asks nothing, for either. Run in a test
+host on Debian 13 with Podman 5.4.2, against stand-ins for `setup.sh`, the
+backup and the restore (the personal VM's docs/records.md).
 
 ## The namespace repair
 

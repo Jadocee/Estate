@@ -145,6 +145,32 @@ it stands, naming it, rather than archive a half-restored tree as the
 newest. Run the restore again. If `CONFIG_ROOT` is known good without it,
 remove the file.
 
+## Reinstalling from nothing
+
+`make reinstall` removes what this VM's install made and installs it again,
+as the gateway's own does for the Pi (`../tools/reinstall.sh`).
+
+1. It validates `.env`, then takes a backup and drills it, and stops before
+   it changes anything if either fails. `FROM=<archive>` uses that archive
+   instead, and `NO_BACKUP=1` takes none.
+2. It asks you to type `reinstall`, then stops the timers and the stack, and
+   removes every `apps-` container and `apps_` volume and network, the
+   stack's units, environment files and target, the schedule's units, the
+   failure counters and `CONFIG_ROOT`, every app's data with it.
+3. It runs `setup.sh` from the start, so every app starts empty, as on a
+   first install. With `RESTORE=1` it then restores the archive over the new
+   install.
+
+It keeps `.env`, the backups, the keys in `/etc/selfhost-apps` beside the
+stack's environment, the firewall, the service account and its images, and
+the packages. A run that stops part way is recorded, and the next refuses
+until it is told what the first started from, which it names: `make reinstall
+FROM=<archive>`, never a backup of what the first left. `make purge` stops
+and removes alone, with no backup: `make backup` first. `YES=1` asks nothing,
+for either. Run in a test host on Debian 13 with Podman 5.4.2, against
+stand-ins for `setup.sh`, the backup and the restore (the personal VM's
+docs/records.md).
+
 ## The copy off the VM
 
 With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` both set
