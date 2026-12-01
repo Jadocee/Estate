@@ -23,7 +23,9 @@
 # differ only in case. The invitation flow and every policy that decides
 # whether one of its stages runs, and the second factor: the stage, that the
 # brand's sign-in flow runs it before it logs anyone in, and that the policies
-# there are upstream's own. Besides the blueprints, it holds Authentik to
+# there are upstream's own. Each name access.yaml keeps by an account no one
+# can sign in as, such as actual-bot: there, and deactivated. Besides the
+# blueprints, it holds Authentik to
 # having recorded its setup, which closes the initial-setup flow, and to its
 # bootstrap blueprint being disabled. That stops the worker applying it on its
 # own, not Authentik's events blueprint applying it on an upgrade that changes
@@ -392,7 +394,7 @@ def declared():
     by_id = {e["id"]: e for e in access if e["id"]}
     apps = {e["attrs"]["provider"][1]: e for e in access
             if e["model"] == "authentik_core.application" and isinstance(e["attrs"].get("provider"), tuple)}
-    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": {}, "retired": []}
+    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": {}, "retired": [], "kept": []}
     # Every file is read for this: an apply of any of them that applies
     # Authentik's bootstrap blueprint makes a missing akadmin again. The
     # instance is looked up by whatever its identifiers say, its path as
@@ -408,6 +410,13 @@ def declared():
         app = apps.get(e["id"])
         if model == "authentik_core.group":
             state["groups"].append(ident["name"])
+        elif model == "authentik_core.user":
+            # A name kept by an account no one can sign in as. A blueprint
+            # makes no one's own account.
+            if attrs.get("is_active") is not False or set(ident) != {"username"}:
+                sys.exit("access.yaml declares the account %s other than deactivated, by its username alone"
+                         % ident.get("username"))
+            state["kept"].append(ident["username"])
         elif model == "authentik_providers_proxy.proxyprovider" and e["state"] == "absent":
             # A route retired: its provider must be gone, and nothing else.
             state["retired"].append(ident["name"])
@@ -441,6 +450,7 @@ def declared():
                 "app": app["identifiers"]["slug"] if app else None,
                 "bindings": bindings(access, by_id, app["id"]) if app else []}
     state["groups"].sort()
+    state["kept"].sort()
     state["parents"] = parents()
 
     enrol = load("enrollment.yaml")
@@ -482,7 +492,8 @@ def declared():
         "not_configured_action": mfa["attrs"].get("not_configured_action"),
         "last_auth_threshold": mfa["attrs"].get("last_auth_threshold"),
         "device_classes": sorted(mfa["attrs"].get("device_classes") or []),
-        "configuration_stages": sorted(label(s, {}) for s in mfa["attrs"].get("configuration_stages") or [])}
+        "configuration_stages": sorted(label(s, {e["id"]: e for e in require if e["id"]})
+                                       for s in mfa["attrs"].get("configuration_stages") or [])}
     brand = next((e for e in require if e["model"] == "authentik_brands.brand"), None)
     state["login"] = {"flow": label(brand["attrs"].get("flow_authentication"), {}) if brand else None}
     # The stage the sign-in page signs a passkey in by, which skips the
@@ -497,7 +508,43 @@ def declared():
         "user_verification": stage["attrs"].get("webauthn_user_verification", "preferred") if stage else None,
         "device_classes": sorted(stage["attrs"].get("device_classes") or []) if stage else None,
         "passwordless_flow": label(ident["attrs"].get("passwordless_flow"), ids)} if ident else None
+    # The stage passkeys are set up through, and what it requires of one.
+    setup = next((e for e in require
+                  if e["model"] == "authentik_stages_authenticator_webauthn.authenticatorwebauthnstage"), None)
+    state["passkey_setup"] = {
+        "name": setup["identifiers"]["name"], "friendly_name": setup["attrs"].get("friendly_name"),
+        "user_verification": setup["attrs"].get("user_verification", "preferred"),
+        "resident_key_requirement": setup["attrs"].get("resident_key_requirement", "preferred")} if setup else None
+    # And the authenticator app's, by the name it is offered under. Upstream's
+    # own blueprint names both, and wherever it applies after this one, as on
+    # a first start, its names stand until this file applies again.
+    app = next((e for e in require if e["model"] == "authentik_stages_authenticator_totp.authenticatortotpstage"), None)
+    state["app_setup"] = {"name": app["identifiers"]["name"],
+                          "friendly_name": app["attrs"].get("friendly_name")} if app else None
+    # The stages this file binds to the sign-in flow itself, the passkey
+    # offer's, each with the policies that decide whether it runs and when
+    # they are judged, in the form LIVE_PY reads them back.
+    keys, flags, own = {}, {}, {}
+    for e in require:
+        target = e["identifiers"].get("target")
+        if e["model"] == "authentik_flows.flowstagebinding" and isinstance(target, tuple) \
+                and target[0] == "find" and target[3] == state["login"]["flow"]:
+            key = "%d %s" % (e["identifiers"]["order"], label(e["identifiers"]["stage"], ids))
+            keys[e["id"]] = key
+            flags[key] = [e["attrs"].get("evaluate_on_plan", True), e["attrs"].get("re_evaluate_policies", False)]
+    for e in require:
+        target = e["identifiers"].get("target")
+        if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) \
+                and target[0] == "ref" and target[1] in keys:
+            own.setdefault(keys[target[1]], []).append(policy(e["identifiers"].get("policy"), ids))
+    state["login"]["own_gates"] = {k: sorted(v) for k, v in own.items()}
+    state["login"]["own_flags"] = flags
     return state
+
+
+def judged(flags):
+    plan, again = flags
+    return " and ".join([w for w, on in (("at the plan", plan), ("as the stage runs", again)) if on] or ["never"])
 
 
 def gate_drift(where, want, have, out, label):
@@ -606,6 +653,11 @@ def compare(want, have, check=False):
                                    "retires" % name))
     for name in sorted(set(want["groups"]) - set(have["groups"])):
         out.append(("access.yaml", "group %s does not exist" % name))
+    for name in want.get("kept") or []:
+        if name not in (have.get("inactive") or []):
+            out.append(("access.yaml", "no deactivated account holds the name %s, so whoever enrols under it, or is "
+                                       "given it, signs in to Actual as the household job, which opens both "
+                                       "partners' budgets" % name))
     # Who inherits from whom decides who passes a group binding as surely as the
     # bindings do: compared for every group a blueprint declares, and judged
     # for the groups the household lands in, whatever the blueprints say.
@@ -726,7 +778,39 @@ def compare(want, have, check=False):
             out.append(("-", "the %s Authentik ships could not be read, so what decides whether its stages run "
                              "is unverified" % wl["flow"]))
         else:
-            gate_drift(wl["flow"], hl["shipped"], hl.get("gates") or {}, out, "require-mfa.yaml")
+            gate_drift(wl["flow"], dict(hl["shipped"], **(wl.get("own_gates") or {})), hl.get("gates") or {}, out,
+                       "require-mfa.yaml")
+        # Judged at the plan, before anyone is known, the offer's policies
+        # would see no one and the stages would never run.
+        for key, want_flags in sorted((wl.get("own_flags") or {}).items()):
+            have_flags = (hl.get("flags") or {}).get(key)
+            if have_flags is None:
+                out.append(("require-mfa.yaml", "%s does not run stage %s" % (wl["flow"], key)))
+            elif have_flags != want_flags:
+                out.append(("require-mfa.yaml", "%s judges stage %s's policies %s, not %s" % (
+                    wl["flow"], key, judged(have_flags), judged(want_flags))))
+    ws = want.get("passkey_setup")
+    if ws:
+        if ws["user_verification"] != "required" or ws["resident_key_requirement"] != "required":
+            out.append(("require-mfa.yaml", "require-mfa.yaml sets up passkeys with user verification %r and a "
+                        "resident key %r, not both 'required': such a passkey could not sign in on its own"
+                        % (ws["user_verification"], ws["resident_key_requirement"])))
+        wa = want.get("app_setup")
+        ha = (have.get("app_setup") or {}).get(wa["name"]) if wa else None
+        if wa and not ha:
+            out.append(("require-mfa.yaml", "there is no %s, the stage an authenticator app is set up through"
+                        % wa["name"]))
+        elif wa and ha["friendly_name"] != wa["friendly_name"]:
+            out.append(("require-mfa.yaml", "%s is offered as %r, not %r"
+                        % (wa["name"], ha["friendly_name"], wa["friendly_name"])))
+        hs = (have.get("passkey_setup") or {}).get(ws["name"])
+        if not hs:
+            out.append(("require-mfa.yaml", "there is no %s, the stage passkeys are set up through" % ws["name"]))
+        else:
+            for key in ("friendly_name", "user_verification", "resident_key_requirement"):
+                if hs[key] != ws[key]:
+                    out.append(("require-mfa.yaml", "%s's %s is %r, not %r"
+                                % (ws["name"], key.replace("_", " "), hs[key], ws[key])))
     # A passkey the sign-in page takes skips the password and the second
     # factor alike (upstream's policies on the default flow, at 2026.8.7), so
     # it counts as both only where it proves the device's PIN or biometric as
@@ -790,6 +874,8 @@ from authentik.policies.models import PolicyBinding
 from authentik.providers.oauth2.models import OAuth2Provider, ScopeMapping
 from authentik.providers.proxy.models import ProxyProvider
 from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
+from authentik.stages.authenticator_totp.models import AuthenticatorTOTPStage
+from authentik.stages.authenticator_webauthn.models import AuthenticatorWebAuthnStage
 from authentik.stages.identification.models import IdentificationStage
 from authentik.stages.invitation.models import InvitationStage
 from authentik.stages.prompt.models import PromptStage
@@ -877,6 +963,8 @@ state = {
     "forward_auth": {}, "oidc": {}, "enrollment": None, "mfa": None,
 }
 akadmin = User.objects.filter(username="akadmin").first()
+# The names access.yaml keeps are compared with these.
+state["inactive"] = sorted(User.objects.filter(is_active=False).values_list("username", flat=True))
 state["setup"] = bool(Setup.get())
 state["akadmin"] = "usable" if akadmin and akadmin.has_usable_password() else ("unusable" if akadmin else None)
 state["bootstrap"] = {"enabled": BlueprintInstance.objects.filter(path="system/bootstrap.yaml", enabled=True).exists()}
@@ -952,6 +1040,7 @@ if login:
         "mfa_first": first is not None and all(first < order for order in logins),
         "gates": gates(login),
         "shipped": shipped("default/flow-default-authentication-flow.yaml"),
+        "flags": {"%d %s" % (b.order, b.stage.name): [b.evaluate_on_plan, b.re_evaluate_policies] for b in bound},
         "identification": [
             {"name": i.name, "passwordless_flow": i.passwordless_flow.slug if i.passwordless_flow else None,
              "passkey": {"stage": i.webauthn_stage.name,
@@ -959,6 +1048,11 @@ if login:
                          "device_classes": sorted(i.webauthn_stage.device_classes)} if i.webauthn_stage else None}
             for i in IdentificationStage.objects.filter(pk__in=[b.stage.pk for b in bound])
             .select_related("webauthn_stage", "passwordless_flow").order_by("name")]})
+state["passkey_setup"] = {
+    s.name: {"friendly_name": s.friendly_name, "user_verification": s.user_verification,
+             "resident_key_requirement": s.resident_key_requirement}
+    for s in AuthenticatorWebAuthnStage.objects.all()}
+state["app_setup"] = {s.name: {"friendly_name": s.friendly_name} for s in AuthenticatorTOTPStage.objects.all()}
 print("STATE=" + json.dumps(state))
 PY
 )"

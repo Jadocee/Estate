@@ -96,6 +96,47 @@ services:
       traefik.http.routers.adguard.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.adguard.loadbalancer.server.port: "3000"
 
+  # AdGuard's look, config/static/adguard/theme/adguard-theme.css, under the
+  # names of AdGuard's own two stylesheets, which scripts/adguard-setup.sh
+  # writes into /var/lib/gateway-adguard-theme beside the file itself, there
+  # from host-prep.sh on. Traefik's adguard-theme router sends those names
+  # here, and to AdGuard whenever this lacks one or does not answer
+  # (config/templates/traefik/dynamic/adguard.yaml.tmpl). busybox's httpd as
+  # nobody, on a read-only root with no capability, from the mounted
+  # directory alone, as security-txt. Its one write, to its tmpfs at each
+  # start, maps .css to text/css.
+  adguard-theme:
+    image: docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+    container_name: gw-adguard-theme
+    restart: unless-stopped
+    user: "65534:65534"
+    command: ["sh", "-c", "echo '.css:text/css; charset=utf-8' > /tmp/httpd.conf && exec httpd -f -v -p 8080 -h /www -c /tmp/httpd.conf"]
+    volumes:
+      - type: bind
+        source: /var/lib/gateway-adguard-theme
+        target: /www
+        read_only: true
+        bind:
+          create_host_path: false
+    # Fixed, where Traefik's adguard-theme service finds it.
+    networks:
+      edge:
+        ipv4_address: 172.28.0.17
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/adguard-theme.css"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+
   # Pushes this AdGuard's rewrites, rules, allowlists, clients and DNS settings
   # to the standby's. Never started by `up`: gateway-standby-sync.timer runs it
   # once through scripts/standby-sync.sh, which decides success, because the

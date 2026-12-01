@@ -7,11 +7,25 @@
 # is commented out here too. This file is the default set rather than the
 # enforced set.
 #
-# Footprint matters on a Pi 4. These nine lists total roughly 65 MB of rule
-# text (measured 2026-09-28, lists grow), and AdGuard holds its rules in memory
-# alongside Authentik (~2 GB) and CrowdSec (~400 MB). HaGeZi's Threat
-# Intelligence Feeds is about 47 MB of that on its own, the single biggest
-# lever if AdGuard's memory use becomes a problem.
+# Footprint matters on a Pi 4. AdGuard v1.0.0 held these eighteen lists as
+# 1,863,123 rules in 381 MiB, from 20 MiB empty (measured 2026-12-01, lists
+# grow), and builds a second engine beside the first at every refresh, beside
+# Authentik (~2 GB) and CrowdSec (~400 MB). The first nine were 1,596,721
+# rules and 303 MiB of that. HaGeZi's Threat Intelligence Feeds is 879,514
+# rules on its own, the single biggest lever if AdGuard's memory use becomes a
+# problem, and Phishing Army the next, at 146,727.
+#
+# The last nine, added 2026-12-01 (docs/decisions.md, the row on them), are
+# AdGuard's own registry's security lists and two of HaGeZi's, each chosen for
+# the domains it blocks that the first nine do not, measured that day against
+# their union: Phishing Army 70,650, HaGeZi's Pop-Up Ads 8,983, ShadowWhisperer's
+# Malware 6,259, Dandelion Sprout's Anti-Malware 4,582, URLHaus 981, HaGeZi's
+# Badware Hoster 546, Stalkerware Indicators 284, NoCoin 149 and the
+# DurableNapkin scam list 72. Left out: HaGeZi's Multi PRO in Multi NORMAL's
+# place, a stricter tier rather than another list, the lists that block whole
+# services a household may use, dynamic DNS, URL shorteners and the most
+# abused top-level domains, and DNS rebinding protection, which HaGeZi warns
+# can catch a household's own names, as *.DOMAIN's rewrite to the Pi is.
 #
 # No browser filter lists. The five uBlock lists this file once carried are
 # gone: AdGuard Home acts only on their network rules and ignores the cosmetic
@@ -41,3 +55,12 @@ HaGeZi's Multi DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blockl
 HaGeZi's DoH/VPN/TOR/Proxy Bypass DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt
 HaGeZi's Fake DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/fake.txt
 HaGeZi's Threat Intelligence Feeds DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
+HaGeZi's Pop-Up Ads DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/popupads.txt
+HaGeZi's Badware Hoster DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/hoster.txt
+Phishing Army	https://adguardteam.github.io/HostlistsRegistry/assets/filter_18.txt
+ShadowWhisperer's Malware List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_42.txt
+Dandelion Sprout's Anti-Malware List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_12.txt
+Malicious URL Blocklist (URLHaus)	https://adguardteam.github.io/HostlistsRegistry/assets/filter_11.txt
+Stalkerware Indicators List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_31.txt
+NoCoin Filter List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_8.txt
+Scam Blocklist by DurableNapkin	https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt

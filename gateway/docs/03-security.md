@@ -500,9 +500,9 @@ per user, and an account created without one never meets it.
 `config/static/authentik/blueprints/require-mfa.yaml` changes that one stage.
 Mounted into the worker at `/blueprints/custom`, it sets
 `default-authentication-mfa-validation` to **force enrolment**: an account with
-no device must register a passkey (WebAuthn) or TOTP before its login
-completes, and every login after presents one. Recovery codes count as a
-device, and are added from each user's own settings.
+no device must set one up before its login completes, offered as **Passkey**
+or **Authenticator app**, and every login after presents one. Recovery codes
+count as a device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
 `chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
@@ -525,22 +525,44 @@ apply restores all but an added policy, which is removed by hand.
 ### Passkeys
 
 A passkey is a WebAuthn credential kept on a phone, a computer or a security
-key, unlocked by its PIN or biometric. Enrolled as the second factor above, it
-can also sign in alone: the sign-in page offers the browser's saved passkeys
-in its username field's autofill, the browser asks for the PIN, face or
-fingerprint, and the account is signed in with no password and no second
-prompt. Upstream's default flow skips both after a passkey, and that counts
-as two factors only because the device proved its user as well as itself, so
-`require-mfa.yaml` gives the page a stage of its own,
+key, unlocked by its PIN or biometric.
+
+**Offered by default, so no one goes looking in their settings.** At
+enrolment the second-factor stage offers **Passkey** first, then
+**Authenticator app**: stages of the gateway's own, `gateway-passkey-setup`,
+which asks the device for a passkey it keeps and for its PIN or biometric,
+and `gateway-app-setup`, a six-digit TOTP. Upstream's own setup stages keep
+their names for each user's settings: renamed, upstream's blueprints put the
+names back at a start (§7at). After any sign-in by password and code, an
+account with no passkey is asked **Sign in with a passkey next time?**, with
+three answers: **Yes, set one up now**, which runs the passkey's setup there
+and then, **Not now, ask me next time**, and **No, and do not ask again**,
+kept in the account's attributes as `gateway_passkey_offer`. The question
+never follows a passkey sign-in, and an account with a passkey is never
+asked. A user who said no can still add one from their settings, and an
+administrator clears the attribute to have them asked again. Three stages on
+the brand's sign-in flow, after the second factor and before the login, each
+run only where its policy passes at that point in the flow.
+`scripts/authentik-blueprints.sh` compares the stages, their policies, and
+that each is judged in the flow, never when the plan is made, and fails a
+setup stage that asks for less. Run on 2026.8.7 with a software
+authenticator, nineteen expectations and four planted faults (§7at).
+
+Enrolled, a passkey can also sign in alone: the sign-in page offers the
+browser's saved passkeys in its username field's autofill, the browser asks for
+the PIN, face or fingerprint, and the account is signed in with no password and
+no second prompt. Upstream's default flow skips both after a passkey, and that
+counts as two factors only because the device proved its user as well as itself,
+so `require-mfa.yaml` gives the page a stage of its own,
 `gateway-passkey-sign-in`, that refuses an assertion without user verification.
 `scripts/authentik-blueprints.sh` holds it there, and fails a page that takes
 passkeys through any other stage, without user verification, or links a
-passwordless flow no blueprint declares, whatever the blueprints say. Tested
-on 2026.8.7 with a software authenticator (docs/records.md, §7as): a passkey
-enrolled at the second-factor stage signed in alone with user verification,
-and was refused without it, "Assertion failed". A passkey without
-discoverable storage, or a security key with no PIN, still serves as the
-second factor after a password.
+passwordless flow no blueprint declares, whatever the blueprints say. Tested on
+2026.8.7 with a software authenticator (docs/records.md, §7as): a passkey
+enrolled at the second-factor stage signed in alone with user verification, and
+was refused without it, "Assertion failed". A passkey without discoverable
+storage, or a security key with no PIN, still serves as the second factor after
+a password.
 
 Two consequences to plan for:
 

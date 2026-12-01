@@ -47,6 +47,7 @@ STEPS=(
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Podman's settings and socket, the OS baseline (scripts/host-prep.sh)"
   "stack|yes|Start the containers, and restart any still running on an older render or config/static file"
+  "adguard|yes|Complete AdGuard's setup wizard from this host, and hold its upstream, rate limit, cache, rewrite and look (scripts/adguard-setup.sh)"
   "authentik|yes|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
   "monitors|yes|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
   "vpn|yes|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
@@ -214,7 +215,7 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw jf hm qu ac gf wl ld kuma value written=0
+  local secret pg csb csf wgpw akpw agpw jf hm qu ac gf wl ld kuma value written=0
   # Nothing below stops on its own failure, and a half-written .env is skipped
   # by the next run, so every failure removes it. An empty
   # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
@@ -230,6 +231,7 @@ LEFT
   csf="$(openssl rand -hex 32)"
   wgpw="$(openssl rand -base64 24 | tr -d '\n')"
   akpw="$(openssl rand -base64 24 | tr -d '\n')"
+  agpw="$(openssl rand -base64 24 | tr -d '\n')"
   jf="$(openssl rand -hex 32)"
   hm="$(openssl rand -hex 32)"
   qu="$(openssl rand -hex 32)"
@@ -240,16 +242,17 @@ LEFT
   kuma="$(openssl rand -base64 24 | tr -d '\n')"
   # On stdin, one per line, by printf, a builtin: in an argument each would
   # be readable from /proc by every local user while python ran.
-  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma" |
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma" |
     python3 -c '
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw, akpw, jf, hm, qu, ac, gf, wl, ld, kuma = sys.stdin.read().split("\n")[:14]
+secret, pg, csb, csf, wgpw, akpw, agpw, jf, hm, qu, ac, gf, wl, ld, kuma = sys.stdin.read().split("\n")[:15]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
                    ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf),
                    ("WG_ADMIN_PASSWORD", wgpw),
                    ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
+                   ("ADGUARD_PASSWORD", agpw),
                    ("JELLYFIN_OIDC_CLIENT_SECRET", jf),
                    ("HOMARR_OIDC_CLIENT_SECRET", hm),
                    ("QUI_OIDC_CLIENT_SECRET", qu),
@@ -261,7 +264,7 @@ for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
     s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
 ' && written=1
-  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma"; do
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
   # And the pair Dozzle and its agents authenticate each other with, by the
@@ -278,11 +281,12 @@ p.write_text(s)
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the fourteen generated secrets and Dozzle's
+    .env created at mode 600, with the fifteen generated secrets and Dozzle's
     certificate pair filled in.
-    Note three of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
-    AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin', and
-    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin'. Three more go into
+    Note four of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
+    AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin',
+    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin', and ADGUARD_PASSWORD
+    is AdGuard's as 'admin', which the adguard step makes. Three more go into
     media/.env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
     as JELLYFIN_SSO_CLIENT_SECRET, HOMARR_OIDC_CLIENT_SECRET as
     HOMARR_SSO_CLIENT_SECRET, and QUI_OIDC_CLIENT_SECRET as
@@ -707,16 +711,29 @@ step_firewall() {
   fi
 }
 
-# Blocklists need AdGuard's admin account, which only exists once the setup
-# wizard has been run, and that is a browser step this script cannot do. So
-# this never fails the install. It either applies them or explains when to.
+# AdGuard's wizard, completed from the host with .env's account, and the
+# settings the estate depends on. An install whose wizard was done by hand
+# and whose .env never named that account is left as it is, with a note:
+# the account cannot be guessed, and AdGuard locks out a host that tries.
+step_adguard() {
+  if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env ||
+     ! grep -qE '^[[:space:]]*ADGUARD_PASSWORD=.' .env; then
+    skip "AdGuard's account is not in .env: put the one its wizard made there as ADGUARD_USER and ADGUARD_PASSWORD, then make adguard"
+    return 0
+  fi
+  run as_root ./scripts/adguard-setup.sh
+}
+
+# Blocklists need AdGuard's admin account, which the adguard step makes on a
+# new install. This never fails the install: it either applies them or
+# explains when to.
 # A reload leaves the blocklists as the owner keeps them and writes only the
 # vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
 step_filters() {
   local args=() what="blocklists and the vacuum's rules"
   [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the vacuum's rules"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
-    skip "AdGuard credentials not in .env: run 'make adguard-filters' after the wizard"
+    skip "AdGuard's account is not in .env: run 'make adguard-filters' once it is"
     return 0
   fi
   if [[ ${DRY_RUN} -eq 1 ]]; then
@@ -734,9 +751,9 @@ step_smoke() {
     return 0
   fi
   # Advisory, not fatal: several of its checks depend on the post-install
-  # wizards in docs/01-install.md, which cannot be automated, so a first run
-  # legitimately fails on AdGuard, which serves no DNS until its wizard is done,
-  # on acme.json, and, as root or where sudo does not ask, on wg-easy's TOTP,
+  # steps in docs/01-install.md, which cannot be automated, so a first run
+  # legitimately fails on acme.json, and, as root or where sudo does not ask,
+  # on wg-easy's TOTP,
   # which needs a code from the operator's authenticator, so no script here
   # turns it on, and which goes on only after the vpn step above. The install
   # has already happened by this point either way.
@@ -802,9 +819,9 @@ Reload complete. What .env also names, and no script here can change:
               gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set; its
               proxy status stays as you leave it. DOMAIN: no address records
               at all, publicly
-  AdGuard     DOMAIN or PI_LAN_IP: the *.<domain> rewrite, and a WG_HOST outside
-              DOMAIN, if peers at home should reach wg0 directly
-              (docs/01-install.md, Changing .env after the install)
+  AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
+              directly (docs/01-install.md, Changing .env after the install).
+              The *.<domain> rewrite follows DOMAIN and PI_LAN_IP by itself
   Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
               media/.env, then its make sso
   Homarr      DOMAIN or HOMARR_OIDC_CLIENT_SECRET: the same value in
@@ -831,36 +848,26 @@ RELOADED
 elif [[ ${status} -eq 0 ]]; then
   cat <<'DONE'
 
-Setup complete. What is not automated, because it needs a browser or a router:
+Setup complete. AdGuard needs nothing by hand: the adguard step completed its
+wizard as 'admin' with ADGUARD_PASSWORD, and set its upstream, rate limit,
+cache, rewrite and look. What is not automated, because it needs a browser or
+a router:
 
-  1. AdGuard   https://dns.<domain>: wizard, admin port 3000, upstream
-               172.28.1.53:53 (Unbound's fixed address; unbound:53 does not
-               resolve), DNS rewrite *.<domain> -> <PI_LAN_IP>, and under DNS
-               settings ratelimit_subnet_len_ipv4 32 and cache_ttl_min 0.
-               It serves no DNS until the wizard is done, so nothing resolves
-               dns.<domain> yet: put "<PI_LAN_IP> dns.<domain>" in your
-               computer's hosts file, or tunnel to it (docs/01-install.md)
-               then: put its account in .env as ADGUARD_USER/ADGUARD_PASSWORD,
-                     make adguard-filters            (default blocklists, and
-                                                      the vacuum's rules)
-                     sudo ./scripts/failover-setup.sh (with failover on: probe
-                                                       names out of the log)
-                     make smoke                      (DNS should pass now)
-  2. Router    docs/05-router.md: the WireGuard forward and nothing else,
+  1. Router    docs/05-router.md: the WireGuard forward and nothing else,
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
-               Change the DNS only after step 1: until then the Pi answers none
-  3. wg-easy   https://vpn.<domain>: log in as admin, open Account,
+               Change the DNS once make smoke's DNS lines pass
+  2. wg-easy   https://vpn.<domain>: log in as admin, open Account,
                Enable Two Factor Authentication, then change the password
                there and leave WG_ADMIN_PASSWORD in .env as it is; sudo make
                smoke and the daily run fail until both are done. After that no
                script can write to it: make reload names any value to set by
                hand (docs/01-install.md)
-  4. Authentik https://auth.<domain>: sign in as akadmin with
+  3. Authentik https://auth.<domain>: sign in as akadmin with
                AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
                routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
-  5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
+  4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both, then make reload; then build
                standby/ on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and

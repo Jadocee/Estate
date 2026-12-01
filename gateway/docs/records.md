@@ -3877,3 +3877,90 @@ page takes passkeys (§5, the rows on each).
 
 Not run: a browser's own passkey autofill, on the Pi, or through the
 gateway's TLS and forward auth.
+
+## 7at. Passkeys offered, AdGuard set up and styled, and the job's name kept: what was run, 2026-12-01
+
+The owner asked whether passkeys could be offered by default without anyone
+opening their settings, for AdGuard to be set up automatically with more
+reputable lists and styled with CSS if possible, and for Actual to be set up
+automatically. Passkeys are now offered at enrolment and after a sign-in by
+password and code, `make reload` completes AdGuard's wizard and holds its
+settings, AdGuard wears the household's liquid glass, and access.yaml keeps
+the name the personal VM's household job holds in Actual (§5, the rows on
+each).
+
+- **Passkeys offered, on 2026.8.7**, the pinned server, worker and Postgres
+  with the fixture's `.env` on a test host's Docker, driven through the flow
+  executor as a browser drives it, with a software authenticator. A first
+  draft renamed upstream's own setup stages, and on a first start upstream's
+  blueprints, applied after the gateway's in whatever order discovery queued
+  them, put back "TOTP Device" once and "WebAuthn device" once after the
+  converge had matched. The gateway now names stages of its own,
+  `gateway-passkey-setup` ("Passkey", a resident key and user verification
+  required) and `gateway-app-setup` ("Authenticator app"), leaving
+  upstream's to each user's settings. The offer's first policies read the
+  prompt's answer flat, where the plan keeps it under `attributes`, and
+  never passed. Read and fixed. Nineteen expectations then held: enrolment
+  offered Passkey and Authenticator app; an app chosen, the offer followed,
+  with now, next time and never; next time kept, and asked again; now asked
+  a resident key and user verification as required; no offer once a passkey
+  existed; a passkey alone signed in, asked no password, code or offer; a
+  passkey chosen at enrolment, and no offer after; never kept, and not asked
+  again.
+- **From the committed blueprints**, as an installed Pi takes them: the new
+  `--check` named ten differences, the two setup stages, the second-factor
+  stage's choices, three offer stages and their policies. The converge
+  applied `require-mfa.yaml`, and the check then matched, but for akadmin's
+  missing device. A policy's code changed was named, and the worker's own
+  file watcher applied it before the converge did. Four faults planted, each
+  named and put back: the first offer stage's policy binding deleted, the
+  third judged when the plan is made, the app's setup stage renamed, and the
+  passkey's user verification preferred.
+- **AdGuard, v1.0.0**, fresh on a test host's Docker: `adguard-setup.sh
+  --check` failed it with its wizard open. The converge completed the
+  wizard, set the upstream, the rate limit and the rewrite, and turned
+  filtering and rewrites on. A second run and `--check` found nothing to do.
+  Its install routes then answered 403 (`preInstallHandler`, read). Six
+  faults planted through its API, each named and put back: the upstream, the
+  rate limit, optimistic caching on, filtering off, rewrites off and a second
+  `*.<domain>` rewrite.
+- **AdGuard's look.** v1.0.0's interface names its classes anew at each
+  build and sets 224 design tokens, its dark theme `data-theme` on `<html>`.
+  The theme sets tokens and the page alone. Traefik v3.8.0 sent
+  `/main.<hash>.css` and `/login.<hash>.css` to `gw-adguard-theme`, whose
+  file imports AdGuard's own from the same address with `?original`: themed
+  at a held name, AdGuard's own at a name the theme lacked, AdGuard's own
+  with the theme stopped (the first request after the dial timed out, the
+  rest at once by the health check), and themed again after a restart. A
+  first design rewrote the path to a fixed file, and with the theme down
+  AdGuard answered 401 for the rewritten path: replaced. `/control/install/*`
+  answered 418. Rendered in Chromium, light and dark: the dashboard, the
+  sign-in page, the blocklists and the rewrites, every request answered.
+  `adguard-setup.sh` wrote the theme under both names, and `--check` named an
+  old release's name and an edited copy, which the converge put back.
+- **The lists, measured.** The nine before held 1,356,184 domains between
+  them. Each of the nine added, with the domains it brought beyond those:
+  Phishing Army 70,650, HaGeZi's Pop-Up Ads 8,983, ShadowWhisperer's Malware
+  6,259, Dandelion Sprout's Anti-Malware 4,582, URLHaus 981, HaGeZi's Badware
+  Hoster 546, the Stalkerware Indicators 284, NoCoin 149 and DurableNapkin's
+  scam list 72. HaGeZi's Multi PRO would bring 34,094 more, weighed and left
+  out (filters.tsv). Loaded into the pinned AdGuard as local files: empty,
+  19.7 MiB, the nine before, 1,596,721 rules and 302.6 MiB, all eighteen,
+  1,863,123 rules and 380.9 MiB. Each new list loaded.
+- **The household job's name, actual-bot, kept**, on the same Authentik from
+  the committed blueprints: the new `--check` named it held by no
+  deactivated account, and the converge applied `access.yaml`, on its second
+  try, a worker task having held the same rows. The account then stood
+  deactivated, in no group and with no usable password, and a second account
+  under the name was refused by the database. The invitation flow's
+  username prompt refuses a name held (`username_field_validator`, read).
+  Planted: the account activated, named by `--check`, and deactivated by the
+  converge.
+- **`validate.sh`**, every directory's checks, as §7as ran them: the
+  second-factor check read only `!Find` and now reads `!KeyOf` as well, and
+  the two new routers wanted monitors and the theme server a Homepage tile.
+  Each fixed, and every check passed.
+
+Not run: a browser's own passkey prompt, AdGuard on the Pi with its DNS
+answering clients, the lists' effect on a household's browsing, and the
+blueprints on the Pi itself.

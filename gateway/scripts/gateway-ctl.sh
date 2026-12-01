@@ -316,7 +316,8 @@ remove_all() {
   as_root rm -f /etc/logrotate.d/gateway-traefik
   as_root systemctl daemon-reload
   as_root systemctl reset-failed 'gateway-*' 2>/dev/null || true
-  as_root rm -rf /var/lib/gateway-alert /var/lib/gateway-heartbeat /var/lib/gateway-smoke
+  as_root rm -rf /var/lib/gateway-alert /var/lib/gateway-heartbeat /var/lib/gateway-smoke \
+    /var/lib/gateway-adguard-theme
   as_root find "${ROOT}/config/rendered" -mindepth 1 ! -type d ! -name .gitkeep -delete
   as_root find "${ROOT}/config/rendered" -mindepth 1 -type d -empty -delete
   note "${units} unit files and links removed"
@@ -343,7 +344,7 @@ leftovers() {
 
 REMOVED_LIST="every gw- container and gw_ network, every gw_ volume not kept
             below, the stack's units, the schedule's units, the failure
-            counters and the rendered configuration"
+            counters, the rendered configuration and AdGuard's theme"
 KEPT_LIST=".env, the backups in ${DEST}, $([[ ${ACME} -eq 1 ]] || echo "gw_traefik_acme, ")the
             firewall and the network units, the standby sync's record with the LAN
             inventory's baseline and the geoblock's list, the images, and the
@@ -351,8 +352,9 @@ KEPT_LIST=".env, the backups in ${DEST}, $([[ ${ACME} -eq 1 ]] || echo "gw_traef
 LOST_LIST="WireGuard's peers, so each device needs a new configuration.
             Authentik's accounts, so a new install gives each person a new
             identity in every app that signs in through it. AdGuard's
-            settings, so its wizard is done again. CrowdSec's decisions,
-            Uptime Kuma's history and the log archive"
+            clients, custom rules and lists added by hand, its settings and
+            blocklists coming back as setup.sh declares them. CrowdSec's
+            decisions, Uptime Kuma's history and the log archive"
 
 do_purge() {
   preconditions
@@ -554,9 +556,9 @@ PLAN
     cat <<'DONE'
 Reinstalled from nothing. Besides setup.sh's list above:
 
-  - give AdGuard's wizard the account .env names as ADGUARD_USER and
-    ADGUARD_PASSWORD, so make adguard-filters and the standby sync go on
-    as they were
+  - AdGuard's wizard was completed with the account .env names, its
+    settings and look set, and its default blocklists added again, so the
+    standby sync goes on as it was
   - every WireGuard device imports a new configuration: wg-easy has new keys
   - Authentik has akadmin alone: make invite brings each person back
 DONE

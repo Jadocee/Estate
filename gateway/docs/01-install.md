@@ -29,6 +29,7 @@ root, and every later command as you could not read it.
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key. Without one, password logins stay on and `make smoke` fails |
 | `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
+| `adguard` | yes | completes AdGuard's setup wizard from the host, with `ADGUARD_USER` and the `ADGUARD_PASSWORD` the `env` step generates, at AdGuard's own address, where nothing else reaches it, then holds the settings the gateway depends on: the upstream, the rate limit, the cache, the `*.${DOMAIN}` rewrite, filtering and rewrites on, and the household's look (`adguard-setup.sh`, and `make adguard` alone) |
 | `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
 | `monitors` | yes | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
@@ -36,7 +37,7 @@ root, and every later command as you could not read it.
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is, and the WireGuard geoblock's list once `GEO_ALLOW` is, loading the first now ([03-security.md](03-security.md#geoblocking-wireguard)) |
-| `filters` | no | the default AdGuard blocklists, once AdGuard's wizard is done |
+| `filters` | no | the default AdGuard blocklists, eighteen of them |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
 
 The first run stops after `env`, because the values only you know (domain,
@@ -77,9 +78,8 @@ Pi Zero 2 W running standby/.
 [07-standby.md](07-standby.md) §8 turns failover on before building it: this
 Pi then holds `DNS_VIP` alone until the standby answers, and `make smoke` says
 "no standby". With `ADGUARD_USER` and `ADGUARD_PASSWORD` set, `failover-setup.sh` also
-keeps keepalived's probe names out of AdGuard's query log and statistics. On a
-fresh install AdGuard's wizard has not run yet, so that part is left as a note
-rather than failing the step. Run `make failover` again after the wizard.
+keeps keepalived's probe names out of AdGuard's query log and statistics, the
+`adguard` step having completed AdGuard's wizard first.
 
 **The Proxmox host is optional too, and absent from `.env.example`.** With
 `PROXMOX_HOST`, each `VM_*_HOST`, `DMZ_WEB_HOST` and `DMZ_API_HOST` empty,
@@ -499,11 +499,10 @@ run from one takes the pasted values too, and expects the peer's answers: 403
 from the recovery tools, and the forward-auth redirect only inside
 `WG_ADMIN_SUBNET`.
 
-A first run legitimately fails on AdGuard, which serves no DNS at all until
-its setup wizard is done, on `acme.json`, on wg-easy's password, which only
-the operator changes, and, run as root or where sudo does not ask, on
+A first run legitimately fails on `acme.json`, on wg-easy's password, which
+only the operator changes, and, run as root or where sudo does not ask, on
 wg-easy's TOTP, which needs a code from the operator's authenticator and so
-no script here turns on. All four depend on the post-install steps below: run
+no script here turns on. All three depend on the post-install steps below: run
 it again once those are done. `make setup` runs it last and treats the result
 as advisory for the same reason.
 
@@ -758,9 +757,10 @@ holds and the blueprints do not is lost. WireGuard's peers go, each device then
 needing a new configuration, since wg-easy starts with new keys. Authentik's
 accounts go, and with them the identity each app that signs in through it knew a
 person by, since a new Authentik gives every account a new OpenID subject
-(`make invite` brings people back). AdGuard's settings go, its wizard to be done
-again, best with the account `.env` already names as `ADGUARD_USER` and
-`ADGUARD_PASSWORD`. CrowdSec's decisions go too. Uptime Kuma's history and the
+(`make invite` brings people back). AdGuard's own settings go, and the
+`adguard` step makes them again, the wizard included, with the account `.env`
+names. Its query log and statistics do not come back. CrowdSec's decisions go
+too. Uptime Kuma's history and the
 log archive are in no backup, and start again either way.
 
 **`RESTORE=1` keeps them.** After the removal it runs `host-prep.sh`, then
@@ -797,8 +797,8 @@ rendered configuration.
 With failover on, the standby answers the LAN from the stop until this Pi's
 AdGuard answers again with its rewrite. The standby sync pushes nothing
 before then, since it holds a push while this Pi's AdGuard fails its own
-probe, and afterwards it mirrors this AdGuard's settings to the standby: so,
-after a reinstall from nothing, finish AdGuard's wizard and settings first.
+probe, and afterwards it mirrors this AdGuard's settings to the standby,
+which the reinstall's `adguard` step has made again by then.
 With failover off, the LAN has no DNS from the stop until AdGuard answers.
 
 **A reinstall stopped part way** prints how to run it again, and records it
@@ -1372,61 +1372,49 @@ ahead of the code.
 
 ## Post-install
 
-1. **AdGuard**: run its setup wizard first. Until it is done AdGuard serves
-   no DNS at all: nothing answers on `${PI_LAN_IP}:53`, its log lists only the
-   container's own addresses on port 3000, and `make smoke` says the wizard
-   is pending. So nothing resolves `dns.<domain>` yet. Reach it one of two
-   ways:
-
-   - add `<PI_LAN_IP> dns.<domain>` to the hosts file of the computer you are
-     using (`/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts`), browse
-     `https://dns.<domain>`, and remove the line once the rewrite below is in
-     place.
-   - or skip Traefik with an SSH tunnel to the container, then browse
-     `http://localhost:3000`:
-
-     ```bash
-     ssh -L 3000:172.28.1.10:3000 <user>@<PI_LAN_IP>   # on your computer: AdGuard's fixed address on gw_dns
-     ```
-
-   In the wizard, keep the admin web interface on **All interfaces, port
-   3000**, which the stack makes its suggestion (Traefik, the healthcheck and
-   every script use 3000), and DNS on **All interfaces, port 53**. Then, in its
-   DNS settings:
+1. **AdGuard**: nothing to do. The `adguard` step completed its setup wizard
+   from the host, at AdGuard's own address on `gw_dns`, with the account
+   `.env` names as `ADGUARD_USER`, `admin` unless you chose another, and the
+   `ADGUARD_PASSWORD` the `env` step generated. Sign in with them at
+   `https://dns.<domain>`. While the wizard was open, Traefik answered
+   `https://dns.<domain>/control/install` with 418 to everyone, so no one
+   else could complete it first, and AdGuard refuses those addresses itself
+   once it is done. The step also set what the gateway depends on, and `make
+   adguard` puts each back, `make adguard CHECK=1` and `make smoke` saying
+   what differs:
 
    - **upstream DNS server `172.28.1.53:53`**, Unbound's fixed address on
-     `gw_dns`. Not `unbound:53`, which these instructions used to give: AdGuard
-     resolves an upstream *name* through its bootstrap servers, Cloudflare's
-     by default from v1.0.0 (Quad9's before), never through its container's
-     resolvers, and no network here has a name service, so the service name
-     does not resolve (AGENTS.md §5). The standby's
-     Unbound has the same address, so the value is right there too when the
-     sync copies it.
+     `gw_dns`. Not `unbound:53`: AdGuard resolves an upstream *name* through
+     its bootstrap servers, Cloudflare's by default from v1.0.0, never
+     through its container's resolvers, and no network here has a name
+     service (AGENTS.md §5). The standby's Unbound has the same address, so
+     the value is right there too when the sync copies it.
    - **`ratelimit_subnet_len_ipv4` 32**, the IPv4 prefix length AdGuard's rate
      limit counts by. At the default of 24, every device on the LAN shares one
      budget of 20 queries a second.
    - **`cache_ttl_min` 0**, the minimum-TTL override, with optimistic caching
-     left off. keepalived's Unbound probe is a TTL-0 record, and either
-     setting would let AdGuard answer it from cache after Unbound had died.
+     off. keepalived's Unbound probe is a TTL-0 record, and either setting
+     would let AdGuard answer it from cache after Unbound had died.
+   - **The rewrite `*.<domain>` -> `<PI_LAN_IP>`**, and rewrites and filtering
+     on.
+   - **The household's look**: the liquid glass of the admin dashboard,
+     light or dark as AdGuard's own setting is, served at the addresses of
+     AdGuard's own stylesheets by `gw-adguard-theme`. When an update of
+     AdGuard renames them, or that server stops, AdGuard looks as it ships
+     until `make adguard` writes the theme under the new names (AGENTS.md
+     §5, the row on AdGuard's look).
 
-   Add the DNS rewrite `*.<domain>` -> `<PI_LAN_IP>`. Then put the account the
-   wizard created in `.env` as `ADGUARD_USER` and `ADGUARD_PASSWORD` (never
-   with a `$`) and run:
+   The `filters` step then added the blocklists, as `make adguard-filters`
+   does.
 
-   ```bash
-   make adguard-filters                # the default blocklists, and the vacuum's rules once IOT_VACUUM_HOST names it (09-iot.md §8.3)
-   sudo ./scripts/failover-setup.sh    # with failover on: keeps keepalived's probe names out of the query log and statistics
-   make smoke                          # its DNS lines should pass now
-   ```
-
-   If AdGuard refuses that account (`make adguard-filters` says it is not the
-   account the wizard created, and `make smoke` reads 401), `.env` holds
-   another than AdGuard does: a typo, or the account of an earlier install
-   whose `gw_adguard_conf` volume this one kept. Correct `.env` rather than
-   retrying, since AdGuard refuses this Pi for 15 minutes after five failed
-   logins. A forgotten password is set anew in AdGuard's own file, which keeps
-   each account as a name and a bcrypt hash (`users` in `AdGuardHome.yaml`,
-   `internal/home/auth.go` at v1.0.0):
+   If AdGuard refuses that account (`make adguard` says so, and `make smoke`
+   reads 401), `.env` holds another than AdGuard does: a typo, or the account of
+   an earlier install whose `gw_adguard_conf` volume this one kept, or one made
+   in the wizard by hand before the `adguard` step existed. Correct `.env`
+   rather than retrying, since AdGuard refuses this Pi for 15 minutes after five
+   failed logins. A forgotten password is set anew in AdGuard's own file, which
+   keeps each account as a name and a bcrypt hash (`users` in
+   `AdGuardHome.yaml`, `internal/home/auth.go` at v1.0.0):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd
@@ -1436,10 +1424,9 @@ ahead of the code.
    sudo systemctl start gw-adguardhome
    ```
 
-   Then put the same account in `.env` and run the three commands above.
-
-   Only then point the router at the Pi (step 2). A device that takes the Pi
-   as its resolver before the wizard is done has no DNS at all.
+   Then put the same account in `.env` and run `make adguard`, then `make
+   adguard-filters`, `sudo ./scripts/failover-setup.sh` with failover on, and
+   `make smoke`.
 
    These are the Pi's settings to own. The standby sync copies them, together
    with the rewrite, the custom rules, the allowlists and the clients, to the
@@ -1460,13 +1447,17 @@ ahead of the code.
    rebuild. Without them the script prompts. None of these lists reaches the
    standby, which owns a lean set of its own.
 
-   AdGuard holds its rules in memory, and these nine lists total roughly
-   65 MB of rule text: about 47 MB of which is HaGeZi's Threat Intelligence
-   Feeds. There are no browser filter lists: the uBlock lists were dropped,
-   since AdGuard ignores their cosmetic rules. An AdGuard that already took
-   them keeps them until you delete them in Filters, DNS blocklists.
-   On an 8 GB Pi alongside Authentik that is comfortable. On 4 GB, comment out
-   TIF first and watch the container's memory before adding it back.
+   AdGuard holds its rules in memory: the eighteen lists were 1,863,123
+   rules in 381 MiB on v1.0.0, from 20 MiB empty, and it builds a second
+   engine beside the first at each refresh. HaGeZi's Threat Intelligence
+   Feeds is 879,514 of those rules on its own. The nine added on 2026-12-01
+   block malware, phishing, scams, stalkerware, cryptominers and pop-ups, each
+   chosen for what the first nine missed (`filters.tsv` gives the counts).
+   There are no browser filter lists: the uBlock lists were dropped, since
+   AdGuard ignores their cosmetic rules. An AdGuard that already took them
+   keeps them until you delete them in Filters, DNS blocklists. On an 8 GB
+   Pi alongside Authentik that is comfortable. On 4 GB, comment out TIF first
+   and watch the container's memory before adding it back.
 2. **Router**: forward UDP `${WG_PORT}` to the Pi and nothing else, and
    advertise `${PI_LAN_IP}` as the *only* DNS server (`${DNS_VIP}` alone
    once failover is on), but only after step 1's `make smoke` shows AdGuard

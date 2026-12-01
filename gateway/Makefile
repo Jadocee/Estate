@@ -4,7 +4,7 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
-        backup-push backup-verify check-tags cache-report schedule adguard-filters vacuum-report smoke client-env \
+        backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
         ban unban decisions dmz bouncer clean invite monitors \
         failover handover reclaim failover-status standby-sync geo secret-files renovate-key
@@ -81,6 +81,9 @@ logs: ## Follow every container's logs in the journal
 
 ps: ## Each unit's state and its container's, health included
 	@$(STACK) ps
+
+adguard: ## Complete AdGuard's wizard if open, and hold its upstream, rate limit, cache, rewrite and look (CHECK=1 compares only)
+	@sudo ./scripts/adguard-setup.sh $(if $(filter 1,$(CHECK)),--check)
 
 adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the vacuum's rules
 	@./scripts/adguard-filters.sh

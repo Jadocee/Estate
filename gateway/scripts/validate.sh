@@ -5263,7 +5263,8 @@ else:
     elif attrs["last_auth_threshold"] != "seconds=0":
         problems.append("last_auth_threshold is %r, not 'seconds=0': a browser that presented a second factor "
                         "within it signs in without one" % attrs["last_auth_threshold"])
-    found = [s for s in attrs.get("configuration_stages") or [] if isinstance(s, tuple) and s[0] == "Find"]
+    # A stage found by name, or declared in this file and named by KeyOf.
+    found = [s for s in attrs.get("configuration_stages") or [] if isinstance(s, tuple) and s[0] in ("Find", "KeyOf")]
     if not found:
         problems.append("no configuration stage is named, and Authentik refuses 'configure' without one")
     if not {"webauthn", "totp"} & set(attrs.get("device_classes") or []):

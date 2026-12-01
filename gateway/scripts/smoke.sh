@@ -258,9 +258,9 @@ if [[ -n "${agh_ip}" ]] && need curl &&
 fi
 
 if [[ ${agh_wizard} -eq 1 ]]; then
-  bad "AdGuard's setup wizard has not been run, so it serves no DNS: nothing answers on ${PI_LAN_IP}:53"
-  printf '      until it is done. Run it at https://dns.%s (docs/01-install.md, Post-install), and\n' "${DOMAIN}"
-  printf '      point the router at this Pi only after that. The DNS checks below wait for it.\n'
+  bad "AdGuard's setup wizard is still open, so it serves no DNS and whoever posts it first owns it: nothing"
+  printf '      answers on %s:53 until make adguard completes it from this host with .env'"'"'s account\n' "${PI_LAN_IP}"
+  printf '      (docs/01-install.md, Post-install). The DNS checks below wait for it.\n'
 elif need dig; then
   ask example.com "${PI_LAN_IP}"; rc=$?; public="${dns_addr}"
   if [[ ${rc} -eq 9 ]]; then
@@ -719,8 +719,19 @@ AGHPY
         esac
       done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
       if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}" ]]; then
-        bad "AdGuard: the vacuum's rules were not checked - ./scripts/adguard-filters.sh --check says why"
+        bad "AdGuard: the vacuum's rules were not checked: ./scripts/adguard-filters.sh --check says why"
       fi
+      # Its look, under the names of the release it runs, which make adguard
+      # writes again after an update (scripts/adguard-setup.sh). The settings
+      # it also holds are judged above.
+      said=0
+      while IFS= read -r line; do
+        case "${line}" in
+          OK*theme*)   pass "${line#OK    }"; said=1 ;;
+          FAIL*theme*) bad "${line#FAIL  }"; said=1 ;;
+        esac
+      done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-setup.sh --check 2>&1)
+      [[ ${said} -eq 1 ]] || bad "AdGuard's theme was not checked: ./scripts/adguard-setup.sh --check says why"
     fi
     rm -rf "${agh_dir}"
   fi

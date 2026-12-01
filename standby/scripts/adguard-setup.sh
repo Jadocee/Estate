@@ -6,8 +6,9 @@
 # The gateway's AGENTS.md (§5, the row on configuring AdGuard through the API)
 # once called the wizard "a browser step nothing here can automate". At
 # v1.0.0 it is one unauthenticated POST, /control/install/configure, which
-# exists only until the first account is made. Here it is automated because it
-# has to be: this host publishes AdGuard's port 3000 on the LAN, and whoever
+# exists only until the first account is made, and since 2026-12-01 the Pi's
+# own adguard-setup.sh makes it too. Here it is automated because it has to
+# be: this host publishes AdGuard's port 3000 on the LAN, and whoever
 # posts first owns the resolver. The firewall comes first (standby.nft forwards
 # nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
 # script claims the wizard from the host itself, at STANDBY_LAN_IP:3000, since

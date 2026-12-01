@@ -1,12 +1,13 @@
 # Every Authentik login presents a second factor. The default authentication
 # flow's MFA stage waves through anyone who has none. This makes them enrol a
-# passkey or TOTP at their next login instead, and lets a passkey that proves
-# its device's PIN or biometric sign in alone, as both. The worker applies it
-# when it first finds it and whenever this file changes, not otherwise, so an
-# edit to the stage in Authentik's UI stands until then. make smoke reads back
-# the live stage, the flow that runs it, the policies that decide whether it
-# runs and the brand that picks the flow, and names the command that applies
-# it again.
+# passkey or an authenticator app at their next login instead, offers a
+# passkey to anyone who then signs in without one, and lets a passkey, which
+# proves its device's PIN or biometric, sign in alone, as both. The worker
+# applies it when it first finds it and whenever this file changes, not
+# otherwise, so an edit in Authentik's UI stands until then. make smoke reads
+# back the live stages, the flow that runs them, the policies that decide
+# whether each runs and the brand that picks the flow, and names the command
+# that applies it again.
 version: 1
 metadata:
   name: Gateway - Require a second factor
@@ -31,6 +32,30 @@ entries:
       identifiers:
         name: Default - Static MFA setup flow
       required: true
+  # What someone with no second factor yet is offered, at the invitation's
+  # enrolment and at any sign-in: a passkey, or an authenticator app. Stages
+  # of the gateway's own, named for what each is, which upstream's blueprints
+  # never touch: they assert their own stages' names whenever they apply, as
+  # on a first start (docs/records.md §7at). A user's own settings enrol
+  # through upstream's stages still. The passkey is made discoverable and
+  # verifies its user, the device's PIN or biometric, so that it signs in on
+  # its own from the sign-in page (below). A security key with no PIN takes
+  # the app instead.
+  - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+    id: passkey-setup
+    identifiers:
+      name: gateway-passkey-setup
+    attrs:
+      friendly_name: Passkey
+      user_verification: required
+      resident_key_requirement: required
+  - model: authentik_stages_authenticator_totp.authenticatortotpstage
+    id: app-setup
+    identifiers:
+      name: gateway-app-setup
+    attrs:
+      friendly_name: Authenticator app
+      digits: 6
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
     identifiers:
       name: default-authentication-mfa-validation
@@ -47,15 +72,125 @@ entries:
         - totp
         - static
       configuration_stages:
-        - !Find [authentik_stages_authenticator_webauthn.authenticatorwebauthnstage, [name, default-authenticator-webauthn-setup]]
-        - !Find [authentik_stages_authenticator_totp.authenticatortotpstage, [name, default-authenticator-totp-setup]]
+        - !KeyOf passkey-setup
+        - !KeyOf app-setup
+  # And to everyone who signs in by password and second factor and has no
+  # passkey: once their second factor is in, the sign-in asks whether to set
+  # one up now, at the next sign-in, or never, and remembers a never in the
+  # account's attributes. Bound after the second factor and before the login,
+  # each judged as its turn comes, for the person signing in.
+  - model: authentik_policies_expression.expressionpolicy
+    id: offer-due
+    identifiers:
+      name: gateway-passkey-offer-due
+    attrs:
+      expression: |
+        from authentik.stages.authenticator_webauthn.models import WebAuthnDevice
+
+        if request.context.get("auth_method") == "auth_webauthn_pwl":
+            return False
+        user = request.user
+        if not getattr(user, "pk", None) or user.attributes.get("gateway_passkey_offer") == "never":
+            return False
+        return not WebAuthnDevice.objects.filter(user=user).exists()
+  - model: authentik_policies_expression.expressionpolicy
+    id: offer-answered
+    identifiers:
+      name: gateway-passkey-offer-answered
+    attrs:
+      expression: |
+        return "gateway_passkey_offer" in (request.context.get("prompt_data") or {}).get("attributes", {})
+  - model: authentik_policies_expression.expressionpolicy
+    id: offer-accepted
+    identifiers:
+      name: gateway-passkey-offer-accepted
+    attrs:
+      expression: |
+        return (request.context.get("prompt_data") or {}).get("attributes", {}).get("gateway_passkey_offer") == "now"
+  - model: authentik_stages_prompt.prompt
+    id: offer-choice
+    identifiers:
+      name: gateway-passkey-offer-choice
+    attrs:
+      field_key: attributes.gateway_passkey_offer
+      label: Sign in with a passkey next time?
+      type: radio-button-group
+      required: true
+      placeholder_expression: true
+      placeholder: |
+        return [
+            {"value": "now", "label": "Yes, set one up now"},
+            {"value": "later", "label": "Not now, ask me next time"},
+            {"value": "never", "label": "No, and do not ask again"},
+        ]
+      initial_value: now
+      sub_text: A passkey signs you in with this device's fingerprint, face or PIN, with no password or code to type.
+      order: 0
+  - model: authentik_stages_prompt.promptstage
+    id: offer
+    identifiers:
+      name: gateway-passkey-offer
+    attrs:
+      fields:
+        - !KeyOf offer-choice
+  # Writes the answer, and nothing else: no other stage of this flow prompts.
+  # The prompt keeps a field named attributes.<key> under attributes, by
+  # <key>, which is where the policies above read it and this writes from.
+  - model: authentik_stages_user_write.userwritestage
+    id: offer-write
+    identifiers:
+      name: gateway-passkey-offer-write
+    attrs:
+      user_creation_mode: never_create
+  - model: authentik_flows.flowstagebinding
+    id: offer-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf offer
+      order: 40
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf offer-binding
+      policy: !KeyOf offer-due
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    id: offer-write-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf offer-write
+      order: 41
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf offer-write-binding
+      policy: !KeyOf offer-answered
+      order: 0
+  - model: authentik_flows.flowstagebinding
+    id: offer-setup-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf passkey-setup
+      order: 42
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf offer-setup-binding
+      policy: !KeyOf offer-accepted
+      order: 0
   # Passkeys as a first factor: the sign-in page offers the browser's saved
   # passkeys in its username field's autofill, and one that signs in skips
   # the password and the second factor, as upstream's own policies on the
   # default flow skip both after a passkey (2026.8.7). It stands for both only
   # with user verification, the device's PIN or biometric, which this stage
-  # therefore requires, and make smoke holds there. A passkey enrolled
-  # above, or a security key with no PIN, still serves as a second factor.
+  # therefore requires, and make smoke holds there. A security key enrolled
+  # before the setup above required a PIN still serves as a second factor.
   - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
     id: passkey
     identifiers:

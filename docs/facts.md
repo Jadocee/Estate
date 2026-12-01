@@ -9,8 +9,9 @@ so it is never stale.
 
 | Directory | Service | Image | Tag | Digest | Profiles | Pinned at |
 |---|---|---|---|---|---|---|
+| gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/dns.yaml:109 |
 | gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.0` | `sha256:f00a586f0d1c` | always | gateway/stacks/dns.yaml:37 |
-| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.1` | `sha256:2dc30eedebf0` | standby-sync | gateway/stacks/dns.yaml:118 |
+| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.1` | `sha256:2dc30eedebf0` | standby-sync | gateway/stacks/dns.yaml:159 |
 | gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:0115267ab5a5` | always | gateway/stacks/identity.yaml:6 |
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:50 |
 | gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:127 |
@@ -138,10 +139,10 @@ unattended-upgrades brings it.
 
 | Directory | Services pulled | Services built here |
 |---|---|---|
-| gateway | 19 | 1 |
+| gateway | 20 | 1 |
 | standby | 2 | 0 |
 | media | 20 | 5 |
 | apps | 3 | 4 |
 | personal | 10 | 3 |
 | renovate | 1 | 0 |
-| all | 55 | 13 |
+| all | 56 | 13 |

@@ -1,0 +1,70 @@
+# AdGuard's routes beside the one its labels give it (stacks/dns.yaml).
+#
+# Its setup wizard is refused to everyone: scripts/adguard-setup.sh completes
+# it from the host, at AdGuard's own address on gw_dns, and while it is open
+# whoever posts it first owns the resolver. noop@internal answers 418.
+#
+# Its two stylesheets, /main.<hash>.css and /login.<hash>.css, go to
+# gw-adguard-theme, which holds the household's look under the names of the
+# current release's (adguard-setup.sh writes them), and to AdGuard itself
+# whenever the theme server lacks one, as after an update of AdGuard, or does
+# not answer: the failover takes any 4xx or 5xx from it (Traefik v3.7, pull
+# request 12596) as its health check takes it down. Never by a rewritten
+# path, which the fallback would then be asked for too. The theme's first
+# line asks for AdGuard's own at the same address with ?original, which this
+# router leaves to AdGuard's.
+#
+# Both below recovery-refused's 500, which refuses the VMs dns.<domain>
+# whatever the path, and above AdGuard's label router, whose priority is the
+# length of its rule.
+http:
+  routers:
+    adguard-install-refused:
+      rule: 'Host(`dns.${DOMAIN}`) && PathPrefix(`/control/install`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-recovery
+      priority: 400
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+    adguard-theme:
+      rule: 'Host(`dns.${DOMAIN}`) && PathRegexp(`^/(main|login)\.[0-9a-f]+\.css$`) && !QueryRegexp(`original`, `.*`)'
+      entryPoints:
+        - websecure
+      service: adguard-theme-or-own
+      middlewares:
+        - chain-recovery
+      priority: 400
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    adguard-theme-or-own:
+      failover:
+        service: adguard-theme
+        fallback: adguard-own
+        errors:
+          status:
+            - "400-599"
+    adguard-theme:
+      loadBalancer:
+        servers:
+          - url: 'http://172.28.0.17:8080'
+        healthCheck:
+          path: /adguard-theme.css
+          interval: 10s
+          timeout: 3s
+    adguard-own:
+      loadBalancer:
+        servers:
+          - url: 'http://172.28.0.12:3000'

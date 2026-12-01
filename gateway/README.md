@@ -275,7 +275,7 @@ matches the resolved address.
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
-│   │   ├── adguard/          default DNS blocklists, one per line
+│   │   ├── adguard/          default DNS blocklists, one per line, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
 │   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1, and the dashboard's and Dozzle's policies
@@ -313,6 +313,7 @@ matches the resolved address.
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
+│   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
 │   ├── adguard-filters.sh    apply the default blocklists, idempotently, and the vacuum's rules
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
@@ -373,7 +374,7 @@ directory has no `.env`.
 | Document | Covers |
 |---|---|
 | [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps: read before changing anything |
-| [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
+| [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install steps, backup and restore |
 | [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, security.txt, forward auth, logging |
 | [docs/04-services.md](docs/04-services.md) | Proxmox backends, and what the gateway expects of the media, apps and personal VMs |

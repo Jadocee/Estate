@@ -140,6 +140,20 @@ chown 1000:1000 "${authentik_media}"
 # gw_dashboard_updates, until gateway-updates-summary.timer writes it.
 "${ROOT}/scripts/updates-summary.sh" --seed
 
+# AdGuard's look (stacks/dns.yaml, adguard-theme): the directory
+# gw-adguard-theme serves, which it binds with create_host_path off, holding
+# the theme under its own name, which its health check asks for. Root's,
+# readable by all, since busybox serves it as nobody. adguard-setup.sh adds
+# it under the names of AdGuard's two stylesheets once AdGuard answers.
+# Replaced by a rename, and only when it differs.
+theme_dir=/var/lib/gateway-adguard-theme
+install -d -o root -g root -m 0755 "${theme_dir}"
+if ! cmp -s "${ROOT}/config/static/adguard/theme/adguard-theme.css" "${theme_dir}/adguard-theme.css"; then
+  install -o root -g root -m 0644 "${ROOT}/config/static/adguard/theme/adguard-theme.css" \
+    "${theme_dir}/.adguard-theme.css.new"
+  mv -f "${theme_dir}/.adguard-theme.css.new" "${theme_dir}/adguard-theme.css"
+fi
+
 # The pair Dozzle and its agents authenticate each other with
 # (scripts/dozzle-pair.sh), from .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY,
 # each the base64 of its DER, written out as PEM where stacks/observability.yaml

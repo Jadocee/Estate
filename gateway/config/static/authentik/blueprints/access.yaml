@@ -691,6 +691,16 @@ entries:
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-actual, group: !KeyOf personal}
       attrs: {order: 0}
+    # actual-bot, the name the personal VM's household job holds in Actual,
+    # kept by an account no one can sign in as. Actual signs in whoever
+    # Authentik names actual-bot as the job, which opens both partners'
+    # budgets, and the invitation flow lets a guest choose their username: so
+    # long as this account holds the name, no one can enrol under it or be
+    # given it (personal/docs/06-household.md, section 3). It was the job's
+    # own account until 2026-12-01, which this deactivates where it remains.
+    - model: authentik_core.user
+      identifiers: {username: actual-bot}
+      attrs: {name: Kept for the household job, is_active: false}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-wealth
