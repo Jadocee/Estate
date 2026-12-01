@@ -65,9 +65,11 @@ gateway set `DOZZLE_REMOTE_AGENTS` to this VM's address and 7007, for example
 validate` then compares the pair, the agent's release and its monitor, and
 its `make smoke` asks the agent whether it accepts the pair.
 
-And qui's, for the `qui` profile: the route `qui.${DOMAIN}` on
-`chain-admin`, and its application in Authentik, which admits
-`gateway-admins` alone, as every admin route's does.
+And qui's, for the `qui` profile: qBittorrent's route, `qbit.${DOMAIN}` on
+`chain-admin`, answers with qui while qui answers its health check, and with
+qBittorrent's own page otherwise. qui's OpenID client in Authentik, `qui`,
+admits `gateway-admins` alone, as every admin route's application does, and
+its secret is the gateway's `QUI_OIDC_CLIENT_SECRET`.
 
 ## 3. Configure and install
 
@@ -245,19 +247,23 @@ Authentik session first and then for the app's own login.
    Tdarr if you like. The key keeps its access to the API, which the internal
    node and `make smoke` use. Libraries under `/data/media`, the transcode
    cache at `/temp`.
-10. **qui** (`qui`): add `qui` to `COMPOSE_PROFILES` and `make reload`: the
-   `env` step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`, and the `stack`
-   step makes qui's one account, `QUI_USER`, on a one-off that publishes
-   nothing, before qui first serves anyone: its setup page would make it for
-   whoever opened it first. Sign in at `https://qui.${DOMAIN}` with the two.
-   A password changed in qui stays, and `.env`'s is then only the first. In
-   Settings, Instances, add qBittorrent at `http://qbittorrent:8080`, with
-   Authentication Type API Key and `QBITTORRENT_API_KEY` from `.env`, and
-   Local Filesystem Access on: qui sees `/data/torrents` as qBittorrent
-   does. Under Orphan Scan, keep Auto-cleanup off and set the grace period
-   to 1440 minutes, so an extract Unpackerr made is imported before a scan
-   lists it (docs/03-services.md). On the Pi, add `qui` to the gateway's
-   `MEDIA_PROFILES` and `make reload` there, so Uptime Kuma watches it.
+10. **qui** (`qui`), qBittorrent's frontend at `https://qbit.${DOMAIN}`,
+   needs nothing by hand. With `qui` in `COMPOSE_PROFILES`, as shipped,
+   `make reload` runs the `env` step, which makes `QUI_SESSION_SECRET` and
+   `QUI_PASSWORD`, and the `stack` step, which makes qui's one account,
+   `QUI_USER`, on a one-off that publishes nothing, before qui first serves
+   anyone: its setup page would make it for whoever opened it first. The
+   `downloads` step then gives qui its instance, qBittorrent at
+   `http://qbittorrent:8080` by `QBITTORRENT_API_KEY`, with Local Filesystem
+   Access, since qui sees `/data/torrents` as qBittorrent does, and its
+   Orphan Scan's grace of 1440 minutes with Auto-cleanup off, so an extract
+   Unpackerr made is imported before a scan lists it (docs/03-services.md).
+   Copy the gateway's `QUI_OIDC_CLIENT_SECRET` into `QUI_SSO_CLIENT_SECRET`
+   and `make reload` again: qui then signs administrators in through
+   Authentik, its password form hidden. Until then, sign in with `QUI_USER`
+   and `QUI_PASSWORD`. A password changed in qui stays, and `make downloads`
+   then leaves qui's instance as it is, saying so. On the Pi, `qui` in the
+   gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
 11. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
    Jellyfin at `http://jellyfin:8096`. autobrr and Dispatcharr each at their
    route, each with its own login, and Profilarr as `ARR_USER`.

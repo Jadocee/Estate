@@ -21,7 +21,7 @@
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | none |
 | Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | none |
-| qui | `media-qui` | 7476 | none | `torrents/` |
+| qui | `media-qui` | 7476 | Authentik on the Pi's 443, nothing else | `torrents/` |
 | Dozzle's agent | `media-dozzle-agent` | 7007 | none | none |
 | Unpackerr | `media-unpackerr` | none | none | `torrents/` |
 | Decluttarr | `media-decluttarr` | none | none | none |
@@ -33,7 +33,7 @@
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
 anything public, DNS to `DNS_SERVERS`, and no other LAN address. "None" means
 `media_ingress` or `media_apps`, from which nothing leaves the VM but Homarr's
-sign-in, from its fixed address to the Pi's 443.
+and qui's sign-in, each from its fixed address to the Pi's 443.
 
 ## Reaching one service from another
 
@@ -65,7 +65,8 @@ the app round the gateway's forward authentication (docs/04-security.md).
 | Homarr | Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr, Jellystat | `http://sonarr:8989`, `http://jellyfin:8096` and so on, each with its key from `.env`: set by `make dashboard` |
 | Homarr | each app it shows, for its status dot | the path the app's own healthcheck asks, by name |
 | Homarr | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/homarr/`, through the Pi: `extra_hosts` pins the name to `PI_LAN_IP` |
-| qui | qBittorrent | `http://qbittorrent:8080`, with `QBITTORRENT_API_KEY`: given once in qui's UI |
+| qui | qBittorrent | `http://qbittorrent:8080`, with `QBITTORRENT_API_KEY`: set by `make downloads` |
+| qui | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/qui/`, through the Pi: `extra_hosts` pins the name to `PI_LAN_IP` |
 | Unpackerr, Decluttarr, Janitorr | everything | rendered for you from `config/templates/` |
 
 The rendered configurations list only what their profiles enable: Decluttarr
@@ -225,19 +226,31 @@ hardlinked copies.
   seeding. Capping it would slow every download.
 
 **qui**, with the `qui` profile, is autobrr's web interface for qBittorrent,
-at `qui.${DOMAIN}`: quicker than qBittorrent's own on a long list, with
-saved filters, bulk edits, automations and backups of the torrent list. It
-has one account, which its setup page would make for whoever opened it
-first, so `scripts/qui-account.sh` makes it before qui first serves anyone,
-as `QUI_USER` with `QUI_PASSWORD`, through qui's own `create-user` on a
-one-off, and `make smoke` fails while the page is open. qui asks qBittorrent
-at `http://qbittorrent:8080` with `QBITTORRENT_API_KEY`, which it keeps in
-its database encrypted with `QUI_SESSION_SECRET`, and asks nothing else. The
+and the household's frontend for it: the gateway's `qbit.${DOMAIN}` answers
+with qui while qui answers its health check, and with qBittorrent's own page
+otherwise. It is quicker than qBittorrent's own on a long list, with saved
+filters, bulk edits, automations, backups of the torrent list, and
+qBittorrent's preferences, RSS and speed limits. It has one account, which its
+setup page would make for whoever opened it first, so `scripts/qui-account.sh`
+makes it before qui first serves anyone, as `QUI_USER` with `QUI_PASSWORD`,
+through qui's own `create-user` on a one-off, and `make smoke` fails while the
+page is open. `make downloads` signs in as it and gives qui its instance,
+`qui:` in `config/static/downloads/downloads.yaml`: qBittorrent at
+`http://qbittorrent:8080` with `QBITTORRENT_API_KEY`, which qui keeps in its
+database encrypted with `QUI_SESSION_SECRET`, Local Filesystem Access, and its
+orphan scan's grace and auto-cleanup, which `make smoke` then compares. With
+`QUI_SSO_CLIENT_SECRET` set, the gateway's `QUI_OIDC_CLIENT_SECRET` copied,
+qui signs people in through Authentik's client `qui`, which admits
+`gateway-admins` alone, and hides its password form: every way in passes the
+gateway's forward auth first, which needs Authentik anyway. The form only
+hides, so `make downloads` still signs in with the password. qui asks
+nothing else but Authentik, from its fixed address on `media_ingress`. The
 secret reaches it as a file `host-prep.sh` writes from `.env`,
 `/etc/selfhost-media/qui_session_secret`, root's and readable by the stack's
 group, never through its environment, which inspect hands to whoever reads
-Podman's API. On `media_ingress` and `media_apps` it has no way out, and the
-stack turns off what it would fetch: its release check from api.autobrr.com,
+Podman's API. On `media_ingress` and `media_apps` it has no way out but its
+sign-in's, and the stack turns off what it would fetch: its release check from
+api.autobrr.com,
 its self-update from GitHub and each tracker's icon from the tracker's site.
 Its configuration file is the repository's `config/static/qui/config.toml`,
 read-only, whose allow list names nothing that can exist, so its External
@@ -246,13 +259,13 @@ all of it.
 
 It sees qBittorrent's downloads, `torrents/`, at qBittorrent's own path,
 `/data/torrents`, and nothing else of `DATA_ROOT`, so its Local Filesystem
-Access works once turned on for the instance: orphan scan, hardlink
-cross-seeding, file downloads and MediaInfo. Orphan scan lists the files
-under a torrent's save path that no torrent names, older than its grace
-period, and deletes them once you confirm the preview. Unpackerr's extracts
-are such files until their \*arr imports them, so keep its Auto-cleanup off,
-which deletes without the preview, and its grace period at a day
-(docs/02-install.md). Whatever qui does to a torrent it does through
+Access works for the instance: orphan scan, hardlink cross-seeding, file
+downloads and MediaInfo. Orphan scan lists the files under a torrent's save
+path that no torrent names, older than its grace period, and deletes them
+once you confirm the preview. Unpackerr's extracts are such files until their
+\*arr imports them, so the declaration keeps its Auto-cleanup off, which
+deletes without the preview, and its grace period at a day, where qui's own
+is ten minutes. Whatever qui does to a torrent it does through
 qBittorrent's API, and `make smoke` judges what it changes, a share limit or
 a forced start, as it judges any other client's (seeding, above).
 

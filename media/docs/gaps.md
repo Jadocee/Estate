@@ -656,8 +656,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     read-only, holding no capability, its database `PUID`'s, and a Host
     outside `QUI__ALLOWED_HOSTS` answered 400. It carries curl, bash,
     su-exec and tzdata after all, and `TZ` gave it Sydney's time
-    (docs/records.md, its record of that day). Still not run: the real
-    outpost, its sign-in, Let's Encrypt, hardlink cross-seeding, and its
+    (docs/records.md, its record of that day). On 2026-12-01 qui's own
+    sign-in ran end to end through the gateway's pinned Authentik, with the
+    stack's settings and the test host's issuer address, and the gateway's
+    failover to qBittorrent's page on Traefik v3.8.0 (section 8). Still not
+    run: the real outpost's forward auth before qui, its sign-in through the
+    gateway's TLS in a real browser, qui reaching Authentik through this
+    VM's firewall exception, Let's Encrypt, hardlink cross-seeding, and its
     automations and backups against real torrents.
 45. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). The first is this VM's:
@@ -739,7 +744,8 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     download completing, imported, and reaching Jellyfin. On 2026-12-01 the
     five indexers, the no-seeding rule, qBittorrent's excluded names,
     Prowlarr's own client, Profilarr's quality and Bazarr's wiring ran the
-    same way, and Decluttarr in test mode. Not run here: the indexers
+    same way, and Decluttarr in test mode, and later that day qui's instance
+    and orphan scan. Not run here: the indexers
     through Mullvad's addresses, which a site may treat otherwise than the
     test host's, Decluttarr acting on a download, a torrent whose excluded
     file qBittorrent skipped, a subtitle Bazarr fetched, and Profilarr's

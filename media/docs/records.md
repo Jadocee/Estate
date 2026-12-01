@@ -4859,3 +4859,36 @@ model `COMPOSE_FILE` starts.
   Not run: on the VM, through the tunnel, Decluttarr acting on a download, a
   torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
   fetched, and Profilarr's daily sync firing on its own.
+- **qui made qBittorrent's frontend, configured by `make downloads`, and
+  signing in through Authentik, on 2026-12-01**, as the owner asked for qui
+  configured automatically and made qBittorrent's default frontend. On a
+  test host's Docker, removed afterwards: the pinned qBittorrent and qui,
+  qui given this stack's environment with the test host's names, and the
+  gateway's pinned Authentik and Traefik, whose side the gateway's
+  docs/records.md, section 7as, records.
+  - From an empty qui, `--check` failed its instance as missing. The
+    converge made it, by qBittorrent's API key with Local Filesystem
+    Access, set the orphan scan to 1440 minutes with Auto-cleanup off, and
+    the next check passed.
+  - Planted, each reported by `--check` and put back by the converge: the
+    instance's host at another port, a WebUI account in its key's place,
+    Local Filesystem Access off, the instance off, the orphan scan at ten
+    minutes with Auto-cleanup on, and a key qBittorrent refuses. qui
+    answered the last one's test with `connected` false and its reason
+    under `error`, "instance 2 is in backoff period, will retry in 5m0s",
+    which the check now names. The converge's save of the right key then
+    passed the test.
+  - qui marks its session cookie Secure, so the converge carries the
+    session itself over the VM's own HTTP. A wrong `QUI_PASSWORD` left qui
+    alone with a note, and the check passed. Four faults planted in `qui:`
+    were each refused by name: an instance named by spaces, a grace of -1,
+    Auto-cleanup given as the word `no`, and a key the file does not know.
+  - qui's sign-in through Authentik, with the gateway's client: the
+    administrator, signed in by passkey, came back with a code, and qui
+    opened a session for them by oidc. The member was given no code.
+  - The gateway's failover at `qbit.${DOMAIN}`, on its rendered services:
+    qui's page while qui ran, qBittorrent's 3 seconds after it stopped, and
+    qui's again 5 seconds after it started.
+  Not run: on the VM, qui reaching Authentik through this firewall's
+  exception, and its sign-in through the gateway's TLS and forward auth in
+  a real browser.

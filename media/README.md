@@ -33,7 +33,7 @@ that the download side has no path to the internet but the tunnel.
 | Unpackerr, Decluttarr | `unpack`, `declutter` | none | none |
 | Janitorr | `janitorr` | none | none |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
-| qui, a web interface for qBittorrent | `qui` | none | `qui.${DOMAIN}`, chain-admin |
+| qui, qBittorrent's frontend | `qui` | Authentik on the Pi's 443 alone | `qbit.${DOMAIN}`, chain-admin, qBittorrent's own page while qui does not answer |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |

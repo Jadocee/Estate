@@ -423,7 +423,7 @@ flowchart LR
   R -->|"authentik,<br/>authentik-outpost"| CIDT
   R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, ghostfolio-refused,<br/>security-txt"| CINT
   R -->|"dashboard, adguard, wireguard,<br/>recovery-refused"| CREC
-  R -->|"pve, dozzle, homepage, qui-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
+  R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS

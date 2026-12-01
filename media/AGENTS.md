@@ -66,6 +66,11 @@ each twice.
       Profilarr's curated quality in Sonarr and Radarr, and Bazarr wired,
       each converged and checked daily. Run on the pinned images, not
       through the tunnel (section 8)
+- [x] qui, qBittorrent's frontend at `qbit.${DOMAIN}`, with qBittorrent's
+      own page whenever qui does not answer, its instance and orphan scan
+      converged and checked daily, signing in through Authentik once its
+      secret is here. Run on the pinned images with the gateway's Authentik
+      and Traefik, not through its TLS or in a real browser (section 8)
 
 ---
 
@@ -84,7 +89,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
    bookshelf bazarr autobrr dispatcharr
       │                                       │                          │
       ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS,   ✗ no egress but Homarr
-   the provider                            Jellyfin to the Pi's 443        to the Pi's 443
+   the provider                            Jellyfin to the Pi's 443        and qui to the Pi's 443
                                            (nothing else at home)
 
  media_apps (internal): every service by name but tdarr, jellystat-db, config-render and the
@@ -97,7 +102,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 |---|---|---|---|
 | `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
 | `media_direct` | `media-direct` | no | the internet, DNS to `DNS_SERVERS`, and Jellyfin to the Pi's 443, for Authentik |
-| `media_ingress` | `media-ingress` | no | none but Homarr's to the Pi's 443, for Authentik: it exists so a container can publish a port, Homarr's, Jellystat's, qui's and Dozzle's agent's |
+| `media_ingress` | `media-ingress` | no | none but Homarr's and qui's to the Pi's 443, for Authentik: it exists so a container can publish a port, Homarr's, Jellystat's, qui's and Dozzle's agent's |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
 | `podman`, Podman's default | `podman0` | no | DNS to `DNS_SERVERS` and the internet, for an ad hoc `podman run`. No container, nothing else at home |
@@ -259,8 +264,8 @@ The contract, all of it:
   `validate.sh` holds the refusal to the VMs' three addresses,
   `VM_MEDIA_HOST`, `VM_APPS_HOST` and `VM_PERSONAL_HOST`.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which admits
-  `VM_MEDIA_HOST` as a LAN address: Jellyfin's and Homarr's code exchanges
-  arrive from there. The gateway requires a second factor on every Authentik login. This
+  `VM_MEDIA_HOST` as a LAN address: Jellyfin's, Homarr's and qui's code
+  exchanges arrive from there. The gateway requires a second factor on every Authentik login. This
   repository relies on it and does not repeat it.
 - Jellyfin's OpenID client is the gateway's: its
   `config/static/authentik/blueprints/access.yaml` declares the client ID,
@@ -285,6 +290,17 @@ The contract, all of it:
   arrives, and Homarr's sign-out sends the browser to the outpost's
   `sign_out` there, `AUTH_LOGOUT_REDIRECT_URL`, which the gateway's
   `validate.sh` holds to the host of that redirect URI.
+- qui's OpenID client is the gateway's as well: its `access.yaml` declares
+  the client ID `qui`, the one redirect URI
+  `https://qbit.${DOMAIN}/api/auth/oidc/callback` and `gateway-admins`
+  alone, and `QUI_SSO_CLIENT_SECRET` here is its `QUI_OIDC_CLIENT_SECRET`.
+  Without the secret qui signs in with its own password alone. The
+  gateway's `validate.sh` compares the ID, the secret, the issuer's slug and
+  the return address with this repository's. The route, `qbit.${DOMAIN}`,
+  is on `chain-admin`, and the gateway's Traefik serves qBittorrent's own
+  page there whenever qui's `/health` does not answer. Its health check
+  names `VM_MEDIA_HOST`, so qui's Host allowlist holds that beside
+  `qbit.${DOMAIN}`, which `validate.sh` requires.
 - Dozzle's agent, with `logs` on, is dialled by the gateway's Dozzle at
   `VM_MEDIA_HOST:7007`, which its `DOZZLE_REMOTE_AGENTS` names while its
   `MEDIA_PROFILES` names `logs`, and is watched by a port monitor keyed

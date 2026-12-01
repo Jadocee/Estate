@@ -643,6 +643,7 @@ openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
 openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # QUI_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
@@ -663,6 +664,8 @@ value goes into the media VM's `.env` as `JELLYFIN_SSO_CLIENT_SECRET`, and
 rotate it, change it in both, then `make reload` here and `make sso` there.
 `HOMARR_OIDC_CLIENT_SECRET` is Homarr's, the dashboard's, likewise: there it
 is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
+`QUI_OIDC_CLIENT_SECRET` is qui's, qBittorrent's frontend's, the same way: there
+it is `QUI_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
 `WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` are the personal
 VM's four clients', each copied into the personal VM's `.env` under the same
@@ -1541,6 +1544,13 @@ ahead of the code.
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: the media VM's
      docs/02-install.md takes it from there too.
+   - qui's OpenID client, `qui`, whose secret is `QUI_OIDC_CLIENT_SECRET`,
+     bound to `gateway-admins` alone and hidden from the library, where the
+     qBittorrent tile opens qui at `qbit.<domain>`: the media VM's
+     docs/02-install.md takes it from there as well.
+   - passkeys on the sign-in page: one enrolled as a second factor signs in
+     alone from the username field's autofill, its device asking for its
+     PIN or biometric (docs/03-security.md, Passkeys).
    - the personal VM's four OpenID clients, `actual`, `ghostfolio`, `wallos`
      and `linkding`, each bound to `personal` alone, whose secrets are
      `ACTUAL_OIDC_CLIENT_SECRET` and its three siblings, with the e-mail
@@ -1600,7 +1610,10 @@ ahead of the code.
    `HOMARR_OIDC_CLIENT_SECRET`, and `make reload`. An install from before
    Homarr's client adds `HOMARR_OIDC_CLIENT_SECRET` alone, from
    `openssl rand -hex 32`, before anything else: every render of the stacks
-   stops without it. A provider or application made by hand under the same
+   stops without it. An install from before qui's client adds
+   `QUI_OIDC_CLIENT_SECRET` the same way, and its next `make reload` deletes
+   the provider of qui's old route, `qui.<domain>`, and gives its application
+   to the client. A provider or application made by hand under the same
    name or slug is taken over. Any other is left alone, and dropped from the
    embedded outpost, so delete it.
 

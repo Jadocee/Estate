@@ -125,6 +125,25 @@ alone.
 make restore ARCHIVE=/srv/backup/media/media-20261009-031500.tar.gz
 ```
 
+### A VM that served qui at qui.${DOMAIN}
+
+qui is qBittorrent's frontend at `qbit.${DOMAIN}` since 2026-12-01, and
+`qui.${DOMAIN}` is routed nowhere. Until the gateway and the VM have both
+pulled, qui refuses the one name that reaches it, so pull both together:
+
+1. On the gateway, add `QUI_OIDC_CLIENT_SECRET` to `.env` before `git pull`
+   (its docs/01-install.md says how), then `make reload`. Its route to qui
+   moves to `qbit.${DOMAIN}`, with qBittorrent's own page while qui does not
+   answer, and Authentik gains qui's client.
+2. Here, `git pull`, then put that secret in `.env` as
+   `QUI_SSO_CLIENT_SECRET`, with `QUI_SSO_CLIENT_ID=qui`, and `make reload`.
+   Its `firewall` step lets qui's `172.30.2.76` reach the Pi's 443, qui
+   starts with its sign-in through Authentik and its password form hidden,
+   and its `downloads` step takes over qui's instance as `downloads.yaml`
+   declares it, under the name `qBittorrent`. An instance already named
+   otherwise stays beside it: delete it in qui's Settings, Instances.
+3. A bookmark to `qui.${DOMAIN}` moves to `qbit.${DOMAIN}`.
+
 ### A VM that ran the LDAP outpost
 
 The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
@@ -164,6 +183,12 @@ connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
 Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
 `make reload` adopts. Until then each says so, and `make smoke` passes.
 Bazarr's integration waits for its key in the same way.
+
+qui's instance, qBittorrent by its API key with Local Filesystem Access,
+and its orphan scan's grace and Auto-cleanup, are `make downloads`'s too,
+under `qui:`, so a change to them in qui's Settings fails `make smoke`
+until `make downloads` puts it back. Everything else in qui is the
+household's own.
 
 Profilarr's database stays at the commit `make downloads` cloned, and its
 daily sync repeats that commit's profiles. A newer one is pulled in
@@ -376,13 +401,18 @@ stacks hang in their start.
 | Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
 | The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again. Its API key survives a new encryption key |
 | `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing", or qui's journal says `statfs /etc/selfhost-media/qui_session_secret: no such file or directory` | The `qui` profile is on and the host step has not run since: `make reload` writes it from `.env`, generating `QUI_SESSION_SECRET` first if `.env` lacks it, and restarts qui on it |
-| The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, and give qui qBittorrent's API key again in Settings, Instances: under another secret its stored key does not decrypt, and qui's sessions end |
+| The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, then `make downloads`, which gives qui qBittorrent's API key again: under another secret its stored key does not decrypt, and qui's sessions end |
 | `make smoke` says qui serves its setup page | qui started with no account, outside `make up`, `make restart`, `make update` and the `stack` step, which make it first. `./scripts/qui-account.sh` stops qui, makes `QUI_USER`'s with `QUI_PASSWORD`, and `make up` starts it again. If anyone opened the page first, the account is theirs: stop qui, move its `qui.db` aside and run the two again |
 | qui's password is lost | `sudo podman exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
 | qui's Settings, Logs, will not save a change | Intended: its configuration file is the repository's, read-only, and the stack file sets the level |
-| qui cannot reach qBittorrent | Its instance is not `http://qbittorrent:8080` with Authentication Type API Key and `QBITTORRENT_API_KEY`, or qBittorrent is down, or gluetun, which carries its name, is restarting |
-| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | It is a setting of the instance in qui, off until turned on: Settings, Instances. qui sees `/data/torrents` as qBittorrent does |
-| An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. Keep its Auto-cleanup off and its grace period at 1440 minutes, and read each preview before confirming it |
+| qui cannot reach qBittorrent | `make downloads CHECK=1` names what in qui's instance differs from `downloads.yaml`, or that its test fails and why, and `make downloads` puts it back, a changed `QBITTORRENT_API_KEY` among it. Otherwise qBittorrent is down, or gluetun, which carries its name, is restarting |
+| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | Someone turned it off in Settings, Instances, which `make smoke` fails: `make downloads` turns it on again. qui sees `/data/torrents` as qBittorrent does |
+| An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. `make downloads` keeps its Auto-cleanup off and its grace period at 1440 minutes, and `make smoke` fails either changed. Read each preview before confirming it |
+| `make downloads` or `make smoke` notes that qui keeps its own password, not `QUI_PASSWORD` | qui's password was changed in qui, and `.env` holds the old one, so qui's instance is neither compared nor converged. Put the new one in `.env` as `QUI_PASSWORD`, then `make downloads` |
+| `qbit.${DOMAIN}` shows qBittorrent's own sign-in page, not qui | Intended while qui does not answer: the gateway's Traefik asks qui's `/health` every 10 seconds and sends `qbit.${DOMAIN}` to qBittorrent's WebUI until qui answers again, within seconds. qui's journal says why it stopped. With the `qui` profile off, qBittorrent's page is the one there is |
+| qui's sign-in through Authentik fails before Authentik's page, and qui's journal says `OIDC provider discovery failed` | qui could not read Authentik's discovery document, and tries again at the next sign-in. As for Homarr's above, with qui's `172.30.2.76` as the address the firewall must admit to the Pi's 443. While it fails, qui's password form is hidden: take `QUI_SSO_CLIENT_SECRET` out of `.env` and `make reload` to sign in with the password |
+| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`, or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| Authentik refuses someone who asks for qui | Intended: qui's client admits `gateway-admins` alone, as `qbit.${DOMAIN}`'s forward auth does |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before the units are installed, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
 | `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing. The line names which |

@@ -506,8 +506,8 @@ device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik: forward auth on
 `chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
-and the OpenID clients, Jellyfin's SSO plugin, Homarr and the personal VM's
-four, and the invitation flow, which runs
+and the OpenID clients, Jellyfin's SSO plugin, Homarr, qui and the personal
+VM's four, and the invitation flow, which runs
 the same stage before a new account's first session begins. Tested against
 2026.8.3: a first login was stopped at the stage, offered WebAuthn or TOTP,
 enrolled TOTP, and completed. An edit to the stage was caught by the smoke
@@ -521,6 +521,26 @@ own blueprint binds there, code and all. A binding deleted, a policy edited to
 `return False` or the brand pointed at another flow each left every login
 without a second factor while the old check passed. Each is now named, and an
 apply restores all but an added policy, which is removed by hand.
+
+### Passkeys
+
+A passkey is a WebAuthn credential kept on a phone, a computer or a security
+key, unlocked by its PIN or biometric. Enrolled as the second factor above, it
+can also sign in alone: the sign-in page offers the browser's saved passkeys
+in its username field's autofill, the browser asks for the PIN, face or
+fingerprint, and the account is signed in with no password and no second
+prompt. Upstream's default flow skips both after a passkey, and that counts
+as two factors only because the device proved its user as well as itself, so
+`require-mfa.yaml` gives the page a stage of its own,
+`gateway-passkey-sign-in`, that refuses an assertion without user verification.
+`scripts/authentik-blueprints.sh` holds it there, and fails a page that takes
+passkeys through any other stage, without user verification, or links a
+passwordless flow no blueprint declares, whatever the blueprints say. Tested
+on 2026.8.7 with a software authenticator (docs/records.md, §7as): a passkey
+enrolled at the second-factor stage signed in alone with user verification,
+and was refused without it, "Assertion failed". A passkey without
+discoverable storage, or a security key with no PIN, still serves as the
+second factor after a password.
 
 Two consequences to plan for:
 

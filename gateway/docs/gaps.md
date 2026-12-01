@@ -1109,3 +1109,16 @@ docs/records.md. The rest are AGENTS.md's.
     auth with no Authentik behind it, and with no media route 404, each
     named (docs/records.md, §7ao). The chain split, `lan-only` against
     `admin-only`, still wants a LAN client, as the Pi is one address.
+49. **Passkeys and qui's sign-in have not run in a browser, on the Pi, or
+    through Traefik's TLS and forward auth** (2026-12-01). The sign-in page's
+    passkeys ran through Authentik 2026.8.7's flow executor, driven as a
+    browser drives it, with a software authenticator: enrolment at the
+    second-factor stage, sign-in by the passkey alone, a missing user
+    verification refused. qui's sign-in ran end to end against the same
+    Authentik, and qbit.<domain>'s failover on Traefik v3.8.0, each with the
+    test host's addresses (docs/records.md, §7as). Not run: a browser's own
+    conditional mediation and a real platform authenticator, a hardware key
+    over USB or NFC, a phone's passkey across devices, and either sign-in
+    from the LAN through the Pi's certificate and the outpost. Signing in by
+    a passkey once on the Pi is the proof of the first, and opening
+    qbit.<domain> after it of the second.

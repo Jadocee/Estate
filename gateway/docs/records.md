@@ -3813,3 +3813,67 @@ had been Kuma's own. It is the file's now (§5, the row on the status page):
 
 Not run: on the Pi, or in Safari.
 
+## 7as. Passkeys, qui's sign-in and qBittorrent's frontend: what was run, 2026-12-01
+
+The owner asked for qui configured automatically and made qBittorrent's
+default frontend, for Authentik to be checked as set up automatically and
+integrated with services such as Jellyfin, and whether Authentik could have
+passkey support. qbit.<domain> now serves qui, failing over to qBittorrent's
+own page, qui signs in through an OpenID client of its own, and the sign-in
+page takes passkeys (§5, the rows on each).
+
+- **Authentik, from the blueprints at HEAD to these, as an installed Pi takes
+  them.** The pinned server, worker and Postgres, named as the stack names
+  them, with the fixture's `.env`, on a test host's Docker. The worker applied
+  HEAD's three blueprints itself. `authentik-blueprints.sh --check`, through a
+  `podman` and a `systemctl` standing in for the units, then named the old
+  state against the new files: qui's forward-auth provider still held and
+  still served by the outpost, no qui OpenID provider, and a sign-in page
+  taking no passkey. The converge applied `require-mfa.yaml` and `access.yaml`
+  on its third try, a worker task having held the same rows twice, and then
+  matched, but for akadmin's missing device, which its first login enrols. An
+  earlier try was refused whole: Authentik validates an entry whole, and the
+  identification stage's, without `user_fields`, read as matching no field,
+  "When no user fields are selected, at least one source must be selected".
+  The file states upstream's two now.
+- **Read back.** qui's proxy provider gone, and from the outpost's 31. Its
+  OpenID client confidential, the authorization code grant alone, one strict
+  return to `https://qbit.<domain>/api/auth/oidc/callback`, openid and
+  profile, its application hidden and bound to gateway-admins. The
+  identification stage taking passkeys through `gateway-passkey-sign-in`,
+  WebAuthn alone, user verification required, and no passwordless flow.
+- **Passkeys, through the flow executor as a browser on auth.<domain> drives
+  it**, by a software authenticator of a P-256 key: an administrator and a
+  household member each signed in by password, were stopped at the
+  second-factor stage, chose WebAuthn and registered a passkey, the stage
+  asking a resident key and user verification as preferred. From a new
+  browser each then signed in from the identification stage by the passkey
+  alone: refused without user verification, "Assertion failed", and signed in
+  with it, asked for no password and no second factor. A counter that did not
+  rise was refused as well.
+- **Planted, each named by `--check` and put back by the converge:** the
+  passkey stage's user verification preferred, a passwordless flow linked
+  from the page, and the page's passkeys taken through the second-factor
+  stage, which also takes TOTP and recovery codes and asks verification as
+  preferred.
+- **qui's sign-in, end to end**, qui v1.37.0 given the stack's settings with
+  the test host's issuer address: qui handed out Authentik's authorisation
+  address for client qui, PKCE S256, scopes openid, profile and email,
+  returning to qbit.<domain>. The administrator, signed in by passkey, came
+  straight back with a code, implicit consent asking nothing, and qui took
+  it, exchanged it and opened a session as admin1, by oidc. The member was
+  shown Authentik's page and given no code: its policy engine admits admin1
+  to qui's application and not member1.
+- **qbit.<domain>'s failover, on Traefik v3.8.0**: the rendered template's
+  three services, their servers pointed at the test host's qui and
+  qBittorrent, answered with qui's page while qui ran, qBittorrent's own 3
+  seconds after qui stopped, and qui's again 5 seconds after it started.
+  qui's Host allowlist ignores the port and holds for /health as well, so the
+  health check from the Pi passes on `VM_MEDIA_HOST` being on it.
+- **`validate.sh`**, four faults planted in a copy, each failed by name: the
+  media VM's qui secret not this `.env`'s, qui returning to qui.<domain>, the
+  route's health check at /api/health, and qbit.<domain>'s router watched by
+  no monitor. Every directory's checks then passed.
+
+Not run: a browser's own passkey autofill, on the Pi, or through the
+gateway's TLS and forward auth.
