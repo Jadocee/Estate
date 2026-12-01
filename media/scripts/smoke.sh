@@ -183,6 +183,29 @@ print(", ".join("%s as %s" % (c["Name"].lstrip("/"), name)
     pass "gluetun reads .env's key from ${key_file}, root's and 0600, and no container's environment carries it"
   fi
 fi
+# Its preshared key the same way, empty while .env has none.
+psk_file=/etc/selfhost-media/wireguard_preshared_key
+psk_state="$(stat -c '%U %a' "${psk_file}" 2>/dev/null)"
+psk_same="$(python3 -I -c '
+import os, sys
+key = os.environ.get("WIREGUARD_PRESHARED_KEY", "").strip()
+try:
+    held = open(sys.argv[1]).read()
+except OSError:
+    held = None
+print("same" if held == (key + "\n" if key else "") else "differ")' "${psk_file}")"
+psk_started="$(pm inspect -f '{{.State.StartedAt.Unix}}' media-gluetun 2>/dev/null)"
+if [[ "${psk_state}" != "root 600" ]]; then
+  bad "gluetun's preshared key in ${psk_file} is not root's, 0600 (${psk_state:-missing}): sudo make reload, whose host step writes it"
+elif [[ "${psk_same}" != same ]]; then
+  bad "${psk_file} is not .env's WIREGUARD_PRESHARED_KEY: sudo make reload writes it, and recreates gluetun on it"
+elif [[ "${psk_started}" =~ ^[0-9]+$ ]] && (( psk_started < $(stat -c %Y "${psk_file}") )); then
+  bad "media-gluetun started before its preshared key last changed, so it holds the old one: sudo make reload recreates it"
+elif [[ -n "${WIREGUARD_PRESHARED_KEY:-}" ]]; then
+  pass "gluetun mixes .env's preshared key into every handshake, from ${psk_file}, root's and 0600"
+else
+  note "WIREGUARD_PRESHARED_KEY is empty, so the tunnel to the provider rests on Curve25519 alone: a provider that gives a preshared key with its configurations, AirVPN among them, adds one"
+fi
 
 # --- egress, bridge by bridge -------------------------------------------------
 direct_ip="$(probe_out media_direct "wget -q -T 10 -O - ${TRACE}" | trace_ip)"

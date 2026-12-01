@@ -770,6 +770,17 @@ if need curl; then
         printf '      terminating TLS in front of Traefik:\n'
         printf '%s\n' "${served}" | sed 's/^/        /'
       fi
+      # The post-quantum key exchange, offered alone, as a client with only
+      # it would: agreed, or the handshake fails. OpenSSL has ML-KEM from
+      # 3.5, Debian 13's (config/templates/traefik/dynamic/tls.yaml.tmpl).
+      if ! openssl list -kem-algorithms 2>/dev/null | grep -qi 'ML-KEM-768'; then
+        skip "the post-quantum key exchange: this openssl, $(openssl version 2>/dev/null | cut -d' ' -f2), has no ML-KEM, which 3.5 added"
+      elif echo | openssl s_client -connect "${PI_LAN_IP}:443" -servername "traefik.${DOMAIN}" \
+                 -tls1_3 -groups X25519MLKEM768 >/dev/null 2>&1; then
+        pass "Traefik agrees X25519MLKEM768, the hybrid of X25519 and ML-KEM-768, with a client offering it alone"
+      else
+        bad "Traefik refused X25519MLKEM768 offered alone: every session's keys rest on X25519, which a recording keeps for whoever breaks it"
+      fi
     fi
   fi
 else

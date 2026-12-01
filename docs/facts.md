@@ -31,8 +31,8 @@ so it is never stale.
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
 | standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.0` | `sha256:f00a586f0d1c` | always | standby/compose.yaml:43 |
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:de8e624f8433` | always | standby/compose.yaml:11 |
-| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.91.1` | `sha256:8c63fa0ba732` | autobrr | media/stacks/vpn.yaml:419 |
-| media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:372 |
+| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.91.1` | `sha256:8c63fa0ba732` | autobrr | media/stacks/vpn.yaml:430 |
+| media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:383 |
 | media | config-render | `docker.io/library/alpine` | `3.24.4` | `sha256:f59abe656b69` | unpack, declutter, janitorr, soulseek | media/stacks/automation.yaml:49 |
 | media | decluttarr | `ghcr.io/manimatter/decluttarr` | `v2.2.0` | `sha256:fd3dc206c17d` | declutter | media/stacks/automation.yaml:118 |
 | media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.5.0` | `sha256:74600d62dd73` | logs | media/stacks/logs.yaml:22 |
@@ -42,16 +42,16 @@ so it is never stale.
 | media | jellyfin | `ghcr.io/linuxserver/jellyfin` | `version-12.4ubu2604` | `sha256:1c60c32d1de1` | always | media/stacks/library.yaml:10 |
 | media | jellystat | `ghcr.io/cyfershepard/jellystat` | `1.1.12` | `sha256:e61c759ec706` | stats | media/stacks/stats.yaml:10 |
 | media | jellystat-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | stats | media/stacks/stats.yaml:68 |
-| media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:c4285344c994` | music | media/stacks/vpn.yaml:341 |
+| media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:c4285344c994` | music | media/stacks/vpn.yaml:352 |
 | media | profilarr | `docker.io/santiagosayshey/profilarr` | `v1.1.5` | `sha256:8033e9c6d699` | profilarr | media/stacks/automation.yaml:204 |
-| media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:2806c9b76381` | always | media/stacks/vpn.yaml:250 |
-| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:bed7ec2b4268` | always | media/stacks/vpn.yaml:164 |
+| media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:2806c9b76381` | always | media/stacks/vpn.yaml:261 |
+| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:bed7ec2b4268` | always | media/stacks/vpn.yaml:175 |
 | media | qui | `ghcr.io/autobrr/qui` | `v1.37.0` | `sha256:73e662791712` | qui | media/stacks/automation.yaml:235 |
-| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:044788f5508b` | always | media/stacks/vpn.yaml:322 |
-| media | sabnzbd | `ghcr.io/linuxserver/sabnzbd` | `5.1.3` | `sha256:cc7abeeafa20` | usenet | media/stacks/vpn.yaml:183 |
+| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:044788f5508b` | always | media/stacks/vpn.yaml:333 |
+| media | sabnzbd | `ghcr.io/linuxserver/sabnzbd` | `5.1.3` | `sha256:cc7abeeafa20` | usenet | media/stacks/vpn.yaml:194 |
 | media | seerr | `ghcr.io/seerr-team/seerr` | `v3.5.2` | `sha256:aadee014b40e` | requests | media/stacks/requests.yaml:12 |
-| media | slskd | `ghcr.io/slskd/slskd` | `0.26.2` | `sha256:d0963a3e5b16` | soulseek | media/stacks/vpn.yaml:207 |
-| media | sonarr | `ghcr.io/linuxserver/sonarr` | `4.0.20` | `sha256:5c943771636f` | always | media/stacks/vpn.yaml:301 |
+| media | slskd | `ghcr.io/slskd/slskd` | `0.26.2` | `sha256:d0963a3e5b16` | soulseek | media/stacks/vpn.yaml:218 |
+| media | sonarr | `ghcr.io/linuxserver/sonarr` | `4.0.20` | `sha256:5c943771636f` | always | media/stacks/vpn.yaml:312 |
 | media | soularr | `docker.io/mrusse08/soularr` | `v1.2.3` | `sha256:e448d49d0ca6` | soulseek | media/stacks/automation.yaml:163 |
 | media | unpackerr | `ghcr.io/unpackerr/unpackerr` | `1.0.1` | `sha256:22b4693fbeaa` | unpack | media/stacks/automation.yaml:92 |
 | apps | convertx | `docker.io/c4illin/convertx` | `v0.20.0` | `sha256:6259e0c1e063` | convert | apps/stacks/extras.yaml:60 |

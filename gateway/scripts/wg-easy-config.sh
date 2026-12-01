@@ -76,7 +76,14 @@ KEEPALIVE=25
 # account's Basic login with the same 401 "Session failed" as a wrong password
 # (server/utils/session.ts L102-108), so a refusal cannot tell the two apart.
 db_check() {
-  local db py
+  local db py live=""
+  # Under --check, the peers wg0 holds, as WireGuard reports them: each
+  # public key, and whether a preshared key is set, never the key itself.
+  if [[ "${MODE}" == check ]]; then
+    live="$(podman exec gw-wg-easy wg show wg0 preshared-keys 2>/dev/null |
+            awk 'NF == 2 {print $1, ($2 == "(none)" ? "none" : "set")}')" || live=""
+    [[ -n "${live}" ]] || live="unread"
+  fi
   if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
   if [[ ${EUID} -eq 0 ]]; then py=(python3)
   elif sudo -n true 2>/dev/null; then py=(sudo -n python3)
@@ -87,9 +94,9 @@ db_check() {
   else echo "reading the volume needs root. Re-run with sudo to check it"; return 2
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
-  "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
+  WG_LIVE="${live}" "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
       "${DOMAIN:-<DOMAIN>}" "${WG_ADMIN_SUBNET:-}" <<'WGPY'
-import ipaddress, json, sqlite3, sys
+import base64, binascii, ipaddress, json, os, sqlite3, sys
 db, mode, lan_if, subnet, port, host, dns, keepalive, domain, admin_subnet = sys.argv[1:11]
 try:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -105,6 +112,7 @@ try:
                        " where role = 1 and enabled and password is not null and not totp_verified").fetchall()
     totp = con.execute("select totp_verified from users_table where username = 'admin'").fetchone()
     clients = con.execute("select name, ipv4_address, server_allowed_ips, enabled from clients_table").fetchall()
+    keys = con.execute("select name, public_key, pre_shared_key, enabled from clients_table").fetchall()
 except (sqlite3.Error, TypeError) as exc:
     print(f"could not read {db}: {exc}")
     sys.exit(4)
@@ -181,6 +189,39 @@ if mode == "check":
     if admin_net is not None:
         notes.append(f"note  {len(held)} enabled peer(s) in WG_ADMIN_SUBNET {admin_net} reach chain-admin, behind "
                      f"Authentik: {', '.join(held) or 'none'}")
+    # Each peer's preshared key, which WireGuard mixes into every handshake
+    # (Noise IKpsk2): while it stays secret, a recording of the tunnel stays
+    # unreadable once Curve25519 falls to a quantum computer. wg-easy 15.5.0
+    # makes one per peer with wg genpsk and writes it into both ends
+    # (generateClientConfig, generateServerPeer). One missing, malformed or
+    # shared with another peer, or a peer wg0 holds that wg-easy does not
+    # list, added by hand through Hooks or wg set, is a tunnel without it.
+    owner = {}
+    for name, public, psk, enabled in keys:
+        try:
+            whole = len(base64.b64decode(psk or "", validate=True)) == 32
+        except (binascii.Error, ValueError):
+            whole = False
+        if not whole:
+            out.append(f"peer {name} has no preshared key of 32 bytes, so its tunnel rests on Curve25519 alone: delete it"
+                       f" and create it again at https://vpn.{domain}, which makes one, then import its new configuration")
+        elif psk in owner:
+            out.append(f"peers {owner[psk]} and {name} share one preshared key, so whoever holds either's configuration"
+                       f" holds the other's: delete {name} and create it again at https://vpn.{domain}")
+        owner.setdefault(psk, name)
+    live = os.environ.get("WG_LIVE", "")
+    if live == "unread":
+        notes.append("note  wg0's peers were NOT read from WireGuard (podman exec gw-wg-easy wg show wg0 failed), so the"
+                     " preshared keys in force are unverified")
+    else:
+        listed = {public for _, public, _, enabled in keys if enabled}
+        for line in live.splitlines():
+            public, state = line.split(" ", 1)
+            if state == "none":
+                out.append(f"wg0 holds peer {public[:8]}... with no preshared key, so its tunnel rests on Curve25519 alone")
+            if public not in listed:
+                out.append(f"wg0 holds peer {public[:8]}..., which wg-easy lists as no enabled peer: one added by hand,"
+                           " through Hooks or wg set, which nothing here manages")
 print("\n".join(notes + (out if out else ["CLEAN"])))
 sys.exit(0 if not out else 3 if totp else 1)
 WGPY

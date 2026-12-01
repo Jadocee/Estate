@@ -87,7 +87,7 @@ fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" \
           python3 - .env <<'VALUES'
-import ipaddress, os, re, shutil, sys
+import base64, binascii, ipaddress, os, re, shutil, sys
 
 env = {}
 for raw in open(sys.argv[1]):
@@ -262,6 +262,13 @@ if env.get("SLSKD_API_KEY") and not re.fullmatch(r"[A-Za-z0-9]{16,255}", env["SL
          " carries no other character safely")
 if env.get("SLSKD_SOULSEEK_USERNAME") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", env["SLSKD_SOULSEEK_USERNAME"]):
     fail("SLSKD_SOULSEEK_USERNAME is not 1 to 30 letters, digits, dots, hyphens or underscores")
+if env.get("WIREGUARD_PRESHARED_KEY"):
+    try:
+        psk_ok = len(base64.b64decode(env["WIREGUARD_PRESHARED_KEY"], validate=True)) == 32
+    except (binascii.Error, ValueError):
+        psk_ok = False
+    if not psk_ok:
+        fail("WIREGUARD_PRESHARED_KEY is not 32 bytes in base64, the form wg genpsk writes and a provider gives")
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
@@ -1874,25 +1881,38 @@ if str(genv.get("WIREGUARD_PRIVATE_KEY") or "").strip():
 if genv.get("WIREGUARD_PRIVATE_KEY_SECRETFILE") != KEY_TARGET:
     fail(f"gluetun's WIREGUARD_PRIVATE_KEY_SECRETFILE is {genv.get('WIREGUARD_PRIVATE_KEY_SECRETFILE')!r},"
          f" not {KEY_TARGET!r}, where its key is bound")
-kb = [v for v in gluetun.get("volumes") or [] if v.get("target") == KEY_TARGET]
-if len(kb) != 1 or kb[0].get("type") != "bind" or kb[0].get("source") != KEY_FILE or not kb[0].get("read_only") \
-        or (kb[0].get("bind") or {}).get("create_host_path") is not False:
-    fail(f"gluetun does not bind {KEY_FILE} read-only at {KEY_TARGET} with create_host_path: false. host-prep.sh"
-         " writes its key there, and a missing one must stop gluetun, never stand in as an empty directory")
-key_value = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
+# The preshared key, which a provider such as AirVPN gives, goes the same
+# way, to a file of its own that host-prep.sh writes empty while .env has
+# none.
+PSK_FILE, PSK_TARGET = "/etc/selfhost-media/wireguard_preshared_key", "/run/secrets/wireguard_preshared_key"
+if str(genv.get("WIREGUARD_PRESHARED_KEY") or "").strip():
+    fail("gluetun's environment carries WIREGUARD_PRESHARED_KEY, which inspect hands to whoever reads the API:"
+         f" gluetun reads it from {PSK_TARGET}")
+if genv.get("WIREGUARD_PRESHARED_KEY_SECRETFILE") != PSK_TARGET:
+    fail(f"gluetun's WIREGUARD_PRESHARED_KEY_SECRETFILE is {genv.get('WIREGUARD_PRESHARED_KEY_SECRETFILE')!r},"
+         f" not {PSK_TARGET!r}, where its preshared key is bound")
+for path, target, what in ((KEY_FILE, KEY_TARGET, "its key"), (PSK_FILE, PSK_TARGET, "its preshared key")):
+    kb = [v for v in gluetun.get("volumes") or [] if v.get("target") == target]
+    if len(kb) != 1 or kb[0].get("type") != "bind" or kb[0].get("source") != path or not kb[0].get("read_only") \
+            or (kb[0].get("bind") or {}).get("create_host_path") is not False:
+        fail(f"gluetun does not bind {path} read-only at {target} with create_host_path: false. host-prep.sh"
+             f" writes {what} there, and a missing one must stop gluetun, never stand in as an empty directory")
+secret_values = {k: os.environ.get(k, "").strip() for k in ("WIREGUARD_PRIVATE_KEY", "WIREGUARD_PRESHARED_KEY")}
 for name, s in sorted(services.items()):
     if name != "gluetun":
         for v in s.get("volumes") or []:
             source = os.path.normpath(v.get("source") or "") if v.get("type") == "bind" else ""
-            if source and (source == KEY_FILE or KEY_FILE.startswith(source.rstrip("/") + "/")):
-                fail(f"service {name} mounts gluetun's key, or a directory above it: gluetun alone may")
+            for path in (KEY_FILE, PSK_FILE):
+                if source and (source == path or path.startswith(source.rstrip("/") + "/")):
+                    fail(f"service {name} mounts {path}, gluetun's, or a directory above it: gluetun alone may")
         if any((ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in ("gluetun", "media-gluetun")
                for ref in s.get("volumes_from") or []):
-            fail(f"service {name} takes gluetun's mounts by volumes_from, and with them its key")
+            fail(f"service {name} takes gluetun's mounts by volumes_from, and with them its keys")
     carried = sorted(k for k, v in (s.get("environment") or {}).items()
-                     if key_value and str(v or "").strip() == key_value and (name, k) != ("gluetun", "WIREGUARD_PRIVATE_KEY"))
+                     if any(value and str(v or "").strip() == value and (name, k) != ("gluetun", secret)
+                            for secret, value in secret_values.items()))
     if carried:
-        fail(f"service {name} carries the tunnel's key in its environment, as {', '.join(carried)}, which inspect hands"
+        fail(f"service {name} carries a tunnel key in its environment, as {', '.join(carried)}, which inspect hands"
              " to whoever reads the API")
 # With no role in its file, or no file, gluetun v3.41.3 gives its controls,
 # PUT /v1/vpn/status among them, to anyone. A default role takes every route

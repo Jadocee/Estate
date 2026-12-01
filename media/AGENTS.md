@@ -78,6 +78,10 @@ each twice.
       interface off. Run on the pinned images with stand-ins for a news
       server and a Usenet indexer, not through the tunnel, and without
       reaching Soulseek's server (section 8)
+- [x] The provider's preshared key, where it gives one, mixed into the
+      tunnel's every handshake, so a recording stays unreadable once
+      Curve25519 falls. Run on the pinned gluetun with and without one
+      (section 8)
 
 ---
 

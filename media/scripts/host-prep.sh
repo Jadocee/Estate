@@ -233,19 +233,23 @@ PAIR
 # rename, and only when it differs, so its date tells setup.sh's stack step
 # when gluetun has to be recreated to read it. Without a key it goes, and
 # Podman refuses to create gluetun rather than start a tunnel with none.
+# The provider's preshared key, WIREGUARD_PRESHARED_KEY, goes the same way to
+# its own file, written empty while .env has none, which gluetun reads as no
+# key: the bind needs the file either way.
 key_file=/etc/selfhost-media/wireguard_private_key
 install -d -o root -g root -m 0755 "$(dirname "${key_file}")"
+for pair in "WIREGUARD_PRIVATE_KEY:${key_file}" "WIREGUARD_PRESHARED_KEY:/etc/selfhost-media/wireguard_preshared_key"; do
 # From the environment load_env exported, never an argument.
-python3 -I - "${key_file}" <<'WGKEY'
+python3 -I - "${pair%%:*}" "${pair#*:}" <<'WGKEY'
 import os, sys
-path = sys.argv[1]
-key = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
-if not key:
+name, path = sys.argv[1:3]
+key = os.environ.get(name, "").strip()
+if not key and name == "WIREGUARD_PRIVATE_KEY":
     if os.path.lexists(path):
         os.unlink(path)
         print(f"Removed {path}: .env holds no WIREGUARD_PRIVATE_KEY.")
     sys.exit(0)
-want = (key + "\n").encode()
+want = (key + "\n").encode() if key else b""
 try:
     st = os.lstat(path)
     with open(path, "rb") as fh:
@@ -267,6 +271,7 @@ os.chmod(staged, 0o600)
 os.replace(staged, path)
 print(f"Wrote {path}.")
 WGKEY
+done
 
 # --- qui's session secret ---------------------------------------------------------
 # .env's QUI_SESSION_SECRET, written out where stacks/automation.yaml binds it,

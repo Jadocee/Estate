@@ -71,6 +71,11 @@ services:
       # reads secret files before its environment (sources/secrets/reader.go
       # at v3.41.3).
       WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
+      # .env's WIREGUARD_PRESHARED_KEY, which a provider such as AirVPN gives
+      # each device, mixed into every handshake: a recording of the tunnel
+      # stays unreadable once Curve25519 falls. The same way, and empty when
+      # .env has none, which gluetun reads as no key (run at v3.41.3).
+      WIREGUARD_PRESHARED_KEY_SECRETFILE: /run/secrets/wireguard_preshared_key
       WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:?WIREGUARD_ADDRESSES must be set in .env}
       WIREGUARD_PUBLIC_KEY: ${WIREGUARD_PUBLIC_KEY:-}
       WIREGUARD_ENDPOINT_IP: ${WIREGUARD_ENDPOINT_IP:-}
@@ -104,6 +109,12 @@ services:
       - type: bind
         source: /etc/selfhost-media/wireguard_private_key
         target: /run/secrets/wireguard_private_key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/selfhost-media/wireguard_preshared_key
+        target: /run/secrets/wireguard_preshared_key
         read_only: true
         bind:
           create_host_path: false

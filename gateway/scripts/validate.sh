@@ -5053,6 +5053,36 @@ else
   note "PyYAML absent: Traefik's routers NOT read, so invariants 2, 3, 12 and 13 are NOT verified"
 fi
 
+# The key exchange every route shares. With no curvePreferences, Traefik
+# takes Go's default, which since Go 1.24, and so in Traefik 3.8.0's Go
+# 1.27.4, leads with X25519MLKEM768, the hybrid of X25519 and ML-KEM-768:
+# a session recorded now stays unreadable once X25519 falls, the VPN's
+# configurations among what such sessions carry. Run on 2026-12-01, the
+# pinned Traefik agreed it with a client offering it alone, and preferred it
+# to X25519 offered beside it (docs/records.md §7au). A list replaces that
+# default, so one must lead with the hybrid.
+if [[ -f "${RENDERED}/traefik/dynamic/tls.yaml" ]] && python3 -c 'import yaml' 2>/dev/null; then
+  if curves="$(python3 - "${RENDERED}/traefik/dynamic/tls.yaml" 2>&1 <<'CURVESPY'
+import sys, yaml
+options = ((yaml.safe_load(open(sys.argv[1])) or {}).get("tls") or {}).get("options") or {}
+bad = []
+for name, opt in options.items():
+    curves = (opt or {}).get("curvePreferences")
+    if curves is not None and (not curves or curves[0] != "X25519MLKEM768"):
+        bad.append("%s lists curvePreferences %s, which does not lead with X25519MLKEM768: its sessions' keys rest on"
+                   " X25519 alone, which a recording keeps for whoever breaks it" % (name, curves))
+    if str((opt or {}).get("maxVersion") or "") in ("VersionTLS10", "VersionTLS11", "VersionTLS12"):
+        bad.append("%s caps TLS at %s, below 1.3, the only version with a post-quantum key exchange" % (name, opt["maxVersion"]))
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+CURVESPY
+)"; then
+    pass "every TLS option leaves Traefik's key exchange leading with X25519MLKEM768, post-quantum"
+  else
+    while IFS= read -r line; do [[ -n "${line}" ]] && bad "traefik tls: ${line}"; done <<<"${curves}"
+  fi
+fi
+
 # Nor may a plugin middleware name a forwarded header:
 # forwardedHeadersTrustedIPs and forwardedHeadersCustomName hand the CrowdSec
 # plugin a client address of the caller's choosing (the forwardedHeaders check

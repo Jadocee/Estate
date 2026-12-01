@@ -3964,3 +3964,45 @@ each).
 Not run: a browser's own passkey prompt, AdGuard on the Pi with its DNS
 answering clients, the lists' effect on a household's browsing, and the
 blueprints on the Pi itself.
+
+## 7au. Post-quantum WireGuard and TLS, and the media VM's new routes: what was run, 2026-12-01
+
+The owner asked for a review of WireGuard's security and for quantum
+security added to it, with preshared keys among the means. wg-easy 15.5.0
+already gives each peer a key of its own, and the gateway's TLS already
+agrees a post-quantum exchange, so the work was to prove both and keep them
+(§5, the rows on each). The media VM gained SABnzbd and slskd, routed here.
+
+- **wg-easy's preshared keys, read from its 15.5.0 bundle**: a new peer's key
+  comes from `wg genpsk` (`ClientService.create`), and both the server's peer
+  and the client's configuration carry it as `PresharedKey`
+  (`generateServerPeer`, `generateClientConfig`). The database's column is
+  `NOT NULL`. A key mixed into the Noise IKpsk2 handshake keeps a recorded
+  tunnel unreadable once Curve25519 falls, while the key stays secret.
+- **`wg-easy-config.sh --check`'s new lines, on a database built from 15.5.0's
+  own ten migrations**: five peers planted, two sharing a key, one with none
+  and one with a string that is no key, and `wg show wg0 preshared-keys`
+  stood in for by a peer with no key and one wg-easy does not list. Each was
+  named, and the check exited 3, admin's TOTP being on. A database of the
+  good peer alone was CLEAN. wg-easy's interface was not run: this sandbox
+  has no WireGuard module for it.
+- **Traefik 3.8.0's key exchange, on its pin with `tls.yaml.tmpl`'s options
+  and a test certificate**, asked from Node 24.22.3 with OpenSSL 3.5.9, in
+  the pinned Homarr's image: X25519MLKEM768 offered alone was agreed, X25519
+  alone was agreed, SecP256r1MLKEM768 alone was agreed, both of the first
+  two offered gave X25519MLKEM768, and Node's own default list was agreed
+  X25519MLKEM768. Traefik 3.8.0 is built with Go 1.27.4, whose default
+  leads with the hybrid. With `curvePreferences` set to X25519MLKEM768 and
+  X25519, Traefik took both names and refused SecP256r1MLKEM768, so a list
+  narrows what the default already offers. `validate.sh` now fails a list
+  that does not lead with the hybrid, and a cap below TLS 1.3, and a planted
+  list of X25519 and CurveP256 failed it. `make smoke` asks the live Traefik
+  for the hybrid alone, with Debian 13's OpenSSL 3.5. Not run: that smoke
+  check, on the Pi.
+- **The media VM's routes**: `sabnzbd.${DOMAIN}` to 8085 and `slskd.${DOMAIN}`
+  to 5030, each on `chain-admin` with a forward-auth provider bound to
+  `gateway-admins`, and each watched by Uptime Kuma at the path its
+  healthcheck asks, SABnzbd's with its query, `mode=version`, which the
+  monitors' comparison now keeps. `make validate` failed the route to 8085
+  once the VM stopped publishing it. Not run: the routes through Authentik.
+

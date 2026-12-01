@@ -54,6 +54,7 @@ update: validate tunnel-key pull build ## Pull and build, then recreate whatever
 # would fail to create gluetun, the tunnel down until then.
 tunnel-key:
 	@test -f /etc/selfhost-media/wireguard_private_key || { echo "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing: make reload writes it from .env" >&2; exit 1; }
+	@test -f /etc/selfhost-media/wireguard_preshared_key || { echo "/etc/selfhost-media/wireguard_preshared_key, gluetun's preshared key, empty without one, is missing: make reload writes it from .env" >&2; exit 1; }
 
 logs: ## Follow every container's logs in the journal
 	@$(STACK) logs
