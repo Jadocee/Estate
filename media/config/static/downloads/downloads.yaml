@@ -192,3 +192,15 @@ subtitles:
     - gestdown
     - tvsubtitles
     - yifysubtitles
+
+# qui, the household's frontend for qBittorrent with the qui profile on, which
+# the gateway serves at qbit.DOMAIN: its one instance, by this name, asks
+# qBittorrent by its API key, with the downloads at qBittorrent's own path.
+# Its orphan scan lists a file no torrent names only once it is a day old, so
+# an extract Unpackerr made is imported first, and deletes nothing until the
+# household confirms what it lists.
+qui:
+  instance: qBittorrent
+  orphan_scan:
+    grace_minutes: 1440
+    auto_cleanup: false

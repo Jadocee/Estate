@@ -171,11 +171,12 @@ services:
         ipv4_address: 172.30.3.15
 
   qui:
-    <<: [*hardening, *apps-hosts]
-    # autobrr's web interface for qBittorrent. It asks qBittorrent at its
-    # gluetun alias with qBittorrent's API key, given once in its UI
-    # (docs/02-install.md), and nothing else: on ingress and apps alone, it
-    # has no way out, and what it would fetch from the internet is off.
+    <<: [*hardening]
+    # autobrr's web interface for qBittorrent, and the household's frontend
+    # for it: the gateway serves it at qbit.DOMAIN. It asks qBittorrent at its
+    # gluetun alias with qBittorrent's API key, which make downloads gives it
+    # (scripts/downloads.sh), and Authentik on the Pi's 443 to sign people
+    # in, and nothing else: what it would fetch from the internet is off.
     image: ghcr.io/autobrr/qui:v1.37.0@sha256:73e662791712a01dd1f7565b21792a406e3478f7257937e9e0bb110614cc4075
     container_name: media-qui
     profiles: [qui]
@@ -225,8 +226,20 @@ services:
       QUI__SESSION_COOKIE_SECURE: "true"
       # Any other Host is answered 400, which stops a DNS rebinding
       # (allowedHosts in its configuration reference). This VM's address is
-      # the gateway's monitor's.
-      QUI__ALLOWED_HOSTS: qui.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
+      # the gateway's monitor's and health check's.
+      QUI__ALLOWED_HOSTS: qbit.${DOMAIN:?DOMAIN must be set in .env},${VM_MEDIA_HOST}
+      # Signing in through Authentik, as the gateway's client qui allows,
+      # once its secret is copied here as QUI_SSO_CLIENT_SECRET. Its password
+      # form is hidden then: every way to qui passes qbit.DOMAIN's forward
+      # auth first, which needs Authentik anyway, and the form only hides
+      # (internal/api/handlers/oidc.go at v1.37.0), so make downloads still
+      # signs in with QUI_PASSWORD. Until then, that password alone.
+      QUI__OIDC_ENABLED: ${QUI_SSO_CLIENT_SECRET:+true}
+      QUI__OIDC_ISSUER: https://auth.${DOMAIN}/application/o/qui/
+      QUI__OIDC_CLIENT_ID: ${QUI_SSO_CLIENT_ID:-}
+      QUI__OIDC_CLIENT_SECRET: ${QUI_SSO_CLIENT_SECRET:-}
+      QUI__OIDC_REDIRECT_URL: https://qbit.${DOMAIN}/api/auth/oidc/callback
+      QUI__OIDC_DISABLE_BUILT_IN_LOGIN: ${QUI_SSO_CLIENT_SECRET:+true}
     volumes:
       - ../config/static/qui:/etc/qui:ro
       - ${CONFIG_ROOT}/qui:/config
@@ -245,8 +258,37 @@ services:
           create_host_path: false
     ports:
       - ${VM_MEDIA_HOST}:7476:7476
+    # Ingress has no DNS path out, so Authentik's name is pinned to the Pi,
+    # as Homarr's is. Then media_apps' names, the list stacks/vpn.yaml
+    # explains.
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
     networks:
-      ingress: {}
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # single sign-on (its code exchange with Authentik on the Pi's 443) can
+      # never fall to another container.
+      ingress:
+        ipv4_address: 172.30.2.76
       apps:
         ipv4_address: 172.30.3.16
     # The image's own, here so the gateway's monitor can be compared with it,

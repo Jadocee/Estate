@@ -323,7 +323,8 @@ if sso and not env.get("JELLYFIN_SSO_CLIENT_ID"):
     fail("JELLYFIN_SSO_CLIENT_SECRET is set without JELLYFIN_SSO_CLIENT_ID, which is 'jellyfin' unless the gateway's access.yaml says otherwise")
 elif sso and not env.get("JELLYFIN_API_KEY"):
     fail("single sign-on needs JELLYFIN_API_KEY: jellyfin-sso.sh configures the plugin through Jellyfin's API")
-for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET", "HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET"):
+for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET", "HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET",
+          "QUI_SSO_CLIENT_ID", "QUI_SSO_CLIENT_SECRET"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
         fail(f"{k} contains a quote, a backslash or whitespace, which no Authentik client credential has")
 for k in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP") if sso else ():
@@ -340,6 +341,11 @@ if "homarr" in profiles:
              " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
     if not env.get("HOMARR_API_KEY"):
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
+# qui's sign-in through Authentik switches on with its secret, and needs the
+# client ID beside it, which ships filled in.
+if env.get("QUI_SSO_CLIENT_SECRET") and not env.get("QUI_SSO_CLIENT_ID"):
+    fail("QUI_SSO_CLIENT_SECRET is set without QUI_SSO_CLIENT_ID, which is 'qui' unless the gateway's access.yaml says"
+         " otherwise")
 # qui's account is made from these before it first serves anyone. create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
 # v1.37.0), and refuses one shorter than 8 characters. Its session secret is
@@ -1912,14 +1918,14 @@ if "qui" in services:
             fail(f"qui sets {k}: with its own sign-in off, anything that sends from PI_LAN_IP, the Pi's"
                  " containers among them, reaches every torrent past the gateway's sign-in")
     hosts = [h.strip().lower() for h in str(qenv.get("QUI__ALLOWED_HOSTS", "")).split(",") if h.strip()]
-    if f"qui.{os.environ['DOMAIN']}".lower() not in hosts or vm not in hosts:
-        fail(f"qui's QUI__ALLOWED_HOSTS is {qenv.get('QUI__ALLOWED_HOSTS')!r}, not qui.DOMAIN and VM_MEDIA_HOST."
+    if f"qbit.{os.environ['DOMAIN']}".lower() not in hosts or vm not in hosts:
+        fail(f"qui's QUI__ALLOWED_HOSTS is {qenv.get('QUI__ALLOWED_HOSTS')!r}, not qbit.DOMAIN and VM_MEDIA_HOST."
              " Empty, it answers any Host, which lets a DNS rebinding reach it from a browser. Without either,"
-             " the gateway's route or its monitor is answered 400")
+             " the gateway's route, its health check or its monitor is answered 400")
     nets = {model["networks"][n].get("name") for n in services["qui"].get("networks") or {}}
     if nets - {"media_ingress", "media_apps"}:
         fail(f"qui joins {', '.join(sorted(nets - {'media_ingress', 'media_apps'}))}: it needs qBittorrent's alias on"
-             " media_apps and its port on media_ingress, and no way out")
+             " media_apps and its port on media_ingress, and no way out but its sign-in's")
     # Its configuration file is the repository's, which qui cannot rewrite, and
     # its database stays in /config (cmd/qui/main.go, internal/config/config.go).
     qcmd = services["qui"].get("command")

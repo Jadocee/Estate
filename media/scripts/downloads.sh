@@ -28,6 +28,9 @@
 #   Bazarr's login, its Sonarr and Radarr, a language profile for each new
 #     series and film, and its providers, with the subtitles profile on, once
 #     BAZARR_API_KEY exists.
+#   qui's instance, qBittorrent by its API key with the downloads at
+#     qBittorrent's own path, and its orphan scan's grace and auto-cleanup,
+#     with the qui profile on.
 #
 # What the file does not name is left alone: another category, root folder or
 # client, an indexer made in Prowlarr's UI, another release profile or
@@ -100,6 +103,7 @@ NAMED_PROFILES = ("sonarr", "radarr")
 SEERR = dict(port=5055, title="Seerr")
 PROFILARR = dict(port=6868, title="Profilarr")
 BAZARR = dict(port=6767, title="Bazarr")
+QUI = dict(port=7476, title="qui")
 # Seerr's media server type for Jellyfin (server/constants/server.ts).
 SEERR_JELLYFIN = 2
 
@@ -268,6 +272,28 @@ def bazarr(path, form=None):
         return raw.decode(errors="replace")
 
 
+def qui(cookie, path, method="GET", body=None):
+    """qui's API by its session. Its cookie is Secure, and this reaches qui over the VM's own HTTP, where a
+    cookie jar would never send it back, so the session is carried here instead. Changes need the header
+    its browser sends."""
+    headers = {"Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest"}
+    if cookie:
+        headers["Cookie"] = "; ".join("%s=%s" % pair for pair in sorted(cookie.items()))
+    request = urllib.request.Request("http://%s:%d/api%s" % (host, QUI["port"], path), method=method, headers=headers,
+                                     data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            for line in response.headers.get_all("Set-Cookie") or []:
+                name, _, rest = line.partition("=")
+                cookie[name.strip()] = rest.split(";", 1)[0]
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused(reason(error), error.code) from None
+    except OSError as error:
+        raise Refused("qui did not answer at %s:%d: %s" % (host, QUI["port"], error)) from None
+    return json.loads(raw) if raw.strip() else None
+
+
 def forks():
     """The definitions the estate keeps for Prowlarr, by file name, as config/static/prowlarr holds them."""
     out = {}
@@ -288,7 +314,7 @@ def declaration():
     stack = (yaml.safe_load(open(env["STACK"], encoding="utf-8")) or {}).get("services") or {}
     dirs = set(env["DIRS"].split())
     known = {"seeding", "categories", "excluded_files", "prowlarr", "arrs", "indexers", "quality", "requests",
-             "subtitles"}
+             "subtitles", "qui"}
     unknown = sorted(set(decl) - known)
     if unknown:
         problems.append("it holds %s, which nothing reads: %s alone" % (", ".join(unknown), ", ".join(sorted(known))))
@@ -448,6 +474,17 @@ def declaration():
             if not isinstance(subtitles["providers"], list) or not all(
                     isinstance(x, str) and re.fullmatch(r"[a-z0-9_]+", x) for x in subtitles["providers"]):
                 problems.append("subtitles' providers is a list of Bazarr's provider names")
+    frontend = decl.get("qui")
+    if frontend is not None:
+        orphan = frontend.get("orphan_scan") if isinstance(frontend, dict) else None
+        if not isinstance(frontend, dict) or set(frontend) != {"instance", "orphan_scan"} \
+                or not isinstance(frontend["instance"], str) or not frontend["instance"].strip():
+            problems.append("qui gives instance, the name qui shows qBittorrent by, and orphan_scan, and nothing else")
+        elif not isinstance(orphan, dict) or set(orphan) != {"grace_minutes", "auto_cleanup"} \
+                or not isinstance(orphan["grace_minutes"], int) or isinstance(orphan["grace_minutes"], bool) \
+                or orphan["grace_minutes"] < 0 or not isinstance(orphan["auto_cleanup"], bool):
+            problems.append("qui's orphan_scan gives grace_minutes, a whole number of minutes, and auto_cleanup, true"
+                            " or false, and nothing else")
     extra = sorted(set(requests) - {"radarr", "sonarr", "local_sign_in"})
     if extra:
         problems.append("requests holds %s, which nothing reads: radarr, sonarr and local_sign_in alone" % ", ".join(extra))
@@ -1300,6 +1337,99 @@ if decl.get("subtitles") and "subtitles" in profiles:
             bazarr_subtitles(decl["subtitles"])
         except Refused as error:
             say("FAIL", "Bazarr: %s" % error)
+
+# --------------------------------------------------------------------- qui
+# The household's frontend for qBittorrent, which the gateway serves at
+# qbit.DOMAIN. Its one account is made before it first serves anyone
+# (qui-account.sh), and this signs in as it, as the *arrs' converge signs in
+# by their keys. Its instance asks qBittorrent at its gluetun alias, by the API
+# key every other client presents, so no WebUI password is stored in qui,
+# with local filesystem access to /data/torrents, which the stack gives it at
+# qBittorrent's own path. Its orphan scan lists files no torrent names, older
+# than the grace, so an extract Unpackerr made is imported before a scan
+# lists it, and deletes nothing unconfirmed with auto-cleanup off.
+QUI_HOST = "http://qbittorrent:8080"
+
+
+def qui_frontend(spec):
+    if not env.get("QUI_USER") or not env.get("QUI_PASSWORD"):
+        say("note", "QUI_USER or QUI_PASSWORD is empty in .env, so qui is left as it is")
+        return
+    cookie = {}
+    try:
+        qui(cookie, "/auth/login", "POST", {"username": env["QUI_USER"], "password": env["QUI_PASSWORD"]})
+    except Refused as error:
+        if error.code == 401:
+            say("note", "qui keeps its own password, not QUI_PASSWORD, so its instance is left as it is")
+            return
+        if error.code == 428:
+            say("FAIL", "qui has no account, so its setup page makes one for whoever opens it first:"
+                " sudo ./scripts/qui-account.sh")
+            return
+        raise
+    name = spec["instance"]
+    held = [i for i in qui(cookie, "/instances") or [] if i.get("name") == name]
+    have = held[0] if held else None
+    wrong = ["missing"] if have is None else [k for k, ok in (
+        ("its host", have.get("host") == QUI_HOST), ("its API key", have.get("hasApiKey") is True),
+        ("its account", not have.get("username")),
+        ("its filesystem access", have.get("hasLocalFilesystemAccess") is True),
+        ("being on", have.get("isActive") is True)) if not ok]
+    broken = None
+    if not wrong:
+        test = qui(cookie, "/instances/%d/test" % have["id"], "POST") or {}
+        broken = None if test.get("connected") else str(test.get("error") or test.get("message") or "no reason given")
+    what = "qui's instance %s reaches qBittorrent by its API key, with its downloads at /data/torrents" % name
+    if not wrong and not broken:
+        say("OK", what)
+    elif check:
+        say("FAIL", "qui's instance %s %s: make downloads" % (name, "is missing" if have is None else
+            "differs in %s" % " and ".join([", ".join(wrong[:-1]), wrong[-1]] if len(wrong) > 1 else wrong)
+            if wrong else "fails its test, %s" % broken))
+        return
+    else:
+        body = {"name": name, "host": QUI_HOST, "username": "", "password": "", "apiKey": env["QBITTORRENT_API_KEY"],
+                "hasLocalFilesystemAccess": True}
+        if have is None:
+            have = qui(cookie, "/instances", "POST", body)
+        else:
+            qui(cookie, "/instances/%d" % have["id"], "PUT", body)
+            if have.get("isActive") is not True:
+                qui(cookie, "/instances/%d/status" % have["id"], "PUT", {"isActive": True})
+        # It connects as it saves, and its test asks again.
+        for _ in range(30):
+            test = qui(cookie, "/instances/%d/test" % have["id"], "POST") or {}
+            if test.get("connected"):
+                break
+            time.sleep(2)
+        else:
+            raise Refused("qui saved %s and its test still fails, %s" % (
+                name, test.get("error") or test.get("message") or "no reason given"))
+        say("SET", what)
+
+    orphan = spec["orphan_scan"]
+    want = {"gracePeriodMinutes": orphan["grace_minutes"], "autoCleanupEnabled": orphan["auto_cleanup"]}
+    settings = qui(cookie, "/instances/%d/orphan-scan/settings" % have["id"]) or {}
+    wrong = sorted(k for k, v in want.items() if settings.get(k) != v)
+    what = "qui's orphan scan waits %d minutes before it lists a file no torrent names, and deletes %s" % (
+        want["gracePeriodMinutes"], "what it lists" if want["autoCleanupEnabled"] else "nothing unconfirmed")
+    if not wrong:
+        say("OK", what)
+    elif check:
+        say("FAIL", "qui's orphan scan differs in %s: make downloads" % ", ".join(wrong))
+    else:
+        qui(cookie, "/instances/%d/orphan-scan/settings" % have["id"], "PUT", want)
+        kept = qui(cookie, "/instances/%d/orphan-scan/settings" % have["id"]) or {}
+        if any(kept.get(k) != v for k, v in want.items()):
+            raise Refused("qui did not keep its orphan scan settings")
+        say("SET", what)
+
+
+if decl.get("qui") and "qui" in profiles:
+    try:
+        qui_frontend(decl["qui"])
+    except Refused as error:
+        say("FAIL", "qui: %s" % error)
 
 if failed:
     sys.exit(1)

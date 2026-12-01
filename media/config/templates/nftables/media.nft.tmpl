@@ -111,10 +111,11 @@ table inet media {
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
     iifname "media-direct" oifname != { "${LAN_IF}", "media-direct" } counter drop comment "media_direct reaches no other network"
 
-    # Ingress starts nothing but Homarr's single sign-on: its code exchange
-    # with Authentik on the Pi's 443, where it is one more LAN client, as
-    # Jellyfin is from media_direct.
+    # Ingress starts nothing but Homarr's and qui's single sign-on: each one's
+    # code exchange with Authentik on the Pi's 443, where it is one more LAN
+    # client, as Jellyfin is from media_direct.
     iifname "media-ingress" oifname "${LAN_IF}" ip saddr 172.30.2.75 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Homarr's single sign-on"
+    iifname "media-ingress" oifname "${LAN_IF}" ip saddr 172.30.2.76 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: qui's single sign-on"
     iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing else"
     iifname "media-ingress" oifname != "media-ingress" counter drop comment "media_ingress reaches no other network"
     iifname { "media-apps", "media-db" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
