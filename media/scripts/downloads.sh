@@ -8,18 +8,26 @@
 #     change, so this comes first. A login that exists is left alone, its
 #     password with it, whatever .env holds.
 #   qBittorrent's categories, each saving under /data/torrents, with
-#     automatic torrent management on and its default save path there.
+#     automatic torrent management on and its default save path there, and
+#     the file names it never downloads.
 #   each *arr's root folder, hardlinks and completed download handling on,
 #     and its qBittorrent client, signed in by qBittorrent's API key, sending
 #     to its category and removing a torrent once it is imported or failed.
-#   Prowlarr's application for each *arr that runs, its FlareSolverr proxy
-#     with the flaresolverr profile on, and the declared indexers, tagged
-#     declared, which Prowlarr hands every *arr. A definition of the estate's
+#   Prowlarr's application for each *arr that runs, its own qBittorrent
+#     client, its FlareSolverr proxy with the flaresolverr profile on, and
+#     the declared indexers, tagged declared, which Prowlarr hands every *arr
+#     with their priority and minimum seeders. A definition of the estate's
 #     own, from config/static/prowlarr, is read again first.
 #   each *arr's release profile for an indexer whose releases it refuses by
 #     words, and its Jellyfin connection once JELLYFIN_API_KEY exists.
+#   Profilarr's login, its profile database at the declared branch, and its
+#     Sonarr and Radarr, synced with the declared quality profiles, with the
+#     profilarr profile on.
 #   Seerr's Radarr and Sonarr, with the requests profile on, once Seerr's own
 #     setup is done and SEERR_API_KEY exists, and its local sign-in.
+#   Bazarr's login, its Sonarr and Radarr, a language profile for each new
+#     series and film, and its providers, with the subtitles profile on, once
+#     BAZARR_API_KEY exists.
 #
 # What the file does not name is left alone: another category, root folder or
 # client, an indexer made in Prowlarr's UI, another release profile or
@@ -90,6 +98,8 @@ JELLYFIN_EVENTS = ("onDownload", "onReleaseImport", "onUpgrade", "onRename", "on
 # Bookshelf's are known by the indexer they are given for.
 NAMED_PROFILES = ("sonarr", "radarr")
 SEERR = dict(port=5055, title="Seerr")
+PROFILARR = dict(port=6868, title="Profilarr")
+BAZARR = dict(port=6767, title="Bazarr")
 # Seerr's media server type for Jellyfin (server/constants/server.ts).
 SEERR_JELLYFIN = 2
 
@@ -218,6 +228,46 @@ def seerr(path, method="GET", body=None, key=True):
     return json.loads(raw) if raw.strip() else None
 
 
+def profilarr_session():
+    """An opener that keeps Profilarr's session cookie, which its API takes as it takes its key."""
+    import http.cookiejar
+    return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+                                       urllib.request.ProxyHandler({}))
+
+
+def profilarr(opener, path, method="GET", body=None):
+    url = "http://%s:%d/api%s" % (host, PROFILARR["port"], path)
+    request = urllib.request.Request(url, method=method, headers={"Content-Type": "application/json"},
+                                     data=None if body is None else json.dumps(body).encode())
+    try:
+        with opener.open(request, timeout=600) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused(reason(error), error.code) from None
+    except OSError as error:
+        raise Refused("Profilarr did not answer at %s:%d: %s" % (host, PROFILARR["port"], error)) from None
+    return json.loads(raw) if raw.strip() else None
+
+
+def bazarr(path, form=None):
+    """Bazarr's API by its key: a GET, or a POST of form fields, a list giving a field several values."""
+    url = "http://%s:%d/api%s" % (host, BAZARR["port"], path)
+    data = None if form is None else urllib.parse.urlencode(form, doseq=True).encode()
+    request = urllib.request.Request(url, method="GET" if form is None else "POST", data=data,
+                                     headers={"X-API-KEY": env.get("BAZARR_API_KEY", "")})
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as error:
+        raise Refused(reason(error), error.code) from None
+    except OSError as error:
+        raise Refused("Bazarr did not answer at %s:%d: %s" % (host, BAZARR["port"], error)) from None
+    try:
+        return json.loads(raw) if raw.strip() else None
+    except ValueError:
+        return raw.decode(errors="replace")
+
+
 def forks():
     """The definitions the estate keeps for Prowlarr, by file name, as config/static/prowlarr holds them."""
     out = {}
@@ -237,15 +287,35 @@ def declaration():
     problems = []
     stack = (yaml.safe_load(open(env["STACK"], encoding="utf-8")) or {}).get("services") or {}
     dirs = set(env["DIRS"].split())
-    unknown = sorted(set(decl) - {"categories", "arrs", "indexers", "requests"})
+    known = {"seeding", "categories", "excluded_files", "prowlarr", "arrs", "indexers", "quality", "requests",
+             "subtitles"}
+    unknown = sorted(set(decl) - known)
     if unknown:
-        problems.append("it holds %s, which nothing reads: categories, arrs, indexers and requests alone"
-                        % ", ".join(unknown))
+        problems.append("it holds %s, which nothing reads: %s alone" % (", ".join(unknown), ", ".join(sorted(known))))
+    seeding = decl.get("seeding", True)
+    if not isinstance(seeding, bool):
+        problems.append("seeding is true or false")
+    ratio_given = env.get("QBITTORRENT_SEED_RATIO", "0")
+    try:
+        seeds = float(ratio_given or "0") != 0
+    except ValueError:
+        seeds = True
+    if seeding is False and seeds:
+        problems.append("seeding is false, and QBITTORRENT_SEED_RATIO is %s, at which qBittorrent seeds each torrent"
+                        " on: make it 0" % ratio_given)
+    excluded = decl.get("excluded_files")
+    if excluded is not None and (not isinstance(excluded, list) or not all(
+            isinstance(x, str) and x.strip() == x and x and "\n" not in x for x in excluded)):
+        problems.append("excluded_files is a list of file name patterns, none empty, padded or on two lines")
     categories = decl.get("categories") or {}
     for name, path in categories.items():
         if not re.fullmatch(r"[a-z0-9-]+", str(name)) or path != "/data/torrents/%s" % name or path not in dirs:
             problems.append("the category %s saves to %s: each saves to /data/torrents/<its name>, a directory"
                             " host-prep.sh makes" % (name, path))
+    prowlarr_spec = decl.get("prowlarr")
+    if prowlarr_spec is not None and (not isinstance(prowlarr_spec, dict) or set(prowlarr_spec) != {"category"}
+                                      or prowlarr_spec["category"] not in categories):
+        problems.append("prowlarr gives category alone, one of those categories declares, for its own client")
     arrs = decl.get("arrs") or {}
     for name in sorted(set(ARRS) - set(arrs)):
         problems.append("%s runs in stacks/vpn.yaml and is not declared, so nothing would wire it" % name)
@@ -283,10 +353,10 @@ def declaration():
             problems.append("the indexer %s needs a key of lower-case letters, digits and hyphens, and a name" % key)
             continue
         labels.setdefault(label, []).append(key)
-        if not re.fullmatch(r"[a-z0-9._-]+", str(spec.get("definition") or "")):
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", str(spec.get("definition") or "")):
             problems.append("the indexer %s names no definition, as Prowlarr names its sites" % label)
         unknown = sorted(set(spec) - {"definition", "name", "private", "seed_ratio", "seed_time", "flaresolverr",
-                                      "enable", "priority", "settings", "must_not_contain"})
+                                      "enable", "priority", "settings", "must_not_contain", "min_seeders"})
         if unknown:
             problems.append("the indexer %s holds %s, which nothing reads" % (label, ", ".join(unknown)))
         terms = spec.get("must_not_contain")
@@ -294,6 +364,14 @@ def declaration():
                 isinstance(t, str) and t.strip() == t and t and "," not in t for t in terms)):
             problems.append("the indexer %s's must_not_contain is a list of words, none empty, padded or holding a comma"
                             % label)
+        seeders = spec.get("min_seeders")
+        if seeders is not None and (not isinstance(seeders, int) or isinstance(seeders, bool) or seeders < 1):
+            problems.append("the indexer %s's min_seeders is a whole number of at least 1" % label)
+        if seeding is False and spec.get("private"):
+            problems.append("the indexer %s is private, and seeding is false: a private tracker requires seeding, and"
+                            " nothing here seeds" % label)
+        elif seeding is False and ("seed_ratio" in spec or "seed_time" in spec):
+            problems.append("the indexer %s gives a seed limit, and seeding is false: nothing here seeds" % label)
         if spec.get("flaresolverr") and "flaresolverr" not in profiles:
             problems.append("the indexer %s goes through FlareSolverr, and the flaresolverr profile is off" % label)
         limits = [k for k in ("seed_ratio", "seed_time") if k in spec]
@@ -338,7 +416,38 @@ def declaration():
     if held_forks and "../config/static/prowlarr:/config/Definitions/Custom:ro" not in mounts:
         problems.append("stacks/vpn.yaml mounts config/static/prowlarr nowhere as Prowlarr's Definitions/Custom, "
                         "read-only, so Prowlarr reads none of the definitions there")
+    quality = decl.get("quality")
+    curated = set()
+    if quality is not None:
+        if not isinstance(quality, dict) or set(quality) != {"database", "branch", "profiles"}:
+            problems.append("quality gives database, branch and profiles, and nothing else")
+        else:
+            if not re.fullmatch(r"https://[A-Za-z0-9./_-]+", str(quality["database"])):
+                problems.append("quality's database is the https address of a git repository")
+            if not re.fullmatch(r"[A-Za-z0-9._/-]+", str(quality["branch"])):
+                problems.append("quality's branch is a branch's name")
+            if not isinstance(quality["profiles"], list) or not quality["profiles"] or not all(
+                    isinstance(p, str) and p.strip() for p in quality["profiles"]):
+                problems.append("quality's profiles is a list of the database's profiles, by name")
+            else:
+                curated = set(quality["profiles"])
     requests = decl.get("requests") or {}
+    for name in ("radarr", "sonarr"):
+        wanted = ((requests.get(name) or {}) if isinstance(requests.get(name), dict) else {}).get("quality_profile")
+        if wanted in curated and "profilarr" not in profiles:
+            problems.append("requests' %s sends with %s, a profile Profilarr syncs, and the profilarr profile is off"
+                            % (name, wanted))
+    subtitles = decl.get("subtitles")
+    if subtitles is not None:
+        if not isinstance(subtitles, dict) or set(subtitles) != {"languages", "providers"}:
+            problems.append("subtitles gives languages and providers, and nothing else")
+        else:
+            if not isinstance(subtitles["languages"], list) or not subtitles["languages"] or not all(
+                    isinstance(x, str) and re.fullmatch(r"[a-z]{2}", x) for x in subtitles["languages"]):
+                problems.append("subtitles' languages is a list of two-letter codes, such as en")
+            if not isinstance(subtitles["providers"], list) or not all(
+                    isinstance(x, str) and re.fullmatch(r"[a-z0-9_]+", x) for x in subtitles["providers"]):
+                problems.append("subtitles' providers is a list of Bazarr's provider names")
     extra = sorted(set(requests) - {"radarr", "sonarr", "local_sign_in"})
     if extra:
         problems.append("requests holds %s, which nothing reads: radarr, sonarr and local_sign_in alone" % ", ".join(extra))
@@ -421,6 +530,22 @@ try:
             if (kept.get("savePath") or "").rstrip("/") != path.rstrip("/"):
                 raise Refused("qBittorrent did not keep the category %s at %s" % (name, path))
             say("SET", "qBittorrent's category %s, saving to %s" % (name, path))
+    excluded = decl.get("excluded_files")
+    if excluded is not None:
+        held_names = sorted(n for n in str(prefs.get("excluded_file_names") or "").replace("\r", "").split("\n") if n)
+        what = "qBittorrent downloads no file matching %d patterns, %s among them" % (len(excluded), excluded[0])
+        if prefs.get("excluded_file_names_enabled") is True and held_names == sorted(excluded):
+            say("OK", what)
+        elif check:
+            say("FAIL", "qBittorrent's excluded file names differ from the file's: make downloads")
+        else:
+            qbt("/app/setPreferences", {"json": json.dumps({"excluded_file_names_enabled": True,
+                                                             "excluded_file_names": "\n".join(excluded)})})
+            kept = qbt("/app/preferences")
+            if kept.get("excluded_file_names_enabled") is not True or sorted(
+                    n for n in str(kept.get("excluded_file_names") or "").split("\n") if n) != sorted(excluded):
+                raise Refused("qBittorrent did not keep its excluded file names")
+            say("SET", what)
 except Refused as error:
     say("FAIL", str(error))
 
@@ -592,6 +717,30 @@ for name, spec in (decl.get("arrs") or {}).items() if held is not None else []:
     except Refused as error:
         say("FAIL", "Prowlarr's application %s: %s" % (app["title"], error))
 
+# Prowlarr's own client, for what its search page grabs by hand, in the
+# namespace it shares with qBittorrent.
+if decl.get("prowlarr"):
+    try:
+        mine = [c for c in call(p, "/downloadclient") if c.get("name") == CLIENT]
+        have = mine[0] if mine else None
+        values = {"host": "localhost", "port": 8080, "useSsl": False, "urlBase": "", "apiKey": env["QBITTORRENT_API_KEY"],
+                  "username": "", "password": "", "category": decl["prowlarr"]["category"], "initialState": 0,
+                  "sequentialOrder": False, "firstAndLast": False}
+        top = {"enable": True}
+        wrong = ["missing"] if have is None else differs(have, top, values)
+        broken = None if wrong else tested(p, "/downloadclient", have)
+        what = "Prowlarr sends what its search page grabs to qBittorrent in %s, by its API key" % values["category"]
+        if not wrong and not broken:
+            say("OK", what)
+        elif check:
+            say("FAIL", "Prowlarr's download client %s %s: make downloads" % (CLIENT, "is missing" if have is None else
+                "differs in %s" % ", ".join(wrong) if wrong else "fails its test: %s" % broken))
+        else:
+            schema = [x for x in call(p, "/downloadclient/schema") if x.get("implementation") == "QBittorrent"][0]
+            save("/downloadclient", have, dict(with_fields(have or schema, values), name=CLIENT, tags=[], **top), what)
+    except Refused as error:
+        say("FAIL", "Prowlarr's download client: %s" % error)
+
 # The declared indexers, matched by name and tagged declared.
 declared = None
 try:
@@ -621,6 +770,8 @@ try:
                 values["torrentBaseSettings.seedRatio"] = float(spec["seed_ratio"])
             if "seed_time" in spec:
                 values["torrentBaseSettings.seedTime"] = int(spec["seed_time"])
+            if "min_seeders" in spec:
+                values["torrentBaseSettings.appMinimumSeeders"] = int(spec["min_seeders"])
             tags = sorted(t for t in [declared, flaresolverr if spec.get("flaresolverr") else None] if t is not None)
             top = {"enable": spec.get("enable", True), "priority": int(spec.get("priority", 25)),
                    "definitionName": spec["definition"]}
@@ -673,7 +824,9 @@ def carried(indexer):
 
 
 def owed():
-    """The declared indexers each running *arr should hold and does not, by the names Prowlarr gives them."""
+    """The declared indexers each running *arr should hold and does not, by the names Prowlarr gives them,
+    each with the indexer and the categories Prowlarr gives the *arr's copy: its sync categories that the
+    indexer carries."""
     held_ix = [i for i in call(p, "/indexer") if declared in (i.get("tags") or []) and i.get("enable")]
     apps_held = {a.get("name"): a for a in call(p, "/applications")}
     missing = {}
@@ -683,12 +836,43 @@ def owed():
         if not enabled(spec) or application is None:
             continue
         wanted = set(fields(application).get("syncCategories") or [])
-        due = {"%s (Prowlarr)" % i["name"] for i in held_ix
-               if carried(i) & wanted or any(w // 1000 * 1000 in carried(i) for w in wanted)}
         have = {i.get("name") for i in call(app, "/indexer")}
-        if due - have:
-            missing[app["title"]] = sorted(due - have)
+        owing = {}
+        for i in held_ix:
+            cats = sorted(c for c in wanted if c in carried(i))
+            if cats and "%s (Prowlarr)" % i["name"] not in have:
+                owing["%s (Prowlarr)" % i["name"]] = (i, cats)
+        if owing:
+            missing[app["title"]] = owing
     return missing
+
+
+latest_held = {}
+
+
+def latest(indexer, cats):
+    """How many of the indexer's latest releases Prowlarr's Torznab feed gives in these categories, as an
+    *arr's test asks it: the *arr refuses an indexer that gives none, and Prowlarr offers it again at each
+    sync."""
+    key = (indexer["id"], tuple(cats))
+    if key not in latest_held:
+        url = "http://%s:%d/%d/api?t=search&extended=1&cat=%s" % (host, p["port"], indexer["id"],
+                                                                 ",".join(str(c) for c in cats))
+        request = urllib.request.Request(url, headers={"X-Api-Key": env[p["key"]]})
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                latest_held[key] = response.read().count(b"<item>")
+        except urllib.error.HTTPError as error:
+            raise Refused(reason(error), error.code) from None
+        except OSError as error:
+            raise Refused("Prowlarr's feed of %s did not answer: %s" % (indexer["name"], error)) from None
+    return latest_held[key]
+
+
+def lacking(missing):
+    """Of the indexers each *arr lacks, those it would not refuse for an empty feed, by name."""
+    return {title: sorted(label for label, (i, cats) in owing.items() if latest(i, cats))
+            for title, owing in missing.items() if any(latest(i, cats) for i, cats in owing.values())}
 
 
 def stale():
@@ -724,15 +908,24 @@ try:
             say("SET", "%s no longer holds %s, synced from an indexer Prowlarr no longer has" % (app["title"], item["name"]))
     if declared is not None:
         missing = owed()
-        if missing and not check:
+        short = lacking(missing)
+        if short and not check:
             # Each *arr tests every indexer it is handed, so a sync of a few
             # indexers to four of them takes minutes.
             run("ApplicationIndexerSync", forceSync=True)
             missing = owed()
+            short = lacking(missing)
         for title in [ARRS[n]["title"] for n, s in (decl.get("arrs") or {}).items() if enabled(s)]:
-            if title in missing:
+            refused = sorted(set(missing.get(title) or {}) - set(short.get(title) or []))
+            if title in short:
                 say("FAIL", "%s lacks %s from Prowlarr, which has not synced it there or which %s refused on its test%s"
-                    % (title, ", ".join(missing[title]), title, "" if check else ", even asked again"))
+                    % (title, ", ".join(short[title]), title, "" if check else ", even asked again"))
+            elif refused:
+                names = [r[:-len(" (Prowlarr)")] for r in refused]
+                say("OK", "%s holds every declared indexer from Prowlarr but %s, which it refuses on its test while %s"
+                    " latest releases hold none in %s's categories" % (
+                        title, ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0],
+                        "their" if len(names) > 1 else "its", title))
             else:
                 say("OK", "%s holds every declared indexer it can search, from Prowlarr" % title)
 except Refused as error:
@@ -818,6 +1011,110 @@ for name, spec in (decl.get("arrs") or {}).items():
     except Refused as error:
         say("FAIL", "%s's connection to Jellyfin: %s" % (title, error))
 
+
+# --------------------------------------------------------------- Profilarr
+# Its login is claimed by whoever reaches it first, so it is made here as
+# soon as Profilarr answers, as each *arr's is. Its database is a git
+# repository, whose default branch is now Profilarr V2's, which V1 cannot
+# read, so the declared branch is checked out after the clone. Nothing pulls
+# it after that: a newer profile is the household's to take in its UI.
+def profilarr_quality(quality):
+    opener = profilarr_session()
+    # No healthcheck holds the stack step for it, so a first start is given
+    # a minute to answer.
+    for attempt in range(30):
+        try:
+            profilarr(opener, "/auth/setup")
+            unclaimed = True
+            break
+        except Refused as error:
+            if error.code == 400:
+                unclaimed = False
+                break
+            if error.code is not None or attempt == 29:
+                raise
+            time.sleep(2)
+    if unclaimed:
+        if check:
+            say("FAIL", "Profilarr has no login, so whoever opens it first makes one: make downloads")
+            return
+        if not env.get("ARR_USER") or not env.get("ARR_PASSWORD"):
+            say("FAIL", "Profilarr has no login, and ARR_USER or ARR_PASSWORD is empty in .env")
+            return
+        profilarr(opener, "/auth/setup", "POST", {"username": env["ARR_USER"], "password": env["ARR_PASSWORD"]})
+        say("SET", "Profilarr signs in as %s, with ARR_PASSWORD" % env["ARR_USER"])
+    try:
+        profilarr(opener, "/auth/authenticate", "POST", {"username": env.get("ARR_USER", ""),
+                                                          "password": env.get("ARR_PASSWORD", "")})
+    except Refused as error:
+        if error.code in (400, 401):
+            say("note", "Profilarr keeps its own login, not ARR_USER's, so its quality profiles are left as they are")
+            return
+        raise
+    if not unclaimed:
+        say("OK", "Profilarr signs in as %s" % env["ARR_USER"])
+
+    status = (profilarr(opener, "/git/status") or {}).get("data") or {}
+    if not status.get("branch"):
+        if check:
+            say("FAIL", "Profilarr holds no profile database: make downloads clones %s" % quality["database"])
+            return
+        profilarr(opener, "/git/clone", "POST", {"gitRepo": quality["database"]})
+        status = (profilarr(opener, "/git/status") or {}).get("data") or {}
+        say("SET", "Profilarr's profile database, %s" % quality["database"])
+    if status.get("branch") != quality["branch"]:
+        if check:
+            say("FAIL", "Profilarr's profile database is on %s, not %s: make downloads" % (status.get("branch"),
+                                                                                           quality["branch"]))
+            return
+        profilarr(opener, "/git/checkout", "POST", {"branch": quality["branch"]})
+        say("SET", "Profilarr's profile database on its %s branch, which V1 reads" % quality["branch"])
+    else:
+        say("OK", "Profilarr's profile database is on its %s branch" % quality["branch"])
+
+    held = {c.get("name"): c for c in (profilarr(opener, "/arr/config") or {}).get("data") or []}
+    for name in ("sonarr", "radarr"):
+        app = ARRS[name]
+        want = {"name": app["title"], "type": name, "tags": [], "arrServer": "http://%s:%d" % (name, app["port"]),
+                "apiKey": env[app["key"]], "data_to_sync": {"profiles": list(quality["profiles"]), "customFormats": []},
+                "sync_method": "schedule", "sync_interval": 1440, "import_as_unique": False}
+        have = held.get(app["title"])
+        wrong = ["missing"] if have is None else sorted(k for k, v in want.items() if have.get(k) != v)
+        try:
+            if wrong and check:
+                say("FAIL", "Profilarr's %s %s: make downloads" % (app["title"], "is missing" if have is None else
+                                                                 "differs in %s" % ", ".join(wrong)))
+                continue
+            if wrong:
+                profilarr(opener, "/arr/ping", "POST", {"url": want["arrServer"], "apiKey": want["apiKey"], "type": name})
+                if have is None:
+                    profilarr(opener, "/arr/config", "POST", want)
+                else:
+                    profilarr(opener, "/arr/config/%d" % have["id"], "PUT", want)
+                say("SET", "Profilarr syncs %s into %s daily" % (", ".join(quality["profiles"]), app["title"]))
+                held = {c.get("name"): c for c in (profilarr(opener, "/arr/config") or {}).get("data") or []}
+            else:
+                say("OK", "Profilarr syncs %s into %s daily" % (", ".join(quality["profiles"]), app["title"]))
+            held_profiles = {x["name"] for x in call(app, "/qualityprofile")}
+            missing = [x for x in quality["profiles"] if x not in held_profiles]
+            if missing and not check:
+                profilarr(opener, "/arr/config/%d/sync" % held[app["title"]]["id"], "POST")
+                held_profiles = {x["name"] for x in call(app, "/qualityprofile")}
+                missing = [x for x in quality["profiles"] if x not in held_profiles]
+            if missing:
+                say("FAIL", "%s lacks %s, which Profilarr syncs%s" % (app["title"], ", ".join(missing),
+                                                                     ": make downloads" if check else ", even asked again"))
+            else:
+                say("OK", "%s holds %s" % (app["title"], ", ".join(quality["profiles"])))
+        except Refused as error:
+            say("FAIL", "Profilarr's %s: %s" % (app["title"], error))
+
+
+if decl.get("quality") and "profilarr" in profiles:
+    try:
+        profilarr_quality(decl["quality"])
+    except Refused as error:
+        say("FAIL", "Profilarr: %s" % error)
 
 # ------------------------------------------------------------------- Seerr
 # Its own setup signs Jellyfin's administrator in, which nothing here can do,
@@ -906,6 +1203,103 @@ if requests and "requests" in profiles:
                 seerr_sign_in(requests["local_sign_in"])
     except Refused as error:
         say("FAIL", "Seerr: %s" % error)
+
+# ------------------------------------------------------------------ Bazarr
+# Its key is in its own settings from its first start, and the env step
+# adopts it. With no login, its page hands that key to anyone, so ARR_USER's
+# is set where it has none, as it is for the *arrs.
+def bazarr_subtitles(subtitles):
+    held = bazarr("/system/settings")
+    auth = held.get("auth") or {}
+    if auth.get("type"):
+        if auth.get("username") == env.get("ARR_USER"):
+            say("OK", "Bazarr signs in as %s" % auth["username"])
+        else:
+            say("note", "Bazarr keeps its own login, %s, not ARR_USER's" % auth.get("username"))
+    elif check:
+        say("FAIL", "Bazarr has no login, so its page hands its API key to anyone: make downloads")
+    elif not env.get("ARR_USER") or not env.get("ARR_PASSWORD"):
+        say("FAIL", "Bazarr has no login, and ARR_USER or ARR_PASSWORD is empty in .env")
+    else:
+        bazarr("/system/settings", {"settings-auth-type": "form", "settings-auth-username": env["ARR_USER"],
+                                    "settings-auth-password": env["ARR_PASSWORD"]})
+        if (bazarr("/system/settings").get("auth") or {}).get("type") != "form":
+            raise Refused("Bazarr did not keep its login")
+        say("SET", "Bazarr signs in as %s, with ARR_PASSWORD" % env["ARR_USER"])
+
+    # Sonarr and Radarr, at the loopback Bazarr shares with them in gluetun's
+    # namespace.
+    form = {}
+    for name in ("sonarr", "radarr"):
+        app = ARRS[name]
+        # Bazarr keeps a base URL without its trailing slash, so none at all
+        # for the *arrs', which are at the root.
+        want = {"ip": "localhost", "port": app["port"], "apikey": env[app["key"]], "base_url": "", "ssl": False}
+        section = held.get(name) or {}
+        wrong = sorted(k for k, v in want.items() if section.get(k) != v)
+        if not (held.get("general") or {}).get("use_" + name):
+            wrong.append("use_" + name)
+        if not wrong:
+            say("OK", "Bazarr reads %s's library" % app["title"])
+        elif check:
+            say("FAIL", "Bazarr's %s differs in %s: make downloads" % (app["title"], ", ".join(wrong)))
+        else:
+            form["settings-general-use_" + name] = "true"
+            form.update({"settings-%s-%s" % (name, k): (str(v).lower() if isinstance(v, bool) else str(v))
+                         for k, v in want.items()})
+    if form:
+        bazarr("/system/settings", form)
+        say("SET", "Bazarr reads Sonarr's and Radarr's libraries")
+
+    # One language profile, given to each new series and film.
+    languages = list(subtitles["languages"])
+    label = "Subtitles: %s" % ", ".join(languages)
+    found = [x for x in bazarr("/system/languages/profiles") or [] if x.get("name") == label]
+    general = held.get("general") or {}
+    enabled = sorted(x.get("code2") for x in bazarr("/system/languages") or [] if x.get("enabled"))
+    if found and [i.get("language") for i in found[0].get("items", [])] == languages \
+            and sorted(languages) == enabled \
+            and general.get("serie_default_enabled") and general.get("movie_default_enabled") \
+            and str(general.get("serie_default_profile")) == str(found[0]["profileId"]) \
+            and str(general.get("movie_default_profile")) == str(found[0]["profileId"]):
+        say("OK", "Bazarr gives each new series and film subtitles in %s" % ", ".join(languages))
+    elif check:
+        say("FAIL", "Bazarr's languages or their profile differ from the file's: make downloads")
+    else:
+        profiles_held = bazarr("/system/languages/profiles") or []
+        profile_id = found[0]["profileId"] if found else max([x["profileId"] for x in profiles_held] or [0]) + 1
+        mine = [x for x in profiles_held if x["profileId"] != profile_id]
+        mine.append({"profileId": profile_id, "name": label, "cutoff": None, "mustContain": [], "mustNotContain": [],
+                     "originalFormat": None, "tag": None,
+                     "items": [{"id": i + 1, "language": code, "audio_exclude": "False", "audio_only_include": "False",
+                                "hi": "False", "forced": "False"} for i, code in enumerate(languages)]})
+        bazarr("/system/settings", {"languages-enabled": languages, "languages-profiles": json.dumps(mine),
+                                    "settings-general-serie_default_enabled": "true",
+                                    "settings-general-serie_default_profile": str(profile_id),
+                                    "settings-general-movie_default_enabled": "true",
+                                    "settings-general-movie_default_profile": str(profile_id)})
+        say("SET", "Bazarr gives each new series and film subtitles in %s" % ", ".join(languages))
+
+    providers = list(subtitles["providers"])
+    have = list((bazarr("/system/settings").get("general") or {}).get("enabled_providers") or [])
+    if sorted(have) == sorted(providers):
+        say("OK", "Bazarr searches %s" % ", ".join(providers))
+    elif check:
+        say("FAIL", "Bazarr's providers are %s, not %s: make downloads" % (", ".join(have) or "none", ", ".join(providers)))
+    else:
+        bazarr("/system/settings", {"settings-general-enabled_providers": providers})
+        say("SET", "Bazarr searches %s" % ", ".join(providers))
+
+
+if decl.get("subtitles") and "subtitles" in profiles:
+    if not env.get("BAZARR_API_KEY"):
+        say("note", "BAZARR_API_KEY is not in .env, so Bazarr is left as it is: make reload adopts it from Bazarr's"
+            " settings")
+    else:
+        try:
+            bazarr_subtitles(decl["subtitles"])
+        except Refused as error:
+            say("FAIL", "Bazarr: %s" % error)
 
 if failed:
     sys.exit(1)

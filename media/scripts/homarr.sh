@@ -128,7 +128,7 @@ SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_
 # get them. setup.sh generates the rest. While one is empty, its integration
 # waits for it, with every widget it leaves with none, and says so rather
 # than fails.
-LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
+LATER = {"BAZARR_API_KEY": "make reload adopts Bazarr's from its settings once Bazarr has started",
          "AUTOBRR_API_KEY": "make one in autobrr's Settings, API keys",
          "JELLYFIN_API_KEY": "make one in Jellyfin's Dashboard, API Keys",
          "SEERR_API_KEY": "make reload adopts Seerr's from its settings once Seerr has started",

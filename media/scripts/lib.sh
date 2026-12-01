@@ -243,6 +243,7 @@ media_dirs() {
   printf '%s\n' \
     "${DATA_ROOT}/torrents/tv" "${DATA_ROOT}/torrents/movies" \
     "${DATA_ROOT}/torrents/music" "${DATA_ROOT}/torrents/books" \
+    "${DATA_ROOT}/torrents/manual" \
     "${DATA_ROOT}/media/tv" "${DATA_ROOT}/media/movies" \
     "${DATA_ROOT}/media/music" "${DATA_ROOT}/media/books" \
     "${DATA_ROOT}/transcode" "${DATA_ROOT}/recordings"

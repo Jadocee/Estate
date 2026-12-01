@@ -21,7 +21,14 @@ job_defaults:
   max_concurrent_searches: 3
 
 jobs:
+  # Unselects in qBittorrent each file no *arr imports, and removes a torrent
+  # left with none. Archives stay selected for Unpackerr, with it on.
+#% if unpack
   remove_bad_files:
+    keep_archives: true
+#% else
+  remove_bad_files:
+#% end
   remove_done_seeding:
     target_tags:
       - Obsolete

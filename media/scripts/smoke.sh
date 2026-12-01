@@ -305,7 +305,7 @@ if profile_on subtitles; then
       if [[ "${bazarr_page}" != *"window.Bazarr"* ]]; then
         bad "Bazarr's page at / is not one this check can read for its API key (no window.Bazarr)"
       elif [[ "${bazarr_page}" == *'"apiKey"'* || ( -n "${BAZARR_API_KEY:-}" && "${bazarr_page}" == *"${BAZARR_API_KEY}"* ) ]]; then
-        bad "Bazarr has no login, so it hands its API key to anyone who opens it: in Settings, General, Security, set Authentication to Form"
+        bad "Bazarr has no login, so it hands its API key to anyone who opens it: make downloads gives it ARR_USER's"
       else
         pass "Bazarr asks for a login, and keeps its API key from anyone without one"
       fi ;;
@@ -368,7 +368,8 @@ fi
 
 # The download side's wiring, as config/static/downloads/downloads.yaml
 # declares it: each login, category, root folder, client, application and
-# indexer, and what reached each *arr from Prowlarr.
+# indexer, what reached each *arr from Prowlarr, Profilarr's quality and
+# Bazarr's subtitles.
 if downloads_out="$("${ROOT}/scripts/downloads.sh" --check 2>&1)"; then
   pass "the download side is as config/static/downloads/downloads.yaml declares it, $(grep -c '^OK' <<<"${downloads_out}") checks"
   grep '^note' <<<"${downloads_out}" | sed 's/^/      /' || true

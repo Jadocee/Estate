@@ -315,6 +315,22 @@ print(key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9+/=]{20,}", key) 
       fi
     fi
   fi
+  # Bazarr makes its key as it first starts too, under auth in its settings,
+  # and it is adopted for downloads.sh and Homarr the same way.
+  if [[ -z "${BAZARR_API_KEY:-}" ]]; then
+    file="${CONFIG_ROOT}/bazarr/config/config.yaml"
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import re, sys
+m = re.search(r"^auth:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+apikey:[ \t]*([\x27\x22]?)([0-9a-f]{32})\1[ \t]*$", sys.stdin.read(), re.M)
+print(m.group(2) if m else "")')" || return 1
+      if [[ -n "${existing}" ]]; then
+        put BAZARR_API_KEY "${existing}"
+        echo "adopted BAZARR_API_KEY from ${file}"
+      fi
+    fi
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."
