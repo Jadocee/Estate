@@ -195,6 +195,21 @@ PUT
   bound MONICA_DB_ROOT_PASSWORD monica-db 32 \
     "MariaDB gave it to root when it made the database. Monica never signs in as root: a new value set by hand starts the stack, and root keeps the old one."
   unbound MONICA_HASH_SALT 32
+  # Inbox Zero's: its database's account, and the key and salt it encrypts
+  # each mailbox's Google tokens with, are bound to its database. The rest
+  # sign sessions, or join its containers to each other, and may change.
+  bound INBOX_ZERO_DB_PASSWORD inbox-zero-db hex \
+    "Postgres took it when it made the database, and no other opens it."
+  bound INBOX_ZERO_EMAIL_ENCRYPT_SECRET inbox-zero-db hex32 \
+    "Inbox Zero encrypted each mailbox's Google tokens with it, and another opens none: each mailbox would need linking again."
+  bound INBOX_ZERO_EMAIL_ENCRYPT_SALT inbox-zero-db hex \
+    "Inbox Zero derived the key for each mailbox's Google tokens with it, and another opens none."
+  unbound INBOX_ZERO_AUTH_SECRET 48
+  unbound INBOX_ZERO_INTERNAL_API_KEY hex32
+  unbound INBOX_ZERO_CRON_SECRET hex32
+  unbound INBOX_ZERO_PUBSUB_TOKEN hex32
+  unbound INBOX_ZERO_KV_TOKEN hex32
+  unbound INBOX_ZERO_CACHE_PASSWORD hex
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."

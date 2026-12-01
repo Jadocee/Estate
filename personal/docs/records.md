@@ -2353,3 +2353,71 @@ every run.
     same host, as their records say.
   Not run: a host's own `setup.sh` after a purge, and a real backup and
   restore, on any VM.
+- **Inbox Zero, on 2026-12-01**, as the owner asked, run in this container
+  under Docker on its pinned images, the stack's settings and the fixtures'
+  domain, as uid 2000 on read-only roots with no capability (section 5).
+  - The image: `personal-inbox-zero:2.30.0` built from upstream's 2.30.0 in
+    66 seconds, the rewrite touching 2.8 MB of pages, 51 files naming
+    `https://inbox.fixture.test` and none a placeholder. An origin over
+    plain HTTP failed the build. The helpers' 20 tests pass in the build.
+  - The app: 213 migrations applied in 9 seconds, then the server. Its
+    health with the header answered `database: healthy`, its pages named
+    the origin, and Google's sign-in began with the redirect URI
+    `https://inbox.fixture.test/api/auth/callback/google` and the scopes
+    `gmail.modify` and `gmail.settings.basic`. The webhook refused a wrong
+    token, 403, and the scheduled routes a missing secret, 401. Nothing in
+    its log was refused a write.
+  - The bridge: the real `@upstash/redis` 1.38.0, the release Inbox Zero
+    bundles, ran 19 checks against it and Valkey 9.2.1: strings in UTF-8,
+    `set` with `ex` and `nx` as the OAuth lock does, objects as JSON,
+    counters, `eval` and scripts by their SHA loaded on `NOSCRIPT`, `scan`,
+    `publish`, pipelines, transactions, 200 commands at once through the
+    client's own batching, 2 MB values, replies without base64, `FLUSHALL`
+    and `CONFIG` refused, and a wrong token refused. Found and fixed:
+    ioredis turns `HGETALL`'s reply into an object, which the bridge sent as
+    null, and the client failed on it. It now sends the list Valkey did,
+    with a test. The app wrote its own keys through it.
+  - The relay, against a stand-in for Google's token endpoint and Pub/Sub
+    under a test CA, which checked the assertion's signature with the
+    service account's public key: one token, the notification pulled,
+    posted to the webhook and acknowledged. Each scheduled call, made as
+    the relay makes it, answered 200, and with a wrong secret 401.
+  - Faults planted at run time, each caught: Pub/Sub refusing the pull, 403,
+    in the relay's state and its health check stale, then passing again
+    once Pub/Sub answered. A wrong verification token, 403, the
+    notification kept and taken by the right relay once it ran. A key
+    Google does not hold, `invalid_grant`. A key naming another token
+    endpoint, refused at start. Valkey stopped, the bridge's health 503 and
+    `make smoke`'s probe failing, then passing once it was back. A database
+    that refused the app's password, the container exiting 1 with no
+    server.
+  - Faults planted in a copy of the repository, each named by `make
+    validate`: 23 on this VM (the pages and the server apart, another
+    origin, a tag apart from the Dockerfile, the upstream stage without its
+    digest, the relay on one network, the database on `personal_direct`,
+    the bridge publishing a port, the relay's cron secret apart, QStash, a
+    health key, the sensitive-data policy allowed, an empty or malformed
+    client ID, an address that is not one, a malformed topic, a key not
+    base64 JSON, a key naming another token endpoint, a model on the LAN, a
+    short bridge token, an empty generated secret, the database left in the
+    tar, the database not dumped, and the network missing from the
+    namespace's table), and 9 on the gateway (the refusal gone, below the
+    route or without the scheduled paths, the access log on, the monitor
+    gone, another port, another chain, the binding to `personal` gone, and
+    the provider off the outpost). Found and fixed: `inbox-google.sh` was
+    neither a step nor a target, which `make validate` refuses once it is
+    committed, so `make inbox-google` runs it.
+  - `scripts/inbox-google.sh` against a stand-in for gcloud: everything made
+    and a key written to a file only its owner reads, then kept on a second
+    run with no second key, an existing file refused, a refused key named
+    with its likely cause and the file removed, and a malformed project ID
+    refused.
+  - `make validate --strict` in the Podman test host: this VM's 16 units
+    read by Quadlet's generator, 19 checks, and the gateway's 111.
+    `make check-tags` called 2.30.0 current.
+  - Measured idle: the app 491 MiB, its Postgres 55 MiB, Valkey 4 MiB, the
+    bridge and the relay 20 MiB each, and at most 12 processes in any.
+  Not run: these units under the account's own Podman on the VM, Google
+  itself (section 7, item 45), `make smoke` on the VM, and the gateway's
+  refusal through a running Traefik, which its validate reads from the
+  routers alone.

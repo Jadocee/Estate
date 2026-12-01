@@ -3,15 +3,16 @@
 The personal stack for the Proxmox VM behind
 [gateway/](../gateway): the
 couple's own apps (Actual Budget, with a household ledger between two
-private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica and
-openGym) reached through the gateway on the Pi, and by the two of them
+private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica,
+openGym and Inbox Zero) reached through the gateway on the Pi, and by the two of them
 alone. The gateway publishes nothing to the internet: from outside the
 house, the stack is reached over WireGuard, under the private `${DOMAIN}`.
 Every route passes Authentik's forward authentication, bound to the
 gateway's group `personal`, with a second factor. Actual, Ghostfolio, Wallos
 and linkding then sign each partner in through Authentik themselves, by
 OpenID clients the gateway declares, Monica by its own password and second
-factor, and openGym by each partner's passkey.
+factor, openGym by each partner's passkey, and Inbox Zero by Google, for the
+addresses `.env` lists.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -56,6 +57,9 @@ third account Actual's owner, so that neither of you is.
 | Monica's MariaDB | `people` | none | none |
 | openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
 | openGym's server | `gym` | none | none |
+| Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and the model's provider | `inbox.${DOMAIN}`, chain-personal |
+| Inbox Zero's Postgres, Valkey and the bridge to it | `inbox` | none | none |
+| Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | none |
 
@@ -85,12 +89,13 @@ flowchart LR
   subgraph VM["the personal VM"]
     direction LR
     FW["table inet personal<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>inbox-zero, inbox-zero-relay,<br/>up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
     PEOPLE["personal_people, internal<br/>monica-db"]
     GYM["personal_gym, internal<br/>opengym, opengym-api"]
+    INBOX["personal_inbox, internal<br/>inbox-zero, inbox-zero-db,<br/>inbox-zero-cache, inbox-zero-kv,<br/>inbox-zero-relay"]
 
     FW --> DIRECT
     FW --> INGRESS
@@ -98,6 +103,7 @@ flowchart LR
     INGRESS -.-|"actual"| APPS
     INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
     INGRESS -.-|"opengym"| GYM
+    DIRECT -.-|"inbox-zero,<br/>inbox-zero-relay"| INBOX
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
@@ -122,11 +128,11 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too (every WireGuard
   peer and every container there), so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Six declared networks
+- **What holds the finances reaches nothing at home.** Seven declared networks
   with pinned bridge names give three egress classes. Internet only is for the
-  three apps that fetch from it, none for Actual, Monica and openGym's web
-  container, and internal for the databases, the household job and openGym's
-  server. The exceptions are keyed to fixed addresses no other container can
+  apps that fetch from it and Inbox Zero's relay, none for Actual, Monica and
+  openGym's web container, and internal for the databases, the caches, the
+  household job, openGym's server and Inbox Zero's bridge. The exceptions are keyed to fixed addresses no other container can
   take: the four apps that sign in through Authentik may each open the Pi's
   443, and Monica's two containers SMTP submission and DNS. A bridge Podman
   makes for an undeclared network is dropped both ways, and what the stack's

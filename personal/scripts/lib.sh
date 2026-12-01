@@ -245,6 +245,7 @@ PERSONAL_NETWORKS=(
   "personal_folio|172.29.4.0/24|172.29.4.128/25|true|pers-folio|true"
   "personal_people|172.29.5.0/24|172.29.5.128/25|true|pers-people|true"
   "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
+  "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
 )
 
 # The fixed addresses: service | network | address. Each is below its
@@ -282,13 +283,17 @@ PERSONAL_NAMED=(
   "ghostfolio-cache|personal_folio|172.29.4.11"
   "monica-db|personal_people|172.29.5.10"
   "opengym-api|personal_gym|172.29.6.10"
+  "inbox-zero-db|personal_inbox|172.29.7.10"
+  "inbox-zero-cache|personal_inbox|172.29.7.11"
+  "inbox-zero-kv|personal_inbox|172.29.7.12"
+  "inbox-zero|personal_inbox|172.29.7.13"
 )
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="people gym jobs"
+KNOWN_PROFILES="people gym inbox jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
 # that scripts/household.sh and its timer run once each time, as the
@@ -309,6 +314,7 @@ RUN_ONLY_PROFILES="jobs"
 PERSONAL_DATABASES=(
   "personal-ghostfolio-db|postgres|ghostfolio|ghostfolio|ghostfolio|"
   "personal-monica-db|mariadb|monica|monica|monica|people"
+  "personal-inbox-zero-db|postgres|inboxzero|inboxzero|inbox-zero|inbox"
 )
 
 # The trees every container expects to find, owned by PUID:PGID. Podman
@@ -320,7 +326,7 @@ PERSONAL_DATABASES=(
 personal_dirs() {
   local app
   for app in actual ghostfolio-db wallos wallos/db wallos/logos monica monica/app monica/app/public monica-db \
-             opengym household household/feeds; do
+             opengym inbox-zero-db household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }

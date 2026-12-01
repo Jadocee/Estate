@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
-        check-tags household household-check settle mirror feeds
+        check-tags household household-check settle mirror feeds inbox-google
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -108,6 +108,14 @@ mirror: ## Split what the rules left whole, then mirror each partner's shares in
 # nothing, leaving the files for the next run.
 feeds: ## Fetch each fed partner's Up transactions and import them into their budget, now
 	@sudo ./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)
+
+# Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
+# made with gcloud in the household's Google project. Run where gcloud is
+# signed in as its owner, a computer of your own or Cloud Shell: the VM has
+# no gcloud. OUT names the file the .env lines go to.
+inbox-google: ## Make Inbox Zero's Pub/Sub half in your Google project with gcloud (PROJECT=<id>, OUT=file)
+	@test -n "$(PROJECT)" || { echo "usage: make inbox-google PROJECT=<project id> [OUT=file]"; exit 2; }
+	@./scripts/inbox-google.sh "$(PROJECT)" $(OUT)
 
 # The install removed and made again, as the gateway's make purge and make
 # reinstall do for the Pi (../tools/reinstall.sh).

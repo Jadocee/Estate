@@ -31,6 +31,15 @@ any other, and one beyond it is shown and not counted.
 - **Monica at 4**: Docker Hub's `5.0-apache` is the 5.0 beta upstream
   abandoned, with its sign-up bypass (AGENTS.md section 5).
 
+Inbox Zero's image is built here from upstream's, so its pin is the
+`FROM ... AS upstream` line of `tools/inbox-zero/Dockerfile`, which moves
+with the tag `personal-inbox-zero:<release>` in `stacks/inbox.yaml`, and
+`make validate` fails the two apart. `make build` makes the image again,
+checking that the new release's pages still carry the placeholders the
+build writes and that the bridge and relay pass their tests on its Node.
+Upstream has numbered no image since 2.30.0 (docs/gaps.md, item 44), so
+`make check-tags` reports it current until it does.
+
 Three pins move together, never one alone: Actual's server in
 `stacks/budget.yaml`, `@actual-app/api` in `tools/household/package.json`
 and its lock file, and the household job's tag, `personal-household:<version>`.
@@ -88,6 +97,7 @@ alone, and holds:
 | `sqlite/<path>` | every SQLite database under `CONFIG_ROOT`, found by its header rather than a list (Actual's accounts and budgets, Wallos's, linkding's two), each copied through SQLite's online backup API and checked with `quick_check`, at its path |
 | `OWNERS` | each of those copies' owner and mode, which a restore gives it back |
 | `postgres/ghostfolio.dump` | Ghostfolio's Postgres, through `pg_dump`, in one transaction |
+| `postgres/inbox-zero.dump` | Inbox Zero's Postgres, the same way, while the profile `inbox` is on: each mailbox's encrypted tokens, the rules, the assistant's history and memories. The tokens open only with `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT`, which `env.age` carries |
 | `mariadb/monica.sql` | Monica's MariaDB, through `mariadb-dump --single-transaction`, which must end `-- Dump completed`. Its password is read inside the container, never on a command line |
 | `config.tar` | the rest of `CONFIG_ROOT` as files, each with its owner by number: 33 for linkding's and Monica's, the stack's for the rest |
 | `env.age` | `.env`, encrypted to `BACKUP_AGE_RECIPIENT` |
@@ -351,6 +361,13 @@ reminder at most hourly until a run succeeds, which clears the count
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4), or remove that directory to start the database afresh, losing what it holds |
 | The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. `make monica-root` then gives root the new value, by MariaDB's own reset: the server started once without its grant tables and with no network, Monica and its scheduler stopped for the minute it takes |
 | Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
+| `make smoke` says a mailbox's Gmail watch has lapsed | Gmail ended it, seven days after Inbox Zero last asked, and no new mail there is processed. The relay renews each every six hours: `../tools/stack.sh . logs inbox-zero-relay` names a renewal Inbox Zero refused. Signing in to Inbox Zero again renews it at once |
+| `make smoke` says the relay's last pull was not answered, or `inbox-zero-relay` is unhealthy | Its state names why: Pub/Sub refusing the pull (the service account lost Pub/Sub Subscriber on the subscription, or the subscription was deleted), Google refusing the key (deleted in the console: `make inbox-google` makes a new one), or no route to Google. Notifications wait in the subscription seven days, and Inbox Zero reads each mailbox's history from where it stopped, so none is lost in that time |
+| `make smoke` says the webhook refused the relay's notifications | `INBOX_ZERO_PUBSUB_TOKEN` differs between the two containers, which `make validate` fails, or one was recreated before the other: `make reload` |
+| Inbox Zero restarts at every start, its log ending in a migration's failure | It serves only once every migration has applied (docs/decisions.md). Its Postgres refused it, or a migration failed: the lines before name which. `make backup` keeps the dump of the database as it was |
+| Inbox Zero's Google sign-in says the app is blocked, or the address may not sign up | The address is not a test user of the consent screen, or not in `INBOX_ZERO_ALLOWED_EMAILS` (docs/02-install.md, section 7) |
+| Each partner must link their mailbox again every week | The consent screen is still in Testing, where Google ends each refresh token after seven days: publish it, docs/02-install.md, section 7, step 2 |
+| `make smoke` says Inbox Zero's bridge failed its round trip | `inbox-zero-kv` or `inbox-zero-cache` is down, or their password differs: `../tools/stack.sh . logs inbox-zero-kv`. Inbox Zero cannot link a mailbox meanwhile |
 | The household mirror alerts, or `make smoke` says its last run failed | docs/06-household.md, section 8 |
 | `make smoke` says the budgets differ from the household's model | A rule, the IOU account or the `Shared` group was changed in Actual, and the mirror copies whatever the rules now split. The lines after it are `make household-check`'s, naming each. `make household` puts back what is the job's and reports the rest (docs/06-household.md, section 3, step 6) |
 | `make smoke` says a mirror run held the household job's lock throughout | A run outlasted the check's five-minute wait for the lock, or is stuck, and the check could not run: `journalctl -u personal-household`, and `../tools/stack.sh . podman ps` for a `personal-household-run-*` container |

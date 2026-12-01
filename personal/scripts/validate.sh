@@ -118,7 +118,10 @@ OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
 # holds. The stacks are read whole whatever the profiles (tools/quadlet.py),
 # so Monica's are needed while Monica is off as well.
 generated = """GHOSTFOLIO_DB_PASSWORD GHOSTFOLIO_REDIS_PASSWORD GHOSTFOLIO_ACCESS_TOKEN_SALT
-GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD""".split()
+GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD
+INBOX_ZERO_DB_PASSWORD INBOX_ZERO_EMAIL_ENCRYPT_SECRET INBOX_ZERO_EMAIL_ENCRYPT_SALT INBOX_ZERO_AUTH_SECRET
+INBOX_ZERO_INTERNAL_API_KEY INBOX_ZERO_CRON_SECRET INBOX_ZERO_PUBSUB_TOKEN INBOX_ZERO_KV_TOKEN
+INBOX_ZERO_CACHE_PASSWORD""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing))
@@ -474,6 +477,61 @@ if bad_ids:
          " digits, - or _, from Settings, Account, comma-separated with no space")
 elif admins:
     note(f"openGym's admin dashboard admits {len(admins)} account(s): it shows every profile's workouts")
+
+# --- Inbox Zero ---------------------------------------------------------------
+# Its own sign-in is Google's and its notifications come through Pub/Sub, so
+# with the profile on it starts only with the project's client, topic,
+# subscription and key, the addresses that may make an account, and a model.
+# Each is the household's own, from docs/02-install.md, section 7.
+if "inbox" in profiles:
+    lacking = [k for k in ("INBOX_ZERO_ALLOWED_EMAILS", "INBOX_ZERO_GOOGLE_CLIENT_ID", "INBOX_ZERO_GOOGLE_CLIENT_SECRET",
+                           "INBOX_ZERO_PUBSUB_TOPIC", "INBOX_ZERO_PUBSUB_SUBSCRIPTION", "INBOX_ZERO_PUBSUB_KEY",
+                           "INBOX_ZERO_LLM_PROVIDER", "INBOX_ZERO_LLM_API_KEY") if not env.get(k)]
+    if lacking:
+        fail("the profile inbox is on, and .env lacks " + ", ".join(lacking) + " (docs/02-install.md, section 7)")
+    emails = [e.strip() for e in env.get("INBOX_ZERO_ALLOWED_EMAILS", "").split(",") if e.strip()]
+    for e in emails:
+        if not re.fullmatch(r"[^@\s,]+@[^@\s,]+\.[A-Za-z]{2,}", e):
+            fail(f"INBOX_ZERO_ALLOWED_EMAILS holds {e!r}, not an email address")
+    if len(emails) > 4:
+        note(f"INBOX_ZERO_ALLOWED_EMAILS admits {len(emails)} addresses: each may make an account and link a mailbox")
+    cid = env.get("INBOX_ZERO_GOOGLE_CLIENT_ID", "")
+    if cid and not cid.endswith(".apps.googleusercontent.com"):
+        fail("INBOX_ZERO_GOOGLE_CLIENT_ID is not an OAuth client ID, which ends in .apps.googleusercontent.com")
+    project = r"[a-z][a-z0-9-]{4,28}[a-z0-9]"
+    topic = re.fullmatch(rf"projects/({project})/topics/[A-Za-z][\w.~+%-]{{2,254}}", env.get("INBOX_ZERO_PUBSUB_TOPIC", ""))
+    sub = re.fullmatch(rf"projects/({project})/subscriptions/[A-Za-z][\w.~+%-]{{2,254}}", env.get("INBOX_ZERO_PUBSUB_SUBSCRIPTION", ""))
+    if env.get("INBOX_ZERO_PUBSUB_TOPIC") and not topic:
+        fail("INBOX_ZERO_PUBSUB_TOPIC is not projects/<project>/topics/<topic>")
+    if env.get("INBOX_ZERO_PUBSUB_SUBSCRIPTION") and not sub:
+        fail("INBOX_ZERO_PUBSUB_SUBSCRIPTION is not projects/<project>/subscriptions/<name>")
+    if env.get("INBOX_ZERO_PUBSUB_KEY"):
+        import base64, binascii, json
+        try:
+            key = json.loads(base64.b64decode(env["INBOX_ZERO_PUBSUB_KEY"], validate=True))
+        except (binascii.Error, ValueError):
+            key = None
+        # Not echoed: it is the key itself.
+        if not isinstance(key, dict):
+            fail("INBOX_ZERO_PUBSUB_KEY is not a JSON key file base64-encoded on one line (base64 -w0 key.json)")
+        elif key.get("type") != "service_account" or "PRIVATE KEY" not in str(key.get("private_key", "")):
+            fail("INBOX_ZERO_PUBSUB_KEY is not a service account's key with its private key")
+        elif key.get("token_uri", "https://oauth2.googleapis.com/token") != "https://oauth2.googleapis.com/token":
+            fail("INBOX_ZERO_PUBSUB_KEY's token_uri is not Google's, https://oauth2.googleapis.com/token: the relay"
+                 " sends its signed assertion there, and refuses another")
+        elif not str(key.get("client_email", "")).endswith(".iam.gserviceaccount.com"):
+            fail("INBOX_ZERO_PUBSUB_KEY's client_email is not a service account's")
+        elif sub and key.get("project_id") and key["project_id"] != sub.group(1):
+            note(f"the relay's service account is {key['project_id']}'s and the subscription {sub.group(1)}'s: it needs"
+                 " Pub/Sub Subscriber on that subscription in that project")
+    provider = env.get("INBOX_ZERO_LLM_PROVIDER", "")
+    if provider and provider not in ("anthropic", "openai", "google", "openrouter", "groq"):
+        fail(f"INBOX_ZERO_LLM_PROVIDER is {provider!r}, not anthropic, openai, google, openrouter or groq: the others"
+             " need settings this stack does not pass, or a server on the LAN, which the firewall keeps out of reach")
+for k in ("INBOX_ZERO_KV_TOKEN", "INBOX_ZERO_CRON_SECRET", "INBOX_ZERO_INTERNAL_API_KEY", "INBOX_ZERO_PUBSUB_TOKEN"):
+    if env.get(k) and (len(env[k]) < 32 or not re.fullmatch(r"[A-Za-z0-9]+", env[k])):
+        fail(f"{k} is shorter than 32 characters or holds more than letters and digits: setup.sh generates it,"
+             " 64 hex digits, and the bridge refuses a shorter token")
 
 # --- profiles -------------------------------------------------------------------
 known = set(os.environ["KNOWN_PROFILES"].split())
@@ -1285,9 +1343,56 @@ for name, s in sorted(services.items()):
             fail(f"{where} is not built from tools/wallos")
         for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
             fail(f"tools/wallos/Dockerfile adds a file, though it is built from upstream's image alone: {line.strip()[:90]}")
+    elif name == "inbox-zero":
+        # Built here over upstream's image, with its pages' settings written
+        # in for the household's origin, and the estate's two helpers:
+        # tagged personal-inbox-zero:<the release its Dockerfile's upstream
+        # stage builds from>, never pulled, fetching nothing.
+        try:
+            dockerfile = open(os.path.join(repo, "tools/inbox-zero/Dockerfile"), encoding="utf-8").read()
+        except OSError:
+            dockerfile = ""
+        up = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+upstream\s*$", dockerfile)
+        base = up.group(1) if up else ""
+        base_ref, _, base_digest = base.partition("@")
+        if not re.match(r"^ghcr\.io/elie222/inbox-zero:[^:@]+$", base_ref) or \
+                not re.search(r"(?<![\d.])\d+(\.\d+){2,}(?![\d.])", base_ref.rpartition(":")[2]) or \
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", base_digest):
+            fail(f"tools/inbox-zero/Dockerfile's upstream stage is {base or 'missing'}, not upstream's image at an"
+                 " exact release pinned by its digest")
+        elif image != f"personal-inbox-zero:{base_ref.rpartition(':')[2]}":
+            fail(f"{where} image {image!r} is not personal-inbox-zero:{base_ref.rpartition(':')[2]}, the release"
+                 " tools/inbox-zero/Dockerfile builds from")
+        if s.get("pull_policy") != "never":
+            fail(f"{where} may be pulled: personal-inbox-zero is built here, and a registry's image of that name is no one's here")
+        build = s.get("build") or {}
+        if os.path.realpath(str(build.get("context") or "")) != os.path.realpath(os.path.join(repo, "tools/inbox-zero")):
+            fail(f"{where} is not built from tools/inbox-zero")
+        if (build.get("args") or {}) != {"ORIGIN": f"https://inbox.{domain}"}:
+            fail(f"{where} is built with {build.get('args')!r}, not ORIGIN https://inbox.{domain} alone: its pages"
+                 " would send the browser to another origin than the route's")
+        for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
+            fail(f"tools/inbox-zero/Dockerfile adds a file, though it is built from upstream's image and its own: {line.strip()[:90]}")
+        # The pages' settings, written in at build, and the server's, read at
+        # run time, are one set: a pair that differs shows the browser one
+        # app and runs another.
+        baked = dict(re.findall(r"(?m)^\s*(NEXT_PUBLIC_[A-Z0-9_]+)=(\S+)\s*\\$", dockerfile))
+        if baked.get("NEXT_PUBLIC_BASE_URL") != '"${ORIGIN}"':
+            fail("tools/inbox-zero/Dockerfile does not write NEXT_PUBLIC_BASE_URL from ORIGIN")
+        envs = s.get("environment") or {}
+        runtime = {k: v for k, v in envs.items() if k.startswith("NEXT_PUBLIC_")}
+        want = {k: (f"https://inbox.{domain}" if k == "NEXT_PUBLIC_BASE_URL" else v) for k, v in baked.items()}
+        if runtime != want:
+            differ = sorted(k for k in set(runtime) | set(want) if runtime.get(k) != want.get(k))
+            fail(f"{where}'s NEXT_PUBLIC_ settings differ from those its pages were built with in"
+                 f" tools/inbox-zero/Dockerfile: {', '.join(differ)}")
+    elif name in ("inbox-zero-kv", "inbox-zero-relay"):
+        # Inbox Zero's own image with a helper as its command, never pulled:
+        # checked with Inbox Zero below.
+        pass
     elif s.get("build"):
         if name != "household":
-            fail(f"{where} is built here: the household job and Wallos are the two images made here")
+            fail(f"{where} is built here: the household job, Wallos and Inbox Zero are the three images made here")
     elif name == "up-fetch":
         # The job's own image with its second entrypoint, never pulled:
         # checked with the job below.
@@ -1781,6 +1886,69 @@ if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != (api_add
     fail(f"opengym passes /api to {env_of('opengym').get('BACKEND')}:{env_of('opengym').get('PORT')}, not"
          f" opengym-api's fixed address, {api_addr}:{env_of('opengym-api').get('PORT')}. Its nginx resolves BACKEND"
          " at each request through Docker's 127.0.0.11, which nothing answers here, so a name answers 502")
+# Inbox Zero: what it may send where, and its five containers' reach. The
+# helpers run its own image, and each pair that must agree holds one value.
+if "inbox-zero" in services:
+    web = services["inbox-zero"]
+    for k, (want, why) in {
+        "NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED": ("false", "a rule, or the assistant persuaded by a mail it read, could post"
+                                               " your mail to any address on the internet"),
+        "SENSITIVE_DATA_POLICY_DEFAULT": ("REDACT", "a new mailbox would hand the model's provider whatever looks like a"
+                                          " credential or a card number"),
+        "INTERNAL_API_URL": ("http://127.0.0.1:3000", "the work it queues for itself would go through the gateway, whose"
+                             " forward authentication answers it"),
+        "HOSTNAME": ("0.0.0.0", "Next.js would listen on the container's name alone, and its calls to itself would fail"),
+        "UPSTASH_REDIS_URL": ("http://inbox-zero-kv:8079", "its cache would be another than the bridge on its own network"),
+    }.items():
+        if env_of("inbox-zero").get(k) != want:
+            fail(f"inbox-zero's {k} is {env_of('inbox-zero').get(k)!r}, not {want!r}: {why}")
+    for k in sorted(env_of("inbox-zero")):
+        if re.match(r"(POSTHOG|SENTRY|AXIOM|TINYBIRD|LANGFUSE|QSTASH|LEMON_SQUEEZY|STRIPE|LOOPS|DUB|CRISP|RESEND)_", k) \
+                or k.startswith("NEXT_PUBLIC_POSTHOG") or k.startswith("NEXT_PUBLIC_SENTRY"):
+            fail(f"inbox-zero sets {k}: it would send what it sees, or schedule its work, through a service on the internet")
+    if "HEALTH_API_KEY" in env_of("inbox-zero"):
+        fail("inbox-zero sets HEALTH_API_KEY: its health check's header would be refused, and it would never be healthy")
+    if env_of("inbox-zero").get("QUEUE_BACKEND") not in (None, "internal"):
+        fail("inbox-zero sets QUEUE_BACKEND to another than internal: BullMQ needs a Redis it reaches itself and"
+             " upstream's worker, neither of which runs here")
+    reach = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
+             for name in ("inbox-zero", "inbox-zero-db", "inbox-zero-cache", "inbox-zero-kv", "inbox-zero-relay")}
+    for name, want, why in (
+            ("inbox-zero", ["personal_direct", "personal_inbox"], "it answers the Pi and reaches Google and the model on"
+             " the first, and its database and the bridge on the second"),
+            ("inbox-zero-db", ["personal_inbox"], "it holds every mailbox's tokens and history, which nothing outside needs"),
+            ("inbox-zero-cache", ["personal_inbox"], "only the bridge asks it"),
+            ("inbox-zero-kv", ["personal_inbox"], "only Inbox Zero asks it, and it needs nothing outside"),
+            ("inbox-zero-relay", ["personal_direct", "personal_inbox"], "it pulls from Google on the first and posts"
+             " to Inbox Zero on the second")):
+        if reach[name] != want:
+            fail(f"{name} is on {', '.join(map(str, reach[name])) or 'no network'}, not {' and '.join(want)}: {why}")
+    for name in ("inbox-zero-db", "inbox-zero-cache", "inbox-zero-kv", "inbox-zero-relay"):
+        if (services.get(name) or {}).get("ports"):
+            fail(f"{name} publishes a port: Inbox Zero's own route is the one way in")
+    for name, cmd in (("inbox-zero-kv", ["node", "/opt/estate/kv.mjs"]), ("inbox-zero-relay", ["node", "/opt/estate/relay.mjs"])):
+        h = services.get(name) or {}
+        if h.get("image") != web.get("image"):
+            fail(f"{name} runs {h.get('image')!r}, not Inbox Zero's own {web.get('image')!r}, which carries the helper")
+        if h.get("pull_policy") != "never" or h.get("build"):
+            fail(f"{name} may be pulled, or is built apart: personal-inbox-zero is built once, as inbox-zero")
+        if h.get("command") != cmd or h.get("entrypoint"):
+            fail(f"{name}'s command is {h.get('command')!r}, not {' '.join(cmd)}")
+    for (a, ka), (b, kb), what in (
+            (("inbox-zero", "UPSTASH_REDIS_TOKEN"), ("inbox-zero-kv", "KV_TOKEN"), "the bridge would refuse Inbox Zero"),
+            (("inbox-zero-kv", "VALKEY_PASSWORD"), ("inbox-zero-cache", "VALKEY_PASSWORD"), "Valkey would refuse the bridge"),
+            (("inbox-zero", "CRON_SECRET"), ("inbox-zero-relay", "CRON_SECRET"), "Inbox Zero would refuse every scheduled call"),
+            (("inbox-zero", "GOOGLE_PUBSUB_VERIFICATION_TOKEN"), ("inbox-zero-relay", "PUBSUB_TOKEN"),
+             "Inbox Zero's webhook would refuse every notification")):
+        if not env_of(a).get(ka) or env_of(a).get(ka) != env_of(b).get(kb):
+            fail(f"{a}'s {ka} and {b}'s {kb} differ, or are empty: {what}")
+    web_addr = next((((v or {}).get("ipv4_address")) for k, v in (web.get("networks") or {}).items()
+                     if netname(k) == "personal_inbox"), None)
+    relay_hosts = dict(re.split(r"[=:]", str(h), maxsplit=1)
+                       for h in (services.get("inbox-zero-relay") or {}).get("extra_hosts") or [] if re.match(r"[^=:]+[=:]", str(h)))
+    if relay_hosts.get("inbox-zero") != web_addr or env_of("inbox-zero-relay").get("APP_URL") != "http://inbox-zero:3000":
+        fail(f"inbox-zero-relay does not reach Inbox Zero at http://inbox-zero:3000 by its fixed address, {web_addr}:"
+             " no name service answers on personal_inbox")
 for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
     if k in env_of("linkding"):
         fail(f"linkding sets {k}: a superuser with a password signs in by a posted form, round Authentik")

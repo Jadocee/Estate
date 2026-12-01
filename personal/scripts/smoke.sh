@@ -175,12 +175,14 @@ backends=()
 # A backend that publishes a port has failed for it here, and its pass below,
 # for what reaches it, must not then say it publishes nothing.
 declare -A backend_bound=()
-for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey"; do
+for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey" "personal-inbox-zero-cache|valkey" \
+           "personal-inbox-zero-kv|kv"; do
   IFS='|' read -r container engine _ <<<"${row}"
   case "${engine}" in
     postgres) port=5432 ;;
     mariadb) port=3306 ;;
     valkey) port=6379 ;;
+    kv) port=8079 ;;
     *) bad "smoke.sh knows no port for ${container}'s engine, ${engine}, so it was not checked"; continue ;;
   esac
   running "${container}" || continue
@@ -696,6 +698,98 @@ print("open" if config.get("invite_only") is not True else "guests" if config.ge
   else
     bad "personal-opengym is not running, so openGym's checks did not run"
   fi
+fi
+
+# Inbox Zero: its health with its database, its cache through the bridge,
+# what the bridge and the app refuse, the relay's last pull from Google, its
+# migrations, and each mailbox's Gmail watch, which ends after seven days
+# unless the relay's scheduled call renews it. A token reaches a container on
+# stdin, never on a command line.
+if profile_on inbox; then
+  if url="$(app_url personal-inbox-zero 3000)"; then
+    health="$(curl -s -m 15 -H 'x-health-api-key: deep' "${url}/api/health")"
+    if [[ "${health}" == *'"database":{"status":"healthy"}'* ]]; then
+      pass "Inbox Zero answers /api/health with its database"
+    else
+      bad "Inbox Zero's /api/health answered '${health:0:100}'"
+    fi
+    for path in /api/cron/scheduled-actions /api/watch/all; do
+      code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 "${url}${path}")"
+      [[ "${code}" == 401 ]] && pass "Inbox Zero refuses ${path} without the cron secret" ||
+        bad "Inbox Zero answered ${path} without the cron secret ${code}, not 401"
+    done
+    code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H 'content-type: application/json' \
+      -d '{"message":{"data":"e30="}}' "${url}/api/google/webhook?token=smoke")"
+    [[ "${code}" == 403 ]] && pass "Inbox Zero's Gmail webhook refuses a notification without its token" ||
+      bad "Inbox Zero's Gmail webhook answered a wrong token ${code}, not 403: anything that reaches it could post notifications"
+    # The bridge, from the one container that uses it: a write read back,
+    # and the token and Valkey's administration refused.
+    verdict="$(printf '%s' "${INBOX_ZERO_KV_TOKEN}" | pm exec -i personal-inbox-zero node -e '
+let token = ""
+process.stdin.on("data", (d) => { token += d })
+process.stdin.on("end", async () => {
+  const ask = (body, auth = token) => fetch("http://inbox-zero-kv:8079/pipeline", { method: "POST",
+    headers: { authorization: "Bearer " + auth, "content-type": "application/json", "upstash-encoding": "base64" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(10000) })
+  const out = []
+  try {
+    const r = await ask([["SET", "smoke:probe", "ok", "EX", 60], ["GET", "smoke:probe"], ["DEL", "smoke:probe"]])
+    const j = await r.json()
+    out.push(r.ok && Buffer.from(j[1].result, "base64").toString() === "ok" ? "roundtrip" : "noroundtrip")
+    out.push((await ask([["GET", "x"]], "wrong")).status === 401 ? "tokenheld" : "tokenopen")
+    out.push((await ask([["CONFIG", "GET", "dir"]])).status === 400 ? "adminheld" : "adminopen")
+  } catch (e) { out.push("unreached") }
+  console.log(out.join(" "))
+})' 2>/dev/null)"
+    case "${verdict}" in
+      "roundtrip tokenheld adminheld")
+        pass "Inbox Zero's cache answers through the bridge, which refuses a wrong token and Valkey's administration" ;;
+      *) bad "Inbox Zero's bridge to its cache: ${verdict:-no answer} (roundtrip tokenheld adminheld expected)" ;;
+    esac
+    applied="$(pm exec personal-inbox-zero-db psql -U inboxzero -d inboxzero -tAc \
+      'select count(*) from _prisma_migrations where finished_at is not null and rolled_back_at is null' 2>/dev/null)"
+    shipped="$(pm exec personal-inbox-zero sh -c 'ls -d /app/apps/web/prisma/migrations/*/ | wc -l' 2>/dev/null)"
+    if [[ "${applied}" =~ ^[0-9]+$ && "${applied}" == "${shipped// /}" ]]; then
+      pass "Inbox Zero's database has every one of its ${applied} migrations applied"
+    else
+      bad "Inbox Zero's database has ${applied:-unknown} migrations applied of the image's ${shipped:-unknown}"
+    fi
+    lapsed="$(pm exec personal-inbox-zero-db psql -U inboxzero -d inboxzero -tAc \
+      "select count(*) from \"EmailAccount\" where \"watchEmailsExpirationDate\" is null or \"watchEmailsExpirationDate\" < now()" 2>/dev/null)"
+    mailboxes="$(pm exec personal-inbox-zero-db psql -U inboxzero -d inboxzero -tAc 'select count(*) from "EmailAccount"' 2>/dev/null)"
+    if [[ "${mailboxes}" == 0 ]]; then
+      note "Inbox Zero has no mailbox linked yet (docs/02-install.md, section 7)"
+    elif [[ "${lapsed}" == 0 ]]; then
+      pass "each of Inbox Zero's ${mailboxes} mailbox(es) has a Gmail watch that has not ended"
+    else
+      bad "${lapsed:-some} of Inbox Zero's ${mailboxes:-unknown} mailbox(es) have no Gmail watch, or one that has ended: Gmail tells it of no new mail there. The relay renews each every six hours: ../tools/stack.sh . logs inbox-zero-relay"
+    fi
+  else
+    bad "personal-inbox-zero is not running, so Inbox Zero's checks did not run"
+  fi
+  status="$(pm exec personal-inbox-zero-relay cat /tmp/relay.status 2>/dev/null)"
+  verdict="$(python3 -c '
+import datetime, json, sys
+try:
+    s = json.loads(sys.argv[1])
+except ValueError:
+    print("unread"); sys.exit()
+at = s.get("pulledAt")
+age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(at.replace("Z", "+00:00"))).total_seconds() if at else None
+if s.get("lastError"):
+    print("stale " + str(s["lastError"]))
+elif age is None:
+    print("stale Google has answered no pull since it started")
+elif age >= 600:
+    print("stale Google last answered a pull %d minutes ago, at %s" % (age // 60, at))
+else:
+    print("fresh")
+' "${status}")"
+  case "${verdict}" in
+    fresh) pass "the relay pulled from Pub/Sub within ten minutes, and delivered what it pulled" ;;
+    unread) bad "the relay has written no state yet, so whether it pulls Gmail's notifications is unverified" ;;
+    *) bad "the relay: ${verdict#stale }" ;;
+  esac
 fi
 
 # --- Proxmox's firewall around the VM -----------------------------------------

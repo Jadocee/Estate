@@ -168,7 +168,7 @@ make setup
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the six networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the seven networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
@@ -389,3 +389,92 @@ household mirror's as their settings say.
 A change to `COMPOSE_PROFILES` belongs in the gateway's `PERSONAL_PROFILES`
 too, followed by `make reload` there, so its Uptime Kuma watches what runs
 here and nothing else.
+
+## 7. Inbox Zero
+
+Inbox Zero sorts each partner's Gmail, archives and labels by rules you
+write in plain words, drafts replies and answers questions about the mail,
+with a model of your choice. It is optional, under the profile `inbox`, as
+it needs a Google Cloud project of your own: its OAuth client signs each of
+you in and grants the mailbox at the same consent, and its Pub/Sub tells
+Inbox Zero of new mail. Nothing reaches this VM from the internet for it:
+the relay pulls Gmail's notifications from a subscription and makes the
+calls upstream's hosted service makes on a timer (docs/decisions.md). Gmail
+alone is wired. Outlook's notifications must reach a public address, which
+nothing here offers.
+
+1. **A Google Cloud project.** At console.cloud.google.com, signed in as
+   whichever of you will own it, make a project. Its ID, lower case with
+   hyphens, is what the steps below call `<project>`. A project outside any
+   organisation, as a personal Google account's are, may make the key in
+   step 4. Under **APIs and services**, enable the Gmail API.
+
+2. **Its consent screen**, under **Google Auth Platform**: an External app,
+   named as you like, with each of your Google addresses as a test user.
+   Under **Data access**, add the scopes `gmail.modify` and
+   `gmail.settings.basic` beside `openid`, `email` and `profile`. Then
+   **Publish app**, to **In production**: while it is in Testing, Google
+   ends each refresh token after seven days, and each of you would link
+   the mailbox again weekly. Google does not verify an app for two people,
+   so its sign-in shows a warning that the app is unverified. It is yours:
+   **Advanced**, then go on.
+
+3. **Its OAuth client**, under **Clients**: a Web application, whose
+   authorised redirect URIs are
+
+   ```text
+   https://inbox.<DOMAIN>/api/auth/callback/google
+   https://inbox.<DOMAIN>/api/google/linking/callback
+   ```
+
+   Its client ID and secret go in `.env` as `INBOX_ZERO_GOOGLE_CLIENT_ID`
+   and `INBOX_ZERO_GOOGLE_CLIENT_SECRET`. Calendar and Drive, which Inbox
+   Zero offers too, need `/api/google/calendar/callback` and
+   `/api/google/drive/callback` added, and their APIs enabled.
+
+4. **Pub/Sub**, where gcloud is signed in as the project's owner, your own
+   computer or Cloud Shell, from a checkout of this directory:
+
+   ```bash
+   make inbox-google PROJECT=<project>
+   ```
+
+   It enables the APIs, makes the topic `inbox-zero-gmail`, which only
+   Gmail may publish to, the pull subscription `inbox-zero-relay` on it,
+   which keeps an unread notification seven days, and the service account
+   `inbox-zero-relay`, which may pull from that subscription and nothing
+   else, with one key. It writes `INBOX_ZERO_PUBSUB_TOPIC`,
+   `INBOX_ZERO_PUBSUB_SUBSCRIPTION` and `INBOX_ZERO_PUBSUB_KEY` to
+   `inbox-zero-pubsub.env`, readable by you alone: copy the three lines
+   into the VM's `.env`, then remove the file. Run again, it keeps what
+   exists and makes no second key. By hand instead: the same four things in
+   the console, the key's JSON file base64-encoded on one line
+   (`base64 -w0 key.json`) as `INBOX_ZERO_PUBSUB_KEY`.
+
+5. **The rest of `.env`**: `INBOX_ZERO_ALLOWED_EMAILS`, your two Google
+   addresses, comma-separated, the only ones that may make an account, and
+   the model: `INBOX_ZERO_LLM_PROVIDER`, one of `anthropic`, `openai`,
+   `google`, `openrouter` and `groq`, its API key as
+   `INBOX_ZERO_LLM_API_KEY`, and a model's name as `INBOX_ZERO_LLM_MODEL`,
+   or empty for Inbox Zero's default for that provider. The model's
+   provider reads the mail Inbox Zero hands it. Add `inbox` to
+   `COMPOSE_PROFILES` here and to `PERSONAL_PROFILES` in the gateway's
+   `.env`, then `make reload` here and there. The secrets are generated,
+   the image built for your domain, in about a minute, and the five
+   containers started, the app once its migrations have applied.
+
+6. **Sign in**, each of you, at `https://inbox.<DOMAIN>`: Authentik first,
+   as `personal`, then **Continue with Google**, with the address listed
+   for you, granting what it asks for. Inbox Zero makes the account and
+   links that mailbox, and asks the relay's topic to watch it. Its
+   **Settings** say which model it uses, and let each of you change what
+   it does, the sensitive-data setting included (docs/04-security.md).
+   `sudo make smoke` then checks each mailbox's watch and the relay's last
+   pull from Google.
+
+To start again with Google, delete the key in the console and run
+`make inbox-google` again for a new one. Each mailbox's tokens are
+encrypted in Inbox Zero's database with a key `.env` holds: a new
+`INBOX_ZERO_EMAIL_ENCRYPT_SECRET` or `INBOX_ZERO_EMAIL_ENCRYPT_SALT` means
+linking each mailbox again, and `setup.sh` never makes one over a database
+that exists.

@@ -35,7 +35,9 @@ VM only encrypted.
 - [x] Actual, Ghostfolio with its Postgres and Valkey, Wallos and linkding.
       Monica, its scheduler and its MariaDB behind the `people` profile.
       openGym, its web container and its server, behind the `gym` profile.
-      Every image pinned, every container with `no-new-privileges` and
+      Inbox Zero, its Postgres and Valkey, the bridge to its Valkey and the
+      relay of Gmail's notifications, behind the `inbox` profile, its image
+      built here. Every image pinned, every container with `no-new-privileges` and
       `cap_drop: ALL`, and none but Wallos and linkding adding a capability
 - [x] Published ports admitted from the Pi only, in the VM's input chain,
       where the account's relay listens
@@ -121,6 +123,10 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
  personal_people (internal): monica, monica-scheduler, monica-db.
  personal_apps (internal): actual, and the household job while it runs.
  personal_gym (internal): opengym, opengym-api.
+ personal_inbox (internal): inbox-zero, inbox-zero-db, inbox-zero-cache,
+   inbox-zero-kv, inbox-zero-relay. inbox-zero and its relay are on
+   personal_direct too, from dynamic addresses: Gmail, Google's sign-in,
+   the model and Pub/Sub, pulled.
  the account's own sockets: an ad hoc podman run, and the household job's
    build, through pasta, held by table inet personal's output chain to
    DNS_SERVERS, the Pi's 443 and the internet, and no other address at home.
@@ -134,12 +140,13 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |
 | `personal_people` | `pers-people` | 172.29.5.0/24, .128/25 | yes | on | none: Monica, its scheduler and its MariaDB |
 | `personal_gym` | `pers-gym` | 172.29.6.0/24, .128/25 | yes | on | none: openGym's nginx and its server |
+| `personal_inbox` | `pers-inbox` | 172.29.7.0/24, .128/25 | yes | on | none: Inbox Zero, its Postgres, its Valkey, the bridge and the relay |
 
-The six rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
+The seven rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
 addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 `VM_PERSONAL_HOST`, host to container, are Actual's 5006:5006, Ghostfolio's
-3333:3333, Wallos's 8282:80, linkding's 9090:9090, Monica's 8181:80 and
-openGym's 8383:8080.
+3333:3333, Wallos's 8282:80, linkding's 9090:9090, Monica's 8181:80,
+openGym's 8383:8080 and Inbox Zero's 8484:3000.
 
 ---
 
@@ -332,18 +339,22 @@ The contract, all of it:
 - `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` mean the same
   thing in both `.env` files, and the gateway's `PERSONAL_PROFILES` is this
   `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma waits for Monica while
-  `people` is off, and for openGym while `gym` is. The router reserves `VM_PERSONAL_HOST`, 192.168.0.23 in
+  `people` is off, for openGym while `gym` is, and for Inbox Zero while
+  `inbox` is. The router reserves `VM_PERSONAL_HOST`, 192.168.0.23 in
   the examples, outside its DHCP pool (the gateway's docs/05-router.md).
-- Each port the gateway routes to (5006, 3333, 8282, 9090, 8181 and 8383)
+- Each port the gateway routes to (5006, 3333, 8282, 9090, 8181, 8383 and
+  8484)
   is published here on `VM_PERSONAL_HOST`, in short syntax. Its
   `personal.yaml.tmpl` has one router per Compose service here, named for
   it: `actual` at `budget.${DOMAIN}`, `ghostfolio` at `wealth.${DOMAIN}`,
   `wallos` at `subs.${DOMAIN}`, `linkding` at `links.${DOMAIN}`, `monica` at
-  `people.${DOMAIN}` and `opengym` at `gym.${DOMAIN}`. Each router's health
-  check, and its Uptime Kuma monitor keyed by the same name, asks the path
-  the service's healthcheck here asks, read from
-  `http://127.0.0.1:<container port><path>`: `/health`, `/api/v1/health`,
-  `/health.php`, `/health`, `/login` and `/api/health`.
+  `people.${DOMAIN}`, `opengym` at `gym.${DOMAIN}` and `inbox-zero` at
+  `inbox.${DOMAIN}`. Each router's health check, and its Uptime Kuma
+  monitor keyed by the same name, asks the path the service's healthcheck
+  here asks, read from `http://127.0.0.1:<container port><path>`:
+  `/health`, `/api/v1/health`, `/health.php`, `/health`, `/login`,
+  `/api/health` and `/api/health`. Inbox Zero's webhooks and scheduled
+  routes are refused there, 418, as only its relay here calls them.
 - Every route is on `chain-personal`, chain-household's composition
   (security-headers, lan-only, compress, authentik), and every application
   on it admits the group `personal` alone. Membership is given by hand in

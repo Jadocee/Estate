@@ -15,6 +15,11 @@
 | Monica's MariaDB | `personal-monica-db` | none | none, `personal_people` only | `PUID:PGID` | `monica-db/` |
 | openGym | `personal-opengym` | 8383, its nginx's 8080 | none: `personal_ingress`, and its server on `personal_gym` | `PUID:PGID` | nothing: it keeps no file |
 | openGym's server | `personal-opengym-api` | none | none, `personal_gym` only | `PUID:PGID` | `opengym/` |
+| Inbox Zero | `personal-inbox-zero` | 8484, its server's 3000 | internet only: Gmail's API, Google's sign-in and the model's provider. Its database and the bridge on `personal_inbox` | `PUID:PGID` | nothing: its database holds it all |
+| Inbox Zero's Postgres | `personal-inbox-zero-db` | none | none, `personal_inbox` only | `PUID:PGID` | `inbox-zero-db/` |
+| Inbox Zero's Valkey | `personal-inbox-zero-cache` | none | none, `personal_inbox` only | `PUID:PGID` | nothing: it keeps no file |
+| Inbox Zero's bridge to its Valkey | `personal-inbox-zero-kv` | none | none, `personal_inbox` only | `PUID:PGID` | nothing |
+| Inbox Zero's relay | `personal-inbox-zero-relay` | none | internet only: Google's token endpoint and Pub/Sub. Inbox Zero on `personal_inbox` | `PUID:PGID` | nothing |
 | The household job | `personal-household-run-<id>`, while it runs | none | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
 | Up's fetch | `personal-up-fetch-run-<id>`, while it runs | none | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
@@ -43,6 +48,11 @@ on an internal network of its own, and Authentik through the Pi.
 | Ghostfolio | its Valkey | `ghostfolio-cache:6379`, with `GHOSTFOLIO_REDIS_PASSWORD` |
 | Monica, its scheduler | MariaDB | `monica-db:3306`, with `MONICA_DB_PASSWORD` |
 | openGym | its server | `http://opengym-api:3000`, everything under `/api/`, on `personal_gym` |
+| Inbox Zero | its Postgres | `inbox-zero-db:5432`, in `DATABASE_URL`, with `INBOX_ZERO_DB_PASSWORD` |
+| Inbox Zero | its bridge, then Valkey | `http://inbox-zero-kv:8079` with `INBOX_ZERO_KV_TOKEN`, which asks `inbox-zero-cache:6379` with `INBOX_ZERO_CACHE_PASSWORD` |
+| Inbox Zero | itself, for the work it queues | `http://127.0.0.1:3000`, with `INBOX_ZERO_INTERNAL_API_KEY` |
+| Inbox Zero's relay | Google | `https://oauth2.googleapis.com/token`, with an assertion its key signs, then `https://pubsub.googleapis.com/v1/<subscription>:pull` and `:acknowledge` |
+| Inbox Zero's relay | Inbox Zero | `http://inbox-zero:3000/api/google/webhook?token=<INBOX_ZERO_PUBSUB_TOKEN>`, and the scheduled routes with `INBOX_ZERO_CRON_SECRET` |
 | The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
 | Up's fetch | Up's API | `https://api.up.com.au/api/v1`, with each fed partner's `HOUSEHOLD_<X>_UP_TOKEN`, found through `DNS_SERVERS` |
 | Actual | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/actual/.well-known/openid-configuration`, through the Pi |
@@ -212,6 +222,44 @@ workout-day reminder, cannot be delivered: leave notifications off in
 openGym's Settings, since each one it tries fails and is logged. The app in
 your browser also asks GitHub for openGym's releases, and Hevy's API when
 you import from it. Those leave from your device, not the VM.
+
+**Inbox Zero.** Each partner's Gmail, sorted by rules written in plain
+words, labelled and archived, with replies drafted and questions about the
+mail answered, by the model `.env` names. One account each, made at the
+first Google sign-in, which only an address in `INBOX_ZERO_ALLOWED_EMAILS`
+may make, and which also grants that mailbox. Built here over upstream's
+2.30.0 with its pages' settings written in for `https://inbox.${DOMAIN}`
+(`tools/inbox-zero`), and run as the stack's account on a read-only root,
+with no capability, after every migration has applied. Every feature is
+on without a subscription, as upstream means a self-hosted one to be, but
+two: the rule action that posts mail to a webhook, and digests, which only
+Resend sends. Its health at `/api/health` asks its database when the
+request carries `x-health-api-key`, and answers 200 regardless without it,
+which is what the gateway's monitor asks. docs/02-install.md, section 7,
+sets it up.
+
+**Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 18 as the
+stack's account, its data in `CONFIG_ROOT/inbox-zero-db`, dumped nightly
+and never archived as files. Valkey holds caches, locks and counters, each
+a copy of the database or gone within hours, so it keeps no file and every
+client gives its password.
+
+**Inbox Zero's bridge.** `tools/inbox-zero/kv.mjs` on Inbox Zero's own image:
+Inbox Zero speaks to Redis only through Upstash's client, over HTTP, and the
+bridge answers that protocol from Valkey, for `INBOX_ZERO_KV_TOKEN` alone.
+It refuses the commands that would stall the one connection it holds to
+Valkey, or reach Valkey's administration. Its health asks Valkey.
+
+**Inbox Zero's relay.** `tools/inbox-zero/relay.mjs` on the same image: it
+pulls Gmail's notifications from the household's Pub/Sub subscription, as
+its service account, posts each to Inbox Zero's webhook with
+`INBOX_ZERO_PUBSUB_TOKEN`, and acknowledges each Inbox Zero took. One it
+refused comes back. It makes the scheduled calls with
+`INBOX_ZERO_CRON_SECRET`: the scheduled actions every five minutes, each
+mailbox's watch every six hours, which Gmail ends after seven days, and the
+draft and reasoning clean-ups daily. Its state is `/tmp/relay.status` in its
+container, and its health is that Google answered a pull within five
+minutes.
 
 **The household job.** Not a service that runs: `scripts/household.sh`, its
 `make` targets and `personal-household.timer` run it once, a container of

@@ -60,7 +60,8 @@ source as one Traefik forwarded after Authentik approved it.
 So forward authentication is not the only lock, and each app keeps a sign-in
 of its own behind it: Actual, Ghostfolio, Wallos and linkding through
 Authentik again, by their own OpenID clients, Monica by its own password and
-second factor, and openGym by each partner's passkey. None trusts a header
+second factor, openGym by each partner's passkey, and Inbox Zero by Google,
+for the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists. None trusts a header
 naming the user, which anything on the Pi could send: linkding's header
 sign-in and Actual's are off, and `validate.sh` holds them off. And the
 gateway closes the gap from its side as well, by dropping WireGuard peers to
@@ -180,6 +181,22 @@ outside `personal`.
   open every budget on the server. End-to-end encryption would keep them
   out, at the price of its passwords in `.env` (docs/06-household.md,
   section 3).
+- **Inbox Zero hands the mail it reads to the model's provider.** Every mail
+  a rule or the assistant considers goes to the provider `.env` names, with
+  what looks like a credential or a card number masked by default. A mail
+  is also an instruction the model may follow: a sender can write one meant
+  for the assistant. What it could do with that is what Inbox Zero does,
+  labels, archives, drafts, and a reply or a forward where a rule says so,
+  never post the mail to an address on the internet, which is off at build.
+  Read each rule the assistant proposes before saving it.
+- **Inbox Zero holds a grant to each mailbox.** Google's `gmail.modify`
+  reads, labels, archives and sends, never deletes outright, and its refresh
+  token is encrypted in the database with `INBOX_ZERO_EMAIL_ENCRYPT_SECRET`,
+  which the backup's copy of `.env` carries too. Revoke it at
+  myaccount.google.com, under third-party connections, and the mailbox is
+  out of reach. The relay's key pulls notifications for every mailbox and
+  holds no grant to any: a notification names a mailbox and a history
+  number, never mail.
 - **A non-browser client has no way in.** linkding's extension and apps,
   Monica's CardDAV and CalDAV, Wallos's iCal feed and every app's API from
   outside a browser meet Authentik's sign-in page. No carve-out is made.

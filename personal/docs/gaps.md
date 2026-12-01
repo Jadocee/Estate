@@ -587,3 +587,28 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `household.sh identity` as root against a database the stack's account
     owned. Not run on the VM's own Podman, whose `make household` is the
     proof.
+44. **Upstream has numbered no Inbox Zero image since 2.30.0** (2026-12-01).
+    Its registry holds `latest` and a tag per commit after 2026-05-18, and
+    `latest` of 2026-12-01 carries 334 migrations to 2.30.0's 213. The
+    estate pins releases, so 2.30.0 it is, six and a half months behind,
+    and `make check-tags` calls it current while nothing numbered is newer.
+    A numbered release closes it: move the Dockerfile's upstream stage and
+    the stack's tag together, then `make build`, whose checks and tests read
+    the new release (section 5).
+45. **Inbox Zero was not run against Google** (2026-12-01). Its image, its
+    213 migrations, the bridge with the real Upstash client, the relay's
+    signed assertion, pull, delivery and acknowledgement, and the scheduled
+    calls ran here against Valkey, Postgres and a stand-in for Google's
+    token endpoint and Pub/Sub, under a test CA (section 8). Not run: a
+    Google sign-in, the list of allowed addresses refusing another, a
+    mailbox's watch with Gmail, a real notification, and a mail read by a
+    model. The first mailbox linked on the VM is the proof, and `make smoke`
+    then fails a lapsed watch or a relay whose pulls Google stops answering.
+46. **Inbox Zero writes its webhook's verification token to its log**
+    (2026-12-01). The token rides in the webhook's URL, as Pub/Sub's push
+    would send it, and Inbox Zero logs that URL with each notification
+    (`app/api/google/webhook` at 2.30.0), so the journal holds it. It lets
+    its holder post a notification, which makes Inbox Zero read the mailbox
+    again and nothing more, on `personal_inbox` alone, as the gateway
+    refuses the path. The journal is root's and `adm`'s. A token passed
+    another way needs a change upstream.

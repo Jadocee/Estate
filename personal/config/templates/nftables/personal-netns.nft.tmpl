@@ -57,6 +57,7 @@ table inet personal_netns {
     iifname "pers-folio" oifname "pers-folio" accept comment "Ghostfolio to its database and cache"
     iifname "pers-people" oifname "pers-people" accept comment "Monica to its database"
     iifname "pers-gym" oifname "pers-gym" accept comment "OpenGym's web container to its server"
+    iifname "pers-inbox" oifname "pers-inbox" accept comment "Inbox Zero to its database and bridge, the bridge to its cache, the relay to Inbox Zero"
 
     # Direct egress is the internet and never the LAN: a compromised Wallos
     # or linkding can reach no host in the house but the resolvers, and the
