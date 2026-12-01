@@ -886,6 +886,23 @@ entries:
       identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
       attrs: {order: 0}
 
+    # Inbox Zero signs in through Google, the same consent that grants the
+    # mailbox, and admits the addresses the personal VM's .env lists: forward
+    # auth, bound to personal alone, stands in front of that.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-inbox
+      identifiers: {name: Inbox Zero}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://inbox.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-inbox
+      identifiers: {slug: inbox}
+      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
+      attrs: {order: 0}
+
   outpost:
     # authentik_host is where the outpost sends a browser to sign in. Empty,
     # the embedded one sends it to http://localhost. Both attributes are
@@ -932,3 +949,4 @@ entries:
           - !KeyOf provider-links
           - !KeyOf provider-people
           - !KeyOf provider-gym
+          - !KeyOf provider-inbox

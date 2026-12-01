@@ -4006,3 +4006,25 @@ agrees a post-quantum exchange, so the work was to prove both and keep them
   monitors' comparison now keeps. `make validate` failed the route to 8085
   once the VM stopped publishing it. Not run: the routes through Authentik.
 
+## 7av. Inbox Zero's route: what was run, 2026-12-01
+
+The owner asked for Inbox Zero, which runs on the personal VM under the
+profile `inbox` (personal/docs/records.md has its runs). Here it gained a
+route, `inbox-zero` at `inbox.${DOMAIN}` on `chain-personal`, a
+forward-auth application, `Inbox Zero`, bound to `personal` and on the
+embedded outpost, a monitor under the profile, and `inbox-zero-refused` in
+front of the routes only its relay calls (§5, the rows on each).
+
+- **`make validate --strict` in the Podman test host**: 111 checks, the 19
+  units read by Quadlet's generator, and the routers read for each of the
+  15 spellings in its new check: the eight the relay alone calls refused on
+  `noop@internal`, and Inbox Zero's pages, health and sign-in callbacks
+  reaching its router. The sibling parity matched the route's 8484 with the
+  port the VM publishes, and its health path with the VM's healthcheck.
+- **Nine faults planted in a copy of the repository**, each named: the
+  refusal gone, ranked below the route, or without the scheduled paths, the
+  access log on, the monitor gone, another port than the VM publishes,
+  another chain than `chain-personal`, the binding to `personal` gone, and
+  the provider off the outpost.
+- Not run: the route and its refusal through a running Traefik, and the
+  smoke check's four probes, which ask that Traefik.

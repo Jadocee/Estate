@@ -863,6 +863,39 @@ elif need curl; then
   fi
 fi
 
+# Inbox Zero's webhooks and scheduled calls are the personal VM's relay's,
+# never made through here: Traefik answers each itself, 418 from
+# inbox-zero-refused on chain-internal (config/templates/traefik/dynamic/
+# personal.yaml.tmpl). The probes carry no session, so were the refusal
+# gone, forward auth would stop them before Inbox Zero.
+if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
+  skip "Inbox Zero's refused webhooks: VM_PERSONAL_HOST is empty, so no personal route is rendered"
+elif need curl; then
+  iz_pin=(--resolve "inbox.${DOMAIN}:443:${PI_LAN_IP}")
+  iz_asked=0
+  iz_wrong=()
+  for iz_probe in "POST /api/google/webhook" "POST /API/Google/Webhook" "GET /api/cron/scheduled-actions" "GET /api/watch/all"; do
+    read -r iz_method iz_path <<<"${iz_probe}"
+    iz_args=(-X "${iz_method}")
+    [[ "${iz_method}" == POST ]] && iz_args+=(-H 'Content-Type: application/json' -d '{}')
+    code="$(http 8 -k "${iz_pin[@]}" "${iz_args[@]}" "https://inbox.${DOMAIN}${iz_path}")"
+    iz_asked=$((iz_asked + 1))
+    [[ "${code}" == 418 ]] || iz_wrong+=("${iz_method} ${iz_path} -> ${code}")
+  done
+  if (( ${#iz_wrong[@]} == 0 )); then
+    pass "Traefik refuses Inbox Zero's webhooks and scheduled calls at inbox.${DOMAIN} (418, ${iz_asked} asked from ${PI_LAN_IP})"
+  else
+    case "${iz_wrong[0]##* }" in
+      000) iz_why="nothing answered on ${PI_LAN_IP}:443" ;;
+      404) iz_why="no router matched, neither inbox-zero-refused nor Inbox Zero's route is loaded" ;;
+      403) iz_why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
+      302) iz_why="forward auth answered instead: inbox-zero-refused is not loaded, so a signed-in session reaches what only the relay should call" ;;
+      *)   iz_why="not Traefik's 418: inbox-zero-refused is not loaded, or not ahead of Inbox Zero's route" ;;
+    esac
+    bad "inbox.${DOMAIN} answered ${iz_wrong[*]}: ${iz_why}"
+  fi
+fi
+
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then
   # Traefik creates acme.json empty at start and fills it on its first save, so
   # an empty file is ACME that has not yet reached Let's Encrypt (observed with

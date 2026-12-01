@@ -5926,10 +5926,37 @@ for method, path, refused in (
         problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
+# the stack's own network, and Traefik answers each itself, in any case.
+# Its pages, its sign-in's callbacks and its own API reach it.
+inbox_host = "inbox.%s" % domain
+for method, path, refused in (
+        ("POST", "/api/google/webhook", True), ("POST", "/API/Google/Webhook", True),
+        ("POST", "/api/outlook/webhook", True), ("GET", "/api/cron/scheduled-actions", True),
+        ("POST", "/api/cron/automation-jobs", True), ("GET", "/api/watch/all", True),
+        ("GET", "/api/outlook/watch/all", True), ("POST", "/api/resend/digest/all", True),
+        ("GET", "/", False), ("GET", "/login", False), ("GET", "/api/health", False),
+        ("GET", "/api/auth/callback/google", False), ("GET", "/api/google/linking/callback", False),
+        ("POST", "/api/watch", False), ("GET", "/api/user/me", False)):
+    if not os.environ.get("VM_PERSONAL_HOST") or inbox_host in waiting:
+        break
+    what = "%s %s on %s" % (method, path, inbox_host)
+    winner, why = taken({"host": inbox_host, "path": path, "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Inbox Zero's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: only the VM's relay calls it, "
+                        "on the stack's own network" % (what, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Inbox Zero's own pages and sign-in are refused with it"
+                        % (what, winner[0]))
+
 # The routes whose URLs carry a sign-in's session token, Actual's
 # /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
 # log, so no token of theirs reaches the log, its archive or the off-box copy.
-for name in ("actual", "ghostfolio"):
+# Nor does Inbox Zero's, whose paths name the couple's correspondents.
+for name in ("actual", "ghostfolio", "inbox-zero"):
     if not os.environ.get("VM_PERSONAL_HOST"):
         break
     key = next((k for k in http["routers"] if k.rsplit("@", 1)[0] == name), None)
