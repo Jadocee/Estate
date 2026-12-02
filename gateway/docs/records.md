@@ -4653,3 +4653,199 @@ where Unbound stands behind AdGuard. The standby's network was
   request failed. The ten screenshots show the same.
 - Not run: on the Pi or the Zero, on arm64, with the real blocklists or with
   Unbound behind AdGuard.
+
+## 7be. The sandbox, each host a box of root's Podman: what was run, 2026-12-02
+
+The owner asked for "the tools, etc., for iterative testing as a reusable
+sandbox using Podman". They are `tests/sandbox.sh` and `tests/sandbox/`, and
+docs/sandbox.md is their page. A box takes the place of the test host each
+round built by hand, a Docker container made afresh each time. Run on Ubuntu
+24.04.5 in a cloud container, which mounts cgroup v1, with Ubuntu's Podman
+4.9.3 installed for the purpose and no Docker running. Each box was Debian 13
+with systemd 257.13-1~deb13u1 and Podman 5.4.2, the hosts' own.
+- **The image.** `build` made `localhost/estate-sandbox:trixie` from
+  `debian:trixie` by its pin, with every package `tools/host-packages.txt`
+  names for any host, in 28 to 29 seconds a build.
+- **cgroup v1.** systemd 257 refuses it, so a box mounts a cgroup2 hierarchy
+  of its own (`init.sh`), which held no controller on this machine. In a
+  box, `podman run --pids-limit` failed, "crun: controller `pids` is not
+  available", and `--memory` failed, crun finding no `memory.max` to open.
+  With Podman's `pids_limit = 0` a container ran. Since then a box sets that
+  default and each unit's limit to none, and says so as it starts. The
+  host step's `net.core.rmem_max` and `net.core.wmem_max` were refused, and
+  `modprobe wireguard` found no module, each the machine's and not the box's.
+- **The gateway's box.** `pull gateway` pulled its 15 images, 14 of them new,
+  in 1 minute 21 seconds. `up gateway --isolated --images` made the box at
+  192.168.0.2, with no network, and its preflight and host steps ran as on
+  the Pi. The host step made Podman's settings, 8 networks, 22 volumes and
+  the secrets. It set up the security updates and sudo-rs and warned that no
+  account has an SSH key the policy takes. Quadlet's units went to
+  `/etc/containers/systemd/gateway`, and Authentik's three services started.
+  §7bf ran in this box.
+- **What starts at boot.** A box's systemd starts every unit installed, as a
+  host's does, so each start of the box brought up the whole gateway, not
+  Authentik alone. Of its containers, 13 ran, the 7 of those with a health
+  check healthy, and five did not, each for want of the internet or of a step
+  not run:
+  - Traefik had restarted 47 times, failing to fetch its CrowdSec plugin as
+    it starts.
+  - CrowdSec restarted, its hub upgrade unable to reach
+    `version.crowdsec.net`.
+  - Unbound ran unhealthy, its check resolving `cloudflare.com` through root
+    servers it cannot reach.
+  - wg-easy failed for the missing WireGuard module.
+  - Uptime Kuma failed, its image never made: the `stack` step builds it, and
+    the host step alone had run. docs/sandbox.md says so now.
+- **Commands that outlive `run`.** `run` starts its command as a unit of the
+  box's systemd. A stand-in started from one with `podman run -d` went quiet
+  when the unit ended. systemd stopped everything in the unit's cgroup,
+  `conmon` among it, so the container ran on with no log. Its stop failed,
+  "conmon exited prematurely, exit code could not be retrieved", and its
+  process outlived it, still holding its address when the stand-in was made
+  again. The unit is `KillMode=process` since, and a container started the
+  same way kept its `conmon` past the unit's end, then stopped and was
+  removed cleanly.
+- **Health checks.** Podman runs each container's health check as a unit
+  named for the container's ID, and a check that fails while its stack
+  starts fails that unit, so every start left the box's systemd degraded.
+  `up` now counts those units and names any other that failed.
+- **Each command**, in the gateway's box after §7bf, run by a script:
+  - `sync`: a file new to the tree went in with the rest, 436 files, and once
+    deleted from the tree it was removed from the box, 435 files and 1 gone.
+  - `snapshot gateway signin`: 620 MB, the box's committed image with its
+    volumes beside it. Started again, the box had Authentik ready after 36
+    seconds.
+  - The box broken: `.env` removed, and robin's account deleted from
+    Authentik, 8 rows with its links, group, sessions and authenticator.
+  - `restore gateway signin`: the account and `.env` back, and Authentik
+    ready after 84 seconds.
+  - `down`, then `up`: everything kept, and Authentik ready after 131
+    seconds. `ls` listed the stopped box and the snapshot. `up` noted that
+    the box keeps the network and images it was made with and runs a
+    snapshot's image.
+  - The LAN: `up standby` and `up renovate`, not isolated, made
+    `estate-sb-lan`, 192.168.0.0/24 with the router's 192.168.0.1 for its
+    gateway, and put the boxes at 192.168.0.3 and 192.168.0.24, the
+    fixtures' addresses, each with its default route through 192.168.0.1.
+    Each reached the other's SSH, which answered as OpenSSH 10.0. `rm`
+    removed both with their volumes and left the network for the next.
+- **The host tests on Podman.** `tests/sudo-rs.sh` and `tests/ssh.sh` now
+  start their Debian 13 container with Podman where Docker is absent. They
+  passed here, 81 cases of 81 and 102 of 102.
+- **`check`.** Its first run failed one check of the failover fixture's,
+  "net.ipv4.ip_nonlocal_bind is 0 and DNS_VIP is not on this host": the box
+  held the gateway's address, so the gateway's validate.sh took it for the
+  Pi and asked its kernel. The box now holds one of the documentation's
+  addresses, as CI's runner holds none of the hosts'. Then all eight runs
+  passed, as CI makes them, in 41 seconds: standby 21 OK, media 22, apps 19,
+  personal 19, renovate 17, gateway 112, gateway-failover 125 and gateway-pi
+  85, Quadlet's generator reading every unit of each.
+- Not run: a whole install of any host, the VMs' rootless stacks, the
+  services that need the internet in a box on the LAN or a box on a cgroup2
+  machine, where every limit applies.
+
+## 7bf. Sign in with Apple and with Google: what was run, 2026-12-02
+
+The owner asked to "add support for apple id and google sign in to authentik
+to streamline media signup". `sources.yaml` declares both, each on while
+`.env` holds all of its values, and an invitation's page offers a button for
+each. docs/01-install.md says how to set them up, under Sign in with Apple or
+Google, and §5 has the rows. Run in §7be's box on Authentik 2026.8.7, the
+tree's blueprints applied by
+`scripts/authentik-blueprints.sh`, with stand-ins for both providers, since
+the box has no internet and the providers no accounts for a test:
+- **The stand-ins.** One HTTPS server at 172.28.0.250 on `gw_edge`, with a
+  certificate from a CA made for the run, answered as `accounts.google.com`,
+  `oauth2.googleapis.com`, `www.googleapis.com` and `appleid.apple.com`. A
+  drop-in for each of Authentik's containers, for the test alone, gave those
+  names that address (`AddHost`) and its requests the CA
+  (`REQUESTS_CA_BUNDLE`). The server gave each provider's published
+  configuration and keys. It answered the exchange of a code with a signed
+  identity and Google's profile request with the profile. The test's client
+  stood in for the browser, coming back from each provider with the code its
+  page would have given. The server checked what Authentik sent. Google's
+  client ID and secret matched. Apple's client secret, which Authentik signs
+  itself, verified as ES256, by key `SBX0KEY001` of team `SBX0TEAM01` for the
+  Services ID, against the public half of a P-256 key given to `.env` on one
+  line, as docs/01-install.md gives it. The values reached the box's `.env`
+  through `up --env`, from files outside the tree.
+- **Found and fixed on the way.**
+  - The first apply of `enrollment.yaml` with the invitation moved to order
+    25 removed its old binding at order 10. With that gone, the worker's
+    apply of `sources.yaml`, which applies `enrollment.yaml` first, failed on
+    the removal: "RelatedObjectDoesNotExist: FlowStageBinding has no
+    policybindingmodel_ptr". For an absent entry that finds nothing,
+    Authentik builds an unsaved binding to delete
+    (`blueprints/v1/importer.py` at 2026.8.7). The exception escaped the
+    worker's task and left `sources.yaml`'s status unknown, so
+    `authentik-blueprints.sh` found Authentik matching. The entry is now
+    guarded by a `!Find` of the binding, and the script holds each
+    blueprint's last apply to having succeeded (§5's rows).
+  - With no provider set, Authentik refused `sources.yaml`'s entry for the
+    sign-in page's stage, "When no user fields are selected, at least one
+    source must be selected". It validates an entry whole, not merged with
+    the stage it updates (`stages/identification/api.py`), and the entry
+    named only the stage's sources. It now states upstream's user fields,
+    `email` and `username`, as `require-mfa.yaml` does.
+  - The refusal without an invitation suggested connecting Apple or Google
+    while neither was on. It now names only the providers that are on, and
+    says nothing of them while none is.
+- **Neither provider set.** The apply disabled Authentik's bootstrap
+  blueprint and matched. The sign-in page offered no button and the join
+  page no provider. Without an invitation the join page refused, "Joining
+  the household takes an invitation link.", and
+  `household-source-authentication`, opened directly, refused, "Flow does
+  not apply to current user." pat joined by password from `make invite`'s
+  link, enrolled an authenticator app as the second factor and was signed
+  in, in `jellyfin-users`. The same link again: "This invitation has been
+  used or has expired. Ask for a new one."
+- **Both set.** With the stand-ins' values in `.env` and the worker
+  restarted, the script found each provider set in `.env` and absent from
+  Authentik, and the sign-in page offering neither. It applied
+  `sources.yaml` and matched. `make invite` now added that the page offers
+  Sign in with Apple and Google, and the page showed "Continue with Apple"
+  and "Continue with Google" above "Or choose a username and password."
+  Then:
+  - alex joined by Google from that page: sent to `accounts.google.com` with
+    the scope `email profile` and Authentik's callback, then back to
+    `household-enrollment`, which asked only for a username and a name and
+    offered `alex.member` and "Alex Member" from Google's profile. With an
+    authenticator app enrolled, alex was signed in, in `jellyfin-users`.
+  - robin joined by Apple: sent to `appleid.apple.com` with `email name` and
+    `form_post`, then back to the same prompt, which offered neither a
+    username, the address being a relay at `privaterelay.appleid.com`, nor a
+    name, as Authentik never reads Apple's. The rest went as alex's.
+  - sam, holding pat's address at Google, with no invitation and then with
+    alex's spent one, was refused at the enrolment and given no session, the
+    first time with "Joining the household takes an invitation link." and
+    "Already a member? Sign in as usual, then connect Apple or Google from
+    your account's settings." Matching by Google's identifier, not the
+    address, kept sam out of pat's account.
+  - alex by Google and robin by Apple signed in again, each through
+    `household-source-authentication`, which asked for the authenticator
+    app's code and then signed them in. The sign-in page showed Apple's and
+    Google's buttons below its Log in button.
+  - Authentik then held three members, each in `users/household` and
+    `jellyfin-users`, with alex linked to Google and robin to Apple by the
+    providers' identifiers. No invitation was left, and each blueprint's last
+    apply had succeeded. alex's and robin's stored passwords were empty,
+    which Django counts usable and which matches nothing, an empty password
+    included.
+- **Both switched off.** With the values emptied and the worker restarted,
+  the script found each provider on in Authentik without its credentials in
+  `.env`, applied `sources.yaml` and matched. Both sources stayed, switched
+  off, with both links. The sign-in page offered no button and the
+  join page no provider. Its refusal without an invitation named neither.
+  Each provider's sign-in and callback answered 404, and nobody was signed
+  in. `make invite` no longer mentioned Apple or Google.
+- **Both on again.** With the values back, the script found each provider
+  switched off and the sign-in page offering neither, applied and matched.
+  alex by Google and robin by Apple signed in through the links kept, each
+  with the second factor.
+- **The pages**, in Playwright's Chromium from the box's network: the join
+  page's two buttons touched in the first screenshot, and a margin of 0.5rem
+  parts them since.
+- Not run: against Apple or Google themselves. The sign-in page's Apple
+  button runs a script it loads from Apple, so robin's return went through
+  Authentik's link for Apple, the one the join page offers. A browser's
+  handling of Apple's cross-site POST back to Authentik was not tried either.
