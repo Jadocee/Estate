@@ -300,14 +300,29 @@ cat >/etc/ssh/sshd_config.d/00-selfhost.conf <<'SSHD'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
+AuthenticationMethods publickey
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
+RequiredRSASize 3072
+X11Forwarding no
+MaxAuthTries 3
+LoginGraceTime 30
+LogLevel VERBOSE
 SSHD
 sshd -t && systemctl reload ssh
 ```
 
 `prohibit-password` rather than the other hosts' `no`: root is the host's
 only account, and the VMs' pages copy their firewall files with `ssh root@`.
-The machine's console and the web UI's **Shell** stay the way in if the key
-is lost.
+The key exchange, ciphers and host keys are the other hosts'
+([03-security.md](03-security.md#ssh-on-every-host)), so the admin machine
+needs OpenSSH 9.0 or later here too, and an RSA key of 3072 bits or more.
+Forwarding is left as Debian has it and no group is named, as root is the one
+account. Log in afresh from another terminal before closing this one: a
+reload spares the session it runs in. The machine's console and the web UI's
+**Shell** stay the way in if the key is lost.
 
 ## 7. Accounts and the second factor
 
@@ -510,8 +525,9 @@ grep nameserver /etc/resolv.conf     # 192.168.0.2, then 1.1.1.1
 bridge -c vlan show dev nic0         # 1 PVID Egress Untagged, and 2-4094: the bridge is VLAN-aware
 bridge -c vlan show | grep -A1 -E '^(tap|fwpr)'   # each guest: VLAN 1, or ${DMZ_VLAN_ID}, and 2-4094 beneath one is a guest with no tag
 pve-firewall status                  # Status: enabled/running, once section 8 is done
-sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
-                                     # no, no and without-password, prohibit-password's other name
+sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|kexalgorithms|ciphers) '
+                                     # no, no, without-password (prohibit-password's other name),
+                                     # then ML-KEM and sntrup761 alone, and AES-GCM alone
 systemctl is-enabled apt-daily-upgrade.timer   # enabled
 ```
 

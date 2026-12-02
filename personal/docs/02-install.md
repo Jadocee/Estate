@@ -153,8 +153,10 @@ $EDITOR .env
 Fill in the addresses, `DOMAIN`, the paths, `COMPOSE_PROFILES`,
 `MONICA_MAIL_FROM_ADDRESS`, `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md,
 section 3) and `ADMIN_SSH_KEYS`, your public key as your `.pub` file holds
-it, which the `host` step adds to your `authorized_keys` before it turns
-password logins off, and copy the gateway's secrets: its
+it, Ed25519, ECDSA or RSA of 3072 bits or more, which the `host` step adds
+to your `authorized_keys` before it holds SSH to the estate's policy, keys
+alone among it (the gateway's docs/03-security.md, SSH on every host), and
+copy the gateway's secrets: its
 `ACTUAL_OIDC_CLIENT_SECRET` into `ACTUAL_SSO_CLIENT_SECRET`, and so on for
 `GHOSTFOLIO_`, `WALLOS_`, `LINKDING_` and, with `circle` in
 `COMPOSE_PROFILES`, `NAMETAG_`. The `<APP>_SSO_CLIENT_ID` values ship filled
@@ -173,7 +175,7 @@ make setup
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the eight networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the eight networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy, keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |

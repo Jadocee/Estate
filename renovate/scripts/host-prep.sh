@@ -46,12 +46,15 @@ stack_account_prepare "${STACK_ACCOUNT}" /var/lib/selfhost-renovate/podman "${ST
 # admits SSH from the Pi and the admin range alone already. A password of
 # '*' matches none, and, unlike a locked one, refuses no key whether or not
 # sshd uses PAM. Without the key the account keeps none, and nothing logs in
-# as it.
+# as it. SSH admits the groups sudo and ssh-users alone
+# (../tools/host-baseline.sh), so it is in ssh-users.
 status_home=/var/lib/renovate-status
 if ! getent passwd renovate-status >/dev/null; then
   useradd --system --user-group --home-dir "${status_home}" --no-create-home --shell /bin/sh renovate-status
 fi
 usermod -p '*' renovate-status
+getent group ssh-users >/dev/null || groupadd --system ssh-users
+id -nG renovate-status | tr ' ' '\n' | grep -qx ssh-users || usermod -aG ssh-users renovate-status
 install -d -m 0755 -o root -g root "${status_home}" "${status_home}/.ssh"
 if [[ -n "${GATEWAY_STATUS_KEY:-}" ]]; then
   printf 'restrict,command="%s" %s\n' "${ROOT}/scripts/status.sh" "${GATEWAY_STATUS_KEY}" |
@@ -63,10 +66,10 @@ else
 fi
 
 # --- the operating system ----------------------------------------------------
-# Security updates applied unattended, sudo-rs as sudo, and SSH by key alone
-# once an account that can sudo holds one: the estate's
-# tools/host-baseline.sh, which every host runs. A checkout without tools/
-# beside this directory says so.
+# Security updates applied unattended, sudo-rs as sudo, and SSH installed if
+# it is not, hardened, and by key alone once an account that can sudo holds
+# one: the estate's tools/host-baseline.sh, which every host runs. A checkout
+# without tools/ beside this directory says so.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ -x "${baseline}" ]]; then
   "${baseline}" "${ROOT}"

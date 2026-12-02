@@ -4134,3 +4134,92 @@ monitor under the profile, and `make nametag` (§5, the rows on each).
 - Not run: an apply to Authentik (gaps item 35), so its own judgement of the
   conditions was read in its source and not seen, the monitor in a running
   Uptime Kuma, and `make smoke` on the Pi.
+
+## 7ay. SSH hardened on every host, and set up where there is none: what was run, 2026-12-02
+
+The owner asked for SSH secured and set up automatically.
+`tools/host-baseline.sh` now installs the server where there is none and holds
+every host to the policy in the estate's AGENTS.md, section 6 (the row on SSH
+hardened on every host). `tests/ssh.sh` runs it in a Debian 13 container,
+`debian:trixie` at its pinned digest, with `openssh-server` and
+`openssh-client` 1:10.0p1-7+deb13u4 from Debian's archive that day. That
+container has no systemd, so a stand-in `systemctl` started sshd and reloaded
+it as Debian's unit does, `sshd -t` and then a HUP, and each login came from an
+address of 127.0.0.0/8 of its own, as sshd holds a refused one against its
+source.
+
+- **A host with no SSH server.** The step installed `openssh-server`, and a
+  dpkg hook found the policy in place when apt handed dpkg the package.
+  Debian's package made the Ed25519 host key alone, the one the policy names,
+  and no RSA or ECDSA key. The server started on the policy. `--check` passed
+  the policy and failed the host as one nobody could log in to.
+- **Keys from `ADMIN_SSH_KEYS`.** RSA of 2048 bits was refused with its size
+  named, and a line `ssh-keygen` could not read was refused as such, each with
+  nothing added. Ed25519, ECDSA and RSA of 3072 bits, the last with spaces
+  around it, were added at 600 and owner's, and on a second run none twice.
+- **Logins admitted**: owner by each of the three keys, over
+  `mlkem768x25519-sha256` with AES-GCM, and over
+  `sntrup761x25519-sha512@openssh.com`, as OpenSSH 9.0 to 9.8 offer it. The
+  log named each login's key.
+- **Logins refused**: X25519 alone, as a client before OpenSSH 9.0 offers it
+  (`no matching key exchange method found`), ChaCha20-Poly1305 and AES-CTR
+  (`no matching cipher found`), an ECDSA host key (`no matching host key type
+  found`), a password (`Permission denied (publickey)`), RSA of 2048 bits
+  though in `authorized_keys`, a key in `authorized_keys2`, root with a key,
+  and an account in neither group, which the log named for `AllowGroups`. Put
+  in `ssh-users`, that account logged in.
+- **Forwarding**: `ssh -J` and `ssh -L` worked, `ssh -R` was refused, and
+  `ssh -A` left no agent on the far side.
+- **Host keys**: Ed25519 alone was offered. An RSA host key of 3072 bits, as
+  an older host holds one, went into the policy and was offered, ECDSA never.
+  Swapped for one of 2048 bits, it was left out and not offered, and `--check`
+  noted it.
+- **A forced command**, `restrict,command=` as `renovate-status` holds it, ran
+  its command alone, and a key behind one counted as no login key.
+- **`--check` against an earlier file**: `KexAlgorithms` and
+  `PasswordAuthentication` set in a `0-local.conf`, read before the policy,
+  failed it, naming both with their values and the `grep` that finds them.
+- **`sshd -t` refusing**: with an unknown keyword planted beside the policy,
+  the step exited 1 and put the earlier policy back.
+- **No key the policy takes**: with no policy and no key, the step left
+  password logins on and wrote nothing, and `--check` failed, saying why. With
+  the earlier three-line policy and an RSA key of 2048 bits alone, it kept that
+  policy, saying why. With an Ed25519 key back, it wrote the new one.
+- **A key pasted on a terminal**, through `expect`: a line that is no key and
+  an RSA key of 2048 bits were refused, each saying why, and an Ed25519 key was
+  added to owner's `authorized_keys`, never to `.env`. A login by it worked.
+- **From an SSH session, through sudo, on a terminal**, from the earlier
+  three-line policy: answered `n`, the step exited 1 with the earlier policy
+  back. Hung up at the question, the earlier policy was back within the wait.
+  With a fresh login from another address and then `y`, the new policy stayed
+  and `--check` passed it.
+- **`--keys`**, as an account that cannot sudo, printed `known_hosts` lines for
+  Ed25519 and RSA, and a client holding the host to them alone logged in.
+- **Stopped, then masked**: stopped, `--check` failed and the step started it
+  again. Masked, the step left it off, saying so, and `--check` noted it and
+  did not fail.
+- 102 of 102 checks held, in 47 seconds. `tests/sudo-rs.sh`, whose last
+  section runs the baseline, held 81 of 81, the step now installing the server
+  there too.
+- **Under systemd 257**, in the Podman test host's image, with no network: a
+  running host on the earlier three-line policy took the new one from an SSH
+  session through sudo, answered `n` and put back with `ssh.service` reloaded,
+  not restarted, hung up and put back, then kept after a fresh login and `y`,
+  `sshd -T` and a login over ML-KEM agreeing. The same host with
+  `openssh-server` purged and its host keys gone took it again through apt,
+  from Debian's package of the same build: the policy was in place before dpkg
+  unpacked it, `ssh.service` came up active and enabled with the Ed25519 host
+  key alone, and the key from `.env` logged in. 22 of 22 held.
+- **A probe beside them**, in the same image with the policy in place: three
+  wrong keys before the right one ended the connection with `Too many
+  authentication failures`, and sshd logged an RSA key of 2048 bits as
+  `refusing RSA key: Invalid key length`, the lines docs/failure-modes.md
+  quotes.
+- **`tools/migrate.sh`'s key check** in the same image, on one-line
+  `authorized_keys` files: Ed25519, ECDSA and RSA of 3072 bits taken, with or
+  without a `from=` option, and RSA of 2048 bits, a forced command and a
+  commented line refused.
+- Not run: a Pi's Raspberry Pi OS, whose `openssh-server` is Debian's build, a
+  boot with the server newly enabled, and a client older than OpenSSH 9.0 or a
+  PuTTY, whose refusal was shown by offering their key exchange from OpenSSH
+  10.0.

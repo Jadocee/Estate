@@ -99,9 +99,11 @@ $EDITOR .env
 Fill in the addresses, the paths, `COMPOSE_PROFILES` and
 `SEARXNG_CONTACT_URL`, and, if you want a copy off the VM, the backup
 section (docs/01-proxmox.md, section 4). Put your public key in
-`ADMIN_SSH_KEYS` as your `.pub` file holds it: the `host` step
-adds it to your `authorized_keys`, then turns password logins off, and
-without a key there they stay on and `make smoke` fails. Leave the two
+`ADMIN_SSH_KEYS` as your `.pub` file holds it, Ed25519, ECDSA or RSA of
+3072 bits or more: the `host` step adds it to your `authorized_keys`, then
+holds SSH to the estate's policy, keys alone among it (the gateway's
+docs/03-security.md, SSH on every host). Without a key there, password
+logins stay on and `make smoke` fails. Leave the two
 secrets empty: the `env` step generates each one.
 
 ```bash
@@ -114,7 +116,7 @@ make setup
 | `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | refuses a kernel without IPv6, then the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings, and the two networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | refuses a kernel without IPv6, then the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings, and the two networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy, keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. It says so while ConvertX's first account is still to be made |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
