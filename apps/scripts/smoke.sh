@@ -430,7 +430,7 @@ for svc in "${services[@]}"; do
   if [[ "${code}" == 2?? ]]; then
     pass "${svc} answers ${url} (${code}), as the gateway asks it"
   else
-    bad "${svc} answered ${url} with ${code} - ../tools/stack.sh . logs ${svc}"
+    bad "${svc} answered ${url} with ${code}: ../tools/stack.sh . logs ${svc} says why"
   fi
 done
 

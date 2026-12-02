@@ -8689,7 +8689,7 @@ if yaml is None:
               "cannot be told from a service's" % (name, "s" if len(agent_ports) > 1 else "",
                                                      ", ".join(map(str, sorted(agent_ports)))))
 if not routed:
-    print("FAIL %s routes no http://${%s}:<port> - the pattern this check reads has changed" % (template.name, hostvar))
+    print("FAIL %s routes no http://${%s}:<port>: the pattern this check reads has changed" % (template.name, hostvar))
 elif not published:
     print("FAIL %s/stacks publishes nothing on ${%s}: the pattern this check reads has changed" % (repo, hostvar))
 else:

@@ -585,7 +585,7 @@ if WAITING:
     print("%d pin(s) with a newer release under %d days old, waiting." % (len(WAITING), MIN_AGE))
 if behind:
     print("%d pin(s) behind, missing, unrunnable on the Pi or unverified. A version-line" % behind)
-    print("change is marked with ! - read the upstream release notes before moving it,")
+    print("change is marked with !: read the upstream release notes before moving it,")
     print("and record it in AGENTS.md.")
 else:
     print("Every other pin is current or deliberately held." if WAITING else "Every pin is current or deliberately held.")

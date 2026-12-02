@@ -340,7 +340,7 @@ def attempt(app, key, step):
     try:
         return step()
     except urllib.error.HTTPError as exc:
-        print("FAIL  %s answered HTTP %d%s" % (app, exc.code, " - %s is refused" % key if exc.code in (401, 403) else ""))
+        print("FAIL  %s answered HTTP %d%s" % (app, exc.code, ": %s is refused" % key if exc.code in (401, 403) else ""))
         # From v1.91.0 each autobrr key holds scopes, and the move gave a key
         # made before it filters and lists alone (its migration 101).
         if app == "autobrr" and exc.code == 403:

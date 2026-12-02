@@ -582,7 +582,7 @@ fi
 if [[ -n "${RENOVATE_TOKEN:-}" && ${#RENOVATE_TOKEN} -ge 16 ]]; then
   held="$(grep -rlF -- "${RENOVATE_TOKEN}" compose.yaml config docs scripts README.md AGENTS.md .env.example 2>/dev/null)"
   if [[ -n "${held}" ]]; then
-    bad "RENOVATE_TOKEN's value is in ${held//$'\n'/, } - it belongs in .env alone, which git never sees"
+    bad "RENOVATE_TOKEN's value is in ${held//$'\n'/, }: it belongs in .env alone, which git never sees"
   else
     pass "RENOVATE_TOKEN's value is in .env alone"
   fi

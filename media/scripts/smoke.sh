@@ -595,7 +595,7 @@ fi
 if profile_on logs; then
   agent_cfg="$(timeout 20 podman exec media-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${agent_cfg}" ]]; then
-    bad "whether the agent's socket proxy runs this checkout's policy is unverified - /tmp/haproxy.cfg could not be read in media-dozzle-socket-proxy"
+    bad "whether the agent's socket proxy runs this checkout's policy is unverified: /tmp/haproxy.cfg could not be read in media-dozzle-socket-proxy"
   elif [[ "${agent_cfg}" != "$(cat config/static/socket-proxy/dozzle-agent.cfg)" ]]; then
     bad "media-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle-agent.cfg: sudo ../tools/stack.sh . restart dozzle-socket-proxy"
   else

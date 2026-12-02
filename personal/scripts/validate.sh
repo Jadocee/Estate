@@ -130,7 +130,7 @@ if missing:
     fail("missing or empty in .env: " + ", ".join(missing))
 missing = [k for k in generated if not env.get(k)]
 if missing:
-    fail("missing or empty in .env: " + ", ".join(missing) + " - ./scripts/setup.sh --from env generates them")
+    fail("missing or empty in .env: " + ", ".join(missing) + " (./scripts/setup.sh --from env generates them)")
 
 for k, v in env.items():
     if "example.com" in v:

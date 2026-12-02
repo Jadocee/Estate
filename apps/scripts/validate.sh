@@ -501,13 +501,13 @@ if readable(CONF, "PrivateBin reads it as PUID, and without a word runs on its d
         value = lambda section, key: ini.get(section, key, fallback="").strip()
         lacking = [s for s in ("main", "model", "model_options") if not ini.has_section(s)]
         if lacking:
-            fail(f"{CONF} lacks [" + "], [".join(lacking) + "] - with a file there, PrivateBin answers every request"
+            fail(f"{CONF} lacks [" + "], [".join(lacking) + "]: with a file there, PrivateBin answers every request"
                  " with an error unless [main], [model] and [model_options] are all in it")
         if value("main", "discussionrequireauthenticatedids").strip('"').lower() not in ("true", "yes", "on", "1"):
-            fail(f"{CONF} sets no discussionrequireauthenticatedids = true in [main] - PrivateBin would take a"
+            fail(f"{CONF} sets no discussionrequireauthenticatedids = true in [main]: PrivateBin would take a"
                  " comment sealed for no document, so a copy of an old one could be posted under any other")
         if value("traffic", "header").strip('"') != "X_FORWARDED_FOR":
-            fail(f"{CONF} sets no header = \"X_FORWARDED_FOR\" in [traffic] - PrivateBin would keep its limit"
+            fail(f"{CONF} sets no header = \"X_FORWARDED_FOR\" in [traffic]: PrivateBin would keep its limit"
                  " between pastes per connection, and every connection comes from the Pi")
         if value("model", "class") != "Filesystem" or value("model_options", "dir") != 'PATH "data"':
             fail(f"{CONF} keeps pastes other than as files in PATH \"data\", which is /srv/data, the"
