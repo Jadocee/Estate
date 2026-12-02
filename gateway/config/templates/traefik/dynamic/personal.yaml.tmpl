@@ -183,16 +183,19 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    # Refused to everyone: what only the VM's relay calls, on the stack's own
-    # network, never through here. Gmail's and Outlook's webhooks, which
-    # Pub/Sub's push would post to, and the scheduled calls, each taken by
-    # its token or its secret alone (app/api at 2.30.0). Nothing here would
-    # post a notification, so a request for one is someone's guess. Next.js
+    # Refused to everyone: what only the VM's relay or Inbox Zero itself calls,
+    # on the stack's own network, never through here, and what the features
+    # switched off there serve (personal/docs/decisions.md). Gmail's webhook
+    # and the scheduled calls, each taken by its token or its secret alone,
+    # the work Inbox Zero queues for itself, Outlook, Slack, Teams, Telegram
+    # and the connectors, none of which is set up, the billing services'
+    # webhooks, the external API, its own SSO and app-review sign-ins, and
+    # the public booking pages, which nobody outside could reach. Next.js
     # matches a path's case exactly, and this rule any case. Above Inbox
     # Zero's own router, whose priority is its rule's length, and below the
     # outpost's 1000 (decided on 2026-12-01).
     inbox-zero-refused:
-      rule: 'Host(`inbox.${DOMAIN}`) && PathRegexp(`(?i)^/api/(google/webhook|outlook/webhook|outlook/watch/all|watch/all|cron/|resend/)`)'
+      rule: 'Host(`inbox.${DOMAIN}`) && PathRegexp(`(?i)^/(api/(google/webhook|watch/all|cron/|resend/|ai/digest|digest-preview|automation-jobs/|follow-up-reminders|meeting-briefs|outlook/|slack/|teams/|telegram/|mcp/|apple/|stripe/|lemon-squeezy/|v1/|sso/|mobile-review/|public/)|book(/|$))`)'
       entryPoints:
         - websecure
       service: noop@internal

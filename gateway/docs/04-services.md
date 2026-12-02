@@ -292,9 +292,11 @@ first registration, Monica's first account, openGym's sign-up until it is
 invite-only, Inbox Zero's sign-up, which Google's sign-in and its list of the
 couple's addresses alone hold) is reached only through it. Ghostfolio's token
 sign-in is refused outright, 418 from `ghostfolio-refused` ahead of
-Ghostfolio's route, and Inbox Zero's webhooks and scheduled routes, which only
-the VM's relay calls, on the stack's own network, 418 from
-`inbox-zero-refused` (AGENTS.md §5).
+Ghostfolio's route, and so are Inbox Zero's webhooks and scheduled routes,
+which only the VM's relay calls, on the stack's own network, and the routes of
+the features it runs without, Microsoft's mail, the chat and MCP integrations,
+the external API, single sign-on, digests, reminders, meeting briefs, booking
+links and billing: 418 from `inbox-zero-refused` (AGENTS.md §5).
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
 |---|---|---|---|---|---|

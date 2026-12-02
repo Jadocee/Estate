@@ -5927,17 +5927,26 @@ for method, path, refused in (
                         % (what, winner[0]))
 
 # Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
-# the stack's own network, and Traefik answers each itself, in any case.
-# Its pages, its sign-in's callbacks and its own API reach it.
+# the stack's own network, and Traefik answers each itself, in any case, as
+# it does the routes of the features switched off there. Its pages, its
+# sign-in's callbacks and its own API reach it.
 inbox_host = "inbox.%s" % domain
 for method, path, refused in (
         ("POST", "/api/google/webhook", True), ("POST", "/API/Google/Webhook", True),
-        ("POST", "/api/outlook/webhook", True), ("GET", "/api/cron/scheduled-actions", True),
-        ("POST", "/api/cron/automation-jobs", True), ("GET", "/api/watch/all", True),
-        ("GET", "/api/outlook/watch/all", True), ("POST", "/api/resend/digest/all", True),
+        ("POST", "/api/outlook/webhook", True), ("GET", "/api/outlook/linking/auth-url", True),
+        ("GET", "/api/cron/scheduled-actions", True), ("POST", "/api/cron/automation-jobs", True),
+        ("GET", "/api/watch/all", True), ("POST", "/api/resend/digest/all", True),
+        ("POST", "/api/ai/digest", True), ("POST", "/api/automation-jobs/execute", True),
+        ("GET", "/api/follow-up-reminders", True), ("GET", "/api/meeting-briefs", True),
+        ("POST", "/api/slack/events", True), ("POST", "/api/teams/events", True), ("POST", "/api/telegram/events", True),
+        ("GET", "/api/mcp/integrations", True), ("POST", "/api/stripe/webhook", True),
+        ("POST", "/api/lemon-squeezy/webhook", True), ("POST", "/api/apple/webhook", True),
+        ("GET", "/api/v1/rules", True), ("GET", "/api/sso/signin", True), ("POST", "/api/mobile-review/sign-in", True),
+        ("GET", "/api/public/booking-links/household", True), ("GET", "/book/household", True), ("GET", "/book", True),
         ("GET", "/", False), ("GET", "/login", False), ("GET", "/api/health", False),
         ("GET", "/api/auth/callback/google", False), ("GET", "/api/google/linking/callback", False),
-        ("POST", "/api/watch", False), ("GET", "/api/user/me", False)):
+        ("GET", "/api/google/calendar/callback", False), ("POST", "/api/watch", False), ("GET", "/api/user/me", False),
+        ("GET", "/api/user/meeting-briefs", False), ("GET", "/api/ai/models", False), ("GET", "/bookshelf", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or inbox_host in waiting:
         break
     what = "%s %s on %s" % (method, path, inbox_host)
@@ -5946,8 +5955,8 @@ for method, path, refused in (
         problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
                         % (what, "refused" if refused else "Inbox Zero's", why))
     elif refused and winner[1] != "noop@internal":
-        problems.append("%s reaches router %s, not a refusal on noop@internal: only the VM's relay calls it, "
-                        "on the stack's own network" % (what, winner[0]))
+        problems.append("%s reaches router %s, not a refusal on noop@internal: only the VM's relay or Inbox Zero "
+                        "itself calls it, or it serves a feature switched off there" % (what, winner[0]))
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Inbox Zero's own pages and sign-in are refused with it"
                         % (what, winner[0]))
