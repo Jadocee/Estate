@@ -2620,3 +2620,19 @@ every run.
     same answers. The one line at error in Monica's log was Apache's
     refusal of the uploads' PHP file, AH01630.
   Not run: on this VM, with an account signed in, or the scheduler.
+
+- **The copy off the VM against S3, on 2026-12-02**, against SeaweedFS 4.56's
+  S3 gateway with versioning on, as the gateway's docs/records.md, section
+  7bc, records it, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them
+  and this VM's push and `../tools/offbox-verify.sh` from the tree. The scope
+  docs/05-operations.md gave had every upload refused: rclone 1.60.1 sends an
+  ACL with each, `private` when none is set, which needs `s3:PutObjectAcl`,
+  and reads each upload's head back by the version it returned, which needs
+  `s3:GetObjectVersion`. The push now passes
+  `--s3-acl bucket-owner-full-control`, and the page grants both,
+  `s3:PutObjectAcl` for that ACL alone. Under that scope, the push exited 0,
+  its probe's delete refused, a second run with nothing new probed again,
+  exit 0, and the read-back passed. The copy, fetched with the key and
+  decrypted, was the archive byte for byte. Under a key that could delete,
+  `--force` pushed and then failed, exit 1, naming docs/05-operations.md. Not
+  run: on this VM, or against B2 or AWS itself.

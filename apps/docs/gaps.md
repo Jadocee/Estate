@@ -205,9 +205,18 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     loaded there had one line more than the template renders, an accept of
     the host's own uplink ahead of the input chain's others, and `LAN_IF`
     was a veth, not a VirtIO NIC.
-19. **The off-box push ran against a local rclone remote**, with wrappers
-    standing in for a key that cannot delete and for an upload that lies.
-    B2 and S3 and their key scopes were not tried.
+19. **Partly closed: the off-box push ran against S3, a stand-in for it, and
+    never against B2.** It had run against a local rclone remote, with
+    wrappers standing in for a key that cannot delete and for an upload that
+    lies. On 2026-12-02 it ran against SeaweedFS 4.56's S3 gateway with
+    versioning on, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them.
+    Under a key holding the scope docs/01-proxmox.md, section 4, gives, the
+    first push, a catch-up and a night with nothing new each passed, the
+    probe's delete was refused, the read-back passed and each copy decrypted
+    to its archive. A key that could delete failed the unit. The scope the
+    page gave before had every upload refused, so the push and the page were
+    corrected (section 8). Not tried: B2, and AWS itself, whose IAM SeaweedFS
+    stands in for.
 20. ~~**A watch on any port but 80 or 443, or on an address at home,
     fails**, by the firewall's design (section 5), and changedetection.io
     fetches without a browser, so a page that needs JavaScript shows

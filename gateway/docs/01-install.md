@@ -1189,19 +1189,49 @@ the Pi's, clears them. The key each provider needs:
       },
       {
         "Effect": "Allow",
-        "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+        "Action": [
+          "s3:PutObject",
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:AbortMultipartUpload"
+        ],
         "Resource": "arn:aws:s3:::<bucket>/*"
+      },
+      {
+        "Effect": "Allow",
+        "Action": "s3:PutObjectAcl",
+        "Resource": "arn:aws:s3:::<bucket>/*",
+        "Condition": {
+          "StringEquals": { "s3:x-amz-acl": "bucket-owner-full-control" }
+        }
       }
     ]
   }
   ```
 
-  In particular it must not allow `s3:DeleteObject`,
-  `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
-  `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
-  is there because rclone 1.60.1 reads an object's head before it replaces
-  it, and stops on any answer but 404 (`fs/operations/operations.go`,
-  `copyFile`). `s3:CreateBucket` is not, because the push passes
+  In particular it must not allow `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+  `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
+  `s3:BypassGovernanceRetention`. `GetObject` is there because rclone 1.60.1
+  reads an object's head before it replaces it, and stops on any answer but 404
+  (`fs/operations/operations.go`, `copyFile`). `GetObjectVersion` is there
+  because, in a versioned bucket, rclone reads each upload's head back by the
+  version ID the upload returned (`backend/s3/s3.go`, `Update` and
+  `headObject`), and for that AWS asks "the relevant read object (or version)
+  permission". Refused, the upload lands and rclone reports it failed.
+  `PutObjectAcl` is there, for one ACL alone, because rclone 1.60.1 sends every
+  upload with a canned ACL, `private` when none is set (`backend/s3/s3.go`,
+  `NewFs`), and AWS lists `s3:PutObjectAcl` as "Required if you want to put the
+  object access control list (ACL) when you make a PutObject request", and
+  likewise for an upload in parts. The push sets `bucket-owner-full-control`
+  (`--s3-acl`), the one ACL a bucket with ACLs disabled still takes, and AWS
+  disables them on every new bucket by default. There, AWS says, "All S3 PUT
+  requests must either specify the bucket-owner-full-control canned ACL or not
+  specify an ACL, or these requests will fail." The condition lets the key set
+  no other ACL, a public one included. Neither permission changes an object's
+  bytes or removes a version, and the older versions `GetObjectVersion` reads
+  are the same encrypted archives. Without the two, as this page gave the policy
+  until 2026-12-02, a SeaweedFS stand-in refused every upload (docs/records.md,
+  §7bc). `s3:CreateBucket` is not there, because the push passes
   `--s3-no-check-bucket`: without it rclone 1.60.1 asks to create the bucket
   before its first write to it, and stops on the refusal (`backend/s3/s3.go`,
   `makeBucket`). `AbortMultipartUpload` is there because rclone sends a backup
@@ -1212,17 +1242,20 @@ the Pi's, clears them. The key each provider needs:
   level, and the parts stay, billed and in no listing of the bucket's objects.
   The call cannot remove a stored object or version: it names an upload in
   progress by its ID, and AWS documents that after a successful complete "the
-  parts no longer exist", and that in a versioned bucket "completing a
-  multipart upload always creates a new version". The S3 API reference's list
-  of what to deny "to block users or accounts from removing or deleting
-  objects" is `s3:DeleteObject`, `s3:DeleteObjectVersion` and
-  `s3:PutLifecycleConfiguration` (`PutBucketLifecycleConfiguration`).
-  Lifecycle rules are set with another credential, one of them below. The
-  probe asks for `DeleteObject` with no version, which is what rclone sends
-  (`backend/s3/s3.go`, `Remove`). The deny on `DeleteObjectVersion` it does
-  not exercise, so check that once by hand, with the Pi's credential:
+  parts no longer exist", and that in a versioned bucket "completing a multipart
+  upload always creates a new version". The S3 API reference's list of what to
+  deny "to block users or accounts from removing or deleting objects" is
+  `s3:DeleteObject`, `s3:DeleteObjectVersion` and `s3:PutLifecycleConfiguration`
+  (`PutBucketLifecycleConfiguration`). Lifecycle rules are set with another
+  credential, one of them below. The probe asks for `DeleteObject` with no
+  version, which is what rclone sends (`backend/s3/s3.go`, `Remove`). The deny
+  on `DeleteObjectVersion` it does not exercise, so check that once by hand,
+  with the Pi's credential:
   `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
-  must be refused.
+  must be refused. Take the ID from `aws s3api head-object` on the same key,
+  which the policy allows. A SeaweedFS stand-in refused that call for this
+  policy, and carried out the same request from its admin key (docs/records.md,
+  §7bc).
 
 On S3, a push whose abort never arrives leaves its parts as well: one killed
 outright, by a power cut, `SIGKILL` or a hang-up, as when the SSH session

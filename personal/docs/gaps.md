@@ -182,10 +182,18 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     server was reached.~~ **Closed by decision**: see section 5, the row on
     Monica's mail. Kept on 2026-11-30: 465 ships, and 587, which some
     providers offer alone, stays a note rather than a refusal.
-11. **The copy off the VM ran against rclone's local backend.** The delete
-    probe was proven with wrappers that could and could not delete. B2's
-    and S3's behaviour, `--b2-hard-delete` and `--s3-no-check-bucket`
-    among it, is the gateway's, ported and read here.
+11. **Partly closed: the copy off the VM ran against S3, a stand-in for it,
+    and never against B2.** It had run against rclone's local backend, the
+    delete probe proven with wrappers that could and could not delete. On
+    2026-12-02 it ran against SeaweedFS 4.56's S3 gateway with versioning on,
+    with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them. Under a key
+    holding the scope docs/05-operations.md gives, the push and a night with
+    nothing new passed, the probe's delete was refused, the read-back passed
+    and the copy decrypted to its archive. A key that could delete failed the
+    unit. The scope the page gave before had every upload refused, so the
+    push and the page were corrected (section 8). B2's behaviour,
+    `--b2-hard-delete` among it, is the gateway's, ported and read here, and
+    AWS itself was not reached.
 12. **Proxmox's firewall was walked, not loaded.** `validate.sh` walks the
     file over 3,869 flows with the example values, and `proxmox_firewall`
     prints byte for byte what the media VM's does, whose output

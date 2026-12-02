@@ -4503,6 +4503,55 @@ Docker:
 - Not run: a sign-in through any of the five clients, which the personal VM's
   gap 3 keeps.
 
+**The S3 key every host's page gave.** No MinIO image was to be had:
+`docker.io/minio/minio:latest` answered "not found". Two of its `RELEASE` tags
+did not pull here either, nor did quay.io's `latest` and one of its `RELEASE`
+tags, nor `bitnami/minio:latest`. The stand-in was SeaweedFS 4.56,
+`weed version` "30GB 4.56 604d39101", the image of 2026-11-30 by digest:
+`weed mini` with its S3 gateway, versioning on, and a static configuration whose
+identities each hold an IAM policy as written, with `-s3.iam=false` so that
+those policies decide. Each host's push and `tools/offbox-verify.sh` ran from
+the tree, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them. Run:
+- **The scope the pages gave**, `s3:ListBucket` on the bucket and
+  `s3:PutObject`, `s3:GetObject` and `s3:AbortMultipartUpload` on its objects:
+  every upload refused, `AccessDenied`, whatever ACL rclone sent. rclone 1.60.1
+  sends one with every upload, `private` when none is set (`backend/s3/s3.go`,
+  `NewFs`), and SeaweedFS, as AWS documents of itself, asks `s3:PutObjectAcl` of
+  an upload that sets one (`weed/s3api/s3api_object_upload_acl.go`). With
+  `s3:PutObjectAcl` granted for `bucket-owner-full-control` alone, that upload
+  landed and rclone reported it failed, 403: its read of the head back names the
+  version the upload returned (`Update`, `headObject`), which needs
+  `s3:GetObjectVersion`.
+- **The scope the pages now give**, both added, `s3:PutObjectAcl` only where
+  `s3:x-amz-acl` is `bucket-owner-full-control`: `private` and `public-read`
+  refused, `bucket-owner-full-control` uploaded, 7 MiB in parts of 5 MiB
+  uploaded, and the key's delete of its own upload refused. A key holding
+  `s3:DeleteObject` as well deleted it.
+- **Each host's push, as in the tree**, its `S3_WRITE` passing
+  `--s3-acl bucket-owner-full-control`, under the new scope: each of the four
+  pushed, exit 0, and said "This credential could not delete the probe it
+  wrote." Media's sent 12 MB in three parts, by `RCLONE_S3_UPLOAD_CUTOFF` and
+  `RCLONE_S3_CHUNK_SIZE` of 5M, and apps' sent one archive and then caught up to
+  the next. A second run with nothing new probed again, exit 0, and
+  `offbox-verify.sh` read each copy back whole. Under a key that could delete,
+  `--force` pushed and then failed, exit 1, naming its page. Each copy, fetched
+  with the scoped key and decrypted, was its archive byte for byte.
+- **What the scoped key cannot do**: delete the newest copy, which stayed
+  listed. Nor could it list versions, upload with `public-read` or suspend
+  versioning, which stayed `Enabled`. Each was refused, `AccessDenied`. A
+  version delete rclone 1.60.1 could not send: given a version's name, it listed
+  the versions and then reported the file missing, for every key. Sent directly
+  and signed by hand, a `DELETE` naming a `versionId` was refused, 403
+  `AccessDenied`, for the scoped key and for one holding `s3:DeleteObject`, on
+  the older version and the current. The same request from the admin key removed
+  the version, 204. The scoped key's `HEAD` gave the current version's ID, as
+  the manual check on docs/01-install.md takes it.
+- **A replaced copy**: after the admin key wrote over the newest apps copy,
+  `offbox-verify.sh` failed, exit 1, "The remote lists 16 for … not the 3146680
+  bytes pushed". The server logged no panic.
+- Not run: AWS, whose IAM this stands in for, a bucket with ACLs disabled, B2
+  and the hosts themselves.
+
 ## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
 
 A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two

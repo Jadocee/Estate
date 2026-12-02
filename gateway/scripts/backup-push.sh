@@ -135,15 +135,22 @@ fi
 # behalf, and S3's DeleteObjectVersion are not exercised. docs/01-install.md
 # names each, and the message below claims no more than the probe.
 #
-# --s3-no-check-bucket on this write and the upload's: without it rclone
+# Every S3 write here passes S3_WRITE. --s3-no-check-bucket: without it rclone
 # 1.60.1 asks S3 to create the bucket before its first write to one it has not
 # yet seen (backend/s3/s3.go, makeBucket), a key scoped as docs/01-install.md
-# says is refused, and the push stopped there (observed against a MinIO
-# stand-in). A B2 remote ignores it, as an S3 one ignores --b2-hard-delete.
+# says is refused, and the push stops there (observed against a MinIO
+# stand-in). --s3-acl bucket-owner-full-control: rclone 1.60.1 sends every
+# upload with a canned ACL, private when none is set (backend/s3/s3.go, NewFs).
+# A bucket with ACLs disabled, AWS's default for a new one, refuses any ACL but
+# this one, and where ACLs are on the key may set this one alone
+# (docs/01-install.md). Without it every upload was refused (this push against
+# a SeaweedFS stand-in). A B2 remote ignores both, as an S3 one ignores
+# --b2-hard-delete.
+S3_WRITE=(--s3-no-check-bucket --s3-acl bucket-owner-full-control)
 probe_delete() {
   local probe probe_rc=0 probe_left
   probe="${BACKUP_OFFBOX_REMOTE%/}/.gateway-delete-probe-$(date -u +%Y%m%dT%H%M%S%N)"
-  if ! date -Is | rclone rcat "${probe}" --s3-no-check-bucket --contimeout 60s --timeout 5m; then
+  if ! date -Is | rclone rcat "${probe}" "${S3_WRITE[@]}" --contimeout 60s --timeout 5m; then
     echo "Could not write ${probe}, so whether this credential can delete is unknown." >&2
     return 1
   fi
@@ -204,7 +211,7 @@ echo "Uploading ${bytes} bytes to ${TARGET}"
 # a compromised Pi reads the same rclone.conf. What keeps the copies is a
 # credential that cannot delete, with retention set on the far side by another
 # one. The probe after the upload asks the remote whether that is so.
-rclone copyto "${STAGE}" "${TARGET}" --s3-no-check-bucket \
+rclone copyto "${STAGE}" "${TARGET}" "${S3_WRITE[@]}" \
   --retries 3 --low-level-retries 10 --contimeout 60s --timeout 10m \
   --stats-one-line --stats 5m
 

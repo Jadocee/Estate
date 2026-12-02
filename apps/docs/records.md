@@ -1817,3 +1817,21 @@ Read, not run:
   reachable. Every label read back after loading in 0.2 seconds, in German,
   French and English, and `/tmp` held 8.2 MB of its 64, where it had held
   0.2. Not run: a search that reaches an engine, on this VM.
+
+- **The copy off the VM against S3, on 2026-12-02**, against SeaweedFS 4.56's
+  S3 gateway with versioning on, as the gateway's docs/records.md, section
+  7bc, records it, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them
+  and this VM's push and `../tools/offbox-verify.sh` from the tree. The scope
+  docs/01-proxmox.md, section 4, gave had every upload refused: rclone 1.60.1
+  sends an ACL with each, `private` when none is set, which needs
+  `s3:PutObjectAcl`, and reads each upload's head back by the version it
+  returned, which needs `s3:GetObjectVersion`. The push now passes
+  `--s3-acl bucket-owner-full-control`, and the page grants both,
+  `s3:PutObjectAcl` for that ACL alone. Under that scope, the first push sent
+  the one archive there was and exited 0, its probe's delete refused. With
+  the next archive made, the push caught up to it, exit 0, and a run with
+  nothing new probed again, exit 0. The read-back passed, and both copies,
+  fetched with the key and decrypted, were their archives byte for byte.
+  Under a key that could delete, `--force` pushed and then failed, exit 1.
+  After the newest copy was written over with another key, the read-back
+  failed, exit 1. Not run: on this VM, or against B2 or AWS itself.
