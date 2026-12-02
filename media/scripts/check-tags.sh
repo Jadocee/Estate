@@ -53,12 +53,13 @@ done
 
 # An image built here (images/, media-<service>:<tag> in its stack) is
 # checked by the release its Dockerfile's upstream stage builds from, which
-# validate.sh holds its tag to.
+# validate.sh holds its tag to, and by any other stage it takes from a
+# registry, Valkey's among them.
 {
   grep -rhE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
     grep -vE '^media-[a-z0-9-]+:'
-  sed -nE 's/^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*$/\1/p' images/*/Dockerfile 2>/dev/null
+  sed -nE 's#^FROM[[:space:]]+((docker\.io|ghcr\.io)/[^[:space:]]+)[[:space:]]+AS[[:space:]]+[a-z0-9-]+[[:space:]]*$#\1#p' images/*/Dockerfile 2>/dev/null
 } |
   sort -u |
 python3 -c '
@@ -87,6 +88,7 @@ WITH = {
     "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
                                  " images/tdarr/Dockerfile the Monaco release its page asks for",
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
+    "ghcr.io/dispatcharr/dispatcharr": "move the media-dispatcharr tag in stacks/vpn.yaml with it",
     "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
 }
 
@@ -360,8 +362,8 @@ for image in (l.strip() for l in sys.stdin):
     image, _, digest = image.partition("@")
     short, pin_as_written = parts(image)
     if "${" in image or "@" in image:
-        emit("  ?  %-52s not a plain tag - not checked" % image, short, image, pin_as_written, "unverified",
-             note="not a plain tag - not checked")
+        emit("  ?  %-52s not a plain tag, so not checked" % image, short, image, pin_as_written, "unverified",
+             note="not a plain tag, so not checked")
         behind += 1
         continue
     registry, _, rest = image.partition("/")
@@ -425,7 +427,7 @@ for image in (l.strip() for l in sys.stdin):
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
-        # filter above: qbittorrent 14.3.9, built in 2021 - fail this.
+        # filter above, qbittorrent 14.3.9 built in 2021 among them, fail this.
         try:
             newest = newest_built(repo, tag, newer[:10]) if newer else tag
             if newest == tag and cross:
@@ -496,7 +498,7 @@ for image in (l.strip() for l in sys.stdin):
         known = None
     major = version(newest)[:1] != version(tag)[:1]
     if not MIN_AGE:
-        emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, newest, " - " + WITH[name] if name in WITH else ""),
+        emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, newest, ", " + WITH[name] if name in WITH else ""),
              short, image, tag, "update", newest, known, major, WITH.get(name, ""))
         behind += 1
         continue
@@ -513,7 +515,7 @@ for image in (l.strip() for l in sys.stdin):
         waits += 1
     else:
         emit(" %s-> %-52s %s: %s%s" % ("!" if major else " ", image, how, stamped(candidate, t),
-                                         " - " + WITH[name] if name in WITH else ""),
+                                         ", " + WITH[name] if name in WITH else ""),
              short, image, tag, "update", candidate, t, major, WITH.get(name, ""))
         behind += 1
 
@@ -572,7 +574,7 @@ def report_plugin(label, short, pinned, found, builds, move):
     newer = sorted({v for v in found if vkey(v) > vkey(pinned)}, key=vkey, reverse=True) or [newest]
     major = newest.split(".")[0] != pinned.split(".")[0]
     if not MIN_AGE:
-        emit("  -> %-52s newer: %s - %s" % (subject, newest, move), short, label, pinned, "update", newest, None, major)
+        emit("  -> %-52s newer: %s, so %s" % (subject, newest, move), short, label, pinned, "update", newest, None, major)
         behind += 1
         return
     try:
@@ -587,7 +589,7 @@ def report_plugin(label, short, pinned, found, builds, move):
              "%s is %.1f days old, under --min-age %d" % (candidate, days(t), MIN_AGE))
         waits += 1
     else:
-        emit("  -> %-52s newer: %s - %s" % (subject, stamped(candidate, t), move), short, label, pinned, "update",
+        emit("  -> %-52s newer: %s, so %s" % (subject, stamped(candidate, t), move), short, label, pinned, "update",
              candidate, t, major)
         behind += 1
 
@@ -666,7 +668,7 @@ try:
     if current == pinned:
         emit("  ok %-52s current" % subject, "chromium", label, pinned, "current")
     elif not MIN_AGE:
-        emit("  -> %-52s newer: %s - %s" % (subject, current, move), "chromium", label, pinned, "update", current)
+        emit("  -> %-52s newer: %s, so %s" % (subject, current, move), "chromium", label, pinned, "update", current)
         behind += 1
     else:
         status, candidate, t = settle([current], debian_date)
@@ -675,7 +677,7 @@ try:
                  "%s is %.1f days old, under --min-age %d" % (candidate, days(t), MIN_AGE))
             waits += 1
         else:
-            emit("  -> %-52s newer: %s - %s" % (subject, stamped(candidate, t), move), "chromium", label, pinned,
+            emit("  -> %-52s newer: %s, so %s" % (subject, stamped(candidate, t), move), "chromium", label, pinned,
                  "update", candidate, t)
             behind += 1
 except Exception as exc:                                  # noqa: BLE001 - report, count

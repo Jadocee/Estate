@@ -1,0 +1,730 @@
+# shellcheck shell=bash
+# Podman for every host's scripts, sourced by each directory's lib.sh after
+# it sets these:
+#   STACK_PROJECT   the Compose project's name, which names the target
+#   STACK_ROOTLESS  1 where the stacks run under the service account, else 0
+#   STACK_ACCOUNT   the name a rootless host's setup gives that account
+#   STACK_UID       its UID, or, left unset, .env's PUID, read when asked
+#   STACK_ENV_DIR   where each service's environment file is kept
+#   STACK_NETNS_NFT a rootless host's table inside Podman's network
+#                   namespace, which each unit with a network applies
+# and ROOT, the directory's own path. Sourced, never executed.
+
+STACK_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+stack_uid() {
+  local uid="${STACK_UID:-${PUID:-}}"
+  # sudo leaves the caller's environment behind, so stack.sh and images.sh,
+  # run through it, read PUID from .env themselves (observed: setup's stack
+  # step and every make target that runs stack.sh stopped here).
+  if [[ -z "${uid}" && -r "${ROOT:-}/.env" ]]; then
+    uid="$(sed -n -E "s/^PUID=['\"]?([0-9]+)['\"]?[[:space:]]*(#.*)?$/\1/p" "${ROOT}/.env" | tail -n 1)"
+  fi
+  [[ "${uid}" =~ ^[0-9]+$ ]] || { echo "STACK_UID, or PUID in .env, must name the account's UID." >&2; return 1; }
+  getent passwd "${uid}" >/dev/null ||
+    { echo "No account has UID ${uid} yet: setup's host step makes it." >&2; return 1; }
+  echo "${uid}"
+}
+
+# The account's name, as runuser and sudo take it.
+stack_account() {
+  local uid
+  uid="$(stack_uid)" || return 1
+  getent passwd "${uid}" | cut -d: -f1
+}
+
+# A command as the service account, in its own session: from root by
+# runuser, which asks nothing of sudoers, and from the operator by sudo. It
+# starts in /, which the account can read, whatever directory called it.
+as_account() {
+  local uid home name
+  uid="$(stack_uid)" || return 1
+  home="$(getent passwd "${uid}" | cut -d: -f6)"
+  name="$(getent passwd "${uid}" | cut -d: -f1)"
+  local as=(sudo -u "${name}" --)
+  [[ $EUID -eq 0 ]] && as=(runuser -u "${name}" --)
+  (cd / && "${as[@]}" env HOME="${home}" XDG_RUNTIME_DIR="/run/user/${uid}" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" "$@")
+}
+
+# podman as the host runs its stacks: as root, or as the service account,
+# whoever calls it.
+pm() {
+  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { podman "$@"; return; }
+  local uid
+  uid="$(stack_uid)" || return 1
+  if [[ "$(id -u)" == "${uid}" ]]; then podman "$@"; else as_account podman "$@"; fi
+}
+
+# systemctl for the stacks' units: the system's, or the account's manager.
+pm_ctl() {
+  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { systemctl "$@"; return; }
+  local uid
+  uid="$(stack_uid)" || return 1
+  if [[ "$(id -u)" == "${uid}" ]]; then systemctl --user "$@"; else as_account systemctl --user "$@"; fi
+}
+
+# A unit's properties, one line, in the order asked: systemctl show prints
+# them in its own, a service's ahead of a unit's.
+stack_unit_show() {
+  local unit="$1" p vals=()
+  shift
+  for p in "$@"; do vals+=("$(pm_ctl show -p "${p}" --value "${unit}" 2>/dev/null)"); done
+  printf '%s\n' "${vals[*]}"
+}
+
+# Where Quadlet reads the units: a directory of the project's own.
+stack_unit_dir() {
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    printf '/etc/containers/systemd/users/%s\n' "$(stack_uid)"
+  else
+    printf '/etc/containers/systemd/%s\n' "${STACK_PROJECT:?}"
+  fi
+}
+
+# The target's own unit: a plain systemd unit, which Quadlet does not read.
+stack_target_dir() {
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    printf '%s/.config/systemd/user\n' "$(getent passwd "$(stack_uid)" | cut -d: -f6)"
+  else
+    printf '/etc/systemd/system\n'
+  fi
+}
+
+# The units the stacks render to, from the .env beside them: into $1.
+stack_render() {
+  local out="$1"
+  shift
+  local args=(units "${ROOT}" "${out}" --env-dir "${STACK_ENV_DIR:?}")
+  [[ "${STACK_ROOTLESS:-0}" == 1 ]] && args+=(--rootless)
+  [[ -n "${STACK_NETNS_NFT:-}" ]] && args+=(--egress "${STACK_NETNS_NFT}")
+  python3 "${STACK_TOOLS}/quadlet.py" "${args[@]}" "$@"
+}
+
+# The units the stacks render to, read by Quadlet's own generator where
+# Podman is installed, as the stack step's daemon-reload reads them. One line
+# for validate.sh: OK, NOTE or FAIL, then what was found.
+stack_check_units() {
+  local out n gen flags=(--dryrun) dry
+  out="$(mktemp -d)"
+  if ! dry="$(stack_render "${out}" 2>&1)"; then
+    echo "FAIL the stacks do not render to units: ${dry}"
+    rm -rf "${out:?}"
+    return 0
+  fi
+  n="$(find "${out}" -maxdepth 1 -name '*.container' | wc -l)"
+  gen=/usr/lib/systemd/system-generators/podman-system-generator
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    gen=/usr/lib/systemd/user-generators/podman-user-generator
+    flags=(--user --dryrun)
+  fi
+  if [[ ! -x "${gen}" ]]; then
+    echo "NOTE the stacks render to ${n} units, which Quadlet did NOT read: Podman is not installed here"
+  elif dry="$(QUADLET_UNIT_DIRS="${out}" "${gen}" "${flags[@]}" 2>&1)" &&
+       ! grep -qiE 'error|warning|unsupported' <<<"${dry}"; then
+    echo "OK the stacks render to ${n} units, and Quadlet's generator reads every one"
+  else
+    echo "FAIL Quadlet's generator refuses the units the stacks render to: $(grep -iE 'error|warning|unsupported' <<<"${dry}" | head -n 3 | tr '\n' ' ')"
+  fi
+  rm -rf "${out:?}"
+}
+
+# The rendered units in place, those of services no longer enabled stopped
+# and removed, the environment files the account's or root's alone, then a
+# reload. Prints the name of each unit whose file or environment changed,
+# for a caller to restart. Root.
+stack_install() {
+  local rendered units env_dir target owner
+  rendered="$(mktemp -d)"
+  stack_render "${rendered}" "$@" >/dev/null || { rm -rf "${rendered:?}"; return 1; }
+  units="$(stack_unit_dir)"
+  target="$(stack_target_dir)"
+  env_dir="${STACK_ENV_DIR:?}"
+  owner=root
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    owner="$(stack_account)" || { rm -rf "${rendered:?}"; return 1; }
+  fi
+  install -d -m 0755 "${units}" "${target}"
+  install -d -m 0700 -o "${owner}" "${env_dir}"
+  local f name changed=()
+  for f in "${units}"/*.container; do
+    [[ -e "${f}" ]] || continue
+    name="$(basename "${f}" .container)"
+    [[ -e "${rendered}/${name}.container" ]] && continue
+    pm_ctl stop "${name}.service" >/dev/null 2>&1 || true
+    rm -f -- "${f}" "${env_dir:?}/${name}.env"
+    echo "Removed ${name}, which the stacks no longer run." >&2
+  done
+  for f in "${rendered}"/*.container; do
+    name="$(basename "${f}" .container)"
+    if ! cmp -s "${f}" "${units}/${name}.container"; then
+      install -m 0644 "${f}" "${units}/${name}.container"
+      changed+=("${name}")
+    fi
+    if [[ -e "${rendered}/env/${name}.env" ]]; then
+      if ! cmp -s "${rendered}/env/${name}.env" "${env_dir}/${name}.env"; then
+        install -m 0600 -o "${owner}" "${rendered}/env/${name}.env" "${env_dir}/${name}.env"
+        [[ " ${changed[*]} " == *" ${name} "* ]] || changed+=("${name}")
+      fi
+    elif [[ -e "${env_dir}/${name}.env" ]]; then
+      rm -f -- "${env_dir:?}/${name}.env"
+      [[ " ${changed[*]} " == *" ${name} "* ]] || changed+=("${name}")
+    fi
+  done
+  install -m 0644 -o "${owner}" "${rendered}/${STACK_PROJECT}.target" "${target}/${STACK_PROJECT}.target"
+  [[ "${owner}" != root ]] && chown -R "${owner}:" "$(dirname "$(dirname "${target}")")"
+  rm -rf "${rendered:?}"
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    systemctl daemon-reload
+  fi
+  pm_ctl daemon-reload
+  pm_ctl enable "${STACK_PROJECT}.target" >/dev/null 2>&1
+  (( ${#changed[@]} )) && printf '%s\n' "${changed[@]}"
+  return 0
+}
+
+# The units in place, each named for its container (tools/quadlet.py).
+stack_services() {
+  local f
+  for f in "$(stack_unit_dir)"/*.container; do
+    [[ -e "${f}" ]] && basename "${f}" .container
+  done
+}
+
+# A service's unit and container, from its name in the stacks, unbound, or
+# its container's, sb-unbound: each unit's Description names the project
+# and the service.
+stack_container() {
+  local svc="${1:?a service}" dir f
+  dir="$(stack_unit_dir)"
+  if [[ -e "${dir}/${svc}.container" ]]; then
+    printf '%s\n' "${svc}"
+    return
+  fi
+  f="$(grep -lxF "Description=${STACK_PROJECT} ${svc}" "${dir}"/*.container 2>/dev/null | head -n1)"
+  [[ -n "${f}" ]] || { echo "No service ${svc} is installed for ${STACK_PROJECT} (setup's stack step installs them)." >&2; return 1; }
+  basename "${f}" .container
+}
+
+# systemctl's verb for the services named, by their units.
+stack_units() {
+  local verb="$1" s c units=()
+  shift
+  for s in "$@"; do
+    c="$(stack_container "${s}")" || return 1
+    units+=("${c}.service")
+  done
+  pm_ctl "${verb}" "${units[@]}"
+}
+
+# Start the whole target, or the services named, each as its unit waits.
+stack_up() {
+  if (( $# )); then stack_units start "$@"; else pm_ctl start "${STACK_PROJECT}.target"; fi
+}
+
+stack_down() {
+  if (( $# )); then stack_units stop "$@"; else pm_ctl stop "${STACK_PROJECT}.target"; fi
+}
+
+stack_restart() {
+  if (( $# )); then stack_units restart "$@"; else pm_ctl restart "${STACK_PROJECT}.target"; fi
+}
+
+# Each service's unit state and its container's, one line each.
+stack_ps() {
+  local s
+  while IFS= read -r s; do
+    printf '%-28s %-12s %s\n' "${s}" "$(pm_ctl is-active "${s}.service" 2>/dev/null)" \
+      "$(pm ps -a --filter "name=^${s}\$" --format '{{.Status}}' 2>/dev/null | head -1)"
+  done < <(stack_services)
+}
+
+stack_exec() {
+  local svc="$1"
+  shift
+  pm exec "$(stack_container "${svc}")" "$@"
+}
+
+# Podman's settings file for the stacks: root's drop-in, or the account's.
+stack_conf() {
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    printf '%s/.config/containers/containers.conf\n' "$(getent passwd "$(stack_uid)" | cut -d: -f6)"
+  else
+    printf '/etc/containers/containers.conf.d/50-selfhost.conf\n'
+  fi
+}
+
+# Each running unit whose container runs an image its name no longer gives,
+# one built here again, or started before Podman's settings last changed,
+# and so still resolves through the servers it started with, or before a
+# file it binds read-only from /etc/selfhost-*/ last did: a secret the host
+# step writes, which the container reads as it starts. No unit names those
+# files' contents, so no change to one shows in its unit.
+stack_stale() {
+  local since s started image ran src newest
+  since="$(stat -c %Y "$(stack_conf)" 2>/dev/null)" || since=0
+  while IFS= read -r s; do
+    [[ "$(pm_ctl is-active "${s}.service" 2>/dev/null)" == active ]] || continue
+    ran="$(pm inspect -f '{{.Image}}' "${s}" 2>/dev/null)" || continue
+    image="$(sed -n 's/^Image=//p' "$(stack_unit_dir)/${s}.container")"
+    if [[ -n "${image}" && "$(pm image inspect -f '{{.Id}}' "${image}" 2>/dev/null)" != "${ran}" ]]; then
+      printf '%s\n' "${s}"
+      continue
+    fi
+    started="$(pm inspect -f '{{.State.StartedAt.Unix}}' "${s}" 2>/dev/null)" || continue
+    [[ "${started}" =~ ^[0-9]+$ ]] || continue
+    if (( started < since )); then
+      printf '%s\n' "${s}"
+      continue
+    fi
+    # A secret is a file bound alone, or one in a directory bound whole, as
+    # secret-files.sh writes the gateway's: the newest file there counts.
+    while IFS= read -r src; do
+      newest=0
+      if [[ -f "${src}" ]]; then
+        newest="$(stat -c %Y "${src}")"
+      elif [[ -d "${src}" ]]; then
+        newest="$(find "${src}" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)" || newest=0
+        newest="${newest%.*}"
+      fi
+      if (( ${newest:-0} > started )); then
+        printf '%s\n' "${s}"
+        break
+      fi
+    done < <(awk -F'[=:]' '$1 == "Volume" && $2 ~ /^\/etc\/selfhost-/ && $NF ~ /(^|,)ro(,|$)/ {print $2}' \
+               "$(stack_unit_dir)/${s}.container")
+  done < <(stack_services)
+  return 0
+}
+
+# The command that reads one unit's own journal, where Podman says why its
+# container did not start, which the container's log never holds.
+stack_unit_journal() {
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then
+    printf 'sudo journalctl _SYSTEMD_USER_UNIT=%s.service\n' "$1"
+  else
+    printf 'sudo journalctl -u %s.service\n' "$1"
+  fi
+}
+
+# Every unit up and every container with a healthcheck healthy, as docker
+# compose up --wait waited: up to $1 seconds, 600 unless given, then those
+# that are not are named. The units given after it, or every one. A
+# oneshot's unit stays active once its container has finished and gone. A
+# failed unit is one systemd has given up restarting, so the wait ends once
+# the rest are up, rather than at the limit, naming it and its journal.
+stack_wait() {
+  local limit="${1:-600}" deadline s unit state left failed
+  local -a units
+  shift || true
+  if (( $# )); then units=("$@"); else mapfile -t units < <(stack_services); fi
+  deadline=$(( $(date +%s) + limit ))
+  while :; do
+    left=()
+    failed=()
+    for s in "${units[@]}"; do
+      # is-active fails for every state but active, which under set -e, as
+      # stack.sh runs, would end the wait at the first unit still starting.
+      unit="$(pm_ctl is-active "${s}.service" 2>/dev/null)" || true
+      if [[ "${unit}" == failed ]]; then
+        failed+=("${s}")
+        continue
+      fi
+      if [[ "${unit}" != active ]]; then
+        left+=("${s} (${unit:-unknown})")
+        continue
+      fi
+      state="$(pm inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${s}" 2>/dev/null)" || state=none
+      [[ "${state}" == healthy || "${state}" == none ]] || left+=("${s} (${state})")
+    done
+    if (( ${#left[@]} == 0 || $(date +%s) >= deadline )); then
+      (( ${#left[@]} == 0 )) || echo "Not up and healthy after ${limit} seconds: ${left[*]}" >&2
+      for s in "${failed[@]}"; do
+        echo "${s} failed, and systemd has stopped restarting it: $(stack_unit_journal "${s}") says why." >&2
+      done
+      (( ${#left[@]} + ${#failed[@]} == 0 )) && return 0
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+# Every image the enabled services pull, at its pin: those COMPOSE_PROFILES
+# enables, or those of the profiles named, which replace it, as Compose's
+# --profile did. Each pin names its digest, so an image already here is the
+# one wanted, and only a missing one is pulled: a reload during an internet
+# outage still runs (Podman 5.4.2's pull has no --policy).
+stack_pull() {
+  local image p profiles=()
+  for p in "$@"; do profiles+=(--profile "${p}"); done
+  while IFS= read -r image; do
+    pm image exists "${image}" && continue
+    pm pull -q "${image}" >/dev/null || { echo "could not pull ${image}" >&2; return 1; }
+  done < <(python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" "${profiles[@]}" --images --pulled)
+}
+
+# The address a service fixes on a network, by the network's own name, as
+# the stacks give it, every profile on: nothing when it fixes none.
+stack_fixed_address() {
+  python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile '*' --format json |
+    python3 -I -c '
+import json, sys
+model = json.load(sys.stdin)
+svc, net = sys.argv[1], sys.argv[2]
+key = next((k for k, n in (model.get("networks") or {}).items() if n.get("name") == net), None)
+spec = ((model["services"].get(svc) or {}).get("networks") or {}).get(key) or {}
+print(spec.get("ipv4_address") or "")' "${1:?a service}" "${2:?a network}"
+}
+
+# The image a service runs, as its unit names it: one built here under
+# localhost/, where Podman keeps an image it has no registry for.
+stack_image() {
+  python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile '*' --format json |
+    python3 -I -c '
+import json, sys
+model = json.load(sys.stdin)
+svc = model["services"][sys.argv[1]]
+built = {s.get("image") for s in model["services"].values() if s.get("build")}
+print(("localhost/" if svc.get("build") or svc.get("image") in built else "") + svc["image"])' "${1:?a service}"
+}
+
+# One service run once, as docker compose run --rm ran it: its settings,
+# its environment from a file only the runner reads, no published port, and
+# the command given, removed when it ends. podman run's own options may come
+# first, up to a --: -i to hand it standard input, -d to leave it running in
+# the background, as docker compose up -d started a service whose profile was
+# off, -e KEY=VALUE for a value over the service's, never a secret, which ps
+# shows. STACK_RUN_AS names the container.
+#
+#   stack_run SERVICE [ARG...]
+#   stack_run -i -e KEY=VALUE -- SERVICE [ARG...]
+stack_run() {
+  local envf rc args=() extra=() opts=() run=(--rm)
+  if [[ "${1:-}" == -* ]]; then
+    while (( $# )) && [[ "$1" != -- ]]; do opts+=("$1"); shift; done
+    (( $# )) || { echo "stack_run: options end with --, then the service" >&2; return 2; }
+    shift
+  fi
+  local svc="${1:?a service}"
+  shift
+  envf="$(mktemp)"
+  python3 "${STACK_TOOLS}/quadlet.py" env "${ROOT}" "${svc}" > "${envf}" || { rm -f -- "${envf}"; return 1; }
+  [[ "${STACK_ROOTLESS:-0}" == 1 && "$(id -u)" != "$(stack_uid)" ]] && chown "$(stack_uid)" "${envf}"
+  [[ "${STACK_ROOTLESS:-0}" == 1 || "$(id -u)" != 0 ]] && extra+=(--rootless)
+  [[ -n "${STACK_RUN_AS:-}" ]] && extra+=(--name "${STACK_RUN_AS}")
+  mapfile -d '' -t args < <(python3 "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" "${svc}" --env-file "${envf}" "${extra[@]}")
+  if (( ${#args[@]} == 0 )); then
+    rm -f -- "${envf}"
+    return 1
+  fi
+  pm run "${run[@]}" "${opts[@]}" "${args[@]}" "$@"
+  rc=$?
+  rm -f -- "${envf}"
+  return "${rc}"
+}
+
+# The ranges of subordinate IDs a rootless account maps its containers' users
+# onto: 65536 of each, after any range already given, so no two accounts
+# share one. Root.
+stack_subids() {
+  local account="$1" file next
+  for file in /etc/subuid /etc/subgid; do
+    touch "${file}"
+    grep -q "^${account}:" "${file}" && continue
+    next="$(awk -F: 'BEGIN {n = 100000} {e = $2 + $3; if (e > n) n = e} END {print n}' "${file}")"
+    if [[ "${file}" == /etc/subuid ]]; then
+      usermod --add-subuids "${next}-$((next + 65535))" "${account}"
+    else
+      usermod --add-subgids "${next}-$((next + 65535))" "${account}"
+    fi
+  done
+}
+
+# The VM's UID:GID for a container's, under rootless Podman with no keep-id:
+# the container's root is the account itself, and any other ID n is the
+# account's subordinate ID n - 1 above the first of its range
+# (user_namespaces(7)). Takes uid:gid as the container sees them.
+stack_mapped_id() {
+  local want="${1:?uid:gid}" uid gid name sub_u sub_g
+  uid="${want%%:*}" gid="${want##*:}"
+  name="$(stack_account)" || return 1
+  sub_u="$(awk -F: -v a="${name}" -v u="$(stack_uid)" '$1 == a || $1 == u {print $2; exit}' /etc/subuid)"
+  sub_g="$(awk -F: -v a="${name}" -v u="$(stack_uid)" '$1 == a || $1 == u {print $2; exit}' /etc/subgid)"
+  [[ -n "${sub_u}" && -n "${sub_g}" ]] || { echo "${name} has no subordinate IDs: setup's host step gives it them." >&2; return 1; }
+  if (( uid == 0 )); then uid="$(stack_uid)"; else uid=$(( sub_u + uid - 1 )); fi
+  if (( gid == 0 )); then gid="$(id -g "${name}")"; else gid=$(( sub_g + gid - 1 )); fi
+  echo "${uid}:${gid}"
+}
+
+# The files and directories the enabled services mount from this checkout,
+# one a line, which a rootless account's Podman mounts itself and so must be
+# able to reach.
+stack_checkout_binds() {
+  python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json | REPO="$(cd "${ROOT}/.." && pwd)" python3 -I -c '
+import json, os, sys
+repo = os.environ["REPO"] + "/"
+m = json.load(sys.stdin)
+print("\n".join(sorted({v["source"] for s in m["services"].values() for v in s.get("volumes") or []
+                         if v.get("type") == "bind" and v["source"].startswith(repo)})))'
+}
+
+# Each of those the account cannot read, one a line. Root.
+stack_unreadable_binds() {
+  local f name
+  name="$(stack_account)" || return 1
+  while IFS= read -r f; do
+    [[ -n "${f}" ]] || continue
+    runuser -u "${name}" -- test -r "${f}" || printf '%s\n' "${f}"
+  done < <(stack_checkout_binds)
+}
+
+# The metric of a network's default route: 100 and the network's place by
+# name among the names given, the host's declared networks. A container on
+# two networks that are not internal leaves by the lower. netavark gives each
+# 100 unless told, and the network set up last then wins (observed), where
+# Docker took the first by name, which the firewall rules were written for:
+# ranked by name, each container leaves as it did.
+stack_route_metric() {
+  local name="$1" n=0 other
+  shift
+  while IFS= read -r other; do
+    n=$((n + 1))
+    [[ "${other}" == "${name}" ]] && { echo $((100 + n)); return 0; }
+  done < <(printf '%s\n' "$@" | LC_ALL=C sort)
+  echo "${name} is not among the networks given" >&2
+  return 1
+}
+
+# How a network the stacks' Podman holds differs from its declaration, one
+# line each, nothing when it does not, and "absent" when there is none. Takes
+# its name, its subnet, the range it hands addresses out of (empty for all of
+# it), internal (true or false), its bridge's interface name, dns (true for a
+# name service of its own) and the metric of its default route, when given.
+#
+# Its gateway is the subnet's first address, always. Podman picks that for a
+# network that is not internal and gives an internal one none unless told,
+# and its Docker API then reports that gateway as the string <nil>. Traefik
+# v3.8.0 and Dozzle v11.5.0, its agent too, read that API with Docker's Go
+# client, which parses every gateway as an address: one <nil> and each lists
+# no container at all, so Traefik builds no route from a label and Dozzle
+# stops at start (observed). Docker gave every network a gateway.
+stack_network_drift() {
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}"
+  pm network exists "${name}" 2>/dev/null || { echo absent; return 0; }
+  pm network inspect "${name}" | SUBNET="${subnet}" RANGE="${range}" INTERNAL="${internal}" \
+    BRIDGE="${bridge}" DNS="${dns}" METRIC="${metric}" python3 -I -c '
+import ipaddress, json, os, sys
+n, w, out = json.load(sys.stdin)[0], os.environ, []
+if n.get("network_interface") != w["BRIDGE"]:
+    out.append("it is on bridge %r, not %r: the firewall names each bridge it lets through" % (n.get("network_interface"), w["BRIDGE"]))
+subs = n.get("subnets") or [{}]
+if subs[0].get("subnet") != w["SUBNET"]:
+    out.append("its subnet is %s, not %s" % (subs[0].get("subnet"), w["SUBNET"]))
+lease = subs[0].get("lease_range") or {}
+want = ()
+if w["RANGE"]:
+    r = ipaddress.ip_network(w["RANGE"])
+    want = (str(r.network_address + 1), str(r.broadcast_address))
+if (tuple(lease[k] for k in ("start_ip", "end_ip")) if lease else ()) != want:
+    out.append("it hands out %s, not %s" % ("-".join(lease.values()) or "all of its subnet", w["RANGE"] or "all of it"))
+gateway = str(next(ipaddress.ip_network(w["SUBNET"]).hosts()))
+if subs[0].get("gateway") != gateway:
+    out.append(("its gateway is %s, not %s" % (subs[0]["gateway"], gateway)) if subs[0].get("gateway") else
+               "it has no gateway, so Podman reports its gateway as <nil> and Traefik and Dozzle list no container")
+if bool(n.get("internal")) != (w["INTERNAL"] == "true"):
+    out.append("internal is %s, not %s" % (str(bool(n.get("internal"))).lower(), w["INTERNAL"]))
+if bool(n.get("dns_enabled")) != (w["DNS"] == "true"):
+    out.append("its name service is %s, not %s" % ("on" if n.get("dns_enabled") else "off", "on" if w["DNS"] == "true" else "off"))
+have = (n.get("options") or {}).get("metric")
+if w["METRIC"] and have != w["METRIC"]:
+    out.append("the metric of its default route is %s, not %s, so a container on another network too may leave by the wrong one" % (have or "the default, 100", w["METRIC"]))
+print("\n".join(out))'
+}
+
+# A declared network, made in the stacks' Podman as given, or one that exists
+# held to it: Podman changes none of these on a network that has been made.
+# Takes what stack_network_drift does. Root.
+stack_network() {
+  local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}" wrong args gateway
+  wrong="$(stack_network_drift "$@")" || return 1
+  if [[ "${wrong}" != absent ]]; then
+    [[ -z "${wrong}" ]] && return 0
+    echo "Network ${name} is not the one scripts/lib.sh declares:" >&2
+    printf '  %s\n' "${wrong}" >&2
+    echo "Podman changes none of these on a network that exists. Recreate it:" >&2
+    echo "  make down && ../tools/stack.sh . podman network rm ${name} && sudo ./scripts/host-prep.sh" >&2
+    return 1
+  fi
+  gateway="$(python3 -I -c 'import ipaddress, sys; print(next(ipaddress.ip_network(sys.argv[1]).hosts()))' "${subnet}")" ||
+    { echo "Network ${name}: ${subnet} is not a subnet with its host bits clear." >&2; return 1; }
+  args=(network create --driver bridge --subnet "${subnet}" --gateway "${gateway}" --interface-name "${bridge}")
+  [[ -n "${range}" ]] && args+=(--ip-range "${range}")
+  [[ "${internal}" == true ]] && args+=(--internal)
+  [[ "${dns}" == true ]] || args+=(--disable-dns)
+  [[ -n "${metric}" ]] && args+=(-o "metric=${metric}")
+  pm "${args[@]}" "${name}" >/dev/null || return 1
+  echo "Created network ${name} on ${bridge}, ${subnet}$([[ -n "${range}" ]] && echo ", handing out ${range}")$([[ "${internal}" == true ]] && echo ", internal")."
+}
+
+# A named volume, made in the stacks' Podman if missing. Root.
+stack_volume() {
+  pm volume exists "$1" || { pm volume create "$1" >/dev/null && echo "Created volume $1."; }
+}
+
+# A rootless host's account: made if missing, with a home for its images and
+# containers, its own ID ranges, a session that lasts without a login, and
+# Podman's settings for it, the resolvers in DNS_SERVERS and logs to journald.
+# Root. Takes the name it is made with, its home, and its UID and GID where
+# the estate fixes them: an account that already has that UID is the one
+# used, whatever its name.
+stack_account_prepare() {
+  local account="$1" home="$2" uid="${3:-}" gid="${4:-}" args=() have
+  if [[ -n "${uid}" ]] && have="$(getent passwd "${uid}" | cut -d: -f1)" && [[ -n "${have}" ]]; then
+    account="${have}"
+  elif getent passwd "${account}" >/dev/null; then
+    if [[ -n "${uid}" ]]; then
+      echo "${account} is UID $(id -u "${account}") on this host, and the estate gives it ${uid}, which its" >&2
+      echo "firewall and its files are kept by. Make it ${uid} (usermod -u, groupmod -g), then run this again." >&2
+      return 1
+    fi
+  else
+    if [[ -n "${uid}" ]]; then
+      getent group "${gid}" >/dev/null || groupadd --gid "${gid}" "${account}"
+      args=(--uid "${uid}" --gid "${gid}")
+      (( uid < 1000 )) && args+=(--system)
+    else
+      args=(--system --user-group)
+    fi
+    useradd "${args[@]}" --home-dir "${home}" --create-home --shell /usr/sbin/nologin "${account}"
+    echo "Created ${account} ($(id -u "${account}")), the account the stacks run as: no login, a home for its containers."
+  fi
+  have="$(getent passwd "${account}" | cut -d: -f6)"
+  if [[ "${have}" != "${home}" ]]; then
+    usermod --home "${home}" --move-home "${account}" 2>/dev/null || usermod --home "${home}" "${account}"
+    echo "${account}'s home is ${home} now, where its images and containers are kept."
+  fi
+  install -d -m 0750 -o "${account}" -g "$(id -gn "${account}")" "${home}"
+  stack_subids "${account}"
+  loginctl enable-linger "${account}"
+  # A rootless unit waits for the system's network-online.target, up to 90
+  # seconds each time (podman-user-wait-network-online.service), and a
+  # netinst VM reaches it only when some unit asks for it. Nothing did, and
+  # the whole stack sat queued behind that wait (observed). So the system
+  # asks for it at every boot, and now.
+  systemctl add-wants multi-user.target network-online.target >/dev/null
+  systemctl start network-online.target
+  local u
+  u="$(id -u "${account}")"
+  systemctl start "user@${u}.service"
+  local _
+  for _ in $(seq 30); do
+    [[ -S "/run/user/${u}/bus" ]] && break
+    sleep 1
+  done
+  [[ -S "/run/user/${u}/bus" ]] || { echo "${account}'s session did not start (user@${u}.service)." >&2; return 1; }
+  local conf="${home}/.config/containers/containers.conf" candidate
+  candidate="$(mktemp)"
+  stack_containers_conf > "${candidate}"
+  if ! cmp -s "${candidate}" "${conf}" 2>/dev/null; then
+    install -D -m 0644 -o "${account}" -g "$(id -gn "${account}")" "${candidate}" "${conf}"
+    echo "Podman's settings for ${account}: ${conf}."
+  fi
+  rm -f -- "${candidate}"
+  chown -R "${account}:" "${home}/.config"
+  stack_conf_refuse_undone "${conf}" "${home}/.config/containers/containers.conf.d" ""
+}
+
+# Podman's settings as the estate gives them: the containers' resolvers,
+# logs to journald, and netavark's rules as nftables, beside the estate's.
+# The resolvers are DNS_SERVERS, or STACK_DNS_SERVERS where a host fixes its
+# own, with STACK_DNS_OPTIONS' resolver options, each a comma-separated list.
+# And in each container's own network namespace, any account may bind a port
+# below 1024, as Docker allowed and the stacks were written for: Podman leaves
+# 1024, and Monica's Apache, as 33, could not bind 80. ping_group_range is
+# Podman's own, which a list here replaces: Docker's wider range is refused
+# in a rootless namespace. A container on the host's network is given
+# neither, and the host keeps its own (observed on Podman 5.4.2). Nor does a
+# container take the proxy variables of whoever runs podman, as Podman's
+# default copies them and Docker never did: a Dozzle run from a shell with
+# HTTPS_PROXY set dialled that proxy for its agent, not the agent (observed).
+stack_containers_conf() {
+  local servers options
+  toml_list() {
+    local out="" x
+    local -a items
+    IFS=, read -r -a items <<< "$1"
+    for x in "${items[@]}"; do
+      x="${x// /}"
+      [[ -n "${x}" ]] && out+="${out:+, }\"${x}\""
+    done
+    printf '%s' "${out}"
+  }
+  servers="$(toml_list "${STACK_DNS_SERVERS:-${DNS_SERVERS:-}}")"
+  options="$(toml_list "${STACK_DNS_OPTIONS:-}")"
+  printf '# Written by the host step (tools/podman.sh). Edit .env, not this file.\n'
+  printf '[containers]\n'
+  [[ -n "${servers}" ]] && printf 'dns_servers = [%s]\n' "${servers}"
+  [[ -n "${options}" ]] && printf 'dns_options = [%s]\n' "${options}"
+  printf 'default_sysctls = ["net.ipv4.ping_group_range=0 0", "net.ipv4.ip_unprivileged_port_start=0"]\n'
+  printf 'log_driver = "journald"\n'
+  printf 'http_proxy = false\n'
+  printf '\n[network]\nfirewall_driver = "nftables"\n'
+}
+
+# A rootful host's Podman settings, where every root podman reads them. Root.
+stack_host_prepare() {
+  local conf=/etc/containers/containers.conf.d/50-selfhost.conf candidate
+  candidate="$(mktemp)"
+  stack_containers_conf > "${candidate}"
+  if ! cmp -s "${candidate}" "${conf}" 2>/dev/null; then
+    install -D -m 0644 "${candidate}" "${conf}"
+    echo "Podman's settings: ${conf}."
+  fi
+  rm -f -- "${candidate}"
+  stack_conf_refuse_undone "${conf}" "${conf%/*}" "${conf##*/}"
+}
+
+# Podman reads each .conf in a containers.conf.d in byte order, after the
+# file beside it, and a later one wins key by key: one sorting after the
+# estate's could undo the firewall driver, the containers' resolvers, their
+# sysctls, the journal for logs or the proxy kept out, and nothing would say
+# so, as Docker's daemon.json once refused a key that contradicted the
+# design. The host step refuses each such key, naming its file. One that
+# sets a key to the estate's own value, or sets a key the estate leaves
+# alone, is left be. Rootful, the drop-ins after 50-selfhost.conf. Rootless,
+# every drop-in of the account's, read after its containers.conf.
+#   stack_conf_refuse_undone <the estate's file> <drop-in directory> <the estate's name there, or "">
+stack_conf_refuse_undone() {
+  local undone
+  undone="$(python3 -I - "$1" "$2" "$3" <<'PY'
+import os, sys, tomllib
+own_path, drop_ins, own_name = sys.argv[1:4]
+with open(own_path, "rb") as f:
+    own = tomllib.load(f)
+try:
+    names = sorted(n for n in os.listdir(os.fsencode(drop_ins)) if n.endswith(b".conf"))
+except FileNotFoundError:
+    names = []
+for name in names:
+    if own_name and name <= os.fsencode(own_name):
+        continue
+    path = os.path.join(os.fsencode(drop_ins), name).decode(errors="replace")
+    try:
+        with open(path, "rb") as f:
+            later = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        print(f"{path}: cannot be read as TOML ({e}), and Podman would refuse it too")
+        continue
+    for table, keys in own.items():
+        for key, value in keys.items():
+            got = (later.get(table) or {}).get(key)
+            if got is not None and got != value:
+                print(f"{path}: [{table}] {key} = {got!r}, where the estate's is {value!r}")
+PY
+)" || return 1
+  [[ -z "${undone}" ]] && return 0
+  echo "Podman reads these after the estate's settings, ${1}, and they undo what the stacks rest on:" >&2
+  printf '%s\n' "${undone}" | sed 's/^/  /' >&2
+  echo "Take those keys out, or the files, then run this step again (the estate's docs/podman.md)." >&2
+  return 1
+}

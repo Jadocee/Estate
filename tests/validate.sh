@@ -45,7 +45,7 @@ done
 # A check that did not run is not a pass. On a host these are notes, since a
 # workstation may lack the tool. Where every tool is installed and every
 # sibling is present, as in CI, each one is a check silently skipped.
-SKIPPED='is not installed|absent[:.,] |not pulled here, or Docker is unreachable|nft -c needs root|needs root and passwordless sudo is unavailable|neither PyYAML nor yq|nft did not list it from a scratch namespace|nft could not load it in a scratch namespace|parity NOT checked'
+SKIPPED='is not installed|absent[:.,] |not pulled into this user.s storage, or Podman is not here|nft -c needs root|needs root and passwordless sudo is unavailable|neither PyYAML nor yq|nft did not list it from a scratch namespace|nft could not load it in a scratch namespace|parity NOT checked'
 # CI also installs keepalived's health script where keepalived -t looks for it.
 [[ "${GITHUB_ACTIONS:-}" == true ]] && SKIPPED+='|keepalived.conf NOT checked'
 
@@ -78,9 +78,9 @@ failover_env() {
 # The gateway checks its socket proxy's template against the image's own copy
 # where the image is at hand, and notes it otherwise.
 if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
-  (cd "${work}/gateway" && docker compose --profile '*' config --images) |
+  python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile '*' --images |
     grep -E '/docker-socket-proxy:' | sort -u | while IFS= read -r image; do
-      docker pull -q "${image}" >/dev/null
+      podman pull -q "${image}" >/dev/null
     done
 fi
 

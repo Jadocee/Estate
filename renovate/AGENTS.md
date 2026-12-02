@@ -25,16 +25,18 @@ reaches the resolvers and HTTPS on the internet, and nothing at home.
 ### Definition of done
 
 - [x] Renovate's image pinned by tag and digest in `compose.yaml`, moved by
-      Renovate's own Compose manager, the workflow naming none
+      Renovate's own docker-compose manager, the workflow naming none
 - [x] One run a week, Monday 04:47 in Sydney in either season, inside the
       hours `renovate.json5` gives the week's digest refresh. `make run`
       the same unit by hand
 - [x] The token in `.env` alone, mode 600, passed in the environment of one
       run, never on a command line or in git
-- [x] The container with no capability, port, Docker socket or host file
-- [x] docker0's egress held to the resolvers' 53 and HTTPS to public addresses
-      with home refused first, nothing from the LAN forwarded, and SSH from
-      the Pi and the admin range alone
+- [x] The container with no capability, port, API socket or host file, run
+      rootless as the account `renovate`
+- [x] The account's egress, by its UID, held to the resolvers' 53 and HTTPS
+      to public addresses with home refused first, the VM's own loopback
+      among it, nothing forwarded, and SSH from the Pi and the admin range
+      alone
 - [x] Proxmox's firewall around the VM printed by `make proxmox-firewall`
 - [x] The estate's baseline, packages and resources check, as on every host
 - [x] A daily smoke test of four things: the token (accepted, allowed to push
@@ -55,7 +57,7 @@ flowchart LR
   subgraph VM["the Renovate VM, VM_RENOVATE_HOST"]
     direction LR
     TIMER["renovate-run.timer<br/>Monday 04:47, Sydney"] --> RUN["scripts/run.sh<br/>the token from .env"]
-    RUN --> C["Renovate's container<br/>docker0, no capability"]
+    RUN --> C["Renovate's container<br/>rootless, through pasta, no capability"]
   end
 
   C -->|"53"| DNS(["DNS_SERVERS"])
@@ -91,8 +93,9 @@ after a changed `.env` or checkout.
    standard input.
 2. **Renovate's container holds nothing it does not need**: `cap_drop:
    ALL`, `no-new-privileges`, a PID limit, no port, no privilege, and no
-   mount but its cache volume and its clone's tmpfs, so never the Docker
-   socket. `validate.sh` fails each from `docker compose config`.
+   mount but its cache volume and its clone's tmpfs, so never Podman's API
+   socket. `validate.sh` fails each from the stacks' model, as
+   `../tools/quadlet.py` reads `compose.yaml`.
 3. **One run a week, inside the digest window**: `RENOVATE_RUN_AT` in
    `scripts/lib.sh`, which `schedule.sh` writes into the timer and
    `validate.sh` holds to `renovate.json5`'s timezone and its digest
@@ -102,16 +105,19 @@ after a changed `.env` or checkout.
    an image of its own or another script. `make run` starts the unit, which
    systemd never runs twice at once.
 5. **`compose.yaml` is Renovate's one pin**, by tag and digest, moved by
-   `renovate.json5`'s Compose manager. `validate.sh` fails a manager left
+   `renovate.json5`'s docker-compose manager. `validate.sh` fails a manager left
    for `renovate.yml`, and a task after a move that
    `RENOVATE_ALLOWED_COMMANDS` would refuse.
-6. **docker0 reaches the resolvers' 53 and HTTPS on the internet, home refused
-   first**. Nothing from `LAN_IF` is forwarded, and the input chain accepts
-   SSH from the Pi and `ADMIN_SUBNET` and nothing else. `validate.sh` holds
-   the rendered table to those rules and that order. `smoke.sh` proves them
-   from docker0, HTTPS on the internet the control, and another port there,
-   the Pi and a resolver's 443 each refused. `host-prep.sh` holds docker0 to
-   `RENOVATE_BRIDGE_RANGE` with `bip`.
+6. **The account reaches the resolvers' 53 and HTTPS on the internet, home
+   refused first**. Renovate runs rootless, as `renovate`, `STACK_UID`,
+   through pasta, so what its container sends is the account's own sockets:
+   the VM's output chain holds that UID to the resolvers' 53, then refuses
+   IPv6 and every private address, this VM's loopback among them, then
+   allows HTTPS. Nothing is forwarded, and the input chain accepts SSH from
+   the Pi and `ADMIN_SUBNET` and nothing else. `validate.sh` holds the
+   rendered table to those rules and that order. `smoke.sh` proves them from
+   a container of the account's, HTTPS on the internet the control, and
+   another port there, the Pi and a resolver's 443 each refused.
 7. **Proxmox's firewall around the VM** is the other VMs' file with this
    VM's values: the Pi's SSH and the admin range's SSH and ping in. The
    resolvers, the Pi's 443 and its Squid, and the public internet, listed,

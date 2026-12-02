@@ -6,8 +6,8 @@
 # docs/07-standby.md.
 
 table inet gateway {
-  # Unicast adverts leave with TTL 255, so a forged one that was routed here -
-  # by a VPN peer, a container: fails the test. This is the only VRRP accept.
+  # Unicast adverts leave with TTL 255, so a forged one that was routed here
+  # (by a VPN peer, a container) fails the test. This is the only VRRP accept.
   chain standby_vrrp {
     iifname "${LAN_IF}" ip saddr ${STANDBY_LAN_IP} ip daddr ${PI_LAN_IP} ip protocol 112 ip ttl 255 accept comment "VRRP from the standby resolver"
   }

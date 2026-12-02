@@ -38,7 +38,7 @@ design included, is the gateway's
 | | |
 |---|---|
 | Board | Raspberry Pi Zero 2 W, 512 MB |
-| OS | 64-bit Raspberry Pi OS Lite (trixie). Docker Engine comes from Docker's Debian arm64 packages, which the packages step installs at their pins. Its 32-bit raspbian repository no longer receives Docker 29 |
+| OS | 64-bit Raspberry Pi OS Lite (trixie), as on the Pi 4. Podman comes from Debian's arm64 packages, which the packages step installs at their floors |
 | Network | a USB Ethernet adapter: the Zero has no Ethernet port, and `host-prep.sh` switches its Wi-Fi and Bluetooth off. It must share the Pi 4's LAN segment, untagged, never in VLAN 20: VRRP adverts at TTL 255 and gratuitous ARP for `DNS_VIP` do not cross a router |
 | Power | its own supply, not the Pi 4's, ideally a UPS that also carries the router and the switch |
 
@@ -81,7 +81,7 @@ flowchart TB
   KAPI -.->|"holds it while the Pi 4 is healthy"| VIP
   KASB -.->|"holds it only when the Pi 4 cannot"| VIP
   VIP -->|"on the Pi 4"| PIDNS
-  VIP -->|"on this node: Docker's DNAT, then<br/>ct status dnat, port 53 from ${LAN_SUBNET}<br/>and the gateway's IoT network, if any"| FWD
+  VIP -->|"on this node: netavark's DNAT, then<br/>ct status dnat, port 53 from ${LAN_SUBNET}<br/>and the gateway's IoT network, if any"| FWD
   KAPI -->|"VRRP adverts, unicast, TTL 255"| INP
   INP -->|"from ${PI_LAN_IP} only"| KASB
   SYNC -->|"HTTPS to port 3443, pinning this host's certificate,<br/>admitted from ${PI_LAN_IP} alone"| FWD
@@ -95,7 +95,7 @@ Dotted edges say who holds the address. Solid ones are packets. The router
 *advertises* `DNS_VIP`. Nothing *enforces* it, here or on the gateway, so a
 device with a hard-coded resolver is not covered by any of this.
 
-A query that reaches this node is DNATed by Docker to `sb-adguardhome` and
+A query that reaches this node is DNATed by netavark to `sb-adguardhome` and
 admitted in `forward` by `ct status dnat`: a published port never reaches
 `input`. AdGuard answers every name under `${DOMAIN}` with `PI_LAN_IP` itself,
 and sends the rest to `sb-unbound`, which recurses from the root servers. It
@@ -152,7 +152,7 @@ Leave the advertised DNS server alone until the end.
    ```bash
    sudo apt install git                         # if it is not there
    sudo install -d -o "$USER" -g "$USER" /opt/selfhost
-   git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+   git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
    git -C /opt/selfhost sparse-checkout set standby tools   # standby/ and the shared tools/
    cd /opt/selfhost/standby
    ./scripts/setup.sh                           # installs the packages, creates .env, then stops
@@ -175,15 +175,16 @@ Leave the advertised DNS server alone until the end.
    your SSH public key in `ADMIN_SSH_KEYS`: the `host` step adds it to your
    `authorized_keys`, then turns password logins off, and without a key there
    they stay on and `make smoke` fails.
-5. **Join the `docker` group** and log in again. The first run's packages
-   step installed Docker Engine and its plugins from Docker's Debian
-   repository, signed by the key in `../tools/apt-keys/`, at the versions
-   `../tools/host-packages.txt` pins and held there, with keepalived, dig,
-   arping and the rest of what this host runs. The estate's
-   [docs/facts.md](../docs/facts.md) lists them. Never get.docker.com, and
-   Debian's own `docker.io` is replaced only when you say so at the step's
-   prompt. `make setup` runs the step again, so a pin moved in the repository
-   reaches this host at its next run, the standby before the Pi.
+5. **Check the packages.** The first run's packages step installed Podman
+   and its parts from Debian's archive, at or above the floors
+   `../tools/host-packages.txt` gives them, with keepalived, dig, arping and
+   the rest of what this host runs. The estate's
+   [docs/facts.md](../docs/facts.md) lists them. A Zero that still has
+   Docker's engine is refused, and moves with `../tools/from-docker.sh`
+   ([docs/podman.md](../docs/podman.md)). `make setup` runs the step again,
+   so a floor raised in the repository reaches this host at its next run, the
+   standby before the Pi. The stacks are root's Podman's, so the steps that
+   touch them ask sudo for root.
 6. **Run the rest:** `./scripts/setup.sh --from preflight`.
 
 `scripts/setup.sh` is the install order, and the only place it exists
@@ -191,16 +192,16 @@ Leave the advertised DNS server alone until the end.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Docker Engine, containerd and the Compose and Buildx plugins at their pins, from Docker's repository under the key in `../tools/apt-keys/`, and held there. keepalived, dig, arping, PyYAML and the rest at or above their floors. Refuses a package past its pin, and Debian's `docker.io` unless you confirm its replacement |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit, keepalived, dig, arping, PyYAML and the rest, all Debian's, at or above their floors. Refuses a package past its pin, and a Zero that still has Docker's engine |
 | `env` | no | Creates `.env` from `.env.example` with a generated AdGuard password, then stops for you to edit it |
-| `preflight` | no | Requires docker, the Compose plugin, python3, curl and openssl. It warns if nft or dig is missing |
-| `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, Compose, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |
-| `host` | yes | `scripts/host-prep.sh`: Docker's settings and firewall backend, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds the key Imager installed |
+| `preflight` | no | Requires podman, python3, curl and openssl. It warns if nft or dig is missing |
+| `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, the stacks, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |
+| `host` | yes | `scripts/host-prep.sh`: Podman's settings, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds the key Imager installed |
 | `firewall` | yes | `scripts/firewall-setup.sh`: static `STANDBY_LAN_IP` under systemd-networkd and `table inet standby`. It asks first, and reverts after 120 seconds unless you type `keep` |
-| `stack` | no | `docker compose up -d`, once `sudo nft` confirms `table inet standby` is loaded. It refuses otherwise |
+| `stack` | yes | `../tools/stack.sh . up`: the images pulled, the units rendered and `standby.target` started, once `nft` confirms `table inet standby` is loaded. It refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
 | `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes. It fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
-| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set, and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is |
+| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set, and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is. Each time is `TZ`'s, named in its timer whatever zone the Zero keeps ([the estate's §6](../AGENTS.md)) |
 | `smoke` | no | `scripts/smoke.sh`, advisory at this point |
 
 The firewall comes *before* the stack, the reverse of the gateway's order,
@@ -217,6 +218,26 @@ the run there. Reboot, then resume with `./scripts/setup.sh --from firewall`.
 Carrying on first would start AdGuard with its memory limit unenforced and the
 Wi-Fi radio possibly still holding a `LAN_SUBNET` address. `make smoke` reports
 "reboot pending" for as long as the controller is inactive.
+
+## Reinstalling from nothing
+
+`make reinstall` removes what this Pi's install made and installs it again, as
+the gateway's own does for the main Pi (`../tools/reinstall.sh`).
+
+1. It validates `.env`. The standby keeps no backup, so none is taken: the Pi's
+   next sync pushes its settings here again.
+2. It asks you to type `reinstall`, then stops the timers and the stack, and
+   removes every `sb-` container and `sb_` volume and network, the stack's
+   units, environment files and target, the schedule's units, the failure
+   counters, and AdGuard's own settings.
+3. It runs `setup.sh` from the start, so everything is as on a first install.
+
+It keeps `.env`, the keys in `/etc/selfhost-standby` beside the stack's
+environment, the certificate in `tls/`, which the Pi's sync trusts, the
+firewall, the images, and the packages. A run that stops part way is recorded,
+and the next goes on from where it stopped. `make purge` stops and removes
+alone. `YES=1` asks nothing, for either. Its purge was run in a test host on
+Debian 13 with Podman 5.4.2 (the personal VM's docs/records.md).
 
 ## Then, on the gateway
 
@@ -276,7 +297,7 @@ the query log's retention and that both ignore the probe names.
 
 ```bash
 make setup      # every step, in order, idempotent (./scripts/setup.sh --list)
-make validate   # variables, addresses, rendering, Compose, nftables, keepalived
+make validate   # variables, addresses, rendering, the stacks, nftables, keepalived
 make up         # validate, check the firewall is loaded, then start both containers
 make smoke      # could this standby take over right now? (sudo make smoke checks more)
 make status     # keepalived's state, whether DNS_VIP is held here, the containers
@@ -336,7 +357,7 @@ compares the two with the gateway's test values.
 │   ├── lib.sh                .env parsing and rendering helpers, the gateway's byte for byte
 │   ├── dns-clients.sh        whom AdGuard answers: LAN_SUBNET, and IOT_SUBNET when set
 │   ├── render.sh             the gateway's renderer, with this host's variables
-│   ├── host-prep.sh          Docker's settings, sysctls, boot partition, resolver, clock, sb_dns
+│   ├── host-prep.sh          Podman's settings, sysctls, boot partition, resolver, clock, sb_dns
 │   ├── firewall-setup.sh     static address and table inet standby, with 120 s auto-revert
 │   ├── adguard-setup.sh      AdGuard's wizard, first-sync seed, blocklists, query log, statistics, the HTTPS certificate
 │   ├── failover-setup.sh     keepalived, its probes, and proof that it kept them

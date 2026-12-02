@@ -46,8 +46,8 @@ if [[ -n "${ratio}" && ! "${ratio}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   echo "QBITTORRENT_SEED_RATIO must be a share ratio such as 0 or 1.5, or empty for no limit" >&2
   exit 2
 fi
-if [[ "$(docker inspect -f '{{.State.Running}}' media-qbittorrent 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-qbittorrent is not running: docker compose up -d qbittorrent" >&2
+if [[ "$(pm_ctl is-active media-qbittorrent.service 2>/dev/null)" != active ]]; then
+  echo "FAIL  media-qbittorrent is not running: sudo ../tools/stack.sh . up qbittorrent" >&2
   exit 1
 fi
 autobrr=""
@@ -340,7 +340,7 @@ def attempt(app, key, step):
     try:
         return step()
     except urllib.error.HTTPError as exc:
-        print("FAIL  %s answered HTTP %d%s" % (app, exc.code, " - %s is refused" % key if exc.code in (401, 403) else ""))
+        print("FAIL  %s answered HTTP %d%s" % (app, exc.code, ": %s is refused" % key if exc.code in (401, 403) else ""))
         # From v1.91.0 each autobrr key holds scopes, and the move gave a key
         # made before it filters and lists alone (its migration 101).
         if app == "autobrr" and exc.code == 403:

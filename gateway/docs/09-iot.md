@@ -366,8 +366,8 @@ second layer.
 ## 7. AdGuard, the Pi and the standby
 
 **DNS works with no change.** A query from `192.168.30.x` arrives on
-`${LAN_IF}`, Docker DNATs it to AdGuard in prerouting, and the
-container-bridge accept for published ports admits it in `forward`
+`${LAN_IF}`, netavark DNATs it to AdGuard in prerouting, and the accept of
+what netavark translated for a published port admits it in `forward`
 (invariant 11). Nothing in the segment needs the Pi for anything else.
 
 **`IOT_SUBNET` names the segment, and confines it.** That accept admits

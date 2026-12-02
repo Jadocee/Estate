@@ -507,8 +507,9 @@ Pi, and the reason is not preference:
 
 - Peers must keep their `${WG_SUBNET}` addresses. Traefik's `lan-only`
   middleware and CrowdSec's `clientTrustedIPs` are both written against that
-  range, and the design goes to some trouble (host networking, `userland-proxy:
-  false`) to preserve it end to end.
+  range, and the design goes to some trouble (host networking for wg-easy,
+  and published ports that keep each client's address) to preserve it end to
+  end.
 - A router-terminated tunnel lands traffic directly on the LAN, behind nothing.
   It does not traverse `gateway.nft`, the firewall bouncer, or any Traefik
   chain, so remote access would be governed by a second policy that no part of
@@ -630,7 +631,7 @@ keeps working and stops enforcing.
 | Block Ping from WAN on, and every unused ALG off | Attack Defense, ALG, §11 | a firmware update |
 | Firmware current for the hardware version | System Tools | each TP-Link advisory for the ER7206 |
 
-**Only what you export is backed up.** `backup.sh` archives Docker volumes,
+**Only what you export is backed up.** `backup.sh` archives Podman volumes,
 the Authentik dump and `.env`, and of the router only the newest export you
 have put, encrypted, in `${BACKUP_DEST}/router/` (§11). Export after any
 change, or this checklist is the only record of what the correct state was.
@@ -716,7 +717,9 @@ kept in the clear.
 3. Copy the `.age` file to `${BACKUP_DEST}/router/` on the Pi. Each nightly
    backup takes the newest as `router.age` and names it in its `MANIFEST`, so
    the off-box copy carries it and the drill checks its checksum. A plaintext
-   file there is left out, with a warning, every night until it goes.
+   file there is left out, with a warning, every night until it goes, and `make
+   smoke` fails it. `make smoke` also notes a directory with no export, or a
+   newest one more than 90 days old.
 
 To restore it: `age -d -i <private key> router.age > router.cfg`, then load it
 on the same backup page. The private key stays off the Pi, as for `env.age`.

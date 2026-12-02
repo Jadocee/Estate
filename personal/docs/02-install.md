@@ -37,28 +37,25 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
 installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
-Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there,
-and Debian's own, nftables, Python, curl, sudo, the guest agent, age, rclone
-and the rest, each at least the release the list names, newer as
-unattended-upgrades brings it. `make reload` runs it again, so a pin moved
-in the repository reaches the VM at its next reload, and `make smoke` fails
-a package that is not at its version. Debian's `docker.io` is replaced, and
-its containerd with it, only when you say so at the step's prompt.
+[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
+conmon, catatonit, and pasta, uidmap and dbus-user-session for a rootless
+account, nftables, Python, curl, sudo, kmod, procps, the guest agent, age,
+rclone and the rest, all Debian's own, each at least the release the list
+names, newer as unattended-upgrades brings it. `make reload` runs it again,
+so a floor raised in the repository reaches the VM at its next reload, and
+`make smoke` fails a package below its floor. A VM that still has Docker's
+engine is refused, and moves with `../tools/from-docker.sh`
+([docs/podman.md](../../docs/podman.md)).
 
 `age` is required: every archive carries `.env` encrypted with it, and
 `setup.sh`'s preflight stops without it. `shellcheck`, where installed, is
 run by `make validate`, which otherwise notes that the scripts were only
 parsed.
 
-The operator, the account that runs `setup.sh` and owns `.env`, needs the
-Docker socket. Membership of the `docker` group is root-equivalent, so nothing
-here grants it for you:
-
-```bash
-usermod -aG docker <you>          # then log out and in again
-```
+The operator, the account that runs `setup.sh` and owns `.env`, needs sudo.
+The stacks are the account `personal`'s, at `PUID`, rootless under its own
+Podman in a session of its own, and nothing of theirs is root's. The steps
+that make the account, or work as it, ask for root themselves.
 
 ## 2. The gateway side
 
@@ -114,8 +111,9 @@ section 0, step 12, gives in full:
   scope passes that attribute on, where Authentik's own sends `false` for
   everyone. Wallos links its account by a verified address alone, and
   linkding finds an account by address, so each partner needs one.
-- **The household job's account**, `actual-bot`, is made when the ledger is
-  set up, after the couple's budgets. docs/06-household.md, section 3,
+- **The household job's account**, `actual-bot`, is made in Actual by
+  `make household`, never in Authentik, where the gateway keeps its name by
+  an account no one can sign in as. docs/06-household.md, section 3,
   describes it.
 
 Check that the shared values agree: `VM_PERSONAL_HOST`, `PI_LAN_IP`,
@@ -128,7 +126,7 @@ health paths, the clients and the profiles.
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set personal tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/personal
 cp .env.example .env && chmod 600 .env
@@ -166,13 +164,13 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | the tools, `age` among them and `rclone` with `BACKUP_OFFBOX_REMOTE` set, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
+| `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal`, the trees with their owners, its five keys merged into `daemon.json`, the five networks, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering, the seven networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
-| `stack` | you | pulls the pinned images, builds the household job's, removes the containers of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, and the household mirror's with `HOUSEHOLD_MIRROR=true` |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
@@ -227,10 +225,10 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    `CONFIG_ROOT/actual`:
 
    ```bash
-   docker compose stop actual
+   ../tools/stack.sh . down actual
    root="$(sed -n 's/^CONFIG_ROOT=//p' .env)"
    sudo rm "${root}/actual/server-files/account.sqlite" "${root}/actual/.migrate"
-   docker compose up -d actual
+   ../tools/stack.sh . up actual
    sudo make smoke
    ```
 
@@ -247,14 +245,16 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    administrator: the partner meant to be signs in first. To count in
    Australian dollars, the administrator adds the currency under **Admin
    Control > Market Data**, `+`, **Add Currency**, `AUD`, and each partner
-   sets **My Ghostfolio > Settings > Base Currency** to AUD. Each new account
-   starts with one account of its own in US dollars, to rename and move to
-   AUD. Once both partners have signed in, the administrator switches **User
-   Signup** off under **Admin Control > Settings**: until then anyone who
-   passes forward auth can make an account without Authentik, and `make smoke`
-   fails it open. That switch also stops new accounts through Authentik. Make
-   no security token in an account's settings: the token sign-in is hidden,
-   not removed, and takes one.
+   sets **My Ghostfolio > Settings > Base Currency** to AUD. Each new
+   account starts with one account of its own in US dollars, to rename and
+   move to AUD. Once both partners have signed in, the administrator
+   switches **User Signup** off under **Admin Control > Settings**: until
+   then anyone who passes forward auth can make an account without
+   Authentik, and `make smoke` fails it open. That switch also stops new
+   accounts through Authentik. Make no security token in an account's
+   settings: the token sign-in is hidden, not removed, and takes one on the
+   VM. The gateway refuses its route, and `make smoke` fails a token all the
+   same.
 3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of you.
    Before it exists, Wallos sends its first visitor to register it: register
    with the e-mail address of the partner whose Authentik account has
@@ -280,7 +280,7 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    the account a superuser with still no usable password:
 
    ```bash
-   docker exec -u 33:33 personal-linkding python3 manage.py shell -c \
+   ../tools/stack.sh . exec -u 33:33 linkding python3 manage.py shell -c \
      "from django.contrib.auth import get_user_model; u = get_user_model().objects.get(username='<you>'); u.is_staff = u.is_superuser = True; u.save()"
    ```
 
@@ -295,11 +295,11 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    and its second factor is its own. To bring the other partner into the same
    account, invite them by email from **Settings > Users**. Their link goes by
    mail. With `MONICA_MAIL_MAILER=log` the mail is in
-   `docker compose logs monica` instead, wrapped quoted-printable, so read the
+   `../tools/stack.sh . logs monica` instead, wrapped quoted-printable, so read the
    key from the database:
 
    ```bash
-   docker exec personal-monica-db sh -c \
+   ../tools/stack.sh . exec monica-db sh -c \
      'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -N -u monica monica -e "SELECT email, invitation_key FROM invitations"'
    ```
 
@@ -355,14 +355,14 @@ nc -vz -w3 192.168.0.23 5006     # must time out: only the Pi reaches the stack
 
 ## 5. The household ledger
 
-The ledger needs both partners' budgets in Actual, and is set up after
-them: docs/06-household.md, section 3, gives each step. In short, the job
-gets an Authentik account, `actual-bot`, which signs in to Actual once, and
-its session goes into `.env` as `HOUSEHOLD_TOKEN`. The account is then
-removed from `personal` and deactivated, and the session keeps working. Each
-partner gives it access to their budget. The `HOUSEHOLD_*` values name the
-two budgets, their accounts, the split, the settlement reference and the
-first day. `make household` gives both budgets the model, and
+The ledger needs each partner to have signed in to Actual once:
+docs/06-household.md, section 3, gives each step. In short, the
+`HOUSEHOLD_*` values name each partner's account in Actual, the two budgets,
+their accounts, the split, the settlement reference and the first day, and
+a joint budget for 2Up if you share one. `make household` then makes the
+job's own account in Actual, `actual-bot`, and its session, written to
+`.env` as `HOUSEHOLD_TOKEN`, each budget a partner does not have yet, handed
+to them, the accounts `.env` names, and the model in both budgets.
 `HOUSEHOLD_MIRROR=true` with `make reload` installs the timer that, every
 fifteen minutes, splits what was categorised after its import and mirrors
 the shares. `make validate` checks each value's shape once it is set, and
@@ -373,28 +373,125 @@ all of them once the mirror is on.
 Edit `.env`, then `make reload`: it re-runs the install order without
 preflight, the backup and the smoke test, applies the firewall only when
 what it would load differs from what is loaded or from what the next boot
-would load, builds the household job's image, and lets Compose recreate
-whatever the change touched. A change to Docker's `daemon.json`, which a new
-`DNS_SERVERS` makes, recreates every container: one that kept running
-through Docker's restart keeps the DNS servers it started with.
-After a `git pull` that moves a pin in `../tools/host-packages.txt`,
-`make reload` moves the package with it in its first step. Docker's engine
-moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets. Across one, which Docker does not
-support it through, the step stops them first and starts them again after.
-`host-prep.sh` owns five keys of `/etc/docker/daemon.json`,
-`userland-proxy`, `live-restore`, `dns`, `log-driver` and `log-opts`, and
-sets each whole. It merges them into what is there, keeping every other key,
-a registry mirror say, and names the keys it kept when it writes. The same
-settings in another layout are left alone and Docker is not restarted. A
-file it cannot read as one JSON object, or one naming a key twice, it
-refuses, changing nothing: correct it, or move it aside if nothing in it is
-wanted, and run the step again. A profile
-switched off has its containers removed by the stack step of `make reload`
-or `make setup`: Compose itself leaves them running, `make up` included.
+would load, builds the household job's image, and restarts each unit the
+change touched. A change to the account's Podman settings, which a new
+`DNS_SERVERS` makes, restarts every unit: a container keeps the DNS servers
+it started with. After a `git pull` that raises a floor in
+`../tools/host-packages.txt`, `make reload` moves the package with it in its
+first step. Podman runs no daemon, so a move of its packages leaves the
+containers running. `host-prep.sh` owns the account's Podman settings,
+`~/.config/containers/containers.conf` under its home, and writes it whole
+from `.env`. A profile switched off has its units stopped and removed by the
+stack step of `make reload` or `make setup`, and by `make up`.
 The `schedule` step installs or removes the copy off the VM's timer and the
 household mirror's as their settings say.
 
 A change to `COMPOSE_PROFILES` belongs in the gateway's `PERSONAL_PROFILES`
 too, followed by `make reload` there, so its Uptime Kuma watches what runs
 here and nothing else.
+
+## 7. Inbox Zero
+
+Inbox Zero sorts each partner's Gmail, archives and labels by rules you
+write in plain words, drafts replies and answers questions about the mail,
+with a model of your choice. It is optional, under the profile `inbox`,
+and an install of its own: until `make inbox` turns it on, nothing of it is
+generated, built or started, and `.env` needs none of its values. It needs
+a Google Cloud project of your own: its OAuth client signs each of you in
+and grants the mailbox at the same consent, and its Pub/Sub tells Inbox
+Zero of new mail. Nothing reaches this VM from the internet for it:
+the relay pulls Gmail's notifications from a subscription and makes the
+calls upstream's hosted service makes on a timer (docs/decisions.md). Gmail
+alone is wired. Outlook's notifications must reach a public address, which
+nothing here offers.
+
+1. **A Google Cloud project.** At console.cloud.google.com, signed in as
+   whichever of you will own it, make a project. Its ID, lower case with
+   hyphens, is what the steps below call `<project>`. A project outside any
+   organisation, as a personal Google account's are, may make the key in
+   step 4. Under **APIs and services**, enable the Gmail API.
+
+2. **Its consent screen**, under **Google Auth Platform**: an External app,
+   named as you like, with each of your Google addresses as a test user.
+   Under **Data access**, add the scopes `gmail.modify` and
+   `gmail.settings.basic` beside `openid`, `email` and `profile`. Then
+   **Publish app**, to **In production**: while it is in Testing, Google
+   ends each refresh token after seven days, and each of you would link
+   the mailbox again weekly. Google does not verify an app for two people,
+   so its sign-in shows a warning that the app is unverified. It is yours:
+   **Advanced**, then go on.
+
+3. **Its OAuth client**, under **Clients**: a Web application, whose
+   authorised redirect URIs are
+
+   ```text
+   https://inbox.<DOMAIN>/api/auth/callback/google
+   https://inbox.<DOMAIN>/api/google/linking/callback
+   ```
+
+   Keep its client ID and secret for step 5. Calendar, which Inbox Zero
+   offers too, needs `/api/google/calendar/callback` added and its API
+   enabled. Drive, for filing attachments, is switched off here
+   (docs/03-services.md).
+
+4. **Pub/Sub**, where gcloud is signed in as the project's owner, your own
+   computer or Cloud Shell, from a checkout of this directory:
+
+   ```bash
+   make inbox-google PROJECT=<project>
+   ```
+
+   It enables the APIs, makes the topic `inbox-zero-gmail`, which only
+   Gmail may publish to, the pull subscription `inbox-zero-relay` on it,
+   which keeps an unread notification seven days, and the service account
+   `inbox-zero-relay`, which may pull from that subscription and nothing
+   else, with one key. It writes `INBOX_ZERO_PUBSUB_TOPIC`,
+   `INBOX_ZERO_PUBSUB_SUBSCRIPTION` and `INBOX_ZERO_PUBSUB_KEY` to
+   `inbox-zero-pubsub.env`, readable by you alone: copy it to the VM for
+   step 5, then remove both copies once Inbox Zero runs. Run again, it
+   keeps what exists and makes no second key. By hand instead: the same
+   four things in the console, and step 5 asks for the three values, the
+   key's JSON file base64-encoded on one line (`base64 -w0 key.json`).
+
+5. **Turn it on**, on the VM:
+
+   ```bash
+   make inbox FROM=inbox-zero-pubsub.env
+   ```
+
+   or `make inbox` alone, without the file from step 4. It asks for each
+   value `.env` lacks, a secret without echo, and asks again for one that
+   will not do: your two Google addresses, the only ones that may make an
+   account, the OAuth client's ID and secret, the three Pub/Sub values
+   unless the file gave them, and the model, `anthropic` unless you name
+   `openai`, `google`, `openrouter` or `groq`, its API key and a model's
+   name, or Enter for Inbox Zero's default for that provider. The model's
+   provider reads the mail Inbox Zero hands it. Each value is written to
+   `.env` as it is given, the profile `inbox` added to `COMPOSE_PROFILES`,
+   and `make reload` run: the secrets are generated, the image built for
+   your domain, in about a minute, and the five containers started, the
+   app once its migrations have applied. Then, as it says, add `inbox` to
+   `PERSONAL_PROFILES` in the gateway's `.env` and `make reload` on the
+   Pi, so Uptime Kuma watches it.
+
+6. **Sign in**, each of you, at `https://inbox.<DOMAIN>`: Authentik first,
+   as `personal`, then **Continue with Google**, with the address listed
+   for you, granting what it asks for. Inbox Zero makes the account and
+   links that mailbox, and asks the relay's topic to watch it. Its
+   **Settings** let each of you change what it does, the sensitive-data
+   setting included (docs/04-security.md). The model is `.env`'s for both.
+   `sudo make smoke` then checks each mailbox's watch and the relay's last
+   pull from Google.
+
+`scripts/inbox.sh --status` says whether it is on and what `.env` still
+lacks. `make inbox OFF=1` turns it off: the profile leaves
+`COMPOSE_PROFILES`, its containers stop and go, and its database and its
+values in `.env` stay, so `make inbox` brings it back as it was. Turned
+off, take `inbox` out of `PERSONAL_PROFILES` on the Pi too, and each of
+you may revoke its access at myaccount.google.com, under third-party
+connections. To start again with Google, delete the key in the console and
+run `make inbox-google` again for a new one. Each mailbox's tokens are
+encrypted in Inbox Zero's database with a key `.env` holds: a new
+`INBOX_ZERO_EMAIL_ENCRYPT_SECRET` or `INBOX_ZERO_EMAIL_ENCRYPT_SALT` means
+linking each mailbox again, and `setup.sh` never makes one over a database
+that exists.

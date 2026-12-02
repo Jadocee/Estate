@@ -23,11 +23,14 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # qBittorrent's address, which qui answers, the household's frontend for
+    # it, with the qui profile on. While qui does not answer its health
+    # check, off or down, qBittorrent's own page does, within seconds.
     qbittorrent:
       rule: 'Host(`qbit.${DOMAIN}`)'
       entryPoints:
         - websecure
-      service: qbittorrent
+      service: qbit-frontend
       middlewares:
         - chain-admin
       tls:
@@ -183,6 +186,34 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    sabnzbd:
+      rule: 'Host(`sabnzbd.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: sabnzbd
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    slskd:
+      rule: 'Host(`slskd.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: slskd
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     autobrr:
       rule: 'Host(`autobrr.${DOMAIN}`)'
       entryPoints:
@@ -275,29 +306,14 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    # qBittorrent's web interface by autobrr. It answers only the Hosts it is
-    # given, this one among them, so the Host header passes through.
-    qui:
-      rule: 'Host(`qui.${DOMAIN}`)'
-      entryPoints:
-        - websecure
-      service: qui
-      middlewares:
-        - chain-admin
-      tls:
-        certResolver: letsencrypt
-        domains:
-          - main: '${DOMAIN}'
-            sans:
-              - '*.${DOMAIN}'
-
     # Refused: qui's API page at /api/docs, a Swagger UI whose script and
     # styles come from cdn.jsdelivr.net (internal/web/swagger/index.html at
     # v1.37.0), which no browser here reaches. The schema itself,
-    # /api/openapi.json, still answers. Above qui's own router and below the
-    # outpost's 1000.
-    qui-refused:
-      rule: 'Host(`qui.${DOMAIN}`) && PathRegexp(`(?i)^/api/docs(/|$)`)'
+    # /api/openapi.json, still answers. qBittorrent's own page, when it
+    # answers instead, has no such path. Above qbittorrent's router and below
+    # the outpost's 1000.
+    qbittorrent-refused:
+      rule: 'Host(`qbit.${DOMAIN}`) && PathRegexp(`(?i)^/api/docs(/|$)`)'
       entryPoints:
         - websecure
       service: noop@internal
@@ -323,6 +339,14 @@ http:
           timeout: 5s
         responseForwarding:
           flushInterval: 100ms
+
+    # qui while it answers its health check, qBittorrent's own page while it
+    # does not. Traefik v3.8.0 switched both ways within seconds on the test
+    # host (docs/records.md).
+    qbit-frontend:
+      failover:
+        service: qui
+        fallback: qbittorrent
 
     qbittorrent:
       loadBalancer:
@@ -378,6 +402,18 @@ http:
         servers:
           - url: 'http://${VM_MEDIA_HOST}:8787'
 
+    sabnzbd:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:8085'
+
+    slskd:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:5030'
+
     autobrr:
       loadBalancer:
         passHostHeader: true
@@ -408,8 +444,15 @@ http:
         servers:
           - url: 'http://${VM_MEDIA_HOST}:6868'
 
+    # It answers only the Hosts it is given, qbit.DOMAIN among them, so the
+    # Host header passes through. Its health check is what the failover above
+    # reads: the path the image's own healthcheck asks.
     qui:
       loadBalancer:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:7476'
+        healthCheck:
+          path: /health
+          interval: 10s
+          timeout: 3s

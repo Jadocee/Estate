@@ -80,17 +80,16 @@ for dump in "${scratch}"/postgres/*.dump; do
   # Writing the script it would run, pg_restore reads every block of the dump
   # without a server. --list reads only the table of contents, which a dump
   # cut short still has. Its refusal, exit 1, leaves the container with 3, a
-  # status the Docker CLI never gives its own failures: 1 when it cannot reach
-  # the daemon, 125 to 127 when it cannot pull the image or start the container
-  # (docker/cli v29.6.2, run.go). Any other status, pg_restore missing or
+  # status Podman never gives its own failures, which are 125 to 127
+  # (podman-run(1), Exit Status). Any other status, pg_restore missing or
   # killed among them, leaves the dump unread.
   rc=0
-  docker run --rm -v "${dump}:/dump:ro" --network none docker.io/library/postgres:18.7-alpine \
+  pm run --rm -v "${dump}:/dump:ro" --network none docker.io/library/postgres:18.7-alpine \
     sh -c 'pg_restore --file=/dev/null /dump; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' || rc=$?
   case "${rc}" in
     0) echo "postgres: $(basename "${dump}") parses" ;;
     3) echo "FAIL $(basename "${dump}") does not parse" >&2; exit 1 ;;
-    *) echo "FAIL docker could not run pg_restore (exit ${rc}): $(basename "${dump}") is unchecked" >&2; exit 1 ;;
+    *) echo "FAIL podman could not run pg_restore (exit ${rc}): $(basename "${dump}") is unchecked" >&2; exit 1 ;;
   esac
 done
 tar -tf "${scratch}/config.tar" >/dev/null || { echo "FAIL config.tar does not list" >&2; exit 1; }
@@ -109,8 +108,18 @@ read -r -p "Type 'restore' to stop the stack and replace CONFIG_ROOT: " answer
 [[ "${answer}" == "restore" ]] || { echo "Not restored."; exit 1; }
 
 cd "${ROOT}"
-docker compose down
+"${ROOT}/../tools/stack.sh" "${ROOT}" down
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
+# The line a failed restore left stays: the tree it set aside held the
+# stack as it was before any restore, and this one sets aside only what
+# that one left.
+install -d -m 0700 "${MEDIA_RESTORE_STATE%/*}"
+earlier="$(cat "${MEDIA_RESTORE_STATE}" 2>/dev/null || true)"
+{
+  printf 'archive %s, previous tree at %s, started %s\n' "${archive}" "${aside}" "$(date -Is)"
+  [[ -z "${earlier}" ]] || printf '%s\n' "${earlier}"
+} > "${MEDIA_RESTORE_STATE}.new"
+mv "${MEDIA_RESTORE_STATE}.new" "${MEDIA_RESTORE_STATE}"
 mv "${CONFIG_ROOT}" "${aside}"
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 tar -C "${CONFIG_ROOT}" -xf "${scratch}/config.tar"
@@ -128,22 +137,48 @@ echo "Previous tree kept at ${aside}."
 # docker_temp_server_start). Dispatcharr's entrypoint starts its server, then
 # makes the database and migrates it under set -e (v0.34.1,
 # docker/entrypoint.sh), and a load that overlaps the migration takes the
-# container down with it. One transaction, so a load that fails commits
-# nothing. Then a restart, so Dispatcharr serves nothing it read from the
-# empty database.
+# container down with it. One transaction, the schema emptied first, so a
+# load that fails commits nothing and leaves the migrated database as it
+# was. Then a restart, so Dispatcharr serves nothing it read from the
+# empty database. A unit is installed only while its profile is on: one that
+# is off is run once instead, as its unit would run it, and removed after
+# the load, which leaves the database ready for the day it is on.
 restore_pg() {
-  local service="$1" container="$2" dump="$3" probe tries=0
+  local service="$1" container="$2" dump="$3" probe tries=0 unit=false
   read -ra probe <<< "$4"
   shift 4
   [[ -f "${dump}" ]] || return 0
-  docker compose up -d "${service}"
-  until docker exec "${container}" "${probe[@]}" >/dev/null 2>&1; do
+  if [[ -e "$(stack_unit_dir)/${container}.container" ]]; then
+    unit=true
+    stack_up "${service}"
+  else
+    STACK_RUN_AS="${container}" stack_run -d -- "${service}" >/dev/null
+  fi
+  until pm exec "${container}" "${probe[@]}" >/dev/null 2>&1; do
     (( ++tries < 60 )) || { echo "FAIL ${container} never settled: ${probe[*]}" >&2; exit 1; }
     sleep 5
   done
-  docker exec -i "${container}" pg_restore --clean --if-exists --single-transaction "$@" < "${dump}" ||
+  # Into an emptied schema, in one transaction with the emptying: --clean
+  # drops only what the dump names, so a table a newer release added that
+  # refers to one the dump makes again stops the load, as 0.33.0's
+  # accounts_userappdata (migration 0008) did a 0.32.0 dump's accounts_user.
+  # Emptied, the schema takes the dump whole, and the app's next start
+  # migrates it forward. A lock the running app holds fails the load in two
+  # minutes rather than holding it. The dump is made SQL in full before psql
+  # reads a line, so a dump pg_restore cannot read whole loads nothing.
+  # shellcheck disable=SC2016  # the container's shell expands "$@"
+  pm exec -i "${container}" sh -c 'f="$(mktemp)" || exit 1
+    if pg_restore --clean --if-exists -f "$f"; then
+      { printf "SET client_min_messages = warning;\nSET lock_timeout = '"'"'2min'"'"';\nDROP SCHEMA public CASCADE;\nCREATE SCHEMA public;\n"; cat "$f"; } |
+        psql -X -q -v ON_ERROR_STOP=1 --single-transaction "$@" >/dev/null
+      rc=$?
+    else
+      rc=1
+    fi
+    rm -f "$f"
+    exit "$rc"' sh "$@" < "${dump}" ||
     { echo "FAIL $(basename "${dump}") did not load, and none of it was committed" >&2; exit 1; }
-  docker compose restart "${service}"
+  if ${unit}; then stack_restart "${service}"; else pm rm -f "${container}" >/dev/null; fi
   echo "postgres: $(basename "${dump}") restored"
 }
 # The temporary server listens on no TCP address.
@@ -156,11 +191,7 @@ restore_pg dispatcharr media-dispatcharr "${scratch}/postgres/dispatcharr.dump" 
 
 # A database restored from before the homarr profile was on has no account,
 # and Homarr would offer its onboarding to the first person through Authentik.
-if [[ -n "${SUDO_USER:-}" ]] && command -v sudo >/dev/null; then
-  sudo -u "${SUDO_USER}" "${ROOT}/scripts/homarr.sh" --bootstrap
-  sudo -u "${SUDO_USER}" docker compose up -d
-else
-  "${ROOT}/scripts/homarr.sh" --bootstrap
-  docker compose up -d
-fi
+"${ROOT}/scripts/homarr.sh" --bootstrap
+"${ROOT}/../tools/stack.sh" "${ROOT}" up
+rm -f "${MEDIA_RESTORE_STATE}"
 echo "Restored. Check the apps, then remove ${aside} once satisfied."

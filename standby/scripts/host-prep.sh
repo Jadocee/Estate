@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Prepares the Pi Zero 2 W to run the standby resolver: Docker's configuration
-# and firewall backend, the kernel settings the floating address depends on,
-# the memory controller compose.yaml's limits need, radios off, a resolver and
-# clock that never depend on the gateway, and the network and volumes
-# compose.yaml expects to find.
+# Prepares the Pi Zero 2 W to run the standby resolver: Podman's settings, the
+# kernel settings the floating address depends on, the memory controller
+# compose.yaml's limits need, radios off, a resolver and clock that never
+# depend on the gateway, and the network and volumes compose.yaml expects to
+# find.
 #
-# Safe to re-run, including while the standby holds DNS_VIP: Docker restarts
-# only when its configuration changes. The boot-partition edits take effect at
-# the next boot, and this says so when it makes one.
+# Safe to re-run, including while the standby holds DNS_VIP: nothing here
+# restarts a container. The boot-partition edits take effect at the next
+# boot, and this says so when it makes one.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,162 +23,44 @@ done
 
 reboot_needed=()
 
-# --- Docker, and where it came from ------------------------------------------
-# Only from a package archive, never get.docker.com: that is a remote script run
-# as root, installing whatever is newest rather than something anyone chose.
-# The packages step installs Docker's, at the pins in ../tools/host-packages.txt.
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
-  cat >&2 <<'DOCKER'
-Docker Engine and the Compose plugin are not both installed. setup.sh's first
-step installs them from Docker's Debian repository, at the versions
-../tools/host-packages.txt pins, then re-run this script:
-
-  ./scripts/setup.sh --only packages
-
-Never pipe get.docker.com into a shell here.
-DOCKER
+# --- Podman, and where it came from -------------------------------------------
+# Debian's, from the host's own archive at the floors ../tools/host-packages.txt
+# gives, which setup's packages step installs. A podman no package owns, a
+# static build or a hand install, is refused, and so is Docker beside it,
+# whose rules would filter the containers' traffic beside Podman's.
+if command -v dockerd >/dev/null; then
+  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its volumes" >&2
+  echo "to Podman and removes it (../docs/podman.md)." >&2
   exit 1
 fi
-
-dockerd_path="$(command -v dockerd 2>/dev/null || true)"
-engine_pkg=""
-if [[ -n "${dockerd_path}" ]]; then
-  engine_pkg="$(dpkg-query -S "${dockerd_path}" 2>/dev/null ||
-                dpkg-query -S "$(readlink -f "${dockerd_path}")" 2>/dev/null || true)"
-  engine_pkg="${engine_pkg%%:*}"
-fi
-if [[ -z "${engine_pkg}" ]]; then
-  echo "dockerd (${dockerd_path:-not on PATH}) belongs to no installed package: a static" >&2
-  echo "binary, a snap or a hand install. Remove it, and let ./scripts/setup.sh --only" >&2
-  echo "packages install Docker's from its Debian repository at its pins." >&2
+if ! command -v podman >/dev/null; then
+  echo "Podman is not installed. setup.sh's first step installs it from the host's archive:" >&2
+  echo "  ./scripts/setup.sh --only packages" >&2
   exit 1
 fi
-# The archive that supplied the installed version, from apt's own records.
-engine_ver="$(dpkg-query -W -f='${Version}' "${engine_pkg}" 2>/dev/null || true)"
-engine_src="$(apt-cache policy "${engine_pkg}" 2>/dev/null |
-  awk '/^ \*\*\* /{mine=1; next} mine && /^ +[0-9]+ /{print $2; next} mine{exit}' |
-  grep -v '^/var/lib/dpkg/status$' | head -n 1 || true)"
-case "${engine_pkg}|${engine_src}" in
-  docker-ce\|https://download.docker.com/linux/debian*)
-    echo "Docker Engine: ${engine_pkg} ${engine_ver}, from Docker's Debian repository." ;;
-  docker.io\|*debian.org*|docker.io\|*raspberrypi.com*)
-    echo "Docker Engine: ${engine_pkg} ${engine_ver}, from ${engine_src}." ;;
-  docker-ce\||docker.io\|)
-    echo "WARNING: ${engine_pkg} ${engine_ver} is installed, but no configured apt source" >&2
-    echo "         offers it, so its pin cannot move: make packages writes the source again." >&2 ;;
-  *)
-    echo "Docker Engine is ${engine_pkg} ${engine_ver} from '${engine_src:-unknown}', which is" >&2
-    echo "neither Docker's Debian repository nor Debian's archive. Docker's raspbian" >&2
-    echo "repository is 32-bit, and Docker 29 stopped publishing to it." >&2
-    exit 1 ;;
-esac
-echo "Compose: $(docker compose version --short 2>/dev/null || docker compose version)"
-
-# Restarting Docker takes the standby's DNS down, so it happens only when the
-# configuration actually changes. These four keys are this script's, at the
-# gateway's values, each set whole: log-opts belongs to the log driver, and an
-# option of another driver's would stop Docker starting. Every other key in
-# daemon.json is the owner's: a data-root on a USB disk, say, and is kept as
-# it is: writing the file whole would drop it, and Docker would restart on an
-# empty /var/lib/docker. A file that does not read as one JSON object, or
-# names a key twice, is refused rather than replaced: what it holds would be
-# lost.
-mkdir -p /etc/docker
-candidate="$(mktemp)"
-merged="$(python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
-import json, sys
-ours = {
-    "userland-proxy": False,
-    "live-restore": True,
-    "log-driver": "json-file",
-    "log-opts": {"max-size": "10m", "max-file": "3"},
-}
-# Written back, a key given twice keeps one of its two values, and which one
-# Docker read is not for this script to guess.
-def once(pairs):
-    keys = [k for k, _ in pairs]
-    twice = sorted({k for k in keys if keys.count(k) > 1})
-    if twice:
-        raise ValueError("it names " + ", ".join(twice) + " twice")
-    return dict(pairs)
-try:
-    # Docker decodes the file by its byte order mark, if it has one, as UTF-8
-    # or as UTF-16 either way round (moby docker-v29.8.1 daemon/config/
-    # config.go:528-553). A mark it reads is no reason to refuse the file.
-    # Without one, the file is UTF-8. It is written back as UTF-8.
-    with open(sys.argv[1], "rb") as fh:
-        raw = fh.read()
-    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
-    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
-    if not isinstance(have, dict):
-        raise ValueError("it is not a JSON object")
-except FileNotFoundError:
-    have = {}
-except (OSError, ValueError) as e:
-    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys in it", file=sys.stderr)
-    print("that are not this script's cannot be kept. Nothing was changed. Correct it, or move", file=sys.stderr)
-    print("it aside if nothing in it is wanted, then run this again.", file=sys.stderr)
-    sys.exit(1)
-config = {**have, **ours}
-with open(sys.argv[2], "w") as fh:
-    json.dump(config, fh, indent=2)
-    fh.write("\n")
-# Compared as JSON, where false and 0 differ, and not as text: a file that
-# says the same in another layout is left alone, and Docker not restarted.
-same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
-print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
-DAEMON
-)" || { rm -f "${candidate}"; exit 1; }
-kept="${merged#*|}"
-if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct, not restarting."
-else
-  install -m 0644 "${candidate}" /etc/docker/daemon.json
-  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated. Restarting docker."
-  systemctl restart docker
-fi
-rm -f "${candidate}"
-
-# standby.nft was written against Docker's iptables backend running through
-# iptables-nft: Docker's DNAT and FORWARD rules in its own ip tables, and this
-# host's forward chain at filter - 10, ahead of them, in `inet standby`. The
-# nftables backend (experimental at 29) or iptables-legacy changes where
-# Docker's rules live and what the forward chain sees, so either is refused
-# rather than left to surprise the firewall step.
-docker info >/dev/null 2>&1 ||
-  { echo "The Docker daemon is not answering: systemctl status docker" >&2; exit 1; }
-backend="$(docker info --format '{{.FirewallBackend.Driver}}' 2>/dev/null)" || backend=""
-if [[ -z "${backend}" || "${backend}" == "<no value>" ]]; then
-  echo "note: this Docker does not report its firewall backend. It predates the nftables"
-  echo "      backend, so iptables is the only one it has."
-elif [[ "${backend}" != iptables ]]; then
-  echo "Docker's firewall backend is '${backend}', not iptables. standby.nft assumes" >&2
-  echo "iptables. Remove any firewall-backend setting and any firewalld, then re-run." >&2
-  exit 1
-else
-  echo "Docker's firewall backend: iptables."
-fi
-iptables_version="$(iptables -V 2>/dev/null)" || iptables_version=""
-if [[ "${iptables_version}" != *"(nf_tables)"* ]]; then
-  echo "iptables is '${iptables_version:-not installed}', not the nf_tables variant. Docker's" >&2
-  echo "rules would sit outside nftables, invisible to 'nft list ruleset'. Switch:" >&2
-  echo "  sudo update-alternatives --set iptables /usr/sbin/iptables-nft" >&2
-  echo "  sudo systemctl restart docker" >&2
+podman_pkg="$(dpkg-query -S "$(readlink -f "$(command -v podman)")" 2>/dev/null || true)"
+if [[ "${podman_pkg%%:*}" != podman ]]; then
+  echo "$(command -v podman) belongs to no installed package: a static binary or a hand install." >&2
+  echo "Remove it, and let ./scripts/setup.sh --only packages install Debian's." >&2
   exit 1
 fi
-echo "iptables: ${iptables_version}."
+echo "Podman: $(dpkg-query -W -f='${Version}' podman), from the host's archive."
 
-# ip_forward is set here rather than left to Docker, which sets its FORWARD
-# policy to DROP only when it is the one to turn forwarding on. The outcome
-# should not depend on which ran first after a boot.
+# Podman's settings for root, where every podman it runs reads them: netavark
+# writes its rules as nftables, beside table inet standby, and the containers
+# log to the journal, which is capped below (../tools/podman.sh).
+stack_host_prepare
+
+# ip_forward is set here rather than left to netavark, which turns it on as
+# it brings a network up. The outcome should not depend on which ran first
+# after a boot.
 #
 # ip_nonlocal_bind is load-bearing: AdGuard publishes on DNS_VIP, which the
-# gateway holds whenever this host is not MASTER, and Docker binds every
-# published address. Without it that bind fails and the container, and
-# STANDBY_LAN_IP:53 with it. Does not start. The cost is that a mistyped
-# address in a publish no longer fails loudly. make smoke checks that
-# STANDBY_LAN_IP is really on LAN_IF.
+# gateway holds whenever this host is not MASTER, and rootful Podman binds every
+# published address, so that nothing else can take it. Without it that bind
+# fails, and the container, STANDBY_LAN_IP:53 with it, does not start. The cost
+# is that a mistyped address in a publish no longer fails loudly. make smoke
+# checks that STANDBY_LAN_IP is really on LAN_IF.
 #
 # The socket-buffer ceilings are the gateway's, so the same Unbound is granted
 # the same buffers on both hosts. IPv6 is off: nothing here is offered on it,
@@ -195,8 +77,9 @@ sysctl --system >/dev/null
 
 # --- boot partition: memory controller, radios --------------------------------
 # Raspberry Pi OS boots with the memory cgroup controller disabled, and without
-# it Docker silently ignores mem_limit: AdGuard's filter rebuild would then be
-# bounded by nothing but the kernel's choice of what to kill.
+# it Podman discards mem_limit with no more than a warning: AdGuard's filter
+# rebuild would then be bounded by nothing but the kernel's choice of what to
+# kill.
 CMDLINE=/boot/firmware/cmdline.txt
 if [[ -f "${CMDLINE}" && "$(grep -c . "${CMDLINE}")" -gt 1 ]]; then
   echo "WARNING: ${CMDLINE} has more than one line, which the firmware does not read;" >&2
@@ -317,26 +200,28 @@ JOURNAL
 systemctl restart systemd-journald 2>/dev/null || true
 
 # --- nothing else may hold :53 ------------------------------------------------
-# dockerd binds the published addresses itself, so it is expected here. Anything
-# else on port 53 - a resolver stub, dnsmasq, avahi: makes AdGuard's bind fail
-# with EADDRINUSE, and the container with it.
-others="$(ss -H -lnptu 'sport = :53' 2>/dev/null | grep -v '"dockerd"' || true)"
+# conmon holds the published addresses for Podman, so it is expected here.
+# Anything else on port 53, a resolver stub, dnsmasq, avahi, makes AdGuard's
+# bind fail with EADDRINUSE, and the container with it.
+others="$(ss -H -lnptu 'sport = :53' 2>/dev/null | grep -v '"conmon"' || true)"
 if [[ -n "${others}" ]]; then
-  echo "Something other than Docker is listening on port 53:" >&2
+  echo "Something other than Podman is listening on port 53:" >&2
   printf '%s\n' "${others}" | sed 's/^/  /' >&2
   names="$(grep -o 'users:(("[^"]*"' <<<"${others}" | sed 's/users:(("//; s/"$//' | sort -u | paste -sd, - || true)"
   echo "Stop and disable ${names:-it} (sudo systemctl disable --now <unit>), then re-run." >&2
   exit 1
 fi
-echo "Port 53: nothing but Docker listening."
+echo "Port 53: nothing but Podman listening."
 
 # --- network and volumes ------------------------------------------------------
 # name | subnet | bridge interface name
 #
-# The bridge name is pinned rather than left to Docker's br-<hash>, which changes
-# whenever the network is recreated: standby.nft accepts container traffic by
-# interface NAME. The subnet is the gateway's gw_dns subnet, because Unbound's
-# fixed 172.28.1.53 is the upstream the gateway's sync mirrors here.
+# The bridge name is pinned rather than left to Podman's podman<n>, which
+# changes with the order networks are made in: standby.nft accepts container
+# traffic by interface NAME. The subnet is the gateway's gw_dns subnet, because
+# Unbound's fixed 172.28.1.53 is the upstream the gateway's sync mirrors here.
+# No name service on it: AdGuard reaches Unbound by that address, and an
+# aardvark-dns of the network's own would hold its port 53 on this host.
 NETWORKS=(
   "sb_dns|172.28.1.0/24|sb-dns"
 )
@@ -346,30 +231,24 @@ VOLUMES=(
   sb_adguard_conf
 )
 
+# A bridge name, a subnet and a name service are fixed at creation, and
+# Podman changes none of them. A network made otherwise would leave every
+# container on it cut off by standby.nft, or Unbound without its address, so
+# one that exists is held to them rather than left as a stack that looks
+# ready (../tools/podman.sh).
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${NETWORKS[@]}"; do
   IFS='|' read -r name subnet bridge <<<"$entry"
-  if docker network inspect "$name" >/dev/null 2>&1; then
-    # A bridge name and a subnet are fixed at creation, and Docker changes
-    # neither. A network made otherwise would leave every container on it cut
-    # off by standby.nft, or Unbound without its address, so this refuses
-    # rather than leaving a stack that looks ready.
-    have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}' "$name" 2>/dev/null)"
-    have_subnet="$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' "$name" 2>/dev/null)"
-    have_subnet="${have_subnet% }"
-    if [[ "$have" != "$bridge" || "$have_subnet" != "$subnet" ]]; then
-      echo "Network ${name} is on bridge '${have:-<Docker-generated>}' with subnet '${have_subnet}'," >&2
-      echo "not '${bridge}' with '${subnet}'. Recreate it:" >&2
-      echo "  docker compose down && docker network rm ${name} && sudo ./scripts/host-prep.sh" >&2
-      exit 1
-    fi
-  else
-    docker network create --driver bridge --subnet "$subnet" \
-      -o "com.docker.network.bridge.name=${bridge}" "$name"
-  fi
+  stack_network "${name}" "${subnet}" "" false "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 for vol in "${VOLUMES[@]}"; do
-  docker volume inspect "$vol" >/dev/null 2>&1 || docker volume create "$vol"
+  stack_volume "${vol}"
 done
 
 # AdGuard checks its work directory at every start and warns unless it is 0700

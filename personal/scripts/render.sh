@@ -20,7 +20,7 @@ TREES="${RENDER_TREES:-}"
 
 # Adding a ${VAR} to a template requires adding it here. validate.sh fails
 # when the two drift.
-VARS='LAN_IF PI_LAN_IP ADMIN_SUBNET DNS_SERVERS'
+VARS='LAN_IF PI_LAN_IP ADMIN_SUBNET DNS_SERVERS VM_PERSONAL_HOST PUID PERSONAL_PORTS'
 
 profiles=",$(printf '%s' "${COMPOSE_PROFILES:-}" | tr -d ' '),"
 enabled() { case "${profiles}" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }

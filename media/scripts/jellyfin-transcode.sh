@@ -16,7 +16,7 @@
 # the card decodes, and it cannot, fails every stream in that codec instead of
 # falling back to the CPU. Without compose.gpu-nvidia.yaml in COMPOSE_FILE this
 # does nothing and says so. With JELLYFIN_API_KEY empty it proves the card and
-# leaves Jellyfin as it is.
+# leaves Jellyfin as it is. Root: the stack is root's Podman.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,6 +30,7 @@ case "${1:-}" in
   '') ;;
   *) echo "usage: $0 [--check]" >&2; exit 2 ;;
 esac
+require_root
 load_env "${ROOT}/.env"
 
 say() { printf '%-5s %s\n' "$1" "$2"; }
@@ -41,8 +42,8 @@ fi
 for var in JELLYFIN_HW_DECODE JELLYFIN_HW_ENCODE; do
   [[ -v "${var}" ]] || { say FAIL "${var} is missing from .env: .env.example has a GTX 1070 Ti's list" >&2; exit 1; }
 done
-if [[ "$(docker inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
-  say FAIL "media-jellyfin is not running: docker compose up -d jellyfin" >&2
+if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true ]]; then
+  say FAIL "media-jellyfin is not running: sudo ../tools/stack.sh . up jellyfin" >&2
   exit 1
 fi
 
@@ -137,7 +138,7 @@ SH
 )"
 
 rc=0
-probe="$(timeout -k 10 900 docker exec -u "${PUID}:${PGID}" -e DECODE="${decode}" -e ENCODE="${encode}" \
+probe="$(timeout -k 10 900 podman exec -u "${PUID}:${PGID}" -e DECODE="${decode}" -e ENCODE="${encode}" \
           media-jellyfin sh -c "${PROBE_SH}" </dev/null 2>&1)" || rc=$?
 gpu="$(sed -n 's/^GPU=//p' <<<"${probe}")"
 if [[ -z "${gpu}" ]]; then
@@ -251,8 +252,8 @@ try:
         else:
             print("SET   Jellyfin's transcoding to NVENC (%s)" % ", ".join(wrong))
 except urllib.error.HTTPError as exc:
-    hint = {401: " - JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
-            503: " - Jellyfin is still starting: run this again once docker compose ps shows it healthy"}
+    hint = {401: ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+            503: ". Jellyfin is still starting: run this again once make ps shows it healthy"}
     print("FAIL  Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
     print("FAIL  Jellyfin's API could not be used: %s" % exc)

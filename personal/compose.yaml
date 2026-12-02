@@ -13,3 +13,5 @@ include:
     env_file: .env
   - path: stacks/gym.yaml
     env_file: .env
+  - path: stacks/inbox.yaml
+    env_file: .env

@@ -33,6 +33,11 @@ python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is requi
 # refused, the night would have no archive. An hour is half the unit's
 # TimeoutStartSec (schedule.sh), and the stamp is taken once it has the lock.
 backup_lock 60
+if [[ -f "${MEDIA_RESTORE_STATE}" ]]; then
+  echo "A restore has not finished ($(tr '\n' ' ' < "${MEDIA_RESTORE_STATE}")). Nothing was backed up." >&2
+  echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${MEDIA_RESTORE_STATE}." >&2
+  exit 1
+fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 install -d -m 0700 "${BACKUP_DEST}"
@@ -44,12 +49,14 @@ trap 'rm -rf "${stage}" "${archive}.partial"' EXIT
 mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
 # Directories whose contents are caches, logs or regenerated on demand, as
-# Homarr's Redis dump is: widget caches, log history and sessions with the
-# integrations (packages/redis at v2.14.0). The Postgres data directories are
+# Homarr's Valkey dump is: widget caches, log history and sessions with the
+# integrations (packages/redis at v2.15.0). The Postgres data directories are
 # here because they are dumped instead, and rendered/ because every `up` writes
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed at
 # v0.34.1 (apps/channels/tasks.py): media, like the library, and growing while
-# a recording runs.
+# a recording runs. DATA_ROOT/recordings is mounted there, so on this side of
+# the mount dispatcharr/recordings is an empty mount point, or what was
+# recorded before 2026-11-30.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
           dispatcharr/recordings homarr/redis)
 
@@ -153,20 +160,20 @@ print(f"sqlite: {taken} databases snapshotted, {failed} failed")
 sys.exit(1 if failed else 0)
 SNAP
 
-running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+running() { [[ "$(pm inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
 # A data directory is never archived as files, so a server that is not running
 # leaves its database in no form in the archive: with its profile on, that is
 # a failed backup, not a quiet one.
 not_dumped() { echo "FAIL $1 is not running, and the $2 profile is on: its database was not dumped" >&2; exit 1; }
 if running media-jellystat-db; then
-  docker exec media-jellystat-db pg_dump -U jfstat -d jfstat -Fc > "${stage}/postgres/jellystat.dump"
+  pm exec media-jellystat-db pg_dump -U jfstat -d jfstat -Fc > "${stage}/postgres/jellystat.dump"
   echo "postgres: jellystat dumped"
 elif profile_on stats; then
   not_dumped media-jellystat-db stats
 fi
 if running media-dispatcharr; then
   # The bundled server trusts its own Unix socket.
-  docker exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
+  pm exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
     > "${stage}/postgres/dispatcharr.dump"
   echo "postgres: dispatcharr dumped"
 elif profile_on iptv; then

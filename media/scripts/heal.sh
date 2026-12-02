@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Rejoins gluetun's namespace members to the namespace gluetun actually has.
 #
-# A member joins gluetun's network namespace once, when it starts. When Docker
-# restarts gluetun (a crash, the restart policy, a daemon restart) gluetun
-# gets a fresh namespace and every member is left in the old one, with no
-# interfaces at all. That fails closed, which is right, and stays broken until
-# someone notices, which is not. Compose recreates members only when Compose
-# itself recreates gluetun (depends_on: restart: true).
+# A member joins gluetun's network namespace once, when it starts. Each
+# member's unit Requires= gluetun's and is PartOf= it, so systemd restarts
+# the members with gluetun, whether gluetun's unit was restarted or its
+# container died and its Restart= brought it back. Even a podman restart
+# outside systemd comes back that way: the unit sees its container stop,
+# restarts, and the members follow (observed on Podman 5.4.2). Whatever
+# else leaves a member in an old namespace, with no interfaces at all,
+# fails closed, which is right, and stays broken until someone notices,
+# which is not.
 #
 # Run every two minutes by media-heal.timer. It compares each member's
-# namespace with gluetun's by inode, and recreates only the ones that differ.
-# An orphan among them fails the run by name, after the rest have rejoined.
+# namespace with gluetun's by inode, and restarts only the units whose
+# member differs, and a member's unit systemd gave up on. A member no unit
+# runs, one started by hand, fails the run by name, after the rest have
+# rejoined.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,55 +25,50 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 cd "${ROOT}"
 
-gluetun_id="$(docker inspect -f '{{.Id}}' media-gluetun 2>/dev/null || true)"
-gluetun_pid="$(docker inspect -f '{{if .State.Running}}{{.State.Pid}}{{end}}' media-gluetun 2>/dev/null || true)"
+gluetun_pid="$(pm inspect -f '{{if .State.Running}}{{.State.Pid}}{{end}}' media-gluetun 2>/dev/null || true)"
 if [[ -z "${gluetun_pid}" || "${gluetun_pid}" == "0" ]]; then
   echo "media-gluetun is not running. Its members have no network, as intended."
   exit 0
 fi
 want="$(readlink "/proc/${gluetun_pid}/ns/net")"
 
+# The members' units, by the namespace each unit names.
+members=" "
+while IFS= read -r unit; do
+  grep -qx 'Network=media-gluetun.container' "$(stack_unit_dir)/${unit}.container" && members+="${unit} "
+done < <(stack_services)
+
 stale=()
 orphans=()
-enabled=""
-declared=""
-while IFS=$'\t' read -r name mode running pid service; do
+mapfile -t running < <(pm ps -q --filter name='^media-')
+while IFS=$'\t' read -r name mode pid; do
   [[ "${mode}" == container:* ]] || continue
-  if [[ "${running}" == "true" ]]; then
-    have="$(readlink "/proc/${pid}/ns/net" 2>/dev/null || true)"
-    [[ "${have}" == "${want}" ]] && continue
-    # An orphan, whose service no stack file declares any more, and which
-    # make down, make restore and a plain up leave running: named to Compose,
-    # it would make Compose refuse the whole recreate, every member with it.
-    [[ -n "${declared}" ]] || declared="$(docker compose --profile '*' config --services)"
-    if ! grep -qxF "${service}" <<< "${declared}"; then
-      echo "${name}: not in gluetun's current namespace, and no stack file declares its service, ${service}"
-      orphans+=("${name}")
-      continue
-    fi
-    echo "${name}: not in gluetun's current namespace"
-  elif [[ "${mode#container:}" == "${gluetun_id}" ]]; then
-    # Stopped, but still pointed at the gluetun that is running: its restart
-    # policy or its operator will bring it back into the right namespace.
+  have="$(readlink "/proc/${pid}/ns/net" 2>/dev/null || true)"
+  [[ "${have}" == "${want}" ]] && continue
+  if [[ "${members}" != *" ${name} "* ]]; then
+    echo "${name}: not in gluetun's current namespace, and no unit runs it"
+    orphans+=("${name}")
     continue
-  else
-    # Stopped, and pointed at a gluetun that is gone, so only a recreate
-    # starts it again, unless COMPOSE_PROFILES leaves it out, which keeps it
-    # down, and naming it to Compose below would turn its profile back on.
-    [[ -n "${enabled}" ]] || enabled="$(docker compose config --services)"
-    grep -qxF "${service}" <<< "${enabled}" || continue
-    echo "${name}: stopped, and joined to a gluetun that is gone"
   fi
-  stale+=("${service}")
-done < <(docker ps -aq --filter label=com.docker.compose.project=media |
-         xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Running}}{{"\t"}}{{.State.Pid}}{{"\t"}}{{index .Config.Labels "com.docker.compose.service"}}' |
-         sed 's|^/||')
+  echo "${name}: not in gluetun's current namespace"
+  stale+=("${name}")
+done < <((( ${#running[@]} )) && pm inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Pid}}' "${running[@]}")
+
+# A unit systemd stopped restarting, its start limit spent while gluetun was
+# down, stays failed with gluetun back. One stopped by hand is inactive, and
+# left so.
+for unit in ${members}; do
+  [[ "$(pm_ctl is-failed "${unit}.service" 2>/dev/null)" == failed ]] || continue
+  echo "${unit}: its unit failed, with gluetun running"
+  pm_ctl reset-failed "${unit}.service"
+  stale+=("${unit}")
+done
 
 if (( ${#stale[@]} > 0 )); then
-  echo "Recreating: ${stale[*]}"
-  docker compose up -d --no-deps --force-recreate "${stale[@]}"
+  echo "Restarting: ${stale[*]}"
+  stack_restart "${stale[@]}"
 fi
 if (( ${#orphans[@]} > 0 )); then
-  echo "Left with no network, as Compose has no service to recreate them from: ${orphans[*]} - docker rm -f ${orphans[*]}" >&2
+  echo "Left with no network, as no unit runs them to restart: ${orphans[*]}. Remove them: podman rm -f ${orphans[*]}" >&2
   exit 1
 fi

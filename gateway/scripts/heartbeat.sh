@@ -67,9 +67,9 @@ elif ! timeout 10 sh "${HEALTH}" unbound "${PI_LAN_IP}"; then
   reasons+=("Unbound does not answer alive.gw-health behind AdGuard on PI_LAN_IP:53")
 fi
 
-# Any status will do: this host's own connection arrives from a bridge address,
-# which lan-only answers 403. curl writes 000 when nothing answered, so there is
-# no `|| echo` here (AGENTS.md §6). The certificate is Kuma's to watch.
+# Any status will do: what answers is Traefik, whatever its middlewares make
+# of this host's own address. curl writes 000 when nothing answered, so there
+# is no `|| echo` here (AGENTS.md §6). The certificate is Kuma's to watch.
 code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
           --resolve "auth.${DOMAIN}:443:${PI_LAN_IP}" "https://auth.${DOMAIN}/" 2>/dev/null)"
 [[ "${code}" =~ ^[1-5][0-9][0-9]$ ]] || reasons+=("Traefik does not answer HTTPS on PI_LAN_IP:443")
@@ -100,8 +100,8 @@ for name, what in (("traefik", "Traefik's CrowdSec plugin"), ("firewall", "the h
 print("DONE")
 PY
 )"
-if ! pulls="$(timeout 20 docker exec gw-crowdsec cscli bouncers list -o json 2>/dev/null)"; then
-  reasons+=("CrowdSec's bouncers could not be listed: gw-crowdsec is down, or Docker did not answer")
+if ! pulls="$(timeout 20 podman exec gw-crowdsec cscli bouncers list -o json 2>/dev/null)"; then
+  reasons+=("CrowdSec's bouncers could not be listed: gw-crowdsec is down, or podman did not answer")
 elif ! stale="$(timeout 15 python3 -c "${BOUNCERS_PY}" <<<"${pulls}" 2>/dev/null)" || [[ "${stale}" != *DONE ]]; then
   reasons+=("CrowdSec's bouncer list could not be read, so whether the bouncers pull is unknown")
 else
@@ -131,9 +131,9 @@ else:
     print(max(0, int((datetime.now(timezone.utc) - t).total_seconds())))
 PY
 )"
-kuma="$(timeout 10 docker volume inspect --format '{{ .Mountpoint }}' gw_uptime_kuma 2>/dev/null)"
+kuma="$(timeout 10 podman volume inspect --format '{{ .Mountpoint }}' gw_uptime_kuma 2>/dev/null)"
 if [[ -z "${kuma}" ]]; then
-  reasons+=("Uptime Kuma's volume could not be found: Docker did not answer, or gw_uptime_kuma is gone")
+  reasons+=("Uptime Kuma's volume could not be found: podman did not answer, or gw_uptime_kuma is gone")
 elif ! age="$(timeout 15 python3 -c "${KUMA_PY}" "${kuma}/kuma.db" 2>/dev/null)" ||
      [[ ! "${age}" =~ ^([0-9]+|never)$ ]]; then
   reasons+=("Uptime Kuma's database could not be read, so whether it still checks is unknown")

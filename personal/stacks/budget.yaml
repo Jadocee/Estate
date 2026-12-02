@@ -46,8 +46,9 @@ services:
       # only the budgets shared with them.
       ACTUAL_USER_CREATION_MODE: login
       # A session never expires: the household job signs in with one, made
-      # once by an account of its own (docs/06-household.md). This is the
-      # default, written down so that a change to it is a decision.
+      # for an account of its own by scripts/household.sh
+      # (docs/06-household.md). This is the default, written down so that a
+      # change to it is a decision.
       ACTUAL_TOKEN_EXPIRATION: never
       # X-Forwarded-For is believed from the Pi alone, where Traefik is, so
       # the per-address limit on failed sign-ins counts each client and
@@ -64,11 +65,16 @@ services:
       - "auth.${DOMAIN}:${PI_LAN_IP}"
     networks:
       # Fixed, outside the dynamic range, so the firewall's one exception for
-      # ingress to the Pi - this server's code exchange with Authentik on its
-      # 443 - can never fall to another container.
+      # ingress to the Pi (this server's code exchange with Authentik on its
+      # 443) can never fall to another container.
       ingress:
         ipv4_address: 172.29.2.10
-      apps: {}
+      # Fixed on apps as well, where the household job finds it by this
+      # address in its extra_hosts: no network here has a name service, so
+      # what a container asks of DNS crosses the firewall from its own
+      # address (scripts/lib.sh, PERSONAL_NETWORKS).
+      apps:
+        ipv4_address: 172.29.3.10
     # The bundled scripts/health-check.js asks the same URL, but names it
     # nowhere the gateway's validate.sh can read the path its monitor must
     # ask. This says it, and fails the same way unless the answer is UP.
@@ -83,9 +89,9 @@ services:
   # converges both partners' budgets on the shared model and mirrors each
   # one's shares into the other's IOU account. Never started by `up`: its
   # profile is run-only, and scripts/household.sh and personal-household.timer
-  # run it with `docker compose --profile jobs run --rm --no-deps household
-  # <command>`, once Actual is healthy: without --no-deps, a run would start
-  # Actual, or recreate it whenever .env changed since the last make up.
+  # run it once, a container removed when it ends, once Actual is healthy
+  # (../tools/podman.sh, stack_run): a run starts nothing it depends on, and
+  # recreates nothing.
   household:
     image: personal-household:26.11.0
     # Built here from a lock file that pins @actual-app/api to the server's
@@ -117,20 +123,28 @@ services:
       HOUSEHOLD_DATA_DIR: /data
       HOUSEHOLD_CONFIG_DIR: /config
       # Empty while HOUSEHOLD_MIRROR is false. validate.sh checks each one's
-      # shape once it is set.
+      # shape once it is set. HOUSEHOLD_TOKEN is the job's session, which
+      # scripts/household.sh makes and writes to .env.
       HOUSEHOLD_TOKEN: ${HOUSEHOLD_TOKEN:-}
       HOUSEHOLD_SINCE: ${HOUSEHOLD_SINCE:-}
       HOUSEHOLD_SPLIT: ${HOUSEHOLD_SPLIT:-}
       HOUSEHOLD_A_NAME: ${HOUSEHOLD_A_NAME:-}
+      HOUSEHOLD_A_USER: ${HOUSEHOLD_A_USER:-}
       HOUSEHOLD_A_BUDGET: ${HOUSEHOLD_A_BUDGET:-}
       HOUSEHOLD_A_ACCOUNTS: ${HOUSEHOLD_A_ACCOUNTS:-}
       HOUSEHOLD_A_SETTLE_MATCH: ${HOUSEHOLD_A_SETTLE_MATCH:-}
       HOUSEHOLD_A_E2E_PASSWORD: ${HOUSEHOLD_A_E2E_PASSWORD:-}
       HOUSEHOLD_B_NAME: ${HOUSEHOLD_B_NAME:-}
+      HOUSEHOLD_B_USER: ${HOUSEHOLD_B_USER:-}
       HOUSEHOLD_B_BUDGET: ${HOUSEHOLD_B_BUDGET:-}
       HOUSEHOLD_B_ACCOUNTS: ${HOUSEHOLD_B_ACCOUNTS:-}
       HOUSEHOLD_B_SETTLE_MATCH: ${HOUSEHOLD_B_SETTLE_MATCH:-}
       HOUSEHOLD_B_E2E_PASSWORD: ${HOUSEHOLD_B_E2E_PASSWORD:-}
+      # The joint budget, for a joint account such as 2Up, fed once for both.
+      HOUSEHOLD_JOINT_BUDGET: ${HOUSEHOLD_JOINT_BUDGET:-}
+      HOUSEHOLD_JOINT_OWNER: ${HOUSEHOLD_JOINT_OWNER:-}
+      HOUSEHOLD_JOINT_CATEGORY: ${HOUSEHOLD_JOINT_CATEGORY:-}
+      HOUSEHOLD_JOINT_E2E_PASSWORD: ${HOUSEHOLD_JOINT_E2E_PASSWORD:-}
       # Up's feed, imported from what up-fetch wrote to /data/feeds. The
       # job is never given an Up token, as up-fetch is never given
       # HOUSEHOLD_TOKEN (validate.sh holds both).
@@ -140,6 +154,8 @@ services:
       HOUSEHOLD_A_UP_SINCE: ${HOUSEHOLD_A_UP_SINCE:-}
       HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
       HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
+      HOUSEHOLD_JOINT_UP_ACCOUNTS: ${HOUSEHOLD_JOINT_UP_ACCOUNTS:-}
+      HOUSEHOLD_JOINT_UP_SINCE: ${HOUSEHOLD_JOINT_UP_SINCE:-}
     volumes:
       # The API's copy of each budget, the job's lock, and the Up feed's
       # files in feeds/, kept between runs so a run downloads only what
@@ -150,6 +166,9 @@ services:
       - ../config/static/household:/config:ro
     networks:
       - apps
+    # The server by its fixed address on apps, which no name service gives.
+    extra_hosts:
+      - "actual:172.29.3.10"
     depends_on:
       actual:
         condition: service_healthy
@@ -191,6 +210,9 @@ services:
       HOUSEHOLD_B_UP_TOKEN: ${HOUSEHOLD_B_UP_TOKEN:-}
       HOUSEHOLD_B_UP_ACCOUNTS: ${HOUSEHOLD_B_UP_ACCOUNTS:-}
       HOUSEHOLD_B_UP_SINCE: ${HOUSEHOLD_B_UP_SINCE:-}
+      # The joint accounts, such as 2Up, read with either partner's token.
+      HOUSEHOLD_JOINT_UP_ACCOUNTS: ${HOUSEHOLD_JOINT_UP_ACCOUNTS:-}
+      HOUSEHOLD_JOINT_UP_SINCE: ${HOUSEHOLD_JOINT_UP_SINCE:-}
     volumes:
       - ${CONFIG_ROOT}/household/feeds:/feeds
     networks:

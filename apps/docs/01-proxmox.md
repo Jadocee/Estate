@@ -2,7 +2,7 @@
 
 The stack runs in a VM on the Proxmox host, not in a container on it and not
 on the host itself. The VM has its own kernel, so its nftables table and its
-Docker daemon are its own: a mistake in either cannot touch the hypervisor or
+containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_APPS_HOST` that answers the Pi alone") is literally true of it.
 
@@ -50,7 +50,7 @@ systemctl start qemu-guest-agent
 ```
 
 Those clone the repository and run `make setup`, whose first step installs
-the rest, Docker included (docs/02-install.md, section 1).
+the rest, Podman included (docs/02-install.md, section 1).
 
 Give the VM a fixed address (`VM_APPS_HOST`, `192.168.0.21` in the examples)
 outside the router's DHCP pool. The gateway expects it there (its `.env`
@@ -74,7 +74,7 @@ Measured on the stack with every profile on, after a minute's idle
 | ConvertX | 27 MiB | 113 MiB for six documents through LibreOffice, one at a time (182 MiB two at a time). 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes. Each with its page cache and `/tmp` |
 | CyberChef, IT-Tools, BentoPDF | 5, 5 and 3 MiB | each serves files. The work is in the browser |
 
-So the core needs little: 2 GiB leaves Debian, Docker and the page cache
+So the core needs little: 2 GiB leaves Debian, Podman and the page cache
 their share. ConvertX is the exception. Its converters run in the container,
 LibreOffice, calibre and ffmpeg each taking hundreds of megabytes, one file
 at a time, and its `/tmp` is a tmpfs of up to 512 MiB, held in memory. Give
@@ -89,9 +89,10 @@ BentoPDF 1.39 GB (upstream's is 736 MB, with the engines and fonts it serves
 itself), IT-Tools 565 MB with My IP's data, and CyberChef about 185 MB.
 PrivateBin takes 215 MB, changedetection.io 1.66 GB, and ConvertX 5.59 GB on
 its own. Building BentoPDF's keeps some 0.6 GB of npm's packages, its fonts
-and its working copy in Docker's build cache, which `docker builder prune`
-frees and the next build takes back. An image a pin moved away from stays on
-the disk until removed (docs/05-operations.md). ConvertX also keeps each
+and its working copy in the build's cached layers, which
+`../tools/stack.sh . podman image prune -a` frees with the stack up, and the
+next build takes back. An image a pin moved away from stays on the disk
+until removed the same way (docs/05-operations.md). ConvertX also keeps each
 upload and its result in `CONFIG_ROOT/convertx` for a day, so a few large
 videos converted at once take gigabytes there. `df -h /` shows what is left.
 
@@ -212,7 +213,7 @@ is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
 If you did, the Proxmox console (the VM's Console tab) needs no network at all:
 
 ```bash
-nft delete table inet apps       # Docker's own tables are untouched
+nft delete table inet apps       # the containers' own rules are untouched
 ```
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
@@ -225,9 +226,9 @@ again, as section 6 says.
 ## 6. Proxmox's firewall around the VM
 
 table inet apps is written by root on this VM, so whoever takes root here can
-rewrite it, and Docker's rules with it. Proxmox can hold a second firewall at
-the VM's network device, outside the VM, where nothing the VM runs reaches.
-`make proxmox-firewall` prints it from `.env`:
+rewrite it, and the account's namespace with it. Proxmox can hold a second
+firewall at the VM's network device, outside the VM, where nothing the VM
+runs reaches. `make proxmox-firewall` prints it from `.env`:
 
 - **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
   `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.

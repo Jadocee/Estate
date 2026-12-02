@@ -1,9 +1,9 @@
 #!/bin/sh
 # Renders config/templates/<tree>/**/*.tmpl into <OUT>/<tree>/...
 #
-# Runs unchanged in the config-render container on every `docker compose up`
-# and on the host from firewall.sh and validate.sh, so the list of variables a
-# template may use exists in exactly one place.
+# Runs unchanged in the config-render container whenever a unit that reads
+# its output starts, and on the host from firewall.sh and validate.sh, so the
+# list of variables a template may use exists in exactly one place.
 #
 # Two guards, both evaluated against COMPOSE_PROFILES:
 #   '# profile: NAME' on a template's first line renders the whole file only
@@ -14,17 +14,20 @@ set -eu
 
 SRC="${RENDER_SRC:-/templates}"
 OUT="${RENDER_OUT:-/out}"
-TREES="${RENDER_TREES:-decluttarr unpackerr janitorr}"
+TREES="${RENDER_TREES:-decluttarr unpackerr janitorr slskd soularr}"
 
 # Adding a ${VAR} to a template requires adding it here, and to the
 # config-render environment in stacks/automation.yaml if a container-side tree
 # uses it. validate.sh fails when either drifts.
 VARS='LAN_IF PI_LAN_IP ADMIN_SUBNET DNS_SERVERS VPN_ENDPOINT_PORT
 SONARR_API_KEY RADARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY
-QBITTORRENT_USER QBITTORRENT_PASSWORD
+QBITTORRENT_API_KEY
 DECLUTTARR_TEST_RUN JANITORR_DRY_RUN
 JELLYFIN_API_KEY SEERR_API_KEY JELLYSTAT_API_KEY
-JANITORR_JELLYFIN_USER JANITORR_JELLYFIN_PASSWORD'
+JANITORR_JELLYFIN_USER JANITORR_JELLYFIN_PASSWORD
+ARR_USER ARR_PASSWORD
+SLSKD_API_KEY SLSKD_SOULSEEK_USERNAME SLSKD_SOULSEEK_PASSWORD
+SABNZBD_API_KEY'
 
 profiles=",$(printf '%s' "${COMPOSE_PROFILES:-}" | tr -d ' '),"
 enabled() { case "${profiles}" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }

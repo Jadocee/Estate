@@ -10,7 +10,7 @@
 # bare NAME line as NAME=NAME.
 load_env() {
   local file="${1:?load_env needs a path}" line key value
-  [[ -f "${file}" ]] || { echo "Missing ${file} - copy .env.example" >&2; exit 1; }
+  [[ -f "${file}" ]] || { echo "Missing ${file}: copy .env.example" >&2; exit 1; }
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
     [[ "${line}" == *=* ]] || continue
@@ -21,24 +21,87 @@ load_env() {
   done < "${file}"
 }
 
+# Sets KEY to VALUE in an env file, in place of its line or after the rest.
+# The value reaches python through the environment, which /proc shows to this
+# account and root alone, never as an argument, which every local account
+# could read while python ran. The file is replaced whole by a rename, keeping
+# its owner and mode, so a reader sees it before or after and never half
+# written. A value holding a line break is refused: .env holds one a line.
+#   env_put FILE KEY VALUE
+env_put() {
+  PUT_VALUE="$3" python3 -I - "$1" "$2" <<'PUT'
+import os, re, sys
+path, key = sys.argv[1:3]
+value = os.environ["PUT_VALUE"]
+if "\n" in value or "\r" in value:
+    sys.exit("%s's value holds a line break, which .env cannot hold" % key)
+st = os.stat(path)
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+line = key + "=" + value
+text, n = re.subn(r"(?m)^" + re.escape(key) + r"=.*$", lambda m: line, text, count=1)
+if not n:
+    text = text.rstrip("\n") + "\n" + line + "\n"
+part = "%s.%d.tmp" % (path, os.getpid())
+fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(text)
+if os.geteuid() == 0:
+    os.chown(part, st.st_uid, st.st_gid)
+os.chmod(part, st.st_mode & 0o7777)
+os.replace(part, path)
+PUT
+}
+
 # Every substitution goes through scripts/render.sh, so firewall.sh and
 # validate.sh cannot drift apart on what a variable means. Renders the named
 # trees of config/templates into OUT. Exits non-zero when a template does not
-# render, render.sh having said which and why.
+# render, render.sh having said which and why. PERSONAL_PORTS, the ports the
+# firewall admits the Pi to, comes from the stacks themselves.
 #   render_trees ROOT OUT TREE...
 render_trees() {
-  local root="${1:?}" out="${2:?}"
+  local root="${1:?}" out="${2:?}" ports
   shift 2
-  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" \
+  ports="$(published_ports)" || return 1
+  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" PERSONAL_PORTS="${ports}" \
     sh "${root}/scripts/render.sh"
+}
+
+# The stacks run rootless, as the account PUID names, in its own session:
+# each service a unit Quadlet makes from the one tools/quadlet.py renders,
+# its environment kept apart, and each unit with a network applying
+# STACK_NETNS_NFT inside the account's network namespace as it starts
+# (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT=personal STACK_ROOTLESS=1 STACK_ACCOUNT=personal STACK_ENV_DIR=/etc/selfhost-personal/env
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_NETNS_NFT=/etc/selfhost-personal/netns.nft
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
+
+# The TCP ports the stacks publish, comma-separated, from the model with
+# COMPOSE_PROFILES as .env has it. Rootless Podman's published ports are the
+# account's own listeners, so the Pi meets them in the input chain, and the
+# firewall admits it to these and to nothing else.
+published_ports() {
+  python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json | python3 -I -c '
+import json, sys
+m = json.load(sys.stdin)
+ports = sorted({int(p["published"]) for s in m["services"].values() for p in s.get("ports") or []
+                if p.get("protocol", "tcp") == "tcp" and p.get("published")})
+print(", ".join(map(str, ports)))'
 }
 
 # The address space of the stack's own networks, every PERSONAL_NETWORKS
 # subnet inside it. One VM's kernel holds it, so it may repeat another VM's.
 # 172.29.0.0/16 keeps it apart from the media VM's 172.30.0.0/16 all the
 # same, so that an address read in a log or a rule says which VM it is. No LAN
-# address may fall inside it: Docker would route that address to a bridge
-# rather than to the LAN.
+# address may fall inside it: the account's namespace would route that
+# address to a bridge rather than to the LAN.
 # shellcheck disable=SC2034  # read by validate.sh
 PERSONAL_RANGE=172.29.0.0/16
 
@@ -54,15 +117,15 @@ firewall_values() {
   PERSONAL_RANGE="${PERSONAL_RANGE}" python3 - <<'FWPY'
 import ipaddress, os, re
 env, out = os.environ, []
-docker_range = ipaddress.ip_network(env["PERSONAL_RANGE"])
+container_range = ipaddress.ip_network(env["PERSONAL_RANGE"])
 def address(name, value, shown):
     try:
         a = ipaddress.IPv4Address(value)
     except ValueError:
         out.append(f"{shown} is not an IPv4 address")
         return
-    if a in docker_range:
-        out.append(f"{name} {a} is inside {docker_range}, the stack's container networks")
+    if a in container_range:
+        out.append(f"{name} {a} is inside {container_range}, the stack's container networks")
     if not a.is_private:
         out.append(f"{name} {a} is not a private address")
     elif a.is_unspecified or a.is_loopback or a.is_link_local or a.is_reserved:
@@ -75,7 +138,7 @@ for s in env.get("DNS_SERVERS", "").split(","):
 try:
     admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
     if admin.prefixlen < 24:
-        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24: SSH would be open to most of the LAN")
 except ValueError:
     out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
 print("\n".join(out))
@@ -175,27 +238,37 @@ backup_lock() {
 }
 
 # The declared networks: name | subnet | dynamic range | internal | bridge |
-# icc.
+# icc. Each is made in the account's Podman, so its bridge is in the
+# account's network namespace, not the VM's.
 #
-# The bridge name is pinned because the firewall accepts and drops container
-# traffic by interface name, and Docker's generated br-<hash> changes whenever
-# a network is recreated. The dynamic range leaves the bottom of each subnet
-# for fixed addresses, so no container Docker addresses itself can inherit
-# one (PERSONAL_FIXED below). Names stay under 15 characters, the kernel's
-# limit: personal-ingress would be 16, hence the pers- prefix.
+# The bridge name is pinned because the table inside that namespace
+# (config/templates/nftables/personal-netns.nft.tmpl) accepts and drops
+# container traffic by interface name, and Podman's own podman<n> follows the
+# order networks are made in. The dynamic range leaves the bottom of each
+# subnet for fixed addresses, so no container Podman addresses itself can
+# inherit one (PERSONAL_FIXED and PERSONAL_NAMED below). Names stay under 15
+# characters, the kernel's limit: personal-ingress would be 16, hence the
+# pers- prefix.
+#
+# None has a name service of its own. Podman's, aardvark-dns, would answer
+# every lookup itself, from its own address, where the firewall cannot tell
+# one container's from another's, and on an internal network it answers
+# every name outside it as one that does not exist, Monica's mail server and
+# Ghostfolio's quotes among them. So each container asks DNS_SERVERS from its
+# own address, which the namespace's table admits per network and address,
+# and an app finds its backend by the backend's fixed address, named in its
+# extra_hosts (PERSONAL_NAMED below).
 #
 # icc false is for the two networks that reach out of the VM, where nothing
 # needs its neighbour: each container there talks to the Pi, the internet or
 # its own backend network, never to the next app. Wallos serves php-fpm on
 # 9000 to anything beside it, and a compromised linkding would otherwise be
-# one hop from it. host-prep.sh creates such a network with
-# com.docker.network.bridge.enable_icc=false, and table inet personal drops
-# the bridge's traffic to itself as well, so the rule outlives a network
-# recreated by hand without the option. The internal networks keep icc on:
-# each joins an app to its own database or to the job that reads it.
+# one hop from it. Podman has no such option, so the namespace's table drops
+# the bridge's traffic to itself. The internal networks keep icc on: each
+# joins an app to its own database or to the job that reads it.
 #
-# validate.sh compares this list with the stacks, with each network Docker
-# holds and with the firewall template. smoke.sh probes each by its class.
+# validate.sh compares this list with the stacks, with each network Podman
+# holds and with both firewall templates. smoke.sh probes each by its class.
 # shellcheck disable=SC2034  # read by every script that sources this file
 PERSONAL_NETWORKS=(
   "personal_direct|172.29.1.0/24|172.29.1.128/25|false|pers-direct|false"
@@ -204,6 +277,7 @@ PERSONAL_NETWORKS=(
   "personal_folio|172.29.4.0/24|172.29.4.128/25|true|pers-folio|true"
   "personal_people|172.29.5.0/24|172.29.5.128/25|true|pers-people|true"
   "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
+  "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
 )
 
 # The fixed addresses: service | network | address. Each is below its
@@ -216,9 +290,9 @@ PERSONAL_NETWORKS=(
 #   monica, monica-scheduler               their mail, SMTP submission on
 #                                          465 and 587 and the DNS to find
 #                                          the server
-# validate.sh ties this list to the stacks and to the template both ways. An
-# address the template names that no service fixes is an exception waiting
-# for whichever container gets it next.
+# validate.sh ties this list to the stacks and to the namespace's template
+# both ways. An address the template names that no service fixes is an
+# exception waiting for whichever container gets it next.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
 PERSONAL_FIXED=(
   "actual|personal_ingress|172.29.2.10"
@@ -229,17 +303,35 @@ PERSONAL_FIXED=(
   "monica-scheduler|personal_ingress|172.29.2.15"
 )
 
+# The backends, fixed below their networks' dynamic ranges so that each app
+# finds its own by address, with no name service: service | network |
+# address. Each app that uses one names it in its extra_hosts, as the stack
+# names it. They key no exception in the firewall, which names none of them.
+# validate.sh ties this list to the stacks, and each extra_hosts entry to it.
+# shellcheck disable=SC2034  # read by validate.sh
+PERSONAL_NAMED=(
+  "actual|personal_apps|172.29.3.10"
+  "ghostfolio-db|personal_folio|172.29.4.10"
+  "ghostfolio-cache|personal_folio|172.29.4.11"
+  "monica-db|personal_people|172.29.5.10"
+  "opengym-api|personal_gym|172.29.6.10"
+  "inbox-zero-db|personal_inbox|172.29.7.10"
+  "inbox-zero-cache|personal_inbox|172.29.7.11"
+  "inbox-zero-kv|personal_inbox|172.29.7.12"
+  "inbox-zero|personal_inbox|172.29.7.13"
+)
+
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="people gym jobs"
+KNOWN_PROFILES="people gym inbox jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
-# that scripts/household.sh and its timer run with `docker compose --profile
-# jobs run --rm`. validate.sh refuses one in COMPOSE_PROFILES, where `up`
-# would start the job with no subcommand and `up --wait` would fail on it
-# exiting.
+# that scripts/household.sh and its timer run once each time, as the
+# account, with tools/podman.sh's stack_run. validate.sh refuses one in
+# COMPOSE_PROFILES, where `up` would render the job a unit of its own, start
+# it with no subcommand, and wait in vain for it to stay up.
 # shellcheck disable=SC2034  # read by validate.sh
 RUN_ONLY_PROFILES="jobs"
 
@@ -248,49 +340,52 @@ RUN_ONLY_PROFILES="jobs"
 # A database server whose profile is on, or that has none, and that is not
 # running fails the backup: its data directory is excluded from the archive,
 # so the archive would hold nothing of it. Postgres trusts its own socket.
-# MariaDB's password is read inside its container, from the environment
-# Compose gave it, so it never reaches a command line on the host.
+# MariaDB's password is read inside its container, from the environment its
+# unit gave it, so it never reaches a command line on the host.
 # shellcheck disable=SC2034  # read by backup.sh and restore.sh
 PERSONAL_DATABASES=(
   "personal-ghostfolio-db|postgres|ghostfolio|ghostfolio|ghostfolio|"
   "personal-monica-db|mariadb|monica|monica|monica|people"
+  "personal-inbox-zero-db|postgres|inboxzero|inboxzero|inbox-zero|inbox"
 )
 
-# The trees every container expects to find, owned by PUID:PGID. A bind-mount
-# source that does not exist is created by Docker as root, which the
-# containers then cannot write. Each database's data directory is here too:
+# The trees every container expects to find, owned by PUID:PGID. Podman
+# refuses a bind-mount source that does not exist, so host-prep.sh makes
+# each. Each database's data directory is here too:
 # it is dumped, never archived, so after a restore only host-prep.sh makes it
 # again, and a database running as PUID cannot initialise one root owns.
-# Prints one absolute path per line, a parent before what it holds.
+# Prints one absolute path per line, a parent before what it holds. Inbox
+# Zero's only while its profile is on: an install of its own makes nothing
+# while it is off. validate.sh asks with every profile on.
 personal_dirs() {
   local app
-  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica-db opengym household household/feeds; do
+  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica monica/app monica/app/public monica-db \
+             opengym household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
+  if profile_on inbox; then printf '%s\n' "${CONFIG_ROOT}/inbox-zero-db"; fi
 }
 
-# The trees an image's own account owns rather than PUID:PGID: dir under
-# CONFIG_ROOT | uid:gid. Kept apart from personal_dirs, whose owner a restore
-# and host-prep.sh impose, because handing these to PUID locks their
-# container out of its own state until it next starts, or for good:
-#   linkding   its bootstrap, run as root, chowns its data to www-data (33)
-#              at every start, and uWSGI and the task worker then write as
-#              33. The image reads no PUID (bootstrap.sh at 1.47.0)
-#   monica     runs as 33 from the start: its entrypoint chowns storage to
-#              www-data under set -e, which fails as any other account
-#              (entrypoint.sh in monica:4.1.2-apache). app/public is bound
-#              read-only over public/storage, where the image's storage:link
-#              symlink would point, so it must exist before the first start
-# host-prep.sh creates each at 0750 with this owner, a parent before what it
-# holds. A restore puts every file back with the owner it was archived with
-# (tar --same-owner, and OWNERS for the SQLite snapshots), never a chown to
-# PUID, then runs host-prep.sh, which puts each of these tops back.
+# The trees a container writes as an account other than the one it runs
+# as, so as an ID other than PUID:PGID on the VM: dir under CONFIG_ROOT |
+# uid:gid as the container sees them. Kept apart from personal_dirs, whose
+# owner a restore and host-prep.sh impose, because handing these to PUID
+# would lock their container out of its own state:
+#   linkding   runs as root, which rootless Podman makes the stack's account
+#              outside the container, and its bootstrap chowns its data to
+#              www-data (33) at every start, as which uWSGI and the task
+#              worker then write. The image reads no PUID (bootstrap.sh at
+#              1.47.0), and its 33 is the account's subordinate ID 32 above
+#              its first on the VM (tools/podman.sh, stack_mapped_id)
+# Monica runs as 33 from the start, which keep-id makes the stack's own
+# account, so its trees are personal_dirs' like the rest. host-prep.sh
+# creates each at 0750 with the VM's owner, a parent before what it holds. A
+# restore puts every file back with the owner it was archived with (tar
+# --same-owner, and OWNERS for the SQLite snapshots), never a chown to PUID,
+# then runs host-prep.sh, which puts each of these tops back.
 # shellcheck disable=SC2034  # read by host-prep.sh and validate.sh
 PERSONAL_IMAGE_OWNED=(
   "linkding|33:33"
-  "monica|33:33"
-  "monica/app|33:33"
-  "monica/app/public|33:33"
 )
 
 # Whether a Compose profile is in COMPOSE_PROFILES, as Compose would read it.

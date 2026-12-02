@@ -9,7 +9,8 @@
 # cscli runs inside gw-crowdsec on the credentials CrowdSec already holds, and
 # what leaves it is counts, scenarios and source addresses, none of them a key.
 #
-#   crowdsec-summary.sh          write the summary from CrowdSec as it is now
+#   crowdsec-summary.sh          write the summary from CrowdSec as it is now,
+#                                and tell ALERT_URL of a ban the agent made
 #   crowdsec-summary.sh --seed   write a placeholder where there is no summary
 #                                yet. Homepage serves only the files its public
 #                                directory held when it started, and answers
@@ -29,6 +30,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "${ROOT}/scripts/lib.sh"
 
 require_root
+load_env "${ROOT}/.env"
 
 MODE=summary
 case "${1:-}" in
@@ -139,11 +141,113 @@ trap 'rm -rf "${work}"' EXIT
 # Bounded, as everything a timer runs here is, and fed no terminal. The last
 # day's alerts carry their source and kind, and simulated ones are included,
 # flagged. The metrics carry the active decisions by origin.
-if ! timeout 60 docker exec gw-crowdsec cscli alerts list -o json -l 0 --since 24h \
+if ! timeout 60 podman exec gw-crowdsec cscli alerts list -o json -l 0 --since 24h \
        </dev/null >"${work}/alerts.json" 2>"${work}/err" ||
-   ! timeout 60 docker exec gw-crowdsec cscli metrics show decisions -o json \
+   ! timeout 60 podman exec gw-crowdsec cscli metrics show decisions -o json \
        </dev/null >"${work}/metrics.json" 2>>"${work}/err"; then
   echo "CrowdSec could not be read, so the summary stays as it was: $(tail -n 1 "${work}/err")" >&2
   exit 1
 fi
 python3 -I -c "${SUMMARY_PY}" summary "${FILE}" "${work}/alerts.json" "${work}/metrics.json"
+
+# A ban the agent made itself is told to ALERT_URL, when it is set, at the
+# first run that sees it. Nothing outside the house reaches Traefik, so one is
+# a DMZ host, or a container of the Pi's whose address left the whitelist, cut
+# off from everything through the Pi until it ends, its four hours by the
+# image's profile. The message gives the kind of source, the scenario and how
+# long, never the address: alert.sh sends no address to a notification service
+# either. The alerts told are kept in STATE, those of the last day alone, and
+# one whose sending fails is tried again at the next run.
+STATE=/var/lib/gateway-alert/crowdsec-bans.json
+[[ -n "${ALERT_URL:-}" ]] || exit 0
+mkdir -p "${STATE%/*}"
+told="$(python3 -I - "${work}/alerts.json" "${STATE}" "${work}/told.json" <<'TOLD'
+import ipaddress, json, os, re, sys
+
+alerts_path, state_path, out_path = sys.argv[1:4]
+alerts = json.load(open(alerts_path)) or []
+try:
+    told = {str(i) for i in json.load(open(state_path))}
+except (OSError, ValueError, TypeError):
+    told = set()
+elsewhere = {"cscli", "console", "capi", "papi", "lists"}
+
+
+def nets(*keys):
+    found = []
+    for key in keys:
+        try:
+            found.append(ipaddress.ip_network(os.environ.get(key) or "", strict=False))
+        except ValueError:
+            pass
+    return found
+
+
+dmz, pi, home = nets("DMZ_SUBNET"), nets("DOCKER_SUBNET"), nets("LAN_SUBNET", "WG_SUBNET")
+
+
+def kind(value):
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return "A source"
+    if any(ip in n for n in dmz):
+        return "A DMZ host"
+    if any(ip in n for n in pi):
+        return "One of the Pi's containers"
+    if any(ip in n for n in home):
+        return "A device at home"
+    return "An address outside the house" if ip.is_global else "A private address outside the house's ranges"
+
+
+def length(text):
+    parts = dict((u, float(n)) for n, u in re.findall(r"([\d.]+)([hms])", str(text or "")))
+    minutes = round(parts.get("h", 0) * 60 + parts.get("m", 0) + parts.get("s", 0) / 60)
+    if minutes <= 0:
+        return "a moment"
+    hours, rest = divmod(minutes, 60)
+    return " ".join(x for x in ("%dh" % hours if hours else "", "%dm" % rest if rest else "") if x)
+
+
+current, new = set(), []
+for a in alerts:
+    if (a.get("kind") or "crowdsec") in elsewhere or a.get("simulated"):
+        continue
+    bans = [d for d in a.get("decisions") or [] if d.get("type") == "ban" and d.get("origin") == "crowdsec"]
+    if not bans:
+        continue
+    aid = str(a.get("id"))
+    current.add(aid)
+    if aid in told:
+        continue
+    source = a.get("source") or {}
+    scenario = str(a.get("scenario") or "unnamed")
+    scenario = scenario.split("/", 1)[1] if scenario.startswith("crowdsecurity/") else scenario
+    new.append((aid, "%s, banned for %s by %s." % (kind(source.get("ip") or source.get("value") or ""), length(bans[0].get("duration")), scenario)))
+with open(out_path, "w") as f:
+    json.dump(sorted((told & current) | {aid for aid, _ in new}), f)
+if new:
+    print("CrowdSec banned %d source%s" % (len(new), "" if len(new) == 1 else "s"))
+    for _, line in new[:5]:
+        print(line)
+    if len(new) > 5:
+        print("And %d more." % (len(new) - 5))
+TOLD
+)"
+if [[ -z "${told}" ]]; then
+  install -m 0600 "${work}/told.json" "${STATE}"
+  exit 0
+fi
+title="${told%%$'\n'*}"
+body="$(printf '%s\n\n%s\n' "${told#*$'\n'}" "Until a ban ends, nothing reaches its source through the Pi, nor it anything, DNS included. On the Pi, make decisions lists them, and make unban IP=<address> lifts one.")"
+# The URL goes in on stdin rather than argv, as alert.sh sends it.
+if printf 'url = "%s"\n' "${ALERT_URL}" |
+   curl -K - --silent --show-error --fail --max-time 20 \
+        -H "Title: gateway: ${title}" -H "Priority: high" -H "Tags: shield" \
+        -d "${body}" >/dev/null; then
+  install -m 0600 "${work}/told.json" "${STATE}"
+  logger -t gateway-alert "told ALERT_URL: ${title}"
+else
+  logger -t gateway-alert "FAILED to tell ALERT_URL: ${title}, tried again at the next run"
+  exit 1
+fi

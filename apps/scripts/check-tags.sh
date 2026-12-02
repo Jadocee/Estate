@@ -11,7 +11,7 @@
 # longest word in the tag, which in a commit is a run of hex letters ('cd'),
 # so only tags whose commits happened to hold it were seen, and the commit's
 # letters, kept in the pin's shape, left no tag in it, so the newest of those
-# few in another shape was named - 2026.10.2-19ffbcd30, with 2026.10.9 out
+# few in another shape was named: 2026.10.2-19ffbcd30, with 2026.10.9 out
 # (tried 2026-10-09). A year's turn in IT-Tools' was marked as a major one.
 # A dated pin's list is asked for unfiltered.
 #
@@ -465,7 +465,7 @@ for image in (l.strip() for l in sys.stdin):
     short, pinned = parts(image)
     if "${" in image or "@" in image:
         say("  ?  %-52s not a plain tag, not checked" % image)
-        record(short, image, pinned, "unverified", note="not a plain tag - not checked")
+        record(short, image, pinned, "unverified", note="not a plain tag, so not checked")
         behind += 1
         continue
     registry, _, rest = image.partition("/")
@@ -558,7 +558,7 @@ for image in (l.strip() for l in sys.stdin):
     newest, how = tag, "newer"
     if (newer or cross) and registry == "ghcr.io":
         # A newer version must also be a newer image. Relics that survive the
-        # filter above: qbittorrent 14.3.9, built in 2021 - fail this.
+        # filter above, qbittorrent 14.3.9 built in 2021 among them, fail this.
         try:
             newest = newest_built(repo, tag, newer[:10]) if newer else tag
             if newest == tag and cross:

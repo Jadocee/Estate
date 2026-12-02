@@ -1,8 +1,10 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stack's units under root's Podman, through the estate's one tool for
+# them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages reload validate up down restart pull build update logs ps smoke heal \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags seeding plugins sso dashboard transcode \
+.PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding plugins sso dashboard transcode \
         tunnel-key
 
 help:
@@ -11,52 +13,54 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 	@./scripts/setup.sh --reload
 
-validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
+validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariants
 	@./scripts/validate.sh
 
-up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables
-	@./scripts/homarr.sh --bootstrap
-	@./scripts/qui-account.sh
-	$(COMPOSE) up -d --remove-orphans
+up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
+	@sudo ./scripts/homarr.sh --bootstrap
+	@sudo ./scripts/qui-account.sh
+	$(STACK) up
 
 down: ## Stop the stack, keeping all state
-	$(COMPOSE) down
+	$(STACK) down
 
-# Recreating gluetun recreates its namespace members through depends_on
-# restart: true, so the whole namespace moves together.
+# Restarting gluetun restarts its namespace members, whose units require
+# its, so the whole namespace moves together.
 restart: tunnel-key ## Recreate every container
-	@./scripts/homarr.sh --bootstrap
-	@./scripts/qui-account.sh
-	$(COMPOSE) up -d --force-recreate --remove-orphans
+	@sudo ./scripts/homarr.sh --bootstrap
+	@sudo ./scripts/qui-account.sh
+	$(STACK) install
+	$(STACK) restart
 
 pull: ## Pull the pinned images
-	$(COMPOSE) pull
+	$(STACK) pull
 
 build: ## Pull the images made here (images/) from the estate's registry, or build them
-	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
+	@sudo ../tools/images.sh .
 
 update: validate tunnel-key pull build ## Pull and build, then recreate whatever changed
-	@./scripts/homarr.sh --bootstrap
-	@./scripts/qui-account.sh
-	$(COMPOSE) up -d --remove-orphans
+	@sudo ./scripts/homarr.sh --bootstrap
+	@sudo ./scripts/qui-account.sh
+	$(STACK) up
 
 # gluetun reads its key from the file host-prep.sh writes, which the host step
-# of make setup and make reload writes and these targets skip. Missing, Compose
-# would remove gluetun and fail to create the next, the tunnel down until then.
+# of make setup and make reload writes and these targets skip. Missing, Podman
+# would fail to create gluetun, the tunnel down until then.
 tunnel-key:
 	@test -f /etc/selfhost-media/wireguard_private_key || { echo "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing: make reload writes it from .env" >&2; exit 1; }
+	@test -f /etc/selfhost-media/wireguard_preshared_key || { echo "/etc/selfhost-media/wireguard_preshared_key, gluetun's preshared key, empty without one, is missing: make reload writes it from .env" >&2; exit 1; }
 
-logs: ## Follow every container's logs
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow every container's logs in the journal
+	@$(STACK) logs
 
-ps: ## Service status and health
-	$(COMPOSE) ps
+ps: ## Each unit's state and its container's, health included
+	@$(STACK) ps
 
 smoke: ## Prove the running stack works and does not leak
 	@sudo ./scripts/smoke.sh
@@ -92,6 +96,9 @@ firewall-check: ## Compare the firewall loaded now and at the next boot with wha
 proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/pve/firewall/<vmid>.fw
 	@./scripts/proxmox-firewall.sh
 
+downloads: ## Converge the download side's wiring to config/static/downloads/downloads.yaml (CHECK=1 compares only)
+	@./scripts/downloads.sh $(if $(filter 1,$(CHECK)),--check)
+
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
 
@@ -102,10 +109,19 @@ sso: ## Install and converge Jellyfin's sign-in through Authentik
 	@sudo ./scripts/jellyfin-sso.sh
 
 dashboard: ## Converge Homarr on config/static/homarr/dashboard.yaml
-	@./scripts/homarr.sh
+	@sudo ./scripts/homarr.sh
 
 transcode: ## Prove the NVIDIA card inside Jellyfin, then transcode on it
-	@./scripts/jellyfin-transcode.sh
+	@sudo ./scripts/jellyfin-transcode.sh
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh).
+purge: ## Stop, then remove what the install made, CONFIG_ROOT included, keeping .env and the backups (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data back (FROM=archive, NO_BACKUP=1, YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(RESTORE)),--restore) $(if $(FROM),--from $(FROM)) \
+	  $(if $(filter 1,$(NO_BACKUP)),--no-backup) $(if $(filter 1,$(YES)),--yes)

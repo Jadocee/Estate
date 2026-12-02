@@ -9,6 +9,15 @@ color: slate
 headerStyle: clean
 statusStyle: dot
 target: _blank
+# The panes of a row share one height, so the liquid glass of custom.css
+# reads as one grid rather than steps.
+useEqualHeights: true
+# Type anywhere to find a tool, by its name or what it is for. No search
+# provider is set, so nothing typed leaves the page, and no address typed is
+# offered as one to visit.
+quicklaunch:
+  searchDescriptions: true
+  hideVisitURL: true
 # Off, a page load asks api.github.com for Homepage's releases, at most every
 # five minutes. make check-tags does that on demand.
 hideVersion: true

@@ -23,7 +23,7 @@ runs cannot differ.
 | Unit | When | What |
 |---|---|---|
 | `renovate-run.timer` | Monday 04:47 in Sydney, in either season | `scripts/run.sh`: one run of Renovate's container, from `compose.yaml`'s image, removed when it ends |
-| `renovate-smoke.timer` | daily at 06:15 | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
+| `renovate-smoke.timer` | daily at 06:15, `TZ`'s time ([the estate's section 6](../AGENTS.md)) | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
 | `renovate-health.timer` | every five minutes | `../tools/host-health.sh`, as on every host |
 
 Each reports its failure to `ALERT_URL` through `scripts/alert.sh`. The
@@ -41,7 +41,7 @@ flowchart LR
   subgraph VM["the Renovate VM, VM_RENOVATE_HOST"]
     direction LR
     TIMER["renovate-run.timer<br/>Monday 04:47, Sydney"] --> RUN["scripts/run.sh<br/>the token from .env"]
-    RUN --> C["Renovate's container<br/>docker0, no capability"]
+    RUN --> C["Renovate's container<br/>rootless, through pasta, no capability"]
   end
 
   C -->|"53"| DNS(["DNS_SERVERS"])
@@ -57,7 +57,7 @@ as an account that can sudo:
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set renovate tools
 cd /opt/selfhost/renovate
 cp .env.example .env && chmod 600 .env
@@ -87,7 +87,7 @@ config/templates/nftables/    table inet renovate
 scripts/
   setup.sh                    the install order, and the only place it exists
   run.sh                      one run, here and in the workflow alike
-  host-prep.sh                Docker's daemon.json and the OS baseline
+  host-prep.sh                the rootless account, its Podman settings and the OS baseline
   firewall.sh                 renders, applies and keeps table inet renovate
   proxmox-firewall.sh         prints Proxmox's file around the VM
   schedule.sh                 the three timers and the alert handler

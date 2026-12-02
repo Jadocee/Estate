@@ -6,9 +6,9 @@
 # applies, on every run, what can change in place: the host and port peers are
 # told to dial, the port wg0 listens on, and the DNS server peers are given. It
 # also sets two values that have no INIT_* variable, whose database defaults
-# would otherwise stand: masquerade device eth0 - on a Pi whose LAN interface is
-# not eth0, peer traffic is then never source-NATed and reaches nothing, and
-# peer keepalive 0.
+# would otherwise stand: masquerade device eth0, with which, on a Pi whose LAN
+# interface is not eth0, peer traffic is never source-NATed and reaches
+# nothing, and peer keepalive 0.
 #
 # The tunnel's CIDR is compared, and changed only with --renumber: wg-easy then
 # gives every peer a new address, which breaks every configuration imported
@@ -48,6 +48,8 @@ case "${1:-}" in
   "") ;;
   *) echo "Usage: $0 [--check | --check-password | --renumber]" >&2; exit 1 ;;
 esac
+# Root: wg-easy's container and its volume are root's Podman's.
+require_root
 
 KEEPALIVE=25
 : "${WG_ADMIN_PASSWORD:?WG_ADMIN_PASSWORD must be set in .env}"
@@ -61,20 +63,27 @@ KEEPALIVE=25
 # Compares wg-easy's database with .env, read-only: one line per value that
 # disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not, 3 when it
 # does not and admin has TOTP on, so a login would be refused, 4 when it cannot
-# be read, and 2 when it cannot be looked at from here: the volume is Docker's,
-# so reading it needs root, or a sudo that does not ask. Converging from a
-# terminal, sudo may ask: with TOTP on, this read is the only way a run can
-# succeed. Two of the lines are worse than drift: a setup_step other than 0
+# be read, and 2 when it cannot be looked at from here: the volume is root's
+# Podman's, so reading it needs root, or a sudo that does not ask. Converging
+# from a terminal, sudo may ask: with TOTP on, this read is the only way a run
+# can succeed. Two of the lines are worse than drift: a setup_step other than 0
 # means the wizard that creates the administrator for any anonymous caller is
 # open, and eth0 as the device on a Pi whose LAN is not eth0 means peers reach
-# nothing. Under --check, an admin account with a password and no TOTP is a
-# line too.
+# nothing. Under --check, an admin account with a password and no TOTP is a line
+# too.
 #
 # TOTP is read here, never inferred from the API: 15.5.0 answers a TOTP
 # account's Basic login with the same 401 "Session failed" as a wrong password
 # (server/utils/session.ts L102-108), so a refusal cannot tell the two apart.
 db_check() {
-  local db py
+  local db py live=""
+  # Under --check, the peers wg0 holds, as WireGuard reports them: each
+  # public key, and whether a preshared key is set, never the key itself.
+  if [[ "${MODE}" == check ]]; then
+    live="$(podman exec gw-wg-easy wg show wg0 preshared-keys 2>/dev/null |
+            awk 'NF == 2 {print $1, ($2 == "(none)" ? "none" : "set")}')" || live=""
+    [[ -n "${live}" ]] || live="unread"
+  fi
   if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
   if [[ ${EUID} -eq 0 ]]; then py=(python3)
   elif sudo -n true 2>/dev/null; then py=(sudo -n python3)
@@ -85,9 +94,9 @@ db_check() {
   else echo "reading the volume needs root. Re-run with sudo to check it"; return 2
   fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
-  "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
+  WG_LIVE="${live}" "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
       "${DOMAIN:-<DOMAIN>}" "${WG_ADMIN_SUBNET:-}" <<'WGPY'
-import ipaddress, json, sqlite3, sys
+import base64, binascii, ipaddress, json, os, sqlite3, sys
 db, mode, lan_if, subnet, port, host, dns, keepalive, domain, admin_subnet = sys.argv[1:11]
 try:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -103,6 +112,7 @@ try:
                        " where role = 1 and enabled and password is not null and not totp_verified").fetchall()
     totp = con.execute("select totp_verified from users_table where username = 'admin'").fetchone()
     clients = con.execute("select name, ipv4_address, server_allowed_ips, enabled from clients_table").fetchall()
+    keys = con.execute("select name, public_key, pre_shared_key, enabled from clients_table").fetchall()
 except (sqlite3.Error, TypeError) as exc:
     print(f"could not read {db}: {exc}")
     sys.exit(4)
@@ -114,32 +124,32 @@ out = []
 if step != 0 or users == 0:
     out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
 if dev != lan_if:
-    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN - {fix('Device in Admin > Interface, then Restart Interface there')}")
+    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN: {fix('Device in Admin > Interface, then Restart Interface there')}")
 if cidr != subnet:
     move = (f"put WG_SUBNET back to {cidr} in .env, or Change CIDR in Admin > Interface and Restart Interface there,"
             " which breaks every configuration imported so far") if totp else "make reload RENUMBER=1 moves every peer"
-    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet} - lan-only, CrowdSec and the firewall follow .env; {move}")
+    out.append(f"the tunnel is {cidr}, but WG_SUBNET is {subnet}: lan-only, CrowdSec and the firewall follow .env, so {move}")
 if str(iport) != port or str(uport) != port:
     pages = [p for p, off in (("Admin > Interface", str(iport) != port), ("Admin > Config", str(uport) != port)) if off]
-    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port} - {fix('Port in ' + ' and '.join(pages))}")
+    out.append(f"wg-easy listens on {iport} and hands peers {uport}, but WG_PORT is {port}: {fix('Port in ' + ' and '.join(pages))}")
 if uhost != host:
-    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host} - {fix('Host in Admin > Config')}")
+    out.append(f"peers are told to dial {uhost}, but WG_HOST is {host}: {fix('Host in Admin > Config')}")
 if json.loads(udns or "[]") != [dns]:
     out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; {fix('DNS in Admin > Config')}")
 if str(ka) != keepalive:
-    out.append(f"new peers get keepalive {ka}, not {keepalive} - {fix('Persistent Keepalive in Admin > Config')}")
+    out.append(f"new peers get keepalive {ka}, not {keepalive}: {fix('Persistent Keepalive in Admin > Config')}")
 # Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
 # seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
 if "ip6tables" in (post_up or ""):
     out.append("PostUp still carries an ip6tables masquerade: DISABLE_IPV6 was unset at some start. Wg-easy strips it as it"
-               " starts with DISABLE_IPV6 \"true\": docker compose up -d --force-recreate wg-easy. If it survives that, it was"
+               " starts with DISABLE_IPV6 \"true\": sudo ../tools/stack.sh . restart wg-easy. If it survives that, it was"
                " edited: delete it from PostUp and PostDown in Admin > Hooks")
 if mode == "check":
     for name, begun in bare:
         state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
         then = (", then change its password under Password there and leave WG_ADMIN_PASSWORD in .env as it is"
                 " (docs/01-install.md, Post-install, step 3)") if name == "admin" else ""
-        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host - "
+        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host: "
                    f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
                    f"and Enable Two Factor Authentication with a code from an authenticator app{then}")
 # A peer's server-side AllowedIPs are the sources wg0 accepts from it: its own
@@ -166,7 +176,7 @@ if mode == "check":
             notes.append(f"note  peer {name}'s Server Allowed IPs {', '.join(dead)} lie outside WG_SUBNET {wg_net}, and the "
                          f"firewall takes nothing else from wg0, so the site-to-site route they ask for carries nothing")
         if claims:
-            admins = " - WG_ADMIN_SUBNET's among them" if admin_net and any(
+            admins = ", WG_ADMIN_SUBNET's among them" if admin_net and any(
                 ipaddress.ip_network(c).overlaps(admin_net) for c in claims) else ""
             out.append(f"peer {name} is given Server Allowed IPs {', '.join(claims)} inside WG_SUBNET {wg_net}, so it can "
                        f"send as another peer{admins}: clear them on its page at https://vpn.{domain}")
@@ -179,6 +189,39 @@ if mode == "check":
     if admin_net is not None:
         notes.append(f"note  {len(held)} enabled peer(s) in WG_ADMIN_SUBNET {admin_net} reach chain-admin, behind "
                      f"Authentik: {', '.join(held) or 'none'}")
+    # Each peer's preshared key, which WireGuard mixes into every handshake
+    # (Noise IKpsk2): while it stays secret, a recording of the tunnel stays
+    # unreadable once Curve25519 falls to a quantum computer. wg-easy 15.5.0
+    # makes one per peer with wg genpsk and writes it into both ends
+    # (generateClientConfig, generateServerPeer). One missing, malformed or
+    # shared with another peer, or a peer wg0 holds that wg-easy does not
+    # list, added by hand through Hooks or wg set, is a tunnel without it.
+    owner = {}
+    for name, public, psk, enabled in keys:
+        try:
+            whole = len(base64.b64decode(psk or "", validate=True)) == 32
+        except (binascii.Error, ValueError):
+            whole = False
+        if not whole:
+            out.append(f"peer {name} has no preshared key of 32 bytes, so its tunnel rests on Curve25519 alone: delete it"
+                       f" and create it again at https://vpn.{domain}, which makes one, then import its new configuration")
+        elif psk in owner:
+            out.append(f"peers {owner[psk]} and {name} share one preshared key, so whoever holds either's configuration"
+                       f" holds the other's: delete {name} and create it again at https://vpn.{domain}")
+        owner.setdefault(psk, name)
+    live = os.environ.get("WG_LIVE", "")
+    if live == "unread":
+        notes.append("note  wg0's peers were NOT read from WireGuard (podman exec gw-wg-easy wg show wg0 failed), so the"
+                     " preshared keys in force are unverified")
+    else:
+        listed = {public for _, public, _, enabled in keys if enabled}
+        for line in live.splitlines():
+            public, state = line.split(" ", 1)
+            if state == "none":
+                out.append(f"wg0 holds peer {public[:8]}... with no preshared key, so its tunnel rests on Curve25519 alone")
+            if public not in listed:
+                out.append(f"wg0 holds peer {public[:8]}..., which wg-easy lists as no enabled peer: one added by hand,"
+                           " through Hooks or wg set, which nothing here manages")
 print("\n".join(notes + (out if out else ["CLEAN"])))
 sys.exit(0 if not out else 3 if totp else 1)
 WGPY
@@ -200,7 +243,7 @@ WGPY
 password_check() {
   local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how i open=0 unknown=0
   local -a labels=() pws=()
-  if ! cenv="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
+  if ! cenv="$(pm inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
     echo "could not read gw-wg-easy's environment: $(tr -s '\n' ' ' <<<"${cenv}" | sed 's/^ *//; s/ *$//')"
     return 4
   fi
@@ -234,10 +277,10 @@ password_check() {
     open=1
     if [[ "${labels[i]}" == WG_ADMIN_PASSWORD* ]]; then
       echo "${labels[i]} opens admin's account ${how}, and the next reload that recreates gw-wg-easy puts it in the container's environment," \
-           "where Dozzle and Vector can read it - change the password in wg-easy's UI once more, or set the line back to the value" \
+           "where Dozzle and Vector can read it: change the password in wg-easy's UI once more, or set the line back to the value" \
            "gw-wg-easy holds, and keep admin's password out of .env (docs/01-install.md, Post-install, step 3)"
     else
-      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how} - change the password" \
+      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how}: change the password" \
            "in wg-easy's UI under Account > Password, and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
     fi
   done
@@ -315,13 +358,15 @@ jstr()  { python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$1"; }
 plain() { python3 -c 'import json, sys; print(", ".join(json.loads(sys.argv[1])) or "none")' "$1"; }
 DNS_JSON="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "${PI_LAN_IP}")"
 
-# Which account refused decides the repair, and the container's log says which:
+# Which account refused decides the repair, and wg-easy's log says which:
 # 15.5.0 logs "Creating initial user" when INIT_* seeds the account, and "Setup
-# already done" when it starts on a database that already holds one.
+# already done" when it starts on a database that already holds one. Read from
+# the journal, which holds the lines of every container of its unit, each
+# restart's a new one, as long as the journal keeps them.
 refused() {
   local logs init or_totp=$',\nor TOTP is on, which refuses Basic authentication'
-  logs="$(docker logs gw-wg-easy 2>&1)" || logs=""
-  init="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
+  logs="$(journalctl -q -o cat CONTAINER_NAME=gw-wg-easy 2>&1)" || logs=""
+  init="$(pm inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>/dev/null |
           sed -n 's/^INIT_PASSWORD=//p')"
   echo "wg-easy refused the login as admin with WG_ADMIN_PASSWORD." >&2
   # Had the database shown admin's TOTP on, this run would have stopped before
@@ -344,30 +389,29 @@ UNREAD
   fi
   if [[ "${logs}" == *"Creating initial user"* && "${init}" != "${WG_ADMIN_PASSWORD}" ]]; then
     cat >&2 <<'WHY'
-This container created the account with another password from the one .env
-holds now: INIT_* is applied once, so a WG_ADMIN_PASSWORD changed after the
-first start changes nothing. make validate also names any .env line Compose
-reads differently from this script.
+wg-easy created the account with another password from the one .env holds
+now: INIT_* is applied once, so a WG_ADMIN_PASSWORD changed after the first
+start changes nothing. make validate also names any .env line the stacks'
+model reads differently from this script.
 WHY
   elif [[ "${logs}" == *"Creating initial user"* ]]; then
     cat >&2 <<WHY
-This container created the account with this password, so it has been changed
-since, in the UI or with wg-easy's CLI${or_totp}.
+wg-easy created the account with this password, so it has been changed since,
+in the UI or with wg-easy's CLI${or_totp}.
 WHY
   elif [[ "${logs}" == *"Setup already done"* ]]; then
     cat >&2 <<'WHY'
-This container never created the account. It started on a database that
-already held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived
-from an earlier install: 'docker volume prune' without -a, 'docker system
-prune --volumes' and 'docker compose down -v' all leave it in place. If the
-others survived too, CrowdSec and Postgres still hold that install's secrets
-(docs/01-install.md, Reinstalling).
+wg-easy never created the account. It started on a database that already
+held one, so WG_ADMIN_PASSWORD was never applied: gw_wg_easy survived from an
+earlier install: the checkout's removal and the stack's down both leave it in
+place. If the others survived too, CrowdSec and Postgres still hold that
+install's secrets (docs/01-install.md, Reinstalling).
 WHY
   else
     cat >&2 <<WHY
-Its log no longer says who created the account. It predates this container,
-or WG_ADMIN_PASSWORD changed after the first start, or the password was changed
-in the UI${or_totp}.
+Its log no longer says who created the account. It predates what the journal
+keeps, or WG_ADMIN_PASSWORD changed after the first start, or the password was
+changed in the UI${or_totp}.
 WHY
   fi
   cat >&2 <<FIX
@@ -375,12 +419,12 @@ WHY
 Put the account's password in .env as WG_ADMIN_PASSWORD, or set the account to
 the one in .env, which also turns TOTP off:
 
-  docker compose exec -it wg-easy cli db:admin:reset
+  sudo ../tools/stack.sh . exec wg-easy cli db:admin:reset
 
 With no peers worth keeping, starting wg-easy afresh works too:
 
-  docker compose rm -sf wg-easy && docker volume rm gw_wg_easy
-  sudo ./scripts/host-prep.sh && docker compose up -d wg-easy
+  sudo ../tools/stack.sh . down wg-easy && sudo podman volume rm gw_wg_easy
+  sudo ./scripts/host-prep.sh && sudo ../tools/stack.sh . up wg-easy
 
 Then run this again, and afterwards turn TOTP on in the UI, then change the
 password there and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md,
@@ -508,7 +552,7 @@ if [[ ${#notes[@]} -gt 0 && -n "${peers}" ]]; then
   echo
   echo "Every device below imported its configuration before this change and still"
   echo "holds the old values. Import each again: download it, or scan its QR code,"
-  echo "at https://vpn.${DOMAIN:-<DOMAIN>} - and remove the old tunnel on the device:"
+  echo "at https://vpn.${DOMAIN:-<DOMAIN>}, and remove the old tunnel on the device:"
   printf '%s\n' "${peers}"
   printf '%s\n' "${notes[@]}"
 fi

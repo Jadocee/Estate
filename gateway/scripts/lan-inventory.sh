@@ -78,12 +78,12 @@ SIGHTINGS="${WORK}/sightings.tsv"
 # ---------------------------------------------------------------------------
 # AdGuard. The richest source by far: it is the one thing on this host that
 # every compliant device talks to, and the one most likely to be unreachable,
-# since it needs the admin credentials. It is asked at the container's address
-# on gw_dns, as adguard-filters.sh explains: through Traefik, a connection from
-# this host arrives from the bridge's address, and lan-only refuses it.
+# since it needs the admin credentials. It is asked at the address AdGuard
+# fixes on gw_dns, as adguard-filters.sh explains: through Traefik, lan-only
+# judges whatever address this host's connection is given on its way in.
 # ---------------------------------------------------------------------------
 if [[ -z "${ADGUARD_URL:-}" ]]; then
-  agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' gw-adguardhome 2>/dev/null)"
+  agh_ip="$(stack_fixed_address adguardhome gw_dns 2>/dev/null)"
   [[ "${agh_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && ADGUARD_URL="http://${agh_ip}:3000"
 fi
 
@@ -183,11 +183,11 @@ fi
 wg_show=()
 if [[ ${EUID} -eq 0 ]] && need wg; then
   wg_show=(wg show wg0 allowed-ips)
-elif need docker; then
-  wg_show=(timeout 20 docker exec gw-wg-easy wg show wg0 allowed-ips)
+elif [[ ${EUID} -eq 0 ]] && need podman; then
+  wg_show=(timeout 20 podman exec gw-wg-easy wg show wg0 allowed-ips)
 fi
 if [[ ${#wg_show[@]} -eq 0 ]]; then
-  skip "WireGuard peers: needs root and the wg tool, or docker to ask gw-wg-easy"
+  skip "WireGuard peers: needs root, and the wg tool or root's podman to ask gw-wg-easy"
 # A failed read is not an empty one: with wg-easy down there is no wg0, and
 # reading that as "no peers configured" would drop every peer from the report.
 elif ! wg_out="$("${wg_show[@]}" 2>"${WORK}/wg.err" </dev/null)"; then

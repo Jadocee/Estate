@@ -100,11 +100,14 @@ for row in "${APPS_DATABASES[@]}"; do
 done
 echo "profiles when archived: ${archived:-none}; every database they need is there"
 
-# The restore below gives every tree to PUID:PGID, which is right only while
-# every tree belonged to that account: a tree that did not is one some
-# container writes as another, and the restore would lock it out.
-python3 - "${scratch}/OWNERS" <<'OWNERS'
-import sys
+# The restore below gives every file to PUID:PGID, which is right only while
+# every file belonged to that account: one that did not is something a
+# container writes as another, or a copy made by hand as root, and the
+# restore would change its owner without a word. OWNERS names the account
+# and each tree's owner, and config.tar records every file's, so both are
+# held to the account, and a stranger fails the drill by name.
+python3 -I - "${scratch}/OWNERS" "${scratch}/config.tar" <<'OWNERS'
+import sys, tarfile
 lines = open(sys.argv[1]).read().splitlines()
 account = lines[0].split()[1] if lines and lines[0].startswith("account ") else None
 if account is None:
@@ -114,9 +117,20 @@ for line in others:
     owner, mode, path = line.split(" ", 2)
     print(f"FAIL {path} belonged to {owner}, not the stack's account {account}: restore.sh would give it to"
           " PUID:PGID", file=sys.stderr)
-if others:
+strangers, count = [], 0
+with tarfile.open(sys.argv[2]) as archive:
+    for member in archive:
+        count += 1
+        if f"{member.uid}:{member.gid}" != account:
+            strangers.append(f"{member.name} ({member.uid}:{member.gid})")
+for name in strangers[:10]:
+    print(f"FAIL config.tar holds {name}, not the stack's account {account}'s: restore.sh would give it to"
+          " PUID:PGID", file=sys.stderr)
+if len(strangers) > 10:
+    print(f"FAIL and {len(strangers) - 10} more files of other owners in config.tar", file=sys.stderr)
+if others or strangers:
     sys.exit(1)
-print(f"owners: every tree belonged to {account}")
+print(f"owners: every tree, and all {count} entries in config.tar, belonged to {account}")
 OWNERS
 tar -tf "${scratch}/config.tar" >/dev/null || { echo "FAIL config.tar does not list" >&2; exit 1; }
 
@@ -134,11 +148,14 @@ read -r -p "Type 'restore' to stop the stack and replace CONFIG_ROOT: " answer
 [[ "${answer}" == "restore" ]] || { echo "Not restored."; exit 1; }
 
 cd "${ROOT}"
-docker compose down
+"${ROOT}/../tools/stack.sh" "${ROOT}" down
 aside="${CONFIG_ROOT}.pre-restore-$(date +%Y%m%d-%H%M%S)"
 # From here until the tree is whole, a backup would archive whatever this
 # left, and the drill would pass it as the newest.
-install -d -m 0700 "$(dirname "${APPS_RESTORE_MARKER}")"
+# 0755, as host-prep.sh makes it: it holds the stack's account's home, and
+# 0700 would lock the account out of its own Podman for the rest of this
+# restore (observed on the personal VM's, in a test host, 2026-12-01).
+install -d -m 0755 "$(dirname "${APPS_RESTORE_MARKER}")"
 printf 'restore of %s, started %s, old tree at %s\n' "$(basename "${archive}")" "$(date -Is)" "${aside}" \
   > "${APPS_RESTORE_MARKER}"
 mv "${CONFIG_ROOT}" "${aside}"
@@ -167,9 +184,5 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "${scratch}/static" -type f -print0)
 
-if [[ -n "${SUDO_USER:-}" ]] && command -v sudo >/dev/null; then
-  sudo -u "${SUDO_USER}" docker compose up -d
-else
-  docker compose up -d
-fi
+"${ROOT}/../tools/stack.sh" "${ROOT}" up
 echo "Restored. Check the apps, then remove ${aside} once satisfied."

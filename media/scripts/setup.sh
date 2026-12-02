@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The install order, and the only place it exists. Run as the operator, not
 # as root: the steps that need root escalate one by one, so .env stays the
-# operator's and docker compose never runs as root.
+# operator's. The stack is root's Podman, run by systemd (../tools/stack.sh).
 #
 #   ./scripts/setup.sh                 every step, in order
 #   ./scripts/setup.sh --list          the steps
@@ -22,25 +22,26 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate host firewall seed stack seeding sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
-  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
-  [preflight]="the tools, the docker group, and that .env describes this host"
+  [packages]="Podman and Debian's other packages at their floors (root)"
+  [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds"
   [validate]="scripts/validate.sh"
-  [host]="the account, the trees, Docker's daemon.json, the networks, the secret files and the OS baseline (root)"
+  [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
-  [seed]="qBittorrent's account, key and static port; Jellyfin's known proxy (root)"
-  [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables"
+  [seed]="qBittorrent's account, key and static port, Jellyfin's known proxy, and SABnzbd's port and keys (root)"
+  [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables (root)"
+  [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers, SABnzbd, and slskd's state"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
-  [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on"
-  [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it"
+  [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on (root)"
+  [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it (root)"
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall seed stack seeding sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -78,31 +79,11 @@ step_packages() {
 
 step_preflight() {
   local missing=()
-  for tool in docker nft python3 curl sudo ip; do
+  for tool in podman nft python3 curl sudo ip; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
     echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
-    return 1
-  fi
-  local v
-  v="$(docker compose version --short 2>/dev/null || true)"
-  if [[ -z "${v}" ]]; then
-    echo "docker compose (v2) is missing." >&2; return 1
-  fi
-  if ! python3 - "${v}" <<'VER'
-import sys
-parts = [int(x) for x in sys.argv[1].lstrip("v").split(".")[:2]]
-sys.exit(0 if parts >= [2, 20] else 1)
-VER
-  then
-    echo "docker compose ${v} is too old: depends_on 'restart' and 'required' need 2.20." >&2
-    return 1
-  fi
-  if ! docker info >/dev/null 2>&1; then
-    echo "$(id -un) cannot reach the Docker socket. Membership of the docker group" >&2
-    echo "is root-equivalent, which is why nothing here grants it for you:" >&2
-    echo "  sudo usermod -aG docker $(id -un)   # then log in again" >&2
     return 1
   fi
   if [[ ! -f .env ]]; then
@@ -130,13 +111,13 @@ VER
     echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and nvidia-smi fails on this host (docs/01-proxmox.md)." >&2
     return 1
   fi
-  # Docker serves the file's device request through the toolkit: by CDI, or by its older hook.
-  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! command -v nvidia-cdi-hook >/dev/null &&
-       ! command -v nvidia-container-runtime-hook >/dev/null; then
+  # Podman reaches the card through the spec the toolkit's nvidia-ctk writes
+  # in the host step.
+  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! command -v nvidia-ctk >/dev/null; then
     echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and the NVIDIA Container Toolkit is not installed (docs/01-proxmox.md, section 3)." >&2
     return 1
   fi
-  echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_MEDIA_HOST}."
+  echo "Preflight passed: $(podman --version), ${LAN_IF} holds ${VM_MEDIA_HOST}."
 }
 
 # A secret bound to state an app has already written is never replaced: the
@@ -158,6 +139,9 @@ elif kind == "qbt":
     print("qbt_" + "".join(secrets.choice(alnum) for _ in range(28)))
 elif kind == "tdarr":
     print("tapi_" + secrets.token_hex(16))
+elif kind == "user":
+    print(secrets.choice(string.ascii_lowercase) +
+          "".join(secrets.choice(string.ascii_lowercase + string.digits) for _ in range(11)))
 else:
     print("".join(secrets.choice(alnum) for _ in range(int(kind))))
 GEN
@@ -179,8 +163,9 @@ else:
     lines.append(f"{key}={value}")
 open(path, "w").write("\n".join(lines) + "\n")
 PUT
-    # load_env exported the empty value, and the stack step's Compose takes
-    # this process's environment over .env.
+    # load_env exported the empty value, and the model a later step reads in
+    # this process, validate.sh's, takes its environment over .env, as
+    # Compose did.
     export "${key}=${value}"
     changed=1
   }
@@ -307,8 +292,79 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # Only the first password of qui's account: qui-account.sh leaves one that
   # exists alone.
   [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
+  # Only the first login downloads.sh gives Prowlarr and each *arr that has
+  # none: one that exists is left alone. A .env from before it gets admin.
+  [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
+  [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+  # SABnzbd's keys, which seed.sh writes into sabnzbd.ini before its first
+  # start. Once the file exists, they are adopted from it.
+  file="${CONFIG_ROOT}/sabnzbd/sabnzbd.ini"
+  for pair in api_key:SABNZBD_API_KEY nzb_key:SABNZBD_NZB_KEY; do
+    app="${pair%%:*}" key="${pair#*:}"
+    [[ -z "${!key:-}" ]] || continue
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import re, sys
+m = re.search(r"^%s = ([0-9a-f]{32})[ \t]*$" % sys.argv[1], sys.stdin.read(), re.M)
+print(m.group(1) if m else "")' "${app}")" || return 1
+      if [[ -z "${existing}" ]]; then
+        echo "${file} exists and holds no ${app} this can adopt. Set ${key} by hand." >&2
+        return 1
+      fi
+      put "${key}" "${existing}"
+      echo "adopted ${key} from ${file}"
+    else
+      put "${key}" "$(gen hex)"
+      echo "generated ${key}"
+    fi
+  done
+  # soularr's key for slskd, rendered into both configurations. A new one
+  # reaches both at their next start.
+  [[ -n "${SLSKD_API_KEY:-}" ]] || { put SLSKD_API_KEY "$(gen hex)"; echo "generated SLSKD_API_KEY"; }
+  # Soulseek makes an account at its first login, with whatever password
+  # that login gives, and slskd sends it to Soulseek's server unencrypted,
+  # so it is one used nowhere else. A new pair is simply a new account.
+  [[ -n "${SLSKD_SOULSEEK_USERNAME:-}" ]] || { put SLSKD_SOULSEEK_USERNAME "$(gen user)"; echo "generated SLSKD_SOULSEEK_USERNAME"; }
+  [[ -n "${SLSKD_SOULSEEK_PASSWORD:-}" ]] || { put SLSKD_SOULSEEK_PASSWORD "$(gen 24)"; echo "generated SLSKD_SOULSEEK_PASSWORD"; }
+  # Seerr makes its key as it first starts, in its settings, and it is adopted
+  # from there once it exists, for downloads.sh, Homarr and Janitorr. Before
+  # that, nothing is generated: Seerr would not know it.
+  if [[ -z "${SEERR_API_KEY:-}" ]]; then
+    file="${CONFIG_ROOT}/seerr/settings.json"
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import json, re, sys
+try:
+    key = (json.load(sys.stdin).get("main") or {}).get("apiKey") or ""
+except (ValueError, AttributeError):
+    key = ""
+print(key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9+/=]{20,}", key) else "")')" || return 1
+      if [[ -n "${existing}" ]]; then
+        put SEERR_API_KEY "${existing}"
+        echo "adopted SEERR_API_KEY from ${file}"
+      fi
+    fi
+  fi
+  # Bazarr makes its key as it first starts too, under auth in its settings,
+  # and it is adopted for downloads.sh and Homarr the same way.
+  if [[ -z "${BAZARR_API_KEY:-}" ]]; then
+    file="${CONFIG_ROOT}/bazarr/config/config.yaml"
+    held="$(state '[ -e "$1" ]' "${file}")" || return 1
+    if [[ "${held}" == yes ]]; then
+      existing="$(as_root cat "${file}" | python3 -c '
+import re, sys
+m = re.search(r"^auth:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+apikey:[ \t]*([\x27\x22]?)([0-9a-f]{32})\1[ \t]*$", sys.stdin.read(), re.M)
+print(m.group(2) if m else "")')" || return 1
+      if [[ -n "${existing}" ]]; then
+        put BAZARR_API_KEY "${existing}"
+        echo "adopted BAZARR_API_KEY from ${file}"
+      fi
+    fi
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."
@@ -322,81 +378,43 @@ step_firewall() {
   fi
   as_root ./scripts/firewall.sh
 }
-step_seed() {
-  if [[ "${mode}" == reload ]]; then
-    as_root ./scripts/seed.sh --check
-  else
-    as_root ./scripts/seed.sh
-  fi
-}
+# The same at a reload: a file that exists is only compared, and one an app
+# has not written yet is seeded, since the stack step then starts the app.
+# A profile turned on since the last run, usenet's SABnzbd among them, needs
+# its file before that first start.
+step_seed() { as_root ./scripts/seed.sh; }
 step_stack() {
-  docker compose pull --quiet
+  # Resumed with --from, no earlier step has read .env into this process.
+  load_env .env
+  local stack="${ROOT}/../tools/stack.sh"
+  as_root "${stack}" "${ROOT}" pull
   # The images made here over upstream's (images/): pulled from the estate's
   # registry where CI published them for exactly these files and this
-  # .env's DOMAIN, else built here (tools/images.sh), and built here where
-  # tools/ is not checked out. The pull above passes over them. Every time,
-  # not once: a tag names the upstream release, not the icons it was built
-  # with, and a pull or a build that nothing changed takes seconds.
-  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
+  # .env's DOMAIN, else built here (tools/images.sh). The pull above passes
+  # over them. Every time, not once: a tag names the upstream release, not
+  # the icons it was built with, and a pull or a build that nothing changed
+  # takes seconds.
+  as_root "${ROOT}/../tools/images.sh" "${ROOT}"
   # Homarr offers its onboarding to whoever claims it first on a database
-  # without its account, so the account is made before Compose starts it
+  # without its account, so the account is made before its unit starts it
   # (homarr.sh).
-  ./scripts/homarr.sh --bootstrap
-  ./scripts/qui-account.sh
-  # Compose counts a service whose profile is off as declared, not orphaned
-  # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
-  # container running on the configuration it last had, and heal.sh would
-  # bring a namespace member of it back. A service no stack file declares any
-  # more is an orphan, which --remove-orphans removes and rm refuses by name.
-  local enabled declared svc off=()
-  enabled="$(docker compose config --services)" || return 1
-  declared="$(docker compose --profile '*' config --services)" || return 1
-  while IFS= read -r svc; do
-    if grep -qxF "${svc}" <<<"${declared}" && ! grep -qxF "${svc}" <<<"${enabled}"; then off+=("${svc}"); fi
-  done < <(docker ps -a --filter label=com.docker.compose.project=media \
-             --format '{{.Label "com.docker.compose.service"}}' | sort -u)
-  if (( ${#off[@]} )); then
-    echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
-    docker compose rm -s -f "${off[@]}"
-  fi
-  # Compose recreates whatever a changed .env or stack file touched. The
-  # namespace members follow gluetun through depends_on restart: true.
-  # It cannot see daemon.json: a container live-restore kept running through
-  # host-prep's restart of Docker keeps the DNS servers it started with, which
-  # the firewall stops admitting once DNS_SERVERS changes.
-  local since name started stale=() recreate=()
-  since="$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 0)"
-  while read -r name started; do
-    if (( $(date -d "${started}" +%s) < since )); then stale+=("${name#/}"); fi
-  done < <(docker ps -q --filter name=^media- | xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}')
-  if (( ${#stale[@]} )); then
-    echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
-    recreate=(--force-recreate)
-  fi
-  # Nor can it see gluetun's key, a file gluetun reads as it starts, which
-  # host-prep.sh rewrites only when .env's differs: a gluetun started before
-  # the file's date holds the old key. Recreated alone, its members follow in
-  # the up below, which finds the namespace they joined gone.
-  started="$(docker inspect -f '{{.State.StartedAt}}' media-gluetun 2>/dev/null)"
-  if (( ! ${#recreate[@]} )) && [[ -n "${started}" ]] &&
-     (( $(date -d "${started}" +%s) < $(stat -c %Y /etc/selfhost-media/wireguard_private_key 2>/dev/null || echo 0) )); then
-    echo "Started before its WireGuard key last changed, so recreated: media-gluetun"
-    docker compose up -d --no-deps --force-recreate gluetun || return 1
-  fi
-  # qui reads its session secret from its file as it starts, the same way.
-  started="$(docker inspect -f '{{.State.StartedAt}}' media-qui 2>/dev/null)"
-  if (( ! ${#recreate[@]} )) && [[ -n "${started}" ]] &&
-     (( $(date -d "${started}" +%s) < $(stat -c %Y /etc/selfhost-media/qui_session_secret 2>/dev/null || echo 0) )); then
-    echo "Started before its session secret last changed, so recreated: media-qui"
-    docker compose up -d --no-deps --force-recreate qui || return 1
-  fi
-  docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
+  as_root ./scripts/homarr.sh --bootstrap
+  as_root ./scripts/qui-account.sh
+  # The units, rendered from the stacks and .env: those of services
+  # COMPOSE_PROFILES no longer enables stopped and removed, the rest started,
+  # each restarted whose unit or environment changed, or that started before
+  # Podman's settings last did, or a secret file host-prep.sh writes for it
+  # to read as it starts: gluetun's WireGuard key, qui's session secret, the
+  # Dozzle agent's pair. gluetun's members restart with it. Each is waited
+  # for until it is healthy (tools/stack.sh).
+  as_root "${stack}" "${ROOT}" up
 }
+step_downloads() { ./scripts/downloads.sh; }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
-step_dashboard() { ./scripts/homarr.sh; }
-step_transcode() { ./scripts/jellyfin-transcode.sh; }
+step_dashboard() { as_root ./scripts/homarr.sh; }
+step_transcode() { as_root ./scripts/jellyfin-transcode.sh; }
 step_schedule() { as_root ./scripts/schedule.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 

@@ -1,15 +1,14 @@
 services:
   config-render:
-    image: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    image: docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
     container_name: gw-config-render
     command: ["sh", "/render.sh"]
     restart: "no"
     # It substitutes variables into bind-mounted templates and writes the result
-    # to volumes. It never opens a socket. Without this Compose gives it the
-    # project's default network, and that network is a sixth Docker bridge -
-    # one host-prep.sh does not create, validate.sh cannot see (it checks only
-    # `external: true` networks) and the firewall used to accept blindly
-    # through `br-*`. Declaring none is what makes the bridge list closed.
+    # to volumes. It never opens a socket. Without this it would be given a
+    # default network, a bridge host-prep.sh does not create, validate.sh
+    # cannot see (it checks only `external: true` networks) and the firewall
+    # drops whole. Declaring none is what makes the bridge list closed.
     network_mode: none
     security_opt:
       - no-new-privileges:true
@@ -79,7 +78,7 @@ services:
       LOG_LEVEL: warning
       # gw_socket is IPv4-only. Without this the listener is [::]:2375 v4v6,
       # which fails to bind on a kernel booted without IPv6 and leaves Traefik
-      # and Vector with no Docker API at all.
+      # and Vector with no API at all.
       DISABLE_IPV6: 1
       EVENTS: 1
       PING: 1
@@ -95,15 +94,18 @@ services:
       EXEC: 0
       POST: 0
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
       # Upstream's own template with one block added: CONTAINERS=1 alone also
       # serves archive, export and attach/ws, every file in every container
       # and a stdin into one. The entrypoint renders it at each start, so a
       # change reaches the proxy only when it restarts, which `make reload`
       # does for a changed file and `make up` does not (AGENTS.md §5).
       - ../config/static/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    # Fixed, where Traefik's and Vector's hosts lines find it: no network here
+    # has a name service (scripts/host-prep.sh).
     networks:
-      - socket
+      socket:
+        ipv4_address: 172.28.3.10
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -124,7 +126,7 @@ services:
     # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12. Older
     # refuses the static configuration outright ("field not found"), which is
     # the failure wanted.
-    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
+    image: docker.io/library/traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:
@@ -155,12 +157,23 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Fixed on gw_edge, where Homepage's and Uptime Kuma's hosts lines find
+    # its ping. No network has a name service (scripts/host-prep.sh).
     networks:
-      - edge
-      - socket
-      - security
+      edge:
+        ipv4_address: 172.28.0.10
+      socket: {}
+      security: {}
       # Dozzle's, internal: Traefik and Uptime Kuma are all that reach it.
-      - logs
+      logs: {}
+    # What it dials by name, each at the address it holds on a network the
+    # two share: the API through its proxy, Authentik's outpost, CrowdSec's
+    # LAPI and AppSec. validate.sh holds every line to the address its
+    # service fixes, and every name the configurations dial to a line.
+    extra_hosts:
+      - "docker-socket-proxy:172.28.3.10"
+      - "authentik-server:172.28.0.11"
+      - "crowdsec:172.28.4.10"
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 30s
@@ -171,7 +184,8 @@ services:
       - no-new-privileges:true
     pids_limit: 2048
     # Root in its image, which needs only to bind 80 and 443: with every other
-    # capability dropped it answered as with Docker's set (docs/records.md, §7ab).
+    # capability dropped it answered as with the runtime's set (docs/records.md,
+    # §7ab).
     cap_drop:
       - ALL
     cap_add:
@@ -197,7 +211,7 @@ services:
   # its tmpfs at each start, maps .txt to text/plain in UTF-8, as RFC 9116
   # requires.
   security-txt:
-    image: busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+    image: docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
     container_name: gw-security-txt
     restart: unless-stopped
     depends_on:
@@ -207,8 +221,10 @@ services:
     command: ["sh", "-c", "echo '.txt:text/plain; charset=utf-8' > /tmp/httpd.conf && exec httpd -f -v -p 8080 -h /www -c /tmp/httpd.conf"]
     volumes:
       - ../config/rendered/security-txt:/www/.well-known:ro
+    # Fixed, where Uptime Kuma's hosts lines find it.
     networks:
-      - edge
+      edge:
+        ipv4_address: 172.28.0.15
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/.well-known/security.txt"]
       interval: 60s

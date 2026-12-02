@@ -23,17 +23,14 @@
     tools/estate.py packages          fail tools/host-packages.txt where
                                       host-packages.sh would refuse it, a key
                                       in tools/apt-keys/ not the one recorded
-                                      here, Docker's engine packages at
-                                      different versions, or CI's Compose not
-                                      the one the hosts pin
+                                      here, or a host without the Podman its
+                                      lib.sh runs, rootful or rootless
+    tools/estate.py schedules         fail a timer a host's schedule.sh writes
+                                      whose OnCalendar= names no zone
     tools/estate.py sync-local-tags   give each image built here the tag of
                                       the release it builds from, as every
                                       validate.sh requires; Renovate runs it
                                       after moving a pin
-    tools/estate.py sync-compose      move CI's Compose to the release the
-                                      hosts' docker-compose-plugin pin names,
-                                      at that release's own checksum; Renovate
-                                      runs it after moving a pin
     tools/estate.py floors [--write] [--json] [--cache DIR]
                                       Debian's floors in tools/host-packages.txt
                                       against Debian's archive, trixie, its
@@ -46,7 +43,8 @@
                                       each index to ask again only whether it
                                       changed. It asks the network, so check
                                       does not run it
-    tools/estate.py check             all six checks, as CI runs them
+    tools/estate.py check             every check above but sync-local-tags
+                                      and floors, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
 annotation on its line; a warning is printed in the log alone.
@@ -70,17 +68,19 @@ DIRS = ("gateway", "standby", "media", "apps", "personal", "renovate")
 FACTS = ROOT / "docs" / "facts.md"
 PACKAGES = ROOT / "tools" / "host-packages.txt"
 APT_KEYS = ROOT / "tools" / "apt-keys"
-CI = ROOT / ".github" / "workflows" / "ci.yml"
 # The primary key of each vendor's repository that tools/apt-keys/ holds, by
-# its fingerprint: Docker's is the one docs.docker.com publishes, CrowdSec's
-# the one packagecloud.io/crowdsec/crowdsec/gpgkey served on 2026-11-07, which
-# signs that repository's InRelease. A key file changed without this fails.
+# its fingerprint: CrowdSec's is the one packagecloud.io/crowdsec/crowdsec/gpgkey
+# served on 2026-11-07, which signs that repository's InRelease. A key file
+# changed without this fails.
 KEY_FINGERPRINTS = {
-    "docker": "9DC858229FC7DD38854AE2D88D81803C0EBFCD88",
     "crowdsec": "6A89E3C2303A901A889971D3376ED5326E93CD0C",
 }
-# Docker releases these three together, at one version.
-ENGINE = ("docker-ce", "docker-ce-cli", "docker-ce-rootless-extras")
+# What every host runs its containers with, PyYAML for tools/quadlet.py,
+# which reads the stacks, and what a rootless host adds: pasta for its
+# networks, newuidmap and newgidmap for its ID ranges, and a session bus for
+# its account's systemd (tools/podman.sh).
+PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "python3-yaml")
+ROOTLESS = ("passt", "uidmap", "dbus-user-session")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
 # What the hosts' Debian packages come from: trixie as its last point release
 # left it, its point updates, and its security suite, each on the two
@@ -120,7 +120,7 @@ def report(kind, path, line, message):
 
 
 def split_ref(ref):
-    """name, tag, digest of an image reference; tag or digest may be empty."""
+    """name, tag, digest of an image reference. Tag or digest may be empty."""
     digest = ""
     if "@" in ref:
         ref, digest = ref.split("@", 1)
@@ -171,7 +171,11 @@ def services(d):
             if anchor:
                 m = re.match(r"^  image:\s*(.+?)\s*(?:\s#.*)?$", line)
                 if m:
-                    anchors[anchor] = (interpolate(m.group(1).strip("'\""), env), n)
+                    anchors.setdefault(anchor, {})["image"] = (interpolate(m.group(1).strip("'\""), env), n)
+                m = re.match(r"^  profiles:\s*\[([^\]]*)\]", line)
+                if m:
+                    anchors.setdefault(anchor, {})["profiles"] = [
+                        p.strip().strip("'\"") for p in m.group(1).split(",") if p.strip()]
                 continue
             if re.match(r"^services:\s*$", line):
                 inside = True
@@ -189,10 +193,13 @@ def services(d):
             if svc is None:
                 continue
             m = re.match(r"^    <<:\s*\[?([^\]#]*)\]?", line)
-            if m and not svc["image"]:
+            if m:
                 for ref in re.findall(r"\*([A-Za-z0-9_-]+)", m.group(1)):
-                    if ref in anchors:
-                        svc["image"], svc["image_line"] = anchors[ref]
+                    held = anchors.get(ref) or {}
+                    if "image" in held and not svc["image"]:
+                        svc["image"], svc["image_line"] = held["image"]
+                    if held.get("profiles") and not svc["profiles"]:
+                        svc["profiles"] = list(held["profiles"])
             m = re.match(r"^    image:\s*(.+?)\s*(?:\s#.*)?$", line)
             if m:
                 svc["image"], svc["image_line"] = interpolate(m.group(1).strip("'\""), env), n
@@ -284,7 +291,7 @@ def facts_text():
     lines = [
         "# Facts",
         "",
-        "Generated by `tools/estate.py facts --write` from every directory's Compose",
+        "Generated by `tools/estate.py facts --write` from every directory's stack",
         "files, the Dockerfiles they build and `tools/host-packages.txt`. Do not",
         "edit by hand. CI fails while this page differs from what those files say,",
         "so it is never stale.",
@@ -362,9 +369,9 @@ def cmd_facts(write):
         a, b = have.split("\n"), text.split("\n")
         first = next((i for i in range(max(len(a), len(b))) if i >= len(a) or i >= len(b) or a[i] != b[i]), 0)
         report("error", "docs/facts.md", first + 1,
-               "docs/facts.md differs from the Compose files: run python3 tools/estate.py facts --write")
+               "docs/facts.md differs from the stack files: run python3 tools/estate.py facts --write")
     else:
-        print("OK    docs/facts.md says what the Compose files say")
+        print("OK    docs/facts.md says what the stack files say")
 
 
 def cmd_citations():
@@ -519,10 +526,14 @@ TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/
 TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|;(?=\s))\s?(.*)$")
 TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);\s+(?=[A-Za-z])")
 TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}
+# A spaced hyphen standing for a dash: between words, or ending the line to
+# carry a sentence on. Not arithmetic, n - 1, nor a list's bullet.
+TYPOGRAPHY_CODE_DASH = re.compile(r"(?<=[A-Za-z0-9)\"'\u2019*.,%}]) -(?: (?=[A-Za-z(\"'*`$%{][A-Za-z])|\s*$)")
 
 
 def code_typography():
-    """The rest of the tree: an em dash anywhere, a semicolon between words in a comment."""
+    """The rest of the tree: an em dash anywhere, and in a comment a semicolon between words
+    or a spaced hyphen standing for a dash."""
     files = [f for f in tracked() if not TYPOGRAPHY_CODE_SKIP.search(f)]
     found = 0
     for f in files:
@@ -549,8 +560,14 @@ def code_typography():
                 report("error", f, n, "a semicolon in a comment, which the owner's rule keeps out "
                        "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
                 break
+            d = None if re.match(r"\s*-{1,2}\s", text) else TYPOGRAPHY_CODE_DASH.search(text)
+            if d:
+                found += 1
+                report("error", f, n, "a spaced hyphen standing for a dash in a comment, which the owner's "
+                       "rule keeps out (AGENTS.md section 5): ...%s..." % text[max(0, d.start() - 40):d.end() + 30].strip())
     if not found:
-        print("OK    %d other files hold no em dash, and their comments no semicolon between words" % len(files))
+        print("OK    %d other files hold no em dash, and their comments no semicolon between words and no "
+              "spaced hyphen for a dash" % len(files))
 
 
 
@@ -617,7 +634,14 @@ def cmd_digests():
         name, tag, digest = split_ref(ref)
         if not tag or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
             report("error", f, n, "%s is not pinned as name:tag@sha256:<index digest>" % ref)
-    print("OK    %d image references pinned by tag and digest" % len(seen))
+        # A short name is Docker's habit: Podman resolves one only through an
+        # alias or a search registry, and Debian's Podman sets neither, so the
+        # pull or the build fails ("did not resolve to an alias").
+        host = name.split("/", 1)[0]
+        if "/" not in name or not ("." in host or ":" in host or host == "localhost"):
+            report("error", f, n, "%s names no registry, and Podman refuses a short name where no search "
+                   "registry is set, as Debian's sets none: write the registry, docker.io/ for Docker Hub" % ref)
+    print("OK    %d image references pinned by tag and digest, each naming its registry" % len(seen))
 
 
 RENDERABLE = {
@@ -680,7 +704,7 @@ def host_packages():
             continue
         src, pkg, ver, hosts = f[:4]
         problems_before = len(problems)
-        if src not in ("docker", "crowdsec", "debian"):
+        if src not in ("crowdsec", "debian"):
             report("error", rel, n, "no source is called '%s'" % src)
         m = re.fullmatch(r"(>=|=)(.+)", ver)
         if not m or not DEB_VERSION.fullmatch(m.group(2)):
@@ -704,11 +728,6 @@ def host_packages():
                     "hosts": DIRS if "all" in named else tuple(named),
                     "when": extra.get("when"), "by": extra.get("by")})
     return out
-
-
-def upstream_version(ver):
-    """5.7.0 of 5.7.0-1~debian.13~trixie, and 29.9.3 of 5:29.9.3-1~..."""
-    return ver.split(":", 1)[-1].rsplit("-", 1)[0]
 
 
 def key_fingerprint(path):
@@ -752,13 +771,14 @@ def key_fingerprint(path):
     raise ValueError("no public key packet")
 
 
-def ci_compose():
-    """CI's COMPOSE_VERSION and its line."""
-    for n, line in enumerate(CI.read_text(encoding="utf-8").split("\n"), 1):
-        m = re.match(r"\s*COMPOSE_VERSION:\s*(\S+)\s*$", line)
-        if m:
-            return m.group(1), n
-    return None, 0
+def rootless_hosts():
+    """The directories whose lib.sh runs the stacks rootless."""
+    out = set()
+    for d in DIRS:
+        lib = ROOT / d / "scripts" / "lib.sh"
+        if lib.is_file() and re.search(r"^STACK_PROJECT=\S+ STACK_ROOTLESS=1 ", lib.read_text(encoding="utf-8"), re.M):
+            out.add(d)
+    return out
 
 
 def cmd_packages():
@@ -772,10 +792,14 @@ def cmd_packages():
                 if e["pkg"] in seen:
                     report("error", rel, e["line"], "%s is listed for %s at line %d too" % (e["pkg"], host, seen[e["pkg"]]))
                 seen[e["pkg"]] = e["line"]
-    engine = {e["ver"] for e in entries if e["pkg"] in ENGINE}
-    if len(engine) > 1:
-        report("error", rel, min(e["line"] for e in entries if e["pkg"] in ENGINE),
-               "%s move together, and are pinned at %s" % (", ".join(ENGINE), ", ".join(sorted(engine))))
+    rootless = rootless_hosts()
+    for host in DIRS:
+        listed = {e["pkg"] for e in entries if host in e["hosts"] and not e["when"]}
+        need = PODMAN + (ROOTLESS if host in rootless else ())
+        lack = [pkg for pkg in need if pkg not in listed]
+        if lack:
+            report("error", rel, 1, "%s runs its stacks %s under Podman, and nothing installs %s there" % (
+                host, "rootless" if host in rootless else "as root", ", ".join(lack)))
     sources = {e["src"] for e in entries if e["src"] != "debian"}
     for src in sorted(sources | set(KEY_FINGERPRINTS)):
         path = APT_KEYS / ("%s.asc" % src)
@@ -800,15 +824,41 @@ def cmd_packages():
     stray = sorted(p.name for p in APT_KEYS.glob("*") if p.stem not in KEY_FINGERPRINTS) if APT_KEYS.is_dir() else []
     for name in stray:
         report("error", "tools/apt-keys/%s" % name, 1, "no source of tools/host-packages.sh uses this key")
-    plugin = next((e for e in entries if e["pkg"] == "docker-compose-plugin"), None)
-    have, line = ci_compose()
-    if plugin and have != "v" + upstream_version(plugin["ver"]):
-        report("error", ".github/workflows/ci.yml", line or 1,
-               "CI runs Compose %s, and the hosts' docker-compose-plugin is pinned at %s: python3 tools/estate.py "
-               "sync-compose" % (have or "from nowhere", plugin["ver"]))
     if len(problems) == before:
-        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. CI's Compose is the hosts'"
-              % (rel, len(entries), sum(1 for e in entries if e["rel"] == "=")))
+        print("OK    %s: %d packages, %d of them pinned exactly, from keys recorded here. Podman on every host, "
+              "rootless on %s" % (rel, len(entries), sum(1 for e in entries if e["rel"] == "="),
+                                  ", ".join(sorted(rootless)) or "none"))
+
+
+# A timer whose OnCalendar= names no zone runs in its host's own, which nothing
+# here sets: a Pi left at UTC would back up at 14:00 in Sydney. Each names
+# ${TZ}, from its host's .env, but Renovate's run, which names Sydney's in
+# renovate/scripts/lib.sh whatever TZ says, and renovate/scripts/validate.sh
+# holds to that form.
+OWN_ZONE = {"renovate": ("${RENOVATE_RUN_AT}",)}
+
+
+def cmd_schedules():
+    count, before = 0, len(problems)
+    for d in DIRS:
+        rel = "%s/scripts/schedule.sh" % d
+        if not (ROOT / rel).is_file():
+            report("error", rel, 1, "missing: each host installs its timers with it")
+            continue
+        for n, line in enumerate((ROOT / rel).read_text(encoding="utf-8").split("\n"), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            for m in re.finditer(r"OnCalendar=([^\"\n]*)", line):
+                count += 1
+                value = m.group(1).strip()
+                if not value.endswith(" ${TZ}") and value not in OWN_ZONE.get(d, ()):
+                    report("error", rel, n, "OnCalendar=%s names no zone, so it runs in the host's own, which "
+                           "nothing here sets: end it with ${TZ}" % value)
+    if not count:
+        report("error", "gateway/scripts/schedule.sh", 1, "no OnCalendar= in any schedule.sh: the pattern this "
+               "check reads has changed")
+    elif len(problems) == before:
+        print("OK    %d schedules the hosts' schedule.sh write, each naming its zone" % count)
 
 
 def _order(c):
@@ -996,35 +1046,9 @@ def cmd_floors(write, as_json, cache):
               % (rel, len({e["pkg"] for e in floors}), where))
 
 
-def cmd_sync_compose():
-    plugin = next((e for e in host_packages() if e["pkg"] == "docker-compose-plugin"), None)
-    if not plugin:
-        report("error", "tools/host-packages.txt", 1, "no docker-compose-plugin pin to follow")
-        return
-    want = "v" + upstream_version(plugin["ver"])
-    have, _ = ci_compose()
-    if have == want:
-        print("OK    CI already runs Compose %s, the hosts' pin" % want)
-        return
-    url = "https://github.com/docker/compose/releases/download/%s/docker-compose-linux-x86_64.sha256" % want
-    with urllib.request.urlopen(url, timeout=60) as r:
-        got = r.read(4096).decode("ascii", "replace").strip()
-    m = re.fullmatch(r"([0-9a-f]{64})\s+\*?docker-compose-linux-x86_64", got)
-    if not m:
-        report("error", ".github/workflows/ci.yml", 1, "%s is not a checksum file: %r" % (url, got[:120]))
-        return
-    text = CI.read_text(encoding="utf-8")
-    new = re.sub(r"(COMPOSE_VERSION:\s*)\S+", lambda x: x.group(1) + want, text, count=1)
-    new = re.sub(r"(COMPOSE_SHA256:\s*)[0-9a-f]{64}", lambda x: x.group(1) + m.group(1), new, count=1)
-    new = re.sub(r"(name: Docker Compose )v\S+(, at its release's checksum)", lambda x: x.group(1) + want + x.group(2),
-                 new, count=1)
-    CI.write_text(new, encoding="utf-8")
-    print("wrote .github/workflows/ci.yml: Compose %s, at %s" % (want, m.group(1)))
-
-
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "sync-local-tags", "sync-compose", "floors", "check"):
+                                   "packages", "schedules", "sync-local-tags", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1044,10 +1068,10 @@ def main(argv):
         cmd_digests()
     if cmd in ("packages", "check"):
         cmd_packages()
+    if cmd in ("schedules", "check"):
+        cmd_schedules()
     if cmd == "sync-local-tags":
         cmd_sync_local_tags()
-    if cmd == "sync-compose":
-        cmd_sync_compose()
     if cmd == "floors":
         args = argv[1:]
         cache = args[args.index("--cache") + 1] if "--cache" in args[:-1] else None

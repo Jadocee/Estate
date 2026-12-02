@@ -7,17 +7,19 @@
 # that exists is left alone, its password with it, whatever .env holds.
 #
 # With the qui profile off it does nothing. Make's up, restart and update run
-# it before Compose starts anything, and so does the stack step.
+# it before any unit starts, and so does the stack step. Root: the stack is
+# root's Podman.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+require_root
 load_env "${ROOT}/.env"
 
 profile_on qui || exit 0
-# Compose would refuse to create qui, or the one-off, without it.
+# Podman would refuse to create qui, or the one-off, without it.
 if [[ ! -f /etc/selfhost-media/qui_session_secret ]]; then
   echo "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing: make reload writes it from .env." >&2
   exit 1
@@ -32,9 +34,11 @@ state="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup" 2>/de
 [[ "${state}" == *'"setupRequired":false'* ]] && exit 0
 
 # Not serving, or serving its setup page, which stops before the one-off
-# writes the account. Compose starts it again.
-docker compose stop qui >/dev/null 2>&1 || true
-if ! out="$(docker compose run --rm --no-deps -T --name media-qui-account qui \
+# writes the account. Its unit starts it again, in the up that follows.
+if [[ -e "$(stack_unit_dir)/media-qui.container" ]]; then
+  stack_down qui >/dev/null 2>&1 || true
+fi
+if ! out="$(STACK_RUN_AS=media-qui-account stack_run -i -- qui \
               create-user --config-dir /etc/qui/config.toml --username "${QUI_USER}" 2>&1 <<<"${QUI_PASSWORD}")"; then
   echo "qui's account was not made:" >&2
   printf '%s\n' "${out}" | sed 's/^/  /' >&2

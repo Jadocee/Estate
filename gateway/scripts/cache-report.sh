@@ -10,13 +10,15 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# Root: Squid's container and its cache are root's Podman's.
+require_root
 load_env "${ROOT}/.env"
 
 LINES="${1:-20000}"
 CONTAINER=gw-squid
 
-docker inspect "${CONTAINER}" >/dev/null 2>&1 ||
-  { echo "${CONTAINER} is not running. Start it with: docker compose up -d squid" >&2; exit 1; }
+pm container exists "${CONTAINER}" ||
+  { echo "${CONTAINER} is not running. Start it with: sudo ../tools/stack.sh . up squid" >&2; exit 1; }
 
 log="$(mktemp)"
 raw="$(mktemp)"
@@ -24,12 +26,12 @@ served="$(mktemp)"
 refused="$(mktemp)"
 trap 'rm -f "${log}" "${raw}" "${served}" "${refused}"' EXIT
 
-# The file, not `docker logs`. The image's entrypoint tails it into Pebble,
-# which reaches `docker logs` only with PEBBLE_VERBOSE set and prefixes every
+# The file, not the container's log. The image's entrypoint tails it into
+# Pebble, which reaches that log only with PEBBLE_VERBOSE set and prefixes every
 # line with a timestamp and "[squid]": shifting each field this report reads,
 # so a busy proxy would report no requests at all. A read that fails is said
 # so, rather than reported as "nothing used the proxy".
-if ! docker exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access.log > "${raw}" 2>&1; then
+if ! pm exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access.log > "${raw}" 2>&1; then
   echo "Could not read /var/log/squid/access.log inside ${CONTAINER}:" >&2
   sed 's/^/  /' "${raw}" >&2
   exit 1
@@ -118,7 +120,7 @@ echo
 echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
 # The image is chiselled and carries no du, so the volume is measured from a
 # throwaway container instead: read-only, and with no network.
-if usage="$(docker run --rm --network none -v gw_squid_cache:/cache:ro alpine:3.24 du -sh /cache 2>/dev/null)"; then
+if usage="$(pm run --rm --network none -v gw_squid_cache:/cache:ro docker.io/library/alpine:3.24 du -sh /cache 2>/dev/null)"; then
   printf '  %s\n' "${usage}"
 else
   echo "  (could not read the cache volume)"

@@ -1,0 +1,5 @@
+# Empty on purpose: the limiter is off (settings.yml, server.limiter), so
+# nothing here is read but its existence, and every key keeps the default
+# SearXNG's own limiter.toml gives it, botdetection.trusted_proxies among
+# them, 127.0.0.0/8 and ::1. Without this file SearXNG warns at each start
+# that it is missing (searx/botdetection/config.py).

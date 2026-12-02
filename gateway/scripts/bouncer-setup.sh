@@ -75,7 +75,8 @@ if ! timeout 3 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "${LAPI_PORT}" 2>/de
   # one that was never started: its first start installs the hub collections
   # and registers with the online API, so it restarts until containers can
   # reach the internet, and "bring the stack up" sends the operator in a circle.
-  state="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' gw-crowdsec 2>/dev/null || true)"
+  state="$(pm inspect -f '{{.State.Status}}' gw-crowdsec 2>/dev/null || true)"
+  [[ -z "${state}" ]] || state+=" $(systemctl show -p NRestarts --value gw-crowdsec.service 2>/dev/null || echo 0)"
   if [[ -n "${state}" ]]; then
     cat >&2 <<ERR
 Nothing is listening on ${LAPI}, and gw-crowdsec is ${state% *} after ${state#* } restarts.
@@ -84,7 +85,7 @@ Its first start installs the hub collections and registers with the online API,
 which needs DNS and HTTPS from inside containers and can take a minute. The log
 says which it is:
 
-  docker logs --tail 20 gw-crowdsec
+  sudo ../tools/stack.sh . logs crowdsec -n 20
 ERR
   else
     cat >&2 <<ERR
@@ -93,23 +94,21 @@ Nothing is listening on ${LAPI}.
 The CrowdSec LAPI must be published on loopback before the host bouncer can
 register. Bring the stack up first:
 
-  docker compose up -d crowdsec
+  sudo ../tools/stack.sh . up crowdsec
 ERR
   fi
   exit 1
 fi
 
-# While the container runs Docker holds a published port itself: dockerd keeps
-# a listening socket on it behind a filter that drops every connection, so the
-# DNAT rule takes them to the container (listenTCP in osallocator_linux.go and
-# mapPorts in port_mapping_linux.go at docker-v29.8.1), and docker-proxy holds
-# it instead when the userland proxy is on. Anything else there is not the LAPI,
-# and is sent no key.
+# While the container runs, rootful Podman holds a published port itself:
+# conmon keeps the socket bound, so nothing else can take it, and netavark's
+# DNAT takes each connection to the container. Anything else there is not the
+# LAPI, and is sent no key.
 owners="$(ss -Hltnp "sport = :${LAPI_PORT}" | grep -oE '\("[^"]+",pid=' | cut -d'"' -f2 | sort -u || true)"
-if [[ -z "${owners}" ]] || grep -qvxE 'dockerd|docker-proxy' <<<"${owners}"; then
+if [[ -z "${owners}" ]] || grep -qvxE 'conmon' <<<"${owners}"; then
   owners="${owners//$'\n'/, }"
   cat >&2 <<ERR
-${LAPI} is held by ${owners:-a process ss cannot name}, not by Docker, so it is not the LAPI,
+${LAPI} is held by ${owners:-a process ss cannot name}, not by Podman's conmon, so it is not the LAPI,
 and no key has been sent to it. See what it is:
 
   sudo ss -ltnp 'sport = :${LAPI_PORT}'
@@ -146,15 +145,15 @@ converge_key() {  # converge_key NAME VARIABLE
   echo "The LAPI refuses ${var}: bouncer '${name}' is missing or holds an older key. Registering it with the one in .env."
   # Deleting the name also deletes the name@address copies the LAPI made when
   # the old key arrived from another address, which would keep it working.
-  out="$(docker exec gw-crowdsec cscli bouncers delete --ignore-missing "${name}" 2>&1)" ||
+  out="$(pm exec gw-crowdsec cscli bouncers delete --ignore-missing "${name}" 2>&1)" ||
     { echo "${out}" >&2; return 1; }
-  # The key reaches the container through docker exec's environment, which
-  # keeps it out of docker's argv. cscli takes it only as --key (clibouncer/
+  # The key reaches the container through podman exec's environment, which
+  # keeps it out of podman's argv. cscli takes it only as --key (clibouncer/
   # add.go at v1.8.2), as CrowdSec's own entrypoint passes it, so for the
   # moment cscli runs it is in an argv that every local account can read in
   # the host's /proc. That happens only when a key is registered again, and
   # the key reads decisions. It cannot change them (AGENTS.md §5).
-  CS_BOUNCER_KEY="${key}" docker exec -e CS_BOUNCER_KEY gw-crowdsec \
+  CS_BOUNCER_KEY="${key}" podman exec -e CS_BOUNCER_KEY gw-crowdsec \
     sh -c 'cscli bouncers add "$1" -k "${CS_BOUNCER_KEY}" >/dev/null' sh "${name}"
   code="$(lapi_status "${key}")" || true
   [[ "${code}" == 200 ]] ||
@@ -270,8 +269,8 @@ if [[ ${restart_rc} -ne 0 ]] || ! systemctl is-active --quiet "${SERVICE}"; then
 fi
 
 echo "Bouncer running. Registered bouncers according to the LAPI:"
-docker exec gw-crowdsec cscli bouncers list 2>/dev/null || {
-  echo "  (could not reach the container, check 'docker compose ps crowdsec')"
+pm exec gw-crowdsec cscli bouncers list 2>/dev/null || {
+  echo "  (could not reach the container, check 'make ps')"
 }
 
 echo

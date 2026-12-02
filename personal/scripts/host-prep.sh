@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Prepares the VM for the stack: the account, the directory trees, Docker's
-# daemon settings and the declared networks. Safe to re-run. It changes only
-# what differs, and restarts Docker only when daemon.json does.
+# Prepares the VM for the stack: the account it runs as, rootless, with its
+# own Podman, the directory trees, bridge filtering and the declared
+# networks. Safe to re-run. It changes only what differs, and restarts no
+# container.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +12,7 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
-for tool in docker nft python3; do
+for tool in podman nft python3 modprobe sysctl loginctl runuser; do
   command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
 done
 if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then
@@ -21,30 +22,51 @@ if ! command -v qemu-ga >/dev/null && ! systemctl is-active --quiet qemu-guest-a
 fi
 
 # --- the account ------------------------------------------------------------
-# --system only inside the system range, where it is meant. Above it useradd
-# accepts the ID and warns about it. Nobody logs in as it, and the operator
-# needs no membership of its group: nothing here is edited by hand, and what
-# the containers keep is read through them or the backup.
+# The stack runs rootless, as the account PUID names, in a session of its own
+# that lingers, so it is there at boot without a login: its images, its
+# containers and its network namespace are that account's, under its home,
+# and nothing the stack runs is root on the VM. Its Podman resolves through
+# DNS_SERVERS, the only LAN addresses the firewall lets it reach. An account
+# that already has PUID is the one used, whatever its name, and gains a home
+# for its containers (../tools/podman.sh). Its home sits under the VM's own
+# state, which stays root's. Nobody logs in as it, and the operator needs no
+# membership of its group: nothing here is edited by hand, and what the
+# containers keep is read through them or the backup.
+if command -v dockerd >/dev/null; then
+  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
+  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
+  exit 1
+fi
+# --system only inside the system range, where it is meant.
 sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
-sys_user=(); (( PUID < 1000 )) && sys_user=(--system)
 if ! getent group "${PGID}" >/dev/null; then
   groupadd "${sys_group[@]}" --gid "${PGID}" personal
   echo "Created group personal (${PGID})."
 fi
-if ! getent passwd "${PUID}" >/dev/null; then
-  useradd "${sys_user[@]}" --uid "${PUID}" --gid "${PGID}" --no-create-home \
-    --home-dir /nonexistent --shell /usr/sbin/nologin personal
-  echo "Created service account personal (${PUID}): no login, no home."
-fi
+install -d -m 0755 /var/lib/selfhost-personal
+stack_account_prepare "${STACK_ACCOUNT}" /var/lib/selfhost-personal/podman "${PUID}" "${PGID}"
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
 
+# The account's Podman makes every mount itself, so each file the stacks
+# mount from this checkout must be one the account can read: /opt/selfhost,
+# where docs/02-install.md clones it, is open to every account to read.
+mapfile -t unreadable < <(stack_unreadable_binds)
+if (( ${#unreadable[@]} )); then
+  echo "${account} cannot read what the stacks mount from this checkout:" >&2
+  printf '  %s\n' "${unreadable[@]}" >&2
+  echo "Clone it where every account can read it, as /opt/selfhost (docs/02-install.md, section 3)." >&2
+  exit 1
+fi
+
 # --- the trees --------------------------------------------------------------
-# Each tree a container mounts, made before Compose would make it as root, and
-# given the owner its container writes as (scripts/lib.sh): PUID:PGID for
-# every one that runs as the stack's account or renumbers its own to it, and
-# the image's own account for linkding and Monica, which can do neither.
-# Re-run, this puts each one's owner and mode back.
+# Each tree a container mounts, which Podman refuses to mount until it exists,
+# given the owner its container writes as (scripts/lib.sh), as the VM sees
+# it: PUID:PGID for every one whose container runs as a numeric account,
+# which rootless Podman makes the stack's own (keep-id), or as root, which is
+# the stack's account outside it. linkding's runs as root and writes as its
+# image's www-data, 33, which is the account's subordinate ID 32 above its
+# first on the VM. Re-run, this puts each one's owner and mode back.
 #
 # Below CONFIG_ROOT the walk is by file descriptor and never through a link.
 # Monica, as 33, owns its storage and can replace monica/app there with a
@@ -56,7 +78,9 @@ owned=()
 while IFS= read -r dir; do
   owned+=("${dir#"${CONFIG_ROOT}"/}|${PUID}:${PGID}")
 done < <(personal_dirs)
-owned+=("${PERSONAL_IMAGE_OWNED[@]}")
+for row in "${PERSONAL_IMAGE_OWNED[@]}"; do
+  owned+=("${row%%|*}|$(stack_mapped_id "${row#*|}")")
+done
 python3 - "${CONFIG_ROOT}" "${owned[@]}" <<'TREES'
 import os, sys
 root, rows = sys.argv[1], sys.argv[2:]
@@ -100,137 +124,46 @@ if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" && -z "
   echo "note: BACKUP_DEST shares CONFIG_ROOT's disk, and BACKUP_OFFBOX_REMOTE is empty:"
   echo "      one disk failure takes the budgets and every archive of them (docs/05-operations.md, Backups)."
 fi
-echo "Trees ready under ${CONFIG_ROOT}, owned by ${account}:${group}, linkding's and Monica's by www-data (33)."
+echo "Trees ready under ${CONFIG_ROOT}, owned by ${account}:${group}, linkding's by its www-data, $(stack_mapped_id 33:33) here."
 
-# --- the Docker daemon ------------------------------------------------------
-# userland-proxy false keeps the Pi's address as the source of every inbound
-# connection, which the firewall's one accept depends on. dns is DNS_SERVERS,
-# the only LAN addresses the firewall lets a container reach on 53, and named
-# here it does more than set them: Docker's embedded resolver then asks them
-# from inside each container's own namespace, so a lookup crosses the forward
-# chain from the container's address. Monica's mail on pers-ingress depends on
-# that, its two fixed addresses being the only ones there admitted to them.
-#
-# These five keys are this script's, each set whole: log-opts belongs to the
-# log driver, and an option of another driver's would stop Docker starting.
-# Every other key in daemon.json is the owner's. A registry mirror, say, to
-# stay under Docker Hub's pull limit, and is kept as it is, where writing
-# the file whole would drop it. A file that does not read as one JSON object,
-# or names a key twice, is refused rather than replaced: what it holds would
-# be lost.
-mkdir -p /etc/docker
-candidate="$(mktemp)"
-merged="$(DNS_SERVERS="${DNS_SERVERS}" python3 -I - /etc/docker/daemon.json "${candidate}" <<'DAEMON'
-import json, os, sys
-ours = {
-    "userland-proxy": False,
-    "live-restore": True,
-    "dns": [s.strip() for s in os.environ["DNS_SERVERS"].split(",") if s.strip()],
-    "log-driver": "json-file",
-    "log-opts": {"max-size": "10m", "max-file": "3"},
-}
-# Written back, a key given twice keeps one of its two values, and which one
-# Docker read is not for this script to guess.
-def once(pairs):
-    keys = [k for k, _ in pairs]
-    twice = sorted({k for k in keys if keys.count(k) > 1})
-    if twice:
-        raise ValueError("it names " + ", ".join(twice) + " twice")
-    return dict(pairs)
-try:
-    # Docker decodes the file by its byte order mark, if it has one, as UTF-8
-    # or as UTF-16 either way round, which Windows' Notepad and PowerShell
-    # write. A mark it reads is no reason to refuse the file. Without one, the
-    # file is UTF-8, as Docker reads it. It is written back as UTF-8.
-    with open(sys.argv[1], "rb") as fh:
-        raw = fh.read()
-    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
-    have = json.loads(text, object_pairs_hook=once) if text.strip() else {}
-    if not isinstance(have, dict):
-        raise ValueError("it is not a JSON object")
-except FileNotFoundError:
-    have = {}
-except (OSError, ValueError) as e:
-    print(f"{sys.argv[1]} cannot be read as Docker's settings ({e}), so the keys in it", file=sys.stderr)
-    print("that are not this script's cannot be kept. Nothing was changed. Correct it, or move", file=sys.stderr)
-    print("it aside if nothing in it is wanted, then run this again.", file=sys.stderr)
-    sys.exit(1)
-config = {**have, **ours}
-with open(sys.argv[2], "w") as fh:
-    json.dump(config, fh, indent=2)
-    fh.write("\n")
-# Compared as JSON, where false and 0 differ, and not as text: a file that
-# says the same in another layout is left alone, and Docker not restarted.
-same = json.dumps(config, sort_keys=True) == json.dumps(have, sort_keys=True)
-print(("same" if same else "changed") + "|" + ", ".join(k for k in have if k not in ours))
-DAEMON
-)" || { rm -f "${candidate}"; exit 1; }
-kept="${merged#*|}"
-if [[ "${merged%%|*}" == same ]]; then
-  echo "Docker daemon configuration already correct, not restarting."
-else
-  install -m 0644 "${candidate}" /etc/docker/daemon.json
-  [[ -z "${kept}" ]] || echo "Kept the owner's keys in /etc/docker/daemon.json: ${kept}."
-  echo "Docker daemon configuration updated. Restarting docker."
-  systemctl restart docker
-  if [[ -n "$(docker ps -aq --filter label=com.docker.compose.project=personal 2>/dev/null)" ]]; then
-    echo "Running personal-* containers keep their old DNS servers until recreated,"
-    echo "which the stack step of make reload or make setup does."
-  fi
+# --- bridge filtering -------------------------------------------------------
+# The table inside the account's network namespace drops traffic between two
+# containers on one of the outward networks
+# (config/templates/nftables/personal-netns.nft.tmpl). Such a packet is
+# switched by the bridge, never routed, and reaches the forward hook only
+# through br_netfilter, while the namespace's
+# net.bridge.bridge-nf-call-iptables is 1, as it is in every namespace made
+# once the module is loaded. Loaded at every boot, before the account's
+# session starts.
+if [[ "$(cat /etc/modules-load.d/personal.conf 2>/dev/null)" != *br_netfilter* ]]; then
+  printf '%s\n' "# personal/: the containers' same-bridge drops need it (scripts/host-prep.sh)" br_netfilter |
+    install -D -T -m 0644 /dev/stdin /etc/modules-load.d/personal.conf
+  echo "Wrote /etc/modules-load.d/personal.conf."
 fi
-rm -f "${candidate}"
+modprobe br_netfilter
 
 # --- the networks -----------------------------------------------------------
-# Every option a network is made with is fixed at creation. Docker changes
-# none of them afterwards. A network whose options differ from the declared
-# ones is recreated while no container is attached to it, stopped ones
-# included, which would otherwise start on a network that no longer exists.
-# With one attached it is left alone and this fails, naming them.
+# Made in the account's Podman, so their bridges are in its network
+# namespace, as PERSONAL_NETWORKS says, and each that exists held to it:
+# Podman changes none of these on a network that has been made
+# (../tools/podman.sh). None has a name service (scripts/lib.sh).
 #
-#   bridge    the firewall matches traffic by interface name, and drops any
-#             bridge it does not name: a network made without it carries
-#             br-<hash>, and every container on it loses its traffic
+#   bridge    the namespace's table matches traffic by interface name, and
+#             drops any bridge it does not name
 #   subnet, dynamic range
-#             the fixed addresses lie below the range, so no container Docker
-#             addresses itself can inherit one, and its exception with it
+#             the fixed addresses lie below the range, so no container
+#             Podman addresses itself can inherit one, and its exception with
+#             it
 #   internal  a network made without it reaches the internet
-#   icc       off, a container cannot reach its neighbours on the bridge.
-#             The firewall drops that traffic as well, for a network
-#             recreated by hand without the option
+# Each network's default route ranked by name, so a container on two that
+# are not internal leaves by the first, as it did under Docker
+# (../tools/podman.sh, stack_route_metric).
+names=()
+for entry in "${PERSONAL_NETWORKS[@]}"; do names+=("${entry%%|*}"); done
 for entry in "${PERSONAL_NETWORKS[@]}"; do
-  IFS='|' read -r name subnet range internal bridge icc <<<"${entry}"
-  if docker network inspect "${name}" >/dev/null 2>&1; then
-    have="$(docker network inspect -f '{{.Driver}}|{{index .Options "com.docker.network.bridge.name"}}|{{range .IPAM.Config}}{{.Subnet}} {{.IPRange}}{{end}}|{{.Internal}}|{{index .Options "com.docker.network.bridge.enable_icc"}}' "${name}")"
-    IFS='|' read -r h_driver h_bridge h_ipam h_internal h_icc <<<"${have}"
-    # A network made without --ip-range reads as "invalid Prefix" there.
-    h_ipam="${h_ipam/invalid Prefix/no range}"
-    # Docker records the option only when it was given. Absent, icc is on.
-    drift=()
-    [[ "${h_driver}" == bridge ]] || drift+=("driver ${h_driver}, not bridge")
-    [[ "${h_bridge}" == "${bridge}" ]] || drift+=("bridge '${h_bridge:-<Docker-generated>}', not '${bridge}'")
-    [[ "${h_ipam}" == "${subnet} ${range}" ]] || drift+=("subnet and range '${h_ipam}', not '${subnet} ${range}'")
-    [[ "${h_internal}" == "${internal}" ]] || drift+=("internal ${h_internal}, not ${internal}")
-    [[ "${h_icc:-true}" == "${icc}" ]] || drift+=("icc ${h_icc:-true}, not ${icc}")
-    (( ${#drift[@]} )) || continue
-    attached="$(docker ps -a --filter "network=${name}" --format '{{.Names}}' | sort | paste -sd ' ' -)"
-    if [[ -n "${attached}" ]]; then
-      echo "Network ${name} differs from scripts/lib.sh:" >&2
-      printf '  %s\n' "${drift[@]}" >&2
-      echo "It is recreated only with no container attached, and these are: ${attached}" >&2
-      echo "Remove them first, then run this again:" >&2
-      echo "  docker compose down && sudo ./scripts/host-prep.sh" >&2
-      exit 1
-    fi
-    docker network rm "${name}" >/dev/null
-    printf -v made '%s; ' "${drift[@]}"
-    echo "Removed network ${name}, made with ${made%; }, to make it again."
-  fi
-  args=(network create --driver bridge --subnet "${subnet}" --ip-range "${range}"
-        -o "com.docker.network.bridge.name=${bridge}")
-  [[ "${internal}" == "true" ]] && args+=(--internal)
-  [[ "${icc}" == "false" ]] && args+=(-o "com.docker.network.bridge.enable_icc=false")
-  docker "${args[@]}" "${name}" >/dev/null
-  echo "Created network ${name} on ${bridge}."
+  IFS='|' read -r name subnet range internal bridge _ <<<"${entry}"
+  stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
+    "$(stack_route_metric "${name}" "${names[@]}")"
 done
 
 # --- the operating system ----------------------------------------------------

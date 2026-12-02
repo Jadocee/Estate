@@ -12,6 +12,10 @@
 # at the published ports. The VM is the destination, and its own connections
 # never cross the forward chain. docs/04-security.md has that check, to run
 # from a LAN client.
+#
+# The stack is root's Podman, run by systemd: each container's state is read
+# from Podman and its unit's, and the probes run in root's Podman too, on the
+# stack's own networks.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,19 +31,27 @@ pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
+# Named in no stack file, so check-tags.sh reads its pin from this line. A
+# probe holds no capability, NET_RAW included.
 PROBE=docker.io/library/alpine:3.24.4
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
 TRACE="${SMOKE_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}"
-probe() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" >/dev/null 2>&1; }
-probe_out() { docker run --rm --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+# media_apps' names, as every container there holds them: no network has a
+# name service (scripts/lib.sh), so each probe is given gluetun's lines,
+# which stacks/vpn.yaml explains and validate.sh holds every copy to.
+mapfile -t apps_hosts < <(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile '*' --format json 2>/dev/null |
+  python3 -I -c 'import json, sys; [print("--add-host=%s:%s" % tuple(h.split("=", 1))) for h in json.load(sys.stdin)["services"]["gluetun"].get("extra_hosts") or []]')
+(( ${#apps_hosts[@]} )) || bad "gluetun's hosts lines could not be read from the stacks: every probe by name below fails for want of them"
+probe() { pm run --rm --cap-drop ALL --network "$1" "${apps_hosts[@]}" "${PROBE}" sh -c "$2" >/dev/null 2>&1; }
+probe_out() { pm run --rm --cap-drop ALL --network "$1" "${apps_hosts[@]}" "${PROBE}" sh -c "$2" 2>/dev/null; }
 # A probe that must fail prints its command's status from inside the container,
 # so a container that never started (a missing network, say) is not read as a
 # block.
 no_egress() {
   local rc
-  rc="$(docker run --rm --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
+  rc="$(pm run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
   case "${rc}" in
     0) bad "$2" ;;
     [1-9]*) pass "$3" ;;
@@ -51,43 +63,65 @@ trace_ip() { sed -n 's/^ip=//p'; }
 host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
 
 # --- containers -------------------------------------------------------------
-mapfile -t services < <(docker compose config --services 2>/dev/null)
+# Each service COMPOSE_PROFILES enables, as the stacks' model gives them.
+mapfile -t services < <(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json 2>/dev/null |
+  python3 -I -c 'import json, sys; print("\n".join(sorted(json.load(sys.stdin)["services"])))')
 if (( ${#services[@]} == 0 )); then
-  bad "docker compose config lists no services: the checks below did not run"
+  bad "the stacks' model lists no services: the checks below did not run"
   exit 1
 fi
 for svc in "${services[@]}"; do
   [[ "${svc}" == "config-render" ]] && continue
-  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "media-${svc}" 2>/dev/null)"
-  # Docker restarts a container that ran ten seconds or more at once
-  # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
-  # running, and mostly as healthy: Decluttarr waits thirty seconds before it
-  # exits. RestartCount counts Docker's own restarts. Any other start, by hand,
-  # by Compose or at boot, sets it back to 0.
-  read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "media-${svc}" 2>/dev/null)
-  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
-     && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
-    bad "media-${svc} exited and was restarted within five minutes (restart count ${restarts}): docker compose logs ${svc}"
+  state="$(pm inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "media-${svc}" 2>/dev/null)"
+  # systemd restarts a unit whose container exits (Restart=always), each time
+  # a container of its own, so a crash loop slow enough reads as running, and
+  # mostly as healthy: Decluttarr waits thirty seconds before it exits.
+  # NRestarts counts systemd's own restarts. Any other start, by hand, by
+  # make up or at boot, sets it back to 0.
+  restarts="$(pm_ctl show -p NRestarts --value "media-${svc}.service" 2>/dev/null)"
+  started="$(pm inspect -f '{{.State.StartedAt.Unix}}' "media-${svc}" 2>/dev/null)"
+  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) && [[ "${started}" =~ ^[0-9]+$ ]] \
+     && (( $(date +%s) - started < 300 )); then
+    bad "media-${svc} exited and was restarted within five minutes (restart count ${restarts}): ../tools/stack.sh . logs ${svc}"
     continue
   fi
   case "${state}" in
     "running healthy") pass "media-${svc} is running and healthy" ;;
     "running none") pass "media-${svc} is running (no healthcheck)" ;;
     "running starting") bad "media-${svc} is running but not yet healthy: run this again once it has settled" ;;
-    "") bad "media-${svc} does not exist: docker compose up -d" ;;
+    "") bad "media-${svc} does not exist: make up" ;;
     *) bad "media-${svc} is ${state}" ;;
   esac
 done
+# A oneshot: its container is gone once it has finished, and its unit stays
+# active, with how it ended.
 if profile_on unpack || profile_on declutter || profile_on janitorr; then
-  render_state="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' media-config-render 2>/dev/null)"
-  [[ "${render_state}" == "exited 0" ]] && pass "config-render completed" || bad "config-render is '${render_state:-absent}': docker compose logs config-render"
+  render_state="$(stack_unit_show media-config-render.service ActiveState Result)"
+  [[ "${render_state}" == "active success" ]] && pass "config-render completed" ||
+    bad "config-render's unit is '${render_state:-absent}': ../tools/stack.sh . logs config-render"
 fi
 
+# --- the networks -------------------------------------------------------------
+# Each as scripts/lib.sh declares it. host-prep.sh made it so, but a network
+# recreated by hand since carries Podman's own podman<n>, which the firewall
+# drops whole, a name service, or a route out where lib.sh declares none.
+for entry in "${MEDIA_NETWORKS[@]}"; do
+  IFS='|' read -r net subnet range internal bridge <<<"${entry}"
+  wrong="$(stack_network_drift "${net}" "${subnet}" "${range}" "${internal}" "${bridge}" false)"
+  case "${wrong}" in
+    absent) bad "network ${net} does not exist: sudo ./scripts/host-prep.sh" ;;
+    "") pass "${net} is on ${bridge}, $([[ "${internal}" == true ]] && echo "internal, with no route out" || echo routed), with no name service" ;;
+    *) bad "${net} is not as scripts/lib.sh declares it: $(paste -sd ';' <<<"${wrong}"). sudo ./scripts/host-prep.sh says how to recreate it" ;;
+  esac
+done
+
 # --- the namespace ------------------------------------------------------------
-gluetun_pid="$(docker inspect -f '{{.State.Pid}}' media-gluetun 2>/dev/null)"
+gluetun_pid="$(pm inspect -f '{{.State.Pid}}' media-gluetun 2>/dev/null)"
 if [[ -n "${gluetun_pid}" && "${gluetun_pid}" != "0" ]]; then
   want="$(readlink "/proc/${gluetun_pid}/ns/net")"
-  while IFS=$'\t' read -r name mode pid svc; do
+  mapfile -t running < <(pm ps -q --filter name='^media-')
+  while IFS=$'\t' read -r name mode pid; do
+    svc="${name#media-}"
     if [[ "${mode}" != container:* ]]; then
       [[ " ${MEDIA_TUNNELLED[*]} " == *" ${svc} "* ]] \
         && bad "${name} is not in gluetun's namespace, so what it fetches leaves outside the tunnel: its stack must give it network_mode: service:gluetun"
@@ -97,18 +131,16 @@ if [[ -n "${gluetun_pid}" && "${gluetun_pid}" != "0" ]]; then
     [[ "$(readlink "/proc/${pid}/ns/net")" == "${want}" ]] \
       && pass "${name} shares gluetun's namespace" \
       || bad "${name} is in a stale namespace: scripts/heal.sh repairs it"
-  done < <(docker ps -q --filter label=com.docker.compose.project=media |
-           xargs -r docker inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Pid}}{{"\t"}}{{index .Config.Labels "com.docker.compose.service"}}' |
-           sed 's|^/||')
+  done < <((( ${#running[@]} )) && pm inspect -f '{{.Name}}{{"\t"}}{{.HostConfig.NetworkMode}}{{"\t"}}{{.State.Pid}}' "${running[@]}")
 
   for chain in INPUT OUTPUT FORWARD; do
-    policy="$(docker exec media-gluetun iptables -S "${chain}" 2>/dev/null | head -n1)"
+    policy="$(pm exec media-gluetun iptables -S "${chain}" 2>/dev/null | head -n1)"
     [[ "${policy}" == "-P ${chain} DROP" ]] \
       && pass "gluetun's ${chain} policy is DROP: the first kill switch is armed" \
       || bad "gluetun's ${chain} policy is '${policy:-unreadable}', not DROP"
   done
 
-  resolver="$(docker exec media-sonarr sh -c 'grep -m1 ^nameserver /etc/resolv.conf' 2>/dev/null)"
+  resolver="$(pm exec media-sonarr sh -c 'grep -m1 ^nameserver /etc/resolv.conf' 2>/dev/null)"
   [[ "${resolver}" == "nameserver 127.0.0.1" ]] \
     && pass "the namespace resolves through gluetun (127.0.0.1), inside the tunnel" \
     || bad "the namespace's resolver is '${resolver:-unreadable}', not gluetun's 127.0.0.1"
@@ -118,7 +150,7 @@ fi
 
 # --- the tunnel's key ---------------------------------------------------------
 # Root's file, as host-prep.sh writes it, read by the gluetun running now, and
-# in no container's environment, which inspect hands to whoever reads Docker,
+# in no container's environment, which inspect hands to whoever reads the API,
 # the gateway's Dozzle through the agent among them.
 key_file=/etc/selfhost-media/wireguard_private_key
 key_state="$(stat -c '%U %a' "${key_file}" 2>/dev/null)"
@@ -128,7 +160,8 @@ else
   # .env's key from the environment load_env exported, never an argument.
   # gluetun's image declares WIREGUARD_PRIVATE_KEY empty (its Dockerfile at
   # v3.41.3), so inspect always lists the name: a value is what travels.
-  key_seen="$(docker ps -aq --filter label=com.docker.compose.project=media | xargs -r docker inspect |
+  mapfile -t every < <(pm ps -aq --filter name='^media-')
+  key_seen="$({ (( ${#every[@]} )) && pm inspect "${every[@]}"; } |
     python3 -I -c '
 import json, os, sys
 key = os.environ.get("WIREGUARD_PRIVATE_KEY", "").strip()
@@ -139,34 +172,57 @@ print(", ".join("%s as %s" % (c["Name"].lstrip("/"), name)
                 for name, _, value in (pair.partition("=") for pair in c["Config"]["Env"] or [])
                 if (name == "WIREGUARD_PRIVATE_KEY" and value.strip()) or (key and value.strip() == key)))
 ' "${key_file}")"
-  key_started="$(docker inspect -f '{{.State.StartedAt}}' media-gluetun 2>/dev/null)"
+  key_started="$(pm inspect -f '{{.State.StartedAt.Unix}}' media-gluetun 2>/dev/null)"
   if [[ "$(head -n1 <<<"${key_seen}")" != same ]]; then
     bad "${key_file} is not .env's WIREGUARD_PRIVATE_KEY: sudo make reload writes it, and recreates gluetun on it"
   elif [[ -n "$(sed -n 2p <<<"${key_seen}")" ]]; then
-    bad "the tunnel's key is in a container's environment, which inspect hands to whoever reads Docker: $(sed -n 2p <<<"${key_seen}")"
-  elif [[ -n "${key_started}" ]] && (( $(date -d "${key_started}" +%s) < $(stat -c %Y "${key_file}") )); then
+    bad "the tunnel's key is in a container's environment, which inspect hands to whoever reads the API: $(sed -n 2p <<<"${key_seen}")"
+  elif [[ "${key_started}" =~ ^[0-9]+$ ]] && (( key_started < $(stat -c %Y "${key_file}") )); then
     bad "media-gluetun started before its key last changed, so it holds the old one: sudo make reload recreates it"
   else
     pass "gluetun reads .env's key from ${key_file}, root's and 0600, and no container's environment carries it"
   fi
 fi
+# Its preshared key the same way, empty while .env has none.
+psk_file=/etc/selfhost-media/wireguard_preshared_key
+psk_state="$(stat -c '%U %a' "${psk_file}" 2>/dev/null)"
+psk_same="$(python3 -I -c '
+import os, sys
+key = os.environ.get("WIREGUARD_PRESHARED_KEY", "").strip()
+try:
+    held = open(sys.argv[1]).read()
+except OSError:
+    held = None
+print("same" if held == (key + "\n" if key else "") else "differ")' "${psk_file}")"
+psk_started="$(pm inspect -f '{{.State.StartedAt.Unix}}' media-gluetun 2>/dev/null)"
+if [[ "${psk_state}" != "root 600" ]]; then
+  bad "gluetun's preshared key in ${psk_file} is not root's, 0600 (${psk_state:-missing}): sudo make reload, whose host step writes it"
+elif [[ "${psk_same}" != same ]]; then
+  bad "${psk_file} is not .env's WIREGUARD_PRESHARED_KEY: sudo make reload writes it, and recreates gluetun on it"
+elif [[ "${psk_started}" =~ ^[0-9]+$ ]] && (( psk_started < $(stat -c %Y "${psk_file}") )); then
+  bad "media-gluetun started before its preshared key last changed, so it holds the old one: sudo make reload recreates it"
+elif [[ -n "${WIREGUARD_PRESHARED_KEY:-}" ]]; then
+  pass "gluetun mixes .env's preshared key into every handshake, from ${psk_file}, root's and 0600"
+else
+  note "WIREGUARD_PRESHARED_KEY is empty, so the tunnel to the provider rests on Curve25519 alone: a provider that gives a preshared key with its configurations, AirVPN among them, adds one"
+fi
 
 # --- egress, bridge by bridge -------------------------------------------------
 direct_ip="$(probe_out media_direct "wget -q -T 10 -O - ${TRACE}" | trace_ip)"
-tunnel_ip="$(docker exec media-sonarr curl -fsS -m 15 "${TRACE}" 2>/dev/null | trace_ip)"
+tunnel_ip="$(pm exec media-sonarr curl -fsS -m 15 "${TRACE}" 2>/dev/null | trace_ip)"
 if [[ -z "${direct_ip}" ]]; then
   bad "a probe on media_direct could not reach ${TRACE}, so every egress test below lacks its control"
 else
   pass "media_direct reaches the internet (${direct_ip}): the probes' control"
   if [[ -z "${tunnel_ip}" ]]; then
-    bad "Sonarr cannot reach ${TRACE}: the tunnel is down or does not carry it. docker compose logs gluetun"
+    bad "Sonarr cannot reach ${TRACE}: the tunnel is down or does not carry it. ../tools/stack.sh . logs gluetun"
   elif [[ "${tunnel_ip}" == "${direct_ip}" ]]; then
     bad "Sonarr's egress address is the home address ${direct_ip}: the namespace is leaking"
   else
     pass "the namespace egresses as ${tunnel_ip}, not the home address"
   fi
   no_egress media_vpn "a container on media_vpn beside gluetun reached the internet: the second kill switch is off" \
-    "media_vpn carries the tunnel and nothing else - the second kill switch holds"
+    "media_vpn carries the tunnel and nothing else: the second kill switch holds"
   no_egress media_ingress "media_ingress reached the internet" "media_ingress has no egress"
   no_egress media_apps "media_apps reached the internet" "media_apps has no egress"
   no_egress media_db "media_db reached the internet" "media_db has no egress"
@@ -174,22 +230,22 @@ fi
 if probe media_direct "nslookup one.one.one.one"; then
   pass "media_direct resolves through DNS_SERVERS"
   probe media_direct "nc -z -w 5 ${PI_LAN_IP} 80" \
-    && bad "media_direct opened a connection to ${PI_LAN_IP}:80 - direct egress reaches the LAN" \
+    && bad "media_direct opened a connection to ${PI_LAN_IP}:80, so direct egress reaches the LAN" \
     || pass "media_direct cannot open connections into the LAN"
 else
-  bad "media_direct cannot resolve through ${DNS_SERVERS} - the LAN check has no control"
+  bad "media_direct cannot resolve through ${DNS_SERVERS}: the LAN check has no control"
 fi
 
 # --- published ports, from inside -------------------------------------------------
 # A container that opens a port published at VM_MEDIA_HOST is DNAT'd like the
-# Pi's connection, and Docker accepts it from any bridge: table inet media
+# Pi's connection, and netavark accepts it from any bridge: table inet media
 # drops it, or the container reaches the app round the gateway's forward
 # authentication. Each port is first opened from the VM itself, which never
 # crosses the forward chain, so one with nothing behind it is not counted as
-# refused. Every network with a way off its bridge is probed, and docker0,
-# where a plain docker run lands. An internal one has no route to the VM's
-# address at all.
-mapfile -t published < <(docker ps --filter label=com.docker.compose.project=media --format '{{.Ports}}' |
+# refused. Every network with a way off its bridge is probed, and Podman's
+# default, podman0, where a plain podman run lands. An internal one has no
+# route to the VM's address at all.
+mapfile -t published < <(pm ps --filter name='^media-' --format '{{.Ports}}' |
                          grep -oE "${VM_MEDIA_HOST//./\\.}:[0-9]+->" | sed -E 's/.*:([0-9]+)->$/\1/' | sort -un)
 answering=()
 for port in "${published[@]}"; do
@@ -198,7 +254,7 @@ done
 if (( ${#answering[@]} == 0 )); then
   bad "no port published at ${VM_MEDIA_HOST} answered this VM, so whether a container reaches one is unverified"
 else
-  for entry in "${MEDIA_NETWORKS[@]}" "bridge||||docker0"; do
+  for entry in "${MEDIA_NETWORKS[@]}" "podman||||podman0"; do
     IFS='|' read -r net _ _ internal _ <<<"${entry}"
     [[ "${internal}" == true ]] && continue
     # Every port at once, and a last line that says the probe ran.
@@ -224,17 +280,22 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
       && bad "FlareSolverr answers on media_apps: post-rules.txt does not refuse it, or gluetun did not apply the file" \
       || pass "FlareSolverr is loopback only"
   fi
+  if profile_on soulseek; then
+    probe media_apps "nc -z -w 5 slskd 50300" \
+      && bad "slskd's Soulseek listener answers on media_apps: post-rules.txt does not refuse it, or gluetun did not apply the file" \
+      || pass "slskd's Soulseek listener is refused on media_apps"
+  fi
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
     # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.33.0).
-    for server in Postgres:5432 uWSGI:5656 Redis:6379 Daphne:8001; do
+    for server in Postgres:5432 uWSGI:5656 Valkey:6379 Daphne:8001; do
       probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
         && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}): post-rules.txt does not refuse it, or gluetun did not apply the file" \
         || pass "Dispatcharr's ${server%:*} is loopback only"
     done
   fi
 else
-  bad "media_apps cannot reach http://sonarr:8989 - the alias or the namespace is broken"
+  bad "media_apps cannot reach http://sonarr:8989: its hosts lines, gluetun's address there or the namespace is broken"
 fi
 
 # --- authentication -------------------------------------------------------------
@@ -259,6 +320,48 @@ check_arr Prowlarr 9696 "${PROWLARR_API_KEY}" v1
 profile_on music && check_arr Lidarr 8686 "${LIDARR_API_KEY}" v1
 profile_on books && check_arr Bookshelf 8787 "${BOOKSHELF_API_KEY}" v1
 
+# SABnzbd tells anyone its version, and nothing more without its key
+# (sabnzbd/interface.py, check_apikey, at 5.1.3), and its page asks for the
+# login. The key goes in the body, which curl reads from stdin.
+if profile_on usenet; then
+  sab="http://${VM_MEDIA_HOST}:8085"
+  sab_anon="$(curl -s -m 10 -d 'mode=queue&output=json' "${sab}/api")"
+  sab_keyed="$(curl -s -m 10 -d @- "${sab}/api" <<<"mode=queue&output=json&apikey=${SABNZBD_API_KEY}")"
+  sab_page="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${sab}/")"
+  if [[ "${sab_anon}" == *'"queue"'* ]]; then
+    bad "SABnzbd hands its queue to an anonymous API call"
+  elif [[ "${sab_keyed}" != *'"queue"'* ]]; then
+    bad "SABnzbd refuses the API key from .env: sudo ./scripts/seed.sh --check says why"
+  elif [[ "${sab_page}" == 200 ]]; then
+    bad "SABnzbd's page opens without a login: make downloads gives it ARR_USER's"
+  else
+    pass "SABnzbd refuses anonymous API calls, asks for a login, and takes the key from .env"
+  fi
+fi
+
+# slskd answers its health to anyone, its API to its login or soularr's key
+# alone, and soularr's key from soularr's address alone (the template).
+# soularr's own web interface, which would hand out both keys, is off.
+if profile_on soulseek; then
+  slskd_url="http://${VM_MEDIA_HOST}:5030/api/v0"
+  slskd_anon="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "${slskd_url}/application")"
+  slskd_key="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- "${slskd_url}/application" <<<"X-API-Key: ${SLSKD_API_KEY}")"
+  slskd_login="$(python3 -c 'import json, os; print(json.dumps({"username": os.environ["ARR_USER"], "password": os.environ["ARR_PASSWORD"]}))' |
+    curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d @- "${slskd_url}/session")"
+  if [[ "${slskd_anon}" == 401 && "${slskd_key}" == 401 && "${slskd_login}" == 200 ]]; then
+    pass "slskd refuses anonymous API calls, refuses soularr's key from this VM, and takes ARR_USER's login"
+  else
+    bad "slskd: anonymous ${slskd_anon}, soularr's key from this VM ${slskd_key}, ARR_USER's login ${slskd_login} (want 401, 401 and 200)"
+  fi
+  if ! pm exec media-soularr true 2>/dev/null; then
+    bad "media-soularr is not running"
+  elif pm exec media-soularr python -c 'import socket; socket.create_connection(("127.0.0.1", 8265), 3)' 2>/dev/null; then
+    bad "soularr's web interface answers, which hands out its configuration and both keys: WEBUI_ENABLED must be false"
+  else
+    pass "soularr's web interface is off"
+  fi
+fi
+
 # Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and
 # with none it writes the key into the page it serves anyone. With Forms or
 # Basic authentication, only into a signed-in session's (bazarr/app/ui.py at
@@ -272,7 +375,7 @@ if profile_on subtitles; then
       if [[ "${bazarr_page}" != *"window.Bazarr"* ]]; then
         bad "Bazarr's page at / is not one this check can read for its API key (no window.Bazarr)"
       elif [[ "${bazarr_page}" == *'"apiKey"'* || ( -n "${BAZARR_API_KEY:-}" && "${bazarr_page}" == *"${BAZARR_API_KEY}"* ) ]]; then
-        bad "Bazarr has no login, so it hands its API key to anyone who opens it: in Settings, General, Security, set Authentication to Form"
+        bad "Bazarr has no login, so it hands its API key to anyone who opens it: make downloads gives it ARR_USER's"
       else
         pass "Bazarr asks for a login, and keeps its API key from anyone without one"
       fi ;;
@@ -280,9 +383,9 @@ if profile_on subtitles; then
   esac
   # Its announcements come from GitHub, not jsDelivr (images/bazarr).
   bazarr_ann=/app/bazarr/bin/bazarr/app/announcements.py
-  if ! docker exec media-bazarr test -s "${bazarr_ann}" 2>/dev/null; then
+  if ! pm exec media-bazarr test -s "${bazarr_ann}" 2>/dev/null; then
     bad "Bazarr has no ${bazarr_ann} to read: is it running?"
-  elif docker exec media-bazarr grep -q 'cdn\.jsdelivr\.net' "${bazarr_ann}"; then
+  elif pm exec media-bazarr grep -q 'cdn\.jsdelivr\.net' "${bazarr_ann}"; then
     bad "Bazarr asks jsDelivr for its announcements: it runs an image not built from images/bazarr: make build, then make up"
   else
     pass "Bazarr asks GitHub, not jsDelivr, for its announcements"
@@ -293,12 +396,12 @@ fi
 # certificates (images/flaresolverr).
 if profile_on flaresolverr; then
   chromium_floor="$(sed -n 's/^ARG CHROMIUM_FLOOR=//p' images/flaresolverr/Dockerfile)"
-  chromium_have="$(docker exec media-flaresolverr dpkg-query -W -f='${Version}' chromium 2>/dev/null)"
+  chromium_have="$(pm exec media-flaresolverr dpkg-query -W -f='${Version}' chromium 2>/dev/null)"
   if [[ -z "${chromium_have}" ]]; then
     bad "FlareSolverr has no chromium package to read: is it running?"
   elif ! dpkg --compare-versions "${chromium_have}" ge "${chromium_floor}"; then
-    bad "FlareSolverr runs Chromium ${chromium_have}, older than ${chromium_floor} - it runs an image not built from images/flaresolverr: make build, then make up"
-  elif docker exec media-flaresolverr grep -qE 'ignore-(certificate|ssl)-errors' /app/utils.py; then
+    bad "FlareSolverr runs Chromium ${chromium_have}, older than ${chromium_floor}, so it runs an image not built from images/flaresolverr: make build, then make up"
+  elif pm exec media-flaresolverr grep -qE 'ignore-(certificate|ssl)-errors' /app/utils.py; then
     bad "FlareSolverr's browser ignores certificate errors: it runs an image not built from images/flaresolverr: make build, then make up"
   else
     pass "FlareSolverr runs Chromium ${chromium_have}, no older than images/flaresolverr's floor, and its browser checks certificates"
@@ -313,11 +416,11 @@ if [[ "${qbt_anon}" == "403" && -n "${qbt_prefs}" ]]; then
   iface="$(printf '%s' "${qbt_prefs}" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("current_network_interface",""))')"
   [[ "${iface}" == "wg0" ]] \
     && pass "qBittorrent is bound to wg0" \
-    || bad "qBittorrent is bound to '${iface}', not wg0 - scripts/seed.sh seeds it"
-  # The refusal above is seen from media-vpn's gateway, where Docker
-  # masquerades the VM's own connections (iptabler/network.go at
-  # docker-v29.8.1, MASQ LOCAL HOST), an address neither of qBittorrent's
-  # bypasses names. What they let in is the namespace's loopback, or the Pi.
+    || bad "qBittorrent is bound to '${iface}', not wg0: scripts/seed.sh seeds it"
+  # The refusal above is this VM's own connection's, which says nothing of
+  # the addresses qBittorrent's bypasses let in: the namespace's loopback,
+  # or a subnet it is told to trust, the Pi's among them. So both are read
+  # from its preferences.
   bypass="$(printf '%s' "${qbt_prefs}" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(" ".join(k for k in ("bypass_local_auth", "bypass_auth_subnet_whitelist_enabled") if p.get(k) is not False))' 2>/dev/null || echo "unreadable preferences")"
   [[ -z "${bypass}" ]] \
     && pass "qBittorrent asks every address to log in, localhost and the LAN included" \
@@ -331,6 +434,18 @@ if [[ "${qbt_anon}" == "403" && -n "${qbt_prefs}" ]]; then
   fi
 else
   bad "qBittorrent: anonymous ${qbt_anon}, and the .env API key was $([[ -n "${qbt_prefs}" ]] || echo "not ")accepted"
+fi
+
+# The download side's wiring, as config/static/downloads/downloads.yaml
+# declares it: each login, category, root folder, client, application and
+# indexer, what reached each *arr from Prowlarr, Profilarr's quality and
+# Bazarr's subtitles.
+if downloads_out="$("${ROOT}/scripts/downloads.sh" --check 2>&1)"; then
+  pass "the download side is as config/static/downloads/downloads.yaml declares it, $(grep -c '^OK' <<<"${downloads_out}") checks"
+  grep '^note' <<<"${downloads_out}" | sed 's/^/      /' || true
+else
+  bad "the download side differs from config/static/downloads/downloads.yaml:"
+  grep -v '^OK' <<<"${downloads_out}" | sed 's/^/      /'
 fi
 
 if profile_on tdarr; then
@@ -372,14 +487,15 @@ if profile_on qui; then
   esac
   # Its session secret: root's file, its group's to read, as host-prep.sh
   # writes it from .env, read by the qui running now, and in no container's
-  # environment, which inspect hands to whoever reads Docker.
+  # environment, which inspect hands to whoever reads the API.
   qui_file=/etc/selfhost-media/qui_session_secret
   qui_state="$(stat -c '%U %g %a' "${qui_file}" 2>/dev/null)"
   if [[ "${qui_state}" != "root ${PGID} 440" ]]; then
     bad "qui's session secret in ${qui_file} is not root's, group ${PGID}, 0440 (${qui_state:-missing}): sudo make reload, whose host step writes it"
   else
     # .env's secret from the environment load_env exported, never an argument.
-    qui_seen="$(docker ps -aq --filter label=com.docker.compose.project=media | xargs -r docker inspect |
+    mapfile -t every < <(pm ps -aq --filter name='^media-')
+    qui_seen="$({ (( ${#every[@]} )) && pm inspect "${every[@]}"; } |
       python3 -I -c '
 import json, os, sys
 secret = os.environ.get("QUI_SESSION_SECRET", "").strip()
@@ -390,12 +506,12 @@ print(", ".join("%s as %s" % (c["Name"].lstrip("/"), name)
                 for name, _, value in (pair.partition("=") for pair in c["Config"]["Env"] or [])
                 if secret and value.strip() == secret))
 ' "${qui_file}")"
-    qui_started="$(docker inspect -f '{{.State.StartedAt}}' media-qui 2>/dev/null)"
+    qui_started="$(pm inspect -f '{{.State.StartedAt.Unix}}' media-qui 2>/dev/null)"
     if [[ "$(head -n1 <<<"${qui_seen}")" != same ]]; then
       bad "${qui_file} is not .env's QUI_SESSION_SECRET: sudo make reload writes it, and recreates qui on it"
     elif [[ -n "$(sed -n 2p <<<"${qui_seen}")" ]]; then
-      bad "qui's session secret is in a container's environment, which inspect hands to whoever reads Docker: $(sed -n 2p <<<"${qui_seen}")"
-    elif [[ -n "${qui_started}" ]] && (( $(date -d "${qui_started}" +%s) < $(stat -c %Y "${qui_file}") )); then
+      bad "qui's session secret is in a container's environment, which inspect hands to whoever reads the API: $(sed -n 2p <<<"${qui_seen}")"
+    elif [[ "${qui_started}" =~ ^[0-9]+$ ]] && (( qui_started < $(stat -c %Y "${qui_file}") )); then
       bad "media-qui started before its session secret last changed, so it holds the old one: sudo make reload recreates it"
     else
       pass "qui reads .env's session secret from ${qui_file}, root's and its group's to read, and no container's environment carries it"
@@ -442,9 +558,9 @@ if profile_on homarr; then
   done
   login="$(curl -s -m 20 "${hm}/auth/login")"
   if (( ${#icons[@]} == 0 || ${#unserved[@]} )); then
-    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names} - it runs an image not built from images/homarr: make build, then make up"
+    bad "Homarr does not serve ${unserved[*]:-the icons config/static/homarr/dashboard.yaml names}, so it runs an image not built from images/homarr: make build, then make up"
   elif [[ -z "${login}" ]] || grep -q 'cdn\.jsdelivr\.net' <<<"${login}"; then
-    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer} - it runs an image not built from images/homarr: make build, then make up"
+    bad "Homarr's sign-in page ${login:+names jsDelivr}${login:-did not answer}, so it runs an image not built from images/homarr: make build, then make up"
   else
     pass "Homarr serves the boards' ${#icons[@]} icons itself, and its sign-in page names no jsDelivr"
   fi
@@ -458,12 +574,12 @@ if profile_on homarr; then
     bad "a probe on media_ingress cannot reach Homarr, so the Pi's 443 check has no control"
   fi
   if probe media_apps "wget -q -T 5 -O /dev/null http://homarr:7575/api/health/live"; then
-    # Redis's protected mode answers DENIED, never PONG, off loopback.
+    # Valkey's protected mode answers DENIED, never PONG, off loopback.
     probe media_apps "printf 'PING\r\n' | nc -w 3 homarr 6379 | grep -q PONG" \
-      && bad "Homarr's Redis answers on media_apps" \
-      || pass "Homarr's Redis refuses media_apps"
+      && bad "Homarr's Valkey answers on media_apps" \
+      || pass "Homarr's Valkey refuses media_apps"
   else
-    bad "a probe on media_apps cannot reach Homarr, so the Redis check has no control"
+    bad "a probe on media_apps cannot reach Homarr, so the Valkey check has no control"
   fi
 fi
 
@@ -477,16 +593,16 @@ fi
 # refuse a client that holds none, which Dozzle's image would otherwise
 # accept with the pair built into every copy of it.
 if profile_on logs; then
-  agent_cfg="$(timeout 20 docker exec media-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
+  agent_cfg="$(timeout 20 podman exec media-dozzle-socket-proxy cat /tmp/haproxy.cfg </dev/null 2>/dev/null)"
   if [[ -z "${agent_cfg}" ]]; then
-    bad "whether the agent's socket proxy runs this checkout's policy is unverified - /tmp/haproxy.cfg could not be read in media-dozzle-socket-proxy"
+    bad "whether the agent's socket proxy runs this checkout's policy is unverified: /tmp/haproxy.cfg could not be read in media-dozzle-socket-proxy"
   elif [[ "${agent_cfg}" != "$(cat config/static/socket-proxy/dozzle-agent.cfg)" ]]; then
-    bad "media-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle-agent.cfg: docker compose up -d --force-recreate dozzle-socket-proxy"
+    bad "media-dozzle-socket-proxy started from another policy than config/static/socket-proxy/dozzle-agent.cfg: sudo ../tools/stack.sh . restart dozzle-socket-proxy"
   else
     pass "the agent's socket proxy runs config/static/socket-proxy/dozzle-agent.cfg as it stands"
   fi
-  agent_sock="$(docker volume inspect -f '{{.Mountpoint}}' media_dozzle_socket 2>/dev/null)/docker.sock"
-  some="$(docker ps -q --filter name=^media-dozzle-agent$ 2>/dev/null)"
+  agent_sock="$(pm volume inspect -f '{{.Mountpoint}}' media_dozzle_socket 2>/dev/null)/docker.sock"
+  some="$(pm ps -q --filter name='^media-dozzle-agent$' 2>/dev/null)"
   if [[ ! -S "${agent_sock}" || -z "${some}" ]]; then
     bad "the agent's socket proxy was not probed: no socket at ${agent_sock}, or no media-dozzle-agent to probe with"
   else
@@ -498,29 +614,35 @@ class Unix(http.client.HTTPConnection):
     def __init__(self): super().__init__("docker", timeout=10)
     def connect(self):
         self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(10); self.sock.connect(path)
-allowed = ["HEAD /_ping", "GET /v1.44/version", "GET /v1.44/info", "GET /v1.44/containers/json",
-           "GET /v1.44/containers/%s/json" % cid, "GET /v1.44/containers/%s/logs?stdout=1&tail=1" % cid,
-           "GET /v1.44/containers/%s/stats?stream=0" % cid, "GET /v1.44/events?since=0&until=1"]
-refused = ["POST /v1.44/containers/%s/stop" % cid, "POST /v1.44/containers/%s/exec" % cid,
-           "POST /v1.44/containers/%s/attach" % cid, "DELETE /v1.44/containers/%s" % cid,
-           "GET /v1.44/containers/%s/archive?path=/etc/hostname" % cid, "GET /v1.44/containers/%s/export" % cid,
-           "POST /v1.44/images/create?fromImage=alpine", "POST /v1.44/images/prune", "GET /v1.44/images/json",
-           "GET /v1.44/system/df", "GET /v1.44/networks", "GET /v1.44/volumes",
-           "GET /v1.44/containers/%s%%2fjson" % cid]
+def ask(method, target):
+    c = Unix()
+    try:
+        c.putrequest(method, target, skip_host=True, skip_accept_encoding=True)
+        c.putheader("Host", "docker")
+        c.endheaders()
+        r = c.getresponse()
+        return r.status, r.getheader("Api-Version")
+    except OSError:
+        return 0, None
+    finally:
+        c.close()
+# At the version the API says it serves, as Dozzle's client negotiates it:
+# 1.41 from Podman 5.4.2, which serves a newer path as well (observed).
+v = "v" + (ask("HEAD", "/_ping")[1] or "1.41")
+allowed = ["HEAD /_ping", "GET /%s/version", "GET /%s/info", "GET /%s/containers/json",
+           "GET /%s/containers/{agent}/json", "GET /%s/containers/{agent}/logs?stdout=1&tail=1",
+           "GET /%s/containers/{agent}/stats?stream=0", "GET /%s/events?since=0&until=1"]
+refused = ["POST /%s/containers/{agent}/stop", "POST /%s/containers/{agent}/exec",
+           "POST /%s/containers/{agent}/attach", "DELETE /%s/containers/{agent}",
+           "GET /%s/containers/{agent}/archive?path=/etc/hostname", "GET /%s/containers/{agent}/export",
+           "POST /%s/images/create?fromImage=alpine", "POST /%s/images/prune", "GET /%s/images/json",
+           "GET /%s/system/df", "GET /%s/networks", "GET /%s/volumes",
+           "GET /%s/containers/{agent}%%2fjson"]
 for want, lines in (("allowed", allowed), ("refused", refused)):
     for line in lines:
         method, target = line.split(" ", 1)
-        c = Unix()
-        try:
-            c.putrequest(method, target, skip_host=True, skip_accept_encoding=True)
-            c.putheader("Host", "docker")
-            c.endheaders()
-            status = c.getresponse().status
-        except OSError:
-            status = 0
-        finally:
-            c.close()
-        print(want, status, line.replace(cid, "{agent}"))
+        target = (target % v if "%s" in target else target).replace("{agent}", cid)
+        print(want, ask(method, target)[0], line.replace("%s", v))
 POLICY
 )"
     wrong="$(awk '($1 == "allowed" && $2 != 200) || ($1 == "refused" && $2 != 403)' <<<"${policy}")"
@@ -635,7 +757,7 @@ else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
   if [[ -n "${heard}" ]]; then
-    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+    bad "IPv6 reaches the LAN from this VM: $(paste -sd ' ' <<<"${heard}") answered ff02::1, so Proxmox's firewall for this VM is not in force"
   else
     pass "no LAN host answers this VM over IPv6"
   fi
@@ -658,10 +780,15 @@ done
 [[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"
 
 # --- the host -----------------------------------------------------------------
-if pgrep -x docker-proxy >/dev/null; then
-  bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
+# Rootful Podman publishes a port by netavark's DNAT, which keeps the Pi's
+# address, and relays nothing itself: a rootlessport, which would, means the
+# stack runs where it should not.
+if pgrep -x rootlessport >/dev/null; then
+  bad "rootlessport is running: a published port is relayed, and inbound connections lose the Pi's address"
+elif ! nft list table inet netavark 2>/dev/null | grep -qF "${VM_MEDIA_HOST}"; then
+  bad "table inet netavark names no port at ${VM_MEDIA_HOST}: netavark publishes none of the stack's"
 else
-  pass "no docker-proxy: published ports keep the source address"
+  pass "netavark DNATs the ports published at ${VM_MEDIA_HOST}, and no proxy relays them: they keep the source address"
 fi
 if nft list table inet media >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
@@ -678,12 +805,20 @@ fi
   || bad "torrents/ and media/ are on different filesystems: every import is a copy"
 
 # --- backups ------------------------------------------------------------------
+# A restore that stopped part-way leaves CONFIG_ROOT half restored, and
+# backup.sh refuses every night until it is finished (MEDIA_RESTORE_STATE in
+# lib.sh).
+if [[ -e "${MEDIA_RESTORE_STATE}" ]]; then
+  bad "a restore has not finished, and backup.sh refuses until it has: $(head -n1 "${MEDIA_RESTORE_STATE}"). Run it again (docs/05-operations.md, Backups)"
+else
+  pass "no restore is left unfinished"
+fi
 # The newest of backup.sh's finished archives, by the name it gives one only
 # once it is whole (MEDIA_ARCHIVE in lib.sh). Within 27 hours: the timer
 # fires at 03:15, up to twenty minutes late, and a run may take two hours and
 # a quarter, so one still running when this test starts, by 05:50, leaves
 # the last archive up to 26 and a half hours old. A backup that fails alerts
-# by itself. One that stopped running: a timer disabled, a unit removed -
+# by itself. One that stopped running (a timer disabled, a unit removed)
 # alerts nothing, and this is where it shows.
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name "${MEDIA_ARCHIVE}" -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
 if [[ -z "${newest}" ]]; then
@@ -756,8 +891,8 @@ else
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:
-# Docker's engine and plugins at their pins and held there, and
-# Debian's at their floors, which unattended-upgrades keeps them above.
+# Podman's and Debian's others at their floors, which unattended-upgrades
+# keeps them above, and no Docker beside them.
 pkgcheck="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
 if [[ -x "${pkgcheck}" ]]; then
   checked=0

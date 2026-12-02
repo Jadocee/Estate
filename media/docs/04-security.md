@@ -17,7 +17,7 @@ it. This VM's firewall does, and this directory declares it.
 | Ports bind to `VM_MEDIA_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding |
 | Forward chain: DNAT'd connections from `@pi` only | every LAN host but the Pi, at every published port, including ports added later | `validate.sh` reads the forward chain's shape: the Pi's accept, `@pi` being `PI_LAN_IP` alone, then the LAN's drop. So do the smoke test and the check below, from a LAN client |
 | Forward chain: `iifname LAN_IF drop` | a LAN host routing to container addresses directly | `validate.sh` fails the drop missing or narrowed, and any accept ahead of it that could take a LAN packet. Nothing else from the LAN is forwarded |
-| Forward chain: every other DNAT'd connection dropped, after the LAN's rules and before anything else accepts | a container on the VM opening a port at `VM_MEDIA_HOST`, which Docker forwards from its bridge to the app's, round the gateway's forward authentication. Proxmox never sees it, as it never leaves the VM | `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept. `validate.sh` fails it missing, narrowed to an interface or a connection state, ahead of the Pi's accept, or behind any accept but one of replies and the LAN's. Smoke test: a probe on each network with a way out, and on `docker0`, opens none of the published ports at the VM's own address. Every service reaches another by name (docs/03-services.md), never by a published port |
+| Forward chain: every other DNAT'd connection dropped, after the LAN's rules and before anything else accepts | a container on the VM opening a port at `VM_MEDIA_HOST`, which netavark forwards from its bridge to the app's, round the gateway's forward authentication. Proxmox never sees it, as it never leaves the VM | `firewall.sh` refuses to keep a ruleset without the drop below the Pi's accept. `validate.sh` fails it missing, narrowed to an interface or a connection state, ahead of the Pi's accept, or behind any accept but one of replies and the LAN's. Smoke test: a probe on each network with a way out, and on `podman0`, opens none of the published ports at the VM's own address. Every service reaches another by name (docs/03-services.md), never by a published port |
 | Input chain: policy drop, SSH on `LAN_IF` from `@ssh_from` alone, ICMPv6 echo replies on `LAN_IF` ahead of the invalid drop | every LAN host but the Pi and `ADMIN_SUBNET` reaching what listens on the VM itself, SSH among it. The smoke test's IPv6 check passing whatever Proxmox does, as each answer to its ping of `ff02::1` is one conntrack calls invalid | `validate.sh` reads the input chain: policy drop, nothing accepted but replies, loopback, the listed ICMP, the echo replies ahead of the first drop, DHCP's answer and that SSH rule, `@ssh_from` within the Pi and `ADMIN_SUBNET`. So does the check below, and Proxmox's firewall holds it as well |
 | gluetun's namespace | the download side having any interface but gluetun's, a service moved out of it included | `validate.sh`: the members are the services `MEDIA_TUNNELLED` names. Smoke test: each running one shares gluetun's namespace |
 | gluetun's firewall | traffic leaving the namespace outside the tunnel | smoke test: INPUT, OUTPUT, FORWARD policies DROP |
@@ -25,31 +25,39 @@ it. This VM's firewall does, and this directory declares it.
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
 | `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and Jellyfin's 443 to the Pi. Smoke test: a probe cannot open the Pi's port 80 |
-| `docker0`, Docker's default bridge: `DNS_SERVERS` and the internet, as `media_direct`, and no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends. Run with `docker0` stood in for in scratch namespaces, not on the VM (AGENTS.md section 8) |
-| Authentik's two ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's on `media_ingress` | any other container reaching Traefik. The exception drifting to a container Docker addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it (as an address, a prefix or a range short of the whole `/16`, not a raw payload match) to a service. Tested with the neighbours refused |
+| `podman0`, the bridge of Podman's own network: `DNS_SERVERS` and the internet, as `media_direct`, and no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends. Run with `podman0` stood in for in scratch namespaces, not on the VM (AGENTS.md section 8) |
+| Authentik's two ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's on `media_ingress` | any other container reaching Traefik. The exception drifting to a container Podman addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it (as an address, a prefix or a range short of the whole `/16`, not a raw payload match) to a service. Tested with the neighbours refused |
 | Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's. Another provider enabled in the plugin. A local `sso-` account an Authentik user would sign in as. An `sso-` account that takes a password, or a linked one an empty password. An Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test. The round trip in AGENTS.md section 8 |
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's 443 to the Pi from its fixed address. Smoke test, one probe per network. On `media_ingress`, the Pi's 443 refused to any address but Homarr's |
 | `media_vpn`: the tunnel alone | a container beside gluetun, or gluetun itself, sending anything but the tunnel | `validate.sh` reads the drop of all it sends, with nothing ahead of it but UDP to a public address on `VPN_ENDPOINT_PORT`. Smoke test, the second kill switch's probe |
 | Homarr signs in through Authentik alone | a password sign-in around the second factor, an invitation or a registration, an onboarding page left for anyone to claim, a permission granted in Homarr's UI | `validate.sh`: `AUTH_PROVIDERS=oidc`, `ENABLE_DOCKER=false`, `NO_EXTERNAL_CONNECTION=true`, and no `_FILE` variable to replace them. `homarr.sh --check` in the smoke test: the providers, the one local account, every group's and board's permissions |
 | The Dozzle agent answers a hub holding the gateway's pair alone, from `/etc/selfhost-media/dozzle-pair/`, root's | anyone else on the Pi reading this VM's containers through 7007, with the pair built into every copy of Dozzle's image or one of their own | `validate.sh`: the pair a certificate and its key that authenticate each other both ways, not expired, bound from root's files with `create_host_path: false`, never from the environment. The gateway's `validate.sh` compares it with its own. Smoke test: the files' owner and modes, the agent serving `.env`'s pair, and refusing a client that holds none |
-| The agent reaches Docker through `dozzle-socket-proxy` alone, whose policy refuses every write | a hub holding the pair starting, stopping, removing, updating or opening a shell in a container here, which the agent does as asked. Any file in any container, through archive or export | `validate.sh`: no other service mounts Docker's socket or a directory above it, the proxy has no network and no capability, and its policy is held line for line. Smoke test: each read the agent makes answers, and stop, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes are refused |
-| Homarr's Redis in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
-| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `docker0` anything new but the Pi's |
-| The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it. A `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of Docker's tables, emptying its isolation of one network from another | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace. A jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
-| `userland-proxy: false` in `daemon.json`, merged | a connection arriving from a bridge's address instead of the Pi's. The owner's other Docker settings lost | `host-prep.sh` sets its five keys and keeps every other, refusing a file it cannot read as one JSON object. Smoke test: no `docker-proxy` runs |
+| The agent reaches Podman's API through `dozzle-socket-proxy` alone, whose policy refuses every write | a hub holding the pair starting, stopping, removing, updating or opening a shell in a container here, which the agent does as asked. Any file in any container, through archive or export | `validate.sh`: no other service mounts Podman's socket or a directory above it, the proxy has no network and no capability, and its policy is held line for line. Smoke test: each read the agent makes answers, and stop, exec, attach, delete, archive, export, pull, prune, images, disk usage, networks and volumes are refused |
+| Homarr's Valkey in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
+| Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `podman0` anything new but the Pi's |
+| The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it. A `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of netavark's table, which takes every published port and every container's way out with it | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace. A jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
+| Published ports translated by rootful Podman's netavark, which keeps the Pi's address, and the estate's Podman settings in a file of their own, `/etc/containers/containers.conf.d/50-selfhost.conf` | a connection arriving from a relay's address instead of the Pi's. The owner's other Podman settings lost | `host-prep.sh` writes that file whole and no other. Smoke test: no `rootlessport` runs, and table inet netavark names the ports at `VM_MEDIA_HOST` |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`. Smoke test: anonymous API calls get 401 |
+| SABnzbd's login and port seeded before its first start, its key from `.env` | a SABnzbd with no login, which counts every private address as local and shows its key to whoever opens its page, a container on `media_apps` among them, and one on 8080, qBittorrent's port in their namespace | `seed.sh --check`, `make downloads --check`. Smoke test: an anonymous queue is refused, the page asks for the login, the key opens the API |
+| SABnzbd's news servers over TLS, `ssl_verify` 3, no script folder, refused extensions failing a download | the provider account's password over a connection to whoever answers, a category script run on what a stranger posted, a program delivered inside a release | `make downloads --check`: each setting compared, and the server tested with the password it holds |
+| slskd's settings in a read-only rendered file, `remote_configuration` and `remote_file_management` off | anyone who reaches its page changing its settings, the commands its integrations run on every event among them, or deleting files | `validate.sh` reads the rendered file. `make downloads --check` reads what slskd runs with |
+| slskd's login `ARR_USER`'s, its one API key soularr's, readwrite, from soularr's fixed address alone | its default login, slskd and slskd, and a key any container could use. readwrite reads neither its options nor the server's state | `validate.sh`: the key's holder, role and address. Smoke test: anonymous 401, soularr's key from the VM 401, the login 200 |
+| slskd shares nothing, and its Soulseek listener is refused on `media_apps` | seeding on Soulseek, against the household's rule, and a peer protocol open to every container beside it | `downloads.sh --expected` on the template, `--check` on what slskd runs with. Smoke test: 50300 from `media_apps` |
+| soularr's web interface off, as `PUID` on a read-only root, on `media_apps` alone | its default page handing out `config.ini`, both keys in it, and replacing it with whatever is posted, all without a login | `validate.sh`. Smoke test: nothing answers on 8265 inside it |
+| soularr fetches only the album's audio files of the type it chose | a shared folder's programs and scripts arriving with an album | `validate.sh`: `download_filtering` on, no extension allow list |
+| The provider's preshared key, where it gives one, from a root-owned file | a recording of today's tunnel read once Curve25519 falls to a quantum computer | `validate.sh`: the bind and no environment copy. Smoke test: the file is `.env`'s, root's and 0600, and a tunnel without one is noted |
 | Lidarr's plugin folder an empty, read-only tmpfs | anything holding Lidarr's API key, Homarr, Unpackerr and Decluttarr among them, installing a plugin from GitHub that Lidarr would run, with the whole library writable, at its next start | `validate.sh` fails the tmpfs missing or writable |
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | an open Tdarr, as it shipped before 3.00.00, and since then a first registration that makes whoever reaches it first the administrator | smoke test: its data API refuses anonymous calls |
 | qui's account made by `qui-account.sh` before qui first serves anyone, through its own `create-user` on a one-off | its setup page making the one account for whoever opens it first: a container on `media_ingress` or `media_apps`, or anything on the Pi | smoke test: `/api/auth/check-setup` says none is required. Run with the page open, the script stopped qui and made the account, and setup was then refused |
 | qui's configuration the repository's, read-only, whose External Programs allow list names only a path under `/dev/null` | anyone signed in to qui, or an automation, starting any program in its container, which runs whatever path its settings name while the list is empty | `validate.sh` reads the file, the mount and the command. Run, a program was refused as it was made and as it was started, and ran under the control's empty list |
-| qui asks for nothing outside: no release check, self-update, tracker icons or peer clients' logos, and a Host allowlist of `qui.${DOMAIN}` and `VM_MEDIA_HOST` | requests to api.autobrr.com, GitHub, raw.githubusercontent.com and each tracker's site. A page served under any other name, as a DNS rebinding needs | `validate.sh`. Run, another Host was answered 400 |
-| qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Docker, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind. Smoke test: the file root's, its group's and 0440, the same as `.env`'s, older than the running qui, and in no container's environment |
+| qui asks for nothing outside but Authentik, to sign people in: no release check, self-update, tracker icons or peer clients' logos, and a Host allowlist of `qbit.${DOMAIN}` and `VM_MEDIA_HOST`. Its one way out, the Pi's 443, is keyed to its fixed address on `media_ingress` | requests to api.autobrr.com, GitHub, raw.githubusercontent.com and each tracker's site. A page served under any other name, as a DNS rebinding needs | `validate.sh`. Run, another Host was answered 400, port or none, on `/health` as well |
+| qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Podman's API, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind. Smoke test: the file root's, its group's and 0440, the same as `.env`'s, older than the running qui, and in no container's environment |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path, mounted read-only from `config/static/gluetun/auth.toml`, its one role, which grants the version alone, and no default role. Smoke test: `gluetun:8000` refused on `media_apps` |
-| gluetun post-rules | Dispatcharr's Postgres, Redis, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
-| `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr. Docker's defaults but `NET_RAW` for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest, and `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`. The linuxserver images passed their healthchecks under theirs |
+| gluetun post-rules | Dispatcharr's Postgres, Valkey, uWSGI and Daphne, and FlareSolverr, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
+| `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr. Podman's defaults, which hold no `NET_RAW`, for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest, and `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW`, one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's `NET_ADMIN`, and one without `no-new-privileges`. The linuxserver images passed their healthchecks under theirs |
 | qBittorrent, Unpackerr and qui see `torrents/`. Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
 | Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
-| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes Docker's | `firewall.sh --check`. Smoke test |
+| Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes netavark's | `firewall.sh --check`. Smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 
 Every "smoke test" row was also run against a stand-in LAN and provider before
@@ -65,7 +73,7 @@ AGENTS.md section 8 records what was run and what it showed.
 
 From the VM, the Pi is one address, and it stands for more than Traefik.
 wg-easy masquerades every WireGuard peer to `PI_LAN_IP` before it reaches the
-LAN, and Docker masquerades the Pi's containers. A peer that the gateway let
+LAN, and Podman masquerades the Pi's containers. A peer that the gateway let
 through could therefore open `http://192.168.0.22:8989` directly, and the VM
 would see the same source as a request Traefik forwarded after Authentik
 approved it.
@@ -76,14 +84,19 @@ every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs are fixed
 at Forms authentication, required for every address, by environment variable.
 The setting cannot be relaxed in their UIs. Tdarr's authentication is switched
 on the same way, with its internal node given the API key it then needs.
-qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Profilarr, Dispatcharr and
-qui have logins of their own, qui's made before it serves anyone, and Homarr
-signs its users in through Authentik itself. Bazarr ships without one, and
-with none hands its API key to anyone who opens it: turn it on
-(docs/02-install.md). `make smoke` fails until it is. And the gateway closes
-the gap from its side as well, by refusing WireGuard peers everything on
-`VM_MEDIA_HOST`, SSH included, as on every other address at home, so they
-reach the stack through Traefik and nothing else.
+With Forms required and no account, an \*arr's page admits no one, so
+`downloads.sh` gives Prowlarr and each \*arr the login `ARR_USER` before
+anyone opens them, and leaves alone one that exists. It does the same for
+Profilarr, whose first visitor would otherwise make its one account, and
+for Bazarr, which ships without one and with none hands its API key to
+anyone who opens it, once `make reload` has adopted that key: `make smoke`
+fails until it is done. qBittorrent, Seerr, Jellyfin, Jellystat, autobrr,
+Dispatcharr and qui have logins of their own, qui's made before it serves
+anyone, and Homarr signs its users in through Authentik itself, as qui does
+once its client's secret is copied here. And the
+gateway closes the gap from its side as well, by refusing WireGuard peers
+everything on `VM_MEDIA_HOST`, SSH included, as on every other address at
+home, so they reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -164,13 +177,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.14.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.15.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** v2.4.0 could serve `/debug/board`, a page that
   replayed a board snapshot, its preview outside Homarr's session guard,
   while `ENABLE_BOARD_DEBUG` turned it on. v2.4.1 removed the page, the
-  switch and the snapshot download from Homarr's search, and v2.14.0 has none
+  switch and the snapshot download from Homarr's search, and v2.15.0 has none
   of them. `validate.sh` still fails the switch set on, should a release
   bring it back.
 - **No assistant.** Since v2.5.0 Homarr seeds its assistant at every start
@@ -220,7 +233,7 @@ groups allow and so has to know who they are.
   read the download list. So `homarr.sh` grants nothing on any integration and
   refuses a declaration that would. `gateway-admins`' global permission counts
   only for its members, and the same calls were refused. Tested, and recorded
-  in AGENTS.md section 7. v2.7.0's middleware, as v2.14.0's, loads only the
+  in AGENTS.md section 7. v2.7.0's middleware, as v2.15.0's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
   here. The stack still grants none, the global permission being all the
   owner's split needs. It also refuses that permission for any other group,
@@ -245,18 +258,19 @@ one certificate pair: each presents it and trusts its certificate alone. The
 gateway's `scripts/dozzle-pair.sh` makes it, and `.env` holds a copy as
 `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`. `host-prep.sh` writes it out as
 root's files in `/etc/selfhost-media/dozzle-pair/`, the key 0600, which the
-agent binds read-only. Without both files Compose refuses to create the agent,
-because Dozzle would otherwise present the pair built into every copy of its
-image, which anyone holds. A client without a certificate is refused with
+agent binds read-only. Without both files Podman refuses to start the agent,
+as it refuses any bind whose source is missing, which matters: Dozzle would
+otherwise present the pair built into every copy of its image, which anyone
+holds. A client without a certificate is refused with
 "certificate required", and one with another pair with "unknown ca".
 
 **The proxy.** The agent does whatever a hub holding the pair asks of it
 (start, stop, remove, update, exec, attach, prune) and checks nothing itself:
 Dozzle's switches for actions and the shell live in the hub. So the agent
-never sees Docker's socket. `dozzle-socket-proxy`, with no network and no
+never sees Podman's socket. `dozzle-socket-proxy`, with no network and no
 capability, answers it on a Unix socket only the two of them mount, under
 `config/static/socket-proxy/dozzle-agent.cfg`: the container list, a
-container's json, logs and stats, the event stream, and the daemon's ping,
+container's json, logs and stats, the event stream, and the API's ping,
 version and info, and 403 for everything else. A hub with actions and the
 shell turned on, holding the pair, was refused a stop, a restart, a remove
 and an update here, and the container kept running. Since Dozzle v11.3.3 <!-- not a pin -->
@@ -320,7 +334,7 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
 ## What remains
 
 - **Inside the namespace, loopback is shared.** Every member can reach every
-  other member's loopback services: Dispatcharr's Redis and Postgres,
+  other member's loopback services: Dispatcharr's Valkey and Postgres,
   FlareSolverr's unauthenticated browser, qBittorrent's API. Splitting them
   means one gluetun per trust group, at the cost of a tunnel each. Recorded,
   not taken.
@@ -335,7 +349,7 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   the LAN, and can still reach the internet on any port. With root on the VM
   it would meet Proxmox's firewall, which holds it to the same. Restricting
   `media_direct` to 443 would break metadata providers and live TV sources that
-  use other ports. A container run by hand on `docker0` has the same reach.
+  use other ports. A container run by hand on `podman0` has the same reach.
 - **Through the Pi's 443 the VM is one more LAN client**, Proxmox's firewall
   or not: Traefik admits it to every route a LAN device reaches, each behind
   its own login or Authentik. The gateway's recovery tools are the exception:
@@ -348,7 +362,7 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   SSH refused.
 - **Homarr answers its neighbours around nginx.** Its Next.js server on 3000
   and its websocket server on 3001 answer every container on `media_ingress`
-  and `media_apps` directly, and its Redis on 6379 relies on protected mode
+  and `media_apps` directly, and its Valkey on 6379 relies on protected mode
   to refuse them. Those containers, gluetun's namespace among them, meet no
   forward auth on the way: they reach what Homarr answers with no session,
   which shows no board, since none is public, but lists apps and

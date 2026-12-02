@@ -41,7 +41,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: renovate
+          sparse-checkout: |
+            renovate
+            tools
+
+      # The runner's own Podman, rootless as the job's user, and what the run
+      # needs beside it: pasta for its network, and PyYAML for
+      # tools/quadlet.py, which reads compose.yaml as the VM does.
+      - name: Podman, pasta and PyYAML
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends podman passt python3-yaml
+          podman --version
 
       # The VM's run, from the same compose.yaml, image and settings. The
       # repository is this one, as the VM's .env names it.

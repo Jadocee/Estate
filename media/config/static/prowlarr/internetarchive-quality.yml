@@ -1,0 +1,214 @@
+---
+# The Internet Archive as Prowlarr's own v11 definition, internetarchive,
+# reads it (Prowlarr/Indexers, definitions/v11/internetarchive.yml, read on
+# 2026-11-30), with one change: each release's title names what the *arrs
+# need to judge it, from what the archive lists for its item. Without it
+# most of the archive's releases name no quality, which an *arr's profiles
+# reject as Unknown, and no book's names its author, without which Bookshelf
+# matches none.
+#
+#   films and television  [WEBRip], an encode fetched from the web, unless
+#                         the title names a source. A resolution the title
+#                         names stays, so 720p becomes WEBRip-720p
+#   music                 [FLAC 24bit], [FLAC], [ALAC], [MP3 VBR V2] or
+#                         [MP3 <bitrate>], the best format the item holds,
+#                         led by its creator unless the title already is.
+#                         The archive's VBR MP3s average about 190 kbit/s,
+#                         LAME's V2
+#   books                 [EPUB], [MOBI] or [PDF], the best the item holds,
+#                         led by its first creator, first name first
+#
+# Prowlarr reads it from /config/Definitions/Custom, a directory the stack
+# mounts read-only, so that a change here reaches Prowlarr at its next
+# definition update, which downloads.sh asks for. Its name differs from the
+# original's, as Prowlarr requires of a custom definition.
+id: internetarchive-quality
+name: Internet Archive (quality named)
+description: "Internet Archive is a non-profit digital library offering free universal access to books, movies & music. Each release names its quality, and a book its author"
+language: en-US
+type: public
+encoding: UTF-8
+links:
+  - https://archive.org/
+
+caps:
+  categorymappings:
+    - {id: audio, cat: Audio, desc: audio}
+    - {id: etree, cat: Audio, desc: etree}
+    - {id: movies, cat: Movies, desc: movies}
+    - {id: movies, cat: TV, desc: movies}
+    - {id: image, cat: Other/Misc, desc: image}
+    - {id: texts, cat: Books, desc: texts}
+    - {id: software, cat: PC, desc: software}
+    - {id: web, cat: Other, desc: web}
+    - {id: collection, cat: Other, desc: collection}
+    - {id: account, cat: Other, desc: account}
+    - {id: data, cat: Other, desc: data}
+    - {id: other, cat: Other, desc: other}
+
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q]
+    music-search: [q, artist, album]
+    book-search: [q, author, title]
+
+settings:
+  - name: titleOnly
+    type: checkbox
+    label: Search only in title
+    default: true
+  - name: noMagnet
+    type: checkbox
+    label: Download using .torrent only. No Magnets.
+    default: false
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: publicdate
+    options:
+      publicdate: created
+      downloads: downloads
+      item_size: size
+  - name: type
+    type: select
+    label: Order requested from site
+    default: "-"
+    options:
+      "-": desc
+      "_": asc
+
+search:
+  paths:
+    - path: advancedsearch.php
+      response:
+        type: json
+
+  inputs:
+    # The original's query, but that a book's or an album's search looks for
+    # its title in the item's title, and its author or artist among the
+    # item's creators, where the original looked for both in the title,
+    # which seldom names them: Pride and Prejudice by Jane Austen matches 101
+    # items so, and 26 so. Prowlarr hands such a search no keywords, only
+    # those parts. Each is stripped of what the archive's query syntax reads,
+    # colons and brackets among it. Prowlarr's templates neither nest nor
+    # negate, so each part tests only what is present: or and and reduce
+    # first, the title's words being a book's title, an album, or else the
+    # keywords. A film's or a series' search names neither, and reads as the
+    # original's.
+    q: "{{ if and .Config.titleOnly or .Query.Title .Query.Album .Keywords }}title:({{ else }}{{ end }}{{ if .Query.Title }}{{ re_replace .Query.Title \"[^\\p{L}\\p{N}' ]+\" \" \" }}{{ else }}{{ end }}{{ if .Query.Album }}{{ re_replace .Query.Album \"[^\\p{L}\\p{N}' ]+\" \" \" }}{{ else }}{{ end }}{{ if or .Query.Title .Query.Album }}{{ else }}{{ .Keywords }}{{ end }}{{ if and .Config.titleOnly or .Query.Title .Query.Album .Keywords }}){{ else }}{{ end }}{{ if or .Query.Title .Query.Album .Keywords }} AND {{ else }}{{ end }}{{ if .Query.Author }}creator:({{ re_replace .Query.Author \"[^\\p{L}\\p{N}' ]+\" \" \" }}) AND {{ else }}{{ end }}{{ if .Query.Artist }}creator:({{ re_replace .Query.Artist \"[^\\p{L}\\p{N}' ]+\" \" \" }}) AND {{ else }}{{ end }}format:(\"Archive BitTorrent\"){{ if .Categories }} AND mediatype:({{ join .Categories \" OR \" }}){{ else }}{{ end }}"
+    # The original's fields, and the item's formats and creators.
+    fl[]: "identifier,title,mediatype,item_size,downloads,btih,publicdate,format,creator"
+    sort: "{{ if .Keywords }}{{ re_replace .Config.type \"_\" \"\" }}{{ .Config.sort }}{{ else }}-publicdate{{ end }}"
+    rows: 100
+    output: json
+
+  rows:
+    selector: response.docs
+    count:
+      selector: response.numFound
+
+  fields:
+    _id:
+      selector: identifier
+    category:
+      selector: mediatype
+    _title:
+      selector: title
+      optional: true
+      default: "Missing title for {{ .Result._id }}"
+    _mediatype:
+      selector: mediatype
+    # Prowlarr joins a list with bare commas: Archive BitTorrent,Flac,VBR MP3
+    _formats:
+      selector: format
+      optional: true
+      default: ""
+    # The first of the item's creators: a name's own commas are each followed
+    # by a space, and those Prowlarr joins them with are not.
+    _creator:
+      selector: creator
+      optional: true
+      default: ""
+      filters:
+        - name: re_replace
+          args: ['^(.*?),(?=\S).*$', '$1']
+    # Each rule below turns the whole line into =<words>, so that what it
+    # leaves matches no later rule, and the first that matches wins. What
+    # none matched names nothing.
+    #
+    # What a release leads with. A book's author, first name first: the
+    # archive writes Austen, Jane, 1775-1817, and Bookshelf looks for Jane
+    # Austen or Austen, Jane. Music's creator, unless the title begins with
+    # it already. Films and television lead with nothing.
+    _lead:
+      text: "{{ .Result._mediatype }}|{{ .Result._creator }}|{{ .Result._title }}"
+      filters:
+        - name: re_replace
+          args: ['(?s)^texts\|([^,|]+), ([^,|]+?)(?:, [^,|]*\d[^,|]*)?\|.*$', '=$2 $1 - ']
+        - name: re_replace
+          args: ['(?s)^texts\|([^|]+)\|.*$', '=$1 - ']
+        - name: re_replace
+          args: ['(?is)^(?:audio|etree)\|([^|]+)\|\1.*$', '=']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|([^|]+)\|.*$', '=$1 - ']
+        - name: re_replace
+          args: ['(?s)^(?!=).*$', '']
+        - name: re_replace
+          args: ['^=', '']
+    # The quality, from the item's kind, its title and its formats.
+    _quality:
+      text: "{{ .Result._mediatype }}|{{ .Result._title }}|,{{ .Result._formats }},"
+      filters:
+        - name: re_replace
+          args: ['(?is)^movies\|.*\b(?:blu-?ray|bdrip|brrip|bdremux|remux|dvd(?:rip|scr|r|5|9)?|hdtv|pdtv|sdtv|tvrip|web-?dl|web-?rip|hdrip|vhs(?:rip)?|telecine|telesync|camrip)\b.*$', '=']
+        - name: re_replace
+          args: ['(?s)^movies\|.*$', '=WEBRip']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|.*,24bit Flac,.*$', '=FLAC 24bit']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|.*,Flac,.*$', '=FLAC']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|.*,Apple Lossless Audio,.*$', '=ALAC']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|.*,VBR MP3,.*$', '=MP3 VBR V2']
+        - name: re_replace
+          args: ['(?s)^(?:audio|etree)\|.*,(320|256|224|192|160|128|112|96|80|64|56|48|40|32)Kbps MP3,.*$', '=MP3 $1']
+        - name: re_replace
+          args: ['(?s)^texts\|.*,EPUB,.*$', '=EPUB']
+        - name: re_replace
+          args: ['(?s)^texts\|.*,Kindle,.*$', '=MOBI']
+        - name: re_replace
+          args: ['(?s)^texts\|.*,(?:Text PDF|Additional Text PDF|Image Container PDF|Grayscale PDF|PDF),.*$', '=PDF']
+        - name: re_replace
+          args: ['(?s)^(?!=).*$', '']
+        - name: re_replace
+          args: ['^=', '']
+    title:
+      text: "{{ .Result._lead }}{{ .Result._title }}{{ if .Result._quality }} [{{ .Result._quality }}]{{ else }}{{ end }}"
+    details:
+      text: "details/{{ .Result._id }}"
+    download:
+      text: "download/{{ .Result._id }}/{{ .Result._id }}_archive.torrent"
+    _btih:
+      selector: btih
+      optional: true
+    infohash:
+      text: "{{ if .Config.noMagnet }}{{ else }}{{ .Result._btih }}{{ end }}"
+    date:
+      # 2021-10-25T16:44:43Z
+      selector: publicdate
+    size:
+      selector: item_size
+    grabs:
+      selector: downloads
+      optional: true
+    seeders:
+      text: 1
+    leechers:
+      text: 1
+    downloadvolumefactor:
+      text: 0
+    uploadvolumefactor:
+      text: 1
+# json Elasticsearch

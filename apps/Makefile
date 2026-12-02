@@ -1,7 +1,9 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stack's units under its account's rootless Podman, through the
+# estate's one tool for them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages reload validate up down restart pull build update logs ps smoke \
+.PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags
 
 help:
@@ -10,38 +12,39 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 	@./scripts/setup.sh --reload
 
-validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
+validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariants
 	@./scripts/validate.sh
 
-up: validate ## Start everything COMPOSE_PROFILES enables
-	$(COMPOSE) up -d --remove-orphans
+up: validate ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
+	$(STACK) up
 
 down: ## Stop the stack, keeping all state
-	$(COMPOSE) down
+	$(STACK) down
 
 restart: ## Recreate every container
-	$(COMPOSE) up -d --force-recreate --remove-orphans
+	$(STACK) install
+	$(STACK) restart
 
 pull: ## Pull the pinned images
-	$(COMPOSE) pull
+	$(STACK) pull
 
 build: ## Pull the images made here (images/) from the estate's registry, or build them
-	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
+	@sudo ../tools/images.sh .
 
 update: validate pull build ## Pull and build, then recreate whatever changed
-	$(COMPOSE) up -d --remove-orphans
+	$(STACK) up
 
-logs: ## Follow every container's logs
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow every container's logs in the journal
+	@$(STACK) logs
 
-ps: ## Service status and health
-	$(COMPOSE) ps
+ps: ## Each unit's state and its container's, health included
+	@$(STACK) ps
 
 smoke: ## Prove the running stack works and does not leak
 	@sudo ./scripts/smoke.sh
@@ -76,3 +79,12 @@ proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/p
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh).
+purge: ## Stop, then remove what the install made, CONFIG_ROOT included, keeping .env and the backups (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data back (FROM=archive, NO_BACKUP=1, YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(RESTORE)),--restore) $(if $(FROM),--from $(FROM)) \
+	  $(if $(filter 1,$(NO_BACKUP)),--no-backup) $(if $(filter 1,$(YES)),--yes)

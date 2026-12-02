@@ -104,6 +104,8 @@ WITH = {
     "docker.io/actualbudget/actual-server": "move @actual-app/api in tools/household (package.json and its lock)"
                                             " and the personal-household tag in stacks/budget.yaml with it",
     "docker.io/bellamy/wallos": "move the personal-wallos tag in stacks/subscriptions.yaml with it",
+    "ghcr.io/elie222/inbox-zero": "move the personal-inbox-zero tag in stacks/inbox.yaml with it, then build:"
+                                  " the build checks the pages and runs the helpers tests on the new release",
 }
 
 # The dates Docker Hub lists beside each tag, kept from the listings read.
@@ -396,10 +398,11 @@ for line in (l.strip() for l in sys.stdin):
             say("  !! %-52s names no registry: write docker.io/ before it" % image)
             record(image, "unverified", note="names no registry: write docker.io/ before it")
             behind += 1
-        elif image.startswith("personal-wallos:"):
+        elif image.startswith("personal-wallos:") or image.startswith("personal-inbox-zero:"):
+            tool = image.split(":")[0][len("personal-"):]
             say("  -- %-52s built here, on no upstream registry. Its FROM line is checked" % image)
             record(image, "current", note="built here, on no upstream registry. Its tag moves with the release"
-                                          " tools/wallos/Dockerfile builds from, which validate.sh holds it to")
+                                          " tools/%s/Dockerfile builds from, which validate.sh holds it to" % tool)
         else:
             say("  -- %-52s built here, on no upstream registry. See the lockstep line below" % image)
             built_here.append(record(image, "current", note="built here, on no upstream registry. Its tag moves with"
@@ -542,7 +545,7 @@ for line in (l.strip() for l in sys.stdin):
     chosen, when = pick
     major = "!" if version(chosen)[:1] != version(tag)[:1] else " "
     young = " (%s waiting, %.1f days old)" % (top[0], days(top[1])) if top and top[0] != chosen else ""
-    say(" %s-> %-52s %s: %s" % (major, image, how, chosen) + young + (" - " + WITH[name] if name in WITH else ""))
+    say(" %s-> %-52s %s: %s" % (major, image, how, chosen) + young + (", " + WITH[name] if name in WITH else ""))
     record(image, "update", chosen, when, major == "!")
     behind += 1
 

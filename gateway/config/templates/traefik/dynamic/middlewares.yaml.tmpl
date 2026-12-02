@@ -23,6 +23,27 @@ http:
           Server: ""
           X-Powered-By: ""
 
+    # security-headers with X-Frame-Options: SAMEORIGIN for DENY, for IT-Tools
+    # alone: its visual subnet calculator loads a page of its own in a frame
+    # and sends no frame-ancestors, so DENY blocks it. Another origin still
+    # cannot frame it. Every other field is security-headers', which
+    # validate.sh holds (decided on 2026-11-30).
+    security-headers-sameorigin:
+      headers:
+        customFrameOptionsValue: SAMEORIGIN
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: strict-origin-when-cross-origin
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+          X-Prerender-Revalidate: ""
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
     lan-only:
       ipAllowList:
         sourceRange:
@@ -198,6 +219,15 @@ http:
       chain:
         middlewares:
           - security-headers
+          - lan-only
+          - compress
+          - authentik
+
+    # chain-household with the frame its own page needs, for IT-Tools alone.
+    chain-household-sameorigin:
+      chain:
+        middlewares:
+          - security-headers-sameorigin
           - lan-only
           - compress
           - authentik

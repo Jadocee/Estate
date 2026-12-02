@@ -28,6 +28,9 @@ purchases.
 - **Banking with Up?** Its feed can bring your transactions in for you
   (section 11): then import no statement for the accounts it feeds, and
   type the settlement reference in an Up payment's message.
+- **Sharing a 2Up account?** It has a budget of its own that both of you
+  can open, filled for you, and what each of you moves into it shows in
+  your own budget under `Joint` (section 12).
 - If the ledger stops, an alert reaches both your phones, and whoever looks
   after the server looks into it (section 8).
 
@@ -39,7 +42,7 @@ looks after the server.
 It is `tools/household`, run by `scripts/household.sh`:
 
 ```bash
-make household          # build the job, then give both budgets the model
+make household          # the job's account in Actual, the budgets, then the model
 make household-check    # report where either budget differs from it
 make mirror             # split what the rules missed, copy each partner's shares across, once, now
 make mirror DRY_RUN=1   # say what that would change, change nothing
@@ -161,99 +164,94 @@ upgrade, last against 26.11.0.
 ## 3. Setting it up
 
 Before this, the stack runs and Actual has its owner: the first account to
-sign in (docs/02-install.md).
+sign in (docs/02-install.md). For privacy between the two of you, that is
+neither of you (Privacy, below).
 
 1. **Authentik, on the gateway.** Invite each partner with the gateway's
    `make invite FOR=<name>`, as anyone else, which gives the account
    `jellyfin-users` alone, then add both to the group `personal` by hand, as
    docs/02-install.md, section 2, describes: an invitation never grants
-   `personal`. Then make one for the job by hand: username `actual-bot`, in
-   `personal`, with a password and the second factor every sign-in needs,
-   enrolled in your own authenticator. It signs in once, below, and stays in
-   `personal` only until then. Its email does not matter.
-2. **Actual, each partner.** Sign in at `https://budget.${DOMAIN}`. Actual
-   makes your account at that first sign-in (`ACTUAL_USER_CREATION_MODE=login`
-   in `stacks/budget.yaml`), an ordinary one unless you are its owner. Create
-   your budget, and the accounts your money is in. The budget's name and the
-   names of the accounts shared purchases are paid from go in `.env` below,
-   exactly as Actual shows them.
-3. **The job's session.** In a private browser window, sign in at
-   `https://budget.${DOMAIN}` as `actual-bot`, through Authentik, and close the
-   window once Actual shows its budget list. Close it, and do not sign out:
-   from 26.11.0 signing out ends the session on the server, and the token
-   with it. The session never expires (`ACTUAL_TOKEN_EXPIRATION=never`). On
-   the VM, from the repository, print its token:
-
-   ```bash
-   sudo python3 - "$(sed -n 's/^CONFIG_ROOT=//p' .env)" <<'PY'
-   import sqlite3, sys
-   db = sqlite3.connect(f"file:{sys.argv[1]}/actual/server-files/account.sqlite?mode=ro", uri=True)
-   for (token,) in db.execute("SELECT s.token FROM sessions s JOIN users u"
-                              " ON u.id = s.user_id WHERE u.user_name = 'actual-bot'"):
-       print(token)
-   PY
-   ```
-
-   and put it in `.env` as `HOUSEHOLD_TOKEN`. Each sign-in makes a session of
-   its own, and any of them works. It must be `actual-bot`'s, an ordinary
-   user's: the owner's, an administrator's, would let the job open every
-   budget on the server, and `make smoke` fails it.
-
-   Then, in Authentik's **Directory > Users**, remove `actual-bot` from
-   `personal` and **Deactivate** it. As a member of `personal` it would get
-   the couple's Wallos account, a linkding account of its own at a sign-in,
-   and forward authentication into Ghostfolio and Monica, none of which the
-   job needs. Its token keeps working: Actual checks a token against its own
-   sessions and users alone (`account-db` in 26.11.0, read, not run against
-   Authentik), and the job reaches Actual straight over `personal_apps`, with
-   neither Traefik nor Authentik in the way. Activate it and add it to
-   `personal` again only to make a new token, then undo both.
-
-   To take the job's access away, disable `actual-bot` in Actual's **User
-   Directory**: Actual deletes a disabled user's sessions (`account-db` in
-   26.11.0, read, not run). Deactivating it in Authentik does not, which is
-   why it can stay deactivated.
-4. **Access to both budgets.** Each partner opens their budget, chooses
-   **User Access Management** from the menu at the top right, and adds
-   `actual-bot`. The job then reads and writes both. It has no other access.
-5. **`.env`.** A and B are only names for the two sides: A is whoever
+   `personal`. The job needs no account there. The gateway keeps its name,
+   `actual-bot`, by an account no one can sign in as, so that no guest can
+   enrol under it (its `access.yaml`).
+2. **Actual, each partner.** Sign in once at `https://budget.${DOMAIN}`.
+   Actual makes your account at that first sign-in
+   (`ACTUAL_USER_CREATION_MODE=login` in `stacks/budget.yaml`), an ordinary
+   one unless you are its owner. Nothing else is needed there: `make
+   household` makes a budget you do not have. One you made yourself, before
+   or after, is used as it is, found by its name.
+3. **`.env`.** A and B are only names for the two sides: A is whoever
    `HOUSEHOLD_SPLIT` measures.
 
 | Variable | Example | What it is |
 |---|---|---|
-| `HOUSEHOLD_TOKEN` | the token from step 3 | the job's session |
 | `HOUSEHOLD_SPLIT` | `60` | A's whole percentage of a shared purchase, 1 to 99, for rule S and the job's own splits alike |
 | `HOUSEHOLD_A_NAME` | `Alice` | A's name in notes, and in B's account `IOU Alice` |
+| `HOUSEHOLD_A_USER` | `alice` | the name A signs in to Actual with, their Authentik username: the account `make household` makes A's budget for, and hands it to |
 | `HOUSEHOLD_A_BUDGET` | `Alice personal` | A's budget, by name: found by name at every run, as its sync ID changes when its owner encrypts it or resets its sync |
-| `HOUSEHOLD_A_ACCOUNTS` | `Everyday,Credit card` | A's own accounts that shared purchases are paid from, comma-separated. Never a joint account (section 4) |
+| `HOUSEHOLD_A_ACCOUNTS` | `Everyday,Credit card` | A's own accounts that shared purchases are paid from, comma-separated, made empty where missing. Never a joint account (section 4) |
 | `HOUSEHOLD_A_SETTLE_MATCH` | `IOU SETTLE` | text in A's bank's description of a transfer to or from B, in any case: the reference you agree to type on every settlement, the same in both, rather than a name each bank prints its own way (section 4) |
-| `HOUSEHOLD_B_...` | | the same four for B |
+| `HOUSEHOLD_B_...` | | the same five for B |
 | `HOUSEHOLD_SINCE` | `2026-10-01` | the day the ledger starts: nothing dated earlier is split, copied, changed or deleted |
 | `HOUSEHOLD_MIRROR` | `true` | installs `personal-household.timer` |
+| `HOUSEHOLD_TOKEN` | empty | the job's session, which `make household` writes here |
 
-6. **The model.** `make household` builds the job's image from
-   `tools/household` and gives both budgets the IOU account, the `Shared`
-   group and the three rules. Run it again whenever you change one of the
-   values above or the categories list. `make household-check` says whether
-   both budgets still hold the model, and changes nothing. With
-   `HOUSEHOLD_MIRROR=true`, `make smoke` runs it daily and fails on what it
-   reports. A rule the job made and someone changed is put back, keeping its
-   ID, as long as it is still recognisably S, G or T. A rule that makes whole
-   transactions transfers with `IOU <partner>` and is not T as the model has
-   it (T with a condition deleted, its stage moved or an action added) is
-   named by its ID instead: beside a T, as a note, and with none, as a
-   failure, the job making no second T beside it, since the two would both
-   take every settlement. Delete it in Actual if it was T, then
-   `make household`.
-7. **The cut-over.** Set `HOUSEHOLD_SINCE` to the day you start. The check
+4. **`make household`.** It builds the job's image from `tools/household`,
+   then, in this order, each step only where something is missing:
+
+   - **The job's own account in Actual**, `actual-bot`: an ordinary user,
+     and a session that never expires (`ACTUAL_TOKEN_EXPIRATION=never`),
+     whose token it writes to `.env` as `HOUSEHOLD_TOKEN`. It writes both
+     into Actual's account database as Actual's own OpenID sign-in would,
+     as the stack's account, which owns that database. Actual checks a
+     token against its own sessions and users alone (`validate-user.ts` at
+     26.11.0), so the job needs no sign-in, and reaches Actual straight over
+     `personal_apps`, with neither Traefik nor Authentik in the way. Only
+     once Actual has its owner: the first named account to sign in becomes
+     the owner, and the job's made first would take that. It then fails,
+     naming the address to sign in at.
+   - **The budgets.** A budget `.env` names that Actual does not have is
+     made, as Actual's own interface makes a new file, with its default
+     categories, once that partner has signed in. As the run ends it is
+     theirs, the job keeping its access, which Actual's own sharing cannot
+     do (docs/decisions.md). A budget you made yourself is opened to the
+     job, as your **User Access Management** would.
+   - **The accounts** `HOUSEHOLD_<X>_ACCOUNTS` and the Up maps name, made on
+     budget and empty where missing. Up's feed gives each its starting
+     balance (section 11). Give any other its own in Actual.
+   - **The model**: the IOU account, the `Shared` group and the three rules.
+
+   Run it again whenever you change one of the values above or the
+   categories list. `make household-check` says whether everything above
+   still holds, and changes nothing. With `HOUSEHOLD_MIRROR=true`, `make
+   smoke` runs it daily and fails on what it reports. A rule the job made
+   and someone changed is put back, keeping its ID, as long as it is still
+   recognisably S, G or T. A rule that makes whole transactions transfers
+   with `IOU <partner>` and is not T as the model has it (T with a condition
+   deleted, its stage moved or an action added) is named by its ID instead:
+   beside a T, as a note, and with none, as a failure, the job making no
+   second T beside it, since the two would both take every settlement.
+   Delete it in Actual if it was T, then `make household`.
+5. **The cut-over.** Set `HOUSEHOLD_SINCE` to the day you start. The check
    adds both IOU accounts whole, so anything already in them must agree
    between the two: accounts `make household` made start at 0. The first run
    splits every whole purchase from that day on that is in a `Shared`
    category or carries `#theirs`, so `make mirror DRY_RUN=1` first, which
    counts them, then `make mirror` and `make settle`.
-8. **The timer.** `HOUSEHOLD_MIRROR=true`, then `make reload`, whose
+6. **The timer.** `HOUSEHOLD_MIRROR=true`, then `make reload`, whose
    `schedule` step installs `personal-household.timer`. `false` and
    `make reload` remove it, and `make mirror` still runs the job by hand.
+
+**The job's access.** To take it away, disable `actual-bot` in Actual's
+**User Directory**: Actual deletes a disabled user's sessions (`account-db`
+in 26.11.0, read, not run). `make household` then fails, naming it, and
+never enables it again: enable it there to give the access back. A partner
+can also take the job's access to their own budget away under **User Access
+Management**, which the next `make household` gives back while `.env` names
+that budget. A token `.env` held before 2026-12-01, made by signing
+`actual-bot` in by hand, is kept as long as it is still the bot's, and the
+gateway's `make reload` deactivates that Authentik account, if it was not
+already.
 
 The job keeps its copy of each budget in `CONFIG_ROOT/household/budgets`, so
 a run downloads only what changed. Backups leave it out, and deleting it
@@ -269,8 +267,8 @@ ordinary user). For privacy between the two of you, neither need be the
 owner: before either partner signs in to Actual for the first time, a third
 Authentik account made for it, in `personal`, signs in once in a private
 window, which makes it the owner. Close the window, then remove it from
-`personal` and deactivate it in Authentik, as for `actual-bot`, and both of
-you are ordinary users. Activate it, and add it to `personal`, only for
+`personal` and deactivate it in Authentik, and both of you are ordinary
+users. Activate it, and add it to `personal`, only for
 administration, such as disabling a user. Whoever administers Authentik, or
 has root on the VM, can still reach both budgets. This keeps them from
 either partner's everyday account. End-to-end encryption would keep a
@@ -346,7 +344,8 @@ had paid. Record each deposit you make into it as your own spending, in a
 category of yours outside `Shared`, such as "Joint account": the money has
 left your budget, and what each of you puts in is how you share what it
 pays. Neither IOU account takes part. Keep the settlement reference off
-those deposits.
+those deposits. For Up's 2Up, the joint budget does all of this for you
+(section 12).
 
 ### Another ratio for one purchase
 
@@ -430,11 +429,15 @@ make settle
 | `... holds a settlement ... has not imported yet` (note) | the same, inside the 14 days | nothing yet |
 | `... split 2 shared purchases the rules left whole` | purchases categorised or tagged after their import, split as S or G would have | nothing |
 | `... has no account named ..., which HOUSEHOLD_<X>_ACCOUNTS lists` | an account was renamed or closed, so the job looked for missing splits on the others only | correct `HOUSEHOLD_<X>_ACCOUNTS`, then `make household` |
-| `Actual refused HOUSEHOLD_TOKEN` | the bot's session is gone: `actual-bot` was disabled or deleted in Actual, or `account.sqlite` came back from an older backup | section 3, step 3 |
-| `no budget named "..." is open to the bot` | the budget was renamed, or its owner took the bot's access away | correct `HOUSEHOLD_<X>_BUDGET`, or grant access again (section 3, step 4) |
+| `Actual refused HOUSEHOLD_TOKEN` | the job's session is gone: `actual-bot` was disabled in Actual, or `account.sqlite` came back from an older backup | `make household` makes it again. Disabled, enable it in Actual's **User Directory** first (section 3, The job's access) |
+| `no budget named "..." is open to the bot` | the budget was renamed, or its owner took the job's access away | correct `HOUSEHOLD_<X>_BUDGET`, then `make household`, which gives the access back |
+| `Actual has no owner yet` | nobody has signed in to Actual | the owner signs in first, at the address it names (section 3, Privacy), then `make household` |
+| `the budget "..." waits until ... has signed in to Actual once` | `HOUSEHOLD_<X>_USER` names an account Actual has not made yet | that partner signs in once, or correct the name, then `make household` |
+| `the job still owns ...` | a budget the job made was never handed over: a run stopped first | `make household` |
+| `actual-bot is disabled in Actual's User Directory` | someone took the job's access away | enable it there, if that was not meant |
 | `cannot open the budget "...": ... encrypted` | its owner turned on end-to-end encryption | set `HOUSEHOLD_<X>_E2E_PASSWORD`, or turn it off (section 3, Privacy) |
-| `... has no on-budget account IOU ...` or `... has no category group Shared` | the account or group was renamed, closed or deleted | `make household`, which reports what is in its way |
-| `another run has held ... household.lock` | a run by hand outlasted the five-minute wait, or one is stuck | `docker ps` for a `personal-household-run-*` container |
+| `... has no open, on-budget account IOU ...` or `... has no category group Shared` | the account or group was renamed, closed or deleted | `make household`, which reports what is in its way |
+| `another run has held ... household.lock` | a run by hand outlasted the five-minute wait, or one is stuck | `../tools/stack.sh . podman ps` for a `personal-household-run-*` container |
 | `personal-actual is exited` (or `starting`, `unhealthy`) | Actual is down. The job never starts it | `make up` |
 | `... shares changed during this run` (note) | someone edited the payer's budget mid-run | nothing: the next run copies it |
 
@@ -578,7 +581,7 @@ a statement's would be, so your own rules and rules S, G and T run on it:
    in Up, and Up's webhooks, which the feed, sending GET requests alone, never
    asks.
 2. `.env`. `make validate` checks each value, and a partner is fed with all
-   three of theirs or none.
+   three of theirs or none, or gives a token alone to read 2Up (section 12).
 
 | Variable | Example | What it is |
 |---|---|---|
@@ -589,7 +592,9 @@ a statement's would be, so your own rules and rules S, G and T run on it:
 | `HOUSEHOLD_A_UP_SINCE` | `2026-11-01` | the cut-over: the day after the last Up statement A imported by hand. Nothing dated earlier is read or imported |
 | `HOUSEHOLD_B_UP_...` | | the same three for B |
 
-3. `make household`, which builds the image `up-fetch` runs too.
+3. `make household`, which builds the image `up-fetch` runs too, and makes
+   each account the maps name where the budget lacks it, on budget and
+   empty.
 4. `make feeds DRY_RUN=1`: it fetches, then says for each account how many
    transactions it would add and how many it would match to rows already
    there, imports nothing and leaves the files for the next run. A transfer
@@ -600,6 +605,15 @@ a statement's would be, so your own rules and rules S, G and T run on it:
 
 A purchase dated before the cut-over that settled after your last statement
 was downloaded is in neither: type it by hand. The balance check finds it.
+
+**The starting balance.** A fed account that holds nothing yet, as one
+`make household` made, is given a `Starting Balance` row, in `Starting
+Balances`, the day before the cut-over: Up's settled balance less what the
+feed brings from the cut-over on, so that its balance agrees with Up's from
+the first import. Only from a file that reaches back to the cut-over, as the
+first run's does while the cut-over is within the last 90 days. Otherwise
+the run notes the account, for you to give it one in Actual. An account with
+rows already, imported by hand, is never given one.
 
 **The balance check.** After each import, the job compares every fed account's
 balance in Actual with Up's, less what Up holds, and notes each account where
@@ -641,3 +655,66 @@ calls its API beta, for personal use: `up-fetch` checks every field it reads
 against the published API, and fails naming the field, never its value, if
 one changes. Tested end to end against a stand-in for Up's API and
 actual-server 26.10.0 and 26.11.0 (`tools/household/README.md`). <!-- not a pin -->
+
+## 12. The joint budget and 2Up
+
+A joint account that both of you spend from, such as Up's 2Up, is neither
+partner's alone, so it has a budget of its own, the joint budget, owned by
+one of you and open to the other and the job. Up's feed fills it once for
+both of you, and each partner's own budget sees only what they moved in.
+
+**What lands where.**
+
+| In Up | The joint budget | Your own budget |
+|---|---|---|
+| You move money into 2Up from an account of yours | income from you: your name as payee, in `Contributions` | spending, in `Joint`'s category, `2Up` unless `HOUSEHOLD_JOINT_CATEGORY` names another |
+| You move money back out of 2Up | the same, negative | the same category, as money back |
+| A purchase from 2Up | the purchase, with who made it in its notes, such as `by Alice` | nothing |
+
+- **The IOU ledger is untouched.** The mirror reads the two partners'
+  budgets alone, and what each of you puts in is how you share what 2Up
+  pays, as for any joint account (section 4).
+- **The feed's rules apply as in section 11**: settled transactions alone,
+  each once, Up's categories as tags, the balance check, and a starting
+  balance for the account the day before its cut-over.
+- **Either token reads it.** Up lists 2Up for each of you, as a joint
+  account. The feed reads it once, with A's token, or B's if A's is
+  refused or does not list it, so one revoked token holds nothing up. A
+  partner whose own accounts are not fed can give their token alone.
+- **Who moved money in** is told by the account it came from, which only
+  that partner's own token lists. With one partner's token alone, the
+  other's contributions arrive without a category, under Up's description:
+  give them `Contributions` by hand.
+
+**Setting it up.**
+
+1. `.env`. `make validate` checks each value.
+
+| Variable | Example | What it is |
+|---|---|---|
+| `HOUSEHOLD_JOINT_BUDGET` | `Household` | the joint budget, by name. Empty keeps none |
+| `HOUSEHOLD_JOINT_OWNER` | `A` | the partner who owns it, A or B. The other may open it too |
+| `HOUSEHOLD_JOINT_CATEGORY` | `2Up` | the category, in the group `Joint` in each partner's own budget, for what they move in |
+| `HOUSEHOLD_JOINT_UP_ACCOUNTS` | `2Up Spending=2Up` | `Up name=Actual name`, as in section 11: the joint account by its name in the Up app, and the account in the joint budget it feeds |
+| `HOUSEHOLD_JOINT_UP_SINCE` | `2026-11-01` | its cut-over, as in section 11 |
+
+2. `make household`. It makes the joint budget, if Actual has none of that
+   name, for its owner, once both of you have signed in, and opens it to
+   the other and the job. It makes its account, and the income category
+   `Contributions`, and the category for 2Up in each of your own budgets.
+3. `make feeds DRY_RUN=1`, then `make feeds`, as in section 11.
+
+| The run says | Meaning | What to do |
+|---|---|---|
+| `No Up token read the joint accounts (HOUSEHOLD_JOINT_UP_ACCOUNTS): ...` | neither token lists it as a joint account. Each token's reason follows | a token renewed, or the name corrected |
+| `...'s Up has 2Up Spending, but not as a joint account` | that name is an account of the partner's alone | correct `HOUSEHOLD_JOINT_UP_ACCOUNTS` |
+| `... has no Contributions or Joint's 2Up category, so what lands there comes in uncategorised` (note) | the category was renamed or deleted | `make household` |
+| `the joint budget's ...: the balance in Actual differs from Up's without its holds` (note) | the balance check, as in section 11 | find the transaction |
+
+Tested end to end against a stand-in for Up's API and actual-server 26.11.0
+(`tools/household/test/setup.test.mjs`): both of you moving money in, a
+purchase by each, a hold, the starting balances, a second run that changes
+nothing, one token revoked and the other reading 2Up, and an account of one
+partner's own named as the joint one. How Up names the other partner's own
+account on a 2Up transfer, read with one partner's token, is the stand-in's
+assumption, not read from Up (docs/gaps.md).

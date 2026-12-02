@@ -7,16 +7,20 @@ what closed it. A new one takes the next number. Section numbers are the
 briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 8 docs/records.md. The rest are AGENTS.md's.
 
-1. **IT-Tools' visual subnet calculator is blocked.** It loads a page of its
-   own in a frame and sends no CSP `frame-ancestors`, and the gateway's
+1. ~~**IT-Tools' visual subnet calculator is blocked.** It loads a page of
+   its own in a frame and sends no CSP `frame-ancestors`, and the gateway's
    `security-headers` sends `X-Frame-Options: DENY` on every route
    (`frameDeny`). BentoPDF frames its PDF viewer too, but sends
    `frame-ancestors 'self'`, which browsers honour over the header. The
    headers were measured through Traefik v3.7.14 with the gateway's
-   `security-headers` copied in front of both apps. No browser was tried.
-   A `SAMEORIGIN` variant of the gateway's headers for these routes would
-   restore it: the gateway's decision, recorded there as its section 7,
-   item 36.
+   `security-headers` copied in front of both apps. No browser was tried. A
+   `SAMEORIGIN` variant of the gateway's headers for these routes would
+   restore it: the gateway's decision, recorded there as its section 7, item
+   36.~~ **Closed**: from 2026-11-30 the gateway routes IT-Tools on
+   `chain-household-sameorigin`, whose headers send `X-Frame-Options:
+   SAMEORIGIN`, so the frame of its own is allowed (the gateway's
+   docs/decisions.md, its row on IT-Tools' frames). Measured through Traefik
+   v3.8.0 on the gateway's rendered routes. No browser was tried.
 2. **BentoPDF's Office conversions likely fail in Safari.** Word, Excel,
    PowerPoint and ODF to PDF run LibreOffice in the browser, which needs
    cross-origin isolation. BentoPDF asks for it with
@@ -24,48 +28,62 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    through and Safari is reported not to support. Every other tool works
    without it. Not tried on an iPhone: `window.crossOriginIsolated` there
    says.
-3. **Browsers fetch from third parties for IT-Tools and some of SearXNG's
+3. ~~**Browsers fetch from third parties for IT-Tools and some of SearXNG's
    results**: IT-Tools' address lookups from ipinfo.io and ipify, its
    translator's, background remover's and formula OCR's models from
    `huggingface.co`, and its currency rates from the dataset's Cloudflare
    copy, each when used. None from jsDelivr, from 2026-11-03: BentoPDF's
    engines and its Noto fonts come from the image built here, and IT-Tools'
    OCR languages from this VM, English and Simplified Chinese alone, and My
-   IP's country data from its own image (section 5). From 2026-11-05 BentoPDF
-   asks no outside host at all, its policy admitting none, and IT-Tools' Short
-   URL expander, which sent each URL through the public CORS proxy
-   `cors.outils-libre.org`, is hidden. The files themselves never leave the
-   browser, and the VM fetches none of it. AdGuard blocking any of these hosts
-   breaks the matching feature (docs/03-services.md). BentoPDF's signature
-   tools fetch a certificate's issuers, and its timestamp tool asks a
-   timestamping authority, through a CORS proxy, and the image is built with
-   none: upstream's worker serves bentopdf.com alone, since 2.8.9. So here a
-   signature whose chain must be fetched fails, as does every timestamp, the
-   page's own Content-Security-Policy refusing the direct request. Read in the
-   code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not run in a browser. Until
-   2026-10-22 these docs said both were reached. BentoPDF's first Office
-   conversion downloads some 77 MB through the Pi, cached a year after.
-   SearXNG fetches every thumbnail itself, but a map a member opens loads its
-   tiles from `tile.openstreetmap.org`, sent the search page's origin. A video
-   or track a member opens plays from its provider's site, and a Music results
-   page fetches its Wikimedia Commons audio as it shows. This was read in the
-   pinned image's templates and scripts, not seen in a browser.
-4. **SearXNG's one-click OpenSearch add and the address bar's suggestions
+   IP's country data from its own image (section 5). From 2026-11-05
+   BentoPDF asks no outside host at all, its policy admitting none, and
+   IT-Tools' Short URL expander, which sent each URL through the public CORS
+   proxy `cors.outils-libre.org`, is hidden. The files themselves never
+   leave the browser, and the VM fetches none of it. AdGuard blocking any of
+   these hosts breaks the matching feature (docs/03-services.md). BentoPDF's
+   signature tools fetch a certificate's issuers, and its timestamp tool
+   asks a timestamping authority, through a CORS proxy, and the image is
+   built with none: upstream's worker serves bentopdf.com alone, since
+   2.8.9. So here a signature whose chain must be fetched fails, as does
+   every timestamp, the page's own Content-Security-Policy refusing the
+   direct request. Read in the code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not
+   run in a browser. Until 2026-10-22 these docs said both were reached.
+   BentoPDF's first Office conversion downloads some 77 MB through the Pi,
+   cached a year after. SearXNG fetches every thumbnail itself, but a map a
+   member opens loads its tiles from `tile.openstreetmap.org`, sent the
+   search page's origin. A video or track a member opens plays from its
+   provider's site, and a Music results page fetches its Wikimedia Commons
+   audio as it shows. This was read in the pinned image's templates and
+   scripts, not seen in a browser.~~ **Closed by decision**: see section 5,
+   the row on what browsers fetch from third parties.
+4. ~~**SearXNG's one-click OpenSearch add and the address bar's suggestions
    fail behind forward auth.** Firefox fetches an OpenSearch description and
    suggestions without the page's cookies, so the outpost answers each with
    its sign-in. The engine is added by hand as
    `https://search.${DOMAIN}/search?q=%s` (docs/02-install.md). In-page
    suggestions would work, and are off (section 5). Exempting the paths is
    refused by the gateway, which forbids path-split exemptions. Read in
-   Firefox's source and a forum report, not run.
-5. **The search engines see the home's address.** Household queries are
+   Firefox's source and a forum report, not run.~~ **Closed by decision**:
+   see the gateway's docs/decisions.md, its row on clients that are not
+   browsers. None is carved out.
+5. ~~**The search engines see the home's address.** Household queries are
    pooled, but a household is small, and the engines can link them to it.
-   Section 5 records the ways to hide it, none taken.
-6. **A search typed with no session may still be logged once**, on the
+   Section 5 records the ways to hide it, none taken.~~ **Closed by
+   decision**: see section 5, the row on no VPN for SearXNG, kept on
+   2026-11-30.
+6. ~~**A search typed with no session may still be logged once**, on the
    gateway's `authentik-outpost` router, which takes the sign-in redirect
    with the original URL in `rd=`, and whether Authentik's outpost logs the
    forwarded URI at its log level was not verified (the gateway's AGENTS.md
-   section 7). The `searxng` router itself writes no line.
+   section 7). The `searxng` router itself writes no line.~~ **Closed by
+   decision**: read at Authentik 2026.8.7 on 2026-11-30, the outpost carries
+   the URL asked for, its query whole, in `rd` and again in the OAuth state
+   it sends to `auth.${DOMAIN}` (`redirect_to_start` and `auth_start` in
+   `src/outpost/proxy/application/handlers/mod.rs`). From that day the
+   gateway's off-box copy blanks `rd` as it blanks `state`, run through
+   Vector 0.62.0. The local log and its archive keep both, as they keep
+   every query, for CrowdSec: see the gateway's docs/decisions.md, its row
+   on SearXNG's router.
 7. ~~**CyberChef 11.5.0's own image was not run here.** GHCR's blob host
    refused the pull, so every run used its base,
    `nginxinc/nginx-unprivileged@sha256:9b87ad3dd9f431c733f19dfb278c7eb3dba9dca381942c79818bb42f1a566a83`,
@@ -95,11 +113,18 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    before it (section 5). In the pinned image, five conversions started at
    once lost two documents without it and none with it (section 8). What
    the lock costs is item 23.
-10. **ConvertX's first account goes to whoever opens it first**, and
+10. ~~**ConvertX's first account goes to whoever opens it first**, and
     changedetection.io asks for no password until one is set in its
     Settings. Behind forward auth that is a household member, but any of
     them. `make smoke` fails until ConvertX's account exists, and nothing
-    checks changedetection.io's password.
+    checks changedetection.io's password.~~ **Closed**: from 2026-11-30
+    `make smoke` fails changedetection.io as well until its password is set,
+    asking its `/` as a visitor with no session, which must be sent to
+    `/login`. Run on the pinned 0.70.4: 200 and a failure on a fresh
+    datastore, then a redirect to `/login?redirect=/` and a pass once a
+    password was set. That whoever opens either first claims it is accepted
+    by decision, the owner setting each as it comes up (docs/decisions.md,
+    the row on ConvertX's first account).
 11. ~~**changedetection.io starts with two watches of its own** on a fresh
     datastore, `news.ycombinator.com` and `changedetection.io`'s
     `CHANGELOG.txt`, and no setting turns that off. They fetch until
@@ -121,19 +146,34 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     smoke` (docs/02-install.md).~~ **Closed**: `setup.sh` has a `backup`
     step between `schedule` and `smoke`, run as root and not by `--reload`,
     which makes the first archive (docs/02-install.md, section 3).
-14. **One failed push alerts at once.** The gateway's `alert.sh` holds a
+14. ~~**One failed push alerts at once.** The gateway's `alert.sh` holds a
     failed push until the second night, so a network blip says nothing.
     This one reports the first. The next night's push sends what it left,
-    as each run sends every archive since the newest pushed (section 5).
-15. **A restore brings back neither `.env` nor `config/static`.** The first
-    is recovered by hand from `env.age` on a rebuilt VM
+    as each run sends every archive since the newest pushed (section 5).~~
+    **Closed**: on 2026-11-30 `alert.sh` holds a failed push until its
+    second night, as the gateway's does, and the push's success clears the
+    count. Run against a stand-in for `ALERT_URL`: nothing on the first
+    failure, an alert on the second (docs/records.md, its record of that
+    day). The media and personal VMs hold theirs the same way.
+15. ~~**A restore brings back neither `.env` nor `config/static`.** The
+    first is recovered by hand from `env.age` on a rebuilt VM
     (docs/01-proxmox.md, section 4). The second is left beside the
-    checkout's as `.bak` (section 5).
-16. **`OWNERS` records the top-level trees alone.** A file deeper in a tree
+    checkout's as `.bak` (section 5).~~ **Closed by decision**: see section
+    5, the row on a restore and `config/static`. Kept on 2026-11-30: `.env`
+    is recovered from `env.age` by hand, since a restore that wrote it would
+    need the private key on the VM.
+16. ~~**`OWNERS` records the top-level trees alone.** A file deeper in a tree
     owned by someone else is given to `PUID:PGID` by the restore without a
-    word. `make smoke` names one in a live tree.
-17. **Nothing ran on a Debian 13 VM, under systemd as PID 1, or on a Proxmox
-    host.** The stand-in house ran the stack on Ubuntu 24.04 with no systemd
+    word. `make smoke` names one in a live tree.~~ **Closed**: from
+    2026-11-30 the drill, and so the restore, holds every entry `config.tar`
+    records to the account `OWNERS` names, and fails any other's by name,
+    ten at most and a count of the rest. Run, the check as `restore.sh`
+    holds it, on archives made as `backup.sh` makes them: a tree all the
+    account's passed, and a file of root's deep in a tree, one with root's
+    group, twelve of another account's and a tree of root's each failed
+    (docs/records.md, its record of that day).
+17. **Partly closed: nothing ran on a Debian 13 VM or on a Proxmox host.**
+    The stand-in house ran the stack on Ubuntu 24.04 with no systemd
     (section 8). There as before it, `systemctl` and `modprobe` were
     stand-ins, kernel IPv6 was faked under `/proc/sys/net`, `host-prep.sh`
     wrote `daemon.json` into a scratch `/etc/docker` and Docker's restart was
@@ -145,7 +185,15 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `validate.sh` alone, and stood in for in the house by one rule, the VM's
     drop at the Pi's 80: unlike media's, it was never run through
     pve-firewall's own parser and simulator, though its renderer prints
-    media's file but for one comment.
+    media's file but for one comment. Since then systemd as PID 1 has run
+    it: on 2026-11-28 the whole install ran in a Debian 13 test host under
+    systemd 257 (item 30), and on 2026-11-30 the health timer fired there
+    on its own, five minutes after start, and a failed drill reached
+    `alert.sh` through `OnFailure=`, which alerted a stand-in for
+    `ALERT_URL` with the unit and its result (docs/records.md, its record
+    of that day). Still not run: a calendar timer at its time,
+    `nftables.service` loading the file at a boot, Proxmox's firewall file
+    through pve-firewall, and a VM on a Proxmox host.
 18. ~~**table inet apps was never loaded beside a Docker carrying real
     traffic.** Its whole was loaded in scratch network namespaces, and its
     forward chain as a scoped copy on scratch bridges, since loading it on
@@ -160,32 +208,47 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 19. **The off-box push ran against a local rclone remote**, with wrappers
     standing in for a key that cannot delete and for an upload that lies.
     B2 and S3 and their key scopes were not tried.
-20. **A watch on any port but 80 or 443, or on an address at home, fails**,
-    by the firewall's design (section 5), and changedetection.io fetches
-    without a browser, so a page that needs JavaScript shows nothing.
-21. **ConvertX keeps a day's uploads and results on the VM's one disk**,
+20. ~~**A watch on any port but 80 or 443, or on an address at home,
+    fails**, by the firewall's design (section 5), and changedetection.io
+    fetches without a browser, so a page that needs JavaScript shows
+    nothing.~~ **Closed by decision**: see section 5, the row on direct
+    egress being the web alone, kept on 2026-11-30.
+21. ~~**ConvertX keeps a day's uploads and results on the VM's one disk**,
     outside every archive, so a large video conversion can fill it, and a
-    restore brings back the last day's jobs without their files.
-22. **SearXNG logs two harmless warnings**: at start, that
+    restore brings back the last day's jobs without their files.~~ **Closed
+    by decision**: see section 5, the row on ConvertX's day of jobs.
+22. ~~**SearXNG logs two harmless warnings**: at start, that
     `/etc/searxng/limiter.toml` is missing, which it does not read with the
     limiter off, and, for a request without forwarding headers, such as its
-    healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.
-23. **A LibreOffice conversion that never ends holds every later one.**
+    healthcheck, that neither `X-Forwarded-For` nor `X-Real-IP` is set.~~
+    **Closed**: on 2026-11-30 an empty `limiter.toml` is mounted beside
+    `settings.yml`, and the healthcheck sends `X-Real-IP` from 127.0.0.1,
+    which SearXNG trusts by default. Run with the stack's flags, the
+    healthcheck first: neither line was logged (docs/records.md, its
+    record of that day).
+23. ~~**A LibreOffice conversion that never ends holds every later one.**
     ConvertX runs `soffice` with no time limit
     (`src/converters/libreoffice.ts` at v0.20.0), and the lock that takes
     conversions in turn (section 5) is held until it exits, so every
     document conversion after it waits, where before the lock each would
-    have failed at once. `docker compose restart convertx` ends it. Read in
-    the code, not run.
-24. **The router's public address is public here.** The firewall's private
-    set and Proxmox's listed internet both take the router's WAN address
-    for the internet, so a URL naming it, through SearXNG's image proxy or
-    a watch, reaches the router from inside. What refuses the VM there is
-    the router's admin interface answering `ADMIN_SUBNET` alone (the
-    gateway's docs/05-router.md, section 11), assumed of the router whatever
-    address it is asked at, not tried on one. Resolving the address into
-    the firewall was weighed and not taken: it changes, and the rule would
-    sit on a stale address between a change and the next render.
+    have failed at once. `../tools/stack.sh . restart convertx` ends it. Read in
+    the code, not run.~~
+    **Closed**: on 2026-11-30 `config/static/convertx/soffice` runs it
+    under GNU timeout, 15 minutes, then a kill a minute on. Run in
+    v0.20.0's image with the stack's account and read-only root: a
+    conversion went through, a hung `soffice` ended with its children
+    at the limit, and the conversion queued behind it then ran
+    (docs/records.md, its record of that day).
+24. ~~**The router's public address is public here.** The firewall's private
+    set and Proxmox's listed internet both take the router's WAN address for
+    the internet, so a URL naming it, through SearXNG's image proxy or a
+    watch, reaches the router from inside. What refuses the VM there is the
+    router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
+    docs/05-router.md, section 11), assumed of the router whatever address
+    it is asked at, not tried on one. Resolving the address into the
+    firewall was weighed and not taken: it changes, and the rule would sit
+    on a stale address between a change and the next render.~~ **Closed by
+    decision**: see section 5, the row on the router's WAN address.
 25. **`smoke.sh`'s IPv6 check has never been run.** The test kernel had no
     IPv6, in the stand-in house as before it, so only the branch for an
     interface with no IPv6 address ran.
@@ -213,17 +276,22 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     or the two lines move (`images/changedetection`, 2026-11-06). A
     self-signed stand-in was refused, and one under a CA the fetcher trusted
     fetched (docs/decisions.md).
-27. **`validate.sh` catches the firewall's file deleting Docker's five
-    tables, and no others.** It parses the file in an empty network
-    namespace, so a delete of a table missing there fails, and loads it in
-    another after stand-ins for the tables Docker 29 keeps through
-    iptables-nft, failing a file that leaves any table there but inet apps,
-    or theirs changed. A table of another name made and then deleted in the
-    file, `table inet f2b-table` then `delete table inet f2b-table`, leaves
-    the namespace as it found it and passes, though on the VM it would
-    delete fail2ban's table, or Docker's own under its nftables backend
-    (section 8). The template has none. A change that adds one is read, not
-    walked.
+27. ~~**`validate.sh` catches a firewall file deleting netavark's table, and
+    no other.** It parses each file in an empty network namespace, so a
+    delete of a table missing there fails, and loads it in another beside a
+    stand-in for netavark's, failing a file that leaves any table there but
+    its own, or netavark's changed. Under Docker the stand-ins were for the
+    five tables Docker 29 keeps through iptables-nft. A table of another
+    name made and then deleted in the file, `table inet f2b-table` then
+    `delete table inet f2b-table`, leaves the namespace as it found it and
+    passes, though on the VM it would delete fail2ban's table (section 8).
+    The templates have none. A change that adds one is read, not walked.~~
+    **Closed**: on 2026-11-30 each file's own text is held to its table
+    too, through `named_tables` in `../tools/nftwalk.py`: a table it names
+    beside its own fails, and so does a flush of the whole ruleset. A copy
+    of the template given `table inet f2b-table` then `delete table inet
+    f2b-table` failed (docs/records.md, its record of that day). The
+    personal VM's check holds the same.
 28. ~~**The architecture review's findings are open** (the gateway's
     docs/architecture-review.md, 2026-11-06). Those that reach this VM: its
     operating system is outside the repository, with no unattended security
@@ -258,3 +326,22 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     PrivateBin on 2026-11-27**: upstream tagged its rebuild on PHP 8.5.13,
     `2.1.1-alpine3.24-php8.5.13`, which `2.1.1` names and the pin took
     (docs/decisions.md, its row).
+30. **The stack has not run whole under Podman** (2026-11-27). What it
+    rests on was run on Podman 5.4.2 in a Debian 13 test host, rootless as
+    here (the estate's docs/podman.md): Quadlet's units in the account's
+    session and their wait for health, a published port held by the
+    account's relay, the account's egress held by its UID, and rules inside
+    its namespace beside netavark's. On 2026-11-28 the whole install ran
+    there, `setup.sh` step by step on the VM's addressing with the Pi on its
+    LAN: the account and its units, the namespace's table applied by each
+    unit as its container starts, ChangeDetection, CyberChef and SearXNG
+    healthy, each published port answering the Pi and no other LAN host, a
+    backup and its drill, and `make smoke`, 27 checks passing. It found
+    three faults, since fixed: `tools/stack.sh` and `tools/images.sh` lost
+    PUID through sudo, a build's copy was handed to the account by a bare
+    UID, which chown refuses, and the units sat behind a wait for
+    `network-online.target`, which nothing on a netinst VM asks for. Not
+    run here: BentoPDF, IT-Tools and PrivateBin, whose nginx stops at start
+    without IPv6, which the test kernel lacks, and `smoke.sh`'s egress
+    probes, which want the internet. `make setup` then `make smoke` on the
+    VM is the proof.

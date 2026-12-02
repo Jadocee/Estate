@@ -1,6 +1,6 @@
 services:
   crowdsec:
-    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    image: docker.io/crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     container_name: gw-crowdsec
     restart: unless-stopped
     depends_on:
@@ -65,8 +65,11 @@ services:
       - traefik-logs:/var/log/traefik:ro
       - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
       - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
+    # Fixed, where Traefik's hosts lines find its LAPI and AppSec: no network
+    # here has a name service (scripts/host-prep.sh).
     networks:
-      - security
+      security:
+        ipv4_address: 172.28.4.10
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
       interval: 30s

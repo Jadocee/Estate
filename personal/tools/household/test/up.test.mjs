@@ -24,7 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import api from '@actual-app/api';
 import { quietConsole } from '../src/log.js';
-import { startServer, stopServers } from './server.mjs';
+import { ENGINE, OWN_IDS, startServer, stopServers } from './server.mjs';
 
 // Where the household lives, for the harness's days as for the job's:
 // Sydney, whose offset moves with daylight saving, so each time Up gives
@@ -243,7 +243,7 @@ before(async () => {
     HOUSEHOLD_UP: 'true',
     ...fed,
   };
-  // What Compose gives up-fetch, and nothing of Actual's.
+  // What the stack gives up-fetch, and nothing of Actual's.
   fetchEnv = {
     TZ,
     HOUSEHOLD_UP_API_URL: `${upURL}/api/v1`,
@@ -304,18 +304,18 @@ const contained = ['--user', `${process.getuid()}:${process.getgid()}`, '--read-
 function job(args, extra = {}) {
   const vars = { ...env, ...extra };
   if (!IMAGE) return run(process.execPath, [MAIN, ...args], { ...process.env, ...vars });
-  // As Compose runs it, sharing the server's network namespace instead of
-  // personal_apps. Values reach docker through its environment, not argv.
+  // As the stack runs it, sharing the server's network namespace instead of
+  // personal_apps. Values reach the engine through its environment, not argv.
   vars.ACTUAL_SERVER_URL = 'http://127.0.0.1:5006';
   vars.HOUSEHOLD_DATA_DIR = '/data';
   vars.HOUSEHOLD_CONFIG_DIR = '/config';
-  return run('docker', ['run', '--rm', '--network', `container:${server.name}`, ...contained,
+  return run(ENGINE, ['run', '--rm', ...OWN_IDS, '--network', `container:${server.name}`, ...contained,
     '-v', `${path.join(work, 'job')}:/data`, '-v', `${CONFIG}:/config:ro`,
     ...Object.keys(vars).flatMap((k) => ['-e', k]), IMAGE, ...args], { ...process.env, ...vars });
 }
 
 /**
- * Runs up-fetch with what Compose gives it alone: no Actual URL, token or
+ * Runs up-fetch with what the stack gives it alone: no Actual URL, token or
  * password reaches it. From src/, its environment is that and PATH; in the
  * image, the values named with -e.
  */
@@ -324,7 +324,7 @@ function fetchUp(extra = {}) {
   if (!IMAGE) return run(process.execPath, [FETCH], { PATH: process.env.PATH, ...vars });
   // On the host's network, where the fake listens, for personal_direct.
   vars.HOUSEHOLD_FEEDS_DIR = '/feeds';
-  return run('docker', ['run', '--rm', '--network', 'host', ...contained, '-v', `${feeds}:/feeds`,
+  return run(ENGINE, ['run', '--rm', ...OWN_IDS, '--network', 'host', ...contained, '-v', `${feeds}:/feeds`,
     ...Object.keys(vars).flatMap((k) => ['-e', k]), '--entrypoint', 'node', IMAGE, '/app/src/up-fetch.js'], { ...process.env, ...vars });
 }
 
@@ -415,7 +415,7 @@ test('a configuration that cannot work is refused before anything connects', asy
   assert.match(r.out, /HOUSEHOLD_B_UP_SINCE is empty, and HOUSEHOLD_B_UP_ACCOUNTS is set/);
   r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: '', HOUSEHOLD_B_UP_ACCOUNTS: '' });
   assert.equal(r.code, 2, r.out);
-  assert.match(r.out, /both empty, so there is no Up feed to import/);
+  assert.match(r.out, /HOUSEHOLD_A_UP_ACCOUNTS, HOUSEHOLD_B_UP_ACCOUNTS and HOUSEHOLD_JOINT_UP_ACCOUNTS are all empty, so there is no Up feed to import/);
   r = await job(['mirror'], { HOUSEHOLD_UP: 'yes', HOUSEHOLD_UP_TAGS: 'no' });
   assert.equal(r.code, 2, r.out);
   assert.match(r.out, /HOUSEHOLD_UP=yes is not true or false/);
@@ -706,7 +706,7 @@ test('a budget without the account a partner names, or a file that is no feed, f
   assert.equal(r.code, 0, r.out);
   r = await job(['feeds'], { HOUSEHOLD_A_UP_ACCOUNTS: 'Spending=Up Spending,Saver=Up Savings' });
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, new RegExp(`^FAIL  Alice's Up feed: the budget "${A}" has no open account Up Savings for Up's Saver \\(HOUSEHOLD_A_UP_ACCOUNTS\\)$`, 'm'));
+  assert.match(r.out, new RegExp(`^FAIL  Alice's Up feed: the budget "${A}" has no open account Up Savings for Up's Saver \\(HOUSEHOLD_A_UP_ACCOUNTS\\): make household makes it$`, 'm'));
   assert.match(r.out, /^SET {3}Bob's B Up: 1 transaction added from Up/m, "Bob's import goes on");
   assert.deepEqual([feedFiles('A').length, feedFiles('B').length], [1, 0]);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The install order, and the only place it exists. Run as the operator, not
 # as root: the steps that need root escalate one by one, so .env stays the
-# operator's and docker compose never runs as root.
+# operator's, and the stack is the service account's, rootless, never root's.
 #
 #   ./scripts/setup.sh                 every step, in order
 #   ./scripts/setup.sh --list          the steps
@@ -21,13 +21,13 @@ source "${ROOT}/../tools/progress.sh" ||
 
 STEPS=(packages preflight env validate host firewall stack household schedule backup smoke)
 declare -A WHAT=(
-  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
-  [preflight]="the tools, the docker group, and that .env describes this host"
+  [packages]="Podman and Debian's other packages at their floors (root)"
+  [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds"
   [validate]="scripts/validate.sh"
-  [host]="the account, the trees, Docker's daemon.json, the networks and the OS baseline (root)"
+  [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet personal, with a 120-second revert unless kept (root)"
-  [stack]="pull the images, build the household job's, and start everything COMPOSE_PROFILES enables"
+  [stack]="pull the images, build the household job's, and start everything COMPOSE_PROFILES enables (root)"
   [household]="with HOUSEHOLD_MIRROR=true, check that both budgets hold the shared model"
   [schedule]="the backup, off-VM copy, drill, smoke and household timers (root)"
   [backup]="an archive now, which smoke requires and the first drill reads (root)"
@@ -71,31 +71,11 @@ step_packages() {
 
 step_preflight() {
   local missing=()
-  for tool in docker nft python3 curl sudo ip age; do
+  for tool in podman newuidmap nft python3 curl sudo ip age runuser loginctl; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
     echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
-    return 1
-  fi
-  local v
-  v="$(docker compose version --short 2>/dev/null || true)"
-  if [[ -z "${v}" ]]; then
-    echo "docker compose (v2) is missing." >&2; return 1
-  fi
-  if ! python3 - "${v}" <<'VER'
-import sys
-parts = [int(x) for x in sys.argv[1].lstrip("v").split(".")[:2]]
-sys.exit(0 if parts >= [2, 20] else 1)
-VER
-  then
-    echo "docker compose ${v} is too old: depends_on 'restart' and 'required' need 2.20." >&2
-    return 1
-  fi
-  if ! docker info >/dev/null 2>&1; then
-    echo "$(id -un) cannot reach the Docker socket. Membership of the docker group" >&2
-    echo "is root-equivalent, which is why nothing here grants it for you:" >&2
-    echo "  sudo usermod -aG docker $(id -un)   # then log in again" >&2
     return 1
   fi
   if [[ ! -f .env ]]; then
@@ -118,7 +98,7 @@ VER
     echo "BACKUP_OFFBOX_REMOTE is set, and rclone, which copies each archive there, is missing: ./scripts/setup.sh --only packages installs it." >&2
     return 1
   fi
-  echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_PERSONAL_HOST}."
+  echo "Preflight passed: $(podman --version), ${LAN_IF} holds ${VM_PERSONAL_HOST}."
 }
 
 # A secret bound to state a database already holds is never replaced: the
@@ -141,25 +121,11 @@ else:
 GEN
   }
   put() {
-    local key="$1" value="$2"
-    # In the environment, which /proc shows only to this account and root. As
-    # an argument, every local account could read it while python ran.
-    PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
-import os, sys
-path, key = sys.argv[1:]
-value = os.environ["PUT_VALUE"]
-lines = open(path).read().splitlines()
-for i, line in enumerate(lines):
-    if line.startswith(key + "="):
-        lines[i] = f"{key}={value}"
-        break
-else:
-    lines.append(f"{key}={value}")
-open(path, "w").write("\n".join(lines) + "\n")
-PUT
-    # load_env exported the empty value, and the stack step's Compose takes
-    # this process's environment over .env.
-    export "${key}=${value}"
+    env_put .env "$1" "$2"
+    # load_env exported the empty value, and the model a later step reads in
+    # this process, validate.sh's, takes its environment over .env, as
+    # Compose did.
+    export "$1=$2"
     changed=1
   }
   # Whether an app has left state at the path, asked as root and answered in
@@ -176,7 +142,8 @@ PUT
   }
   # A secret a database took, or encrypted its data with, when it was made:
   # generated only while that database's data directory is empty. Each is
-  # needed whether or not its service runs, as Compose reads every stack file.
+  # needed whether or not its service runs, as the model reads every stack
+  # file.
   bound() {
     local key="$1" dir="$2" kind="$3" why="$4" held
     [[ -z "${!key:-}" ]] || return 0
@@ -213,6 +180,25 @@ PUT
   bound MONICA_DB_ROOT_PASSWORD monica-db 32 \
     "MariaDB gave it to root when it made the database. Monica never signs in as root: a new value set by hand starts the stack, and root keeps the old one."
   unbound MONICA_HASH_SALT 32
+  # Inbox Zero's, only while its profile is on: it is an install of its own
+  # (make inbox), and .env holds nothing of it until then. Its database's
+  # account, and the key and salt it encrypts each mailbox's Google tokens
+  # with, are bound to its database. The rest sign sessions, or join its
+  # containers to each other, and may change.
+  if profile_on inbox; then
+    bound INBOX_ZERO_DB_PASSWORD inbox-zero-db hex \
+      "Postgres took it when it made the database, and no other opens it."
+    bound INBOX_ZERO_EMAIL_ENCRYPT_SECRET inbox-zero-db hex32 \
+      "Inbox Zero encrypted each mailbox's Google tokens with it, and another opens none: each mailbox would need linking again."
+    bound INBOX_ZERO_EMAIL_ENCRYPT_SALT inbox-zero-db hex \
+      "Inbox Zero derived the key for each mailbox's Google tokens with it, and another opens none."
+    unbound INBOX_ZERO_AUTH_SECRET 48
+    unbound INBOX_ZERO_INTERNAL_API_KEY hex32
+    unbound INBOX_ZERO_CRON_SECRET hex32
+    unbound INBOX_ZERO_PUBSUB_TOKEN hex32
+    unbound INBOX_ZERO_KV_TOKEN hex32
+    unbound INBOX_ZERO_CACHE_PASSWORD hex
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."
@@ -227,49 +213,24 @@ step_firewall() {
   as_root ./scripts/firewall.sh
 }
 step_stack() {
-  docker compose pull --quiet
-  # The household job's image is built here from tools/household. No registry
-  # holds it, so the pull passes over it. Every time, not once: its tag names
+  local stack="${ROOT}/../tools/stack.sh"
+  as_root "${stack}" "${ROOT}" pull
+  # The household job's image, and Wallos's, pulled from the estate's
+  # registry where CI published them for exactly these files, else built
+  # here (tools/images.sh), into the account's own images. No pin names the
+  # job's, so the pull passes over it. Every time, not once: its tag names
   # the server it was built for, not the job's own code, and a cached build
   # that nothing changed takes seconds. Otherwise the timer would build it in
   # the middle of a run, or run code older than the checkout.
-  ./scripts/household.sh build
-  # Wallos's image, and the job's again, pulled from the estate's registry
-  # where CI published them for exactly these files, else built here
-  # (tools/images.sh), and built here where tools/ is not checked out.
-  if [[ -x "${ROOT}/../tools/images.sh" ]]; then "${ROOT}/../tools/images.sh" "${ROOT}"; else docker compose build --quiet; fi
-  # Compose counts a service whose profile is off as declared, not orphaned
-  # (isOrphaned, pkg/compose/containers.go), so --remove-orphans leaves its
-  # container running on the configuration it last had. A service no stack
-  # file declares any more is an orphan, which --remove-orphans removes and
-  # rm refuses by name. A run of the household job is a one-off, never
-  # started by up, and left to finish.
-  local enabled declared svc off=()
-  enabled="$(docker compose config --services)" || return 1
-  declared="$(docker compose --profile '*' config --services)" || return 1
-  while IFS= read -r svc; do
-    if grep -qxF "${svc}" <<<"${declared}" && ! grep -qxF "${svc}" <<<"${enabled}"; then off+=("${svc}"); fi
-  done < <(docker ps -a --filter label=com.docker.compose.project=personal --filter label=com.docker.compose.oneoff=False \
-             --format '{{.Label "com.docker.compose.service"}}' | sort -u)
-  if (( ${#off[@]} )); then
-    echo "Removing what COMPOSE_PROFILES no longer enables: ${off[*]}"
-    docker compose rm -s -f "${off[@]}"
-  fi
-  # Compose recreates whatever a changed .env or stack file touched. It
-  # cannot see daemon.json: a container live-restore kept running through
-  # host-prep's restart of Docker keeps the DNS servers it started with, which
-  # the firewall stops admitting once DNS_SERVERS changes.
-  local since name started stale=() recreate=()
-  since="$(stat -c %Y /etc/docker/daemon.json 2>/dev/null || echo 0)"
-  while read -r name started; do
-    if (( $(date -d "${started}" +%s) < since )); then stale+=("${name#/}"); fi
-  done < <(docker ps -q --filter label=com.docker.compose.project=personal --filter label=com.docker.compose.oneoff=False |
-             xargs -r docker inspect -f '{{.Name}} {{.State.StartedAt}}')
-  if (( ${#stale[@]} )); then
-    echo "Started before Docker's daemon.json last changed, so recreated: ${stale[*]}"
-    recreate=(--force-recreate)
-  fi
-  docker compose up -d --remove-orphans "${recreate[@]}" --wait --wait-timeout 600
+  as_root ./scripts/household.sh build
+  as_root "${ROOT}/../tools/images.sh" "${ROOT}"
+  # The units, rendered from the stacks and .env into the account's: those of
+  # services COMPOSE_PROFILES no longer enables stopped and removed, the rest
+  # started, each restarted whose unit or environment changed, or that
+  # started before its Podman's settings last did, and each waited for until
+  # it is healthy (tools/stack.sh). A run of the household job is a one-off,
+  # no unit's, and left to finish.
+  as_root "${stack}" "${ROOT}" up
 }
 # The mirror copies each partner's shares through rules and accounts the
 # converge made. On budgets without them it has nothing right to copy. The
@@ -282,7 +243,7 @@ step_household() {
     return 0
   fi
   local rc=0
-  ./scripts/household.sh check || rc=$?
+  as_root ./scripts/household.sh check || rc=$?
   case "${rc}" in
     0) ;;
     2) echo "HOUSEHOLD_MIRROR is true, and .env lacks what the line above names (docs/06-household.md)." >&2

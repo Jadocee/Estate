@@ -21,27 +21,27 @@ sign-in of their own and forward authentication is then the only lock. No
 container reaches another, since nothing here talks to anything but the Pi,
 the web or nothing. Only the two services that fetch from the web reach
 anything beyond the VM, and then the web alone. Each is enforced by the VM's
-own firewall. The first again by Proxmox's firewall around the VM, the second
-by Docker as well, and the third, where it keeps the LAN out, by Proxmox's
-too.
+own firewall, in two tables: the VM's own and one inside the network namespace
+of the account the stack runs as, where its bridges are. The first again by
+Proxmox's firewall around the VM, and the third, where it keeps the LAN out,
+by Proxmox's too.
 
 ### Definition of done
 
 - [x] SearXNG, BentoPDF, IT-Tools and CyberChef always. PrivateBin,
       ConvertX and changedetection.io each behind a Compose profile
-- [x] Published ports admitted from the Pi only, filtered in `forward`
-- [x] No container reaches another: inter-container communication off on
-      both networks, and the firewall's drops within each bridge and between
-      the two, through a published port included. Proven on scratch
-      networks (section 8)
+- [x] Published ports admitted from the Pi only, in the VM's input chain,
+      where the account's relay listens
+- [x] No container reaches another: the namespace table's drops within each
+      bridge and between the two, and no published port within a
+      container's reach
 - [x] Egress for the two services that fetch from the web, and then TCP 80
       and 443 and UDP 443 to public addresses, with DNS through
       `DNS_SERVERS` alone. None for the rest
 - [x] Declared networks with pinned bridge names. Undeclared bridges dropped,
-      and Docker's `docker0` held to DNS and the internet, never home
-- [x] table inet apps walked by `validate.sh` against the model section 3
-      records, and loaded beside the running stack in a stand-in house
-      (section 8)
+      and the account's own sockets held to DNS and the web, never home
+- [x] table inet apps and table inet apps_netns walked by `validate.sh`
+      against the model section 3 records
 - [x] Every service read-only, as a numeric account other than root's, with
       every capability dropped and none added
 - [x] SearXNG's settings in git and its key in `.env`: limiter off, image
@@ -65,9 +65,11 @@ too.
 ## 2. Architecture
 
 ```
-Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, forward
-                                                │ DNAT'd from @pi: accept
+Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, input
+                                                │ from @pi to a published port: accept
                                                 │ anything else from LAN_IF: drop
+                                                ▼ the account's relay, into its namespace,
+                                                  where table inet apps_netns decides
                      ┌──────────────────────────┴──────────────────────────┐
                      ▼                                                     ▼
                apps_direct                                           apps_ingress
@@ -84,16 +86,20 @@ Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, forwa
 | Network | Bridge | Subnet, dynamic range | ICC | Internal | Egress the firewall allows |
 |---|---|---|---|---|---|
 | `apps_direct` | `apps-direct` | `172.27.1.0/24`, `172.27.1.128/25` | off | no | TCP 80 and 443 and UDP 443 to public addresses, DNS to `DNS_SERVERS`, and nothing at home |
-| `apps_ingress` | `apps-ingress` | `172.27.2.0/24`, `172.27.2.128/25` | off | no | none: it exists so a container can publish a port |
+| `apps_ingress` | `apps-ingress` | `172.27.2.0/24`, `172.27.2.128/25` | off | yes | none: it exists so a container can publish a port |
 
 Both lie in `APPS_CONTAINER_RANGE`, `172.27.0.0/16`, which `scripts/lib.sh`
-keeps the LAN out of. There is no internal network: no service here calls
-another, so none needs a name to reach one by.
+keeps the LAN out of, and both are the account's: their bridges are in its
+network namespace, not the VM's. `apps_ingress` is internal, since what runs
+on it needs no route out, and its ports are published all the same. Neither
+has a name service: no service here calls another, so none needs a name to
+reach one by.
 
-Docker's default bridge, `docker0`, is no network of the stack's: an ad hoc
-`docker run` lands there, and a `docker build` runs its steps there. The
-firewall holds it to DNS to `DNS_SERVERS` and the internet on any port,
-never an address at home, and to no container (section 5).
+An ad hoc `podman run` as the account, and a build's steps, leave through
+pasta as the account's own sockets, which the VM's output chain holds to DNS
+through `DNS_SERVERS` and the web, never an address at home (section 5).
+Root's Podman runs nothing here, and its `podman0` has no route out of the
+VM's forward chain.
 
 ---
 
@@ -105,31 +111,34 @@ never an address at home, and to no container (section 5).
    private IPv4 address or is unspecified, loopback, link-local or reserved,
    inside `APPS_CONTAINER_RANGE` or `ADMIN_SUBNET`, the Pi's, or one of
    `DNS_SERVERS`.
-2. **A published port is filtered in `forward`, never in `input`.** Docker
-   DNATs it before routing, so it never reaches `input`: a rule there reads
-   as protection and enforces nothing. This is the gateway's invariant 11.
-   `validate.sh` walks the rendered table (section 5) and fails any flow
-   from `LAN_IF`, TCP, UDP, ICMP or another protocol, that reaches a
-   container other than the Pi's, DNAT'd, and any the VM would route from
-   one LAN host to another.
+2. **A published port is the account's relay, admitted in `input` from the
+   Pi alone.** Each is the account's own listener on `VM_APPS_HOST`, which
+   relays it into its container inside the account's namespace, so the VM
+   forwards nothing, and its forward chain drops everything. This is the
+   rootless form of the gateway's invariant 11: on a rootful host the port
+   is DNAT'd and filtered in `forward`. `validate.sh` walks the rendered
+   tables (section 5) and fails any flow from `LAN_IF`, TCP, UDP, ICMP or
+   another protocol, that reaches a published port from any address but the
+   Pi's, and any the VM would route.
 3. **No container reaches another.** Both networks are declared with icc
-   `false` in `APPS_NETWORKS`. `host-prep.sh` creates them with
-   `com.docker.network.bridge.enable_icc=false` and refuses an existing one
-   whose bridge, icc, subnet, range or internal flag differ. The template
-   drops what enters and leaves each bridge, and both directions between
-   the two, which also closes a published port to a container. Traffic
-   within a bridge meets either lock only through `br_netfilter`, so
-   `host-prep.sh` persists `net.bridge.bridge-nf-call-iptables = 1` and
-   fails when it does not read 1. `validate.sh` fails a network with icc
+   `false` in `APPS_NETWORKS`, which Podman has no option for, so the
+   namespace's table drops what enters and leaves each bridge, and both
+   directions between the two. `host-prep.sh` creates each in the account's
+   Podman and refuses an existing one whose bridge, subnet, range, internal
+   flag or name service differ. A published port is out of a container's
+   reach: asked for at `VM_APPS_HOST`, it meets the namespace's own copy of
+   that address, where nothing listens. Traffic within a bridge meets the
+   lock only through `br_netfilter`, so `host-prep.sh` loads it and persists
+   `net.bridge.bridge-nf-call-iptables = 1`, which the namespace inherits,
+   and fails when it does not read 1. `validate.sh` fails a network with icc
    false that the template does not drop within, one with icc true that it
    does, any ordered pair of bridges without its drop, and any rule earlier
-   in the forward chain, as nft lists it, that could accept or jump that
-   traffic first, and its walk of the table fails any flow from a container
-   to another, on its own bridge or across, by address or DNAT'd to a
-   published port, a network with icc true exempt within itself alone.
-   `smoke.sh` fails a network made with icc on or on another bridge, the
-   sysctl at anything but 1, and any container address or published port
-   that a probe on any network opens.
+   in the namespace's forward chain, as nft lists it, that could accept or
+   jump that traffic first, and its walk of the tables fails any flow from a
+   container to another, on its own bridge or across, a network with icc
+   true exempt within itself alone. `smoke.sh` fails a network on another
+   bridge, the sysctl at anything but 1 inside the namespace, and any
+   container address that a probe on any network opens.
 4. **Only SearXNG and changedetection.io reach beyond the VM, and then the
    web alone.** `apps_direct` may send DNS to `DNS_SERVERS`, and TCP 80 and
    443 and UDP 443 to addresses outside the private set. `apps_ingress` may
@@ -142,22 +151,24 @@ never an address at home, and to no container (section 5).
    internet, the Pi, the resolvers or a name.
 5. **Networks are external, declared once** in `APPS_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
-   Every service declares its networks. Compose's project default network
-   is an undeclared bridge, and is dropped both ways. Docker's own
-   `docker0`, where an ad hoc `docker run` or a `docker build` lands, may
-   send DNS to `DNS_SERVERS` and anything to the internet, and nothing to an
-   address at home or to a container (section 5). `validate.sh` fails a
+   Every service declares its networks. The project's default network is an
+   undeclared bridge, and the namespace's table drops it both ways, as it
+   does Podman's own `podman0` there. What the account starts outside the
+   declared networks, an ad hoc `podman run` or a build, leaves as its own
+   sockets, which the VM's output chain holds to DNS through `DNS_SERVERS`
+   and the web, never an address at home (section 5). `validate.sh` fails a
    network that is not external or not declared, a declared bridge the
    template never names, one it names that nothing declares, and a row
    whose subnet leaves `APPS_CONTAINER_RANGE`, whose range leaves its
    subnet, or that overlaps another. Its walk fails a stand-in undeclared
-   bridge that sends anything, or receives anything but the Pi's, and
-   `docker0` reaching beyond what it may.
-6. **`userland-proxy: false`**, one of the five keys `host-prep.sh` sets in
-   `/etc/docker/daemon.json`, keeping every key of the owner's beside them
-   (section 5). With the userland proxy, a connection can arrive from the
-   bridge's address instead of the Pi's, and the one accept in the forward
-   chain stops matching. `smoke.sh` fails while `docker-proxy` runs.
+   bridge that sends or receives anything, and the account's sockets
+   reaching beyond the web.
+6. **The Pi is admitted before the relay.** The account's relay takes each
+   connection to a published port, so its container sees the relay's
+   address, never the Pi's, and only the VM's input chain sees who asked.
+   So the one accept there names `PI_LAN_IP`, and nothing inside the
+   namespace may stand in for it: an accept there keyed on a source address
+   would match every connection the relay makes.
 7. **Every service is read-only, runs as a numeric account and group other
    than root's, drops every capability and adds none**, with
    `no-new-privileges`, a restart policy, `container_name: apps-<service>`,
@@ -169,7 +180,7 @@ never an address at home, and to no container (section 5).
    `WRITABLE`, `AS_ROOT`, today all empty) and gets a row in section 5.
 8. **State lives in `CONFIG_ROOT/<service>` and nowhere else. Configuration
    comes from `config/static/<service>`, read-only.** `validate.sh` fails a
-   named volume, the Docker socket, a mount of another service's tree or of
+   named volume, Podman's API socket, a mount of another service's tree or of
    `CONFIG_ROOT` whole, a tree `apps_dirs` does not list or one it lists
    that nothing mounts, a writable mount from `config/static`, and anything
    else bound in. It fails SearXNG's `settings.yml`, PrivateBin's
@@ -188,15 +199,16 @@ never an address at home, and to no container (section 5).
    fails each other value.
 10. **`.env` is never committed, never archived in plaintext**, and holds
     plain `KEY=value` lines only. `load_env` parses it literally, never by
-    sourcing it, and `validate.sh` fails a line Compose and the scripts
+    sourcing it, and `validate.sh` fails a line the stacks and the scripts
     would read differently.
-11. **Never `nft flush ruleset`.** Docker's rules are in tables of their own.
-    `firewall.sh` replaces `table inet apps` and nothing else, restores only
-    that table on revert, and installs a drop-in so that stopping
-    `nftables.service` deletes that table alone. The rendered file holds
-    that table and nothing else: `validate.sh` loads it in a scratch
-    namespace after stand-ins for the five tables Docker keeps, and fails
-    one that defines another table or flushes, deletes or adds to theirs.
+11. **Never `nft flush ruleset`.** netavark's rules are in a table of its
+    own, inside the account's namespace beside `table inet apps_netns`.
+    `firewall.sh` replaces `table inet apps` and that one, and nothing else,
+    restores only the VM's on revert, and installs a drop-in so that
+    stopping `nftables.service` deletes that table alone. Each rendered file
+    holds its own table and nothing else: `validate.sh` loads each in a
+    scratch namespace beside a stand-in for another's table, and fails one
+    that defines another table or flushes, deletes or adds to theirs.
 12. **A check must be able to fail.** Every check in `validate.sh` and
     `smoke.sh` was made to fail on purpose, but those section 8 lists as not
     run. A check that cannot run says so and does not count as a pass.
@@ -268,8 +280,10 @@ The contract, all of it:
   `search.${DOMAIN}` and `watch.${DOMAIN}`, the gateway's routes to them.
   Its `validate.sh` checks each app's own address against its route.
 - Every route is on `chain-household`: headers, `lan-only`, compress and
-  Authentik forward auth, with no rate limit. Each has a forward-auth
-  provider and application of its own in the gateway's
+  Authentik forward auth, with no rate limit. IT-Tools' is on
+  `chain-household-sameorigin`, the same with `X-Frame-Options: SAMEORIGIN`
+  for `DENY`, so its subnet calculator may frame a page of its own. Each has
+  a forward-auth provider and application of its own in the gateway's
   `config/static/authentik/blueprints/access.yaml`, slugs `search`, `pdf`,
   `tools`, `chef`, `paste`, `convert` and `watch`, each bound to no group,
   so anyone who can sign in passes, with the second factor the gateway's

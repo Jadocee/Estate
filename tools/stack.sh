@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# A host's stacks under Podman, for its Makefile and setup.sh: the units
+# tools/quadlet.py renders from compose.yaml and .env, run by systemd.
+#
+#   tools/stack.sh <dir> install            render the units and put them in place
+#   tools/stack.sh <dir> up [service...]    the units brought up to date, then the
+#                                           target started, or the services named,
+#                                           every running unit that changed, or
+#                                           started before Podman's settings or a
+#                                           secret file it binds did, restarted,
+#                                           and each waited for until it is
+#                                           healthy, as docker compose up -d
+#                                           --wait did
+#   tools/stack.sh <dir> down [service...]  stop the target, or the services named
+#   tools/stack.sh <dir> restart [service...]
+#   tools/stack.sh <dir> ps                 each unit's state and its container's
+#   tools/stack.sh <dir> logs [service [journalctl options]]
+#                                           every container's log followed, or one
+#                                           service's from every container its unit
+#                                           has run, the last 100 lines unless the
+#                                           options say otherwise
+#   tools/stack.sh <dir> exec [-u user] <service> <command...>
+#   tools/stack.sh <dir> run <service> [command...]
+#                                           the service once, as docker compose
+#                                           run --rm ran it, removed when it ends
+#   tools/stack.sh <dir> pull [profile...]  every image the enabled services pull, or
+#                                           those of the profiles named
+#   tools/stack.sh <dir> prune              dangling images, those no tag names
+#   tools/stack.sh <dir> podman <args...>   podman itself, as the stacks run it:
+#                                           root's, or the service account's
+#
+# A service is named as the stacks name it, traefik, or as its container is,
+# gw-traefik. <dir> is a host's directory, whose scripts/lib.sh says how its
+# stacks run: as root, or rootless as its service account (tools/podman.sh).
+# Root runs everything here, and sudo is asked for when the caller is not.
+set -euo pipefail
+
+TOOLS="$(cd "$(dirname "$0")" && pwd)"
+usage() { sed -n '2,30p' "${TOOLS}/stack.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ $# -ge 2 ]] || usage
+ROOT="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such directory: $1" >&2; exit 2; }
+cmd="$2"
+shift 2
+if [[ $EUID -ne 0 ]]; then
+  exec sudo "${TOOLS}/stack.sh" "${ROOT}" "${cmd}" "$@"
+fi
+# shellcheck source=/dev/null
+source "${ROOT}/scripts/lib.sh"
+cd "${ROOT}"
+
+case "${cmd}" in
+  install)
+    stack_install >/dev/null
+    echo "${STACK_PROJECT}'s units are in $(stack_unit_dir)."
+    ;;
+  up)
+    changed="$(stack_install)"
+    want=()
+    for s in "$@"; do want+=("$(stack_container "${s}")"); done
+    # A one-shot that has run, config-render, runs again first, as each up of
+    # Compose's ran it: its unit stays active once it has finished, and a
+    # start alone would leave its output as it was. Those the services named
+    # want, or every one.
+    again=()
+    while IFS= read -r u; do
+      grep -qx 'Type=oneshot' "$(stack_unit_dir)/${u}.container" || continue
+      if (( $# )); then
+        asked=0
+        for w in "${want[@]}"; do
+          grep -qx "Wants=${u}.service" "$(stack_unit_dir)/${w}.container" && asked=1
+        done
+        [[ " ${want[*]} " == *" ${u} "* ]] && asked=1
+        (( asked )) || continue
+      fi
+      [[ "$(pm_ctl is-active "${u}.service" 2>/dev/null)" == active ]] && again+=("${u}")
+    done < <(stack_services)
+    (( ${#again[@]} )) && stack_restart "${again[@]}"
+    restart=()
+    while IFS= read -r u; do
+      [[ -n "${u}" ]] || continue
+      (( $# == 0 )) || [[ " ${want[*]} " == *" ${u} "* ]] || continue
+      [[ " ${restart[*]} ${again[*]} " == *" ${u} "* ]] && continue
+      [[ "$(pm_ctl is-active "${u}.service" 2>/dev/null)" == active ]] && restart+=("${u}")
+    done < <(printf '%s\n' "${changed}"; stack_stale)
+    stack_up "$@"
+    if (( ${#restart[@]} )); then
+      echo "Restarting what changed: ${restart[*]}"
+      stack_restart "${restart[@]}"
+    fi
+    stack_wait 600 "${want[@]}"
+    ;;
+  down) stack_down "$@" ;;
+  restart) stack_restart "$@" ;;
+  ps) stack_ps ;;
+  logs)
+    if (( $# == 0 )); then
+      matches=()
+      while IFS= read -r c; do matches+=("CONTAINER_NAME=${c}"); done < <(stack_services)
+      (( ${#matches[@]} )) || { echo "No unit of ${STACK_PROJECT}'s is installed." >&2; exit 1; }
+      exec journalctl -f -n 100 -o short-iso "${matches[@]}"
+    fi
+    svc="$1"
+    shift
+    (( $# )) || set -- -n 100
+    exec journalctl -o short-iso "CONTAINER_NAME=$(stack_container "${svc}")" "$@"
+    ;;
+  exec)
+    flags=(-i)
+    [[ -t 0 && -t 1 ]] && flags=(-it)
+    if [[ "${1:-}" == -u ]]; then
+      flags+=(-u "${2:?-u needs a user}")
+      shift 2
+    fi
+    [[ $# -ge 2 ]] || usage
+    svc="$1"
+    shift
+    pm exec "${flags[@]}" "$(stack_container "${svc}")" "$@"
+    ;;
+  run)
+    [[ $# -ge 1 ]] || usage
+    svc="$1"
+    shift
+    stack_run "${svc}" "$@"
+    ;;
+  pull) stack_pull "$@" ;;
+  prune) pm image prune -f ;;
+  podman)
+    [[ $# -ge 1 ]] || usage
+    pm "$@"
+    ;;
+  *) usage ;;
+esac

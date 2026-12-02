@@ -19,12 +19,12 @@ services:
       PORT: "51821"
       # Traefik terminates TLS for vpn.${DOMAIN}, so the browser sees HTTPS and
       # keeps the Secure session cookie. "true" drops Secure: both routes then
-      # work, and a login on the raw port holds an admin session - root in the
-      # host network namespace - whose cookie crosses the LAN in clear.
+      # work, and a login on the raw port holds an admin session (root in the
+      # host network namespace) whose cookie crosses the LAN in clear.
       INSECURE: "false"
       # Read on every start, and only the exact string "true" counts. Without it
       # wg0 takes a ULA address, peers get an IPv6 address, and ip6tables
-      # masquerades their v6 traffic out of LAN_IF - a path gateway.nft's
+      # masquerades their v6 traffic out of LAN_IF, a path gateway.nft's
       # family-agnostic `wg0` accept admits and nothing else here accounts for.
       # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
       # peer's own edits.
@@ -50,11 +50,15 @@ services:
     volumes:
       - wg-easy:/etc/wireguard
     cap_add:
-      # NET_ADMIN only. SYS_MODULE in the host network namespace is host root by
-      # another name: it can load an arbitrary kernel module. host-prep.sh loads
-      # wireguard and pins it in /etc/modules-load.d. 15.5.0 never calls modprobe,
-      # which is also why /lib/modules is no longer mounted.
+      # NET_ADMIN, and NET_RAW, which Podman's default set leaves out where
+      # Docker's held it: the image's hooks run legacy iptables, which opens a
+      # raw socket, in the host's namespace, where NET_ADMIN already reaches
+      # further. Nothing more. SYS_MODULE in the host network namespace is host
+      # root by another name: it can load an arbitrary kernel module.
+      # host-prep.sh loads wireguard and pins it in /etc/modules-load.d. 15.5.0
+      # never calls modprobe, which is also why /lib/modules is no longer mounted.
       - NET_ADMIN
+      - NET_RAW
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -64,7 +68,7 @@ services:
     # from a commit-pinned recipe. _edge is the only risk this track publishes.
     # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
     # written by the 24.04 image belongs to proxy (13) and must be recreated.
-    image: ubuntu/squid:7.2-26.04_edge@sha256:87b9c6914ee08e7ca7b25a375e71ae84786035a86e689372d00e523a15c415e9
+    image: docker.io/ubuntu/squid:7.2-26.04_edge@sha256:aba93764de720d545fbee75e3fcde7ae69a9b934930e4f79241745d9403cb51c
     container_name: gw-squid
     restart: unless-stopped
     depends_on:
@@ -73,16 +77,18 @@ services:
     environment:
       TZ: ${TZ}
       # Pebble keeps a service's output in its own buffer unless told
-      # otherwise. Without this Squid is absent from docker logs, Dozzle and
-      # the Vector archive, with no error anywhere.
+      # otherwise. Without this Squid is absent from its log, Dozzle and the
+      # Vector archive, with no error anywhere.
       PEBBLE_VERBOSE: "1"
     ports:
       - "${PI_LAN_IP:?PI_LAN_IP must be set in .env}:3128:3128"
     volumes:
       - squid-conf:/etc/squid/conf.d:ro
       - squid-cache:/var/spool/squid
+    # Fixed, where Uptime Kuma's hosts lines find it.
     networks:
-      - edge
+      edge:
+        ipv4_address: 172.28.0.16
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -106,7 +112,7 @@ services:
   # WG_HOST. DELETE_ON_STOP false, or a make down deletes the one public
   # record. EMOJI false keeps its log plain for make smoke and the archive.
   cloudflare-ddns:
-    image: favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb
+    image: docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb
     container_name: gw-cloudflare-ddns
     profiles: ["ddns"]
     restart: unless-stopped
@@ -134,7 +140,7 @@ services:
       - ALL
     read_only: true
     labels:
-      # Its tile in the admin dashboard's container list, read from Docker,
+      # Its tile in the admin dashboard's container list, read from the API,
       # since the container exists only while ddns is in COMPOSE_PROFILES. A
       # tile declared in config/templates/homepage would read "not found" the
       # rest of the time. Weighted to follow every declared tile.

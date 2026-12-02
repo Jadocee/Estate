@@ -23,11 +23,12 @@
 #   ./scripts/homarr.sh               converge. Makes the account first if Homarr's database needs it
 #   ./scripts/homarr.sh --bootstrap   only make the account and its key, if Homarr's database needs it
 #   ./scripts/homarr.sh --check       report drift, change nothing
-#   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Docker
+#   ./scripts/homarr.sh --expected    print the declaration as it resolves, as JSON, without Podman
 #
 # With the homarr profile off it does nothing and says so, but for
-# --expected, which validate.sh runs whatever the profiles. Exits 0 when
-# Homarr is as declared, 1 on drift or a failure, 2 when it cannot run.
+# --expected, which validate.sh runs whatever the profiles. Root, but for
+# --expected: the stack is root's Podman. Exits 0 when Homarr is as
+# declared, 1 on drift or a failure, 2 when it cannot run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +44,7 @@ case "${1:-}" in
   '') ;;
   *) echo "usage: $0 [--check|--bootstrap|--expected]" >&2; exit 2 ;;
 esac
+[[ "${mode}" == expected ]] || require_root
 load_env "${ROOT}/.env"
 
 if [[ "${mode}" != expected ]] && ! profile_on homarr; then
@@ -97,19 +99,19 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.14.0: the
+# What this script can converge, from Homarr's own definitions at v2.15.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
 # (widget-integration-map.ts). A notebook takes none, and holds only what this
 # script writes from costs. A stats widget shows every figure its
 # integrations' providers offer (packages/integrations/src/stats/providers).
-KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "bazarr", "autobrr", "jellyfin", "seerr",
-         "jellystat"}
+KINDS = {"sonarr", "radarr", "lidarr", "readarr", "prowlarr", "qBittorrent", "sabNzbd", "bazarr", "autobrr", "jellyfin",
+         "seerr", "jellystat"}
 METRICS = {"autobrr": ("approvedPushes", "rejectedPushes", "filters", "indexers"),
            "jellystat": ("songs", "movies", "episodes", "other")}
 WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
-           "downloads": ({"qBittorrent"}, True, None),
+           "downloads": ({"qBittorrent", "sabNzbd"}, True, None),
            "indexerManager": ({"prowlarr"}, True, None),
            "mediaMissing": ({"sonarr", "radarr"}, True, None),
            "mediaServer": ({"jellyfin"}, True, None),
@@ -120,23 +122,23 @@ WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
            "stats": (set(METRICS), True, None),
            "notebook": (set(), False, None)}
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY", "PROWLARR_API_KEY",
-           "QBITTORRENT_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY", "SEERR_API_KEY",
-           "JELLYSTAT_API_KEY"}
+           "QBITTORRENT_API_KEY", "SABNZBD_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY",
+           "SEERR_API_KEY", "JELLYSTAT_API_KEY"}
 # The keys that exist only in each app, after its first start, and where to
 # get them. setup.sh generates the rest. While one is empty, its integration
 # waits for it, with every widget it leaves with none, and says so rather
 # than fails.
-LATER = {"BAZARR_API_KEY": "copy Bazarr's from its Settings, General, Security",
+LATER = {"BAZARR_API_KEY": "make reload adopts Bazarr's from its settings once Bazarr has started",
          "AUTOBRR_API_KEY": "make one in autobrr's Settings, API keys",
          "JELLYFIN_API_KEY": "make one in Jellyfin's Dashboard, API Keys",
-         "SEERR_API_KEY": "copy Seerr's from its Settings, General",
+         "SEERR_API_KEY": "make reload adopts Seerr's from its settings once Seerr has started",
          "JELLYSTAT_API_KEY": "make one in Jellystat's Settings, API Keys"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
 # other field is held to them. The analytics identity is Homarr's own, which
 # no call sets, and so is the last release an administrator was shown as new,
 # which with NO_EXTERNAL_CONNECTION Homarr never learns of
-# (packages/request-handler/src/update-checker.ts at v2.14.0).
+# (packages/request-handler/src/update-checker.ts at v2.15.0).
 DEFAULTS = {"analytics": {"enableGeneral": True},
             "crawlingAndIndexing": {"noIndex": True, "noFollow": True, "noTranslate": True, "noSiteLinksSearchBox": False},
             "board": {"homeBoardId": None, "mobileHomeBoardId": None, "enableStatusByDefault": True, "forceDisableStatus": False},
@@ -163,18 +165,21 @@ LAYOUTS = {"base": {"columnCount": 12, "breakpoint": 768}, "mobile": {"columnCou
 # From v2.13.0 it leaves the colours and the item radius unset, to follow the
 # theme, whose radius is md, and keeps them on the boards it finds
 # (migrations/sqlite/0054_board_theme_inheritance.sql): every board is held to
-# these, so one made now looks as one made before.
+# these, so one made now looks as one made before. The colours are
+# purplecoral's violet and coral, the accents custom.css's liquid glass is
+# drawn in, from 2026-11-30 (Homarr's red and orange before).
 BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconImageUrl": None,
          "backgroundImageUrl": None, "backgroundImageAttachment": "fixed", "backgroundImageRepeat": "no-repeat",
-         "backgroundImageSize": "cover", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "opacity": 100,
+         "backgroundImageSize": "cover", "primaryColor": "#8b5cf6", "secondaryColor": "#ff6b5b", "opacity": 100,
          "customCss": None, "iconColor": None, "itemRadius": "lg", "disableStatus": False}
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
 # The owner's split: the household views, and the gateway's administrators
-# alone act through the integrations and see qBittorrent's, Prowlarr's,
-# Jellyfin's and Seerr's. Homarr asks the last two with their administrators'
-# keys, so either would show every viewer what everyone watches or requests.
-OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "prowlarr", "jellyfin", "seerr"}
+# alone act through the integrations and see qBittorrent's, SABnzbd's,
+# Prowlarr's, Jellyfin's and Seerr's. Homarr asks the last two with their
+# administrators' keys, so either would show every viewer what everyone
+# watches or requests. SABnzbd's key runs its whole queue.
+OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "sabNzbd", "prowlarr", "jellyfin", "seerr"}
 
 # A text's length as Homarr limits it: JavaScript's, in UTF-16 code units.
 def js_len(s):
@@ -203,10 +208,11 @@ def image_type(data):
     return None
 
 # What Homarr's sanitiser keeps of an SVG as it serves it: DOMPurify's svg and
-# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts,
-# dompurify 3.4.11, src/tags.ts). Every other element goes, <use> among them,
-# which Illustrator's symbols, Figma's image fills and cairo's glyphs draw
-# through, and a banner drawn so comes out an empty box.
+# svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts at
+# v2.15.0, dompurify 3.4.17 as its image ships it, src/tags.ts, the same as
+# at 3.4.11). Every other element goes, <use> among them, which
+# Illustrator's symbols, Figma's image fills and cairo's glyphs draw through,
+# and a banner drawn so comes out an empty box.
 SVG_NS = "{http://www.w3.org/2000/svg}"
 SVG_KEPT = {n.lower() for n in (
     "svg a altglyph altglyphdef altglyphitem animatecolor animatemotion animatetransform circle clippath defs desc ellipse"
@@ -232,6 +238,63 @@ def svg_elements(data):
             name = spelt.setdefault(e.tag[len(SVG_NS):].lower(), e.tag[len(SVG_NS):])
             counted[name] = counted.get(name, 0) + 1
     return counted, None
+
+# And of their attributes, those the same profiles name, DOMPurify's svg and
+# xml lists (src/attrs.ts at 3.4.17), matched by their names in lower case,
+# with any data- or aria- attribute (src/regexp.ts). Every other goes: fr,
+# a radial gradient's focal radius, among them, and a drawing that rests on
+# one comes out otherwise. One in a namespace but xlink's or xml's,
+# Inkscape's or Sodipodi's, goes too, and draws nothing in any browser, so
+# it is not counted. DOMPurify also removes a link whose value it refuses,
+# javascript: say, which only what Homarr serves shows.
+SVG_ATTRS = set((
+    "accent-height accumulate additive alignment-baseline amplitude ascent attributename attributetype azimuth"
+    " basefrequency baseline-shift begin bias by class clip clippathunits clip-path clip-rule color"
+    " color-interpolation color-interpolation-filters color-profile color-rendering cx cy d dx dy diffuseconstant"
+    " direction display divisor dominant-baseline dur edgemode elevation end exponent fill fill-opacity fill-rule"
+    " filter filterunits flood-color flood-opacity font-family font-size font-size-adjust font-stretch font-style"
+    " font-variant font-weight fx fy g1 g2 glyph-name glyphref gradientunits gradienttransform height href id"
+    " image-rendering in in2 intercept k k1 k2 k3 k4 kerning keypoints keysplines keytimes lang lengthadjust"
+    " letter-spacing kernelmatrix kernelunitlength lighting-color local marker-end marker-mid marker-start"
+    " markerheight markerunits markerwidth maskcontentunits maskunits max mask mask-type media method mode min name"
+    " numoctaves offset operator opacity order orient orientation origin overflow paint-order path pathlength"
+    " patterncontentunits patterntransform patternunits pointer-events points preservealpha preserveaspectratio"
+    " primitiveunits r rx ry radius refx refy repeatcount repeatdur restart result rotate scale seed shape-rendering"
+    " slope specularconstant specularexponent spreadmethod startoffset stddeviation stitchtiles stop-color"
+    " stop-opacity stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit"
+    " stroke-opacity stroke stroke-width style surfacescale systemlanguage tabindex tablevalues targetx targety"
+    " transform transform-origin text-anchor text-decoration text-orientation text-rendering textlength type u1 u2"
+    " unicode values vector-effect viewbox visibility version vert-adv-y vert-origin-x vert-origin-y width"
+    " word-spacing wrap writing-mode xchannelselector ychannelselector x x1 x2 xmlns y y1 y2 z zoomandpan"
+    " xlink:href xml:id xlink:title xml:space xmlns:xlink").split())
+XLINK_NS, XML_NS = "{http://www.w3.org/1999/xlink}", "{http://www.w3.org/XML/1998/namespace}"
+
+def svg_attributes(data):
+    """The attributes of an SVG's elements in the SVG namespace, counted as "<element> attribute" in lower case, as
+    DOMPurify matches them: those its lists keep, and those it removes."""
+    import xml.etree.ElementTree as ElementTree
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None, None
+    kept, removed = {}, {}
+    for e in root.iter():
+        if not (isinstance(e.tag, str) and e.tag.startswith(SVG_NS)):
+            continue
+        for name in e.attrib:
+            if name.startswith(XLINK_NS):
+                name = "xlink:" + name[len(XLINK_NS):]
+            elif name.startswith(XML_NS):
+                name = "xml:" + name[len(XML_NS):]
+            elif name.startswith("{"):
+                continue
+            name = name.lower()
+            key = "<%s> %s" % (e.tag[len(SVG_NS):].lower(), name)
+            ok = (name in SVG_ATTRS or re.fullmatch(r"data-[-\w.\u00b7-\uffff]+", name)
+                  or re.fullmatch(r"aria-[-\w]+", name))
+            into = kept if ok else removed
+            into[key] = into.get(key, 0) + 1
+    return kept, removed
 
 # The header image is a media of homarr-converge's, named for its content, and
 # the custom CSS ends with this rule, naming it by the ID Homarr gives it at
@@ -333,7 +396,7 @@ def load():
 
     # The custom CSS lives in its own file beside the declaration, read as it
     # is but for a byte-order mark, which would void its first rule. Homarr
-    # keeps 16,384 characters (packages/validation/src/theme.ts at v2.14.0)
+    # keeps 16,384 characters (packages/validation/src/theme.ts at v2.15.0)
     # and puts the text in a <style>.
     css = None
     if "css" in top:
@@ -387,18 +450,24 @@ def load():
                 else:
                     elements, why = svg_elements(data) if kind == "image/svg+xml" else (None, None)
                     gone = ["<%s>" % n for n in sorted(elements or (), key=str.lower) if n.lower() not in SVG_KEPT]
+                    attributes, dropped = svg_attributes(data) if kind == "image/svg+xml" else (None, None)
                     if why:
                         bad("header's %s %s, so no browser draws it" % (name, why))
                     elif gone:
                         bad("header's %s holds %s, which Homarr's sanitiser removes as it serves an SVG, so the banner would"
                             " not draw what the file does: flatten the drawing in the editor that made it, or name a PNG,"
                             " JPEG or WebP" % (name, " and ".join(filter(None, (", ".join(gone[:-1]), gone[-1])))))
+                    elif dropped:
+                        bad("header's %s holds attributes Homarr's sanitiser removes as it serves an SVG, %s, so the banner"
+                            " would not draw what the file does: take them out in the editor that made it, or name a PNG,"
+                            " JPEG or WebP" % (name, listed("%s (%d)" % kc for kc in dropped.items())))
                     else:
                         digest = hashlib.sha256(data).hexdigest()
                         header = {"file": name, "media": "header-%s.%s" % (digest[:12], ext), "type": kind, "bytes": len(data),
                                   "sha256": digest, "rule": HEADER_RULE % "<id>"}
                         if elements is not None:
                             header["elements"] = elements
+                            header["attributes"] = attributes
         if css is None or not all(re.search(r"var\(\s*%s\b" % v, css) for v in ("--header-image", "--header-content")):
             bad("header names %r, which no stylesheet draws: css's file must use var(--header-image) and var(--header-content),"
                 " as custom.css's banner rule does" % (name,))
@@ -526,7 +595,7 @@ def load():
                 if p is not None and entry.get("profile") not in (None, p):
                     bad("%s has the profile %s and names the integration %s, whose profile is another" % (ww, p, i))
                 if entry.get("kind") in OPERATED and viewers - {OPERATORS}:
-                    bad("%s shows %s to %s: a widget on qBittorrent, Prowlarr, Jellyfin or Seerr goes only on a board %s"
+                    bad("%s shows %s to %s: a widget on qBittorrent, SABnzbd, Prowlarr, Jellyfin or Seerr goes only on a board %s"
                         " alone view" % (ww, i, listed(viewers - {OPERATORS}), OPERATORS))
             for layout in ("base", "mobile"):
                 position("%s.%s" % (ww, layout), w.get(layout), layout)
@@ -678,7 +747,7 @@ def load():
                     place[layout] = [x + n % per * w, y + n // per * h, w, h]
                 # From v2.9.0 an app opens by openIn, and a save rewrites the
                 # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app.ts at v2.14.0).
+                # (packages/validation/src/app-model.ts at v2.15.0).
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
@@ -825,11 +894,11 @@ class Homarr:
 
 
 # --- bootstrap ---------------------------------------------------------------------
-# The CLI prints the password and then never exits (an open Redis handle), so
+# The CLI prints the password and then never exits (an open Valkey handle), so
 # it is stopped once the line is read. As PUID, so SQLite's journal stays
 # Homarr's account's.
 def reset_password():
-    cmd = ["timeout", "60", "docker", "exec", "-u", "%s:%s" % (env["PUID"], env["PGID"]),
+    cmd = ["timeout", "60", "podman", "exec", "-u", "%s:%s" % (env["PUID"], env["PGID"]),
            "media-homarr-bootstrap", "homarr", "reset-password", "-u", ACCOUNT]
     seen = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
@@ -865,7 +934,7 @@ def bootstrap():
     step = (api.q("onboard.currentStep") or {}).get("current")
     if step == "group":
         fail("Homarr's onboarding is at its group step, which only Homarr's own onboarding page with OpenID reaches:"
-             " this database was not made by homarr.sh - sudo rm -r %s/homarr, then make dashboard;"
+             " this database was not made by homarr.sh: sudo rm -r %s/homarr, then make dashboard, as"
              " everything in it is declared" % env["CONFIG_ROOT"])
         return
     if step in ("start", "user"):
@@ -890,20 +959,20 @@ def bootstrap():
     csrf = json.loads(raw)["csrfToken"]
     api.request("POST", "/api/auth/callback/credentials", form={"csrfToken": csrf, "name": ACCOUNT, "password": password})
     if not any(c.name.endswith("session-token") for c in api.jar):
-        fail("%s could not sign in on the one-off: docker logs media-homarr-bootstrap" % ACCOUNT)
+        fail("%s could not sign in on the one-off: sudo podman logs media-homarr-bootstrap" % ACCOUNT)
         return
     if step == "setup":
         # A name no declaration uses: the converge removes whichever board
         # this names or touches.
         api.m("onboard.completeSetup", {"server": {"defaultLocale": "en-gb", "defaultColorScheme": "auto", "analyticsEnabled": False},
-                                         "board": {"name": "onboarding", "primaryColor": "#fa5252", "secondaryColor": "#fd7e14", "itemRadius": "lg"}})
+                                         "board": {"name": "onboarding", "primaryColor": BOARD["primaryColor"], "secondaryColor": BOARD["secondaryColor"], "itemRadius": "lg"}})
     for invite in api.q("invite.getAll") or []:
         api.m("invite.deleteInvite", {"id": invite["id"]})
     for key in api.q("apiKeys.getAll") or []:
         api.m("apiKeys.delete", {"apiKeyId": key["id"]})
     # A key that writes, as the converge does. From v2.11 the call takes an
     # object or nothing, and refuses the null a call without one sends
-    # (packages/api/src/router/apiKeys.ts at v2.14.0). Before, it took none.
+    # (packages/api/src/router/apiKeys.ts at v2.15.0). Before, it took none.
     key = (api.m("apiKeys.create", {"readOnly": False}) or {}).get("apiKey", "")
     if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
         fail("Homarr made no API key of the form it should")
@@ -983,6 +1052,11 @@ def header_part(api, want):
         if lost:
             return "its address serves it without %s, which Homarr's sanitiser removed" % listed(
                 "<%s> (%d of %d)" % (n, want["elements"][n] - served.get(n.lower(), 0), want["elements"][n]) for n in lost)
+        kept = svg_attributes(body)[0] or {}
+        lost = [k for k, count in (want.get("attributes") or {}).items() if kept.get(k, 0) < count]
+        if lost:
+            return "its address serves it without the attributes %s, which Homarr's sanitiser removed" % listed(
+                "%s (%d of %d)" % (k, want["attributes"][k] - kept.get(k, 0), want["attributes"][k]) for k in lost)
         return None
     have = header_medias(api)
     css = stored_css(api)
@@ -1000,7 +1074,7 @@ def header_part(api, want):
     if good and not stale:
         say("OK", "the header image %s is in Homarr as %s, served at /api/user-medias/%s%s"
             % (want["file"], want["media"], good["id"],
-               ", every element it draws with kept" if want["type"] == "image/svg+xml" else " byte for byte"))
+               ", every element and attribute it draws with kept" if want["type"] == "image/svg+xml" else " byte for byte"))
     if want and not good:
         drift("the header image %s is not in Homarr as %s%s%s" % (
             want["file"], want["media"], " (%s)" % "; ".join(why) if why else "",
@@ -1009,7 +1083,7 @@ def header_part(api, want):
         # The CSS still names an old one after a save that failed, so it is
         # read, not assumed.
         named = [m for m in ([good] if good else []) + stale if m["id"] in css]
-        drift("header images %s: %s; the custom CSS names %s" % (
+        drift("header images %s: %s, and the custom CSS names %s" % (
             "besides %s (%s), which the declaration names" % (good["name"], good["id"]) if good else "nothing declares",
             listed("%s (%s)" % (m["name"], m["id"]) for m in stale),
             listed("%s (%s)" % (m["name"], m["id"]) for m in named) if named else "none of them"))
@@ -1023,7 +1097,7 @@ def header_part(api, want):
         fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
         return None, []
     # Each file uploaded, as {id, url} from v2.9.0, its ID alone before
-    # (packages/api/src/router/medias/media-router.ts at v2.14.0).
+    # (packages/api/src/router/medias/media-router.ts at v2.15.0).
     ids = api.upload(want["media"], want["type"], content) or []
     made = ids[0]["id"] if len(ids) == 1 and isinstance(ids[0], dict) and isinstance(ids[0].get("id"), str) else ""
     # The ID goes into the CSS, so it must be what createId makes.
@@ -1094,7 +1168,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.14.0), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.15.0), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
@@ -1111,7 +1185,7 @@ def assistant_part(api):
 
 def widgets_part(api):
     # Homarr seeds its sample custom widgets by id and puts back any that is
-    # missing at each start (seedDefaultCustomWidgetsAsync at v2.14.0). A copy
+    # missing at each start (seedDefaultCustomWidgetsAsync at v2.15.0). A copy
     # stored by upstream's image names jsDelivr, so it is removed, and the
     # next start seeds it again from the image built here, its addresses
     # Homarr's own (images/homarr). One someone made that names jsDelivr is
@@ -1649,7 +1723,7 @@ def converge(want):
     step = (api.q("onboard.currentStep") or {}).get("current")
     if step != "finish":
         fail("Homarr's onboarding is at %s, not finished: this database was not made by homarr.sh. sudo rm -r %s/homarr,"
-             " then make dashboard; everything in it is declared" % (step, env["CONFIG_ROOT"]))
+             " then make dashboard, as everything in it is declared" % (step, env["CONFIG_ROOT"]))
         return
     say("OK", "Homarr's onboarding is finished")
     media_id, stale = header_part(api, want["header"])
@@ -1724,19 +1798,21 @@ fi
 # holds. Without its key, a converge makes them again: on a database that has
 # the account, by resetting its password through Homarr's own CLI.
 bootstrap_undo() {
-  docker rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
-  if [[ "$1" == true ]]; then docker compose up -d --no-deps homarr >/dev/null 2>&1 || true; fi
+  pm rm -f media-homarr-bootstrap >/dev/null 2>&1 || true
+  if [[ "$1" == true ]]; then stack_up homarr >/dev/null 2>&1 || true; fi
 }
 bootstrap() {
   local was _
-  was="$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" || true
-  [[ "${was}" == true ]] || was=false
+  was=false
+  [[ "$(pm inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" == true ]] && was=true
   # shellcheck disable=SC2064  # whether it ran before this stopped it
   trap "bootstrap_undo ${was}" EXIT
   echo "      making homarr-converge and its key on a one-off Homarr that publishes nothing"
   local out
-  out="$(docker compose rm -sf homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
-  out="$(docker compose run -d --rm --no-deps --name media-homarr-bootstrap -e AUTH_PROVIDERS=credentials homarr 2>&1)" ||
+  if [[ -e "$(stack_unit_dir)/media-homarr.container" ]]; then
+    out="$(stack_down homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  fi
+  out="$(STACK_RUN_AS=media-homarr-bootstrap stack_run -d -e AUTH_PROVIDERS=credentials -- homarr 2>&1)" ||
     { printf '%s\n' "${out}" >&2; exit 1; }
   for _ in $(seq 1 60); do
     curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null && break
@@ -1744,32 +1820,36 @@ bootstrap() {
   done
   if ! curl -fsS -m 5 -o /dev/null "${BOOT}/api/health/live" 2>/dev/null; then
     echo "FAIL  the one-off Homarr did not answer ${BOOT}/api/health/live within five minutes. Its last lines:" >&2
-    docker logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
+    pm logs --tail 20 media-homarr-bootstrap 2>&1 | sed 's/^/      /' >&2
     exit 1
   fi
   out="$(api bootstrap)" || { printf '%s\n' "${out}" | grep -v '^RESULT=' >&2; exit 1; }
   printf '%s\n' "${out}" | grep -v '^RESULT='
-  docker stop media-homarr-bootstrap >/dev/null
+  pm stop media-homarr-bootstrap >/dev/null
   for _ in $(seq 1 30); do
-    docker inspect media-homarr-bootstrap >/dev/null 2>&1 || break
+    pm container exists media-homarr-bootstrap || break
     sleep 1
   done
-  out="$(docker compose up -d --no-deps --wait homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  # Started by its unit, which the stack step installs after this on a first
+  # install, and waits for its health then.
+  if [[ -e "$(stack_unit_dir)/media-homarr.container" ]]; then
+    out="$(stack_up homarr 2>&1)" || { printf '%s\n' "${out}" >&2; exit 1; }
+  fi
   trap - EXIT
   load_env "${ROOT}/.env"
 }
 
-# Where onboarding stands in the database Compose would start Homarr on, read
-# by the image's own node (node:sqlite, Node 24) in a container with no
+# Where onboarding stands in the database Homarr's unit would start it on,
+# read by the image's own node (node:sqlite, Node 24) in a container with no
 # network: "absent" without one. Homarr's every write locks the whole file
 # (journal mode delete), so the read waits up to five seconds for one, as
 # Homarr's own driver does (better-sqlite3 12.11.1, lib/database.js),
 # where node:sqlite waits for none unless told (src/node_sqlite.h, timeout_).
 onboarding() {
   local image
-  image="$(docker compose config --images homarr 2>/dev/null)" || return 1
+  image="$(stack_image homarr)" || return 1
   # shellcheck disable=SC2016  # JavaScript, not the shell's
-  docker run --rm --quiet --network none --user "${PUID}:${PGID}" --entrypoint node \
+  pm run --rm --quiet --pull never --network none --user "${PUID}:${PGID}" --entrypoint node \
     --mount "type=bind,src=${CONFIG_ROOT},dst=/config,readonly" "${image}" -e '
       const path = "/config/homarr/db/db.sqlite";
       try { require("node:fs").statSync(path); } catch (e) { if (e.code === "ENOENT") { console.log("absent"); process.exit(0); } throw e; }
@@ -1802,8 +1882,8 @@ if [[ ! "${SSO_WAIT}" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
   exit 2
 fi
 
-if [[ "$(docker inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
-  echo "FAIL  media-homarr is not running: docker compose up -d homarr" >&2
+if [[ "$(pm inspect -f '{{.State.Running}}' media-homarr 2>/dev/null)" != true ]]; then
+  echo "FAIL  media-homarr is not running: sudo ../tools/stack.sh . up homarr" >&2
   exit 1
 fi
 
@@ -1829,7 +1909,7 @@ discovery() {
   # A timeout rejects with a DOMException, whose code is the number 23 and
   # whose name is TimeoutError. Node's own errors carry a string code.
   # shellcheck disable=SC2016  # JavaScript, not the shell's
-  out="$(timeout -k 10 30 docker exec -e ENDPOINT="${endpoint}" media-homarr node -e '
+  out="$(timeout -k 10 30 podman exec -e ENDPOINT="${endpoint}" media-homarr node -e '
     fetch(process.env.ENDPOINT + ".well-known/openid-configuration", { signal: AbortSignal.timeout(10000), redirect: "manual" })
       .then(async (r) => {
         const body = await r.text();

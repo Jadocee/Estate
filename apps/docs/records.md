@@ -1682,3 +1682,79 @@ Read, not run:
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM. A search answered by an engine, and a paste read
   back in a browser.
+
+- **SearXNG at 2026.11.29-254cb8159, on 2026-11-29**, published that day, as
+  the owner asked, with the round of the gateway's docs/records.md, section
+  7an. Read: its nine commits, data refreshes, translations, the web
+  client's build, and certifi 2026.11.20, PyYAML 6.0.4 and granian 2.8.9.
+  `searx/settings.yml`, `utils.py`, `webapp.py`, the Wikipedia engine and the
+  tracker list are byte for byte the same, and every citation moved. Run,
+  built here, with this stack's flags and `settings.yml`, on a test host's
+  Docker: healthy in 2 seconds, the healthcheck as the stack runs it
+  passing, 80 engines on, the contact in Wikipedia's and Wikidata's
+  User-Agent alone, and without a contact those engines and OpenStreetMap
+  refusing to load, as before.
+
+- **The open gaps fixed where they can be here, on 2026-11-30**, as the
+  owner asked, with the round of the gateway's docs/records.md, section
+  7ao. Each change was run as follows, on a test host's Docker unless
+  named otherwise, and removed afterwards:
+  - The backup on the night the clocks go forward (docs/decisions.md, the
+    row on `TZ`'s time). In a Debian 13 test host with systemd 257 as PID 1, its
+    own zone UTC: on 2027-10-03 the timer's 02:40 falls on the Monday, and
+    its 03:40 on the Sunday, the timer loaded with both. `backup.sh
+    --nightly` backed up with only the night before's archive in
+    `BACKUP_DEST`, did nothing with that night's there, and refused an
+    unknown option. A run with no option backed up regardless.
+  - The firewall file's own text held to its table (docs/gaps.md, item
+    27). A copy of the template given `table inet f2b-table` and then
+    `delete table inet f2b-table`, which leaves the scratch namespace as
+    it found it, failed `validate.sh` by the name, and the template passed.
+  - SearXNG's two warnings (item 22). With the empty `limiter.toml`
+    mounted and the healthcheck sending `X-Real-IP`, the image of
+    2026.11.29-254cb8159 under the stack's flags, the healthcheck first,
+    logged neither line.
+  - A failed push held to its second night (item 14). `alert.sh` against
+    a stand-in for `ALERT_URL`: nothing on the push's first failure, an
+    alert on its second, and a drill's failure, which nothing holds,
+    alerted at once.
+  - The time limit on LibreOffice (item 23). In ConvertX v0.20.0's image as
+    the stack's account, read-only, with `config/static/convertx/soffice`
+    mounted as the stack mounts it: a document converted, a hung `soffice`
+    ended at the limit with no `soffice.bin` or `oosplash` left, and the
+    conversion queued behind it then ran.
+  - The timers and `OnFailure=` under systemd (item 17). In the same kind
+    of test host, `schedule.sh` with `ALERT_URL` at a local listener: the
+    health timer fired on its own five minutes after start and its check
+    passed, and the drill, started by hand with no archive to read, failed
+    and reached `alert.sh` through `OnFailure=`, and the listener received
+    "apps-drill.service ended with result 'exit-code'".
+  - Every file's owner held to the account (item 16), the check as
+    `restore.sh` holds it, on archives made as `backup.sh` makes them: a
+    tree all the account's passed, 8 entries, and a file of root's deep in
+    a tree, one of the account's with root's group, twelve of another
+    account's, named ten and the count of the rest, and a tree of root's
+    each failed.
+  Not run: on this VM.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 3 to 6, 15,
+  20, 21 and 24 closed by decision, each with its section 5 row or the
+  gateway's, and items 1 and 10 by change:
+  - changedetection.io's password (item 10). The smoke block against
+    upstream's 0.70.4, the image `images/changedetection` builds over, on
+    a test host's Docker: on a fresh datastore `/` answered 200 and the
+    block failed, naming it, and with a password in `changedetection.json`
+    `/` answered 302 to `/login?redirect=/` and the block passed. Read
+    beside it: 0.70.4 keeps its settings in `changedetection.json`,
+    migrating `url-watches.json`, and its password on Settings, General.
+  - IT-Tools' frames (item 1), through the gateway's Traefik as its record
+    says.
+  Not run: on this VM, or in a browser.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked, by `../tools/reinstall.sh`, which the personal VM's
+  record says was run in a test host for that VM, rootless as this one is.
+  The same run found that `restore.sh` set the directory holding the
+  account's home to 0700 as it wrote the marker of an unfinished restore,
+  which locked the personal VM's account out of its Podman: here it now
+  keeps that directory 0755, as `host-prep.sh` makes it. Not run: on this
+  VM's stack.

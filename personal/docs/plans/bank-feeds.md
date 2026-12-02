@@ -309,7 +309,10 @@ categories. Save the reports you use in each budget.
    and with them the splits. As tags, they choose nothing.
 4. **2Up and savers:** which accounts each of you maps, and whether 2Up, a joint
    account, stays out as docs/06-household.md, section 4, advises for a joint
-   account.
+   account. **Decided on 2026-12-01, as the owner asked:** 2Up is fed once,
+   into a joint budget of its own, and the money each of you moves into it
+   is spending in your own budget (docs/06-household.md, section 12,
+   docs/decisions.md).
 5. **CommBank and ANZ:** files as now (proposed until you say otherwise), or
    PocketSmith's open-banking feeds at about A$120 a year each, with your
    transactions held by PocketSmith and its data recipient.

@@ -6,8 +6,9 @@
 #
 # On this VM the token and the repository come from .env. In the workflow,
 # where there is no .env, from the environment the workflow gives it. The
-# token reaches Docker in the environment and never as an argument, which
-# every local account could read from /proc while the run lasted.
+# token reaches Podman in a file only the run's account reads, and never as
+# an argument, which every local account could read from /proc while the run
+# lasted.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -34,10 +35,14 @@ if [[ -z "${RENOVATE_REPOSITORY:-}" ]]; then
   exit 1
 fi
 export RENOVATE_TOKEN RENOVATE_REPOSITORY
-docker compose version >/dev/null 2>&1 ||
-  { echo "docker compose is missing: setup's packages step installs it." >&2; exit 1; }
+# In the workflow, the runner's own Podman, as the user the job runs as. On
+# the VM, the account renovate's (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by tools/podman.sh's runner
+[[ "${GITHUB_ACTIONS:-}" == true ]] && STACK_ROOTLESS=0
+command -v podman >/dev/null 2>&1 ||
+  { echo "podman is missing: setup's packages step installs it." >&2; exit 1; }
 
-# -T: no terminal, so the journal receives the log as Renovate writes it.
-# --rm: the container goes with the run, and its environment, token
-# included, with it. The cache volume stays.
-exec docker compose --profile job run --rm -T --quiet-pull renovate
+# No terminal, so the journal receives the log as Renovate writes it. The
+# container goes with the run, and its environment, token included, with it.
+# The cache volume stays.
+stack_run renovate

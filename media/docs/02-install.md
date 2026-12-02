@@ -8,23 +8,18 @@ on `LAN_IF`, with `DATA_ROOT`'s filesystem mounted.
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
 installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
-Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there,
-and Debian's own, nftables, Python and PyYAML, curl, sudo, the guest agent,
-age, rclone and the rest, each at least the release the list names, newer as
-unattended-upgrades brings it. `make reload` runs it again, so a pin moved
-in the repository reaches the VM at its next reload, and `make smoke` fails
-a package that is not at its version. Debian's `docker.io` is replaced, and
-its containerd with it, only when you say so at the step's prompt.
+[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
+conmon and catatonit, nftables, Python and PyYAML, curl, sudo, the guest
+agent, age, rclone and the rest, all Debian's own, each at least the release
+the list names, newer as unattended-upgrades brings it. `make reload` runs it
+again, so a floor raised in the repository reaches the VM at its next
+reload, and `make smoke` fails a package below its floor. A VM that still has
+Docker's engine is refused, and moves with `../tools/from-docker.sh`
+([docs/podman.md](../../docs/podman.md)).
 
-The operator, the account that runs `setup.sh` and owns `.env`, needs the
-Docker socket. Membership of the `docker` group is root-equivalent, so nothing
-here grants it for you:
-
-```bash
-usermod -aG docker <you>          # then log out and in again
-```
+The operator, the account that runs `setup.sh` and owns `.env`, needs sudo:
+the stacks run under root's Podman, as systemd units, and each step that
+touches them asks for root itself.
 
 ## 2. The gateway side
 
@@ -70,15 +65,17 @@ gateway set `DOZZLE_REMOTE_AGENTS` to this VM's address and 7007, for example
 validate` then compares the pair, the agent's release and its monitor, and
 its `make smoke` asks the agent whether it accepts the pair.
 
-And qui's, for the `qui` profile: the route `qui.${DOMAIN}` on
-`chain-admin`, and its application in Authentik, which admits
-`gateway-admins` alone, as every admin route's does.
+And qui's, for the `qui` profile: qBittorrent's route, `qbit.${DOMAIN}` on
+`chain-admin`, answers with qui while qui answers its health check, and with
+qBittorrent's own page otherwise. qui's OpenID client in Authentik, `qui`,
+admits `gateway-admins` alone, as every admin route's application does, and
+its secret is the gateway's `QUI_OIDC_CLIENT_SECRET`.
 
 ## 3. Configure and install
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set media tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/media
 cp .env.example .env && chmod 600 .env
@@ -101,19 +98,20 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | tools, Compose 2.20+, the socket, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
-| `env` | you | generates every empty secret. Never replaces one bound to existing state |
+| `packages` | root | Podman, netavark, aardvark-dns, crun, conmon and catatonit, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `preflight` | you | the tools, `/dev/net/tun`, the device or toolkit the GPU file needs, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
+| `env` | you | generates every empty secret, and adopts Seerr's key from its settings once Seerr has made one. Never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account, the trees, `daemon.json`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account, the trees, Podman's settings and its API socket, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy |
-| `stack` | you | pulls the pinned images, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and waits for every container |
+| `stack` | root | pulls the pinned images and pulls or builds those made here, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and qui's, then brings the units up and waits for every container |
+| `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder and qBittorrent client, and Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved. Then each \*arr's release profile for an indexer whose releases it refuses by words, its Jellyfin connection once `JELLYFIN_API_KEY` exists (step 3 below), and Seerr's Radarr and Sonarr and its sign-in once Seerr's setup is done (step 6 below) |
 | `seeding` | you | qBittorrent's share limit, set through its API from `QBITTORRENT_SEED_RATIO`: by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding and, with the limit at 0, a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, an autobrr action that would stop a private tracker's torrent short of that Seed Ratio or the indexer's Seed Time, or a longer Pack Seed Time, read once `AUTOBRR_API_KEY` exists (step 11 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Jellyfin's pinned plugins, Intro Skipper for now: installed from its release only if it matches its pinned SHA-256, Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory but the pinned plugins and Jellyfin's own, another plugin among it, and removes none of it. It follows `sso`, which replaces the SSO plugin's previous version once its pin moves |
-| `dashboard` | you | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
-| `transcode` | you | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
+| `dashboard` | root | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
+| `transcode` | root | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill and smoke timers |
 | `smoke` | root | proves the result |
 
@@ -127,32 +125,53 @@ The order below avoids doing anything twice. Every URL is the gateway's route,
 from a machine in `ADMIN_SUBNET` or on WireGuard. Each admin route asks for an
 Authentik session first and then for the app's own login.
 
-1. **qBittorrent** at `https://qbit.${DOMAIN}`, log in as `QBITTORRENT_USER`
-   with `QBITTORRENT_PASSWORD`. The save path, the `wg0` binding and the
-   reverse-proxy settings are seeded. Add the categories `tv`, `movies`,
-   `music` and `books`. With automatic torrent management on, each lands in
-   `/data/torrents/<category>`. Leave Options, BitTorrent, Seeding Limits
-   alone: the `seeding` step sets them from `QBITTORRENT_SEED_RATIO`, and the
-   next `make reload` would put them back.
-2. **Sonarr, Radarr, Lidarr, Bookshelf**: each asks for its own username and
-   password on first visit (Forms authentication is fixed in `.env`, the API
-   key already is). Then in each:
-   - Media Management: root folder `/data/media/tv` (`movies`, `music`,
-     `books`), and "Use hardlinks instead of copy" left on.
-   - Download Clients: qBittorrent, named `qBittorrent`, host `localhost`,
-     port `8080`, the qBittorrent account, category `tv` (`movies`, `music`,
-     `books`). Leave Initial State at Started and Remove Completed on: with
-     qBittorrent's share limit, they import each download by moving it and
-     then remove the torrent (docs/03-services.md, seeding).
-   - Connect: Jellyfin at `jellyfin:8096`, with an API key made in Jellyfin
-     (step 4), so new imports appear without a library scan.
-3. **Prowlarr**: its own login, then Settings, Apps: add each \*arr with
-   Prowlarr server `http://prowlarr:9696`, the app at `http://sonarr:8989` (and
-   so on) and the app's key from `.env`. With the `flaresolverr` profile on,
-   add an indexer proxy of type FlareSolverr at `http://localhost:8191` and tag
-   the indexers that need it. Give every private indexer a Seed Ratio, or its
-   torrents stop as they complete, a hit-and-run (docs/03-services.md,
-   seeding).
+1. **The download side** is wired by the `downloads` step from
+   `config/static/downloads/downloads.yaml`, and `make downloads` puts it
+   back whenever an app's UI has changed it (docs/03-services.md, downloads).
+   It gives Prowlarr and each \*arr the login `ARR_USER` with `ARR_PASSWORD`:
+   with Forms required and no account, their pages admit no one. Then
+   qBittorrent's categories `tv`, `movies`, `music` and `books`, each saving
+   to `/data/torrents/<category>`, and `manual`, for what Prowlarr's search
+   page grabs, and the file names qBittorrent never downloads, each \*arr's
+   root folder in `/data/media` and its qBittorrent client in its category,
+   by qBittorrent's API key, and Prowlarr's application for each \*arr, its
+   own qBittorrent client, its FlareSolverr proxy with the `flaresolverr`
+   profile on, and the declared indexers, with their priorities and minimum
+   seeders, which Prowlarr hands every \*arr. With the `profilarr` profile
+   on, Profilarr gets the login `ARR_USER` too, and syncs the declared
+   quality profiles into Sonarr and Radarr, daily (docs/03-services.md,
+   Profilarr). Sign in at `https://qbit.${DOMAIN}` as `QBITTORRENT_USER`, and
+   at each \*arr's and Prowlarr's route as `ARR_USER`. Leave qBittorrent's
+   Seeding Limits alone: the `seeding` step sets them from
+   `QBITTORRENT_SEED_RATIO`, and the next `make reload` would put them back.
+2. **Where downloads come from** is the household's choice, and what may
+   lawfully be fetched stays the household's to judge. The file ships five
+   public indexers, chosen by reputation (docs/03-services.md, where
+   downloads come from), the Internet Archive among them, a library of films,
+   television, music and books, mostly in the public domain, so the chain can
+   be tried from the first install. It is searched through the estate's copy
+   of Prowlarr's definition,
+   `config/static/prowlarr/internetarchive-quality.yml`, which names each
+   release's quality from the formats the archive lists for it, `[WEBRip]`,
+   `[FLAC]` or `[EPUB]`, where most of the archive's own titles name none and
+   an \*arr's profiles reject each as Unknown. A book's release leads with
+   its author, which Bookshelf matches it by, and the \*arrs refuse its
+   trailers, which otherwise outrank the films they trail. Add another under
+   `indexers:` by its Prowlarr definition's name, with any account in `.env`
+   as `${NAME}`, then `make downloads`. Nothing here seeds, the household's
+   rule (`seeding: false`), so `make validate` refuses a private tracker,
+   whose every download would be a hit-and-run. Joining one takes
+   `seeding: true`, `private: true` and a `seed_ratio` or `seed_time` for it.
+   Usenet, with the `usenet` profile on, needs the household's news
+   provider in `.env`, `SABNZBD_SERVER_HOST` and its account, and an
+   indexer with an account, declared with `usenet: true` (the file's own
+   example). Soulseek, with the `soulseek` profile on, needs nothing: the
+   env step makes slskd's account, and soularr searches for each album
+   Lidarr wants once an artist is added there.
+3. **Jellyfin in each \*arr** needs nothing by hand: once step 4 has put
+   `JELLYFIN_API_KEY` in `.env`, `make downloads` connects Jellyfin to
+   Sonarr, Radarr and Lidarr, each tested against it, so a new import
+   appears without a library scan.
 4. **Jellyfin** at `https://media.${DOMAIN}`: the wizard, then libraries at
    `/data/media/movies`, `/data/media/tv`, `/data/media/music`. The account
    the wizard makes stays the one local administrator, with a long password
@@ -191,11 +210,14 @@ Authentik session first and then for the app's own login.
    `make sso` again: the plugin makes each account with no password, and
    `make sso` gives it a random one (docs/04-security.md).
 6. **Seerr** (`requests`) at `https://requests.${DOMAIN}`: set it up with
-   Jellyfin at `http://jellyfin:8096` as the local administrator, then add
-   Sonarr and Radarr at `sonarr:8989` and `radarr:7878` with their `.env`
-   keys. In Settings, Users, keep Jellyfin sign-in on and turn local sign-in
-   off: the household then signs in with Jellyfin, by Quick Connect, so every
-   account still comes from Authentik.
+   Jellyfin at `http://jellyfin:8096` as the local administrator, which only
+   that administrator's password can do. Then `make reload`: the `env` step
+   adopts Seerr's key from its settings, and the `downloads` step adds
+   Radarr and Sonarr, with their root folders and the quality profile
+   `downloads.yaml` names under `requests:`, 1080p Balanced as shipped, one
+   Profilarr syncs, and turns local sign-in off. The household then signs
+   in with Jellyfin, by Quick
+   Connect, so every account still comes from Authentik.
 7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET` into
    `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as `homarr`), add
    `homarr` to `COMPOSE_PROFILES`, and `make reload`. The `env` step makes
@@ -218,35 +240,40 @@ Authentik session first and then for the app's own login.
    autobrr's and Bazarr's widgets wait for their keys, which each app makes
    after its first start: `make validate` names each one that is empty and
    where to get it. Put it in `.env`, then `make dashboard`.
-8. **Bazarr** (`subtitles`), `https://bazarr.${DOMAIN}`: Settings, General,
-   Security, set Authentication to Form, with a username and password. Bazarr
-   ships with none, and with none hands its API key to anyone who opens it,
-   which `make smoke` fails. Everything on the Pi reaches the VM as the Pi
-   does. Then Sonarr at `localhost:8989` and Radarr at `localhost:7878` with
-   their keys. Copy its own API key, under Security on the same page, into
-   `BAZARR_API_KEY` for Homarr's admin board.
+8. **Bazarr** (`subtitles`) needs nothing by hand: `make reload` adopts its
+   key from its settings into `BAZARR_API_KEY`, and the `downloads` step
+   then gives it the login `ARR_USER`, Sonarr and Radarr, the languages and
+   providers `downloads.yaml` names, and a language profile for each new
+   series and film. Bazarr ships with no login, and with none hands its key
+   to anyone who opens it, which `make smoke` fails. Sign in at
+   `https://bazarr.${DOMAIN}` as `ARR_USER`.
 9. **Tdarr** (`tdarr`): open `https://tdarr.${DOMAIN}` and sign in as
    `admin`, with `TDARR_API_KEY` from `.env` as the password: Tdarr makes that
    account at its first start, and registers no one. Change the password in
    Tdarr if you like. The key keeps its access to the API, which the internal
    node and `make smoke` use. Libraries under `/data/media`, the transcode
    cache at `/temp`.
-10. **qui** (`qui`): add `qui` to `COMPOSE_PROFILES` and `make reload`: the
-   `env` step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`, and the `stack`
-   step makes qui's one account, `QUI_USER`, on a one-off that publishes
-   nothing, before qui first serves anyone: its setup page would make it for
-   whoever opened it first. Sign in at `https://qui.${DOMAIN}` with the two.
-   A password changed in qui stays, and `.env`'s is then only the first. In
-   Settings, Instances, add qBittorrent at `http://qbittorrent:8080`, with
-   Authentication Type API Key and `QBITTORRENT_API_KEY` from `.env`, and
-   Local Filesystem Access on: qui sees `/data/torrents` as qBittorrent
-   does. Under Orphan Scan, keep Auto-cleanup off and set the grace period
-   to 1440 minutes, so an extract Unpackerr made is imported before a scan
-   lists it (docs/03-services.md). On the Pi, add `qui` to the gateway's
-   `MEDIA_PROFILES` and `make reload` there, so Uptime Kuma watches it.
+10. **qui** (`qui`), qBittorrent's frontend at `https://qbit.${DOMAIN}`,
+   needs nothing by hand. With `qui` in `COMPOSE_PROFILES`, as shipped,
+   `make reload` runs the `env` step, which makes `QUI_SESSION_SECRET` and
+   `QUI_PASSWORD`, and the `stack` step, which makes qui's one account,
+   `QUI_USER`, on a one-off that publishes nothing, before qui first serves
+   anyone: its setup page would make it for whoever opened it first. The
+   `downloads` step then gives qui its instance, qBittorrent at
+   `http://qbittorrent:8080` by `QBITTORRENT_API_KEY`, with Local Filesystem
+   Access, since qui sees `/data/torrents` as qBittorrent does, and its
+   Orphan Scan's grace of 1440 minutes with Auto-cleanup off, so an extract
+   Unpackerr made is imported before a scan lists it (docs/03-services.md).
+   Copy the gateway's `QUI_OIDC_CLIENT_SECRET` into `QUI_SSO_CLIENT_SECRET`
+   and `make reload` again: qui then signs administrators in through
+   Authentik, its password form hidden. Until then, sign in with `QUI_USER`
+   and `QUI_PASSWORD`. A password changed in qui stays, and `make downloads`
+   then leaves qui's instance as it is, saying so. On the Pi, `qui` in the
+   gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
 11. **The rest**, if enabled: Jellystat at `https://stats.${DOMAIN}` with
-   Jellyfin at `http://jellyfin:8096`. autobrr, Profilarr and Dispatcharr each
-   at their route, each with its own login. docs/03-services.md lists every
+   Jellyfin at `http://jellyfin:8096`. autobrr and Dispatcharr each at their
+   route, each with its own login, and Profilarr as `ARR_USER`.
+   docs/03-services.md lists every
    address one app is given for another, always a name and never
    `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every
    container. Once autobrr's account exists, make a key in its Settings, API
@@ -273,20 +300,16 @@ nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
 install-only steps, applies the firewall only when what it would load differs
-from what is loaded or from what the next boot would load, and lets Compose
-recreate whatever the change touched.
-A change to Docker's `daemon.json`, which a new `DNS_SERVERS` makes,
-recreates every container: one that kept running through Docker's restart
-keeps the DNS servers it started with.
+from what is loaded or from what the next boot would load, and restarts each
+unit the change touched. A change to Podman's settings, which a new
+`DNS_SERVERS` makes, restarts every unit: a container keeps the DNS servers
+it started with.
 
-After a `git pull` that moves a pin in `../tools/host-packages.txt`,
-`make reload` moves the package with it in its first step. Docker's engine
-moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets. Across one, which Docker does not
-support it through, the step stops them first and starts them again after.
+After a `git pull` that raises a floor in `../tools/host-packages.txt`,
+`make reload` moves the package with it in its first step. Podman runs no
+daemon, so a move of its packages leaves the containers running.
 Every `up` that starts Unpackerr, Decluttarr or Janitorr also re-renders the
 profile-aware configurations, so switching a profile on or off updates
 Decluttarr's and Unpackerr's lists with it. A
-profile switched off has its containers removed by the stack step of
-`make reload` or `make setup`: Compose itself leaves them running, `make up`
-included.
+profile switched off has its units stopped and removed by the stack step of
+`make reload` or `make setup`, and by `make up`.

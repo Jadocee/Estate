@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes the secrets Authentik, its Postgres and Traefik read from files rather
 # than from their environment, which container inspect hands to whatever reads
-# the Docker socket through a proxy: Traefik's provider, Vector and Dozzle, and
+# Podman's API through a proxy: Traefik's provider, Vector and Dozzle, and
 # so Traefik, which faces the internet (docs/architecture-review.md, F11). From
 # .env, which stays their source: a directory per consumer, owned by root and
 # readable by that container's own group alone, bound whole at /run/secrets,
@@ -13,10 +13,10 @@
 #
 # Run by host-prep.sh and by everything else that starts one of the four: the
 # stack step, make up, render, restart and update, the restore, and the
-# reinstall's backup. Without its directory the container is not created at
-# all, since the bind is create_host_path false and Docker makes no empty one
-# in its place. On a file older than .env, Authentik and Traefik start on the
-# value .env used to hold.
+# reinstall's backup. Without its directory the container is not created at all,
+# since Podman refuses a bind whose source is missing, and makes no empty one in
+# its place. On a file older than .env, Authentik and Traefik start on the value
+# .env used to hold.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

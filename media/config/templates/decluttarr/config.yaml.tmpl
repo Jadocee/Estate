@@ -21,7 +21,14 @@ job_defaults:
   max_concurrent_searches: 3
 
 jobs:
+  # Unselects in qBittorrent each file no *arr imports, and removes a torrent
+  # left with none. Archives stay selected for Unpackerr, with it on.
+#% if unpack
   remove_bad_files:
+    keep_archives: true
+#% else
+  remove_bad_files:
+#% end
   remove_done_seeding:
     target_tags:
       - Obsolete
@@ -61,9 +68,16 @@ instances:
 #% end
 
 # The name must match the download client's name in each *arr, which
-# Decluttarr checks at start: call it qBittorrent there.
+# Decluttarr checks at start: call it qBittorrent there, and SABnzbd, the
+# name Decluttarr assumes for one, which make downloads gives it. Each signs
+# in by its API key, as every other client does, so no password is rendered
+# here.
 download_clients:
   qbittorrent:
     - base_url: "http://qbittorrent:8080"
-      username: "${QBITTORRENT_USER}"
-      password: "${QBITTORRENT_PASSWORD}"
+      api_key: "${QBITTORRENT_API_KEY}"
+#% if usenet
+  sabnzbd:
+    - base_url: "http://sabnzbd:8085"
+      api_key: "${SABNZBD_API_KEY}"
+#% end

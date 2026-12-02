@@ -15,13 +15,13 @@
 #   own, keep or drop the lines between. They do not nest.
 set -eu
 
-SRC="${RENDER_SRC:?RENDER_SRC must name the templates directory - run me through render_trees}"
-OUT="${RENDER_OUT:?RENDER_OUT must name the output directory - run me through render_trees}"
+SRC="${RENDER_SRC:?RENDER_SRC must name the templates directory: run me through render_trees}"
+OUT="${RENDER_OUT:?RENDER_OUT must name the output directory: run me through render_trees}"
 TREES="${RENDER_TREES:-nftables}"
 
 # Adding a ${VAR} to a template requires adding it here. validate.sh fails
 # when the two drift.
-VARS='LAN_IF PI_LAN_IP ADMIN_SUBNET DNS_SERVERS'
+VARS='LAN_IF PI_LAN_IP ADMIN_SUBNET DNS_SERVERS VM_APPS_HOST PUID APPS_PORTS'
 
 profiles=",$(printf '%s' "${COMPOSE_PROFILES:-}" | tr -d ' '),"
 enabled() { case "${profiles}" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }

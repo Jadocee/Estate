@@ -38,7 +38,7 @@ change that widens exposure *silently* is not.
       internet, and nothing at home directly. Administration from away only
       on an administrator's own peer, through `chain-admin`
 - [x] Squid forward proxy
-- [x] Docker socket never exposed directly
+- [x] Podman's API socket never exposed directly
 - [x] VLAN DMZ with enforced inter-segment policy
 - [x] Media stack with commercial-VPN-only egress
 - [x] The apps VM's browser utilities for the household, and the personal
@@ -110,7 +110,11 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    ├── Cloudflare DDNS updater (optional, keeps WG_HOST's A record)
    ├── gateway-heartbeat.timer (host) ──► HEARTBEAT_URL, off-site, every 5 min
    ├── gateway-crowdsec-summary.timer (host) ──► gw_dashboard_security, which
-   │                                             Homepage serves to itself
+   │                                             Homepage serves to itself, and
+   │                                             the agent's own bans to ALERT_URL
+   ├── gateway-crowdsec-hub.timer (host) ──► CrowdSec's hub items, Central API,
+   │                                         console options and allowlist,
+   │                                         each morning (crowdsec-setup.sh)
    ├── gateway-updates-summary.timer (host) ──► gw_dashboard_updates, likewise,
    │                                            from each checkout's check-tags,
    │                                            and the Renovate VM's status.sh
@@ -139,13 +143,13 @@ LAN↔WAN packet through one 1 GbE interface twice. The router's own required
 configuration is in docs/05-router.md. Three of this design's properties depend
 on settings that exist only there.
 
-Four things live outside Docker because they cannot live inside it: the nftables
-policy, the CrowdSec firewall bouncer, the scheduled jobs, such as the log
-rotation that has to signal Traefik with `USR1` (which the socket proxy refuses
-by design, `POST=0`), and keepalived, when failover is on. keepalived has to add
-`${DNS_VIP}` to the host's own interface, and it has to keep advertising while
-Docker stops and restarts the very containers it is judging. Each is installed
-by a script in `scripts/`, never by hand.
+Four things live outside the containers because they cannot live inside them:
+the nftables policy, the CrowdSec firewall bouncer, the scheduled jobs, such as
+the log rotation that has to signal Traefik with `USR1` (which the socket proxy
+refuses by design, `POST=0`), and keepalived, when failover is on. keepalived
+has to add `${DNS_VIP}` to the host's own interface, and it has to keep
+advertising while systemd stops and restarts the very containers it is judging.
+Each is installed by a script in `scripts/`, never by hand.
 
 **Each VM is a directory of its own.** The Proxmox host runs three that this Pi
 fronts. The media VM, `${VM_MEDIA_HOST}`, runs media/. The apps VM,
@@ -158,7 +162,7 @@ one routes file under `config/templates/traefik/dynamic/` (`media.yaml.tmpl`,
 OpenID clients in `access.yaml`, its monitors, a dashboard tile under Servers
 and another under Updates, and the firewall rules and refusals that name its
 address. The two halves meet in names: the router, the monitor and the sibling's
-Compose service share one, the VM's address and `PI_LAN_IP`, `ADMIN_SUBNET` and
+service share one, the VM's address and `PI_LAN_IP`, `ADMIN_SUBNET` and
 `DOMAIN` are spelled alike in both `.env` files, and its `COMPOSE_PROFILES`
 comes back here as `MEDIA_PROFILES`, `APPS_PROFILES` or `PERSONAL_PROFILES`.
 `make validate` compares each with its directory beside this one (invariant 16).
@@ -190,27 +194,28 @@ repositories.
 
 ## 3. Invariants: do not break these
 
-1. **No container gets `/var/run/docker.sock` directly.** Everything goes
-   through `docker-socket-proxy` with `POST=0`, and its template refuses every
-   container path but the list, `json` and `logs` (§5). If a new service needs
-   Docker access, add it to `gw_socket` and set `DOCKER_HOST`. The exceptions
-   are two proxies of their own, each with no network, answering one reader
-   over a Unix socket on a volume the two alone mount: the admin dashboard's,
-   `dashboard-socket-proxy`, which serves Homepage the container list and
-   one-shot stats and nothing else, and Dozzle's, `dozzle-socket-proxy`,
-   which serves Dozzle the reads it makes and refuses every write (§5).
-   `validate.sh` fails any other service that mounts the socket or a
-   directory above it, or that takes a proxy's mounts, Homepage's or Dozzle's
-   by `volumes_from`, which hands it the socket all the same, and any
-   `volumes_from` on Homepage. It fails a proxy environment that turns on
-   `POST` or any endpoint Traefik and Vector do not call. `make smoke` sends
-   the proxy a `POST`, which must be refused.
+1. **No container gets Podman's API socket directly**,
+   `/run/podman/podman.sock`, which speaks Docker's API. Everything goes through
+   `docker-socket-proxy` with `POST=0`, and its template refuses every container
+   path but the list, `json` and `logs` (§5). If a new service needs to read the
+   API, add it to `gw_socket`, give it a hosts line for the proxy and set
+   `DOCKER_HOST`. The exceptions are two proxies of their own, each with no
+   network, answering one reader over a Unix socket on a volume the two alone
+   mount: the admin dashboard's, `dashboard-socket-proxy`, which serves Homepage
+   the container list and one-shot stats and nothing else, and Dozzle's,
+   `dozzle-socket-proxy`, which serves Dozzle the reads it makes and refuses
+   every write (§5). `validate.sh` fails any other service that mounts the
+   socket or a directory above it, or that takes a proxy's mounts, Homepage's or
+   Dozzle's by `volumes_from`, which hands it the socket all the same, and any
+   `volumes_from` on Homepage. It fails a proxy environment that turns on `POST`
+   or any endpoint Traefik and Vector do not call. `make smoke` sends the proxy
+   a `POST`, which must be refused.
 2. **Every Traefik HTTP router has exactly one chain.** No HTTP router may be
    defined without a `middlewares:` entry, and that entry is one `chain-*` from
    the file provider. See §4 for which. A TCP router takes TCP middlewares,
    which no chain is, and invariant 3 covers it. `validate.sh` enforces this
-   for both file-provider routers and Compose labels, read as Traefik reads
-   them: labels from Compose's merged model, every profile and any
+   for both file-provider routers and the stacks' labels, read as Traefik reads
+   them: labels from the stacks' merged model, every profile and any
    `compose.override.yaml` included, keys in any case, and the router Traefik
    makes for an enabled container that names none. Files from every `.yaml`,
    `.yml` and `.toml` under the dynamic directory, subdirectories too, a name
@@ -241,23 +246,26 @@ repositories.
    in `render.sh` *and* to the `config-render` environment if a container-side
    tree uses it. An unset variable fails the render rather than substituting
    empty. `validate.sh` proves both. Do not disable either check.
-5. **Networks and volumes are external**, created by `host-prep.sh`. Never
-   convert them to Compose-managed: `include:` merges unpredictably and shared
-   state would then be owned by whichever stack started first. Each network
-   also pins its bridge interface name, because `gateway.nft` accepts container
-   traffic by interface name and Docker's generated `br-<hash>` changes every
-   time a network is recreated. A service with no `networks:` key breaks this:
-   Compose gives it the project default network, which is a bridge that
-   `host-prep.sh` never made and the bridge check cannot see. Every service
-   declares its networks, or `network_mode`. `validate.sh` reads Compose's
-   merged model, every profile on, and fails a network or volume that is not
-   external or that `host-prep.sh` does not create, that default network
-   included.
-6. **`userland-proxy: false`** in `/etc/docker/daemon.json` on the Pi and on
-   every VM, whose own `host-prep.sh` sets it. Without it Docker may rewrite
-   source addresses on published ports, which silently breaks `ipAllowList`
-   and CrowdSec attribution here, and on a VM the firewall that admits its
-   published ports from `${PI_LAN_IP}` alone.
+5. **Networks and volumes are external**, created by `host-prep.sh`. Never make
+   them the stacks' own: `include:` merges unpredictably and shared state would
+   then be owned by whichever stack started first. Each network also pins its
+   bridge interface name, because `gateway.nft` accepts container traffic by
+   interface name and Podman's own `podman<n>` follows the order the networks
+   are made in. Each is made with no name service, so a neighbour is found by a
+   hosts line at its fixed address (docs/02-networking.md). A service with no
+   `networks:` key breaks this: the stacks give it the project's default
+   network, which is a bridge that `host-prep.sh` never made and the bridge
+   check cannot see. Every service declares its networks, or `network_mode`.
+   `validate.sh` reads the stacks' merged model, every profile on, and fails a
+   network or volume that is not external or that `host-prep.sh` does not
+   create, that default network included.
+6. **A published port keeps its client's address.** On the Pi, the Zero and
+   the media VM netavark translates each in nftables and conmon only holds it
+   open, relaying nothing, so `ipAllowList` and CrowdSec attribution here see
+   the client, and each `smoke.sh` fails a relay where none should be. On the
+   apps and personal VMs the account's relay takes the connection, so their
+   host tables admit `${PI_LAN_IP}` ahead of it. A relay in front of the Pi's
+   ports would silently break both (docs/podman.md).
 7. **`.env` is never committed, and never archived in plaintext.** It holds the
    Cloudflare token, Postgres password and Authentik secret key. `backup.sh`
    encrypts it to `BACKUP_AGE_RECIPIENT` or records only the variable names and
@@ -268,42 +276,42 @@ repositories.
 8. **wg-easy runs `network_mode: host`.** Bridge mode masquerades peer traffic,
    so peers lose their `10.8.0.x` identity and are denied by `lan-only`.
 9. **Never `nft flush ruleset` to reload gateway policy.** The firewall bouncer
-   owns a separate `crowdsec` table holding every active ban, and Docker owns
-   its iptables-nft tables. `gateway.nft` replaces only its own two tables, and
-   so do `dmz-setup.sh`'s revert, which snapshots and restores those two alone,
-   and `nftables.service`'s stop, through the drop-in `dmz-setup.sh` installs.
-   `validate.sh` is a tripwire for this repository's own files, not a parser. It
-   fails `flush` and `ruleset` as words apart by nothing but whitespace, quotes,
-   backslashes, and a brace expansion's commas and braces, wherever a script's
-   code holds them, a message included, with or without nft beside them. It
-   reads each script under `scripts/` but itself, each `*.sh` under `config/`
-   and the Makefile with comments, quotes, escapes and continuations taken away,
-   but for a quote inside a quoted string, which is kept, as `python3 -c '...'`
-   and `sh -c "..."` hold the words quoted apart. A newline counts as whitespace
-   in quotes, a heredoc body, an array's list and a subshell, but not where it
-   ends a command in the script's own code. A `#` starts a comment there where
-   it begins a line or follows an unescaped blank or one of `;&|()<>` other than
-   the `)` closing a `$(` or `$((`, outside quotes, `${...}` and a test's
-   pattern. `$(...)`, `$((...))` and `((...))` end at the `)` that balances
-   them. A heredoc body, to the first line that is its delimiter with quotes and
-   backslashes removed, is read whole but for its quotes, comments included,
-   since nft, Python or another shell may read it. The word after a `[[ ]]`
-   test's `=`, `==`, `!=` or `=~` is a pattern, and is not read unless it holds
-   a `$(`. It fails the same words in an nftables file under `config/` outside
-   comments and quoted strings, and any line in the drop-in but comments,
-   `[Service]` and its two `ExecStop=`. A command built at run time, from a
-   variable, printf or a `$'...'` escape, and one spelt to mislead the reader
-   are left to review: among them a `case` pattern's `)` inside `$(...)`, a `#`
-   straight after the `)` of a process substitution or an array's list,
-   backticks, `<<` in a subscript or `$[...]`, a heredoc line continued onto its
-   delimiter or a delimiter holding an escaped quote, and a comment between the
-   words inside a heredoc or a quoted string, such as one in a Python list split
-   over lines.
+   owns a separate `crowdsec` table holding every active ban, and netavark owns
+   `inet netavark`, with every published port in it. `gateway.nft` replaces only
+   its own two tables, and so do `dmz-setup.sh`'s revert, which snapshots and
+   restores those two alone, and `nftables.service`'s stop, through the drop-in
+   `dmz-setup.sh` installs. `validate.sh` is a tripwire for this repository's
+   own files, not a parser. It fails `flush` and `ruleset` as words apart by
+   nothing but whitespace, quotes, backslashes, and a brace expansion's commas
+   and braces, wherever a script's code holds them, a message included, with or
+   without nft beside them. It reads each script under `scripts/` but itself,
+   each `*.sh` under `config/` and the Makefile with comments, quotes, escapes
+   and continuations taken away, but for a quote inside a quoted string, which
+   is kept, as `python3 -c '...'` and `sh -c "..."` hold the words quoted apart.
+   A newline counts as whitespace in quotes, a heredoc body, an array's list and
+   a subshell, but not where it ends a command in the script's own code. A `#`
+   starts a comment there where it begins a line or follows an unescaped blank
+   or one of `;&|()<>` other than the `)` closing a `$(` or `$((`, outside
+   quotes, `${...}` and a test's pattern. `$(...)`, `$((...))` and `((...))` end
+   at the `)` that balances them. A heredoc body, to the first line that is its
+   delimiter with quotes and backslashes removed, is read whole but for its
+   quotes, comments included, since nft, Python or another shell may read it.
+   The word after a `[[ ]]` test's `=`, `==`, `!=` or `=~` is a pattern, and is
+   not read unless it holds a `$(`. It fails the same words in an nftables file
+   under `config/` outside comments and quoted strings, and any line in the
+   drop-in but comments, `[Service]` and its two `ExecStop=`. A command built at
+   run time, from a variable, printf or a `$'...'` escape, and one spelt to
+   mislead the reader are left to review: among them a `case` pattern's `)`
+   inside `$(...)`, a `#` straight after the `)` of a process substitution or an
+   array's list, backticks, `<<` in a subscript or `$[...]`, a heredoc line
+   continued onto its delimiter or a delimiter holding an escaped quote, and a
+   comment between the words inside a heredoc or a quoted string, such as one in
+   a Python list split over lines.
 10. **One CrowdSec key per bouncer.** The Traefik plugin and the host bouncer
     have separate keys, so either can be revoked without disarming the other.
 11. **A published container port is filtered in `forward`, never in `input`.**
-    Docker DNATs it in prerouting, before the routing decision, so the packet is
-    forwarded to the container and never terminates on the host. Only
+    netavark DNATs it in prerouting, before the routing decision, so the packet
+    is forwarded to the container and never terminates on the host. Only
     host-namespace services (wg-easy's UI, sshd) reach `input`. An access rule
     for a containerised service written in `input` reads as correct and enforces
     absolutely nothing. `validate.sh` asserts the DMZ's grants are in `forward`
@@ -374,7 +382,7 @@ repositories.
     routes, a Dozzle agent's apart. That one is named in `DOZZLE_REMOTE_AGENTS`
     exactly while its profile runs, with a port monitor that waits for the same
     profile, on Dozzle's release here and holding this `.env`'s pair. Each
-    monitor's key is a Compose service there, which runs under at most one
+    monitor's key is a service there, which runs under at most one
     profile, the monitor's. The monitor asks a port that service publishes, or
     the one whose network it shares, and the path its healthcheck asks on the
     container port that host port maps to, and so does Traefik's health check of
@@ -404,6 +412,7 @@ repositories.
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or `WG_ADMIN_SUBNET`'s peers, **and** a session |
 | `chain-status` | `chain-admin`'s, and `fonts-self` | **Uptime Kuma only**: `chain-admin`'s callers, with a policy that takes fonts from Kuma alone, its flags among them (see below) |
 | `chain-household` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session, for the household's browser apps, each application unbound: Homarr, and the apps VM's utilities |
+| `chain-household-sameorigin` | `chain-household`'s, with `security-headers-sameorigin` for the headers | **IT-Tools only**: `chain-household`'s callers, with a page of its own allowed to frame it (see below) |
 | `chain-personal` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session **in the group `personal`**: the personal VM's apps, the couple's alone (see below) |
 
 Every chain carries an `ipAllowList`, so no router answers the internet
@@ -416,11 +425,12 @@ flowchart LR
 
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
-  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, security-txt"| CINT
+  R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, ghostfolio-refused,<br/>security-txt"| CINT
   R -->|"dashboard, adguard, wireguard,<br/>recovery-refused"| CREC
-  R -->|"pve, dozzle, homepage, qui-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
+  R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
-  R -->|"homarr, searxng, bentopdf,<br/>it-tools, cyberchef, privatebin,<br/>convertx, changedetection"| CHH
+  R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
+  R -->|"it-tools"| CHHS
   R -->|"actual, ghostfolio, wallos,<br/>linkding, monica"| CPER
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
@@ -436,6 +446,7 @@ flowchart LR
     CADM["chain-admin<br/>security-headers, admin-only, compress, authentik"]
     CSTAT["chain-status<br/>chain-admin's, and fonts-self"]
     CHH["chain-household<br/>security-headers, lan-only, compress, authentik"]
+    CHHS["chain-household-sameorigin<br/>the same, its frames SAMEORIGIN"]
     CPER["chain-personal<br/>security-headers, lan-only, compress, authentik.<br/>Each application admits personal alone"]
   end
 
@@ -443,6 +454,7 @@ flowchart LR
   CIDT --> LAN
   CINT --> LAN
   CHH --> LAN
+  CHHS --> LAN
   CPER --> LAN
   CREC --> HOME(["home-only = ${LAN_SUBNET}"])
   CADM --> ADM(["admin-only = ${ADMIN_SUBNET} + WG_ADMIN_SUBNET,<br/>or ${ADMIN_SUBNET} alone while that is empty"])
@@ -533,6 +545,18 @@ browser apps, unbound. A route here whose application gains a binding is
 narrower than the chain says, and one that should be the couple's alone does
 not belong here at all (below).
 
+`chain-household-sameorigin` is IT-Tools' alone, from 2026-11-30:
+`chain-household`'s middlewares, in order, with `security-headers-sameorigin`
+in place of `security-headers`. The two differ in one header. IT-Tools'
+visual subnet calculator loads a page of its own in a frame, with no
+`frame-ancestors` to override `X-Frame-Options`, and `DENY` left it blank, so
+the variant sends `SAMEORIGIN`: `tools.${DOMAIN}` may frame itself, and
+nothing else may frame it. Where a page names `chain-household`'s callers or
+range, this chain's are the same. `validate.sh` fails the variant unless it
+is `security-headers` but for that header, the chain unless it is
+`chain-household`'s with the variant in its place, and any router on it but
+`it-tools` (§5, the row on IT-Tools' frames).
+
 `chain-personal` is the couple's: the personal VM's Actual Budget,
 Ghostfolio, Wallos, linkding and Monica. Its composition is
 `chain-household`'s, for the same reasons (the couple use them from their
@@ -609,7 +633,7 @@ updates that row in the same commit.
   report a failure and confirm that situation is reachable. Three have shipped
   here that could not. One was `nft list set inet crowdsec …`, naming a table
   family that never existed. One was a certificate check that globbed only the
-  rendered directory and was blind to Compose labels. The third was
+  rendered directory and was blind to the stacks' labels. The third was
   `curl -w '%{http_code}' … || echo 000`, which captures `000000`, because curl
   writes its own `000` *and* exits non-zero, leaving every `== "000"` branch
   unreachable and a dead Traefik reported as healthy. A check quoted as evidence
@@ -659,36 +683,32 @@ updates that row in the same commit.
 - **Pinning**: every image has an explicit tag, which `make check-tags` fails
   without, and it reports drift against the registries, across tag shapes as
   well as within one, and with every `stacks/` image required to publish
-  linux/arm64, because two pins read as current for a year while they were
-  not: the socket proxy's `0.3`,
-  whose upstream had moved to `v`-prefixed tags, and `mvance/unbound`, which had
-  stopped publishing and had never published for the Pi. A tag that names only a
-  line counts once that line has a release: personal/ found Valkey's
-  `9.2-alpine` to be a release candidate. A registry that could <!-- not a pin -->
-  not be asked is counted, not passed over. Pins held back on purpose are listed in the
-  script with their reason, next to the pin in the stack file, and in §5, so
-  the check reports "current or deliberately held" rather than a standing list
-  of things to ignore. Pinning covers images and, in
-  `../tools/host-packages.txt`, the packages under them: Docker's engine,
-  containerd, plugins and the host bouncer at exact versions, held, and
-  Debian's at floors, which `../tools/estate.py floors --write` raises to the
-  archive's newest builds and the dashboard's Host packages tile watches,
-  installed by setup, the bouncer in its own step and
-  the rest in the first, `packages`, and each again at the next
-  `make reload` once its pin moves (docs/03-security.md).
-  CrowdSec's hub content moves under a tag `make check-tags` reports as
-  current (§5). `--min-age DAYS`
-  counts a newer release only once its registry dates it that old, reporting
-  a younger one as waiting (`~`) instead, and `--json` prints the same as one
-  document. The admin dashboard's Updates group asks every directory's
-  check for three days (§5).
-  **A `stacks/dns.yaml` bump is incomplete without the standby's directory.**
-  The AdGuard and Unbound tags live in `standby/`'s
-  `compose.yaml` too, and move there first, then here, in the same sitting
-  (docs/07-standby.md §9.4). Every sync in between fails on the version
-  difference, and `make validate` compares the two pins whenever failover is
-  on and the sibling checkout is present, and CI on every pull request into
-  `main`. The same goes for anything else the parity check reads:
+  linux/arm64, because two pins read as current for a year while they were not:
+  the socket proxy's `0.3`, whose upstream had moved to `v`-prefixed tags, and
+  `mvance/unbound`, which had stopped publishing and had never published for the
+  Pi. A tag that names only a line counts once that line has a release:
+  personal/ found Valkey's `9.2-alpine` <!-- not a pin --> to be a release
+  candidate. A registry that could not be asked is counted, not passed over. Pins
+  held back on purpose are listed in the script with their reason, next to the
+  pin in the stack file, and in §5, so the check reports "current or
+  deliberately held" rather than a standing list of things to ignore. Pinning
+  covers images and, in `../tools/host-packages.txt`, the packages under them:
+  the host bouncer at an exact version, held, and Debian's, Podman's among them,
+  at floors, which `../tools/estate.py floors --write` raises to the archive's
+  newest builds and the dashboard's Host packages tile watches, installed by
+  setup, the bouncer in its own step and the rest in the first, `packages`, and
+  each again at the next `make reload` once its pin moves (docs/03-security.md).
+  CrowdSec's hub content moves under a tag `make check-tags` reports as current
+  (§5). `--min-age DAYS` counts a newer release only once its registry dates it
+  that old, reporting a younger one as waiting (`~`) instead, and `--json`
+  prints the same as one document. The admin dashboard's Updates group asks
+  every directory's check for three days (§5). **A `stacks/dns.yaml` bump is
+  incomplete without the standby's directory.** The AdGuard and Unbound tags
+  live in `standby/`'s `compose.yaml` too, and move there first, then here, in
+  the same sitting (docs/07-standby.md §9.4). Every sync in between fails on the
+  version difference, and `make validate` compares the two pins whenever
+  failover is on and the sibling checkout is present, and CI on every pull
+  request into `main`. The same goes for anything else the parity check reads:
   `unbound.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's VRRP
   parameters, and the port the sync pushes to.
 - **Comments**: configuration files carry only comments that convey operator
@@ -706,12 +726,13 @@ updates that row in the same commit.
   set. A block that nests, is left open or names nothing fails the render. An optional long-running service sits behind
   a Compose profile that `.env`'s `COMPOSE_PROFILES` names together with its
   variables, `validate.sh` refusing one without the other, and the stack step
-  removes its container when the profile is cleared, which Compose does not.
+  stops and removes its unit when the profile is cleared, which Compose did
+  not.
 
 ### Workflow for any change
 
 ```bash
-make validate          # variables, rendering, Compose, YAML, nftables, invariants
+make validate          # variables, renders, stacks, YAML, nftables, invariants
 make render            # re-render config after touching a template
 make up
 make logs
@@ -766,7 +787,8 @@ make reload                         # apply a changed .env to the running instal
 ```
 
 `scripts/setup.sh` is the install order, and the only place it exists. Steps
-that need root escalate individually, so `docker compose` never runs as root.
+that need root escalate individually, through sudo, as each step's own script
+asks.
 Adding a script under `scripts/` without either wiring it into setup.sh or
 listing it in validate.sh's `outside` array fails validation: a step nobody
 runs is worse than no step.
@@ -813,12 +835,13 @@ there. Read it when something fails that this page does not explain.
   in both `.env` files, and are copied from here to there (§5).
 
 The host units the scripts install reference the deployment root and the
-Docker volume mountpoints by absolute path:
+volumes' mountpoints, under `/var/lib/containers/storage/volumes/`, by
+absolute path:
 
 - `gateway-backup.timer`, `gateway-log-prune.timer`,
   `gateway-restore-drill.timer`, `gateway-smoke.timer`,
-  `gateway-crowdsec-summary.timer`, `gateway-updates-summary.timer` and
-  `gateway-health.timer`.
+  `gateway-crowdsec-summary.timer`, `gateway-crowdsec-hub.timer`,
+  `gateway-updates-summary.timer` and `gateway-health.timer`.
 - `gateway-backup-push.timer`, `gateway-offbox-verify.timer`,
   `gateway-standby-sync.timer` and `gateway-heartbeat.timer`, when
   configured.
@@ -849,9 +872,9 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
     switch off the radios.
 
   Outside the repository are its router reservation and pool exclusions,
-  its switch port's VLAN membership (docs/05-router.md). Docker Engine comes
-  from Docker's Debian repository at the pins in `../tools/host-packages.txt`,
-  installed by its own packages step. **Nothing on it
+  its switch port's VLAN membership (docs/05-router.md). Podman comes from
+  Debian's archive at the floors in `../tools/host-packages.txt`, installed by
+  its own packages step. **Nothing on it
   is backed up**, and nothing needs to be. Rebuild it with its `setup.sh`,
   then run `make standby-sync` from here. The sync's `last.json` still
   describes the old standby, but a rebuilt one holds only `adguard-setup.sh`'s

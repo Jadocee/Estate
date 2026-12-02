@@ -1,0 +1,531 @@
+/*
+ * The status page in liquid glass, as the admin dashboard is
+ * (homepage/custom.css): each pane translucent, blurred and saturated over a
+ * slow field of purplecoral's colours, lit along its upper edge, with a soft
+ * sheen and a shadow that lifts it off the field. Drawn by CSS alone:
+ * uptime-kuma.sh refuses a stylesheet that names an address, or holds a
+ * backslash anywhere but its comments, so the page asks for nothing more.
+ *
+ * Kuma 2.5.12 puts this file in a style element at the end of the page, after
+ * its own stylesheet, whose rules carry a class or an attribute for each
+ * component and the theme's class on body. Every rule here for the page's own
+ * content starts at #app, the page's root, whose id outweighs them, so nothing
+ * here needs importance. The theme's class is dark or light, as each visitor's
+ * system asks (the theme declared beside this file). The heartbeats are drawn
+ * on a canvas, in colours Kuma reads from the root's custom properties, so the
+ * states' colours are set on the root. A browser asking for less transparency
+ * gets opaque panes, one asking for more contrast firmer edges and text, and
+ * one asking for less motion a still field.
+ */
+
+/* The palette, the material's shape, and the states' colours, light first.
+   The canvas reads --bs-primary for up, --bs-danger for down, --bs-warning
+   for pending and --maintenance, and nothing else on the page reads them. */
+:root {
+  --lg-violet: 139 92 246;
+  --lg-orchid: 217 70 239;
+  --lg-coral: 255 107 91;
+  --lg-amber: 255 184 107;
+  --lg-aqua: 56 189 248;
+  --lg-radius: 1.25rem;
+  --lg-radius-inner: 0.75rem;
+  --lg-blur: 22px;
+  --lg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-up: 16 185 129;
+  --lg-down: 244 63 94;
+  --lg-pending: 245 158 11;
+  --lg-maintenance: 139 92 246;
+  --lg-unknown: 148 163 184;
+  --bs-primary: rgb(var(--lg-up));
+  --bs-danger: rgb(var(--lg-down));
+  --bs-warning: rgb(var(--lg-pending));
+  --maintenance: rgb(var(--lg-maintenance));
+  scrollbar-color: rgb(var(--lg-violet) / 0.45) transparent;
+}
+
+:root:has(> body.dark) {
+  --lg-up: 52 211 153;
+  --lg-down: 251 113 133;
+  --lg-pending: 251 191 36;
+  --lg-maintenance: 167 139 250;
+}
+
+/* The material and the text, by the theme's class, so a browser without
+   :has() still reads the page in the right one. */
+body {
+  --lg-field: #f4f1ff;
+  --lg-orb: 0.32;
+  --lg-text: rgb(28 22 52);
+  --lg-text-dim: rgb(62 54 96 / 0.8);
+  --lg-fill-top: rgb(255 255 255 / 0.72);
+  --lg-fill-bottom: rgb(255 255 255 / 0.4);
+  --lg-solid: rgb(250 249 255 / 0.97);
+  --lg-edge: rgb(46 32 104 / 0.1);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-rim-low: rgb(255 255 255 / 0.25);
+  --lg-sheen: rgb(255 255 255 / 0.55);
+  --lg-well: rgb(255 255 255 / 0.5);
+  --lg-well-edge: rgb(46 32 104 / 0.07);
+  --lg-beat-empty: rgb(46 32 104 / 0.12);
+  --lg-up-ink: rgb(4 120 87);
+  --lg-down-ink: rgb(190 18 60);
+  --lg-pending-ink: rgb(180 83 9);
+  --lg-maintenance-ink: rgb(109 40 217);
+  --lg-shadow: 0 1px 1px rgb(46 32 104 / 0.05), 0 14px 32px -16px rgb(76 50 150 / 0.4);
+  --lg-shadow-lift: 0 2px 2px rgb(46 32 104 / 0.06), 0 22px 44px -18px rgb(76 50 150 / 0.5);
+}
+
+body.dark {
+  --lg-field: #0b0918;
+  --lg-orb: 0.58;
+  --lg-text: rgb(246 244 255);
+  --lg-text-dim: rgb(218 213 244 / 0.74);
+  --lg-fill-top: rgb(255 255 255 / 0.13);
+  --lg-fill-bottom: rgb(255 255 255 / 0.04);
+  --lg-solid: rgb(24 20 44 / 0.96);
+  --lg-edge: rgb(255 255 255 / 0.11);
+  --lg-rim: rgb(255 255 255 / 0.5);
+  --lg-rim-low: rgb(255 255 255 / 0.06);
+  --lg-sheen: rgb(255 255 255 / 0.16);
+  --lg-well: rgb(8 6 22 / 0.32);
+  --lg-well-edge: rgb(255 255 255 / 0.06);
+  --lg-beat-empty: rgb(255 255 255 / 0.14);
+  --lg-up-ink: rgb(167 243 208);
+  --lg-down-ink: rgb(254 205 211);
+  --lg-pending-ink: rgb(253 230 138);
+  --lg-maintenance-ink: rgb(221 214 254);
+  --lg-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 14px 34px -14px rgb(4 2 16 / 0.72);
+  --lg-shadow-lift: 0 2px 3px rgb(0 0 0 / 0.3), 0 26px 50px -16px rgb(4 2 16 / 0.82);
+}
+
+/* The field: four pools of colour fixed to the window, and two orbs that
+   drift through it, so each pane has something to bend and tint. The root
+   has no background of its own, so the body's fills the window. */
+body,
+body.dark {
+  background-color: var(--lg-field);
+  background-image:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / calc(var(--lg-orb) * 0.9)), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / calc(var(--lg-orb) * 0.72)), transparent 60%),
+    radial-gradient(64rem 46rem at 14% 106%, rgb(var(--lg-aqua) / calc(var(--lg-orb) * 0.5)), transparent 60%),
+    radial-gradient(56rem 40rem at 94% 98%, rgb(var(--lg-orchid) / calc(var(--lg-orb) * 0.55)), transparent 60%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  width: 40vmax;
+  height: 40vmax;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: var(--lg-orb);
+  pointer-events: none;
+  will-change: transform;
+}
+
+body::before {
+  top: -12vmax;
+  left: 18vw;
+  background: radial-gradient(circle at 32% 30%, rgb(var(--lg-orchid)), rgb(var(--lg-violet) / 0) 70%);
+  animation: lg-drift-a 40s var(--lg-ease) infinite alternate;
+}
+
+body::after {
+  right: 10vw;
+  bottom: -16vmax;
+  background: radial-gradient(circle at 62% 38%, rgb(var(--lg-amber)), rgb(var(--lg-coral) / 0) 70%);
+  animation: lg-drift-b 52s var(--lg-ease) infinite alternate;
+}
+
+@keyframes lg-drift-a {
+  to {
+    transform: translate3d(22vw, 16vh, 0) scale(1.15);
+  }
+}
+
+@keyframes lg-drift-b {
+  to {
+    transform: translate3d(-24vw, -14vh, 0) scale(0.88);
+  }
+}
+
+#app {
+  color: var(--lg-text);
+}
+
+#app ::selection {
+  background: rgb(var(--lg-violet) / 0.32);
+}
+
+/* The material. Every pane takes these: a fill lighter at the top, blur and
+   saturation behind, a hairline edge, a lit upper rim and a lifting shadow.
+   isolation keeps each pane's sheen and rim beneath its own content. */
+#app .shadow-box {
+  position: relative;
+  isolation: isolate;
+  color: var(--lg-text);
+  border: 0;
+  border-radius: var(--lg-radius);
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 -1px 0 var(--lg-rim-low),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow);
+}
+
+/* The sheen, a soft light pooled at the upper left, and the rim, brightest
+   where that light falls and fading round the pane. */
+#app .shadow-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(120% 70% at 12% -12%, var(--lg-sheen), transparent 55%);
+  pointer-events: none;
+}
+
+#app .shadow-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(140deg, var(--lg-rim), transparent 34%, transparent 66%, var(--lg-rim-low));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* The title, beside its logo: the household's mark on the banner's navy, an
+   icon whose corners are its own, lifted off the field. */
+#app .title-flex {
+  gap: 0.875rem;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 18px rgb(var(--lg-violet) / 0.35);
+}
+
+#app .title-flex .logo {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 22.5%;
+  object-fit: contain;
+  box-shadow: 0 0 0 1px var(--lg-edge), var(--lg-shadow);
+}
+
+/* The overall state: its icon lit in the state's colour, and the same light
+   pooled behind it, where the browser has :has() to read which it is. */
+#app .overall-status {
+  --lg-tone: var(--lg-unknown);
+  font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  background:
+    radial-gradient(40rem 10rem at 0% 50%, rgb(var(--lg-tone) / 0.3), transparent 70%),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+}
+
+#app .overall-status:has(.ok),
+#app .overall-status .ok {
+  --lg-tone: var(--lg-up);
+}
+
+#app .overall-status:has(.warning),
+#app .overall-status .warning {
+  --lg-tone: var(--lg-pending);
+}
+
+#app .overall-status:has(.danger),
+#app .overall-status .danger {
+  --lg-tone: var(--lg-down);
+}
+
+#app .overall-status:has(.status-maintenance),
+#app .overall-status .status-maintenance {
+  --lg-tone: var(--lg-maintenance);
+}
+
+#app .overall-status svg {
+  margin-right: 0.375rem;
+  color: rgb(var(--lg-tone));
+  filter: drop-shadow(0 0 10px rgb(var(--lg-tone) / 0.75));
+}
+
+/* Groups: a title, its chevron lit in the household's orchid, then the pane. */
+#app .group-title {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 14px rgb(var(--lg-violet) / 0.35);
+}
+
+#app .group-title .chevron {
+  color: rgb(var(--lg-orchid));
+  filter: drop-shadow(0 0 6px rgb(var(--lg-orchid) / 0.6));
+}
+
+#app .shadow-box.monitor-list {
+  padding: 0.5rem;
+}
+
+/* A row lifts into a well under the pointer. */
+#app .monitor-list .item {
+  border-radius: var(--lg-radius-inner);
+  transition: background-color 0.3s var(--lg-ease), box-shadow 0.3s var(--lg-ease);
+}
+
+#app .monitor-list .item:hover {
+  background-color: var(--lg-well);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.1), inset 0 0 0 1px var(--lg-well-edge);
+}
+
+#app .item-name {
+  font-weight: 550;
+}
+
+/* Each uptime a tinted glass pill in its state's colour, ringed in it. No
+   glow outside the ring: Kuma clips the row's name and pill to their line.
+   Kuma's own fill, its state's colour under importance, is made clear by
+   its opacity, which it reads from a custom property. */
+#app .badge.rounded-pill {
+  --bs-bg-opacity: 0;
+  --lg-tone: var(--lg-unknown);
+  min-width: 3.75rem;
+  padding: 0.375rem 0.625rem;
+  color: var(--lg-text-dim);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  background-image: linear-gradient(180deg, rgb(var(--lg-tone) / 0.3), rgb(var(--lg-tone) / 0.16));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 0 0 1px rgb(var(--lg-tone) / 0.5),
+    inset 0 0 8px rgb(var(--lg-tone) / 0.25);
+}
+
+#app .badge.bg-primary {
+  --lg-tone: var(--lg-up);
+  color: var(--lg-up-ink);
+}
+
+#app .badge.bg-danger {
+  --lg-tone: var(--lg-down);
+  color: var(--lg-down-ink);
+}
+
+#app .badge.bg-warning {
+  --lg-tone: var(--lg-pending);
+  color: var(--lg-pending-ink);
+}
+
+/* Kuma's maintenance fill has no opacity to clear, so the pill is solid. */
+#app .badge.bg-maintenance {
+  --lg-tone: var(--lg-maintenance);
+  background-image: linear-gradient(180deg, rgb(var(--lg-maintenance)), rgb(var(--lg-violet)));
+}
+
+/* The heartbeats: their colours are the root's, the empty ones the well's,
+   and the times beneath them quiet. */
+#app .hp-bar-big {
+  --beat-empty-color: var(--lg-beat-empty);
+}
+
+#app .word {
+  color: var(--lg-text-dim);
+  font-size: 0.6875rem;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An incident is a pane tinted in its style's colour, with a bar of it along
+   its leading edge. Kuma's fill is cleared as the pills' is. */
+#app .incident {
+  --bs-bg-opacity: 0;
+  --lg-tone: var(--lg-aqua);
+  color: var(--lg-text);
+  background:
+    radial-gradient(48rem 14rem at 0% 0%, rgb(var(--lg-tone) / 0.26), transparent 70%),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  box-shadow:
+    inset 4px 0 0 rgb(var(--lg-tone)),
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow);
+}
+
+#app .incident.bg-warning {
+  --lg-tone: var(--lg-pending);
+}
+
+#app .incident.bg-danger {
+  --lg-tone: var(--lg-down);
+}
+
+#app .incident.bg-primary {
+  --lg-tone: var(--lg-up);
+}
+
+#app .incident.bg-light,
+#app .incident.bg-dark {
+  --lg-tone: var(--lg-unknown);
+}
+
+/* Maintenance is a violet pane, solid as its pill is, its text Kuma's white. */
+#app .alert.bg-maintenance {
+  background-image:
+    radial-gradient(120% 90% at 10% -20%, rgb(255 255 255 / 0.22), transparent 55%),
+    linear-gradient(135deg, rgb(var(--lg-violet)), rgb(var(--lg-orchid)));
+}
+
+/* The footer: quiet text, and the refresh in a small glass capsule. */
+#app footer {
+  color: var(--lg-text-dim);
+}
+
+#app footer a {
+  color: var(--lg-text);
+  text-decoration-color: rgb(var(--lg-orchid) / 0.6);
+  text-underline-offset: 0.2em;
+}
+
+#app .refresh-info {
+  display: inline-block;
+  padding: 0.5rem 1.125rem;
+  opacity: 1;
+  border-radius: var(--lg-radius);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow);
+}
+
+/* The tooltip over a beat. Kuma moves it to the end of the body, outside
+   #app, so these rules take an id's weight from :not(#lg), which every body
+   matches. */
+body:not(#lg) .tooltip-wrapper .tooltip-content {
+  color: var(--lg-text);
+  background: var(--lg-solid);
+  border: 0;
+  border-radius: var(--lg-radius-inner);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8);
+  backdrop-filter: blur(16px) saturate(1.8);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-lift);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-content::before {
+  display: none;
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-arrow::before {
+  background: var(--lg-solid);
+  border-color: var(--lg-edge);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-time,
+body:not(#lg) .tooltip-wrapper .tooltip-status.status-empty {
+  color: var(--lg-text-dim);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-message {
+  color: var(--lg-text);
+  border-top-color: var(--lg-edge);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-status.status-up {
+  color: var(--lg-up-ink);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-status.status-down {
+  color: var(--lg-down-ink);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-status.status-pending {
+  color: var(--lg-pending-ink);
+}
+
+body:not(#lg) .tooltip-wrapper .tooltip-status.status-maintenance {
+  color: var(--lg-maintenance-ink);
+}
+
+/* A phone draws less: a lighter blur, smaller corners. */
+@media (max-width: 40rem) {
+  :root {
+    --lg-blur: 16px;
+    --lg-radius: 1rem;
+    --lg-radius-inner: 0.625rem;
+  }
+
+  #app .title-flex {
+    font-size: 1.625rem;
+  }
+
+  #app .overall-status {
+    font-size: 1.125rem;
+  }
+}
+
+/* Where backdrop-filter is missing, or less transparency is asked for, each
+   pane is near opaque, so its text never sits on an unblurred field. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #app .shadow-box,
+  #app .refresh-info {
+    background: var(--lg-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  #app .shadow-box,
+  #app .refresh-info,
+  body:not(#lg) .tooltip-wrapper .tooltip-content {
+    background: var(--lg-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body::before,
+  body::after {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  body {
+    --lg-edge: rgb(28 22 52 / 0.5);
+    --lg-text-dim: rgb(28 22 52);
+  }
+
+  body.dark {
+    --lg-edge: rgb(255 255 255 / 0.5);
+    --lg-text-dim: rgb(246 244 255);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
+  }
+
+  #app .monitor-list .item {
+    transition: none;
+  }
+}

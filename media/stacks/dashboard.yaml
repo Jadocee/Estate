@@ -10,11 +10,11 @@ services:
     # Upstream's image with every address its code gives jsDelivr moved to
     # /icons/ on its own origin, and the boards' icons served from there
     # (images/homarr). The tag is the upstream release it is built from: move
-    # the two together. Compose never pulls it by this name: make build and
+    # the two together. Nothing pulls it by this name: make build and
     # setup's stack step take it from the estate's registry where CI built it
     # from these files, or build it (../tools/images.sh), in seconds when
     # nothing changed.
-    image: media-homarr:v2.14.0
+    image: media-homarr:v2.15.0
     build:
       context: ../images/homarr
       args:
@@ -23,7 +23,7 @@ services:
     container_name: media-homarr
     profiles: [homarr]
     # Its entrypoint starts as root, gives PUID /appdata and nginx's paths,
-    # then drops to PUID with setpriv (scripts/entrypoint.sh at v2.14.0).
+    # then drops to PUID with setpriv (scripts/entrypoint.sh at v2.15.0).
     cap_drop:
       - ALL
     cap_add:
@@ -57,7 +57,7 @@ services:
       # v2.7.0 Homarr's own cache is on unless this is false: it asks DNS
       # before /etc/hosts, so before extra_hosts below, and keeps an address
       # five minutes at least, past a recreated service's new one
-      # (packages/core/src/infrastructure/dns at v2.14.0).
+      # (packages/core/src/infrastructure/dns at v2.15.0).
       ENABLE_DNS_CACHING: "false"
       LOG_LEVEL: info
     volumes:
@@ -65,16 +65,41 @@ services:
     ports:
       - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:7575:7575
     # Ingress has no DNS path out, so Authentik's name is pinned to the Pi,
-    # where AdGuard's *.DOMAIN rewrite would send it anyway.
+    # where AdGuard's *.DOMAIN rewrite would send it anyway. Then media_apps'
+    # names, the list stacks/vpn.yaml explains.
     extra_hosts:
       - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for
-      # Homarr's single sign-on: its code exchange with Authentik on the Pi's
-      # 443 - can never fall to another container.
+      # Homarr's single sign-on (its code exchange with Authentik on the Pi's
+      # 443) can never fall to another container.
       ingress:
         ipv4_address: 172.30.2.75
-      apps: {}
+      apps:
+        ipv4_address: 172.30.3.19
     # Node asks, as the image's own healthcheck does: from v2.11 Homarr is
     # built on Debian without curl, and wget came back only at v2.12.0, for
     # checks written against the Alpine image (Dockerfile at v2.12.0).

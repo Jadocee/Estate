@@ -1,7 +1,6 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
 
-.PHONY: help setup packages reload validate run status logs pull smoke firewall firewall-check proxmox-firewall
+.PHONY: help setup purge reinstall packages reload validate run status logs pull smoke firewall firewall-check proxmox-firewall
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -9,7 +8,7 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env or checkout: host, firewall, image, timers
@@ -34,8 +33,8 @@ logs: ## Renovate's last run, whole
 	@sudo journalctl -u renovate-run.service -o cat --no-pager \
 	  _SYSTEMD_INVOCATION_ID="$$(systemctl show -p InvocationID --value renovate-run.service)"
 
-pull: ## Pull Renovate's image as compose.yaml pins it
-	$(COMPOSE) --profile job pull
+pull: ## Pull Renovate's image as compose.yaml pins it, as the account renovate
+	@./scripts/setup.sh --only pull
 
 smoke: ## Prove the VM is ready for its next run
 	@sudo ./scripts/smoke.sh
@@ -48,3 +47,12 @@ firewall-check: ## Compare the firewall loaded now and at the next boot with wha
 
 proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/pve/firewall/<vmid>.fw
 	@./scripts/proxmox-firewall.sh
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh). Renovate's cache goes, and
+# the next run fills it again.
+purge: ## Stop, then remove what the install made, keeping .env (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Purge, then install again from nothing (YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(YES)),--yes)

@@ -13,7 +13,7 @@
 # step at the end of backup.sh, for three reasons that all bite:
 #
 #   - A failed push inside backup.sh fails media-backup.service, and alert.sh
-#     would then report "media-backup.service failed / newest backup: 0h old" -
+#     would then report "media-backup.service failed / newest backup: 0h old",
 #     a contradiction the operator has to untangle before they can act. As
 #     separate units the two failures say different things: the backup exists,
 #     the copy off the VM did not happen.
@@ -94,7 +94,7 @@ fi
 # Under /run, at 0700, where only root can make anything, as backup_lock's.
 LOCK_DIR=/run/selfhost-media
 install -d -m 0700 "${LOCK_DIR}" 2>/dev/null ||
-  { echo "Cannot create ${LOCK_DIR} as $(id -un) - run with sudo (make backup-push does)." >&2; exit 1; }
+  { echo "Cannot create ${LOCK_DIR} as $(id -un): run with sudo (make backup-push does)." >&2; exit 1; }
 exec 9>"${LOCK_DIR}/push.lock"
 flock -n 9 || { echo "Another push is running. Try again once it has finished." >&2; exit 1; }
 find "${DEST}" -mindepth 1 -maxdepth 1 -type f -name '.push-*.age' -delete

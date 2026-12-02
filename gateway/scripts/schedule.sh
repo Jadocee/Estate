@@ -7,10 +7,10 @@
 # the off-box heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's
 # weekly list when GEO_ALLOW is.
 #
-# All of it runs outside Docker because it has to. Rotating Traefik's access log
-# needs a USR1 signal to the container, which the socket proxy refuses by design
-# (POST=0). Pruning the archive needs the volume's real path, and a backup that
-# depends on the stack being healthy is no use when it is not.
+# All of it runs outside the stack because it has to. Rotating Traefik's access
+# log needs a USR1 signal to the container, which the socket proxy refuses by
+# design (POST=0). Pruning the archive needs the volume's real path, and a
+# backup that depends on the stack being healthy is no use when it is not.
 set -euo pipefail
 # Every unit below is written by a redirection and read by root's systemd, so
 # a new one takes this process's umask, and a caller's 000 would leave it
@@ -26,6 +26,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the Pi was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 : "${LOG_RETENTION_DAYS:=14}"
 : "${BACKUP_DEST:=/srv/backup/gateway}"
 
@@ -37,7 +43,7 @@ command -v logrotate >/dev/null ||
   { echo "Install dig first, which the heartbeat asks AdGuard with: apt install bind9-dnsutils" >&2; exit 1; }
 
 for vol in gw_traefik_logs gw_logs_archive; do
-  docker volume inspect "${vol}" >/dev/null 2>&1 ||
+  pm volume exists "${vol}" 2>/dev/null ||
     { echo "Volume ${vol} does not exist: run scripts/host-prep.sh first." >&2; exit 1; }
 done
 
@@ -85,15 +91,15 @@ ${TRAEFIK_LOGS}/access.log {
         # container IS running, Traefik keeps writing to the rotated inode and
         # every HTTP detection stops, so that case is logged rather than
         # discarded. A container that is simply absent is not an error.
-        # Each docker call is bounded: logrotate runs this synchronously and
-        # saves its state only at the end, so a wedged daemon would otherwise
+        # Each podman call is bounded: logrotate runs this synchronously and
+        # saves its state only at the end, so a wedged podman would otherwise
         # stop every later log on the host from rotating.
-        running=\$(/usr/bin/timeout 20 /usr/bin/docker inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
+        running=\$(/usr/bin/timeout 20 /usr/bin/podman inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
         if [ \$? -eq 124 ]; then
             logger -t gateway-logrotate -p daemon.err \
-                "docker did not answer within 20 s; Traefik is still writing to the rotated file"
+                "podman did not answer within 20 s; Traefik is still writing to the rotated file"
         elif [ "\${running}" = true ]; then
-            /usr/bin/timeout 20 /usr/bin/docker kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
+            /usr/bin/timeout 20 /usr/bin/podman kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
                 logger -t gateway-logrotate -p daemon.err \
                     "USR1 to gw-traefik failed or timed out; Traefik is still writing to the rotated file"
         fi
@@ -116,12 +122,12 @@ ExecStart=/usr/bin/find ${ARCHIVE} -mindepth 1 -maxdepth 1 -type d -mtime +${LOG
 TimeoutStartSec=10min
 PRUNE
 
-cat >/etc/systemd/system/gateway-log-prune.timer <<'TIMER'
+cat >/etc/systemd/system/gateway-log-prune.timer <<TIMER
 [Unit]
 Description=Daily prune of the gateway log archive
 
 [Timer]
-OnCalendar=daily
+OnCalendar=daily ${TZ}
 Persistent=true
 RandomizedDelaySec=1h
 
@@ -144,8 +150,7 @@ systemctl enable --now gateway-log-prune.timer
 cat >/etc/systemd/system/gateway-crowdsec-summary.service <<CSSUMMARY
 [Unit]
 Description=Summarise CrowdSec for the admin dashboard's Security group
-Requires=docker.service
-After=docker.service
+After=gateway.target
 
 [Service]
 Type=oneshot
@@ -154,12 +159,12 @@ Nice=10
 TimeoutStartSec=3min
 CSSUMMARY
 
-cat >/etc/systemd/system/gateway-crowdsec-summary.timer <<'CSSUMMARYTIMER'
+cat >/etc/systemd/system/gateway-crowdsec-summary.timer <<CSSUMMARYTIMER
 [Unit]
 Description=Two-minute summary of CrowdSec for the admin dashboard
 
 [Timer]
-OnCalendar=*:0/2:30
+OnCalendar=*:0/2:30 ${TZ}
 AccuracySec=1s
 Persistent=false
 
@@ -170,6 +175,48 @@ CSSUMMARYTIMER
 systemctl daemon-reload
 systemctl enable --now gateway-crowdsec-summary.timer
 systemctl start --no-block gateway-crowdsec-summary.service
+
+# CrowdSec's own upkeep (scripts/crowdsec-setup.sh --hub): the hub's index and
+# every item installed moved to the hub's newest, and a reload when one moved,
+# which the entrypoint does only at a start, so new virtual patches arrive
+# between restarts too. The same run registers again with the Central API
+# where a first start without egress left no credentials, puts the console
+# options it keeps off back off, and the allowlist back to .env. It fails,
+# which alerts, while the hub or the Central API does not answer, and alert.sh
+# holds the first failure: one morning's outage upstream is not the Pi's.
+# Daily, ahead of the smoke test, which then checks what it left.
+cat >/etc/systemd/system/gateway-crowdsec-hub.service <<CSHUB
+[Unit]
+Description=Keep CrowdSec's hub items current and its own state as declared
+After=gateway.target network-online.target
+Wants=network-online.target
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/crowdsec-setup.sh --hub
+${CLEARCOUNT}
+${KUMAPUSH}
+Nice=10
+TimeoutStartSec=20min
+CSHUB
+
+cat >/etc/systemd/system/gateway-crowdsec-hub.timer <<CSHUBTIMER
+[Unit]
+Description=Daily upkeep of CrowdSec's hub
+
+[Timer]
+OnCalendar=*-*-* 05:15:00 ${TZ}
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target
+CSHUBTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-crowdsec-hub.timer
 
 # The admin dashboard's Updates group: the pins with a release at least three
 # days old, from each checkout's own check-tags.sh, as the file Homepage serves
@@ -194,8 +241,7 @@ done
 cat >/etc/systemd/system/gateway-updates-summary.service <<UPSUMMARY
 [Unit]
 Description=Summarise the pins with an update at least three days old for the admin dashboard
-Requires=docker.service
-After=docker.service network-online.target
+After=gateway.target network-online.target
 Wants=network-online.target
 
 [Service]
@@ -206,12 +252,12 @@ Nice=10
 TimeoutStartSec=15min
 UPSUMMARY
 
-cat >/etc/systemd/system/gateway-updates-summary.timer <<'UPSUMMARYTIMER'
+cat >/etc/systemd/system/gateway-updates-summary.timer <<UPSUMMARYTIMER
 [Unit]
 Description=Six-hourly summary of the pins for the admin dashboard
 
 [Timer]
-OnCalendar=00/6:10
+OnCalendar=00/6:10 ${TZ}
 RandomizedDelaySec=20min
 Persistent=true
 
@@ -228,8 +274,7 @@ systemctl start --no-block gateway-updates-summary.service
 cat >/etc/systemd/system/gateway-backup.service <<BACKUP
 [Unit]
 Description=Snapshot gateway volumes and the Authentik database
-Requires=docker.service
-After=docker.service
+After=gateway.target
 ${ONFAILURE}
 
 [Service]
@@ -243,12 +288,12 @@ ${KUMAPUSH}
 TimeoutStartSec=45min
 BACKUP
 
-cat >/etc/systemd/system/gateway-backup.timer <<'BACKUPTIMER'
+cat >/etc/systemd/system/gateway-backup.timer <<BACKUPTIMER
 [Unit]
 Description=Nightly gateway backup
 
 [Timer]
-OnCalendar=*-*-* 03:00:00
+OnCalendar=*-*-* 03:00:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=15m
 
@@ -264,8 +309,7 @@ systemctl enable --now gateway-backup.timer
 cat >/etc/systemd/system/gateway-restore-drill.service <<DRILL
 [Unit]
 Description=Verify the newest gateway backup can be restored
-Requires=docker.service
-After=docker.service gateway-backup.service
+After=gateway.target gateway-backup.service
 ${ONFAILURE}
 
 [Service]
@@ -277,12 +321,12 @@ ${KUMAPUSH}
 TimeoutStartSec=45min
 DRILL
 
-cat >/etc/systemd/system/gateway-restore-drill.timer <<'DRILLTIMER'
+cat >/etc/systemd/system/gateway-restore-drill.timer <<DRILLTIMER
 [Unit]
 Description=Weekly gateway restore drill
 
 [Timer]
-OnCalendar=Sun 04:00
+OnCalendar=Sun 04:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=30m
 
@@ -303,8 +347,7 @@ systemctl enable --now gateway-restore-drill.timer
 cat >/etc/systemd/system/gateway-smoke.service <<SMOKE
 [Unit]
 Description=Prove the running gateway deployment still works
-Requires=docker.service
-After=docker.service network-online.target
+After=gateway.target network-online.target
 Wants=network-online.target
 ${ONFAILURE}
 
@@ -317,12 +360,12 @@ ${KUMAPUSH}
 TimeoutStartSec=15min
 SMOKE
 
-cat >/etc/systemd/system/gateway-smoke.timer <<'SMOKETIMER'
+cat >/etc/systemd/system/gateway-smoke.timer <<SMOKETIMER
 [Unit]
 Description=Daily gateway smoke test
 
 [Timer]
-OnCalendar=*-*-* 07:30:00
+OnCalendar=*-*-* 07:30:00 ${TZ}
 Persistent=false
 RandomizedDelaySec=20m
 
@@ -395,12 +438,12 @@ ${KUMAPUSH}
 TimeoutStartSec=2h
 PUSH
 
-  cat >/etc/systemd/system/gateway-backup-push.timer <<'PUSHTIMER'
+  cat >/etc/systemd/system/gateway-backup-push.timer <<PUSHTIMER
 [Unit]
 Description=Nightly off-box copy of the gateway backup
 
 [Timer]
-OnCalendar=*-*-* 03:45:00
+OnCalendar=*-*-* 03:45:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=20m
 
@@ -435,12 +478,12 @@ ${KUMAPUSH}
 TimeoutStartSec=1h
 VERIFY
 
-  cat >/etc/systemd/system/gateway-offbox-verify.timer <<'VERIFYTIMER'
+  cat >/etc/systemd/system/gateway-offbox-verify.timer <<VERIFYTIMER
 [Unit]
 Description=Twice-monthly read-back of the gateway backup's off-box copy
 
 [Timer]
-OnCalendar=*-*-01,15 10:20:00
+OnCalendar=*-*-01,15 10:20:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=20m
 
@@ -486,8 +529,8 @@ if [[ -n "${STANDBY_LAN_IP:-}" && -n "${ADGUARD_USER:-}" && -n "${ADGUARD_PASSWO
   cat >/etc/systemd/system/gateway-standby-sync.service <<SYNC
 [Unit]
 Description=Mirror this AdGuard's settings to the standby resolver, and verify them
-Wants=network-online.target docker.service
-After=network-online.target docker.service
+Wants=network-online.target
+After=network-online.target gateway.target
 ${ONFAILURE}
 
 [Service]
@@ -496,18 +539,18 @@ WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/standby-sync.sh
 ${CLEARCOUNT}
 ${KUMAPUSH}
-ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/docker rm -f gw-adguardhome-sync
+ExecStopPost=-/usr/bin/flock -n /var/lib/gateway-standby-sync/lock /usr/bin/podman rm -f gw-adguardhome-sync
 # Bounded by two AdGuards and the LAN between them. The tool's own requests time
 # out at 30 s, so this is reached only by something wedged.
 TimeoutStartSec=5min
 SYNC
 
-  cat >/etc/systemd/system/gateway-standby-sync.timer <<'SYNCTIMER'
+  cat >/etc/systemd/system/gateway-standby-sync.timer <<SYNCTIMER
 [Unit]
 Description=Mirror this AdGuard to the standby every 15 minutes
 
 [Timer]
-OnCalendar=*:07/15
+OnCalendar=*:07/15 ${TZ}
 Persistent=false
 
 [Install]
@@ -536,7 +579,7 @@ fi
 # five minutes that says this Pi is healthy, or what is wrong, so that silence
 # from it is an alert raised outside the house. Its success report is that
 # ping, which the check misses when it stops, so it reports nothing to Uptime
-# Kuma, which it judges. No Requires= or After= on docker: a Docker that is
+# Kuma, which it judges. No Requires= or After= on the stack: a stack that is
 # down is one of the things the ping reports, and a unit that waited on it
 # would fail as a dependency and send nothing. On the hour's fives, clear of
 # the standby sync's :07, :22, :37 and :52.
@@ -560,12 +603,12 @@ ${CLEARCOUNT}
 TimeoutStartSec=3min
 HEARTBEAT
 
-  cat >/etc/systemd/system/gateway-heartbeat.timer <<'HEARTBEATTIMER'
+  cat >/etc/systemd/system/gateway-heartbeat.timer <<HEARTBEATTIMER
 [Unit]
 Description=Five-minute heartbeat to HEARTBEAT_URL
 
 [Timer]
-OnCalendar=*:0/5
+OnCalendar=*:0/5 ${TZ}
 Persistent=false
 
 [Install]
@@ -638,12 +681,12 @@ ${KUMAPUSH}
 TimeoutStartSec=20min
 GEO
 
-  cat >/etc/systemd/system/gateway-geo.timer <<'GEOTIMER'
+  cat >/etc/systemd/system/gateway-geo.timer <<GEOTIMER
 [Unit]
 Description=Weekly refresh of the WireGuard geoblock's country list
 
 [Timer]
-OnCalendar=Mon *-*-* 04:40:00
+OnCalendar=Mon *-*-* 04:40:00 ${TZ}
 Persistent=true
 RandomizedDelaySec=30m
 
@@ -680,9 +723,9 @@ if [[ -n "${ALERT_URL:-}" ]]; then
   cat >/etc/systemd/system/gateway-alert@.service <<ALERT
 [Unit]
 Description=Report that %i failed
-# No Requires=docker.service: the most common thing this has to report is that
-# Docker is broken, and an alert that depends on its own subject cannot report
-# on it.
+# No Requires= on the stack: the most common thing this has to report is that
+# the stack is broken, and an alert that depends on its own subject cannot
+# report on it.
 Wants=network-online.target
 After=network-online.target
 # The handler is the one unit whose own start limit could silence this path.
@@ -715,6 +758,7 @@ Installed:
   gateway-health.timer                  every 5 minutes: disks, memory, PIDs, temperature (HEALTH_*)
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
+  gateway-crowdsec-hub.timer            daily at 05:15: CrowdSec's hub items, Central API, console options and allowlist
   gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00
@@ -726,5 +770,6 @@ Installed:
 Archive:  ${ARCHIVE}
 Backups:  ${BACKUP_DEST}
 Schedules:  systemctl list-timers 'gateway-*'
+Times:      in ${TZ}, named in each timer, and list-timers shows them in this host's zone
 Failures:   systemctl list-units --failed 'gateway-*'
 SUMMARY

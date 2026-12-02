@@ -1,8 +1,8 @@
 # Who reaches what, declared here rather than clicked together in Authentik's
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
-# and the OpenID clients Jellyfin's SSO plugin, Homarr and the personal VM's
-# Actual, Ghostfolio, Wallos and linkding sign in through.
+# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
+# VM's Actual, Ghostfolio, Wallos and linkding sign in through.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -268,6 +268,34 @@ entries:
       attrs: {order: 0}
 
     - model: authentik_providers_proxy.proxyprovider
+      id: provider-sabnzbd
+      identifiers: {name: SABnzbd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://sabnzbd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-sabnzbd
+      identifiers: {slug: sabnzbd}
+      attrs: {name: SABnzbd, group: Media, provider: !KeyOf provider-sabnzbd}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-sabnzbd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-slskd
+      identifiers: {name: slskd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://slskd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-slskd
+      identifiers: {slug: slskd}
+      attrs: {name: slskd, group: Media, provider: !KeyOf provider-slskd}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-slskd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
       id: provider-autobrr
       identifiers: {name: autobrr}
       attrs:
@@ -335,20 +363,6 @@ entries:
       attrs: {name: Profilarr, group: Media, provider: !KeyOf provider-profilarr}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-profilarr, group: !KeyOf gateway-admins}
-      attrs: {order: 0}
-
-    - model: authentik_providers_proxy.proxyprovider
-      id: provider-qui
-      identifiers: {name: qui}
-      attrs:
-        <<: *forward-auth
-        external_host: !Format [https://qui.%s, !Context domain]
-    - model: authentik_core.application
-      id: app-qui
-      identifiers: {slug: qui}
-      attrs: {name: qui, group: Media, provider: !KeyOf provider-qui}
-    - model: authentik_policies.policybinding
-      identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
   dmz:
@@ -481,6 +495,48 @@ entries:
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-homarr, group: !KeyOf gateway-admins}
       attrs: {order: 1}
+
+  qui:
+    # Until 2026-12-01 qui had a route of its own, qui.DOMAIN, behind this
+    # forward-auth provider. It answers qbit.DOMAIN now, as qBittorrent's
+    # frontend, behind qBittorrent's provider. Gone first, it frees its name
+    # for the client below, and its application, slug qui, which the client
+    # holds from here. Where it never existed, this does nothing.
+    - model: authentik_providers_proxy.proxyprovider
+      identifiers: {name: qui}
+      state: absent
+    # The client the media repository's qui signs in through: its
+    # QUI_SSO_CLIENT_ID is this client_id, and its secret this secret. qui
+    # keeps one account, which whoever this client lets through signs in as,
+    # so it admits gateway-admins alone, as qbit.DOMAIN's forward auth does.
+    # Upstream's profile scope, and no e-mail: qui asks for one, and
+    # Authentik sends only the scopes a client maps.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-qui
+      identifiers: {name: qui}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: qui
+        client_secret: !Env QUI_OIDC_CLIENT_SECRET
+        # qui exchanges one code per sign-in, with PKCE, and keeps its own
+        # session.
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://qbit.%s/api/auth/oidc/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    # Hidden from the library, where qBittorrent's tile opens qui already.
+    - model: authentik_core.application
+      id: app-qui
+      identifiers: {slug: qui}
+      attrs: {name: qui, group: Media, provider: !KeyOf provider-qui, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
 
   apps:
     # Until 2026-10-09 apps.DOMAIN was the apps VM's placeholder route, on
@@ -663,6 +719,16 @@ entries:
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-actual, group: !KeyOf personal}
       attrs: {order: 0}
+    # actual-bot, the name the personal VM's household job holds in Actual,
+    # kept by an account no one can sign in as. Actual signs in whoever
+    # Authentik names actual-bot as the job, which opens both partners'
+    # budgets, and the invitation flow lets a guest choose their username: so
+    # long as this account holds the name, no one can enrol under it or be
+    # given it (personal/docs/06-household.md, section 3). It was the job's
+    # own account until 2026-12-01, which this deactivates where it remains.
+    - model: authentik_core.user
+      identifiers: {username: actual-bot}
+      attrs: {name: Kept for the household job, is_active: false}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-wealth
@@ -820,6 +886,23 @@ entries:
       identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
       attrs: {order: 0}
 
+    # Inbox Zero signs in through Google, the same consent that grants the
+    # mailbox, and admits the addresses the personal VM's .env lists: forward
+    # auth, bound to personal alone, stands in front of that.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-inbox
+      identifiers: {name: Inbox Zero}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://inbox.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-inbox
+      identifiers: {slug: inbox}
+      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
+      attrs: {order: 0}
+
   outpost:
     # authentik_host is where the outpost sends a browser to sign in. Empty,
     # the embedded one sends it to http://localhost. Both attributes are
@@ -844,12 +927,13 @@ entries:
           - !KeyOf provider-bazarr
           - !KeyOf provider-lidarr
           - !KeyOf provider-bookshelf
+          - !KeyOf provider-sabnzbd
+          - !KeyOf provider-slskd
           - !KeyOf provider-autobrr
           - !KeyOf provider-iptv
           - !KeyOf provider-stats
           - !KeyOf provider-tdarr
           - !KeyOf provider-profilarr
-          - !KeyOf provider-qui
           - !KeyOf provider-mediahub
           - !KeyOf provider-api
           - !KeyOf provider-search
@@ -865,3 +949,4 @@ entries:
           - !KeyOf provider-links
           - !KeyOf provider-people
           - !KeyOf provider-gym
+          - !KeyOf provider-inbox

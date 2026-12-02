@@ -1,8 +1,12 @@
 #!/usr/sbin/nft -f
 
-# Replaces its own table and nothing else. Docker keeps its rules in tables of
-# its own, which `nft flush ruleset` would empty too, so this file is applied
-# only by scripts/firewall.sh.
+# Replaces its own table and nothing else, so this file is applied only by
+# scripts/firewall.sh. The stack runs rootless, as the account PUID names:
+# its bridges are in that account's network namespace, where apps-netns.nft
+# polices them, and on this VM its containers are the account's own sockets,
+# pasta's for what they start and rootlessport's for what they publish. So
+# here the input chain admits the Pi to the published ports, nothing is
+# forwarded, and the output chain holds the account to the web.
 
 table inet apps
 delete table inet apps
@@ -52,97 +56,48 @@ table inet apps {
                   echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
     udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
 
-    # Host services only. A published container port never arrives here:
-    # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
-    # is where the stack's own ports are guarded. Containers reach no host
-    # service either. Nothing in the stack needs one.
     iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
+
+    # Into the stack. Each published port is the account's own listener on
+    # VM_APPS_HOST, which relays it into the container, and the Pi is the
+    # only source admitted to any of them: that is what makes the gateway's
+    # forward authentication a gate rather than a detour, and it matters
+    # more here than on the media VM, since most of these apps have no
+    # sign-in of their own. The ports are the stacks' (APPS_PORTS, from
+    # lib.sh's published_ports), so one published later is admitted at the
+    # next make reload and refused until then. The Pi also stands for every
+    # WireGuard peer, which wg-easy masquerades to PI_LAN_IP.
+    iifname "${LAN_IF}" ip saddr @pi ip daddr ${VM_APPS_HOST} tcp dport { ${APPS_PORTS} } accept comment "Traefik on the Pi"
 
     limit rate 5/minute log prefix "apps-input-drop " level info
     counter comment "dropped-input"
   }
 
   chain forward {
-    # Ahead of Docker's own rules, so a drop here is final and an accept only
-    # hands the packet on to them: this table narrows what Docker allows and
-    # never widens it.
-    type filter hook forward priority filter - 10; policy accept;
+    # Nothing on this VM routes: the stack's bridges are in its account's
+    # network namespace, and leave it through pasta, as that account's
+    # sockets.
+    type filter hook forward priority filter; policy drop;
+    counter comment "nothing is forwarded on this VM"
+  }
 
+  chain output {
+    # The account the stack runs as, by its UID: what its containers start,
+    # through pasta, and its pulls and builds. DNS reaches the resolvers and
+    # no other LAN host, nothing reaches home, and the internet is the web,
+    # HTTP, HTTPS and HTTP/3, over IPv4. Nothing here speaks anything else,
+    # so a compromised container cannot send mail, open SSH or tunnel out on
+    # another port, and a page watched on another port is out of reach. The
+    # namespace's table narrows each network further. Every other account's
+    # traffic passes as before.
+    type filter hook output priority filter; policy accept;
     ct state established,related accept
-    ct state invalid drop
-
-    # Into the stack. A connection to a published port has been DNAT'd by the
-    # time it arrives, and the Pi is the only source admitted to any of them:
-    # that is what makes the gateway's forward authentication a gate rather
-    # than a detour, and it matters more here than on the media VM, since
-    # most of these apps have no sign-in of their own. There is no port list
-    # to keep in step: a port published later is refused the same way. The
-    # Pi also stands for every WireGuard peer, which wg-easy masquerades to
-    # PI_LAN_IP.
-    iifname "${LAN_IF}" ct status dnat ip saddr @pi accept comment "Traefik on the Pi"
-    iifname "${LAN_IF}" counter drop comment "nothing else from the LAN reaches a container"
-
-    # No container talks to another: each answers the Pi and nothing else.
-    # On its own network Docker drops this too, as each is created with
-    # inter-container communication off (APPS_NETWORKS in scripts/lib.sh).
-    # This is the second lock, here where a network recreated without the
-    # option still meets it. Traffic between two ports of one bridge reaches
-    # this hook only through br_netfilter, with
-    # net.bridge.bridge-nf-call-iptables at 1, as Docker's own rule needs it
-    # too. Between the two networks, the way left is a published port: a
-    # container asking for VM_APPS_HOST:8084 is DNAT'd like the Pi, then
-    # forwarded from one bridge to the other, never through LAN_IF, so the
-    # rules below would not see it. A result naming that address as an image
-    # would have SearXNG's image proxy fetch PrivateBin that way.
-    iifname "apps-direct" oifname "apps-direct" counter drop comment "no container reaches another on apps-direct"
-    iifname "apps-ingress" oifname "apps-ingress" counter drop comment "no container reaches another on apps-ingress"
-    iifname "apps-direct" oifname "apps-ingress" counter drop comment "no container reaches one on the other network"
-    iifname "apps-ingress" oifname "apps-direct" counter drop comment "no container reaches one on the other network"
-
-    # Direct egress is the web and never the LAN. SearXNG's image proxy
-    # fetches whatever image URL a search result names, following redirects,
-    # and checks none of them for a private address. changedetection.io
-    # fetches whatever page a member asks it to watch. 0.70.4 checks the
-    # address the watch names and each redirect before it connects
-    # (content_fetchers/requests.py), but it looks the name up again to
-    # connect, and its next release may check less. This is the check that
-    # holds whatever a DNS answer, a parser or a release does. So nothing on
-    # direct reaches the router at its LAN address, the NAS or Proxmox. The
-    # router's own public address is public to this set, as to Proxmox's:
-    # what refuses the VM there is the router's admin interface, which
-    # answers ADMIN_SUBNET alone (the gateway's docs/05-router.md, section
-    # 11). DNS reaches the resolvers and no other LAN host. The web is HTTP,
-    # HTTPS and HTTP/3: nothing here speaks anything else, so a compromised
-    # container cannot send mail, open SSH or tunnel out on another port, and
-    # a page watched on another port is out of reach.
-    iifname "apps-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
-    iifname "apps-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
-    iifname "apps-direct" oifname "${LAN_IF}" tcp dport { 80, 443 } accept comment "the web"
-    iifname "apps-direct" oifname "${LAN_IF}" udp dport 443 accept comment "the web over HTTP/3"
-    iifname "apps-direct" oifname "${LAN_IF}" counter drop comment "direct egress is the web only"
-
-    # Ingress starts nothing: it exists so a container can publish a port,
-    # and every tool on it runs in the browser.
-    iifname "apps-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing"
-
-    # Docker's default bridge, where an ad hoc `docker run` lands to
-    # troubleshoot and `docker build` runs each step, is held to direct's
-    # rule: DNS to the resolvers, then the internet and never home, and no
-    # other container, so no published port either. It is not narrowed to the
-    # web as direct is: a build fetches from wherever its steps name, and a
-    # troubleshooting container may be there to test another port. A build
-    # step runs whatever a package's install script says, which would
-    # otherwise reach the router, the NAS and every app here past the
-    # gateway's sign-in.
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for an ad hoc docker run or a build"
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 egress is internet only"
-    iifname "docker0" oifname "${LAN_IF}" accept comment "an ad hoc docker run or a build, to the internet"
-    iifname "docker0" counter drop comment "docker0 reaches no container"
-
-    # Named, not br-*. A bridge Docker made for an undeclared network: a
-    # Compose default network, a hand-made one: sends nothing, and neither it
-    # nor docker0 receives anything new but the Pi's, accepted above.
-    iifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
-    oifname != { "${LAN_IF}", "apps-direct", "apps-ingress" } counter drop comment "an undeclared bridge"
+    meta skuid != ${PUID} accept
+    oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the resolvers"
+    meta nfproto ipv6 counter drop comment "the account has no IPv6"
+    ip daddr @private counter drop comment "the account's egress is internet only"
+    tcp dport { 80, 443 } accept comment "the web, and every pull and build"
+    udp dport 443 accept comment "the web over HTTP/3"
+    counter drop comment "the account reaches the web and nothing else"
   }
 }

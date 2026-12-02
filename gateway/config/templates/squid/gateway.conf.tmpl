@@ -6,13 +6,13 @@ acl containers src ${DOCKER_SUBNET}
 
 # Squid sits on gw_edge, the network Traefik and every routed service share, so
 # it can reach containers directly by address. Not by name, since
-# dns_nameservers below replaces Docker's resolver. Without this deny, a LAN
-# client could proxy to gw-dozzle's or authentik-server's address and arrive
-# behind the Traefik chain that is supposed to authenticate them. This proxy
-# exists to cache packages from the internet. Private destinations are never
-# its job. Each VM's Proxmox firewall, as media/, apps/ and
-# personal/ print it, grants that VM 3128 on the strength of this
-# deny, and nothing else of the house.
+# dns_nameservers below replaces the resolvers Podman gives the container.
+# Without this deny, a LAN client could proxy to gw-dozzle's or
+# authentik-server's address and arrive behind the Traefik chain that is
+# supposed to authenticate them. This proxy exists to cache packages from the
+# internet. Private destinations are never its job. Each VM's Proxmox firewall,
+# as media/, apps/ and personal/ print it, grants that VM 3128 on the strength
+# of this deny, and nothing else of the house.
 acl internal_dst dst ${DOCKER_SUBNET}
 acl internal_dst dst ${LAN_SUBNET}
 acl internal_dst dst ${WG_SUBNET}
@@ -33,8 +33,9 @@ dns_nameservers ${PI_LAN_IP}
 # The image sets this in /etc/squid/conf.d/rock.conf, which stacks/access.yaml
 # hides by mounting squid-conf OVER /etc/squid/conf.d rather than into it, so it
 # is restated here. Without it Squid sizes its descriptor table from the
-# container's RLIMIT_NOFILE soft limit, which Docker commonly sets to 1048576,
-# and allocates a callback table entry for every one of them on a 4 GB Pi.
+# container's RLIMIT_NOFILE soft limit, which the engine commonly sets to
+# 1048576, and allocates a callback table entry for every one of them on a 4 GB
+# Pi.
 #
 # The directory-level mount is deliberate and load-bearing: mounting a single
 # file instead would restore the image's own debian.conf, whose
@@ -84,10 +85,11 @@ pinger_enable off
 # next start.
 shutdown_lifetime 3 seconds
 
-# Logging is left at the package default, which writes to /var/log/squid/.
-# That file is what the image's entrypoint tails into Pebble, and on to
-# `docker logs`, with PEBBLE_VERBOSE set, and what cache-report.sh reads, so
-# pointing access_log at /dev/stdout would leave the report nothing to read. In the 26.04 rock Squid
-# starts as _daemon_ and never changes identity. In the 24.04 image it started
-# as root and dropped to `proxy` before opening its logs (main.cc:1110 before
-# 1171), so /dev/stdout, a root-owned pipe, was a fatalf() and a crash loop.
+# Logging is left at the package default, which writes to /var/log/squid/. That
+# file is what the image's entrypoint tails into Pebble, and on to the
+# container's log, with PEBBLE_VERBOSE set, and what cache-report.sh reads, so
+# pointing access_log at /dev/stdout would leave the report nothing to read. In
+# the 26.04 rock Squid starts as _daemon_ and never changes identity. In the
+# 24.04 image it started as root and dropped to `proxy` before opening its logs
+# (main.cc:1110 before 1171), so /dev/stdout, a root-owned pipe, was a fatalf()
+# and a crash loop.

@@ -2,7 +2,7 @@
 
 The stack runs in a VM on the Proxmox host, not in a container on it and not
 on the host itself. The VM has its own kernel, so its nftables table and its
-Docker daemon are its own: a mistake in either cannot touch the hypervisor or
+containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_PERSONAL_HOST` that answers the Pi alone") is literally true of it. It
 is a VM of its own, too, rather than more containers on the media or apps
@@ -28,7 +28,7 @@ gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through to this VM, so it needs neither. They are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
 | CPU (CPU) | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments (a first start's migrations, the household job's run every fifteen minutes, the nightly backup) are short |
-| Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Docker, the page cache the three databases read through, and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB |
+| Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Podman, the page cache the three databases read through, and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB. Inbox Zero, under the profile `inbox`, adds about 0.6 GiB idle, measured on 2026-12-01: its server 491 MiB, its Postgres 55 MiB, and its Valkey, bridge and relay 44 MiB between them, and more while a model's answers are parsed. With it on, give the VM 4 GiB and a 3 GiB floor where the host's budget allows, or keep 3 GiB with less page cache for the databases |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, 5.3 GB with the household job's, `CONFIG_ROOT`, 222 MB after a first start, and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, the VM's address shown in the web UI, and the couple's apps back after the host restarts |
@@ -51,7 +51,7 @@ systemctl start qemu-guest-agent
 ```
 
 Those clone the repository and run `make setup`, whose first step installs
-the rest, Docker included (docs/02-install.md, section 1).
+the rest, Podman included (docs/02-install.md, section 1).
 
 Give the VM a fixed address: `VM_PERSONAL_HOST`, `192.168.0.23` in the
 examples. The gateway expects it there (its `.env` carries the same value),
@@ -80,7 +80,7 @@ that marks a lease.
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
 for both families where the kernel has IPv6, and from 5.10.2 its start
-script moves it to IPv4 alone where it has none (`startup.sh` at 5.11.3).
+script moves it to IPv4 alone where it has none (`startup.sh` at 5.13.0).
 
 ## 2. Storage
 
@@ -147,7 +147,7 @@ off the VM and this directory are everything the VM needs:
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).
    Skip this after losing the VM alone.
 2. Create this VM again (section 1), with its fixed address, and install
-   Docker and the operator's access as docs/02-install.md, section 1, says.
+   Podman and the operator's access as docs/02-install.md, section 1, says.
    Clone the repository to `/opt/selfhost`, with `personal/` alone checked
    out, as in docs/02-install.md, section 3.
 3. On the machine that holds the private key, fetch the newest archive,
@@ -222,7 +222,7 @@ is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
 If you did, the Proxmox console (the VM's Console tab) needs no network at all:
 
 ```bash
-nft delete table inet personal   # Docker's own tables are untouched
+nft delete table inet personal   # the containers' own rules are untouched
 ```
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
@@ -235,10 +235,10 @@ again, as section 6 says.
 ## 6. Proxmox's firewall around the VM
 
 table inet personal is written by root on this VM, so whoever takes root here
-can rewrite it, and Docker's rules with it. Proxmox can hold a second
-firewall at the VM's network device, outside the VM, where nothing the VM
-runs reaches. `make proxmox-firewall` prints it from `.env`, exactly as
-media/ prints its own:
+can rewrite it, and the account's namespace with it. Proxmox can hold a
+second firewall at the VM's network device, outside the VM, where nothing
+the VM runs reaches. `make proxmox-firewall` prints it from `.env`, exactly
+as media/ prints its own:
 
 - **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
   `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.

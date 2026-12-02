@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs the host timers. They run outside Docker on purpose: the backup
-# must not depend on the stack it backs up, and an alert raised from inside
-# the stack would be down in the failures worth hearing about.
+# Installs the host timers. They run outside the containers on purpose: the
+# backup must not depend on the stack it backs up, and an alert raised from
+# inside the stack would be down in the failures worth hearing about.
 #
 #   apps-backup.timer       nightly          scripts/backup.sh
 #   apps-backup-push.timer  nightly, after   scripts/backup-push.sh
@@ -28,6 +28,12 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 # Each unit is installed 0644, as root runs what it names: written by a
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
@@ -48,23 +54,24 @@ else
   rm -f "${units}/apps-alert@.service"
 fi
 
-# Type=oneshot has no start timeout by default, so a wedged docker or a hung
-# copy would sit in 'activating' forever and never reach 'failed', and so
-# never alert. Each gets a bound.
+# Type=oneshot has no start timeout by default, so a wedged container or a
+# hung copy would sit in 'activating' forever and never reach 'failed', and
+# so never alert. Each gets a bound.
 #
-# That bound starts with the unit, which never starts behind a Docker that
-# never reports itself started, and docker-ce's unit gives dockerd no bound
-# (TimeoutStartSec=0). The job's own bound runs from its queueing, through the
+# That bound starts with the unit, which first waits for the session of the
+# account the stack runs as, user@PUID.service, whose Podman the smoke test
+# and a restore ask. The job's own bound runs from its queueing, through the
 # wait and the run (systemd.unit(5)): the unit's, and fifteen minutes for
-# Docker, which systemd adds up. A job that runs out ends 'timeout' and
+# that wait, which systemd adds up. A job that runs out ends 'timeout' and
 # triggers OnFailure= (systemd 257, job.c).
+session="user@$(stack_uid).service"
 service() {
-  local name="$1" timeout="$2" exec="$3" description="$4" docker="${5:-Requires}"
+  local name="$1" timeout="$2" exec="$3" description="$4" need="${5:-Requires}"
   install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
-After=docker.service
-${docker}=docker.service
+After=${session}
+${need}=${session}
 JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
@@ -87,20 +94,23 @@ timer() {
 }
 
 # Wants=, not Requires=: a required unit that fails to start cancels this one
-# (systemd.unit(5)), and neither the backup nor the drill uses Docker here -
+# (systemd.unit(5)), and neither the backup nor the drill asks Podman here:
 # nothing on this VM is dumped through a container. After= still keeps a
-# catch-up at boot behind Docker's start.
-service apps-backup 2h "${ROOT}/scripts/backup.sh" "Back up the apps stack's state" Wants
+# catch-up at boot behind the account's session. 03:40 is the night the
+# clocks go forward, when TZ keeps daylight saving: 02:40 does not come
+# then and systemd skips it, and any other night --nightly finds tonight's
+# archive and does nothing.
+service apps-backup 2h "${ROOT}/scripts/backup.sh --nightly" "Back up the apps stack's state" Wants
 timer apps-backup "Nightly apps stack backup" \
-  "OnCalendar=*-*-* 02:40" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 02:40 ${TZ}" "OnCalendar=*-*-* 03:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service apps-drill 1h "${ROOT}/scripts/restore.sh --drill" "Prove the newest apps backup restores" Wants
 timer apps-drill "Weekly apps restore drill" \
-  "OnCalendar=Sun *-*-* 05:10" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=Sun *-*-* 05:10 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 service apps-smoke 30min "${ROOT}/scripts/smoke.sh" "Prove the running apps stack works and does not leak"
 timer apps-smoke "Daily apps smoke test" \
-  "OnCalendar=*-*-* 06:00" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 06:00 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 
 timers=(apps-backup apps-drill apps-smoke)
 
@@ -108,7 +118,7 @@ timers=(apps-backup apps-drill apps-smoke)
 # filesystem's space and inodes and the memory available, against .env's
 # HEALTH_* thresholds. alert.sh holds its first failure and reports the
 # second, then hourly, so a moment's spike pages nobody. A success clears
-# the count. It needs neither Docker nor the network.
+# the count. It needs neither Podman nor the network.
 if [[ -x "${tools}/host-health.sh" ]]; then
   install -T -m 0644 /dev/stdin "${units}/apps-health.service" <<UNIT
 [Unit]
@@ -134,7 +144,7 @@ else
 fi
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:
-# the header of backup-push.sh says why. It needs the network, not Docker.
+# the header of backup-push.sh says why. It needs the network, not Podman.
 # 03:30 leaves the 02:40 backup and its jitter time to finish. After= orders
 # the two only while both are queued at once: after a night the VM was off,
 # each catch-up draws its own delay and the push may run first, which is why
@@ -155,9 +165,10 @@ Type=oneshot
 TimeoutStartSec=2h
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
+ExecStartPost=-/bin/rm -f /var/lib/apps-alert/%n.failures /var/lib/apps-alert/%n.sent
 UNIT
   timer apps-backup-push "Nightly off-box copy of the apps backup" \
-    "OnCalendar=*-*-* 03:30" "RandomizedDelaySec=20min" "Persistent=true"
+    "OnCalendar=*-*-* 03:30 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
   timers+=(apps-backup-push)
   # Read back on the 1st and the 15th by the estate's tools/offbox-verify.sh,
   # which reads every byte of the newest copy and checks it against its
@@ -180,7 +191,7 @@ WorkingDirectory=${ROOT}
 ExecStart=${tools}/offbox-verify.sh ${ROOT}
 UNIT
     timer apps-offbox-verify "Twice-monthly read-back of the apps backup's off-box copy" \
-      "OnCalendar=*-*-01,15 10:40" "RandomizedDelaySec=20min" "Persistent=true"
+      "OnCalendar=*-*-01,15 10:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
     timers+=(apps-offbox-verify)
   else
     systemctl disable --now apps-offbox-verify.timer >/dev/null 2>&1 || true
@@ -209,4 +220,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, named in each timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'apps-*' --no-pager

@@ -136,9 +136,9 @@ services:
     # Upstream's image with the two scripts its diff page takes from jsDelivr
     # served by changedetection.io itself (images/changedetection). Tagged
     # with the release images/changedetection/Dockerfile builds from: move the
-    # two together. Compose never pulls it by this name: make build and
-    # setup's stack step take it from the estate's registry where CI built it
-    # from these files, or build it (../tools/images.sh).
+    # two together. Nothing pulls it by this name: make build and setup's
+    # stack step take it from the estate's registry where CI built it from
+    # these files, or build it (../tools/images.sh).
     image: apps-changedetection:0.70.4
     build:
       context: ../images/changedetection

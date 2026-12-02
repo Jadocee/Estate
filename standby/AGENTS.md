@@ -40,7 +40,7 @@ it serves it answers as the Pi would, with fewer blocklists.
 - [x] A blocklist set that fits 512 MB, and a memory limit that is enforced
 - [x] keepalived taking `DNS_VIP` only when the Pi cannot hold it, with probes
       byte-identical to the Pi's
-- [x] A default-drop firewall in its own table, never touching Docker's
+- [x] A default-drop firewall in its own table, never touching netavark's
 - [x] A static address that keeps `DNS_VIP` across networkd and
       NetworkManager events
 - [x] AdGuard's setup wizard closed from the host before the LAN can reach it
@@ -94,7 +94,7 @@ standby whose Unbound fails (40). A fault both share, such as the clock, keeps
 the Pi ahead (90 against 40). Every probe answers without the WAN, so a WAN
 outage never moves `DNS_VIP`.
 
-Four things live outside Docker because they must: the nftables table,
+Four things live outside the containers because they must: the nftables table,
 keepalived and its probe script, the static address under systemd-networkd,
 and the timers. Each is installed by a script in `scripts/`, never by hand.
 
@@ -120,8 +120,9 @@ and the parity check in its `validate.sh`.
    *Enforced by* the upstream `172.28.1.53:53`, which `smoke.sh` fails
    otherwise, and by `standby.nft`'s forward drop on container traffic to
    private ranges other than `ROUTER_IP:53`, which would drop an upstream at
-   `PI_LAN_IP`. `userland-proxy: false` in `daemon.json` enforces it too, with
-   `smoke.sh` failing on a `docker-proxy` listening on :53.
+   `PI_LAN_IP`. Podman's conmon holds :53 and relays nothing, netavark
+   translating each query in nftables, so AdGuard sees each client's own
+   address, with `smoke.sh` failing on anything else listening there.
 3. **The rewrite answers `PI_LAN_IP`.** `*.${DOMAIN}` resolves to the Pi,
    whichever node answers: the services behind those names live there, and this
    host serves none of them. *Enforced by* `adguard-setup.sh`, which seeds it
@@ -142,18 +143,18 @@ and the parity check in its `validate.sh`.
    host's `ALERT_URL` and `HEARTBEAT_URL` must not be services the gateway
    publishes. `validate.sh` fails a `HEARTBEAT_URL` whose host is under `DOMAIN`
    or on `LAN_SUBNET`.
-5. **Never `nft flush ruleset`.** Docker owns the `ip` filter, nat and raw
-   tables here, written through iptables-nft, and rewrites them only when it
-   restarts. A flush stops every published port and all container egress.
+5. **Never `nft flush ruleset`.** netavark owns `inet netavark` here, and
+   writes a network's rules as a container joins it. A flush stops every
+   published port and all container egress until each container starts again.
    *Enforced by* `standby.nft`'s `table` / `delete table inet standby` idiom,
    and by `firewall-setup.sh`, which snapshots and reverts only that table,
    persists only that table to `/etc/nftables.conf`, and gives
    `nftables.service` an `ExecStop=` that deletes only that table. `validate.sh`
    fails a `flush ruleset` or any other table in `standby.nft`, and any command
    on another table's rules, chains, sets, maps or elements: at boot, before
-   Docker has made its tables, nft refuses the whole file for it and leaves no
+   netavark has made its table, nft refuses the whole file for it and leaves no
    `table inet standby` at all.
-6. **A published port is filtered in `forward`, on `ct status dnat`.** Docker
+6. **A published port is filtered in `forward`, on `ct status dnat`.** netavark
    DNATs it in prerouting, so it never reaches `input`, and a `forward` rule on
    `ip daddr DNS_VIP` or `STANDBY_LAN_IP` never matches. This is the gateway's
    invariant 11, and the same trap. *Enforced by* `validate.sh`: a `ct status
@@ -268,7 +269,7 @@ optional features are guarded rather than commented out.
 What is particular to this directory:
 
 - **Naming**: containers `sb-*`, networks and volumes `sb_*`, units
-  `standby-*`, the table `inet standby`, the compose project `standby`. The word
+  `standby-*`, the table `inet standby`, the project `standby`. The word
   is *standby*, never *backup*, in code and prose.
 - **Four files are the gateway's**, and are copied from it, never edited here:
   `config/static/unbound/gateway.conf`, `config/static/keepalived/dns-health.sh`,
@@ -302,7 +303,7 @@ What is particular to this directory:
 ### Workflow for any change
 
 ```bash
-make validate               # variables, addresses, rendering, Compose, nftables, keepalived
+make validate               # variables, addresses, renders, stacks, nftables, keepalived
 sudo ./scripts/validate.sh  # on the Zero: adds nft -c and keepalived --config-test
 make smoke                  # on the Zero, after the change is live
 ```
@@ -337,15 +338,18 @@ there. Read it when something fails that this page does not explain.
 ## 9. Deployment target
 
 - **`/opt/selfhost/standby`** on the Raspberry Pi Zero 2 W, owned by the user who runs
-  `setup.sh`, who is in the `docker` group.
+  `setup.sh`. The stacks are root's Podman's, so the steps that touch them ask
+  sudo for root, as each script says.
 - The units `schedule.sh` writes (`standby-watch.*`, `standby-smoke.*`,
   `standby-heartbeat.*`, `standby-alert@.service`) name the checkout by absolute path. keepalived runs
   copies under `/etc/keepalived`, and `/etc/nftables.conf` is a copy of the
   rendered table. Moving the checkout means re-running `schedule.sh`, not
   editing units. A template change means re-running `make failover` or
   `make firewall`.
-- Outside the checkout the scripts also own four keys of
-  `/etc/docker/daemon.json` (§5), `/etc/sysctl.d/99-standby.conf`, the edits
+- Outside the checkout the scripts also own Podman's settings,
+  `/etc/containers/containers.conf.d/50-selfhost.conf`, the units in
+  `/etc/containers/systemd/standby/` and their environment in
+  `/etc/selfhost-standby/env/`, `/etc/sysctl.d/99-standby.conf`, the edits
   to `/boot/firmware/cmdline.txt` and `config.txt` (with dated `.bak` copies
   beside them), `/etc/resolv.conf`,
   `/etc/NetworkManager/conf.d/90-standby-*.conf`,

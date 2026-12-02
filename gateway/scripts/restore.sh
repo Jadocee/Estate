@@ -20,13 +20,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+require_root
 load_env "${ROOT}/.env"
-# load_env exports each value as the file spells it, and Compose takes an
-# exported value over its own reading of .env, where '$$' is '$'. So docker
-# compose runs here in a clean environment, as in validate.sh: otherwise
-# Authentik's database is restored under a password the next `make up` does
-# not send.
-compose() { env -i PATH="${PATH}" HOME="${HOME}" docker compose "$@"; }
+# load_env exports each value as the file spells it, and the stack's model
+# takes an exported value over its own reading of .env, where '$$' is '$'. So
+# the stack is driven here in a clean environment, as in validate.sh:
+# otherwise Authentik's database is restored under a password the next
+# `make up` does not send.
+stack() { env -i PATH="${PATH}" HOME="${HOME}" "${ROOT}/../tools/stack.sh" "${ROOT}" "$@"; }
 
 DEST="${BACKUP_DEST:-/srv/backup/gateway}"
 FROM=""
@@ -74,7 +75,7 @@ if [[ -z "${FROM}" ]]; then
   [[ -n "${FROM}" ]] || { echo "No backup found under ${DEST}." >&2; exit 1; }
 fi
 
-# Resolved once, to an absolute path. Docker reads a -v source that does not
+# Resolved once, to an absolute path. Podman reads a -v source that does not
 # start with / or . as a volume name and creates it empty, so a bare relative
 # --from passed every check below and then emptied gw_traefik_acme with the
 # stack down. Every bind of it is a --mount, which refuses a missing path, with
@@ -122,9 +123,9 @@ manifest() {
 is_number() { [[ "$1" =~ ^(0|[1-9][0-9]{0,17})$ ]]; }
 
 mapfile -t VOLUMES < <(manifest volumes | tr ' ' '\n' | sed '/^$/d')
-PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(postgres:[^[:space:]]*\)$/\1/p' \
+PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(docker\.io\/library\/postgres:[^[:space:]]*\)$/\1/p' \
             "${ROOT}/stacks/identity.yaml" | head -n1)"
-: "${PG_IMAGE:=postgres:18-alpine}"
+: "${PG_IMAGE:=docker.io/library/postgres:18-alpine}"
 # The mount target moves with the major: 18 refuses to start with a volume at
 # 16's /var/lib/postgresql/data. Read from the same file as the image, so a
 # drill cannot pair one major's image with another's path.
@@ -150,7 +151,7 @@ else
 fi
 
 # A volume name is a path component below and a volume or bind source to
-# Docker, so only one backup.sh writes is taken, or gw_authentik_db, which
+# Podman, so only one backup.sh writes is taken, or gw_authentik_db, which
 # backups before 2026-08-30 listed. Read from backup.sh's own list, not
 # restated. A pattern alone passed gw_authentik_db_prerestore, so a forged
 # MANIFEST could overwrite the copy a restore keeps as its way back (shown with
@@ -379,8 +380,8 @@ fi
 pg_ready() {
   local deadline=$(( SECONDS + 180 ))
   while (( SECONDS < deadline )); do
-    if timeout 15 docker exec "$1" pg_isready -q -h 127.0.0.1 -U authentik -d authentik </dev/null &&
-       [[ "$(timeout 15 docker exec "$1" psql -X -h 127.0.0.1 -tAq -U authentik -d authentik \
+    if timeout 15 podman exec "$1" pg_isready -q -h 127.0.0.1 -U authentik -d authentik </dev/null &&
+       [[ "$(timeout 15 podman exec "$1" psql -X -h 127.0.0.1 -tAq -U authentik -d authentik \
                -c 'select 1' </dev/null 2>/dev/null)" == 1 ]]; then
       return 0
     fi
@@ -394,7 +395,7 @@ pg_ready() {
 # no more than the database's own rights.
 pg_replay() {
   gzip -dc "${FROM}/authentik.sql.gz" |
-    docker exec -i -u postgres "$1" \
+    pm exec -i -u postgres "$1" \
       psql -X -h 127.0.0.1 -1 -v ON_ERROR_STOP=1 -q -U authentik -d authentik >/dev/null
 }
 
@@ -403,7 +404,7 @@ pg_replay() {
 # but a login event trigger in one still can (shown on 18.6): what stops a
 # payload is that every answer must be a number before it is compared.
 pg_query() {
-  timeout 60 docker exec -u postgres -e PGOPTIONS='-c search_path=pg_catalog' "$1" \
+  timeout 60 podman exec -u postgres -e PGOPTIONS='-c search_path=pg_catalog' "$1" \
     psql -X -h 127.0.0.1 -tAq -v ON_ERROR_STOP=1 -U authentik -d authentik -c "$2" </dev/null 2>/dev/null
 }
 
@@ -440,8 +441,8 @@ THROWAWAY_VOLUME=""
 cleanup_throwaway() {
   # -v: when the image and the mount disagree, the image's own VOLUME lands
   # on an anonymous volume, which would otherwise be left behind every week.
-  docker rm -f -v "${THROWAWAY_CONTAINER}" >/dev/null 2>&1 || true
-  docker volume rm -f "${THROWAWAY_VOLUME}" >/dev/null 2>&1 || true
+  pm rm -f -v "${THROWAWAY_CONTAINER}" >/dev/null 2>&1 || true
+  pm volume rm -f "${THROWAWAY_VOLUME}" >/dev/null 2>&1 || true
 }
 throwaway_replay() {
   THROWAWAY_CONTAINER="$1"
@@ -452,8 +453,8 @@ throwaway_replay() {
   cleanup_throwaway
 
   step "Replaying the Authentik dump into a throwaway ${PG_IMAGE}"
-  docker volume create "${THROWAWAY_VOLUME}" >/dev/null
-  docker run -d --name "${THROWAWAY_CONTAINER}" \
+  pm volume create "${THROWAWAY_VOLUME}" >/dev/null
+  pm run -d --name "${THROWAWAY_CONTAINER}" \
     --network none \
     --security-opt no-new-privileges:true \
     -e POSTGRES_DB=authentik \
@@ -512,11 +513,11 @@ fi
 # kept until someone removes it, or this restore's own from an attempt that did
 # not finish, which is the one to keep.
 #
-# Absent is told apart from unanswered: a failed `docker volume inspect` read
+# Absent is told apart from unanswered: a failed `podman volume inspect` read
 # as absent would skip the copy and then empty a volume that exists.
 volume_exists() {
   local names
-  names="$(docker volume ls -q)" || { echo "Cannot list Docker's volumes. Nothing has been changed." >&2; exit 1; }
+  names="$(pm volume ls -q)" || { echo "Cannot list Podman's volumes. Nothing has been changed." >&2; exit 1; }
   grep -qx -- "$1" <<<"${names}"
 }
 DB_EXISTS=0
@@ -534,7 +535,7 @@ gw_authentik_db is discarded"
 elif volume_exists "${PRERESTORE}"; then
   echo "${PRERESTORE} already exists: the database an earlier restore replaced, or an" >&2
   echo "unfinished copy of it. Nothing has been stopped. Once you no longer need it:" >&2
-  echo "  docker volume rm ${PRERESTORE}" >&2
+  echo "  sudo podman volume rm ${PRERESTORE}" >&2
   exit 1
 elif [[ ${MOVE_ASIDE} -eq 1 ]]; then
   db_plan="The current database is kept in ${PRERESTORE}."
@@ -542,10 +543,10 @@ else
   db_plan="There is no current database to keep."
 fi
 
-# Docker must be able to bind the backup before anything stops. A path it
+# Podman must be able to bind the backup before anything stops. A path it
 # cannot see used to fail at the first volume, with the stack already down.
-if ! docker run --rm --network none --mount "${FROM_MOUNT}" alpine:3.24 test -f /backup/MANIFEST; then
-  echo "Docker cannot read ${FROM}. Nothing has been stopped." >&2
+if ! pm run --rm --network none --mount "${FROM_MOUNT}" docker.io/library/alpine:3.24 test -f /backup/MANIFEST; then
+  echo "Podman cannot read ${FROM}. Nothing has been stopped." >&2
   exit 1
 fi
 
@@ -635,7 +636,7 @@ restore_exit() {
   if [[ ${rc} -ne 0 && -f "${RESTORE_STATE}" ]]; then
     echo >&2
     # Only for the message. Nothing is decided on this inspect.
-    if docker volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
+    if pm volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
       echo "The restore stopped part way. The database from before it is in ${PRERESTORE}." >&2
     else
       echo "The restore stopped part way. There was no database before it to keep." >&2
@@ -677,19 +678,19 @@ else
 fi
 
 step "Stopping the stack"
-(cd "${ROOT}" && compose down)
+stack down
 
 # First, because it is the step most likely to fail for want of space: until
 # the copy is whole nothing has been changed, and `make up` brings back the
 # gateway as it was. The state file is written only after it, so a second run
 # never takes a partial copy for the database to keep.
 step "Setting the Authentik database aside"
-[[ ${DB_EXISTS} -eq 1 ]] || docker volume create gw_authentik_db >/dev/null
+[[ ${DB_EXISTS} -eq 1 ]] || pm volume create gw_authentik_db >/dev/null
 if [[ ${MOVE_ASIDE} -eq 1 ]]; then
-  docker volume create "${PRERESTORE}" >/dev/null
-  if ! docker run --rm -v gw_authentik_db:/from:ro -v "${PRERESTORE}:/to" alpine:3.24 cp -a /from/. /to/; then
+  pm volume create "${PRERESTORE}" >/dev/null
+  if ! pm run --rm -v gw_authentik_db:/from:ro -v "${PRERESTORE}:/to" docker.io/library/alpine:3.24 cp -a /from/. /to/; then
     echo "Could not copy gw_authentik_db aside, so nothing has been changed: make up brings the" >&2
-    echo "gateway back. Remove the partial copy before trying again: docker volume rm ${PRERESTORE}" >&2
+    echo "gateway back. Remove the partial copy before trying again: sudo podman volume rm ${PRERESTORE}" >&2
     exit 1
   fi
   ok "gw_authentik_db copied to ${PRERESTORE}"
@@ -698,18 +699,18 @@ elif [[ -f "${RESTORE_STATE}" ]]; then
 fi
 install -d -m 0700 "${RESTORE_STATE%/*}"
 printf 'from=%s\nstarted=%s\n' "${FROM}" "$(date -Is)" > "${RESTORE_STATE}"
-docker run --rm -v gw_authentik_db:/data alpine:3.24 \
+pm run --rm -v gw_authentik_db:/data docker.io/library/alpine:3.24 \
   sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* && [ -z "$(ls -A /data)" ]'
 ok "gw_authentik_db emptied for the image to initialise"
 
 step "Restoring volumes"
 for vol in "${RESTORE_VOLUMES[@]}"; do
-  docker volume inspect "${vol}" >/dev/null 2>&1 || docker volume create "${vol}" >/dev/null
+  pm volume inspect "${vol}" >/dev/null 2>&1 || pm volume create "${vol}" >/dev/null
 
-  docker run --rm \
+  pm run --rm \
     -v "${vol}:/data" \
     --mount "${FROM_MOUNT}" \
-    alpine:3.24 \
+    docker.io/library/alpine:3.24 \
     sh -c 'test -f "/backup/$1.tar.gz" && rm -rf /data/..?* /data/.[!.]* /data/* &&
            tar xzf "/backup/$1.tar.gz" -C /data' sh "${vol}"
   ok "${vol}"
@@ -717,14 +718,14 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   # tar restores the volume root's mode from the archive, and a backup taken
   # before host-prep.sh set 0700 carries 0755, which AdGuard warns about.
   if [[ "${vol}" == gw_adguard_work ]]; then
-    docker run --rm -v "${vol}:/data" alpine:3.24 chmod 0700 /data
+    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.24 chmod 0700 /data
   fi
 
   # Likewise Authentik's. A backup taken before stacks/identity.yaml mounted it
   # nocopy holds the media link copied in from the image, which would put
   # uploads back in the container's own layer. The repair is host-prep.sh's.
   if [[ "${vol}" == gw_authentik_media ]]; then
-    docker run --rm -v "${vol}:/data" alpine:3.24 \
+    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.24 \
       sh -c 'if [ -L /data/media ]; then rm -f /data/media; fi && chown 1000:1000 /data'
   fi
 
@@ -734,10 +735,10 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   # bouncer, the Traefik plugin and the host firewall bouncer both, has to be
   # re-registered by hand before anything is enforced again.
   if [[ "${vol}" == gw_crowdsec_data && -f "${FROM}/crowdsec.db" ]]; then
-    docker run --rm \
+    pm run --rm \
       -v "${vol}:/data" \
       --mount "${FROM_MOUNT}" \
-      alpine:3.24 \
+      docker.io/library/alpine:3.24 \
       sh -c 'cp /backup/crowdsec.db /data/crowdsec.db && chmod 600 /data/crowdsec.db'
     ok "${vol}: crowdsec.db restored from the SQLite snapshot"
   fi
@@ -746,20 +747,20 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   # from its database on every start, so without the snapshot it is rewritten
   # from nothing.
   if [[ "${vol}" == gw_wg_easy && -f "${FROM}/wg-easy.db" ]]; then
-    docker run --rm \
+    pm run --rm \
       -v "${vol}:/data" \
       --mount "${FROM_MOUNT}" \
-      alpine:3.24 \
+      docker.io/library/alpine:3.24 \
       sh -c 'cp /backup/wg-easy.db /data/wg-easy.db && chmod 600 /data/wg-easy.db'
     ok "${vol}: wg-easy.db restored from the SQLite snapshot"
   fi
 done
 
 step "Restoring the Authentik database"
-(cd "${ROOT}" && compose up -d authentik-postgres)
+stack up authentik-postgres
 if ! pg_ready gw-authentik-postgres; then
   err "Postgres never became ready: the volumes are restored but the database is not."
-  echo "      Investigate with: docker compose logs authentik-postgres" >&2
+  echo "      Investigate with: ../tools/stack.sh . logs authentik-postgres" >&2
   exit 1
 fi
 if ! pg_replay gw-authentik-postgres; then
@@ -774,7 +775,7 @@ if [[ ${fail} -ne 0 ]]; then
 fi
 
 step "Bringing the gateway back up"
-(cd "${ROOT}" && compose up -d)
+stack up
 rm -f "${RESTORE_STATE}"
 
 if [[ ${NO_STANDBY} -eq 0 ]]; then
@@ -794,7 +795,7 @@ Restored. Three things are not in the backup and may need attention:
     MANIFEST records one, is its last export (age -d -i <key> router.age >
     router.cfg, then restore it in the router's UI, docs/05-router.md §11)
   - the host firewall, bouncer and floating DNS address, which live outside
-    Docker:
+    the stack:
     sudo ./scripts/dmz-setup.sh && sudo ./scripts/bouncer-setup.sh &&
       sudo ./scripts/failover-setup.sh
 
@@ -807,12 +808,12 @@ STANDBY_ADGUARD_CERT names, which the backup does not hold (docs/07-standby.md
   make standby-sync
 DONE
 
-if docker volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
+if pm volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
   cat <<KEPT
 
 The database this restore replaced is in ${PRERESTORE}. Remove it once
 Authentik works on the restored one; the next restore refuses while it exists:
 
-  docker volume rm ${PRERESTORE}
+  sudo podman volume rm ${PRERESTORE}
 KEPT
 fi

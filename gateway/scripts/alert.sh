@@ -43,6 +43,8 @@ status="${MONITOR_EXIT_STATUS:-$(systemctl show -p ExecMainStatus --value "${UNI
 # The off-box push is bounded by a home upstream rather than by anything on the
 # Pi, so one failed night is a network blip. Two in a row is the off-box copy
 # having stopped, which is worth waking up for.
+# CrowdSec's daily upkeep asks its hub and the Central API, so one failed
+# morning is theirs. Two in a row is CrowdSec standing still.
 # The standby sync runs every 15 minutes against a second box: one miss is that
 # box rebooting or a `make restart` here, two in a row is a mirror that stopped.
 # After that it reminds hourly, not at every run: a standby that is off for a
@@ -57,6 +59,7 @@ threshold=1
 repeat_secs=0
 [[ "${UNIT}" == gateway-smoke.service ]] && threshold=2
 [[ "${UNIT}" == gateway-backup-push.service ]] && threshold=2
+[[ "${UNIT}" == gateway-crowdsec-hub.service ]] && threshold=2
 # The resources check runs every five minutes too, and a scan or a filter
 # rebuild can cross a threshold for a moment, so it is held the same way.
 if [[ "${UNIT}" == gateway-standby-sync.service || "${UNIT}" == gateway-heartbeat.service ||

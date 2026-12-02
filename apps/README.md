@@ -21,15 +21,16 @@ from the web reach anything beyond the VM, and then the web alone.
 |---|---|---|---|
 | SearXNG | core | direct: the web, and DNS through `DNS_SERVERS` | `search.${DOMAIN}`, chain-household |
 | BentoPDF | core | none: it runs in the browser | `pdf.${DOMAIN}`, chain-household |
-| IT-Tools | core | none: it runs in the browser | `tools.${DOMAIN}`, chain-household |
+| IT-Tools | core | none: it runs in the browser | `tools.${DOMAIN}`, chain-household-sameorigin |
 | CyberChef | core | none: it runs in the browser | `chef.${DOMAIN}`, chain-household |
 | PrivateBin | `paste` | none | `paste.${DOMAIN}`, chain-household |
 | ConvertX | `convert` | none | `convert.${DOMAIN}`, chain-household |
 | changedetection.io | `watch` | direct: the web, and DNS through `DNS_SERVERS` | `watch.${DOMAIN}`, chain-household |
 
 "The web" is TCP 80 and 443 and UDP 443 to public addresses, nothing else.
-`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
-there, so a plain `docker compose up -d` and `make up` start the same set.
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
+unit for each service it enables, as Compose would have chosen them
+(`../tools/quadlet.py`), and stops and removes the units of the rest.
 The gateway's `.env` keeps a copy as `APPS_PROFILES`, so that its Uptime Kuma
 watches the optional services that run here and no others.
 
@@ -42,7 +43,7 @@ flowchart LR
 
   subgraph VM["the apps VM"]
     direction LR
-    FW["table inet apps<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
+    FW["table inet apps<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
     DIRECT["apps_direct, bridge apps-direct<br/>searxng, changedetection"]
     INGRESS["apps_ingress, bridge apps-ingress<br/>bentopdf, it-tools, cyberchef,<br/>privatebin, convertx"]
     FW --> DIRECT
@@ -55,35 +56,38 @@ flowchart LR
   INGRESS -.->|"dropped: no egress"| HOME
 ```
 
-Three properties carry the design. The VM's own firewall enforces each.
-Proxmox enforces the first again, Docker the second, and Proxmox the third
+Three properties carry the design. The VM's own firewall enforces each, in
+the VM's table and in one inside the network namespace of the account the
+stack runs as, rootless. Proxmox enforces the first again, and the third
 where it keeps the LAN out:
 
-- **Only the Pi reaches the stack.** Every port binds to `VM_APPS_HOST`, and
-  the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`. There
-  is no port list to maintain. Proxmox's firewall around the VM admits the
+- **Only the Pi reaches the stack.** Every port binds to `VM_APPS_HOST`, the
+  account's relay listening there, and the VM's input chain accepts a
+  connection to those ports only from `PI_LAN_IP`, the ports read from the
+  stacks. Proxmox's firewall around the VM admits the
   Pi and `ADMIN_SUBNET`'s SSH and ping, and nothing else, from outside it.
   Everything else on the Pi arrives as `PI_LAN_IP` too, so the gateway drops
   WireGuard peers to the VM on its side, and most of these apps, which have
   no sign-in of their own, rely on forward authentication being the only way
   in.
 - **No container reaches another.** Nothing here talks to anything but the
-  Pi, the web or nothing. Both networks are made with inter-container
-  communication off, and the forward chain drops what enters and leaves the
-  same bridge as well, and both directions between the two. The second also
-  closes the way through a published port, which Docker would DNAT for a
-  container as it does for the Pi: SearXNG's image proxy fetches whatever
-  image a result names, `VM_APPS_HOST:8084` included. `make smoke` tries
+  Pi, the web or nothing. The namespace's table drops what enters and leaves
+  the same bridge, which Podman has no option against, and both directions
+  between the two networks. A published port is out of a container's reach
+  too: asked for at `VM_APPS_HOST`, it meets the namespace's own copy of that
+  address, where nothing listens, so SearXNG's image proxy, which fetches
+  whatever image a result names, `VM_APPS_HOST:8084` included, reaches no
+  app that way. `make smoke` tries
   every container's address and every published port from each network,
   and must be refused each time, having first opened each from the VM
   itself as the control.
 - **What does not fetch from the web cannot reach anything, and nothing
   reaches the LAN but the resolvers' 53.** Two declared networks with pinned
   bridge names give two egress classes: the web, for SearXNG and
-  changedetection.io, and none. A bridge Docker invents for an undeclared
-  network is dropped both ways, and Docker's own `docker0`, where an ad hoc
-  `docker run` or a build lands, reaches the resolvers and the internet,
-  never home.
+  changedetection.io, and none. A bridge Podman makes for an undeclared
+  network is dropped both ways, and what the account starts outside them, an
+  ad hoc `podman run` or a build, leaves as its own sockets, which the VM's
+  output chain holds to the resolvers and the web, never home.
   Proxmox holds the VM itself, root included, to the public internet, the
   resolvers' 53 and the Pi's 443 and 3128 from outside it:
   `make proxmox-firewall` prints a firewall for the host to keep at the VM's
@@ -92,12 +96,13 @@ where it keeps the LAN out:
 
 Three more carry what the household meets:
 
-- **One sign-in, the gateway's.** Every route is on `chain-household`, each
-  with a forward-auth application of its own bound to no group, so anyone
-  who can sign in to Authentik reaches every utility from any LAN device or
-  over WireGuard, and nothing else on the LAN reaches any of them. ConvertX
-  keeps one local account behind it, made by whoever opens it first, and
-  refuses every account after that one (docs/02-install.md).
+- **One sign-in, the gateway's.** Every route is on `chain-household`,
+  IT-Tools' on its variant that lets a page of its own frame it, each with a
+  forward-auth application of its own bound to no group, so anyone who can
+  sign in to Authentik reaches every utility from any LAN device or over
+  WireGuard, and nothing else on the LAN reaches any of them. ConvertX keeps
+  one local account behind it, made by whoever opens it first, and refuses
+  every account after that one (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
   through its image proxy, so no member's browser shows an image host its
@@ -119,13 +124,14 @@ docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
 ## Quick start
 
-On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
-installed and the operator in the `docker` group, and the gateway already
-routing to it (docs/02-install.md, section 2):
+On a Debian 13 VM prepared as docs/01-proxmox.md describes, as an operator who
+can sudo, and the gateway already routing to it (docs/02-install.md, section
+2). The packages step installs Podman, and the stacks run rootless as the
+account `apps` ([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set apps tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/apps
 cp .env.example .env && chmod 600 .env && $EDITOR .env
@@ -142,7 +148,7 @@ follow docs/02-install.md for each app's first run.
 ## Day to day
 
 ```bash
-make validate        # the gate: .env, rendering, the firewall walked, Compose, invariants
+make validate        # the gate: .env, rendering, the firewalls walked, the stacks, invariants
 make up              # start what COMPOSE_PROFILES enables
 make reload          # apply a changed .env: secrets, host, firewall, containers, timers
 make update          # pull the pinned images and recreate what changed

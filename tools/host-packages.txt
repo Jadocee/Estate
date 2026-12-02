@@ -5,12 +5,12 @@
 #
 #   <source> <package> <version> <hosts> [when=<VAR>] [by=<step>]
 #
-# source   docker or crowdsec: that vendor's apt repository, which
-#          host-packages.sh adds with the key committed beside this file in
-#          apt-keys/. The version is exact (=): installed, then held with
-#          apt-mark, so that neither unattended-upgrades nor an upgrade by
-#          hand moves it. Renovate proposes each move (renovate.json5), and
-#          the next make reload on each host takes it.
+# source   crowdsec: that vendor's apt repository, which host-packages.sh
+#          adds with the key committed beside this file in apt-keys/. The
+#          version is exact (=): installed, then held with apt-mark, so that
+#          neither unattended-upgrades nor an upgrade by hand moves it.
+#          Renovate proposes each move (renovate.json5), and the next make
+#          reload on each host takes it.
 #          debian: the host's own archive, Debian's or Raspberry Pi OS's. The
 #          version is a floor (>=): the archive's newest build when it was
 #          last raised, in trixie, its point updates or its security suite,
@@ -24,13 +24,6 @@
 # when     only while that variable is set in the host's .env
 # by       installed by that step of setup.sh, not the packages step, which
 #          adds its source; --check holds it to its version all the same
-
-docker   docker-ce                           =5:29.10.1-1~debian.13~trixie   all
-docker   docker-ce-cli                       =5:29.10.1-1~debian.13~trixie   all
-docker   docker-ce-rootless-extras           =5:29.10.1-1~debian.13~trixie   all
-docker   containerd.io                       =2.4.2-4~debian.13~trixie      all
-docker   docker-buildx-plugin                =0.39.1-1~debian.13~trixie     all
-docker   docker-compose-plugin               =5.8.1-1~debian.13~trixie      all
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
 
@@ -47,7 +40,16 @@ debian   sudo-rs                             >=0.2.5-5+deb13u1              all
 debian   openssh-server                      >=1:10.0p1-7+deb13u4           all
 debian   unattended-upgrades                 >=2.12                         all
 debian   util-linux                          >=2.41.5-0+deb13u1             all
-debian   python3-yaml                        >=6.0.2-1                      gateway,standby,media,apps
+debian   podman                              >=5.4.2+ds1-2                  all
+debian   netavark                            >=1.14.0-2                     all
+debian   aardvark-dns                        >=1.14.0-3                     all
+debian   crun                                >=1.21-1                       all
+debian   conmon                              >=2.1.12-4                     all
+debian   catatonit                           >=0.2.1-2                      all
+debian   passt                               >=0.0~git20250503.587980c-2+deb13u1 apps,personal,renovate
+debian   uidmap                              >=1:4.17.4-2+deb13u1           apps,personal,renovate
+debian   dbus-user-session                   >=1.16.2-2                     apps,personal,renovate
+debian   python3-yaml                        >=6.0.2-1                      all
 debian   bind9-dnsutils                      >=1:9.20.30-1~deb13u1          gateway,standby
 debian   openssl                             >=3.5.9-1~deb13u1              gateway,standby
 debian   logrotate                           >=3.22.0-1                     gateway
@@ -58,5 +60,5 @@ debian   iputils-arping                      >=3:20240905-3                 gate
 debian   age                                 >=1.2.1-1                      gateway,media,apps,personal
 debian   rclone                              >=1.60.1+dfsg-4                gateway,media,apps,personal
 debian   qemu-guest-agent                    >=1:10.0.13+ds-0+deb13u1       media,apps,personal,renovate
-debian   kmod                                >=34.2-2                       apps
-debian   procps                              >=2:4.0.4-9                    apps
+debian   kmod                                >=34.2-2                       gateway,apps,personal
+debian   procps                              >=2:4.0.4-9                    gateway,standby,apps,personal

@@ -3555,3 +3555,536 @@ host. The standby had 19, the media VM 17, the apps and personal VMs 16 and
 16, and `renovate/` 13.
 
 Not run: on the Pi, the Zero or the VMs, or on arm64.
+
+## 7an. Every pin an eighth time, and the Pi's holds matched again: what was run, 2026-11-29
+
+The owner asked on 2026-11-29 for everything to be updated.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`,
+`tools/estate.py floors` and a look at the pins neither reads, found six
+releases newer than their pins, three pins rebuilt under their tags and
+Debian's next Chromium for FlareSolverr. Debian's 33 floors, the bouncer,
+`actions/checkout`, ShellCheck and `@actual-app/api` were current. Wallos
+5.12.0 and 5.13.0 and SearXNG's build were published that day, so each is
+younger than the three days Renovate waits, and moved now as asked. Each was
+read, moved and run as each directory's records say. Here:
+- **Squid's rock**, rebuilt under `7.2-26.04_edge`: both builds hold the same
+  75 packages at the same versions, by chisel's manifest, run Squid 7.7, and
+  parse this tree's rendered `gateway.conf` alike, with nothing fatal and the
+  same four warnings.
+- **The holds in `check-tags.sh`** had matched no pin since every reference
+  named its registry. It looked `postgres` and `ubuntu/squid` up where the
+  stacks now write `docker.io/library/postgres` and `docker.io/ubuntu/squid`,
+  so Postgres 19 was reported as newer and Squid's 26.04 track was guarded by
+  nothing. Each hold is keyed now as the stacks write the reference, and a
+  hold that matches no pin is reported and counted. Run: `postgres:18-alpine`
+  held at its tag, its digest unmoved, and a copy with the old key reported
+  the hold as idle.
+- **Renovate's lookup** of the whole tree after the moves, at 45.4.0:
+  "No config migration necessary", exit 0 after 48 seconds, 86 pins read and
+  3 updates proposed, the Postgres 19 majors the estate holds.
+
+## 7ao. The open gaps fixed where they can be here: what was run, 2026-11-30
+
+The owner asked on 2026-11-30 for every problem to be fixed: the two
+reported that day, and each open gap that can be fixed here, in code,
+without hardware, a service only the house has, or a decision of the
+owner's. Each was run as its directory's records say, on test hosts
+removed afterwards.
+
+**Reported.** The apps and personal VMs' backups skipped the night the
+clocks go forward, their 02:40 and 02:00 not existing then: each timer
+runs `backup.sh --nightly` an hour later as well, which does nothing when
+that night's archive is there. FlareSolverr's certificate test was run
+again on Chromium 156.0.8078.114 (media/docs/records.md).
+
+**Fixed, by directory.** The apps VM: its gaps items 14, 22, 23 and 27
+closed and 17 narrowed, and 16 closed after. The personal VM: 23, 24, 26
+and 30 closed, and 7, 8 and 19 narrowed, with `make monica-root` new, and
+22 and 31 closed after. The media VM: 4, 17, 28 and 29 closed and 44
+narrowed, and 25, 40 and 42 closed after. Renovate's VM: 5 closed, its
+firewall walked by `tools/nftwalk.py` as the apps VM's is. The walk's
+`named_tables` holds each VM firewall file's own text to its table. Here,
+items 47 and 48 closed and items 27 and 30 narrowed:
+- **Homarr's refusals asked from the Pi** (docs/gaps.md, item 48). `make
+  smoke` sends Homarr's MCP registration, a discovery document and a
+  request with an `ApiKey` header to `mediahub.${DOMAIN}` at the Pi's own
+  address, and fails any answer but 418, naming it. Run on Traefik v3.8.0
+  with the routes and middlewares rendered from the fixture, the ACME
+  resolver and the CrowdSec plugin left out, which no chain asked uses:
+  from an address on the LAN all three were 418, from one outside it 403,
+  with `homarr-refused` taken out 500 from forward auth with no Authentik
+  behind it, and with no media route 404, each named, and the routes as
+  rendered passed again.
+- **The estate's Podman settings held** (docs/gaps.md, item 47). In the
+  Pi's test host image, Podman 5.4.2 took `log_driver` from a drop-in
+  sorting after `50-selfhost.conf` over the estate's, and not from the same
+  file sorting before it, nor from a `.bak`. The host step's new check, on
+  scratch drop-ins, refused a later one setting `firewall_driver` to
+  iptables and a broken one, naming each, passed one repeating the
+  estate's value and one setting another key, and refused an account's
+  drop-in giving the containers other resolvers.
+- **Squid's repeated logs** (docs/gaps.md, item 27). Podman 5.4.2's Quadlet
+  generator, run dry over a unit for Squid, writes `podman run ... --replace
+  --rm` and a stop that removes the container, so each start of the unit
+  begins with empty logs and repeats nothing. Pebble's restart of a failed
+  Squid, inside a running container, was not run.
+- **The geoblock's list** (item 30). `download.db-ip.com` answered, and
+  `dbip-country-lite-2026-11.csv.gz`, 4,623,153 bytes and 732,796 ranges,
+  fetched in 0.7 seconds with `geo-allow.sh`'s own curl flags. Its builder,
+  as the script holds it, made Australia's set in 0.67 seconds on a 4-vCPU
+  x86 test host: 12,277 IPv4 prefixes, 57,061,157 addresses, 207,781 bytes.
+  `geo.nft`, rendered with port 51820, and then the set loaded in a scratch
+  namespace, the set in 0.06 seconds and again over itself in 0.09:
+  8.8.8.8 refused, and 1.1.1.1 and Telstra's 139.130.4.5 admitted.
+
+**Decided and carried out, later that day.** The owner then asked for the
+rest to be fixed where it can be, and for every decision left to the
+owner to be taken and carried out. By directory: the apps VM's items 1
+and 10 closed by change and 3 to 6, 15, 20, 21 and 24 by decision. The
+personal VM's 19 by change, 15 narrowed by change and closed by decision,
+and 10, 14, 16 to 18, 20, 21, 25, 29 and 36 by decision. The media VM's
+12 by change and 1, 3, 9, 10, 19 to 24, 26 and 41 by decision. The
+standby's 6, and Renovate's 4 and 6, by decision. Here, items 34 and 36
+closed by change, 14 by change and decision, and 5, 11, 19, 25, 26, 28,
+32, 33, 37 and 40 by decision, each with its §5 row:
+- **Ghostfolio's token sign-in refused** (personal/docs/gaps.md, item
+  19). Traefik v3.8.0 with the routes and middlewares rendered from the
+  fixture, as for item 48, under the estate's static `accessLog`
+  settings, `addInternals` included, from a LAN address. `POST
+  /api/v1/auth/anonymous` answered 418 in four spellings of its case and
+  slash, by GET, and through `//`, `/./`, `/x/../`, `%61` and a query,
+  while `/`, `/en/home`, `/api/v1/info`, `/api/v1/health`, both OpenID
+  routes, `/api/v1/auth/anonymous/x` and `/api/v1/auth/anonymousx`
+  reached forward auth, 500 with no Authentik behind it. The refusal was
+  logged, `ghostfolio-refused@file` 418. The smoke block's three probes
+  passed against it, and failed 500 with the router taken out and 000
+  with nothing listening, each named. Read beside it at Ghostfolio
+  3.101.0: the controller's one token route is `POST anonymous`, at
+  version 1 alone.
+- **Actual's and Ghostfolio's routers log nothing** (item 34). Requests to
+  both hosts, a made-up token in each sign-in's URL among them, wrote no
+  line and no token, while `tools.` and `chef.` were logged.
+- **IT-Tools framed by its own origin** (item 36). `tools.${DOMAIN}`
+  answered `X-Frame-Options: SAMEORIGIN`, and `chef.`, `wealth.` and
+  `budget.` `DENY`. No browser was tried. `make validate` failed five
+  broken copies, each naming its fault: the refusal without `(?i)` or the
+  trailing slash, the refusal sent to Ghostfolio, Actual's log turned back
+  on, the variant's HSTS changed and CyberChef put on the variant.
+- **The router's export watched** (item 14). The smoke block over scratch
+  directories: none noted, an export 28 days old passed, one 181 days old
+  noted, a plaintext file failed beside either, named, and a missing
+  directory noted as none.
+- **The outpost's `rd`** (apps/docs/gaps.md, item 6). Read at Authentik
+  2026.8.7: the outpost sends a visitor with no session to `start?rd=`
+  with the URL asked for, its query whole, and carries it again in the
+  OAuth state. Vector 0.62.0, the pin, ran the off-box program with `rd`
+  added over sample lines: `rd`, `code` and `state` came out `REDACTED`,
+  and `ard=` and `q=` whole.
+
+**Left open.** The rest of each directory's gaps need hardware or a
+service only the house has, or upstream, as each item says.
+
+## 7ap. Valkey in Redis's place, and the dashboards in liquid glass: what was run, 2026-11-30
+
+The owner asked on 2026-11-30 for Valkey instead of Redis, and for the
+dashboards' look and use reworked in a liquid glass design. Redis was left
+in two images, both the media VM's, and each now carries Valkey 9.2.1 in
+its place (media/docs/records.md, its record of that day). Authentik has
+used none since 2025.10 (§5), and the personal VM's Ghostfolio already
+used Valkey.
+
+- **Homepage, the admin dashboard** (§5, the row on liquid glass). Homepage
+  v2.8.0, the pin, on the gateway fixture's rendered configuration, with
+  stand-ins for what its tiles ask: small HTTP servers at each tool's
+  address, Uptime Kuma's status page among them, sample CrowdSec and update
+  summaries where the timers write theirs, and Podman's container list,
+  health filters and stats on its socket. In Chromium at 1440 by 900 and
+  as an iPhone 14, dark and light: every pane glass over the field, rows of
+  equal height, statuses and gauges lit, and quick launch a glass sheet over
+  a veiled page. With less transparency, more contrast and less motion
+  emulated: opaque panes, no backdrop filter, no orbs, firm edges. Two
+  findings shaped the file: Homepage paints `html`, `body` and `#__next`
+  unlayered after it, so the field moved to the root, and it reads
+  `useEqualHeights` only at start, sizing a card to its row less 0.5rem, so
+  the card's margin is 0.5rem. `make validate` passed the stylesheet, which
+  names no address but the banner and holds no backslash.
+- **Homarr, the household's dashboard.** The image built with Valkey, on a
+  test board made as `homarr.sh` makes them: its six tiles, the calendar
+  and the costs notebook, the banner uploaded and the stylesheet set as the
+  custom theme, 13,433 characters with the banner's rule. The same views,
+  and Ctrl+K's search. The canvas Homarr zooms gave the scaled lengths a
+  declaration of their own inside it, and Homarr's red and orange accents
+  became the board's violet and coral.
+
+Not run: on the Pi or the media VM, or in Safari, where `backdrop-filter`
+needs its prefix, written beside each.
+
+## 7aq. The status page in liquid glass, declared: what was run, 2026-11-30
+
+The owner took up the offer, made with §7ap, of the dashboards' liquid glass
+for Uptime Kuma's status page too. Its look had been the UI's, Kuma's own
+greens on white or near black. It is now the file's (§5, the row on the
+status page): `config/templates/uptime-kuma/status-page.css`, in the admin
+dashboard's palette and material, and the theme `auto`, both declared beside
+the monitors and set and compared by `uptime-kuma.sh` as the title and the
+monitors are.
+
+- **Read first.** Kuma 2.5.12's page, from the image built here. It renders
+  `customCSS` as a text node in a style element after the app's own
+  stylesheet (`dist/assets/index-Jx5YQFgc.js`), so nothing in it is read as
+  markup. Kuma's rules for the page carry each component's scope attribute
+  and the theme's class on body, up to four classes and an attribute, and
+  its uptime pills' fills carry `!important`, as Bootstrap's `.bg-*` do,
+  with their opacity in `--bs-bg-opacity`. The heartbeat bar is a canvas,
+  drawn in colours read from the root's `--bs-primary`, `--bs-danger`,
+  `--bs-warning` and `--maintenance` and its own `--beat-empty-color`, at
+  each draw and each change of theme. The tooltip over a beat is moved to
+  the end of the body. `saveStatusPage` stores `theme` and `customCSS` as
+  given, and `addStatusPage` sets `theme` to `auto`.
+- **Run.** The image built from `images/uptime-kuma`, on a volume the
+  converge filled from empty with the gateway fixture's 45 monitors and the
+  page listing them. Small stand-ins answered at every address a monitor
+  asks: HTTP servers for the VMs, the DMZ and the gateway's own containers
+  by name, HTTPS for Proxmox, and for `auth.home.fixture.test` with a
+  certificate from a throwaway authority Kuma was told to trust, answering
+  403 as Traefik does, a DNS server for the two DNS monitors, a listener on
+  the Renovate VM's SSH port, and each push monitor pushed through Kuma's
+  API with its derived token. `--check` reported `the status page gateway
+  differs: look`, the converge `updated the status page gateway: look`, and
+  `--check` after it was clean. In Chromium at 1440 by 900 and as an iPhone
+  14, dark and light: every pane glass over the field, the pills and beats
+  in the states' colours, the overall state lit in its own, and the beat's
+  tooltip a glass bubble. With one stand-in stopped, the page degraded and
+  its monitor went pending, then down. With an incident posted, a pane
+  tinted in its style's colour. With less transparency, more contrast and
+  less motion emulated: opaque panes, no backdrop filter, no orbs, firm
+  edges. No request failed and the console logged no error.
+- **Found.** A pill's glow outside its ring was cut square by the row, whose
+  name and pill Kuma clips to their line, so a pill keeps its ring and an
+  inner glow alone. Kuma gives a group's name the toggle's class, so the
+  orchid is the chevron's alone.
+- **Refused**, each in a copy of the rendered tree: `url(` in either case,
+  `@import`, `image-set(` with a bare string, `-webkit-image-set(`, `src(`,
+  a backslash escape spelling `url(`, the theme `sepia`, and a stylesheet
+  that is missing, a path, or not a `.css` file. Passed: a comment naming
+  `url(`, the theme `dark`, and neither a stylesheet nor a theme, which
+  holds Kuma's own look. `tests/validate.sh --strict` passed every
+  directory's checks, its notes those that need the hosts themselves.
+
+Not run: on the Pi, or in Safari, where `backdrop-filter` needs its prefix,
+written beside each.
+
+## 7ar. The status page's logo, the household's mark: what was run, 2026-11-30
+
+The owner said yes to the household's mark as the status page's logo, which
+had been Kuma's own. It is the file's now (§5, the row on the status page):
+`config/static/uptime-kuma/purplecoral-icon.png`, named by `status_page`'s
+`logo`, which `uptime-kuma.sh` sends and holds.
+
+- **Made.** The estate's one image of the mark is the banner,
+  `purplecoral-header.jpg`, where it stands at x 474 to 719 and y 142 to 368
+  on a navy field of (25, 29, 40), with faint grid lines and glows. Cut out
+  of that field, the branches' crossings, which the banner draws in its
+  navy, read grey on a light page, so the mark was set back on the navy
+  instead. Each pixel's share of the mark was measured against the field
+  read around it, glow and grid included, and against the nearest branch's
+  own colour, then drawn on flat #191d28, 184 pixels wide in a square of 256
+  with corners of 58: 35,099 bytes, legible at 16 pixels.
+- **Read first.** Kuma 2.5.12's `saveStatusPage` takes a logo as a PNG's data
+  address alone, writes it to `/upload/logo<id>.png`, and names it with the
+  time it was saved after it. Kuma serves `/upload` itself
+  (`server/server.js`). Its socket.io sets no message limit of its own, so
+  engine.io's 1,000,000 bytes holds (`engine.io/build/server.js`).
+- **Run.** The image built from `images/uptime-kuma`, on an empty volume, with
+  §7aq's stand-ins. The converge added the page and updated it for
+  `monitors, look, logo`, and `--check` after it was clean. The file Kuma
+  served had the declared file's SHA-256, the page Kuma rendered named it as
+  the tab's icon, and the page's own script drew the tab's icon from it. A
+  red PNG saved at the same path, as the UI would, was reported by
+  `--check` as `logo` and put back by the converge. With no logo declared,
+  the converge restored Kuma's own, `/icon.svg`, and with it declared again
+  sent it again. In Chromium at 1440 by 900 and as an iPhone 14, dark and
+  light: the logo loaded, 52 pixels square, every monitor up and no error.
+- **Refused**, each in a copy: a logo that is missing, a path, not named
+  `.png`, not a PNG, or over 262,144 bytes. Passed: no logo declared.
+  `tests/validate.sh --strict` passed every directory's checks, its notes
+  those that need the hosts themselves.
+
+Not run: on the Pi, or in Safari.
+
+## 7as. Passkeys, qui's sign-in and qBittorrent's frontend: what was run, 2026-12-01
+
+The owner asked for qui configured automatically and made qBittorrent's
+default frontend, for Authentik to be checked as set up automatically and
+integrated with services such as Jellyfin, and whether Authentik could have
+passkey support. qbit.<domain> now serves qui, failing over to qBittorrent's
+own page, qui signs in through an OpenID client of its own, and the sign-in
+page takes passkeys (§5, the rows on each).
+
+- **Authentik, from the blueprints at HEAD to these, as an installed Pi takes
+  them.** The pinned server, worker and Postgres, named as the stack names
+  them, with the fixture's `.env`, on a test host's Docker. The worker applied
+  HEAD's three blueprints itself. `authentik-blueprints.sh --check`, through a
+  `podman` and a `systemctl` standing in for the units, then named the old
+  state against the new files: qui's forward-auth provider still held and
+  still served by the outpost, no qui OpenID provider, and a sign-in page
+  taking no passkey. The converge applied `require-mfa.yaml` and `access.yaml`
+  on its third try, a worker task having held the same rows twice, and then
+  matched, but for akadmin's missing device, which its first login enrols. An
+  earlier try was refused whole: Authentik validates an entry whole, and the
+  identification stage's, without `user_fields`, read as matching no field,
+  "When no user fields are selected, at least one source must be selected".
+  The file states upstream's two now.
+- **Read back.** qui's proxy provider gone, and from the outpost's 31. Its
+  OpenID client confidential, the authorization code grant alone, one strict
+  return to `https://qbit.<domain>/api/auth/oidc/callback`, openid and
+  profile, its application hidden and bound to gateway-admins. The
+  identification stage taking passkeys through `gateway-passkey-sign-in`,
+  WebAuthn alone, user verification required, and no passwordless flow.
+- **Passkeys, through the flow executor as a browser on auth.<domain> drives
+  it**, by a software authenticator of a P-256 key: an administrator and a
+  household member each signed in by password, were stopped at the
+  second-factor stage, chose WebAuthn and registered a passkey, the stage
+  asking a resident key and user verification as preferred. From a new
+  browser each then signed in from the identification stage by the passkey
+  alone: refused without user verification, "Assertion failed", and signed in
+  with it, asked for no password and no second factor. A counter that did not
+  rise was refused as well.
+- **Planted, each named by `--check` and put back by the converge:** the
+  passkey stage's user verification preferred, a passwordless flow linked
+  from the page, and the page's passkeys taken through the second-factor
+  stage, which also takes TOTP and recovery codes and asks verification as
+  preferred.
+- **qui's sign-in, end to end**, qui v1.37.0 given the stack's settings with
+  the test host's issuer address: qui handed out Authentik's authorisation
+  address for client qui, PKCE S256, scopes openid, profile and email,
+  returning to qbit.<domain>. The administrator, signed in by passkey, came
+  straight back with a code, implicit consent asking nothing, and qui took
+  it, exchanged it and opened a session as admin1, by oidc. The member was
+  shown Authentik's page and given no code: its policy engine admits admin1
+  to qui's application and not member1.
+- **qbit.<domain>'s failover, on Traefik v3.8.0**: the rendered template's
+  three services, their servers pointed at the test host's qui and
+  qBittorrent, answered with qui's page while qui ran, qBittorrent's own 3
+  seconds after qui stopped, and qui's again 5 seconds after it started.
+  qui's Host allowlist ignores the port and holds for /health as well, so the
+  health check from the Pi passes on `VM_MEDIA_HOST` being on it.
+- **`validate.sh`**, four faults planted in a copy, each failed by name: the
+  media VM's qui secret not this `.env`'s, qui returning to qui.<domain>, the
+  route's health check at /api/health, and qbit.<domain>'s router watched by
+  no monitor. Every directory's checks then passed.
+
+Not run: a browser's own passkey autofill, on the Pi, or through the
+gateway's TLS and forward auth.
+
+## 7at. Passkeys offered, AdGuard set up and styled, and the job's name kept: what was run, 2026-12-01
+
+The owner asked whether passkeys could be offered by default without anyone
+opening their settings, for AdGuard to be set up automatically with more
+reputable lists and styled with CSS if possible, and for Actual to be set up
+automatically. Passkeys are now offered at enrolment and after a sign-in by
+password and code, `make reload` completes AdGuard's wizard and holds its
+settings, AdGuard wears the household's liquid glass, and access.yaml keeps
+the name the personal VM's household job holds in Actual (§5, the rows on
+each).
+
+- **Passkeys offered, on 2026.8.7**, the pinned server, worker and Postgres
+  with the fixture's `.env` on a test host's Docker, driven through the flow
+  executor as a browser drives it, with a software authenticator. A first
+  draft renamed upstream's own setup stages, and on a first start upstream's
+  blueprints, applied after the gateway's in whatever order discovery queued
+  them, put back "TOTP Device" once and "WebAuthn device" once after the
+  converge had matched. The gateway now names stages of its own,
+  `gateway-passkey-setup` ("Passkey", a resident key and user verification
+  required) and `gateway-app-setup` ("Authenticator app"), leaving
+  upstream's to each user's settings. The offer's first policies read the
+  prompt's answer flat, where the plan keeps it under `attributes`, and
+  never passed. Read and fixed. Nineteen expectations then held: enrolment
+  offered Passkey and Authenticator app; an app chosen, the offer followed,
+  with now, next time and never; next time kept, and asked again; now asked
+  a resident key and user verification as required; no offer once a passkey
+  existed; a passkey alone signed in, asked no password, code or offer; a
+  passkey chosen at enrolment, and no offer after; never kept, and not asked
+  again.
+- **From the committed blueprints**, as an installed Pi takes them: the new
+  `--check` named ten differences, the two setup stages, the second-factor
+  stage's choices, three offer stages and their policies. The converge
+  applied `require-mfa.yaml`, and the check then matched, but for akadmin's
+  missing device. A policy's code changed was named, and the worker's own
+  file watcher applied it before the converge did. Four faults planted, each
+  named and put back: the first offer stage's policy binding deleted, the
+  third judged when the plan is made, the app's setup stage renamed, and the
+  passkey's user verification preferred.
+- **AdGuard, v1.0.0**, fresh on a test host's Docker: `adguard-setup.sh
+  --check` failed it with its wizard open. The converge completed the
+  wizard, set the upstream, the rate limit and the rewrite, and turned
+  filtering and rewrites on. A second run and `--check` found nothing to do.
+  Its install routes then answered 403 (`preInstallHandler`, read). Six
+  faults planted through its API, each named and put back: the upstream, the
+  rate limit, optimistic caching on, filtering off, rewrites off and a second
+  `*.<domain>` rewrite.
+- **AdGuard's look.** v1.0.0's interface names its classes anew at each
+  build and sets 224 design tokens, its dark theme `data-theme` on `<html>`.
+  The theme sets tokens and the page alone. Traefik v3.8.0 sent
+  `/main.<hash>.css` and `/login.<hash>.css` to `gw-adguard-theme`, whose
+  file imports AdGuard's own from the same address with `?original`: themed
+  at a held name, AdGuard's own at a name the theme lacked, AdGuard's own
+  with the theme stopped (the first request after the dial timed out, the
+  rest at once by the health check), and themed again after a restart. A
+  first design rewrote the path to a fixed file, and with the theme down
+  AdGuard answered 401 for the rewritten path: replaced. `/control/install/*`
+  answered 418. Rendered in Chromium, light and dark: the dashboard, the
+  sign-in page, the blocklists and the rewrites, every request answered.
+  `adguard-setup.sh` wrote the theme under both names, and `--check` named an
+  old release's name and an edited copy, which the converge put back.
+- **The lists, measured.** The nine before held 1,356,184 domains between
+  them. Each of the nine added, with the domains it brought beyond those:
+  Phishing Army 70,650, HaGeZi's Pop-Up Ads 8,983, ShadowWhisperer's Malware
+  6,259, Dandelion Sprout's Anti-Malware 4,582, URLHaus 981, HaGeZi's Badware
+  Hoster 546, the Stalkerware Indicators 284, NoCoin 149 and DurableNapkin's
+  scam list 72. HaGeZi's Multi PRO would bring 34,094 more, weighed and left
+  out (filters.tsv). Loaded into the pinned AdGuard as local files: empty,
+  19.7 MiB, the nine before, 1,596,721 rules and 302.6 MiB, all eighteen,
+  1,863,123 rules and 380.9 MiB. Each new list loaded.
+- **The household job's name, actual-bot, kept**, on the same Authentik from
+  the committed blueprints: the new `--check` named it held by no
+  deactivated account, and the converge applied `access.yaml`, on its second
+  try, a worker task having held the same rows. The account then stood
+  deactivated, in no group and with no usable password, and a second account
+  under the name was refused by the database. The invitation flow's
+  username prompt refuses a name held (`username_field_validator`, read).
+  Planted: the account activated, named by `--check`, and deactivated by the
+  converge.
+- **`validate.sh`**, every directory's checks, as §7as ran them: the
+  second-factor check read only `!Find` and now reads `!KeyOf` as well, and
+  the two new routers wanted monitors and the theme server a Homepage tile.
+  Each fixed, and every check passed.
+
+Not run: a browser's own passkey prompt, AdGuard on the Pi with its DNS
+answering clients, the lists' effect on a household's browsing, and the
+blueprints on the Pi itself.
+
+## 7au. Post-quantum WireGuard and TLS, and the media VM's new routes: what was run, 2026-12-01
+
+The owner asked for a review of WireGuard's security and for quantum
+security added to it, with preshared keys among the means. wg-easy 15.5.0
+already gives each peer a key of its own, and the gateway's TLS already
+agrees a post-quantum exchange, so the work was to prove both and keep them
+(§5, the rows on each). The media VM gained SABnzbd and slskd, routed here.
+
+- **wg-easy's preshared keys, read from its 15.5.0 bundle**: a new peer's key
+  comes from `wg genpsk` (`ClientService.create`), and both the server's peer
+  and the client's configuration carry it as `PresharedKey`
+  (`generateServerPeer`, `generateClientConfig`). The database's column is
+  `NOT NULL`. A key mixed into the Noise IKpsk2 handshake keeps a recorded
+  tunnel unreadable once Curve25519 falls, while the key stays secret.
+- **`wg-easy-config.sh --check`'s new lines, on a database built from 15.5.0's
+  own ten migrations**: five peers planted, two sharing a key, one with none
+  and one with a string that is no key, and `wg show wg0 preshared-keys`
+  stood in for by a peer with no key and one wg-easy does not list. Each was
+  named, and the check exited 3, admin's TOTP being on. A database of the
+  good peer alone was CLEAN. wg-easy's interface was not run: this sandbox
+  has no WireGuard module for it.
+- **Traefik 3.8.0's key exchange, on its pin with `tls.yaml.tmpl`'s options
+  and a test certificate**, asked from Node 24.22.3 with OpenSSL 3.5.9, in
+  the pinned Homarr's image: X25519MLKEM768 offered alone was agreed, X25519
+  alone was agreed, SecP256r1MLKEM768 alone was agreed, both of the first
+  two offered gave X25519MLKEM768, and Node's own default list was agreed
+  X25519MLKEM768. Traefik 3.8.0 is built with Go 1.27.4, whose default
+  leads with the hybrid. With `curvePreferences` set to X25519MLKEM768 and
+  X25519, Traefik took both names and refused SecP256r1MLKEM768, so a list
+  narrows what the default already offers. `validate.sh` now fails a list
+  that does not lead with the hybrid, and a cap below TLS 1.3, and a planted
+  list of X25519 and CurveP256 failed it. `make smoke` asks the live Traefik
+  for the hybrid alone, with Debian 13's OpenSSL 3.5. Not run: that smoke
+  check, on the Pi.
+- **The media VM's routes**: `sabnzbd.${DOMAIN}` to 8085 and `slskd.${DOMAIN}`
+  to 5030, each on `chain-admin` with a forward-auth provider bound to
+  `gateway-admins`, and each watched by Uptime Kuma at the path its
+  healthcheck asks, SABnzbd's with its query, `mode=version`, which the
+  monitors' comparison now keeps. `make validate` failed the route to 8085
+  once the VM stopped publishing it. Not run: the routes through Authentik.
+
+## 7av. Inbox Zero's route: what was run, 2026-12-01
+
+The owner asked for Inbox Zero, which runs on the personal VM under the
+profile `inbox` (personal/docs/records.md has its runs). Here it gained a
+route, `inbox-zero` at `inbox.${DOMAIN}` on `chain-personal`, a
+forward-auth application, `Inbox Zero`, bound to `personal` and on the
+embedded outpost, a monitor under the profile, and `inbox-zero-refused` in
+front of the routes only its relay calls (§5, the rows on each).
+
+- **`make validate --strict` in the Podman test host**: 111 checks, the 19
+  units read by Quadlet's generator, and the routers read for each of the
+  15 spellings in its new check: the eight the relay alone calls refused on
+  `noop@internal`, and Inbox Zero's pages, health and sign-in callbacks
+  reaching its router. The sibling parity matched the route's 8484 with the
+  port the VM publishes, and its health path with the VM's healthcheck.
+- **Nine faults planted in a copy of the repository**, each named: the
+  refusal gone, ranked below the route, or without the scheduled paths, the
+  access log on, the monitor gone, another port than the VM publishes,
+  another chain than `chain-personal`, the binding to `personal` gone, and
+  the provider off the outpost.
+- Not run: the route and its refusal through a running Traefik, and the
+  smoke check's four probes, which ask that Traefik.
+
+## 7aw. CrowdSec kept automatically, and Inbox Zero's switched-off features: what was run, 2026-12-02
+
+The owner asked for CrowdSec's setup to be checked and then configured, set up
+and integrated automatically, and for the Inbox Zero features the household does
+not use to be off. Here that is `scripts/crowdsec-setup.sh`, the install's
+`crowdsec` step, `gateway-crowdsec-hub.timer`, `make crowdsec` and `make
+crowdsec-enrol`, bans told to `ALERT_URL`, and `inbox-zero-refused` widened (§5,
+the rows on each).
+
+- **CrowdSec v1.8.2, the pinned image, against a stand-in Central API.** It ran
+  under Docker with this estate's acquisition, whitelist and environment, the
+  hub from `cdn-hub.crowdsec.net`, and `api.crowdsec.net` pointed at a TLS
+  stand-in on loopback, so nothing reached CrowdSec's service. The script ran
+  through a `podman` that called Docker:
+  - The allowlist: from a list holding an address added by hand, `--check` named
+    what it lacked and what it held besides, the converge added and removed
+    exactly those, and `--check` then passed. `CROWDSEC_ALLOWLIST` holding
+    `0.0.0.0/0`, or a word, stopped the run before anything changed, a console
+    option it would have turned off still on. `cscli decisions add` for a LAN
+    address was refused as allowlisted, and AppSec answered 200 for a LAN
+    source's `/.env` and 403 for a DMZ host's.
+  - Context and `manual`: each turned on by hand was named by `--check` and
+    turned off by the converge, with a reload of six seconds and no restart.
+  - The Central API: with the credentials emptied, as a first start without
+    egress leaves them, CrowdSec restarted and ran with the Central API off,
+    calling the stand-in for nothing. `--check` named it, and the converge
+    registered and reloaded, after which the LAPI logged in, pulled the stream
+    and sent its metrics. With the stand-in answering 503 the converge warned
+    and exited 0, and the `--hub` run exited 1.
+  - Enrolment: `--enrol pi-test` gave the stand-in's link, its request carrying
+    the name, three tags and `autoenroll`, and no key. The stand-in accepted 30
+    s later, the script saw it within its 20 s poll, reloaded and printed the
+    instance enrolled. That first run left `manual` on, which is why the script
+    now enrols with it off and keeps it off.
+  - The hub: installed from the hub as it was at commit `eb15aaf` (2026-10-05,
+    200 AppSec rules in band) through a hub override, then started as a Pi would
+    be, without it. `--hub` moved 43 items, 18 of them new virtual patches, and
+    `appsec-virtual-patching` from 16.2 to 17.3, in 12 s, the LAPI answering
+    throughout, after which AppSec loaded 218 rules in band, with no restart. At
+    first every run reloaded, the LAPI's own `crowdsec.db` counting as a data
+    file that moved. Left out, a run with nothing to move reloads nothing.
+  - Bans told: a DMZ address asking for 14 missing paths in the Traefik log
+    earned a four-hour ban, and the summary job sent one message to a local
+    receiver, titled "gateway: CrowdSec banned 1 source", saying "A DMZ host,
+    banned for 4h by http-probing.", with no address in it. The next run sent
+    nothing. With the receiver unreachable the run failed and kept the alert,
+    and the run after sent it.
+- **Inbox Zero's refusals through a running Traefik v3.8.0**, which §7av left
+  unrun: the 28 paths of the features turned off and of the relay refused with
+  418, spelled with `//`, `/./`, `/x/../`, `%63` and in upper case as well, and
+  the admitted paths reaching the app behind it.
+- **`make validate --strict` in the Podman test host**: 112 checks for the
+  gateway, 124 with failover and 85 with no Proxmox host, the new step, timer
+  and push monitor among them, and every other host's passing too.
+  `CROWDSEC_ALLOWLIST` with a range in `DMZ_SUBNET`, and one with host bits set,
+  was refused, each named.
+- Not run: the step and the timer under the Pi's systemd, a real console's
+  enrolment, and the Central API itself, which this test environment's network
+  did not reach.

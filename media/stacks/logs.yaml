@@ -13,8 +13,9 @@ services:
   # from any hub once DOZZLE_ENABLE_ACTIONS and DOZZLE_ENABLE_SHELL are set
   # to false, as below. Left unset, the hub still decides
   # (internal/cli/agent_command.go and internal/container/agent/server.go at
-  # v11.5.0). It still reaches Docker through dozzle-socket-proxy alone,
-  # which refuses every write whatever the agent would do.
+  # v11.5.0). It still reaches Podman's API, which speaks Docker's, through
+  # dozzle-socket-proxy alone, which refuses every write whatever the agent
+  # would do.
   dozzle-agent:
     <<: *hardening
     # The hub's version: the gateway's make validate holds the two equal.
@@ -22,7 +23,7 @@ services:
     container_name: media-dozzle-agent
     profiles: [logs]
     command: ["agent"]
-    # Root in its image, which is all Docker's socket and the pair's files
+    # Root in its image, which is all the API's socket and the pair's files
     # need. It holds no capability.
     cap_drop:
       - ALL
@@ -49,7 +50,7 @@ services:
     volumes:
       - dozzle-socket:/run/dozzle:ro
       # The pair as scripts/host-prep.sh writes it from .env, root's, the key
-      # 0600. Without both files Compose refuses to create the container:
+      # 0600. Without both files Podman refuses to create the container:
       # Dozzle would otherwise present the pair built into every copy of its
       # image, which anyone holds.
       - type: bind
@@ -85,7 +86,7 @@ services:
       dozzle-socket-proxy:
         condition: service_started
 
-  # Docker as the agent sees it, and nothing more: its policy is this
+  # Podman's API as the agent sees it, and nothing more: its policy is this
   # repository's own, whole, in docker-socket-proxy's image for its HAProxy
   # (config/static/socket-proxy/dozzle-agent.cfg). It answers on a Unix socket
   # in media_dozzle_socket, which the agent alone mounts beside it, and has no
@@ -103,7 +104,7 @@ services:
       # Where the entrypoint renders the policy at each start.
       - /tmp
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
       - ../config/static/socket-proxy/dozzle-agent.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
       - dozzle-socket:/socket
 

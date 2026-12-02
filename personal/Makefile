@@ -1,9 +1,11 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stack's units under its account's rootless Podman, through the
+# estate's one tool for them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages reload validate up down restart pull update logs ps smoke \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags \
-        household household-check settle mirror feeds
+.PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
+        backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
+        check-tags household household-check settle mirror feeds inbox inbox-google
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -11,38 +13,39 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers
 	@./scripts/setup.sh --reload
 
-validate: ## Pre-flight checks: .env, rendering, firewall, Compose, invariants
+validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariants
 	@./scripts/validate.sh
 
-up: validate ## Start everything COMPOSE_PROFILES enables
-	$(COMPOSE) up -d --remove-orphans
+up: validate ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
+	$(STACK) up
 
 down: ## Stop the stack, keeping all state
-	$(COMPOSE) down
+	$(STACK) down
 
 restart: validate ## Recreate every container
-	$(COMPOSE) up -d --force-recreate --remove-orphans
+	$(STACK) install
+	$(STACK) restart
 
 pull: ## Pull the pinned images
-	$(COMPOSE) pull
+	$(STACK) pull
 
 build: ## Pull the images made here, Wallos's and the household job's when jobs is on, from the estate's registry, or build them
-	@if [ -x ../tools/images.sh ]; then ../tools/images.sh .; else $(COMPOSE) build; fi
+	@sudo ../tools/images.sh .
 
 update: validate pull build ## Pull and build, then recreate whatever changed
-	$(COMPOSE) up -d --remove-orphans
+	$(STACK) up
 
-logs: ## Follow every container's logs
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow every container's logs in the journal
+	@$(STACK) logs
 
-ps: ## Service status and health
-	$(COMPOSE) ps
+ps: ## Each unit's state and its container's, health included
+	@$(STACK) ps
 
 smoke: ## Prove the running stack works and does not leak
 	@sudo ./scripts/smoke.sh
@@ -66,6 +69,9 @@ restore: ## Restore ARCHIVE=/path/to/personal-*.tar.gz over CONFIG_ROOT
 	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=..."; exit 2; }
 	@sudo ./scripts/restore.sh "$(ARCHIVE)"
 
+monica-root: ## Give MariaDB's root MONICA_DB_ROOT_PASSWORD, after a lost value was set anew by hand
+	@sudo ./scripts/monica-root.sh
+
 firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 	@sudo ./scripts/firewall.sh
 
@@ -78,26 +84,52 @@ proxmox-firewall: ## Print the firewall Proxmox keeps around this VM, for /etc/p
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh
 
-# The household job runs as the stack's account through Compose, like up, so
-# none of these needs root. Building is cheap once the layers are cached, and
-# makes converge run on the image the lock file describes.
-household: ## Build the household job if needed, then converge both budgets on the shared model
-	@./scripts/household.sh build
-	@./scripts/household.sh converge
+# The household job runs as the stack's account, in its Podman, from root,
+# which hands it its environment in a file only that account reads.
+# Building is cheap once the layers are cached, and makes converge run on
+# the image the lock file describes.
+household: ## Make the job's own account in Actual and the budgets .env names, then converge them on the shared model
+	@sudo ./scripts/household.sh build
+	@sudo ./scripts/household.sh converge
 
 household-check: ## Report where either budget has drifted from the shared model, changing nothing
-	@./scripts/household.sh check
+	@sudo ./scripts/household.sh check
 
 settle: ## Say who owes whom, from both IOU accounts, and whether they agree
-	@./scripts/household.sh balance
+	@sudo ./scripts/household.sh balance
 
 # DRY_RUN=1 reports what the run would add, change and delete, and writes
 # nothing.
 mirror: ## Split what the rules left whole, then mirror each partner's shares into the other's IOU account, now
-	@./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)
+	@sudo ./scripts/household.sh mirror $(if $(DRY_RUN),--dry-run)
 
 # Up's feed alone: fetch each fed partner's settled Up transactions, then
 # import them. DRY_RUN=1 fetches, says what the import would add, and imports
 # nothing, leaving the files for the next run.
 feeds: ## Fetch each fed partner's Up transactions and import them into their budget, now
-	@./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)
+	@sudo ./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)
+
+# Inbox Zero is an install of its own: off, nothing of it is generated, built
+# or started. This asks on the terminal for each value .env lacks, a secret
+# without echo, adds the profile, then reloads. OFF=1 removes its containers
+# and keeps its data, FROM takes values from a file such as make inbox-google
+# writes.
+inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 turns it off, FROM=file)
+	@./scripts/inbox.sh $(if $(filter 1,$(OFF)),--off) $(if $(FROM),--from "$(FROM)")
+
+# Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
+# made with gcloud in the household's Google project. Run where gcloud is
+# signed in as its owner, a computer of your own or Cloud Shell: the VM has
+# no gcloud. OUT names the file the .env lines go to.
+inbox-google: ## Make Inbox Zero's Pub/Sub half in your Google project with gcloud (PROJECT=<id>, OUT=file)
+	@test -n "$(PROJECT)" || { echo "usage: make inbox-google PROJECT=<project id> [OUT=file]"; exit 2; }
+	@./scripts/inbox-google.sh "$(PROJECT)" $(OUT)
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh).
+purge: ## Stop, then remove what the install made, CONFIG_ROOT included, keeping .env and the backups (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data back (FROM=archive, NO_BACKUP=1, YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(RESTORE)),--restore) $(if $(FROM),--from $(FROM)) \
+	  $(if $(filter 1,$(NO_BACKUP)),--no-backup) $(if $(filter 1,$(YES)),--yes)

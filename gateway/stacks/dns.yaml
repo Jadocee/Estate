@@ -3,7 +3,7 @@ services:
     # Multi-arch, arm64 included. mvance/unbound stopped at 1.22.0 and only
     # ever published amd64, so it could not run on the Pi at all. FROM scratch:
     # no shell, and no zoneinfo, so TZ would do nothing here.
-    image: klutchell/unbound:1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4
+    image: docker.io/klutchell/unbound:1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4
     container_name: gw-unbound
     restart: unless-stopped
     volumes:
@@ -12,7 +12,7 @@ services:
       # A fixed address, because AdGuard's upstream is an address and not the
       # service name: AdGuard resolves an upstream hostname through its
       # bootstrap servers (Cloudflare's by default from v1.0.0), never through
-      # Docker's DNS, so `unbound:53` does not resolve. The standby pins the
+      # /etc/hosts, so `unbound:53` does not resolve. The standby pins the
       # same address on the same subnet, so the upstream the sync mirrors is
       # valid on both.
       dns:
@@ -34,7 +34,7 @@ services:
       - NET_RAW
 
   adguardhome:
-    image: adguard/adguardhome:v1.0.0@sha256:f00a586f0d1caa74f149340bfb225014960310488ffa838406b89256900a96c2
+    image: docker.io/adguard/adguardhome:v1.0.0@sha256:f00a586f0d1caa74f149340bfb225014960310488ffa838406b89256900a96c2
     container_name: gw-adguardhome
     restart: unless-stopped
     depends_on:
@@ -45,12 +45,12 @@ services:
       # The admin port the setup wizard suggests. Unset, it suggests 80, where
       # nothing reaches it: Traefik, the healthcheck and every script use 3000.
       ADGUARD_HOME_DEFAULT_WEB_PORT: "3000"
-    # DNS_VIP floats between this Pi and the standby. Docker binds a published
-    # address even with userland-proxy off, so this needs
-    # net.ipv4.ip_nonlocal_bind=1 from host-prep.sh while the standby holds it.
-    # Without it the bind fails and takes PI_LAN_IP:53 down with the container.
-    # With failover off DNS_VIP is empty, the last two repeat the first two, and
-    # Compose merges identical entries. make validate fails if it did not.
+    # DNS_VIP floats between this Pi and the standby. Rootful Podman binds a
+    # published address, so this needs net.ipv4.ip_nonlocal_bind=1 from
+    # host-prep.sh while the standby holds it. Without it the bind fails and
+    # takes PI_LAN_IP:53 down with the container. With failover off DNS_VIP is
+    # empty, the last two repeat the first two, and the model merges identical
+    # entries, as Compose did. make validate fails if it did not.
     ports:
       - "${PI_LAN_IP}:53:53/udp"
       - "${PI_LAN_IP}:53:53/tcp"
@@ -58,7 +58,7 @@ services:
       - "${DNS_VIP:-${PI_LAN_IP}}:53:53/tcp"
     # AdGuard warns at every start unless its work directory is 0700, and
     # host-prep.sh sets that on the volume. nocopy keeps it: on a fresh volume
-    # Docker would otherwise copy the image's own 0755 directory over it.
+    # Podman would otherwise copy the image's own 0755 directory over it.
     volumes:
       - type: volume
         source: adguard-work
@@ -66,9 +66,13 @@ services:
         volume:
           nocopy: true
       - adguard-conf:/opt/adguardhome/conf
+    # Fixed on both, where Homepage's and Uptime Kuma's hosts lines find it on
+    # gw_edge and the sync's on gw_dns.
     networks:
-      - edge
-      - dns
+      edge:
+        ipv4_address: 172.28.0.12
+      dns:
+        ipv4_address: 172.28.1.10
     healthcheck:
       # Not /control/status: that answers 401 once the wizard makes the account.
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/login.html || exit 1"]
@@ -92,11 +96,52 @@ services:
       traefik.http.routers.adguard.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.adguard.loadbalancer.server.port: "3000"
 
+  # AdGuard's look, config/static/adguard/theme/adguard-theme.css, under the
+  # names of AdGuard's own two stylesheets, which scripts/adguard-setup.sh
+  # writes into /var/lib/gateway-adguard-theme beside the file itself, there
+  # from host-prep.sh on. Traefik's adguard-theme router sends those names
+  # here, and to AdGuard whenever this lacks one or does not answer
+  # (config/templates/traefik/dynamic/adguard.yaml.tmpl). busybox's httpd as
+  # nobody, on a read-only root with no capability, from the mounted
+  # directory alone, as security-txt. Its one write, to its tmpfs at each
+  # start, maps .css to text/css.
+  adguard-theme:
+    image: docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+    container_name: gw-adguard-theme
+    restart: unless-stopped
+    user: "65534:65534"
+    command: ["sh", "-c", "echo '.css:text/css; charset=utf-8' > /tmp/httpd.conf && exec httpd -f -v -p 8080 -h /www -c /tmp/httpd.conf"]
+    volumes:
+      - type: bind
+        source: /var/lib/gateway-adguard-theme
+        target: /www
+        read_only: true
+        bind:
+          create_host_path: false
+    # Fixed, where Traefik's adguard-theme service finds it.
+    networks:
+      edge:
+        ipv4_address: 172.28.0.17
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/adguard-theme.css"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+
   # Pushes this AdGuard's rewrites, rules, allowlists, clients and DNS settings
   # to the standby's. Never started by `up`: gateway-standby-sync.timer runs it
   # once through scripts/standby-sync.sh, which decides success, because the
   # tool exits 0 whatever happened. Every interpolation is ${VAR:-}: a `:?` here
-  # would abort every Compose command on a Pi with no standby configured.
+  # would refuse the whole stack on a Pi with no standby configured.
   #
   # API_PORT 0 is what makes it exit. At the default it serves on 8080 forever.
   # Feature switches are global and literal: any REPLICA1_FEATURES_* variable,
@@ -142,6 +187,8 @@ services:
           create_host_path: false
     networks:
       - dns
+    extra_hosts:
+      - "adguardhome:172.28.1.10"
     # At v0.10.1, as at v0.9.6 and up to v0.9.4, the image is scratch: the
     # binary, its CA bundle and zoneinfo alone, as user 1001 (Dockerfile
     # L43-L61 at v0.10.1), where v0.9.5's carried golang:1.27-alpine's shell,

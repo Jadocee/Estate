@@ -4542,3 +4542,422 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks. Prowlarr against its indexers
   or through FlareSolverr, and Tdarr's transcodes.
+
+- **Every pin at its newest release an eighth time, on 2026-11-29**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7an:
+  Homarr to v2.15.0, of 2026-11-28, qBittorrent 5.3.1 and Sonarr 4.0.20
+  rebuilt under their tags as linuxserver's builds ls491 and ls7, and
+  FlareSolverr's Chromium floor to 156.0.8078.114-1~deb12u1. Read: v2.15.0's
+  47 commits, and each file cited here at both tags. Homarr's nginx template
+  gains a fifth placeholder, `${NGINX_PROXY_TEMP_DIRECTIVE}`, which its
+  `scripts/run.sh` fills at each start, so `images/homarr`'s own `nginx -t`
+  now empties it with the other four, where the build would have failed on
+  it. `packages/validation/src/app.ts` gains an optional link from an app to
+  a Docker container, which `homarr.sh` neither sends nor compares, and the
+  `openIn` rewriting cited here moved to `app-model.ts` unchanged. The
+  pfSense and Youtarr integrations arrive, neither used here, their icons
+  sent to Homarr's own origin with the rest. Every other file cited here is
+  byte for byte the same, and every citation moved. Run, on a test host's
+  Docker, removed afterwards:
+  - Homarr v2.15.0 as built here: the build's checks passed, and it was
+    healthy in 2 seconds as the stack's check asks, its rendered
+    `nginx.conf` holding `proxy_temp_path` and the cache clearing with no
+    placeholder left, an icon served from its own origin, no file naming
+    jsDelivr, and its first start's seed logging no error.
+  - qBittorrent's and Sonarr's new builds, each from an empty `/config` as
+    the fixture's account: healthy in 2 and 17 seconds, no error logged.
+  - FlareSolverr rebuilt on Chromium 156.0.8078.114-1~deb12u1: ready in 2
+    seconds. The certificate test of 2026-11-27, run again on 2026-11-30
+    with Chromium and ChromeDriver 156.0.8078.114: a plain page and a
+    trusted one loaded, a forged certificate was refused with
+    `ERR_CERT_AUTHORITY_INVALID`, and solving took 25 tasks at most.
+
+- **The open gaps fixed where they can be here, on 2026-11-30**, as the
+  owner asked, with the round of the gateway's docs/records.md, section
+  7ao. GHCR's blobs reached this test host at last, so images it had
+  refused before ran from their registries, each with the stack's flags,
+  on a test host's Docker, removed afterwards:
+  - A failed push held to its second night. `alert.sh` against a stand-in
+    for `ALERT_URL`: nothing on the push's first failure, an alert on its
+    second, and a drill's failure alerted at once.
+  - Homarr v2.15.0 as `images/homarr` builds it (docs/gaps.md, item 17):
+    the real image, Debian 13's with nginx 1.30.7 and Redis 8.8.4, healthy
+    in 2 seconds by the stack's check, every process as `PUID` with no
+    capability left, `/appdata` `PUID`'s. Redis answered `DENIED` from
+    another container on its network and `PONG` on loopback alone, its
+    protected mode on. Each `extra_hosts` name resolved to its pin. On a
+    one-off with credentials on, an account made through the onboarding
+    API, then `reset-password` as `PUID` gave a password that signed in,
+    where the first no longer did, and the service then came up healthy on
+    the same data, nothing logged as an error.
+  - qui v1.37.0's published image (item 44): healthy in 2 seconds by the
+    stack's check, Alpine 3.23 holding curl, bash, su-exec and tzdata, as
+    `PUID`, read-only, with no capability, its database `PUID`'s, its time
+    Sydney's, and a Host outside `QUI__ALLOWED_HOSTS` answered 400.
+  - Item 4's images. Decluttarr v2.2.0, read-only as `PUID`, wrote its log
+    into the bound `logs` and reached for the instances its rendered
+    `config.yaml` names, none answering. Bookshelf
+    softcover-v0.4.21.182, healthy in 4 seconds, the app as `PUID` with no
+    capability under s6 holding the five linuxserver capabilities, its API
+    200 with the key and 401 without. Janitorr v1.8.0 on the rendered
+    `application.yml` over `/workspace`: it served on the file's port,
+    8978, and called exactly the clients the file enables, Sonarr, Radarr,
+    Jellyfin and Seerr, at their pins, and with stand-ins answering them
+    was healthy in 4 seconds, as `PUID` with no capability. Without them it
+    stopped at start on Seerr. Jellystat 1.1.12 without `NET_RAW` made its
+    19 tables in its PostgreSQL 18.7, which ran as `PUID` with every
+    capability dropped.
+  - An unfinished restore recorded (item 28). The step that writes the
+    mark, as `restore.sh` holds it, run twice over a scratch state file,
+    kept both restores' lines, the newer first. `backup.sh` with the mark in
+    place said "A restore has not finished", exited 1 and made nothing in
+    `BACKUP_DEST`.
+  - No link followed on the way to a plugin (item 29). On a scratch tree
+    holding a plugin at its pin, the check passed. With `data` replaced by
+    a link to a copy of the tree, the check as it was passed and the new
+    one failed naming `data`, and the hash through the link, given its
+    base, matched no pin. With the plugin's own directory a link, the new
+    check named it.
+  - A dump from before a move (item 42). Dispatcharr 0.32.0 from empty with
+    an account and a channel, dumped as `backup.sh` dumps it, 236767 bytes.
+    Under 0.34.1 from empty, the load as `restore_pg` ran it before failed
+    on `accounts_user_pkey`, exit 1, and committed nothing. `restore_pg` as
+    it stands now, its Podman calls given to Docker, failed a dump cut in
+    half and left the database as it was, then loaded the 0.32.0 dump into
+    the emptied schema in 3 seconds, and after its restart 0.34.1 migrated
+    it, the account and the channel kept and no migration left unapplied.
+  - An SVG banner's attributes (item 40), through v2.15.0's own sanitiser,
+    DOMPurify 3.4.17 in its image: each file uploaded through the API as
+    `homarr.sh` uploads one and its address read. A clean banner and an
+    Inkscape one passed the new check and were served whole, Inkscape's
+    and Sodipodi's markup dropped. One with `fr` and `enable-background`
+    was refused at upload, and Homarr dropped both. One with a
+    `javascript:` link passed the upload and the served check found the
+    link gone. One drawn with `<use>` was refused.
+  - Integration grants at the pin (item 25), on v2.15.0's image with a
+    qBittorrent stand-in: `interact` granted to a group holding alice and
+    not bob. Bob's list and pause were refused 403, alice's both answered
+    and the stand-in received her one stop, and with no session the list
+    was refused 403 and the pause 401.
+  Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 1, 3, 9, 10,
+  19 to 24, 26 and 41 closed by decision, each with its section 5 row or
+  the gateway's, and item 12 by change:
+  - Dispatcharr's recordings on the HDD (item 12). Dispatcharr 0.34.1, the
+    pin, on a test host's Docker with the stack's environment, its config
+    at `/data` and a second directory at `/data/recordings`, owned by
+    `PUID` and setgid as `host-prep.sh` makes it: answering in 12 seconds,
+    its init warning of nothing for the mount, `/data/recordings` the
+    second directory, still `PUID`'s and 2775, and a file written there
+    as `PUID` landing in it, the config's own `recordings` an empty mount
+    point. Podman 5.4.2, in the test host's image, mounted the two in
+    either order with the same result. `make validate` failed Dispatcharr
+    without the mount and with `DATA_ROOT/media` beside it, each named.
+  Not run: on this VM, or a real recording.
+- **Valkey in Redis's place, and Homarr in liquid glass, on 2026-11-30**,
+  as the owner asked, with the round of the gateway's docs/records.md,
+  section 7ap. On a test host's Docker, removed afterwards:
+  - Redis 8.8.4, the version Homarr's image copied in, wrote a dump of RDB
+    format 14, and Valkey 9.2.1 refused it: "Can't handle RDB format
+    version 14", then exited. So Homarr's Valkey writes `valkey.rdb`.
+  - Homarr's image built with Valkey 9.2.1's server and client in place of
+    Redis's, under the stack's flags with a Redis dump planted in
+    `/appdata/redis`: healthy in 9 seconds, `valkey-server` running as
+    `PUID` from `/app/valkey.conf`, `server_name:valkey`, three keys
+    written by Homarr, the planted dump left unread. Another container got
+    `DENIED` from its protected mode. A key written, saved and the
+    container restarted was there after, in `valkey.rdb`, `PUID`'s.
+  - Dispatcharr's image built with Redis's two packages purged and Valkey's
+    server and client in `/usr/bin`, `ldd` finding every library on Ubuntu
+    26.04's glibc 2.43. Run with the stack's environment: the web answered
+    in 15 seconds and the API 200, uWSGI spawned `valkey-server` as `PUID`,
+    both Celery workers answered `inspect ping`, two nodes online, Daphne
+    listened, and Valkey held 19 keys, Celery's results, bindings and
+    heartbeats among them. `dpkg` listed no Redis package.
+  - `check-tags.sh` read the Valkey stage of both Dockerfiles and found it
+    current, and `make validate` passed the stylesheet, 13,441 characters
+    at most with the banner's rule.
+  Not run: on this VM, or a recording through Valkey's Celery queue.
+
+- **The download side declared and converged, on 2026-11-30**, as the
+  owner asked for downloading ready to go. On a test host's Docker,
+  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
+  Lidarr and Bookshelf, and FlareSolverr's upstream image, in one holder's
+  network namespace as gluetun holds them, every name on its loopback, one
+  `/data`, and qBittorrent seeded as `seed.sh` seeds it, `wg0` aside.
+  - With Forms required and no account, each app's `/` sent a browser to
+    its login, `/initialize.json` too, and a sign-in with any name failed,
+    so the first visit the install page described could not happen. Each
+    took a login through `config/host` with its API key, and Radarr 7 then
+    signed in with its form's `rememberMe=true`, answering 400 to `on`.
+    While it had none, each refused any change to its host settings.
+  - Each \*arr's qBittorrent client takes qBittorrent's API key, and each
+    tested it as it saved it. Their own default categories are
+    `tv-sonarr`, `radarr`, `lidarr` and `readarr`, Bookshelf's in
+    Readarr's `musicCategory`.
+  - Prowlarr 3.1.0 fetched its definitions only through the test host's
+    proxy, the Internet Archive's among them, `internetarchive`, v11.
+  - From empty, the converge set every login, the four categories, each
+    root folder and client, Prowlarr's four applications and the indexer,
+    each tested as it saved it, and `--check` then passed 35 checks.
+    Prowlarr's FlareSolverr proxy failed its test, FlareSolverr's browser
+    having no way out here, and the rest went on. Saved without its test,
+    the proxy passed the check.
+  - Planted through each app's API as a hand in its UI would make them, each
+    reported and then put back: Sonarr's client sending to `tv-sonarr`,
+    Radarr's holding a wrong API key, which only Radarr's own test found,
+    Sonarr copying instead of hardlinking, Lidarr's root folder gone,
+    qBittorrent's `music` saving elsewhere and its automatic management off,
+    and Prowlarr's Bookshelf application at the wrong port. A login changed
+    in Lidarr and an indexer made in Prowlarr's UI were noted and left
+    alone.
+  - An indexer declared was made and tagged, and dropped from the file was
+    removed. Bookshelf then refused the same name again, "Should be
+    unique": it still held the first copy, whose sync had outlasted
+    Prowlarr's wait, so Prowlarr's removal missed it. The converge now
+    removes such copies, and follows Prowlarr's sync to its end, which
+    took two minutes and 45 seconds for three indexers and four \*arrs.
+  - With `books` off, Prowlarr's Bookshelf application was removed, and
+    made again with it on.
+  - Radarr searched Night of the Living Dead, 1968, through the Internet
+    Archive: 78 releases, 65 of them naming no quality, which Radarr's
+    widest profile, Any, rejects as Unknown, and the larger of the rest
+    rejected for size and disk space. It grabbed a 1080p one, and
+    qBittorrent held it in `movies`, at `/data/torrents/movies`, under
+    automatic torrent management. A Trip to the Moon, 1902, came back with
+    16, the first of them a trailer at 1080p and the next five Unknown.
+  - `downloads.sh --expected` refused twelve faults planted in the file,
+    each named, and passed it as shipped and with a private tracker
+    declared as it should be.
+  Not run: on this VM, through gluetun's tunnel, against a private
+  tracker, a download completing and imported, or FlareSolverr's test
+  with a way out. When archive.org's searches timed out through the test
+  host's proxy, Prowlarr held the indexer back, and Radarr its copy,
+  "blocked till" a time "due to failures", for a minute at first and
+  longer after each failure, and a search came back empty meanwhile.
+- **The Internet Archive's releases named with their quality, its trailers
+  refused, and Jellyfin and Seerr wired, on 2026-11-30**, as the owner asked
+  to extend the downloads source to improve the quality profile, and whether
+  the next steps could be automatic. On a test host's Docker, removed
+  afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr, Lidarr,
+  Bookshelf, Jellyfin and Seerr, the download apps in one holder's network
+  namespace as gluetun's, Jellyfin beside it as on media_apps, and the
+  internet through the test host's proxy.
+  - The archive lists each item's formats. For Grateful Dead's 1977-05-08,
+    Flac, 24bit Flac, VBR MP3, Ogg Vorbis and Shorten among 22 items, for
+    Pride and Prejudice EPUB and Text PDF beside page scans, and for films
+    MPEG4, h.264 and Ogg Video, and no resolution. Its VBR MP3s averaged 174
+    to 207 kbit/s across three items, LAME's V2.
+  - Each *arr's own parser read the words. Radarr and Sonarr read WEBRip as
+    WEBRip-480p, and beside a title's 720p or 1080p as WEBRip-720p or
+    WEBRip-1080p. Lidarr read FLAC, FLAC 24bit, ALAC, MP3 VBR V2 and MP3
+    128, and read MP3 VBR, MP3 V2 and Vorbis alone as Unknown. Bookshelf
+    read EPUB, MOBI and PDF once the title led with its author and the word
+    was in brackets or after a year.
+  - Bookshelf enforces no size: its check returns, "size restriction not
+    implemented", before it compares, so its 350 MB a book, which the
+    archive's books pass with their page scans, refuses nothing.
+  - Prowlarr 3.1.0 read the definition from the read-only directory,
+    linuxserver's start-up saying it could not change the mount's owner, as
+    it says of Lidarr's plugins mount. Night of the Living Dead's 78
+    releases became 67 WEBRip-480p, 5 WEBRip-1080p, 2 WEBRip-720p, one
+    Remux-2160p, one Bluray-1080p, one SDTV and one Unknown, 57 approved. A
+    Trip to the Moon's 21 all carried a quality, its trailer was refused for
+    its word, and the film was grabbed and filed in movies. Pride and
+    Prejudice by Jane Austen, searched by author and title, returned 100
+    releases, `Jane Austen - Pride and Prejudice [EPUB]` among them, in 69
+    seconds. Prowlarr's request for The Adventures of Tom Sawyer: A Novel
+    read title:(The Adventures of Tom Sawyer A Novel) AND creator:(Mark
+    Twain), the colon stripped, as the template's rendering beforehand had
+    it.
+  - Jellyfin 12.4.0's wizard and a key, and Seerr v3.5.2 signed in by
+    Jellyfin's administrator, as a person would: the converge then connected
+    Jellyfin to Sonarr, Radarr and Lidarr, each testing it, gave Seerr
+    Radarr and Sonarr with Any and their root folders, and turned its local
+    sign-in off. The env step's lines read Seerr's 68-character key from the
+    settings Seerr wrote.
+  - Planted, each reported and then put back: Radarr's release profile
+    narrowed to trailer, Lidarr's gone, Sonarr's Jellyfin connection with a
+    wrong key, Radarr's gone, Seerr's Radarr on HD-1080p, its Sonarr gone,
+    its local sign-in on, and Prowlarr's Internet Archive back on the
+    original definition. A release profile of the household's own for every
+    indexer and a 4K Radarr of its own in Seerr were left alone. --check
+    then passed 45 checks.
+  - Seerr refused the first converge's update of a server, which named the
+    server's id: "request/body/id is read-only". The converge no longer
+    sends it.
+  - --expected refused fourteen faults planted in the file, the definitions
+    directory and the stack, each named, and passed them as shipped.
+  Not run: on the VM, through the tunnel, an album searched through the
+  definition, a book through Bookshelf's own search, which held its copy of
+  the indexer back after the test host's proxy timed out, and an import
+  reaching Jellyfin. After a while each of Prowlarr's requests through the
+  test host's proxy timed out, until a restart of Prowlarr, as after a
+  pooled connection gone stale.
+- **Indexers by reputation, nothing seeding, Profilarr's quality, Bazarr
+  wired and qBittorrent's excluded names, on 2026-12-01**, as the owner asked
+  to configure qBittorrent as the download client, configure Cleanuparr, add
+  indexers to Prowlarr by their reputation, integrate every *arr, manage
+  quality with Prowlarr, and not seed. Asked, the owner chose Profilarr for
+  quality and left the cleaner to the estate. On a test host's Docker,
+  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
+  Lidarr, Bookshelf, Profilarr and Bazarr, in one holder's network namespace
+  as gluetun's, and the internet through the test host's proxy.
+  - Candidates, each made from its definition, tested, searched for a film
+    and a series on Prowlarr 3.1.0, then removed: The Pirate Bay, Nyaa,
+    LimeTorrents, YTS and Knaben passed. EZTV and 1337x answered "blocked by
+    CloudFlare Protection". Torrent Downloads and Uindex were refused.
+  - The first converge, from *arrs with no login, categories or indexers,
+    set everything it owns in 2 minutes 55 seconds, and failed three *arrs
+    for indexers they lacked. Each had refused them on its test, "Query
+    successful, but no results in the configured categories". Read from
+    Prowlarr's Torznab feed as each *arr's test reads it, Bookshelf's
+    categories gave 0 releases from LimeTorrents, Nyaa and The Pirate Bay,
+    and Radarr's and Lidarr's 0 from LimeTorrents, where every pair that
+    synced gave 2 to 148. LimeTorrents' keywordless page gave 150 releases,
+    116 under Other, plainly films, and 34 under TV, as its definition's
+    own note says. Prowlarr's health stayed clear. The check now reports
+    such a refusal in its OK line.
+  - Profilarr v1.1.5: its clone of Dictionarry's database landed on the
+    branch v2, V2's layout, and a checkout of `stable` followed. A sync into
+    Radarr took 8 seconds and gave it 152 custom formats and the three
+    profiles, 1080p Balanced asking 20000, with 82 formats scored, Banned
+    Groups among them at -999999, whose 46 entries include YTS, YIFY, RARBG
+    and a release naming no group. Emptied and started again, Profilarr took
+    its account, the clone, the branch and both instances from one converge,
+    17 seconds in all. Stopped as a check began and started 25 seconds
+    later, it was waited for, and the check passed at 28 seconds.
+  - Bazarr 1.6.2 keeps its key under `auth` in `config/config.yaml`, which
+    the env step's lines read, as they read a quoted key and refuse one
+    under another section. One converge gave it the login, Sonarr and
+    Radarr, an English profile for each new series and film, and five
+    providers. It keeps a base URL without its trailing slash, so `/` read
+    back empty and the next check failed it, and the converge now asks for
+    none. Once the login was set, `/` answered 200 holding neither the key
+    nor its name.
+  - qBittorrent 5.3.1 kept the 19 excluded names as set, read back.
+  - Planted, each reported by --check and put back by the converge:
+    qBittorrent's excluded names cut to one, Prowlarr's client in tv,
+    Knaben's minimum seeders at 1, Profilarr's Radarr synced hourly with
+    Radarr's 2160p Balanced deleted, Bazarr's providers cut to one and its
+    Radarr off. Then Sonarr's 1080p Efficient deleted alone was reported and
+    synced back. A wrong `ARR_PASSWORD` left Profilarr alone with a note.
+  - --expected refused twelve faults planted in the file and .env, each
+    named, accepted Knaben's definition named in capitals, as Prowlarr
+    names it, and passed the file as shipped.
+  - Decluttarr's template rendered with and without `unpack`, and parsed:
+    `keep_archives` was true with it alone. Decluttarr v2.2.0, the pinned
+    image, ran on the rendered file in test mode, in the same namespace.
+    Signed in by the WebUI password, it was refused 401, the test host's
+    qBittorrent having been given its API key and no password, and said
+    that 5.3.1 takes an API key. Its README at v2.2.0 calls `api_key` the
+    recommended way, so the template now renders qBittorrent's key in the
+    password's place. On that file it signed in to qBittorrent and the four
+    *arrs, ran its jobs on each, which held nothing to act on, and turned on
+    qBittorrent's Keep unselected files in ".unwanted" folder as it started.
+  Not run: on the VM, through the tunnel, Decluttarr acting on a download, a
+  torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
+  fetched, and Profilarr's daily sync firing on its own.
+- **qui made qBittorrent's frontend, configured by `make downloads`, and
+  signing in through Authentik, on 2026-12-01**, as the owner asked for qui
+  configured automatically and made qBittorrent's default frontend. On a
+  test host's Docker, removed afterwards: the pinned qBittorrent and qui,
+  qui given this stack's environment with the test host's names, and the
+  gateway's pinned Authentik and Traefik, whose side the gateway's
+  docs/records.md, section 7as, records.
+  - From an empty qui, `--check` failed its instance as missing. The
+    converge made it, by qBittorrent's API key with Local Filesystem
+    Access, set the orphan scan to 1440 minutes with Auto-cleanup off, and
+    the next check passed.
+  - Planted, each reported by `--check` and put back by the converge: the
+    instance's host at another port, a WebUI account in its key's place,
+    Local Filesystem Access off, the instance off, the orphan scan at ten
+    minutes with Auto-cleanup on, and a key qBittorrent refuses. qui
+    answered the last one's test with `connected` false and its reason
+    under `error`, "instance 2 is in backoff period, will retry in 5m0s",
+    which the check now names. The converge's save of the right key then
+    passed the test.
+  - qui marks its session cookie Secure, so the converge carries the
+    session itself over the VM's own HTTP. A wrong `QUI_PASSWORD` left qui
+    alone with a note, and the check passed. Four faults planted in `qui:`
+    were each refused by name: an instance named by spaces, a grace of -1,
+    Auto-cleanup given as the word `no`, and a key the file does not know.
+  - qui's sign-in through Authentik, with the gateway's client: the
+    administrator, signed in by passkey, came back with a code, and qui
+    opened a session for them by oidc. The member was given no code.
+  - The gateway's failover at `qbit.${DOMAIN}`, on its rendered services:
+    qui's page while qui ran, qBittorrent's 3 seconds after it stopped, and
+    qui's again 5 seconds after it started.
+  Not run: on the VM, qui reaching Authentik through this firewall's
+  exception, and its sign-in through the gateway's TLS and forward auth in
+  a real browser.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked, by `../tools/reinstall.sh`, in the test host of the
+  personal VM's record. `tools/stack.sh install` rendered this VM's units
+  on root's Podman, and a container, a volume, a network, a timer, data in
+  `CONFIG_ROOT`, a film in `DATA_ROOT` and the VPN's key were planted. The
+  purge removed the first five and the units, and kept the film and the
+  key. `CONFIG_ROOT` set to `/srv` was refused as too near the root, and
+  set to `/srv/media`, which holds `DATA_ROOT`, refused naming it. Not run:
+  on the VM, and its `setup.sh` after a purge.
+- **SABnzbd, slskd and soularr, and the tunnel's preshared key, on
+  2026-12-01**, as the owner asked, in Docker in the sandbox: SABnzbd
+  5.1.3, slskd 0.26.2, soularr v1.2.3, Lidarr 3.1.6, Prowlarr 3.1.0, Sonarr
+  4.0.20, Radarr 7.0.3 and qBittorrent 5.3.1, each on its pin, the
+  namespace members joined to a stand-in for gluetun's at `172.30.3.10` on
+  a network standing in for `media_apps`, soularr at `172.30.3.20` beside
+  it, with the stack's capabilities, users and read-only roots.
+  - The seed step wrote `sabnzbd.ini` before SABnzbd's first start, and it
+    came up on 8085. config-render, in its pinned Alpine as `PUID`, rendered
+    slskd's, soularr's and Decluttarr's files at 0600.
+  - The converge from empty: SABnzbd's settings and five categories, a
+    SABnzbd client in Sonarr, Radarr, Lidarr and Prowlarr, each tested by
+    its app as it saved, and slskd read back. Its first run lost `tv` and
+    `movies`: SABnzbd made its default categories as it first listed them,
+    over the two just made. The converge now lists them first, and a fresh
+    SABnzbd held all five from the first run.
+  - A stand-in news server, TLS on 563 with a test authority added to the
+    running SABnzbd's certifi bundle alone: the server saved and its test
+    passed. Eight faults planted through the APIs were each reported and
+    put back: the release check on, the refused extensions cut to one,
+    `tv` saving into the folder itself, the server's certificate unchecked
+    and its connections cut, Sonarr's client in another category, Radarr's
+    removed, Lidarr's with a wrong key, Prowlarr's removed. A password
+    changed at the provider and in `.env` failed the check, 481, and the
+    converge sent it again. A certificate for another name failed the
+    strict check. A script folder planted was reported and cleared. The
+    `usenet` profile off removed the four clients, and on again made them.
+  - A stand-in Newznab indexer, declared with `usenet: true`: Prowlarr
+    tested and saved it and synced it to the three \*arrs, and a release
+    grabbed from Prowlarr's search reached SABnzbd in `manual`, which
+    signed in to the news server and failed the job for want of articles,
+    which the stand-in holds none of.
+  - The seed's check found a port of 8090 and another API key planted in
+    `sabnzbd.ini`, and its converge, SABnzbd stopped, put back both.
+  - slskd on its rendered file: soularr's key from soularr's address 200,
+    from Homarr's 401, and with a forged `X-Forwarded-For`, `X-Real-IP` or
+    `Forwarded` 401. readwrite was refused its options and the server's
+    state, 403, which is why Homarr, whose slskd integration tests its key
+    there, is given none. A share and remote configuration planted in the
+    rendered file reached slskd through its watcher, and the check
+    reported both. Soulseek's server refused the connection from the
+    sandbox, so slskd was never signed in, and the check said so.
+  - soularr as `PUID` on its read-only root read Lidarr's wanted list with
+    the rendered key and found nothing wanted. Nothing answered on 8265.
+    Decluttarr reported SABnzbd `OK`. Lidarr's Standard profile took
+    lossy formats from 192 kbit/s.
+  - gluetun v3.41.3 with an empty preshared key file listed none and set
+    the tunnel up, and with a key listed it.
+  - `make validate`, this VM's or the gateway's, failed each of 14 faults
+    planted in the files: remote
+    configuration on, soularr's key from anywhere or an administrator's, a
+    share, scripts on events, soularr's web interface on, its FLAC against
+    Standard, its download filter off, `soulseek` without `music`,
+    SABnzbd's two keys alike, a Usenet indexer with seeders, SABnzbd's
+    port unpublished, gluetun's preshared key unbound, and a preshared key
+    that is none.
+  Not run: on the VM, Soulseek's sign-in and a search through slskd, an
+  album through soularr into Lidarr, a real provider and indexer, and
+  Homarr's SABnzbd integration.
+

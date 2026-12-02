@@ -23,8 +23,8 @@
 # estate's tools/estate.py floors. With the Renovate VM set, two tiles more:
 # its last run and what it proposes, from that VM, through the same file.
 #
-# Then every container the gateway runs, by its Compose service, with its
-# state from Docker through dashboard-socket-proxy. Select a state for its
+# Then every container the gateway runs, by its stack's service, with its
+# state from Podman's API through dashboard-socket-proxy. Select a state for its
 # figures. The DDNS updater's tile comes from its own labels instead, since it
 # exists only while its profile is on. make validate fails a container left
 # out, one listed twice, and one the stacks do not run.
@@ -283,7 +283,7 @@
         server: gateway
         container: gw-traefik
     - docker-socket-proxy:
-        description: Docker's API for Traefik and Vector
+        description: Podman's API for Traefik and Vector
         server: gateway
         container: gw-docker-socket-proxy
     - security-txt:
@@ -298,6 +298,10 @@
         description: The LAN's resolver
         server: gateway
         container: gw-adguardhome
+    - adguard-theme:
+        description: AdGuard's look
+        server: gateway
+        container: gw-adguard-theme
     - unbound:
         description: Recursion for AdGuard
         server: gateway
@@ -339,10 +343,10 @@
         server: gateway
         container: gw-homepage
     - dashboard-socket-proxy:
-        description: Docker's list and stats for this dashboard
+        description: Podman's list and stats for this dashboard
         server: gateway
         container: gw-dashboard-socket-proxy
     - dozzle-socket-proxy:
-        description: Docker's reads for Dozzle alone
+        description: Podman's reads for Dozzle alone
         server: gateway
         container: gw-dozzle-socket-proxy

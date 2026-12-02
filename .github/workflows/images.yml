@@ -66,10 +66,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The gateway's run on the Pi, linux/arm64.
+      # Podman builds, as on the hosts, and skopeo asks the registry what it
+      # holds without pulling it.
+      - name: Podman and skopeo
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends podman skopeo
+          podman --version
+
+      # The gateway's run on the Pi, linux/arm64: QEMU's handlers, which the
+      # kernel holds for every builder, rootless Podman's included.
       - name: QEMU for linux/arm64
         if: matrix.dir == 'gateway'
-        run: docker run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+        run: sudo podman run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
 
       - name: The fixtures' .env, with the household's domain where it is set
         env:
@@ -85,7 +94,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-        run: printf '%s' "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+        run: printf '%s' "${TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
 
       - name: Build and publish what is not yet published
         env:
@@ -108,10 +117,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The gateway's run on the Pi, linux/arm64.
+      # Podman builds, as on the hosts, and skopeo asks the registry what it
+      # holds without pulling it.
+      - name: Podman and skopeo
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends podman skopeo
+          podman --version
+
+      # The gateway's run on the Pi, linux/arm64: QEMU's handlers, which the
+      # kernel holds for every builder, rootless Podman's included.
       - name: QEMU for linux/arm64
         if: matrix.dir == 'gateway'
-        run: docker run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
+        run: sudo podman run --privileged --rm docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install arm64
 
       - name: The fixtures' .env, with the household's domain where it is set
         env:
@@ -127,7 +145,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
-        run: printf '%s' "${TOKEN}" | docker login ghcr.io -u "${ACTOR}" --password-stdin
+        run: printf '%s' "${TOKEN}" | podman login ghcr.io -u "${ACTOR}" --password-stdin
 
       - name: Build what main would publish, publishing nothing
         env:

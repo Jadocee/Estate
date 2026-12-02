@@ -9,6 +9,12 @@ import path from 'node:path';
 export const SHARED_GROUP = 'Shared';
 /** The tag that makes a purchase wholly the partner's. Lower case: rules match tags in any case. */
 export const THEIRS_TAG = '#theirs';
+/** The group in each partner's budget that holds what they move into the joint account. */
+export const JOINT_GROUP = 'Joint';
+/** The joint budget's income category, for what each partner moves in. */
+export const CONTRIBUTIONS = 'Contributions';
+/** The Actual account name the household job signs in as, which household.sh makes. */
+export const BOT_USER = 'actual-bot';
 
 /** A configuration that cannot work; main.js prints it and exits 2. */
 export class ConfigError extends Error {}
@@ -23,7 +29,7 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(
 // feeds imports what up-fetch wrote, and the mirror does too first while
 // HOUSEHOLD_UP is true.
 const NEEDS = {
-  converge: ['SPLIT', 'ACCOUNTS', 'SETTLE_MATCH'],
+  converge: ['SPLIT', 'ACCOUNTS', 'SETTLE_MATCH', 'MAP'],
   mirror: ['SINCE', 'SPLIT', 'ACCOUNTS'],
   feeds: ['UP'],
   balance: [],
@@ -105,6 +111,14 @@ export function readConfig(command, env = process.env) {
   const partners = ['A', 'B'].map((key) => {
     const p = { key, name: need(`HOUSEHOLD_${key}_NAME`), budget: need(`HOUSEHOLD_${key}_BUDGET`) };
     p.e2ePassword = env[`HOUSEHOLD_${key}_E2E_PASSWORD`] || undefined;
+    // Their own account in Actual, the name they sign in with: optional,
+    // and what the job makes their budget for when they have none yet.
+    p.user = get(`HOUSEHOLD_${key}_USER`) || null;
+    if (p.user && /\s/.test(p.user)) problems.push(`HOUSEHOLD_${key}_USER holds a space`);
+    // The Actual accounts Up feeds, which converge makes where they are missing.
+    p.upMap = needs.includes('MAP')
+      ? parseUpAccounts(get(`HOUSEHOLD_${key}_UP_ACCOUNTS`), `HOUSEHOLD_${key}_UP_ACCOUNTS`, problems)
+      : new Map();
     if (p.name.length > 40) problems.push(`HOUSEHOLD_${key}_NAME is longer than 40 characters`);
     if (needs.includes('ACCOUNTS')) {
       const raw = need(`HOUSEHOLD_${key}_ACCOUNTS`);
@@ -143,8 +157,36 @@ export function readConfig(command, env = process.env) {
     if (p.accounts?.includes(iouName(p))) problems.push(`HOUSEHOLD_${p.key}_ACCOUNTS lists ${iouName(p)}, the IOU account itself: shares would be split into it again`);
     if (p.up && [...p.up.accounts.values()].includes(iouName(p))) problems.push(`HOUSEHOLD_${p.key}_UP_ACCOUNTS feeds into ${iouName(p)}, the IOU account itself`);
   }
-  if (needs.includes('UP') && !partners.some((p) => p.up)) {
-    problems.push('HOUSEHOLD_A_UP_ACCOUNTS and HOUSEHOLD_B_UP_ACCOUNTS are both empty, so there is no Up feed to import');
+  // The joint budget, where a joint account in Up such as 2Up is fed once
+  // for both of them, owned by one partner and open to the other and the job.
+  let joint = null;
+  const jointBudget = get('HOUSEHOLD_JOINT_BUDGET');
+  if (jointBudget) {
+    const ownerKey = get('HOUSEHOLD_JOINT_OWNER') || 'A';
+    if (!['A', 'B'].includes(ownerKey)) problems.push(`HOUSEHOLD_JOINT_OWNER=${ownerKey} is not A or B`);
+    const category = get('HOUSEHOLD_JOINT_CATEGORY') || '2Up';
+    joint = {
+      key: 'J',
+      name: 'the joint budget',
+      budget: jointBudget,
+      e2ePassword: env.HOUSEHOLD_JOINT_E2E_PASSWORD || undefined,
+      owner: ownerKey === 'B' ? b : a,
+      category,
+      up: null,
+      upMap: needs.includes('MAP') || needs.includes('UP')
+        ? parseUpAccounts(get('HOUSEHOLD_JOINT_UP_ACCOUNTS'), 'HOUSEHOLD_JOINT_UP_ACCOUNTS', problems)
+        : new Map(),
+    };
+    if ([a.budget, b.budget].includes(jointBudget)) problems.push('HOUSEHOLD_JOINT_BUDGET names a partner\'s own budget');
+    if (needs.includes('UP') && joint.upMap.size) {
+      const upSince = get('HOUSEHOLD_JOINT_UP_SINCE');
+      if (!upSince) problems.push('HOUSEHOLD_JOINT_UP_SINCE is empty, and HOUSEHOLD_JOINT_UP_ACCOUNTS is set');
+      else if (!isDate(upSince)) problems.push(`HOUSEHOLD_JOINT_UP_SINCE=${upSince} is not a date as YYYY-MM-DD`);
+      joint.up = { accounts: joint.upMap, since: upSince };
+    }
+  }
+  if (needs.includes('UP') && !partners.some((p) => p.up) && !joint?.up) {
+    problems.push('HOUSEHOLD_A_UP_ACCOUNTS, HOUSEHOLD_B_UP_ACCOUNTS and HOUSEHOLD_JOINT_UP_ACCOUNTS are all empty, so there is no Up feed to import');
   }
 
   if (problems.length) throw new ConfigError(problems.join('\n'));
@@ -160,6 +202,7 @@ export function readConfig(command, env = process.env) {
     feedsDir: path.join(dataDir, 'feeds'),
     debug: get('HOUSEHOLD_DEBUG') === '1',
     partners,
+    joint,
   };
 }
 
@@ -177,6 +220,16 @@ export function readFetchConfig(env = process.env) {
   const problems = [];
   const get = (name) => (env[name] ?? '').trim();
   const partners = [];
+  // The joint accounts, such as 2Up, which either partner's token sees.
+  const jointRaw = get('HOUSEHOLD_JOINT_UP_ACCOUNTS');
+  let joint = null;
+  if (jointRaw) {
+    const accounts = parseUpAccounts(jointRaw, 'HOUSEHOLD_JOINT_UP_ACCOUNTS', problems);
+    const since = get('HOUSEHOLD_JOINT_UP_SINCE');
+    if (!since) problems.push('HOUSEHOLD_JOINT_UP_SINCE is empty, and HOUSEHOLD_JOINT_UP_ACCOUNTS is set');
+    else if (!isDate(since)) problems.push(`HOUSEHOLD_JOINT_UP_SINCE=${since} is not a date as YYYY-MM-DD`);
+    joint = { key: 'J', name: 'the joint accounts', accounts, since };
+  }
   for (const key of ['A', 'B']) {
     const token = get(`HOUSEHOLD_${key}_UP_TOKEN`);
     const raw = get(`HOUSEHOLD_${key}_UP_ACCOUNTS`);
@@ -184,10 +237,11 @@ export function readFetchConfig(env = process.env) {
     if (!token) problems.push(`HOUSEHOLD_${key}_UP_TOKEN is empty, and HOUSEHOLD_${key}_UP_ACCOUNTS is set`);
     if (/\s/.test(token)) problems.push(`HOUSEHOLD_${key}_UP_TOKEN holds a space: copy the token alone`);
     const accounts = parseUpAccounts(raw, `HOUSEHOLD_${key}_UP_ACCOUNTS`, problems);
-    if (!raw) problems.push(`HOUSEHOLD_${key}_UP_ACCOUNTS is empty, and HOUSEHOLD_${key}_UP_TOKEN is set`);
+    // A token alone reads the joint accounts, and feeds no budget of its own.
+    if (!raw && !joint) problems.push(`HOUSEHOLD_${key}_UP_ACCOUNTS is empty, and HOUSEHOLD_${key}_UP_TOKEN is set`);
     const since = get(`HOUSEHOLD_${key}_UP_SINCE`);
-    if (!since) problems.push(`HOUSEHOLD_${key}_UP_SINCE is empty`);
-    else if (!isDate(since)) problems.push(`HOUSEHOLD_${key}_UP_SINCE=${since} is not a date as YYYY-MM-DD`);
+    if (raw && !since) problems.push(`HOUSEHOLD_${key}_UP_SINCE is empty`);
+    else if (since && !isDate(since)) problems.push(`HOUSEHOLD_${key}_UP_SINCE=${since} is not a date as YYYY-MM-DD`);
     partners.push({ key, name: get(`HOUSEHOLD_${key}_NAME`) || `partner ${key}`, token, accounts, since });
   }
   if (!partners.length) problems.push('HOUSEHOLD_A_UP_TOKEN and HOUSEHOLD_B_UP_TOKEN are both empty, so there is nothing to fetch');
@@ -202,6 +256,7 @@ export function readFetchConfig(env = process.env) {
     feedsDir: get('HOUSEHOLD_FEEDS_DIR') || '/feeds',
     apiURL,
     partners,
+    joint,
   };
 }
 

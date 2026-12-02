@@ -202,7 +202,7 @@ def rewrite_guard(path):
 
 
 # AdGuard's own install default for the access lists at v1.0.0, as at
-# v0.107.80 - it refuses these three server-identity queries: observed on a
+# v0.107.80, refuses these three server-identity queries, observed on a
 # fresh instance (internal/dnsforward/dnsforward.go L64). Anything
 # else there was put there by someone.
 FRESH_ACCESS = {"allowed_clients": [], "disallowed_clients": [],
@@ -334,7 +334,7 @@ done
 for var in STANDBY_LAN_IP PI_LAN_IP DOMAIN; do
   [[ -n "${!var:-}" ]] || die "${var} is unset in .env"
 done
-for tool in docker python3 dig flock; do
+for tool in podman python3 dig flock; do
   command -v "${tool}" >/dev/null 2>&1 ||
     die "${tool} is not installed, so the push cannot be judged (dig: apt install bind9-dnsutils)"
 done
@@ -347,7 +347,7 @@ exec 9>"${STATE_DIR}/lock"
 flock -n 9 || die "another standby sync is running"
 # Only a holder of the lock can own a run container, so one that exists now was
 # left by an interrupted run and would make --name refuse this one.
-docker rm -f gw-adguardhome-sync >/dev/null 2>&1 || true
+pm rm -f gw-adguardhome-sync >/dev/null 2>&1 || true
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
@@ -359,12 +359,11 @@ sh "${HEALTH}" adguard "${PI_LAN_IP}" "${PROBE}" "${PI_LAN_IP}" ||
   die "push held: this Pi's AdGuard does not answer ${PROBE} with ${PI_LAN_IP}"
 ok "this Pi's AdGuard answers ${PROBE} with ${PI_LAN_IP}"
 
-# Straight to the container over gw_dns, so the check does not depend on
-# Traefik, Authentik or the certificate.
-agh_ip="$(docker inspect -f '{{(index .NetworkSettings.Networks "gw_dns").IPAddress}}' \
-          gw-adguardhome 2>/dev/null)" || agh_ip=""
-[[ -n "${agh_ip}" && "${agh_ip}" != "<no value>" ]] ||
-  die "push held: gw-adguardhome has no address on gw_dns. Is the stack up?"
+# Straight to the container over gw_dns, at the address it fixes there, so the
+# check does not depend on Traefik, Authentik or the certificate.
+agh_ip="$(stack_fixed_address adguardhome gw_dns 2>/dev/null)" || agh_ip=""
+[[ -n "${agh_ip}" ]] ||
+  die "push held: the stacks give gw-adguardhome no address on gw_dns. make validate says why"
 export SYNC_ORIGIN_URL="http://${agh_ip}:3000"
 export SYNC_REPLICA_URL="https://${STANDBY_LAN_IP}:3443"
 
@@ -389,14 +388,14 @@ else
 fi
 
 # --- the push ------------------------------------------------------------------
-# A clean environment, like validate.sh's compose(): the credentials reach the
-# container from .env through Compose's own interpolation, never from here.
-# Under systemd there is no HOME, and the Docker CLI wants one.
+# A clean environment, like validate.sh's model: the credentials reach the
+# container from .env through the stacks' own interpolation, never from here.
+# Under systemd there is no HOME, and podman wants one. Named, so the unit's
+# ExecStopPost finds a run it outlived.
 echo "==> adguardhome-sync"
 rc=0
-(cd "${ROOT}" &&
-  env -i PATH="${PATH}" HOME="${HOME:-/root}" docker compose --profile standby-sync \
-    run --rm --no-deps -T --name gw-adguardhome-sync adguardhome-sync) 2>&1 |
+env -i PATH="${PATH}" HOME="${HOME:-/root}" STACK_RUN_AS=gw-adguardhome-sync \
+  "${ROOT}/../tools/stack.sh" "${ROOT}" run adguardhome-sync 2>&1 |
   tee "${WORK}/sync.log" || rc=$?
 log_rc=0
 syncpy check-log "${WORK}/sync.log" || log_rc=1
@@ -416,7 +415,7 @@ else
   note "the standby could not be read back, so ${SNAPSHOT} still describes the push before this one"
 fi
 
-[[ ${rc} -eq 0 ]] || die "docker compose run exited ${rc}"
+[[ ${rc} -eq 0 ]] || die "the sync's run exited ${rc}"
 [[ ${log_rc} -eq 0 ]] || die "adguardhome-sync did not complete a clean pass"
 
 # --- post-verify: read both back, whatever the tool said ------------------------

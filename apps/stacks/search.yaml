@@ -15,12 +15,12 @@ services:
     # images/searxng/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled. setup.sh's stack step and
     # make build build it, in seconds when nothing changed.
-    image: apps-searxng:2026.11.26-b5605b8f2
+    image: apps-searxng:2026.11.29-254cb8159
     build:
       context: ../images/searxng
     pull_policy: never
     container_name: apps-searxng
-    # Root in its image, with Docker's default capabilities, and its
+    # Root in its image, with the runtime's default capabilities, and its
     # entrypoint drops neither. 977 is the searxng account the image makes.
     # It writes nothing that outlives the container: its caches are SQLite
     # files in /tmp, and every preference lives in the browser's cookie.
@@ -30,7 +30,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=64m,uid=977,gid=977,mode=0700,noexec,nosuid,nodev
-      # Declared in the image as volumes, so Docker would make an anonymous
+      # Declared in the image as volumes, so Podman would make an anonymous
       # volume for each on every recreate. Nothing is written to the cache
       # directory unless a favicons.toml moves the favicon cache there, and
       # settings.yml is bound over the empty configuration directory as one
@@ -44,7 +44,7 @@ services:
       # rather than run on upstream's published default key.
       SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET must be set in .env}
       # The address the household's browsers use, so the links SearXNG
-      # writes - its OpenSearch description among them - name it and https.
+      # writes, its OpenSearch description among them, name it and https.
       SEARXNG_BASE_URL: https://search.${DOMAIN:?DOMAIN must be set in .env}/
       # Wikimedia's contact for this instance, which its Wikipedia engine
       # needs to load, and .env.example says where it goes.
@@ -57,6 +57,9 @@ services:
       # is the only time it reads it. Readable by every account, as git
       # checks it out: unreadable by 977, SearXNG stops at start.
       - ../config/static/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      # Read for its existence alone, the limiter off: without it SearXNG
+      # warns at each start that it is missing.
+      - ../config/static/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     ports:
       - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8080:8080
     # Every search asks the engines, and every thumbnail is fetched through
@@ -64,9 +67,12 @@ services:
     networks:
       - direct
     # /healthz answers without asking any engine, so a search site that is
-    # down or refusing this address does not mark SearXNG unhealthy.
+    # down or refusing this address does not mark SearXNG unhealthy. Its
+    # X-Real-IP, from 127.0.0.1, which SearXNG trusts, spares the error each
+    # start logged for a first request with no forwarding header
+    # (searx/botdetection/trusted_proxies.py).
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "--header", "X-Real-IP: 127.0.0.1", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3

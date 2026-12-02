@@ -23,7 +23,9 @@
 # differ only in case. The invitation flow and every policy that decides
 # whether one of its stages runs, and the second factor: the stage, that the
 # brand's sign-in flow runs it before it logs anyone in, and that the policies
-# there are upstream's own. Besides the blueprints, it holds Authentik to
+# there are upstream's own. Each name access.yaml keeps by an account no one
+# can sign in as, such as actual-bot: there, and deactivated. Besides the
+# blueprints, it holds Authentik to
 # having recorded its setup, which closes the initial-setup flow, and to its
 # bootstrap blueprint being disabled. That stops the worker applying it on its
 # own, not Authentik's events blueprint applying it on an upgrade that changes
@@ -49,8 +51,10 @@
 #   --force     apply all of them whether or not it differs
 #   --check     compare only, and change nothing. What make smoke runs.
 #               Exits 1 when Authentik differs, 2 when it could not be read
-#   --expected  print what the blueprints declare, as JSON, without Docker.
+#   --expected  print what the blueprints declare, as JSON, without Podman.
 #               What validate.sh reads
+#
+# Root, but for --expected: the stack is root's Podman.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -78,6 +82,7 @@ case "${1:-}" in
   --expected) MODE=expected ;;
   *) echo "Usage: $0 [--force | --check | --expected]" >&2; exit 1 ;;
 esac
+[[ ${MODE} == expected ]] || require_root
 
 # What the blueprints declare, and how Authentik differs from it. Only the
 # tags these files use are understood, and each only as far as the comparison
@@ -89,6 +94,7 @@ import yaml
 ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
        "JELLYFIN_OIDC_CLIENT_SECRET": os.environ.get("JELLYFIN_OIDC_CLIENT_SECRET", ""),
        "HOMARR_OIDC_CLIENT_SECRET": os.environ.get("HOMARR_OIDC_CLIENT_SECRET", ""),
+       "QUI_OIDC_CLIENT_SECRET": os.environ.get("QUI_OIDC_CLIENT_SECRET", ""),
        "ACTUAL_OIDC_CLIENT_SECRET": os.environ.get("ACTUAL_OIDC_CLIENT_SECRET", ""),
        "GHOSTFOLIO_OIDC_CLIENT_SECRET": os.environ.get("GHOSTFOLIO_OIDC_CLIENT_SECRET", ""),
        "WALLOS_OIDC_CLIENT_SECRET": os.environ.get("WALLOS_OIDC_CLIENT_SECRET", ""),
@@ -155,7 +161,7 @@ def load(name):
     for e in entries:
         for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
             sys.exit("%s: the %s entry %s names !KeyOf %s before any entry with that id, so Authentik refuses the "
-                     "whole file; put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
+                     "whole file: put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
         if e["id"]:
             applied.add(e["id"])
     return entries
@@ -333,7 +339,7 @@ def profile_drift(oidc, upstream, check):
     profiles = [s for s in oidc["scopes"] if s.split(" ", 1)[0] == "profile"]
     if not oidc["profiles"]:
         return ["Jellyfin's client has no profile scope of its own, so its preferred_username is not "
-                "sso-<username>, the name that keeps an invitee off every other Jellyfin account; list access.yaml's "
+                "sso-<username>, the name that keeps an invitee off every other Jellyfin account: list access.yaml's "
                 "scope-jellyfin-profile, and no other profile scope"]
     if len(profiles) > 1:
         return ["Jellyfin's client lists %d profile scopes, which Authentik merges in no set order, so its "
@@ -344,7 +350,7 @@ def profile_drift(oidc, upstream, check):
     out = []
     if not have or not all(PREFERRED.match(line).group(3).startswith(SSO) for line in have):
         out.append("Jellyfin's profile scope has %s for preferred_username, not a line that puts %sbefore its "
-                   "value, the name that keeps an invitee off every other Jellyfin account; put the prefix back in "
+                   "value, the name that keeps an invitee off every other Jellyfin account: put the prefix back in "
                    "access.yaml" % (shown(have), SSO))
     if not check:
         return out
@@ -363,7 +369,7 @@ def profile_drift(oidc, upstream, check):
                  if h[0] != "equal"]
         (_, i1, i2, j1, j2), more = hunks[0], len(hunks) - 1
         out.append("Jellyfin's profile scope is not upstream's beyond its preferred_username line: upstream's has %s "
-                   "where the copy in access.yaml has %s%s; copy upstream's code again, keeping the sso- prefix"
+                   "where the copy in access.yaml has %s%s: copy upstream's code again, keeping the sso- prefix"
                    % (shown(theirs[i1:i2]), shown(mine[j1:j2]),
                       ", and they differ in %d more place%s" % (more, "s" if more > 1 else "") if more else ""))
     return out
@@ -388,7 +394,7 @@ def declared():
     by_id = {e["id"]: e for e in access if e["id"]}
     apps = {e["attrs"]["provider"][1]: e for e in access
             if e["model"] == "authentik_core.application" and isinstance(e["attrs"].get("provider"), tuple)}
-    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": {}}
+    state = {"forward_auth": {}, "groups": [], "outpost": None, "oidc": {}, "retired": [], "kept": []}
     # Every file is read for this: an apply of any of them that applies
     # Authentik's bootstrap blueprint makes a missing akadmin again. The
     # instance is looked up by whatever its identifiers say, its path as
@@ -404,6 +410,16 @@ def declared():
         app = apps.get(e["id"])
         if model == "authentik_core.group":
             state["groups"].append(ident["name"])
+        elif model == "authentik_core.user":
+            # A name kept by an account no one can sign in as. A blueprint
+            # makes no one's own account.
+            if attrs.get("is_active") is not False or set(ident) != {"username"}:
+                sys.exit("access.yaml declares the account %s other than deactivated, by its username alone"
+                         % ident.get("username"))
+            state["kept"].append(ident["username"])
+        elif model == "authentik_providers_proxy.proxyprovider" and e["state"] == "absent":
+            # A route retired: its provider must be gone, and nothing else.
+            state["retired"].append(ident["name"])
         elif model == "authentik_providers_proxy.proxyprovider":
             state["forward_auth"][ident["name"]] = {
                 "external_host": attrs.get("external_host"), "mode": attrs.get("mode"),
@@ -434,6 +450,7 @@ def declared():
                 "app": app["identifiers"]["slug"] if app else None,
                 "bindings": bindings(access, by_id, app["id"]) if app else []}
     state["groups"].sort()
+    state["kept"].sort()
     state["parents"] = parents()
 
     enrol = load("enrollment.yaml")
@@ -468,16 +485,66 @@ def declared():
 
     require = load("require-mfa.yaml")
     mfa = next(e for e in require
-               if e["model"] == "authentik_stages_authenticator_validate.authenticatorvalidatestage")
+               if e["model"] == "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+               and e["identifiers"].get("name") == "default-authentication-mfa-validation")
     state["mfa"] = {
         "name": mfa["identifiers"]["name"],
         "not_configured_action": mfa["attrs"].get("not_configured_action"),
         "last_auth_threshold": mfa["attrs"].get("last_auth_threshold"),
         "device_classes": sorted(mfa["attrs"].get("device_classes") or []),
-        "configuration_stages": sorted(label(s, {}) for s in mfa["attrs"].get("configuration_stages") or [])}
+        "configuration_stages": sorted(label(s, {e["id"]: e for e in require if e["id"]})
+                                       for s in mfa["attrs"].get("configuration_stages") or [])}
     brand = next((e for e in require if e["model"] == "authentik_brands.brand"), None)
     state["login"] = {"flow": label(brand["attrs"].get("flow_authentication"), {}) if brand else None}
+    # The stage the sign-in page signs a passkey in by, which skips the
+    # password and the second factor after it: none, unless declared here.
+    ids = {e["id"]: e for e in require if e["id"]}
+    ident = next((e for e in require if e["model"] == "authentik_stages_identification.identificationstage"), None)
+    ref = (ident or {}).get("attrs", {}).get("webauthn_stage")
+    stage = ids.get(ref[1]) if isinstance(ref, tuple) and ref[0] == "ref" else None
+    state["passkey"] = {
+        "identification": ident["identifiers"]["name"],
+        "stage": stage["identifiers"]["name"] if stage else None,
+        "user_verification": stage["attrs"].get("webauthn_user_verification", "preferred") if stage else None,
+        "device_classes": sorted(stage["attrs"].get("device_classes") or []) if stage else None,
+        "passwordless_flow": label(ident["attrs"].get("passwordless_flow"), ids)} if ident else None
+    # The stage passkeys are set up through, and what it requires of one.
+    setup = next((e for e in require
+                  if e["model"] == "authentik_stages_authenticator_webauthn.authenticatorwebauthnstage"), None)
+    state["passkey_setup"] = {
+        "name": setup["identifiers"]["name"], "friendly_name": setup["attrs"].get("friendly_name"),
+        "user_verification": setup["attrs"].get("user_verification", "preferred"),
+        "resident_key_requirement": setup["attrs"].get("resident_key_requirement", "preferred")} if setup else None
+    # And the authenticator app's, by the name it is offered under. Upstream's
+    # own blueprint names both, and wherever it applies after this one, as on
+    # a first start, its names stand until this file applies again.
+    app = next((e for e in require if e["model"] == "authentik_stages_authenticator_totp.authenticatortotpstage"), None)
+    state["app_setup"] = {"name": app["identifiers"]["name"],
+                          "friendly_name": app["attrs"].get("friendly_name")} if app else None
+    # The stages this file binds to the sign-in flow itself, the passkey
+    # offer's, each with the policies that decide whether it runs and when
+    # they are judged, in the form LIVE_PY reads them back.
+    keys, flags, own = {}, {}, {}
+    for e in require:
+        target = e["identifiers"].get("target")
+        if e["model"] == "authentik_flows.flowstagebinding" and isinstance(target, tuple) \
+                and target[0] == "find" and target[3] == state["login"]["flow"]:
+            key = "%d %s" % (e["identifiers"]["order"], label(e["identifiers"]["stage"], ids))
+            keys[e["id"]] = key
+            flags[key] = [e["attrs"].get("evaluate_on_plan", True), e["attrs"].get("re_evaluate_policies", False)]
+    for e in require:
+        target = e["identifiers"].get("target")
+        if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) \
+                and target[0] == "ref" and target[1] in keys:
+            own.setdefault(keys[target[1]], []).append(policy(e["identifiers"].get("policy"), ids))
+    state["login"]["own_gates"] = {k: sorted(v) for k, v in own.items()}
+    state["login"]["own_flags"] = flags
     return state
+
+
+def judged(flags):
+    plan, again = flags
+    return " and ".join([w for w, on in (("at the plan", plan), ("as the stage runs", again)) if on] or ["never"])
 
 
 def gate_drift(where, want, have, out, label):
@@ -487,7 +554,7 @@ def gate_drift(where, want, have, out, label):
         h = dict(p.split(" sha256:") if " sha256:" in p else (p, "") for p in have.get(key, []))
         what = where if key == "flow" else "%s's stage %s" % (where, key)
         for name in sorted(set(h) - set(w)):
-            out.append((label, "%s runs only when %s allows it, which nothing declares; remove that binding in "
+            out.append((label, "%s runs only when %s allows it, which nothing declares: remove that binding in "
                                "Authentik, since an apply never removes one" % (what, name)))
         for name in sorted(set(w) - set(h)):
             out.append((label, "%s lacks %s, which decides whether it runs" % (what, name)))
@@ -510,13 +577,13 @@ def compare(want, have, check=False):
         if have.get("akadmin") != "usable":
             out.append(("-", "Authentik has not finished its setup and akadmin has no password, so %s/ offers "
                              "anyone who opens it, any lan-only client, akadmin's password and a superuser's "
-                             "session. Set AUTHENTIK_BOOTSTRAP_PASSWORD in .env, then: docker compose up -d "
-                             "--force-recreate authentik-worker, whose start records the setup; then "
-                             "docker compose exec authentik-worker ak create_recovery_key 15 akadmin, to set "
+                             "session. Set AUTHENTIK_BOOTSTRAP_PASSWORD in .env, then: sudo ../tools/stack.sh . "
+                             "restart authentik-worker, whose start records the setup; then sudo "
+                             "../tools/stack.sh . exec authentik-worker ak create_recovery_key 15 akadmin, to set "
                              "akadmin's password from the link it prints" % auth))
         else:
             out.append(("-", "Authentik has not recorded its setup, so %s/ sends everyone to its initial-setup "
-                             "flow: docker compose up -d --force-recreate authentik-worker records it" % auth))
+                             "flow: sudo ../tools/stack.sh . restart authentik-worker records it" % auth))
     wb, hb = want["bootstrap"], have.get("bootstrap") or {}
     # Only a person can put this right, by editing the file: applying it is
     # exactly what makes akadmin again.
@@ -546,7 +613,7 @@ def compare(want, have, check=False):
                         % su["username"]))
     for names in have.get("same_name") or []:
         out.append(("-", "the users %s differ only in case, and Jellyfin's SSO plugin signs them all in as one "
-                         "Jellyfin account; rename all but one in Authentik" % ", ".join(names)))
+                         "Jellyfin account: rename all but one in Authentik" % ", ".join(names)))
     for name, w in sorted(want["forward_auth"].items()):
         h, app = have["forward_auth"].get(name), w["app"] or name
         if not h:
@@ -577,12 +644,20 @@ def compare(want, have, check=False):
             out.append(("access.yaml", "%s has no binding: anyone who can sign in reaches it" % app))
             continue
         for extra in sorted(set(h["bindings"]) - set(w["bindings"])):
-            out.append(("access.yaml", "%s also admits %s, which no blueprint declares; remove that binding "
+            out.append(("access.yaml", "%s also admits %s, which no blueprint declares: remove that binding "
                                        "in Authentik, since an apply adds bindings and never removes one" % (app, extra)))
         for missing in sorted(set(w["bindings"]) - set(h["bindings"])):
             out.append(("access.yaml", "%s lacks its %s binding" % (app, missing)))
+    for name in sorted(set(want.get("retired") or []) & set(have["forward_auth"])):
+        out.append(("access.yaml", "Authentik still holds the forward-auth provider %s, whose route access.yaml "
+                                   "retires" % name))
     for name in sorted(set(want["groups"]) - set(have["groups"])):
         out.append(("access.yaml", "group %s does not exist" % name))
+    for name in want.get("kept") or []:
+        if name not in (have.get("inactive") or []):
+            out.append(("access.yaml", "no deactivated account holds the name %s, so whoever enrols under it, or is "
+                                       "given it, signs in to Actual as the household job, which opens both "
+                                       "partners' budgets" % name))
     # Who inherits from whom decides who passes a group binding as surely as the
     # bindings do: compared for every group a blueprint declares, and judged
     # for the groups the household lands in, whatever the blueprints say.
@@ -593,7 +668,7 @@ def compare(want, have, check=False):
             if parent not in have["parents"][group]:
                 out.append((blueprint, "group %s does not inherit from %s" % (group, parent)))
         for parent in sorted(set(have["parents"][group]) - set(declared_parents)):
-            out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares; remove that "
+            out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares: remove that "
                                        "parent in Authentik" % (group, parent)))
     household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
     household |= {b.split(":", 1)[1] for o in list(want["oidc"].values()) + list(have["oidc"].values())
@@ -602,14 +677,14 @@ def compare(want, have, check=False):
     for group in sorted(household - {None, "gateway-admins"}):
         if "gateway-admins" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits gateway-admins, so each of its members passes every "
-                                       "chain-admin binding; remove that parent in Authentik" % group))
+                                       "chain-admin binding: remove that parent in Authentik" % group))
     # personal is the couple's, and every other group is kept out of it the
     # same way, gateway-admins too: administering the network is no reason to
     # read the budget (access.yaml).
     for group in sorted((household | {"gateway-admins"}) - {None, "personal"}):
         if "personal" in ancestors(group, have["parents"]):
             out.append(("access.yaml", "group %s inherits personal, so each of its members passes every "
-                                       "chain-personal binding and the personal VM's clients; remove that parent "
+                                       "chain-personal binding and the personal VM's clients: remove that parent "
                                        "in Authentik" % group))
     wo, ho = want["outpost"], have["outpost"]
     if not ho:
@@ -703,7 +778,72 @@ def compare(want, have, check=False):
             out.append(("-", "the %s Authentik ships could not be read, so what decides whether its stages run "
                              "is unverified" % wl["flow"]))
         else:
-            gate_drift(wl["flow"], hl["shipped"], hl.get("gates") or {}, out, "require-mfa.yaml")
+            gate_drift(wl["flow"], dict(hl["shipped"], **(wl.get("own_gates") or {})), hl.get("gates") or {}, out,
+                       "require-mfa.yaml")
+        # Judged at the plan, before anyone is known, the offer's policies
+        # would see no one and the stages would never run.
+        for key, want_flags in sorted((wl.get("own_flags") or {}).items()):
+            have_flags = (hl.get("flags") or {}).get(key)
+            if have_flags is None:
+                out.append(("require-mfa.yaml", "%s does not run stage %s" % (wl["flow"], key)))
+            elif have_flags != want_flags:
+                out.append(("require-mfa.yaml", "%s judges stage %s's policies %s, not %s" % (
+                    wl["flow"], key, judged(have_flags), judged(want_flags))))
+    ws = want.get("passkey_setup")
+    if ws:
+        if ws["user_verification"] != "required" or ws["resident_key_requirement"] != "required":
+            out.append(("require-mfa.yaml", "require-mfa.yaml sets up passkeys with user verification %r and a "
+                        "resident key %r, not both 'required': such a passkey could not sign in on its own"
+                        % (ws["user_verification"], ws["resident_key_requirement"])))
+        wa = want.get("app_setup")
+        ha = (have.get("app_setup") or {}).get(wa["name"]) if wa else None
+        if wa and not ha:
+            out.append(("require-mfa.yaml", "there is no %s, the stage an authenticator app is set up through"
+                        % wa["name"]))
+        elif wa and ha["friendly_name"] != wa["friendly_name"]:
+            out.append(("require-mfa.yaml", "%s is offered as %r, not %r"
+                        % (wa["name"], ha["friendly_name"], wa["friendly_name"])))
+        hs = (have.get("passkey_setup") or {}).get(ws["name"])
+        if not hs:
+            out.append(("require-mfa.yaml", "there is no %s, the stage passkeys are set up through" % ws["name"]))
+        else:
+            for key in ("friendly_name", "user_verification", "resident_key_requirement"):
+                if hs[key] != ws[key]:
+                    out.append(("require-mfa.yaml", "%s's %s is %r, not %r"
+                                % (ws["name"], key.replace("_", " "), hs[key], ws[key])))
+    # A passkey the sign-in page takes skips the password and the second
+    # factor alike (upstream's policies on the default flow, at 2026.8.7), so
+    # it counts as both only where it proves the device's PIN or biometric as
+    # well: user verification required, whatever a blueprint says. Any
+    # passwordless flow the page links signs people in by a flow no blueprint
+    # here declares.
+    wp = want.get("passkey")
+    if wp and wp["stage"] and wp["user_verification"] != "required":
+        out.append(("require-mfa.yaml", "require-mfa.yaml lets a passkey sign in with user verification %r, not "
+                    "'required': one with no PIN or biometric would skip the second factor" % wp["user_verification"]))
+    for hi in hl.get("identification") or []:
+        hp = hi["passkey"]
+        if hi["passwordless_flow"]:
+            out.append(("require-mfa.yaml", "the sign-in page's %s links the passwordless flow %s, which no blueprint "
+                                            "declares" % (hi["name"], hi["passwordless_flow"])))
+        if hp and hp["user_verification"] != "required":
+            out.append(("require-mfa.yaml", "the sign-in page takes a passkey through %s with user verification %r, "
+                                            "not 'required': one with no PIN or biometric skips the second factor"
+                        % (hp["stage"], hp["user_verification"])))
+        declared = wp and hi["name"] == wp["identification"] and wp["stage"]
+        if hp and not declared:
+            out.append(("require-mfa.yaml", "the sign-in page's %s takes passkeys through %s, which no blueprint "
+                                            "declares" % (hi["name"], hp["stage"])))
+        elif declared and not hp:
+            out.append(("require-mfa.yaml", "the sign-in page's %s takes no passkey, which require-mfa.yaml offers"
+                        % hi["name"]))
+        elif declared:
+            if hp["stage"] != wp["stage"]:
+                out.append(("require-mfa.yaml", "the sign-in page's %s takes passkeys through %s, not %s"
+                            % (hi["name"], hp["stage"], wp["stage"])))
+            if hp["device_classes"] != wp["device_classes"]:
+                out.append(("require-mfa.yaml", "%s takes %s, not %s" % (
+                    hp["stage"], ", ".join(hp["device_classes"]) or "nothing", ", ".join(wp["device_classes"]))))
     return out
 
 
@@ -734,6 +874,9 @@ from authentik.policies.models import PolicyBinding
 from authentik.providers.oauth2.models import OAuth2Provider, ScopeMapping
 from authentik.providers.proxy.models import ProxyProvider
 from authentik.stages.authenticator_validate.models import AuthenticatorValidateStage
+from authentik.stages.authenticator_totp.models import AuthenticatorTOTPStage
+from authentik.stages.authenticator_webauthn.models import AuthenticatorWebAuthnStage
+from authentik.stages.identification.models import IdentificationStage
 from authentik.stages.invitation.models import InvitationStage
 from authentik.stages.prompt.models import PromptStage
 from authentik.stages.user_login.models import UserLoginStage
@@ -820,6 +963,8 @@ state = {
     "forward_auth": {}, "oidc": {}, "enrollment": None, "mfa": None,
 }
 akadmin = User.objects.filter(username="akadmin").first()
+# The names access.yaml keeps are compared with these.
+state["inactive"] = sorted(User.objects.filter(is_active=False).values_list("username", flat=True))
 state["setup"] = bool(Setup.get())
 state["akadmin"] = "usable" if akadmin and akadmin.has_usable_password() else ("unusable" if akadmin else None)
 state["bootstrap"] = {"enabled": BlueprintInstance.objects.filter(path="system/bootstrap.yaml", enabled=True).exists()}
@@ -894,7 +1039,20 @@ if login:
     state["login"].update({
         "mfa_first": first is not None and all(first < order for order in logins),
         "gates": gates(login),
-        "shipped": shipped("default/flow-default-authentication-flow.yaml")})
+        "shipped": shipped("default/flow-default-authentication-flow.yaml"),
+        "flags": {"%d %s" % (b.order, b.stage.name): [b.evaluate_on_plan, b.re_evaluate_policies] for b in bound},
+        "identification": [
+            {"name": i.name, "passwordless_flow": i.passwordless_flow.slug if i.passwordless_flow else None,
+             "passkey": {"stage": i.webauthn_stage.name,
+                         "user_verification": i.webauthn_stage.webauthn_user_verification,
+                         "device_classes": sorted(i.webauthn_stage.device_classes)} if i.webauthn_stage else None}
+            for i in IdentificationStage.objects.filter(pk__in=[b.stage.pk for b in bound])
+            .select_related("webauthn_stage", "passwordless_flow").order_by("name")]})
+state["passkey_setup"] = {
+    s.name: {"friendly_name": s.friendly_name, "user_verification": s.user_verification,
+             "resident_key_requirement": s.resident_key_requirement}
+    for s in AuthenticatorWebAuthnStage.objects.all()}
+state["app_setup"] = {s.name: {"friendly_name": s.friendly_name} for s in AuthenticatorTOTPStage.objects.all()}
 print("STATE=" + json.dumps(state))
 PY
 )"
@@ -991,13 +1149,13 @@ declared_py() { BLUEPRINT_DIR="${BLUEPRINT_DIR}" python3 -c "${DECLARED_PY}" "$@
 # Bounded twice. Against a database that accepts and never answers, ak shell
 # waits for ever, and so would the wait below and every make smoke. The outer
 # timeout frees this script, the inner one ends ak shell itself, which a
-# killed docker client leaves running in the worker. stdin is /dev/null
+# killed podman exec leaves running in the worker. stdin is /dev/null
 # because timeout puts its command outside the terminal's foreground group,
-# and docker compose exec reads stdin: from a terminal it is stopped by
-# SIGTTIN until killed, so every probe would last its whole bound.
+# where a reader of the terminal is stopped by SIGTTIN until killed, so every
+# probe would last its whole bound.
 # The subshell keeps bash's own report of a killed probe off the terminal.
 live_state() {
-  ( timeout -k 10 200 docker compose exec -T authentik-worker timeout -k 5 180 ak shell -c "${LIVE_PY}" \
+  ( timeout -k 10 200 podman exec gw-authentik-worker timeout -k 5 180 ak shell -c "${LIVE_PY}" \
       </dev/null 2>"$1.err" | sed -n 's/^STATE=//p' | tail -n1 > "$1" ) 2>/dev/null
   [[ -s "$1" ]]
 }
@@ -1039,16 +1197,26 @@ fi
 # READY_TIMEOUT only bounds the whole.
 AUTHENTIK_SERVICES=(authentik-postgres authentik-server authentik-worker)
 
-# "<status> <restarts>" of a service's container, or "absent".
+# "<status> <restarts>" of a service's container, or "absent". systemd
+# restarts a unit whose container exits, each time a container of its own,
+# so the restarts are its unit's, and a container gone while its unit is
+# activating again is restarting, as Docker said of one.
 container_state() {
-  local id
-  id="$(docker compose ps -a -q "$1" 2>/dev/null | head -n1)"
-  [[ -n "${id}" ]] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "${id}" 2>/dev/null || echo absent
+  local status restarts
+  restarts="$(systemctl show -p NRestarts --value "gw-$1.service" 2>/dev/null)"
+  status="$(pm inspect -f '{{.State.Status}}' "gw-$1" 2>/dev/null)"
+  if [[ -z "${status}" ]]; then
+    case "$(systemctl is-active "gw-$1.service" 2>/dev/null)" in
+      activating|reloading) status=restarting ;;
+      *) status=absent ;;
+    esac
+  fi
+  echo "${status} ${restarts:-0}"
 }
 
 # Migrations applied so far. Empty until Postgres answers and the table exists.
 migrations() {
-  ( timeout -k 10 30 docker compose exec -T -e PGCONNECT_TIMEOUT=10 authentik-postgres \
+  ( timeout -k 10 30 podman exec -e PGCONNECT_TIMEOUT=10 gw-authentik-postgres \
       psql -U authentik -d authentik -tAc 'select count(*) from django_migrations' </dev/null |
       tr -d '[:space:]' ) 2>/dev/null
 }
@@ -1083,8 +1251,8 @@ gave_up() {
   local svc
   echo "    Authentik will not finish starting: $1" >&2
   for svc in "${@:2}"; do
-    echo "    from docker compose logs ${svc}:" >&2
-    docker compose logs --no-log-prefix --tail 300 "${svc}" 2>&1 | python3 -c "${LOG_PY}" | sed 's/^/      /' >&2
+    echo "    from the log of ${svc}:" >&2
+    pm logs --tail 300 "gw-${svc}" 2>&1 | python3 -c "${LOG_PY}" | sed 's/^/      /' >&2
   done
   exit 1
 }
@@ -1105,8 +1273,8 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   for svc in "${AUTHENTIK_SERVICES[@]}"; do
     read -r status count <<<"$(container_state "${svc}")"
     case "${status}" in
-      absent) gave_up "${svc} has no container; docker compose up -d starts it" ;;
-      created) gave_up "${svc} was created and never started; docker compose up -d starts it" ;;
+      absent) gave_up "${svc} has no container: make up starts it" ;;
+      created) gave_up "${svc} was created and never started: make up starts it" ;;
       exited|dead) gave_up "${svc} has stopped" "${svc}" ;;
     esac
     if (( count - ${restarted[${svc}]} >= 2 )); then
@@ -1134,7 +1302,7 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
     reported="${applied}"
   fi
   if (( SECONDS - moved >= STALL_TIMEOUT )); then
-    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied; reading it: $(unread)" \
+    gave_up "nothing has moved for $(minutes "${STALL_TIMEOUT}"), with ${applied:-no} migrations applied. Reading it: $(unread)" \
       authentik-server authentik-worker
   fi
   if (( waited >= READY_TIMEOUT )); then
@@ -1182,7 +1350,7 @@ if [[ ${#paths[@]} -eq 0 && ${disable} -eq 0 ]]; then
   exit 1
 fi
 if [[ ${disable} -eq 1 ]]; then
-  disabled="$( ( timeout -k 10 200 docker compose exec -T authentik-worker timeout -k 5 180 ak shell -c "${DISABLE_PY}" \
+  disabled="$( ( timeout -k 10 200 podman exec gw-authentik-worker timeout -k 5 180 ak shell -c "${DISABLE_PY}" \
                    </dev/null 2>"${state}.err" | sed -n 's/^DISABLED=//p' | tail -n1 ) 2>/dev/null )"
   if [[ -z "${disabled}" ]]; then
     echo "    could not disable Authentik's bootstrap blueprint: $(unread)" >&2
@@ -1199,7 +1367,7 @@ fi
 # would otherwise hold the step for ever, saying it is still applying.
 apply() {
   local out="${state}.apply" began=${SECONDS} said=${SECONDS} bound=$(( APPLY_TIMEOUT + 30 )) pid
-  ( timeout -k 10 "${bound}" docker compose exec -T -e BLUEPRINTS="${paths[*]}" authentik-worker \
+  ( timeout -k 10 "${bound}" podman exec -e BLUEPRINTS="${paths[*]}" gw-authentik-worker \
       timeout -k 5 "${APPLY_TIMEOUT}" ak shell -c "${APPLY_PY}" </dev/null 2>"${out}.err" |
       grep -E '^(APPLIED|REFUSED|REASON)=' > "${out}" ) 2>/dev/null &
   pid=$!

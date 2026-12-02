@@ -7,10 +7,11 @@
 #   --check   render and check only. Exit 0 when it matches what is loaded
 #             and what the next boot loads
 #
-# Only table inet renovate is ever touched. Docker's own tables sit beside it
-# and are never flushed, snapshotted or restored from here: a restore of the
-# whole ruleset would bring back Docker's rules as they were before the
-# containers it has since started.
+# Only table inet renovate is ever touched. Any other table sits beside it
+# and is never flushed, snapshotted or restored from here, as on every host,
+# where the rootful ones keep netavark's for Podman: a restore of the whole
+# ruleset would bring back such rules as they were before the containers
+# started since.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -55,7 +56,7 @@ in_force=false
 [[ -n "${live_state}" && "${live_state}" == "${want_state}" ]] && in_force=true
 
 # The next boot loads the file only through an enabled nftables.service, and
-# without the drop-in its stop flushes Docker's tables too.
+# without the drop-in its stop flushes every other table too.
 on_disk=false
 cmp -s "${candidate}" /etc/nftables.conf && on_disk=true
 dropin=/etc/systemd/system/nftables.service.d/renovate.conf
@@ -83,15 +84,15 @@ if [[ "${mode}" == "check" ]]; then
     [[ -n "${unit}" && "${unit}" != not-found ]] || unit="not installed"
     echo "nftables.service is ${unit}, not enabled, so the next boot loads no table inet renovate."
   else
-    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes Docker's tables too."
+    echo "${dropin} is missing or altered: without it, stopping nftables.service flushes every other table too."
   fi
   exit 1
 fi
 
-# Debian's unit stops with `nft flush ruleset`, which would also empty
-# Docker's tables and cut every container off until Docker restarted: on
-# nothing more than `systemctl restart nftables`. Stopping it removes this
-# table and only this table.
+# Debian's unit stops with `nft flush ruleset`, which would also empty every
+# other table, netavark's on a rootful host, and cut its containers off until
+# each restarted: on nothing more than `systemctl restart nftables`. Stopping
+# it removes this table and only this table.
 persist() {
   install -d "$(dirname "${dropin}")"
   printf '%s\n' "${dropin_text}" >"${dropin}"

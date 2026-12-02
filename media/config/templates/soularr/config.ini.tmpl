@@ -1,0 +1,63 @@
+# profile: soulseek
+# Rendered by scripts/render.sh whenever soularr starts, and mounted
+# read-only. Edit this template, not the output. Every key is one soularr
+# v1.2.3 reads (soularr.py, main), and a key left out takes its default.
+
+[Lidarr]
+api_key = ${LIDARR_API_KEY}
+host_url = http://lidarr:8686
+# Where Lidarr finds what soularr filed: the same path, since Lidarr sees all
+# of DATA_ROOT at /data.
+download_dir = /data/soulseek/downloads
+disable_sync = False
+
+[Slskd]
+api_key = ${SLSKD_API_KEY}
+host_url = http://slskd:5030
+url_base = /
+download_dir = /data/soulseek/downloads
+# Searches stay in slskd's list for its retention, so a person can see what
+# soularr asked for.
+delete_searches = False
+stalled_timeout = 3600
+remote_queue_timeout = 300
+
+[Release Settings]
+use_most_common_tracknum = True
+allow_multi_disc = True
+accepted_countries = Europe,Japan,United Kingdom,United States,[Worldwide],Australia,Canada
+skip_region_check = False
+accepted_formats = CD,Digital Media,Vinyl
+
+[Search Settings]
+search_timeout = 5000
+maximum_peer_queue = 50
+minimum_peer_upload_speed = 0
+minimum_filename_match_ratio = 0.8
+# In order of preference, and only what Lidarr's profile for music in
+# config/static/downloads/downloads.yaml imports: soularr would otherwise
+# fetch an album Lidarr then refuses. validate.sh holds the two together.
+allowed_filetypes = mp3 320,mp3
+ignored_users =
+search_blacklist =
+title_blacklist =
+album_prepend_artist = False
+# A page of the wanted list each run, the next page the next run, so every
+# wanted album is searched in turn, not only the first page.
+search_type = incrementing_page
+search_source = missing
+number_of_albums_to_grab = 10
+minimum_search_interval = 5
+failed_import_denylist = True
+
+[Download Settings]
+download_filtering = True
+use_extension_whitelist = False
+rename_download_folders = True
+
+[Logging]
+level = INFO
+# The journal keeps its log, as every other service's.
+log_to_file = False
+format = [%(levelname)s|%(module)s|L%(lineno)d] %(asctime)s: %(message)s
+datefmt = %Y-%m-%dT%H:%M:%S%z

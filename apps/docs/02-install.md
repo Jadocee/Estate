@@ -24,16 +24,15 @@ on `LAN_IF`, its kernel with IPv6.
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
 installs every package the VM runs outside its containers at the version
 `../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Docker Engine, containerd and the
-Compose and Buildx plugins from Docker's own Debian repository, signed by
-the key in `../tools/apt-keys/`, each at an exact version and held there,
-and Debian's own, nftables, Python and PyYAML, curl, sudo, iproute2, kmod,
-procps, the guest agent, age, rclone and the rest, each at least the release
-the list names, newer as unattended-upgrades brings it. `make reload` runs
-it again, so a pin moved in the repository reaches the VM at its next
-reload, and `make smoke` fails a package that is not at its version.
-Debian's `docker.io` is replaced, and its containerd with it, only when you
-say so at the step's prompt.
+[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
+conmon, catatonit, and pasta, uidmap and dbus-user-session for a rootless
+account, nftables, Python and PyYAML, curl, sudo, iproute2, kmod, procps,
+the guest agent, age, rclone and the rest, all Debian's own, each at least the
+release the list names, newer as unattended-upgrades brings it. `make reload`
+runs it again, so a floor raised in the repository reaches the VM at its next
+reload, and `make smoke` fails a package below its floor. A VM that still has
+Docker's engine is refused, and moves with `../tools/from-docker.sh`
+([docs/podman.md](../../docs/podman.md)).
 
 Of Debian's, each has its use. `nft` loads the firewall. `python3-yaml` lets
 `make validate` refuse a key given twice in SearXNG's settings, which SearXNG
@@ -44,13 +43,10 @@ smoke test's IPv6 check. `age` encrypts `.env` into each archive once
 `BACKUP_AGE_RECIPIENT` is set, and `rclone` copies the archives off the VM
 once `BACKUP_OFFBOX_REMOTE` is (docs/01-proxmox.md, section 4).
 
-The operator, the account that runs `setup.sh` and owns `.env`, needs the
-Docker socket. Membership of the `docker` group is root-equivalent, so nothing
-here grants it for you:
-
-```bash
-usermod -aG docker <you>          # then log out and in again
-```
+The operator, the account that runs `setup.sh` and owns `.env`, needs sudo.
+The stacks are the account `apps`'s, at `PUID`, rootless under its own Podman
+in a session of its own, and nothing of theirs is root's. The steps that make
+the account, or work as it, ask for root themselves.
 
 ## 2. The gateway side
 
@@ -93,7 +89,7 @@ profiles.
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set apps tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/apps
 cp .env.example .env && chmod 600 .env
@@ -114,13 +110,13 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Docker Engine, containerd and the Compose and Buildx plugins at their pins in `../tools/host-packages.txt`, from Docker's repository under the key in `../tools/apt-keys/`, and held there. Debian's packages the VM needs at or above their floors. It refuses one past its pin, and Debian's `docker.io` unless you confirm its replacement. Again at each `make reload` |
-| `preflight` | you | tools, Compose 2.20.3+, the socket, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
+| `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | refuses a kernel without IPv6, then the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, its own five keys in `daemon.json`, keeping any of yours, and the two networks with inter-container communication off, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | refuses a kernel without IPv6, then the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings, and the two networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
-| `stack` | you | pulls the pinned images, removes the containers of a profile switched off, recreates any started before `daemon.json` last changed, and waits for every container to be healthy. It says so while ConvertX's first account is still to be made |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. It says so while ConvertX's first account is still to be made |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
 | `backup` | root | the first archive, so the smoke test finds one. The timer's first is that night |
 | `smoke` | root | proves the result |
@@ -179,9 +175,10 @@ most of these, nothing more.
      upstream adds to a fresh datastore (`images/changedetection`). One
      made before 2026-11-06 may still hold them, on `news.ycombinator.com`
      and changedetection.io's `CHANGELOG.txt`: delete both.
-   - It asks for no password until one is set. Set one in Settings, General,
-     if more than the gateway's sign-in should stand in front of it. Leave
-     Settings, API, "access token" ticked, as it is, or `make smoke` fails.
+   - It asks for no password until one is set, and `make smoke` fails until
+     it is: set one in Settings, General, as it comes up, and keep it in the
+     password manager. Leave Settings, API, "access token" ticked, as it is,
+     or `make smoke` fails.
    - It fetches each page plainly, without a browser, and reaches only TCP
      80 and 443 and UDP 443 on public addresses: a page that needs
      JavaScript shows nothing, and a watch on another port or on an address
@@ -208,23 +205,19 @@ nc -vz -w3 192.168.0.21 8080     # must time out: only the Pi reaches the stack
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
 install-only steps, applies the firewall only when what it would load differs
-from what is loaded or from what the next boot would load, and lets Compose
-recreate whatever the change touched. A change to Docker's `daemon.json`,
-which a new `DNS_SERVERS` makes, recreates every container: one that kept
-running through Docker's restart keeps the DNS servers it started with. A
-profile switched off has its containers removed by the stack step of
-`make reload` or `make setup`: Compose itself leaves them running, `make up`
-included. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
+from what is loaded or from what the next boot would load, and restarts each
+unit the change touched. A change to the account's Podman settings, which a
+new `DNS_SERVERS` makes, restarts every unit: a container keeps the DNS
+servers it started with. A profile switched off has its units stopped and
+removed by the stack step of `make reload` or `make setup`, and by `make up`. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
 it changes.
 
-After a `git pull` that moves a pin in `../tools/host-packages.txt`,
-`make reload` moves the package with it in its first step. Docker's engine
-moving within a minor release leaves the containers running, through the
-`live-restore` `host-prep.sh` sets. Across one, which Docker does not
-support it through, the step stops them first and starts them again after.
+After a `git pull` that raises a floor in `../tools/host-packages.txt`,
+`make reload` moves the package with it in its first step. Podman runs no
+daemon, so a move of its packages leaves the containers running.
 
 `config/static` is mounted file by file, so a container keeps the file it
 started with when an edit or a `git pull` writes a new one in its place, and
 SearXNG and PrivateBin read theirs at start alone. After an edit there,
-`docker compose restart searxng`, `privatebin` or `convertx`, then
+`../tools/stack.sh . restart searxng`, `privatebin` or `convertx`, then
 `make validate`, which holds each file to what the stack relies on.

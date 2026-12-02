@@ -5,9 +5,14 @@
 # 2.0) and checked against its sha256 before any step runs, so no step here
 # reaches the network. An icon not fetched has no file, so the browser asks
 # Homarr for it and is answered 404, never sent to jsDelivr.
+# Its cache is Valkey's, not Redis's: upstream copies Redis 8.8.4's server
+# and client in from the redis image (Dockerfile at v2.15.0), and this build
+# puts Valkey's in their place, built for Debian 13 as Homarr's image is.
 # stacks/dashboard.yaml builds this as media-homarr, tagged with the release
 # upstream names: move the two together.
-FROM ghcr.io/homarr-labs/homarr:v2.14.0@sha256:742940b00ed13e8649ddfd81532ad8f4140ad413ed0591f464ff6e4f7ff3c276 AS upstream
+FROM ghcr.io/homarr-labs/homarr:v2.15.0@sha256:d2be161def9e13933e5a0aa85c7bf61e414ac4595645a97d6e29e9efda6b3356 AS upstream
+
+FROM docker.io/valkey/valkey:9.2.1-trixie@sha256:169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8 AS valkey
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
@@ -16,11 +21,11 @@ FROM upstream AS site
 # The origin the household reaches Homarr at, https://mediahub.${DOMAIN}:
 # absolute, as Homarr's seed refuses a widget icon that is not an HTTP or
 # HTTPS address and stops at start (seedDefaultCustomWidgetsAsync at
-# v2.14.0).
+# v2.15.0).
 ARG ORIGIN
 
 # The icon of each integration the boards use (packages/definitions/src/
-# integration.ts at v2.14.0), of each app config/static/homarr/dashboard.yaml
+# integration.ts at v2.15.0), of each app config/static/homarr/dashboard.yaml
 # declares, and Homarr's own logo, the sign-in page's wordmark and the
 # language menu's live translation.
 ADD --checksum=sha256:7f53cf083dbb3119ec8c5acbd8049c5033227617e461540f70591ac109124306 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellyfin.svg /tmp/icons/dashboard-icons/svg/jellyfin.svg
@@ -32,6 +37,8 @@ ADD --checksum=sha256:c3d07ecdfab432ca97f26cf01fe06dbfc0993b5cb6093827b3de1c7421
 ADD --checksum=sha256:2f55f69450a0ca03621e87550e81ec0f6798c4a578b54e4b988a9a7234a83647 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/lidarr.svg /tmp/icons/dashboard-icons/svg/lidarr.svg
 ADD --checksum=sha256:b42777ee622ddf85ace15dbe9a70d471a2ca364e745c73ea467da3a0a7586162 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/bazarr.svg /tmp/icons/dashboard-icons/svg/bazarr.svg
 ADD --checksum=sha256:99d03561d1610161a29605886725f480e7703e52d5ab208a22f9617b83e92c41 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/autobrr.svg /tmp/icons/dashboard-icons/svg/autobrr.svg
+ADD --checksum=sha256:1253fd62e310f2c7c436002a7864b8135654a20d36b2177e3900542fcf8497b0 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/sabnzbd.svg /tmp/icons/dashboard-icons/svg/sabnzbd.svg
+ADD --checksum=sha256:163133ab1baef9d6088d8a451bc7fd95ac03bdbb1d0ec2c3b089420cf3cd029a https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/slskd.svg /tmp/icons/dashboard-icons/svg/slskd.svg
 ADD --checksum=sha256:bff6a76e69fd7bdd528b20c16627c7f4aade8a0bfd4a3d05862785e166e3b7ad https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/profilarr.svg /tmp/icons/dashboard-icons/svg/profilarr.svg
 ADD --checksum=sha256:d088d685964572913496c327b84b9208a972f81b673d2cfde31cbadc244d4f70 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/dispatcharr.svg /tmp/icons/dashboard-icons/svg/dispatcharr.svg
 ADD --checksum=sha256:6f940e9e8384533b000b04ffbbe66e39978255cdacbdd17a8d5f5db15399d371 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellystat.svg /tmp/icons/dashboard-icons/svg/jellystat.svg
@@ -43,8 +50,14 @@ ADD --checksum=sha256:fab2b7dbaf523522e46b51810ab6f1567bb2fa9bb66cca6ceaa530e913
 
 # Homarr's nginx template gains a one-time emptying of each browser's cache
 # of Homarr (clear-site-data.*.conf), checked with nginx -t as Homarr's
-# start renders it.
+# start renders it, each of the five placeholders scripts/run.sh fills
+# emptied or given a stand-in (v2.15.0 added NGINX_PROXY_TEMP_DIRECTIVE).
 COPY clear-site-data.http.conf clear-site-data.location.conf /tmp/nginx/
+
+# Valkey's server and client, and the configuration run.sh is pointed at,
+# whose dump has a name of its own (valkey.conf).
+COPY --from=valkey /usr/local/bin/valkey-server /usr/local/bin/valkey-cli /tmp/valkey/
+COPY valkey.conf /tmp/valkey/
 
 # Every variant of dashboard-icons' address, with a branch or none, becomes
 # ORIGIN's /icons/dashboard-icons/, and every other jsDelivr address its
@@ -75,11 +88,29 @@ RUN set -eu; \
     fi; \
     sed -i -e '/^http {$/r /tmp/nginx/clear-site-data.http.conf' \
       -e '/^        location \/ {$/r /tmp/nginx/clear-site-data.location.conf' "$t"; \
-    sed -e 's/[$]{NGINX_USER}//; s/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
+    sed -e 's/[$]{NGINX_USER}//; s/[$]{NGINX_TRUSTED_PROXIES}//; s/[$]{NGINX_LISTEN_IPV6}//; s/[$]{NGINX_PROXY_TEMP_DIRECTIVE}//; s/[$]{HOMARR_REQUEST_IDENTITY_SECRET}/x/' \
       "$t" > /tmp/nginx/rendered.conf; \
     nginx -t -q -c /tmp/nginx/rendered.conf; \
     mkdir -p /out/etc/nginx/templates; \
     cp -p "$t" /out/etc/nginx/templates/nginx.conf; \
+    r=/app/run.sh; \
+    start='    redis-server /app/redis.conf --protected-mode yes &'; \
+    if [ "$(grep -cxF "$start" "$r")" != 1 ]; then \
+      echo "$r does not start Redis the way Valkey's swap was written for" >&2; exit 1; \
+    fi; \
+    mkdir -p /out/app /out/usr/local/bin; \
+    sed -e 's#^    redis-server /app/redis.conf --protected-mode yes &$#    valkey-server /app/valkey.conf --protected-mode yes \&#' \
+      -e 's/Starting internal Redis server/Starting internal Valkey server/' "$r" > /out/app/run.sh; \
+    chown --reference="$r" /out/app/run.sh; chmod --reference="$r" /out/app/run.sh; \
+    grep -qxF '    valkey-server /app/valkey.conf --protected-mode yes &' /out/app/run.sh; \
+    install -m 0644 /tmp/valkey/valkey.conf /out/app/valkey.conf; \
+    install -m 0755 /tmp/valkey/valkey-server /tmp/valkey/valkey-cli /out/usr/local/bin/; \
+    ln -s valkey-server /out/usr/local/bin/redis-server; \
+    ln -s valkey-cli /out/usr/local/bin/redis-cli; \
+    if ldd /out/usr/local/bin/valkey-server /out/usr/local/bin/valkey-cli | grep -F 'not found' >&2; then \
+      echo "Valkey needs a library Homarr's image lacks" >&2; exit 1; \
+    fi; \
+    /out/usr/local/bin/valkey-server --version; \
     cd /out; \
     find . -type d | while read -r d; do \
       o="/${d#.}"; \

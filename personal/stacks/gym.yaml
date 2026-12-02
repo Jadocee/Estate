@@ -67,8 +67,10 @@ services:
       TRAINERS: "0"
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
+    # Fixed, where the web container's extra_hosts finds it.
     networks:
-      - gym
+      gym:
+        ipv4_address: 172.29.6.10
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -95,14 +97,22 @@ services:
       - ALL
     environment:
       NGINX_PORT: "8080"
-      BACKEND: opengym-api
+      # The server's fixed address, not its name. The template resolves
+      # BACKEND at each request through RESOLVER, Docker's own 127.0.0.11
+      # unless set, and no network here has a name service, so a name
+      # answered 502 on Podman (observed). An address needs no lookup.
+      BACKEND: 172.29.6.10
       PORT: "3000"
     ports:
       - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8383:8080
-    # Ingress: it answers the Pi and reaches nothing but opengym-api.
+    # Ingress: it answers the Pi and reaches nothing but opengym-api, by its
+    # fixed address on gym, which no name service gives (scripts/lib.sh,
+    # PERSONAL_NETWORKS).
     networks:
       - ingress
       - gym
+    extra_hosts:
+      - "opengym-api:172.29.6.10"
     depends_on:
       opengym-api:
         condition: service_healthy

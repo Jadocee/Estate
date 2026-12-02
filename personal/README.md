@@ -3,15 +3,16 @@
 The personal stack for the Proxmox VM behind
 [gateway/](../gateway): the
 couple's own apps (Actual Budget, with a household ledger between two
-private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica and
-openGym) reached through the gateway on the Pi, and by the two of them
+private budgets, Ghostfolio, Wallos, linkding and, optionally, Monica,
+openGym and Inbox Zero) reached through the gateway on the Pi, and by the two of them
 alone. The gateway publishes nothing to the internet: from outside the
 house, the stack is reached over WireGuard, under the private `${DOMAIN}`.
 Every route passes Authentik's forward authentication, bound to the
 gateway's group `personal`, with a second factor. Actual, Ghostfolio, Wallos
 and linkding then sign each partner in through Authentik themselves, by
 OpenID clients the gateway declares, Monica by its own password and second
-factor, and openGym by each partner's passkey.
+factor, openGym by each partner's passkey, and Inbox Zero by Google, for the
+addresses `.env` lists.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -56,15 +57,20 @@ third account Actual's owner, so that neither of you is.
 | Monica's MariaDB | `people` | none | none |
 | openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
 | openGym's server | `gym` | none | none |
+| Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and the model's provider | `inbox.${DOMAIN}`, chain-personal |
+| Inbox Zero's Postgres, Valkey and the bridge to it | `inbox` | none | none |
+| Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | none |
 
-`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
-there, so a plain `docker compose up -d` and `make up` start the same set.
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
+unit for each service it enables, as Compose would have chosen them
+(`../tools/quadlet.py`), and stops and removes the units of the rest.
 `.env.example` ships `people`. `jobs` is never listed there: its two
 services are one-shots that `make household`, `make mirror`, `make feeds`
-and `personal-household.timer` run with `docker compose --profile jobs run`,
-and `make validate` refuses it in `COMPOSE_PROFILES`.
+and `personal-household.timer` run once each, a container removed when it
+ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses it in
+`COMPOSE_PROFILES`.
 
 Monica runs unless you take `people` out, and whether it stays is yours to
 decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
@@ -82,13 +88,14 @@ flowchart LR
 
   subgraph VM["the personal VM"]
     direction LR
-    FW["table inet personal<br/>forward chain:<br/>DNAT'd from @pi,<br/>or dropped"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>up-fetch, run only"]
+    FW["table inet personal<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>inbox-zero, inbox-zero-relay,<br/>up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
     PEOPLE["personal_people, internal<br/>monica-db"]
     GYM["personal_gym, internal<br/>opengym, opengym-api"]
+    INBOX["personal_inbox, internal<br/>inbox-zero, inbox-zero-db,<br/>inbox-zero-cache, inbox-zero-kv,<br/>inbox-zero-relay"]
 
     FW --> DIRECT
     FW --> INGRESS
@@ -96,6 +103,7 @@ flowchart LR
     INGRESS -.-|"actual"| APPS
     INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
     INGRESS -.-|"opengym"| GYM
+    DIRECT -.-|"inbox-zero,<br/>inbox-zero-relay"| INBOX
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
@@ -120,23 +128,22 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too (every WireGuard
   peer and every container there), so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Six declared networks
+- **What holds the finances reaches nothing at home.** Seven declared networks
   with pinned bridge names give three egress classes. Internet only is for the
-  three apps that fetch from it, none for Actual, Monica and openGym's web
-  container, and internal for the databases, the household job and openGym's
-  server. The exceptions are keyed to fixed addresses no other container can
+  apps that fetch from it and Inbox Zero's relay, none for Actual, Monica and
+  openGym's web container, and internal for the databases, the caches, the
+  household job, openGym's server and Inbox Zero's bridge. The exceptions are keyed to fixed addresses no other container can
   take: the four apps that sign in through Authentik may each open the Pi's
-  443, and Monica's two containers SMTP submission and DNS. A bridge Docker
-  invents for an undeclared network is dropped both ways, and Docker's default
-  bridge, which a container run by hand and the household job's build use, is
-  held to `personal_direct`'s rule: the resolvers and the internet, no other
-  address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
+  443, and Monica's two containers SMTP submission and DNS. A bridge Podman
+  makes for an undeclared network is dropped both ways, and what the stack's
+  account starts outside them, a container run by hand and the household
+  job's build, leaves as its own sockets, which the VM's output chain holds
+  to the resolvers, the Pi's 443 and the internet, no other address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
   and the Pi's 443 and 3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.**
-  `personal_direct` and `personal_ingress` are made with Docker's
-  inter-container traffic off, and table inet personal drops each bridge's
-  traffic to itself as well, so a network recreated without the option keeps
-  the rule. Wallos's php-fpm answers FastCGI on 9000 to anything beside it,
+  Podman has no option against it, so table inet personal_netns, inside the
+  network namespace of the account the stack runs as, drops each of their
+  bridges' traffic to itself. Wallos's php-fpm answers FastCGI on 9000 to anything beside it,
   which is code execution for whoever sends it. Nothing beside it can.
 
 Three more carry what the couple meet:
@@ -187,12 +194,13 @@ its `.env`. On a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
 `LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
 own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives
 (docs/02-install.md, section 2). Then, on a Debian 13 VM prepared as
-docs/01-proxmox.md describes, with Docker Engine installed and the operator
-in the `docker` group:
+docs/01-proxmox.md describes, as an operator who can sudo. The packages step
+installs Podman, and the stacks run rootless as the account `personal`
+([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set personal tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/personal
 cp .env.example .env && chmod 600 .env && $EDITOR .env
@@ -210,7 +218,7 @@ the ledger.
 ## Day to day
 
 ```bash
-make validate         # the gate: .env, rendering, both firewalls, Compose, invariants
+make validate         # the gate: .env, rendering, both firewalls, the stacks, invariants
 make up               # start what COMPOSE_PROFILES enables
 make reload           # apply a changed .env: secrets, host, firewall, containers, timers
 make update           # pull the pinned images and recreate what changed

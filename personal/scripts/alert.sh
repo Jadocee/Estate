@@ -26,9 +26,14 @@ unit="${1:?usage: alert.sh UNIT}"
 # reminder hourly. Its unit's ExecStartPost= clears both files on a success
 # (schedule.sh), as the gateway's alert.sh does for its standby sync. The
 # resources check, every five minutes, is held the same way: a scan or an
-# import can cross a threshold for a moment. Every other unit runs daily or
-# weekly and reports every failure.
-if [[ "${unit}" == personal-household.service || "${unit}" == personal-health.service ]]; then
+# import can cross a threshold for a moment. So is the off-box push, as
+# the gateway's alert.sh holds its own: bounded by the home's upstream,
+# one failed night is most often a blip, two in a row a copy off the VM
+# that stopped, and the next night's push sends what one left
+# (backup-push.sh). Every other unit runs daily or weekly and reports
+# every failure.
+if [[ "${unit}" == personal-household.service || "${unit}" == personal-health.service ||
+      "${unit}" == personal-backup-push.service ]]; then
   held=/var/lib/personal-alert
   install -d -m 0700 "${held}" 2>/dev/null || true
   count="$(cat "${held}/${unit}.failures" 2>/dev/null || echo 0)"

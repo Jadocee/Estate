@@ -1,9 +1,10 @@
 #!/usr/sbin/nft -f
 
-# Only this table is replaced. Docker owns the ip filter, nat and raw tables on
-# this host, written through iptables-nft, and writes them again only when it
-# restarts: never flush the whole ruleset to apply this file, or every
-# published port and all container egress stop until Docker is restarted.
+# Only this table is replaced. Podman's netavark owns table inet netavark on
+# this host, and writes its rules only as each container starts: never flush
+# the whole ruleset to apply this file, or every published port and all
+# container egress stop until each container restarts, or podman network
+# reload puts them back.
 
 table inet standby
 delete table inet standby
@@ -61,7 +62,7 @@ table inet standby {
     ct state invalid drop
     ct state established,related accept
 
-    # Published ports: Docker DNATs them in prerouting, so by here the
+    # Published ports: netavark DNATs them in prerouting, so by here the
     # destination is the container, and only `ct status dnat` tells a published
     # port from a packet routed straight at the bridge's subnet. That one shape
     # covers STANDBY_LAN_IP and DNS_VIP alike. A rule naming `ip daddr` of
@@ -84,10 +85,10 @@ table inet standby {
     iifname "sb-dns" ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "container egress is internet-only"
     iifname "sb-dns" oifname "${LAN_IF}" accept comment "Unbound's recursion and AdGuard's list downloads"
 
-    # No docker0: nothing here runs on Docker's default bridge, and an ad-hoc
-    # `docker run` on this host gets no forwarding at all rather than LAN and
-    # internet access under STANDBY_LAN_IP. Troubleshoot with --network host,
-    # or on the gateway.
+    # No podman0: nothing here runs on Podman's default network, and an
+    # ad-hoc `podman run` on this host gets no forwarding at all rather than
+    # LAN and internet access under STANDBY_LAN_IP. Troubleshoot with
+    # --network host, or on the gateway.
 
     limit rate 5/minute log prefix "nft-forward-drop " level info
     counter comment "dropped-forward"

@@ -1,0 +1,244 @@
+# The download side's wiring, declared: what each app does with what the
+# others hand it. scripts/downloads.sh converges it through each app's API
+# (make downloads, and setup's downloads step), and make smoke compares it
+# daily. No secret is written here: a value of the form ${NAME} is read from
+# .env, and validate.sh fails one that names nothing there.
+#
+# A request in Seerr, or a search in an *arr, goes to Prowlarr's indexers,
+# which Prowlarr hands every *arr below. The *arr sends what it picks to
+# qBittorrent in its category, or a Usenet release to SABnzbd in the same
+# category, the client files it under the category's path in /data/torrents
+# or /data/usenet/complete, all of it through gluetun's tunnel, and the *arr
+# imports it into its root folder in /data/media, by hardlink or move on the
+# one filesystem (docs/03-services.md). With the soulseek profile on, soularr
+# also searches Soulseek for each album Lidarr wants, through slskd, and has
+# Lidarr import what it fetched (config/templates/soularr).
+
+# The household's rule (2026-12-01): nothing seeds once it is complete.
+# qBittorrent stops each torrent as it completes, QBITTORRENT_SEED_RATIO
+# being 0, and the *arr removes it once imported. So no private tracker
+# belongs here, since each requires seeding, and no indexer gives a seed
+# limit: make validate refuses either, and a seed ratio other than 0. slskd
+# shares nothing on Soulseek, which make validate holds its template to.
+# Usenet uploads nothing.
+seeding: false
+
+# qBittorrent's categories, one for each *arr, and manual, for what is
+# grabbed by hand from Prowlarr's search page. Automatic torrent management,
+# which seed.sh turns on by default, files each torrent under its category's
+# path. Categories not named here are left alone, and none takes a share
+# limit of its own (qbittorrent-seeding.sh).
+categories:
+  tv: /data/torrents/tv
+  movies: /data/torrents/movies
+  music: /data/torrents/music
+  books: /data/torrents/books
+  manual: /data/torrents/manual
+
+# File names qBittorrent never downloads, in any torrent: programs, scripts
+# and shortcuts, which no *arr imports and which fakes on public indexers
+# carry. Decluttarr's bad-file job unselects every other file no *arr
+# imports, once DECLUTTARR_TEST_RUN is false.
+excluded_files:
+  - "*.exe"
+  - "*.msi"
+  - "*.scr"
+  - "*.com"
+  - "*.pif"
+  - "*.bat"
+  - "*.cmd"
+  - "*.ps1"
+  - "*.vbs"
+  - "*.vbe"
+  - "*.js"
+  - "*.jse"
+  - "*.wsf"
+  - "*.wsh"
+  - "*.hta"
+  - "*.lnk"
+  - "*.jar"
+  - "*.dll"
+  - "*.apk"
+
+# Prowlarr's own download client, qBittorrent by its API key, for a release
+# grabbed by hand from Prowlarr's search page, which no *arr imports.
+# SABnzbd's, with the usenet profile on, takes the same category.
+prowlarr:
+  category: manual
+
+# Usenet, with the usenet profile on. SABnzbd, at localhost:8085 in the
+# namespace each *arr shares with it, is every *arr's Usenet client, by its
+# API key, in the *arr's category above, and Prowlarr's in manual. Each
+# category saves under /data/usenet/complete/<its name>, and a download
+# holding a file excluded_files names fails. The news servers are the
+# household's provider's, its account from .env: with SABNZBD_SERVER_HOST
+# empty SABnzbd has none, downloads nothing, and make downloads says so.
+# Always over TLS, the certificate checked strictly.
+usenet:
+  profile: usenet
+  servers:
+    provider:
+      host: ${SABNZBD_SERVER_HOST}
+      port: ${SABNZBD_SERVER_PORT}
+      username: ${SABNZBD_SERVER_USERNAME}
+      password: ${SABNZBD_SERVER_PASSWORD}
+      connections: ${SABNZBD_SERVER_CONNECTIONS}
+
+# Each *arr, under the Compose profile it runs with (none: always). Its root
+# folder, where it keeps its library, and the category its qBittorrent client
+# sends downloads to. Lidarr's and Bookshelf's root folders also need the
+# profiles a new artist or author is given, by name. jellyfin: true has the
+# *arr tell Jellyfin of each import, so it appears without a library scan,
+# once JELLYFIN_API_KEY is in .env (docs/02-install.md, section 4, step 4).
+arrs:
+  sonarr:
+    root: /data/media/tv
+    category: tv
+    jellyfin: true
+  radarr:
+    root: /data/media/movies
+    category: movies
+    jellyfin: true
+  lidarr:
+    profile: music
+    root: /data/media/music
+    category: music
+    quality_profile: Standard
+    metadata_profile: Standard
+    jellyfin: true
+  bookshelf:
+    profile: books
+    root: /data/media/books
+    category: books
+    quality_profile: eBook
+    metadata_profile: Standard
+
+# Where downloads come from: Prowlarr's indexers, by the definition Prowlarr
+# names each site with, public ones alone under the rule above. What may
+# lawfully be fetched depends on what it is and where, which stays the
+# household's to judge. Chosen on 2026-12-01 by reputation, each run on the
+# pinned Prowlarr (docs/decisions.md): priority orders them where releases
+# are otherwise equal, lower first, and min_seeders refuses a release fewer
+# peers hold, since nothing here seeds it back.
+#
+#   Nyaa              the long-standing anime index, its trusted uploaders
+#                     alone
+#   Knaben            a search of the large public sites, 1337x and EZTV
+#                     among them, whose own pages Cloudflare keeps from
+#                     Prowlarr
+#   The Pirate Bay    the largest index, its fakes kept out by the seeders,
+#                     the excluded files and Decluttarr
+#   LimeTorrents      an index of mostly verified torrents
+#   Internet Archive  films, television, music and books, mostly in the
+#                     public domain, through config/static/prowlarr's copy
+#                     of Prowlarr's definition, which names each release's
+#                     quality and each book's author from what the archive
+#                     lists for its item
+#
+# YTS is left out: every curated profile below refuses its releases. Each
+# setting is the definition's own, a list's choice given by its place.
+# must_not_contain lists words each *arr refuses in a release from that
+# indexer alone, as a release profile it is given for it: the archive holds
+# trailers beside the films they trail, named as the films are.
+# flaresolverr: true routes an indexer through FlareSolverr, with the
+# flaresolverr profile on. Indexers made in Prowlarr's UI are left alone.
+#
+# A Usenet indexer needs an account, its key in .env, and usenet: true,
+# which the seeding rules then pass by, with the usenet profile on. For one
+# that speaks Newznab:
+#
+#   nzbgeek:
+#     definition: Newznab
+#     name: NZBgeek
+#     usenet: true
+#     priority: 5
+#     settings:
+#       baseUrl: https://api.nzbgeek.info
+#       apiPath: /api
+#       apiKey: ${NZBGEEK_API_KEY}
+indexers:
+  nyaa:
+    definition: nyaasi
+    name: Nyaa
+    priority: 10
+    min_seeders: 3
+    settings:
+      filter-id: 2
+      sonarr_compatibility: true
+      radarr_compatibility: true
+  knaben:
+    definition: Knaben
+    name: Knaben
+    priority: 15
+    min_seeders: 3
+  the-pirate-bay:
+    definition: thepiratebay
+    name: The Pirate Bay
+    priority: 20
+    min_seeders: 3
+  limetorrents:
+    definition: limetorrents
+    name: LimeTorrents
+    priority: 25
+    min_seeders: 3
+  internet-archive:
+    definition: internetarchive-quality
+    name: Internet Archive
+    priority: 30
+    settings:
+      titleOnly: true
+    must_not_contain: [trailer, teaser]
+
+# Quality, managed by Profilarr with the profilarr profile on: these curated
+# profiles from Dictionarry's database, its stable branch, which Profilarr V1
+# reads, synced into Sonarr and Radarr daily with the custom formats each
+# scores. Each requires a release from a known group, so YTS's and the
+# Internet Archive's are refused under them, and Radarr's own Any takes the
+# archive's. Profilarr's login is ARR_USER's, made where it has none.
+quality:
+  database: https://github.com/Dictionarry-Hub/database
+  branch: stable
+  profiles:
+    - 1080p Balanced
+    - 1080p Efficient
+    - 2160p Balanced
+
+# Seerr's requests, with the requests profile on: sent to Radarr and Sonarr
+# in their root folders, with this quality profile, by name. Converged once
+# Seerr's own setup is done, which signs Jellyfin's administrator in, and its
+# key is in .env, which make reload then adopts from Seerr's settings
+# (docs/02-install.md, section 4, step 6). local_sign_in: false leaves
+# Jellyfin's sign-in, by Quick Connect, the only way into Seerr, so every
+# account still comes from Authentik.
+requests:
+  radarr:
+    quality_profile: 1080p Balanced
+  sonarr:
+    quality_profile: 1080p Balanced
+  local_sign_in: false
+
+# Subtitles, by Bazarr with the subtitles profile on: connected to Sonarr and
+# Radarr, a language profile of these languages given to each new series and
+# film, and these providers, which need no account. Bazarr's login is
+# ARR_USER's, made where it has none, so its page no longer hands its key to
+# anyone, and its key is adopted into .env by make reload.
+subtitles:
+  languages: [en]
+  providers:
+    - embeddedsubtitles
+    - podnapisi
+    - gestdown
+    - tvsubtitles
+    - yifysubtitles
+
+# qui, the household's frontend for qBittorrent with the qui profile on, which
+# the gateway serves at qbit.DOMAIN: its one instance, by this name, asks
+# qBittorrent by its API key, with the downloads at qBittorrent's own path.
+# Its orphan scan lists a file no torrent names only once it is a day old, so
+# an extract Unpackerr made is imported first, and deletes nothing until the
+# household confirms what it lists.
+qui:
+  instance: qBittorrent
+  orphan_scan:
+    grace_minutes: 1440
+    auto_cleanup: false

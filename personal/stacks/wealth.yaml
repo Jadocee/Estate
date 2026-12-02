@@ -7,7 +7,7 @@ x-hardening: &hardening
 services:
   ghostfolio:
     <<: *hardening
-    image: docker.io/ghostfolio/ghostfolio:3.100.0@sha256:1bc2ff4740410dd2c3bdde95738268f4c619cf4eeec491e3967bec18c95130b1
+    image: docker.io/ghostfolio/ghostfolio:3.101.0@sha256:e23dd1e608986e23365a5e6a357c3ad049c8e11343390449f6798dd54704cb2e
     container_name: personal-ghostfolio
     # Its image runs as node (1000) and writes nothing outside /tmp, where
     # Node keeps its compile cache: migrations, seed and server all run as
@@ -17,7 +17,7 @@ services:
     # the entrypoint's npx leaves and hands the stop signal on. From 3.79.0
     # Node also handles SIGTERM itself, letting open requests and the queue's
     # running jobs finish (main.ts at 3.100.0). A minute for that, as upstream
-    # asks, where Docker's ten seconds would end a long job in SIGKILL.
+    # asks, where Podman's ten seconds would end a long job in SIGKILL.
     init: true
     stop_grace_period: 1m
     read_only: true
@@ -84,13 +84,17 @@ services:
       - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:3333:3333
     # Pinned rather than resolved, so the token exchange goes to the Pi
     # whatever answers DNS, as every other client of Authentik here does.
+    # Its database and cache by their fixed addresses on folio, which no
+    # name service gives (scripts/lib.sh, PERSONAL_NETWORKS).
     extra_hosts:
       - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+      - "ghostfolio-db:172.29.4.10"
+      - "ghostfolio-cache:172.29.4.11"
     # Direct: Yahoo's quotes and exchange rates, and CoinGecko's, come from
     # the internet.
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for its
-      # single sign-on - the code exchange with Authentik on the Pi's 443 -
+      # single sign-on (the code exchange with Authentik on the Pi's 443)
       # can never fall to another container.
       direct:
         ipv4_address: 172.29.1.13
@@ -134,8 +138,10 @@ services:
       # Postgres 18 keeps its data under a versioned subdirectory of this
       # path, so a later major upgrade can sit beside it.
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/ghostfolio-db:/var/lib/postgresql
+    # Fixed, where Ghostfolio's extra_hosts finds it.
     networks:
-      - folio
+      folio:
+        ipv4_address: 172.29.4.10
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "ghostfolio", "-d", "ghostfolio"]
       interval: 30s
@@ -158,7 +164,7 @@ services:
     # Every client on personal_folio is Ghostfolio, and still each must
     # present the password: a cache that answers anyone is a way to rewrite
     # what Ghostfolio believes. It reaches the server through the shell, not
-    # the command Compose writes: a command line is any account's to read in
+    # the command its unit writes: a command line is any account's to read in
     # the host's process list, for as long as the container's PID 1 lives,
     # and Valkey hides its own arguments once it starts.
     command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --save '' --appendonly no"]
@@ -167,8 +173,10 @@ services:
       # valkey-cli presents it from here, so the healthcheck needs no -a on
       # its command line either.
       REDISCLI_AUTH: ${GHOSTFOLIO_REDIS_PASSWORD}
+    # Fixed, where Ghostfolio's extra_hosts finds it.
     networks:
-      - folio
+      folio:
+        ipv4_address: 172.29.4.11
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -qx PONG"]
       interval: 30s

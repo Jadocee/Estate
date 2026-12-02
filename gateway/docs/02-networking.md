@@ -10,10 +10,10 @@ reaching Traefik appeared to originate from the container's `gw_edge` address
 `clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would have been
 **denied** access to internal routes, and every peer would have been
 indistinguishable to CrowdSec. Host networking puts `wg0` in the host namespace,
-so Docker's DNAT preserves the peer address end to end.
+so netavark's DNAT into Traefik's bridge keeps the peer address end to end.
 
 Consequences of the change: the UI is routed by the file provider to
-`http://<PI_LAN_IP>:51821` rather than by Docker labels, and port 51821 is
+`http://<PI_LAN_IP>:51821` rather than by container labels, and port 51821 is
 reachable on the Pi's LAN interface directly. `gateway.nft` admits it from
 `@trusted_admin`, and from `gw_edge` to `<PI_LAN_IP>`, where Traefik's route and
 Uptime Kuma's monitor ask it. Every other bridge is refused, though not every
@@ -24,7 +24,7 @@ login: the session cookie is `Secure`, as it must be for the
 alone, and a browser discards it over plain HTTP. When Traefik itself is the
 thing that is down, the recovery paths are an SSH tunnel to
 `http://localhost:51821`, which browsers generally treat as a secure context, or
-the container's own CLI: `docker exec -it gw-wg-easy cli clients:list`.
+the container's own CLI: `sudo podman exec -it gw-wg-easy cli clients:list`.
 
 ```mermaid
 flowchart LR
@@ -180,7 +180,7 @@ circular dependency:
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load. It holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
-| The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household` | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
+| The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household`, IT-Tools on `chain-household-sameorigin`, the same chain framed by its own origin | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
 | The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, Monica | `chain-personal` | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants. The four that sign in through Authentik themselves have clients bound the same way |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses
@@ -217,7 +217,7 @@ and eight rendered enumerations treat that as a credential:
 | `lan-only` | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor: to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
-| CrowdSec whitelist | its detections never produce a decision against the address. One added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
+| CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely: the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |
 
@@ -310,9 +310,9 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
 | Proxmox host, LAN VMs | unknown: their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5). A VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design**: they resolve through their own tunnel | absent, intentionally | a different tunnel | the media VM's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |
-| The VMs' other containers: the media VM's outside the tunnel, and every one on the apps and personal VMs | offered through each VM's `daemon.json`, not enforced. The only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | each VM's `DNS_SERVERS`, in media/, apps/ and personal/ | `${PI_LAN_IP}` by default. `${DNS_VIP}` when failover is on, and then it follows |
+| The VMs' other containers: the media VM's outside the tunnel, and every one on the apps and personal VMs | offered through each VM's Podman settings, `dns_servers`, not enforced. The only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | each VM's `DNS_SERVERS`, in media/, apps/ and personal/ | `${PI_LAN_IP}` by default. `${DNS_VIP}` when failover is on, and then it follows |
 | DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}`, **never** fails over, by decision |
-| The Pi's own containers | **no**, apart from Squid, which names AdGuard itself | container attribution unverified | terminates it | `host-prep.sh`, in `daemon.json` | `1.1.1.1`, then `9.9.9.9`: none needs the rewrite. The host itself uses `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` with failover on, then `1.1.1.1` |
+| The Pi's own containers | **no**, apart from Squid, which names AdGuard itself | container attribution unverified | terminates it | `host-prep.sh`, in Podman's settings | `1.1.1.1`, then `9.9.9.9`: none needs the rewrite. The host itself uses `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` with failover on, then `1.1.1.1` |
 
 The DMZ is the exception that proves the rule: it is the one segment the Pi
 genuinely routes, so it is the only place a rule can make AdGuard mandatory
@@ -337,13 +337,13 @@ enforcement also drops every DMZ packet bound for the LAN, the standby
 included. So `${PI_LAN_IP}:53` stays published, and the floating address is
 added beside it.
 
-**Proving the chain split: from a LAN client, not from the Pi.** Docker
-source-NATs a locally-originated connection to the bridge address before it
-reaches Traefik, so a probe run on the gateway does not arrive as
-`${PI_LAN_IP}` and exercises neither `lan-only` nor `admin-only`. It would
-return 403 whether `admin-only` were narrow or reverted to the whole LAN:
-a pass that means nothing. From an ordinary LAN machine outside
-`${ADMIN_SUBNET}`:
+**Proving the chain split: from a LAN client, not from the Pi.** A probe
+run on the gateway reaches Traefik from `${PI_LAN_IP}`, as netavark leaves
+a host's own connection its address (observed on Podman 5.4.2), and that
+one address, inside `${ADMIN_SUBNET}` or not by where the Pi sits, says
+nothing of how wide `admin-only` is. It would answer the same whether
+`admin-only` were narrow or reverted to the whole LAN: a pass that means
+nothing. From an ordinary LAN machine outside `${ADMIN_SUBNET}`:
 
 ```bash
 curl -so /dev/null -w '%{http_code}\n' https://traefik.${DOMAIN}   # 200 or 302: chain-recovery admits the LAN
@@ -425,7 +425,7 @@ flowchart TB
   P(["a packet from ${DMZ_IF}, in the forward chain"]) --> R0
   R0{"from outside ${DMZ_SUBNET}?"} -->|"yes"| D0(["drop: forged, before<br/>even ct state established"])
   R0 -->|"no"| RL
-  RL{"first addressed to 127.0.0.0/8,<br/>before Docker's DNAT?"} -->|"yes"| DL(["drop: loopback is<br/>the host's alone"])
+  RL{"first addressed to 127.0.0.0/8,<br/>before netavark's DNAT?"} -->|"yes"| DL(["drop: loopback is<br/>the host's alone"])
   RL -->|"no"| R1
   R1{"ct status dnat, to @docker_nets<br/>on 53, tcp or udp?"} -->|"yes"| A1(["accept: AdGuard"])
   R1 -->|"no"| R2{"ct status dnat, to @docker_nets<br/>on tcp 80 or 443, or udp 443?"}
@@ -449,8 +449,9 @@ as everywhere else in this deployment.
 `ct status dnat` in `R1` and `R2` is what holds the DMZ to the published
 ports. A DMZ host's default route is this Pi, so it can address a container
 directly, and that packet was never DNAT'd: it falls through to `R3`. `RL`
-guards every source, not the DMZ alone. Docker translates a packet sent to a
-loopback publish, the LAPI's `127.0.0.1:808`, as it does any other, and without
+guards every source, not the DMZ alone. netavark translates a packet sent to
+a loopback publish, the LAPI's `127.0.0.1:808`, from anywhere, as it does any
+other (observed on Podman 5.4.2), and without
 `RL` that packet would meet whichever grant its translated port matched
 (AGENTS.md §7.21).
 
@@ -525,54 +526,61 @@ established and related traffic, and the DMZ to AdGuard and Traefik on their
 published ports. It passes DMZ egress to the internet, with every private range
 dropped first so the accept cannot pick up anything but the internet, and VPN
 peers the same, AdGuard, Traefik and the internet, and nothing else. It passes
-the LAN into the DMZ. Last, it passes Docker bridge traffic: anything out of the
-bridges, and into them only what Docker DNAT'd from a published port
+the LAN into the DMZ. Last, it passes container bridge traffic: anything out of
+the bridges, and into them only what netavark DNAT'd from a published port
 (`ct status dnat`), since a host that routes `${DOCKER_SUBNET}` via the Pi could
-otherwise address a container directly. Above all of them it drops whatever was
-first addressed to `127.0.0.0/8`: Docker DNATs a loopback publish such as the
-LAPI's for a packet from anywhere, and the host's own connections to it never
-cross `forward` (AGENTS.md §7.21). Forwarded VRRP is dropped above the VPN and
-bridge accepts, and so, with failover on, are the drops for the standby, which
-`forward` reaches by a jump to `standby_forward`. They drop anything forwarded
-to the standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds
-that, and anything forwarded to its AdGuard API unless it comes from `gw-dns`,
-the bridge the sync, AdGuard and Unbound share. They also drop the standby's own
-traffic to Traefik's published ports. Everything the Pi forwards leaves as
-`${PI_LAN_IP}`, so the standby could not tell a VPN peer from the Pi (AGENTS.md
-§5), were a peer not already dropped to every private address. Anything not
-listed is dropped and rate-limit logged.
+otherwise address a container directly. From an internal network it passes
+nothing DNAT'd at all: a container there could send to its bridge's address, the
+network's gateway, as to a published port. Above all of them it drops whatever
+was first addressed to `127.0.0.0/8`: netavark DNATs a loopback publish such as
+the LAPI's for a packet from anywhere, and the host's own connections to it
+never cross `forward` (AGENTS.md §7.21). Forwarded VRRP is dropped above the VPN
+and bridge accepts, and so, with failover on, are the drops for the standby,
+which `forward` reaches by a jump to `standby_forward`. They drop anything
+forwarded to the standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while
+it holds that, and anything forwarded to its AdGuard API unless it comes from
+`gw-dns`, the bridge the sync, AdGuard and Unbound share. They also drop the
+standby's own traffic to Traefik's published ports. Everything the Pi forwards
+leaves as `${PI_LAN_IP}`, so the standby could not tell a VPN peer from the Pi
+(AGENTS.md §5), were a peer not already dropped to every private address.
+Anything not listed is dropped and rate-limit logged.
 
 Two bridges are narrower than the rest, each by drops of its own above the
 VPN and bridge accepts. `gw-ddns`, which holds the optional DDNS updater and
 its token, reaches public addresses on 443 and 53 and nothing else.
 `gw-dozzle`, which holds Dozzle alone, reaches the VMs' addresses on 7007, an
-agent's port, and 2375, a remote Docker API's, and nothing else: no internet,
+agent's port, and 2375, a remote engine API's, and nothing else: no internet,
 no other LAN host, not even DNS, since every address Dozzle dials is written
-out in `.env`. From outside the bridges only what Docker DNAT'd enters either,
+out in `.env`. From outside the bridges only what netavark DNAT'd enters either,
 and neither publishes anything. Traefik and Uptime Kuma reach Dozzle on a
 third, `gw-logs`, internal, which nothing else is on (docs/03-security.md,
 "Dozzle's network").
 
-### Interaction with Docker
+### Interaction with netavark
 
-Docker manages its own `iptables` rules, through iptables-nft, in tables of its
-own. `host-prep.sh` refuses Docker's nftables backend and iptables-legacy,
-because everything below was written beside those tables (AGENTS.md §5). The
-`inet gateway` table hooks `forward` at priority `filter - 10`, so it is
-evaluated before Docker's chains. A drop there is final, and an accept still
-leaves Docker's own policy to apply. `dmz-setup.sh` sets that policy to ACCEPT,
-as a reboot leaves it, once the ruleset it loads is kept: dockerd sets DROP when
-it turns forwarding on itself, as on a fresh install, and that DROP takes the
-DMZ's traffic to the internet and the LAN's to the DMZ, which no rule of
-Docker's accepts.
+Podman's netavark keeps its rules in a table of its own, `inet netavark`,
+through nftables, as the estate's Podman settings choose
+(`firewall_driver = "nftables"`, docs/podman.md at the repository's root).
+The `inet gateway` table hooks `forward` at priority `filter - 10`, so it is
+evaluated before netavark's chain at `filter`. A drop there is final, and an
+accept still leaves netavark's chain to apply, whose policy is accept: it
+drops invalid packets, accepts replies into each network and anything out
+of one, and takes nothing else (observed on Podman 5.4.2). So nothing of
+netavark's drops what this table accepts, and nothing of netavark's keeps
+one network from another: this table's drops between bridges do
+(docs/03-security.md). Until 2026-11-27 Docker's iptables-nft tables sat
+here, whose `FORWARD` policy dockerd set to DROP when it turned forwarding
+on itself. `tools/from-docker.sh` deletes those tables where every rule in
+them is Docker's, and `dmz-setup.sh` sets a DROP that outlives the move back
+to ACCEPT, behind a kept ruleset, as a reboot would.
 
 **A published container port is filtered in `forward`, not in `input`.** This is
 the single most important thing to understand about this ruleset, and an earlier
-version of this document had it backwards. Docker publishes a port by installing
-a DNAT rule in `nat/PREROUTING`, which rewrites the destination *before* the
-routing decision. By the time the packet is evaluated, its destination is the
-container's address on a `gw_*` bridge (not a local address), so the kernel
-forwards it. It never reaches `input` at all.
+version of this document had it backwards. netavark publishes a port by a DNAT
+rule in its own `PREROUTING` chain, at `dstnat`, which rewrites the destination
+*before* the routing decision. By the time the packet is evaluated, its
+destination is the container's address on a `gw_*` bridge (not a local address),
+so the kernel forwards it. It never reaches `input` at all.
 
 The consequences are worth stating plainly:
 

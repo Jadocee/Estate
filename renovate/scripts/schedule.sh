@@ -9,9 +9,10 @@
 #   renovate-smoke.timer   daily                   scripts/smoke.sh
 #
 # Renovate's time is lib.sh's RENOVATE_RUN_AT, written in Sydney's zone
-# whatever TZ says, since renovate.json5 reads its own schedule there. A
-# zone in OnCalendar= has been systemd's since 235. Nothing here is backed
-# up (docs/01-proxmox.md, section 3), so there is no backup, push or drill.
+# whatever TZ says, since renovate.json5 reads its own schedule there, and
+# the smoke test's in TZ's. A zone in OnCalendar= has been systemd's since
+# 235. Nothing here is backed up (docs/01-proxmox.md, section 3), so there
+# is no backup, push or drill.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,8 +22,17 @@ source "${ROOT}/scripts/lib.sh"
 require_root
 load_env "${ROOT}/.env"
 
+# Every OnCalendar= below names TZ's zone, so each time is TZ's whatever zone
+# the VM was installed with: nothing here sets the host's own. systemd refuses
+# a timer whose zone it cannot read, so one is refused here, before any unit.
+systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 ||
+  { echo "TZ=${TZ} in .env is not a zone systemd reads, and every timer names it: pick one from timedatectl list-timezones" >&2; exit 1; }
+
 units=/etc/systemd/system
 tools="$(cd "${ROOT}/.." && pwd)/tools"
+# The account renovate's own systemd, which its Podman needs for each run:
+# a session that lingers, so it is there at boot without a login.
+uid="$(stack_uid)"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=renovate-alert@%n.service"
@@ -49,21 +59,21 @@ timer() {
   } | install -T -m 0644 /dev/stdin "${units}/${name}.timer"
 }
 
-# The weekly run. The workflow allowed a run 45 minutes, and so does this.
-# The job's bound, from its queueing, adds fifteen for Docker, whose unit
-# gives dockerd none of its own (the apps VM's schedule.sh says why). The
-# network must be up: Renovate does nothing but ask GitHub and the
-# registries. A run that ended well leaves a stamp, which smoke.sh and
-# alert.sh read for how long ago Renovate last ran to the end. Persistent=
-# runs a week the VM slept through at its next boot. Outside Monday's first
-# six hours that run proposes everything but the week's digests, which wait
-# for the next Monday.
+# The weekly run. The workflow allowed a run 45 minutes, and so does this. The
+# job's bound, from its queueing, adds fifteen for what the run waits on
+# first, the network and the account's session (the apps VM's schedule.sh says
+# why the job has a bound of its own). The network must be up: Renovate does
+# nothing but ask GitHub and the registries. A run that ended well leaves a
+# stamp, which smoke.sh and alert.sh read for how long ago Renovate last ran
+# to the end. Persistent= runs a week the VM slept through at its next boot.
+# Outside Monday's first six hours that run proposes everything but the week's
+# digests, which wait for the next Monday.
 install -T -m 0644 /dev/stdin "${units}/renovate-run.service" <<UNIT
 [Unit]
 Description=Run Renovate against the repository
 Wants=network-online.target
-After=network-online.target docker.service
-Requires=docker.service
+After=network-online.target user@${uid}.service
+Requires=user@${uid}.service
 JobTimeoutSec=45min 15min
 ${on_failure}
 
@@ -109,8 +119,8 @@ service() {
   install -T -m 0644 /dev/stdin "${units}/${name}.service" <<UNIT
 [Unit]
 Description=${description}
-After=docker.service
-Wants=docker.service
+After=user@${uid}.service
+Wants=user@${uid}.service
 JobTimeoutSec=${timeout} 15min
 ${on_failure}
 
@@ -127,7 +137,7 @@ UNIT
 # and how long it has left.
 service renovate-smoke 15min "${ROOT}/scripts/smoke.sh" "Prove the Renovate VM is ready for its next run"
 timer renovate-smoke "Daily Renovate VM smoke test" \
-  "OnCalendar=*-*-* 06:15" "RandomizedDelaySec=20min" "Persistent=true"
+  "OnCalendar=*-*-* 06:15 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
 timers+=(renovate-smoke)
 
 # Resources every five minutes, by the estate's tools/host-health.sh, as on
@@ -160,4 +170,5 @@ systemctl daemon-reload
 for t in "${timers[@]}"; do
   systemctl enable --now "${t}.timer" >/dev/null
 done
+echo "Times are ${TZ}'s, the run's Sydney's, each named in its timer. list-timers shows them in this host's zone:"
 systemctl list-timers 'renovate-*' --no-pager

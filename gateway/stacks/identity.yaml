@@ -3,7 +3,7 @@ services:
     # A major is a pg_upgrade once there is data, not a tag. restore.sh spins
     # its drill instance from this image line and this volume's mount target,
     # so the two cannot diverge.
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     container_name: gw-authentik-postgres
     restart: unless-stopped
     environment:
@@ -26,8 +26,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Fixed, where Authentik's server and worker find it by their hosts lines:
+    # no network here has a name service (scripts/host-prep.sh).
     networks:
-      - identity
+      identity:
+        ipv4_address: 172.28.2.10
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
       interval: 20s
@@ -60,7 +63,7 @@ services:
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
       # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # prompt overwrites it, so after setup the tenant's value is the truth,
       # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
@@ -96,9 +99,14 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Fixed on gw_edge, where Traefik's, Homepage's and Uptime Kuma's hosts
+    # lines find it.
     networks:
-      - edge
-      - identity
+      edge:
+        ipv4_address: 172.28.0.11
+      identity: {}
+    extra_hosts:
+      - "authentik-postgres:172.28.2.10"
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
@@ -131,7 +139,7 @@ services:
       # so it is set now rather than discovered during a later upgrade. From
       # 2026.8.1 the value is validated and silently discarded (a warning in
       # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it - so after setup the tenant's value is the truth,
+      # prompt overwrites it, so after setup the tenant's value is the truth,
       # not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
@@ -153,6 +161,7 @@ services:
       GATEWAY_DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
       JELLYFIN_OIDC_CLIENT_SECRET: ${JELLYFIN_OIDC_CLIENT_SECRET:?JELLYFIN_OIDC_CLIENT_SECRET must be set in .env}
       HOMARR_OIDC_CLIENT_SECRET: ${HOMARR_OIDC_CLIENT_SECRET:?HOMARR_OIDC_CLIENT_SECRET must be set in .env}
+      QUI_OIDC_CLIENT_SECRET: ${QUI_OIDC_CLIENT_SECRET:?QUI_OIDC_CLIENT_SECRET must be set in .env}
       ACTUAL_OIDC_CLIENT_SECRET: ${ACTUAL_OIDC_CLIENT_SECRET:?ACTUAL_OIDC_CLIENT_SECRET must be set in .env}
       GHOSTFOLIO_OIDC_CLIENT_SECRET: ${GHOSTFOLIO_OIDC_CLIENT_SECRET:?GHOSTFOLIO_OIDC_CLIENT_SECRET must be set in .env}
       WALLOS_OIDC_CLIENT_SECRET: ${WALLOS_OIDC_CLIENT_SECRET:?WALLOS_OIDC_CLIENT_SECRET must be set in .env}
@@ -179,6 +188,8 @@ services:
           create_host_path: false
     networks:
       - identity
+    extra_hosts:
+      - "authentik-postgres:172.28.2.10"
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048

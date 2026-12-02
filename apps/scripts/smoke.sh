@@ -10,8 +10,12 @@
 #
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
-# never cross the forward chain. docs/04-security.md has that check, to run
-# from a LAN client.
+# reach them through loopback's accept, never the Pi's. docs/04-security.md
+# has that check, to run from a LAN client.
+#
+# The stack runs rootless, as the account PUID names: its probes run in that
+# account's Podman, on its networks, inside its network namespace, and what
+# they reach crosses both the namespace's table and this VM's own.
 #
 # The media VM's smoke test without its tunnel, its namespace and its media
 # apps. What this stack adds is lateral: no container here has any business
@@ -41,7 +45,8 @@ note() { printf 'note  %s\n' "$1"; }
 
 # Named in no stack file, so check-tags.sh reads its pin from this line. A
 # probe joins the stack's own bridges, so it holds no more than the stack's
-# containers do: no capability, NET_RAW included.
+# containers do: no capability, NET_RAW included. It is pulled into the
+# account's images at its first run.
 PROBE=docker.io/library/alpine:3.24.4
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
@@ -49,13 +54,13 @@ PROBE=docker.io/library/alpine:3.24.4
 # canary for every port but the web's. Overridable only to test this script
 # against a stand-in internet.
 TRACE="${SMOKE_TRACE_URL:-https://1.1.1.1/cdn-cgi/trace}"
-probe_out() { docker run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
+probe_out() { pm run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "$2" 2>/dev/null; }
 # A probe that must fail prints its command's status from inside the container,
 # so a container that never started (a missing network, say) is not read as a
 # block.
 no_egress() {
   local rc
-  rc="$(docker run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
+  rc="$(pm run --rm --cap-drop ALL --network "$1" "${PROBE}" sh -c "wget -q -T 8 -O /dev/null ${TRACE} >/dev/null 2>&1; echo \$?" 2>/dev/null | tail -n 1)"
   case "${rc}" in
     0) bad "$2" ;;
     [1-9]*) pass "$3" ;;
@@ -78,7 +83,7 @@ probe_each() {
   local net="$1"
   shift
   # shellcheck disable=SC2016  # the probe's own shell expands these
-  docker run --rm --cap-drop ALL --network "${net}" "${PROBE}" sh -c '
+  pm run --rm --cap-drop ALL --network "${net}" "${PROBE}" sh -c '
     port="$1"; shift
     nc -l -p "${port}" >/dev/null 2>&1 &
     listener=$!
@@ -98,14 +103,21 @@ probe_each() {
 }
 rc_of() { awk -v t="$1" '$1 == t { print $2; exit }' <<<"$2"; }
 host_connect() { timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; echo $?; }
+# The same, from inside the account's network namespace, where the stack's
+# bridges are, so a container's own address answers there as it would not on
+# the VM.
+netns_connect() {
+  pm unshare --rootless-netns timeout 6 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null
+  echo $?
+}
 
 # --- containers -------------------------------------------------------------
-# Each service COMPOSE_PROFILES enables, as Compose resolves it: its
+# Each service COMPOSE_PROFILES enables, as the stacks resolve it: its
 # container, the port and path its healthcheck asks, where that port is
 # published, and the tree it keeps in CONFIG_ROOT. The gateway's routes and
 # Uptime Kuma ask the published port at that same path (validate.sh holds the
 # healthcheck to it), so what is asked below is what the stack files say.
-mapfile -t rows < <(docker compose config --format json 2>/dev/null | python3 -c '
+mapfile -t rows < <(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json 2>/dev/null | python3 -c '
 import json, os, re, sys
 model = json.load(sys.stdin)
 root = os.path.normpath(os.environ.get("CONFIG_ROOT") or "/nonexistent")
@@ -122,7 +134,7 @@ for name, s in sorted(model.get("services", {}).items()):
     print("|".join((name, s.get("container_name") or "", target, published, path, *state)))
 ' 2>/dev/null)
 if (( ${#rows[@]} == 0 )); then
-  bad "docker compose config lists no services: the checks below did not run"
+  bad "the stacks' model lists no services: the checks below did not run"
   exit 1
 fi
 services=()
@@ -140,65 +152,63 @@ for svc in "${services[@]}"; do
     bad "service ${svc} has no container_name, so nothing here can find its container: make validate"
     continue
   fi
-  state="$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${name}" 2>/dev/null)"
-  # Docker restarts a container that ran ten seconds or more at once
-  # (restartmanager.go at docker-v29.8.1), so a crash loop that slow reads as
-  # running, and mostly as healthy. RestartCount counts Docker's own restarts.
-  # Any other start, by hand, by Compose or at boot, sets it back to 0.
-  read -r restarts started < <(docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' "${name}" 2>/dev/null)
-  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) \
-     && (( $(date +%s) - $(date -d "${started}" +%s) < 300 )); then
-    bad "${name} exited and was restarted within five minutes (restart count ${restarts}): docker compose logs ${svc}"
+  state="$(pm inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${name}" 2>/dev/null)"
+  # systemd restarts a unit whose container exits (Restart=always), each time
+  # a container of its own, so a crash loop slow enough reads as running, and
+  # mostly as healthy. NRestarts counts systemd's own restarts. Any other
+  # start, by hand, by make up or at boot, sets it back to 0.
+  restarts="$(pm_ctl show -p NRestarts --value "${name}.service" 2>/dev/null)"
+  started="$(pm inspect -f '{{.State.StartedAt.Unix}}' "${name}" 2>/dev/null)"
+  if [[ "${state}" == running* ]] && (( ${restarts:-0} > 0 )) && [[ "${started}" =~ ^[0-9]+$ ]] \
+     && (( $(date +%s) - started < 300 )); then
+    bad "${name} exited and was restarted within five minutes (restart count ${restarts}): ../tools/stack.sh . logs ${svc}"
     continue
   fi
   # Every service here has a healthcheck (validate.sh), and the checks below
   # ask the same port: one running without has been made from something else.
   case "${state}" in
     "running healthy") pass "${name} is running and healthy" ;;
-    "running none") bad "${name} is running with no healthcheck, which its stack file gives it: docker compose up -d ${svc}" ;;
+    "running none") bad "${name} is running with no healthcheck, which its stack file gives it: make up" ;;
     "running starting") bad "${name} is running but not yet healthy: run this again once it has settled" ;;
-    "running unhealthy") bad "${name} is running but unhealthy: docker compose logs ${svc}" ;;
-    "") bad "${name} does not exist: docker compose up -d" ;;
-    *) bad "${name} is ${state%% *} - docker compose logs ${svc}" ;;
+    "running unhealthy") bad "${name} is running but unhealthy: ../tools/stack.sh . logs ${svc}" ;;
+    "") bad "${name} does not exist: make up" ;;
+    *) bad "${name} is ${state%% *}: ../tools/stack.sh . logs ${svc}" ;;
   esac
 done
 
 # --- the networks -------------------------------------------------------------
-# Each as scripts/lib.sh declares it. host-prep.sh made it so, but a network
-# recreated by hand since carries Docker's br-<hash>, which the firewall
-# drops whole, and inter-container communication on, which leaves the
-# firewall's drop within the bridge as the only lock between its containers.
+# Each as scripts/lib.sh declares it, in the account's Podman. host-prep.sh
+# made it so, but a network recreated by hand since carries Podman's own
+# podman<n>, which the namespace's table drops whole, or a route out where
+# lib.sh declares none.
 declare -A bridge_of
 for entry in "${APPS_NETWORKS[@]}"; do
-  IFS='|' read -r net _ _ _ bridge icc <<<"${entry}"
+  IFS='|' read -r net _ _ internal bridge _ <<<"${entry}"
   bridge_of["${net}"]="${bridge}"
-  have="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.name"}}|{{index .Options "com.docker.network.bridge.enable_icc"}}' "${net}" 2>/dev/null)"
-  IFS='|' read -r have_bridge have_icc <<<"${have}"
-  # Docker leaves the option out when inter-container communication is on,
-  # its default.
-  have_icc="${have_icc:-true}"
+  have="$(pm network inspect -f '{{.NetworkInterface}}|{{.Internal}}' "${net}" 2>/dev/null)"
+  IFS='|' read -r have_bridge have_internal <<<"${have}"
   if [[ -z "${have}" ]]; then
-    bad "network ${net} does not exist: sudo ./scripts/host-prep.sh"
+    bad "network ${net} does not exist in the account's Podman: sudo ./scripts/host-prep.sh"
   elif [[ "${have_bridge}" != "${bridge}" ]]; then
-    bad "${net} is on bridge '${have_bridge:-<Docker-generated>}', not ${bridge}: the firewall drops every packet on a bridge it does not name. sudo ./scripts/host-prep.sh says how to recreate it"
-  elif [[ "${have_icc}" != "${icc}" ]]; then
-    bad "${net} has inter-container communication $([[ "${have_icc}" == true ]] && echo on || echo off), where scripts/lib.sh declares it $([[ "${icc}" == true ]] && echo on || echo off) - sudo ./scripts/host-prep.sh says how to recreate it"
+    bad "${net} is on bridge '${have_bridge:-<none>}', not ${bridge}: the namespace's table drops every packet on a bridge it does not name. sudo ./scripts/host-prep.sh says how to recreate it"
+  elif [[ "${have_internal}" != "${internal}" ]]; then
+    bad "${net} is $([[ "${have_internal}" == true ]] && echo internal || echo routed), where scripts/lib.sh declares it $([[ "${internal}" == true ]] && echo internal || echo routed): sudo ./scripts/host-prep.sh says how to recreate it"
   else
-    pass "${net} is on ${bridge}, with inter-container communication $([[ "${icc}" == true ]] && echo on || echo off)"
+    pass "${net} is on ${bridge}, $([[ "${internal}" == true ]] && echo "internal, with no route out" || echo "routed")"
   fi
 done
 # A packet between two ports of one bridge is switched, never routed, and
-# meets the forward hook: the firewall's drops within a bridge and Docker's
-# own for inter-container communication off, only through br_netfilter.
-case "$(cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null)" in
-  1) pass "traffic within a bridge passes through the firewall (net.bridge.bridge-nf-call-iptables is 1)" ;;
-  "") bad "br_netfilter is not loaded, so traffic between two containers on one bridge meets no firewall: sudo ./scripts/host-prep.sh" ;;
-  *) bad "net.bridge.bridge-nf-call-iptables is not 1, so traffic between two containers on one bridge meets no firewall: sudo ./scripts/host-prep.sh" ;;
+# meets the namespace's forward hook, where its drops within a bridge are,
+# only through br_netfilter.
+case "$(pm unshare --rootless-netns cat /proc/sys/net/bridge/bridge-nf-call-iptables 2>/dev/null)" in
+  1) pass "traffic within a bridge passes through the namespace's table (net.bridge.bridge-nf-call-iptables is 1 there)" ;;
+  "") bad "br_netfilter is not loaded in the account's namespace, so traffic between two containers on one bridge meets no table: sudo ./scripts/host-prep.sh" ;;
+  *) bad "net.bridge.bridge-nf-call-iptables is not 1 in the account's namespace, so traffic between two containers on one bridge meets no table" ;;
 esac
 
 # --- egress and lateral reach, network by network ---------------------------
-# What each declared network may reach beyond the VM, as the firewall template
-# gives it, by the network's name less its apps_ prefix: the key the stack
+# What each declared network may reach beyond the VM, as the firewall templates
+# give it, by the network's name less its apps_ prefix: the key the stack
 # files know it by. APPS_NETWORKS declares the networks and this says what
 # each is held to, so one added there without a class here fails below
 # rather than going unprobed. validate.sh reads EGRESS from its declare line,
@@ -223,30 +233,36 @@ IFS=',' read -r -a resolvers <<<"${DNS_SERVERS// /}"
 
 # Every running container of the stack, at its address on each declared
 # network and the port its healthcheck asks, and each port published on
-# VM_APPS_HOST, through which a container would be DNAT'd to another as the
+# VM_APPS_HOST, through which a container would be relayed to another as the
 # Pi is. A probe on any network must open none of them. Each is first opened
-# from this host, whose own connections are never forwarded: a target that
-# does not answer here would be refused anywhere, and proves nothing.
+# from where it answers: a container's address from inside the account's
+# namespace, whose own connections are never forwarded, and a published port
+# from this host. A target that does not answer there would be refused
+# anywhere, and proves nothing.
 declare -A what kind via
 for svc in "${services[@]}"; do
   [[ -n "${ctr[${svc}]}" && -n "${port[${svc}]}" ]] || continue
   hp="${VM_APPS_HOST}:${published[${svc}]}"
-  # A container that is not running has no address, which Docker prints as
-  # "invalid IP".
+  # A container that is not running has no address.
   while read -r n a; do
     [[ -n "${n}" && "${a}" =~ ^[0-9]+(\.[0-9]+){3}$ && -n "${bridge_of[${n}]:-}" ]] || continue
     what["${a}:${port[${svc}]}"]="${svc} on ${n}"
     kind["${a}:${port[${svc}]}"]="${n}"
     via["${hp}"]="${n}"
-  done < <(docker inspect -f '{{range $n, $e := .NetworkSettings.Networks}}{{$n}} {{$e.IPAddress}}{{"\n"}}{{end}}' "${ctr[${svc}]}" 2>/dev/null)
+  done < <(pm inspect -f '{{range $n, $e := .NetworkSettings.Networks}}{{$n}} {{$e.IPAddress}}{{"\n"}}{{end}}' "${ctr[${svc}]}" 2>/dev/null)
   if [[ -n "${published[${svc}]}" ]]; then
     what["${hp}"]="${svc}'s published port"
     kind["${hp}"]=hairpin
   fi
 done
 for t in "${!what[@]}"; do
-  if [[ "$(host_connect "${t%:*}" "${t##*:}")" != 0 ]]; then
-    bad "${what[${t}]} does not answer this host at ${t}, so whether a container is refused it is unverified"
+  if [[ "${kind[${t}]}" == hairpin ]]; then
+    rc="$(host_connect "${t%:*}" "${t##*:}")" where="this host"
+  else
+    rc="$(netns_connect "${t%:*}" "${t##*:}")" where="the account's namespace"
+  fi
+  if [[ "${rc}" != 0 ]]; then
+    bad "${what[${t}]} does not answer ${where} at ${t}, so whether a container is refused it is unverified"
     unset 'what[$t]'
   fi
 done
@@ -318,7 +334,7 @@ for net in "${nets[@]}"; do
   out="$(probe_each "${net}" "${opens[@]}" "${refuses[@]}" "${lateral[@]}")"
   self="$(rc_of "127.0.0.1:${SELF_PORT}" "${out}")"
   if [[ -z "${out}" ]]; then
-    bad "no probe ran on ${net}, so nothing it reaches or is refused is verified: docker run ${PROBE}"
+    bad "no probe ran on ${net}, so nothing it reaches or is refused is verified: podman run ${PROBE}, as the account"
     continue
   elif [[ "${self}" != 0 ]]; then
     bad "a probe on ${net} could not open a connection to itself (status '${self:-none}'), so no refusal on ${net} is verified"
@@ -332,7 +348,7 @@ for net in "${nets[@]}"; do
   done
   for t in "${wrong[@]}"; do
     case "${t}" in
-      dns:*) bad "${net} cannot resolve through ${DNS_SERVERS} - the check that it asks no other resolver has no control" ;;
+      dns:*) bad "${net} cannot resolve through ${DNS_SERVERS}: the check that it asks no other resolver has no control" ;;
       *) bad "a probe on ${net} could not open ${t}, where ${TRACE} is served: the port checks on ${net} have no control" ;;
     esac
   done
@@ -357,10 +373,10 @@ for net in "${nets[@]}"; do
   for t in "${leaks[@]}"; do
     case "${class}:${t}" in
       web:dns:*) bad "a probe on ${net} had an answer from ${t#*@} directly: DNS leaves by other resolvers than ${DNS_SERVERS}" ;;
-      web:"${PI_LAN_IP}":*) bad "a probe on ${net} opened ${t} - direct egress reaches the LAN" ;;
-      web:*) bad "a probe on ${net} opened ${t} - direct egress is wider than the web (tcp 80 and 443, udp 443)" ;;
-      none:dns:*) bad "a probe on ${net} resolved a name - ${net} reaches DNS_SERVERS" ;;
-      *) bad "a probe on ${net} opened ${t} - ${net} reaches the LAN" ;;
+      web:"${PI_LAN_IP}":*) bad "a probe on ${net} opened ${t}: direct egress reaches the LAN" ;;
+      web:*) bad "a probe on ${net} opened ${t}: direct egress is wider than the web (tcp 80 and 443, udp 443)" ;;
+      none:dns:*) bad "a probe on ${net} resolved a name: ${net} reaches DNS_SERVERS" ;;
+      *) bad "a probe on ${net} opened ${t}: ${net} reaches the LAN" ;;
     esac
   done
   if (( ${#wrong[@]} + ${#leaks[@]} + ${#unverified[@]} == 0 )); then
@@ -376,20 +392,15 @@ for net in "${nets[@]}"; do
     [[ -n "${rc}" ]] || { missing+=("${t}"); continue; }
     [[ "${rc}" == 0 ]] || continue
     opened=$((opened + 1))
-    # What each lock is, as Docker 29.8 and the firewall template were seen
-    # to hold them on scratch networks (AGENTS.md section 8): within a
-    # network, Docker's inter-container communication off and the firewall's
-    # drop each refuse a container's address and a published port of its
-    # own network alike. Across networks, Docker's isolation refuses the
-    # address and only the firewall the published port, which Docker DNATs
-    # as it does the Pi's connection. docker-proxy, with userland-proxy on,
-    # carries a connection to a port of the probe's own network unforwarded.
+    # What each lock is: within a network and across two, the namespace's
+    # table refuses a container's address. A published port is the account's
+    # relay on the VM, which a probe asks for at the namespace's own copy of
+    # VM_APPS_HOST, where nothing listens, and which the VM's own table
+    # refuses the account as a private address besides.
     case "${kind[${t}]}:${via[${t}]:-}" in
-      "hairpin:${net}") bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into ${net} - Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off, or docker-proxy carries the connection" ;;
-      hairpin:?*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads from ${net} into ${via[${t}]} - the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${via[${t}]}]} is missing" ;;
-      hairpin:) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack" ;;
-      "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other. Docker's inter-container communication and the firewall's drop within ${bridge_of[${net}]} are both off" ;;
-      *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks. Docker's isolation and the firewall's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} are both off" ;;
+      hairpin:*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: a published port leads back into the stack, as the VM's table no longer refuses the account a private address" ;;
+      "${net}":*) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers on ${net} reach each other. The namespace's drop within ${bridge_of[${net}]} is missing, or br_netfilter is off there" ;;
+      *) bad "a probe on ${net} opened ${what[${t}]} at ${t}: containers reach across networks. The namespace's drop from ${bridge_of[${net}]} to ${bridge_of[${kind[${t}]}]} is missing" ;;
     esac
   done
   if (( ${#lateral[@]} == 0 )); then
@@ -406,8 +417,9 @@ done
 # --- each service, on its published port -------------------------------------
 # The port and path its healthcheck asks, at the address the gateway reaches
 # it on: what Traefik's route and Uptime Kuma's monitor ask, through the
-# redirects they follow. From this host the request is not forwarded, so the
-# firewall's accept for the Pi is not what admits it.
+# redirects they follow. From this host the request arrives through
+# loopback's accept, so the firewall's accept for the Pi is not what admits
+# it.
 for svc in "${services[@]}"; do
   if [[ -z "${published[${svc}]}" ]]; then
     bad "${svc}'s healthcheck asks no port it publishes, so neither this test nor the gateway's monitor has a path to ask: make validate"
@@ -418,7 +430,7 @@ for svc in "${services[@]}"; do
   if [[ "${code}" == 2?? ]]; then
     pass "${svc} answers ${url} (${code}), as the gateway asks it"
   else
-    bad "${svc} answered ${url} with ${code} - docker compose logs ${svc}"
+    bad "${svc} answered ${url} with ${code}: ../tools/stack.sh . logs ${svc} says why"
   fi
 done
 
@@ -432,7 +444,7 @@ for svc in "${services[@]}"; do
   src="${state_src[${svc}]}" dst="${state_dst[${svc}]}"
   [[ -n "${src}" && -n "${ctr[${svc}]}" ]] || continue
   # shellcheck disable=SC2016  # the container's shell expands $1
-  writable="$(docker exec "${ctr[${svc}]}" sh -c 'test -w "$1" && echo yes || echo no' sh "${dst}" 2>/dev/null)"
+  writable="$(pm exec "${ctr[${svc}]}" sh -c 'test -w "$1" && echo yes || echo no' sh "${dst}" 2>/dev/null)"
   stranger="$(find "${src}" \( ! -user "${PUID}" -o ! -group "${PGID}" \) -print -quit 2>/dev/null)"
   if [[ -z "${writable}" ]]; then
     bad "could not look inside ${ctr[${svc}]}, so whether ${svc} can write ${src} is unverified"
@@ -465,7 +477,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.11.26-b5605b8f2), whatever settings.yml or
+  # webapp.py at 2026.11.29-254cb8159), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses. What it does refuse is anything
@@ -485,13 +497,13 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (webapp.py L1387 at 2026.11.26-b5605b8f2), and a container not recreated
+  # (webapp.py L1387 at 2026.11.29-254cb8159), and a container not recreated
   # since .env changed keeps the key it started with. Its settings loader,
   # run beside granian in the same virtual environment (entrypoint.sh at the
   # same tag), and python here each sign a fresh nonce: equal signatures are
   # the same key, and neither key is printed or passed as an argument.
   nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-  theirs="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
+  theirs="$(pm exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
 import hashlib, hmac, sys
 from searx import settings
 print(hmac.new(settings["server"]["secret_key"].encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest())' "${nonce}" 2>/dev/null | tail -n 1)"
@@ -507,12 +519,12 @@ print(*(hmac.new(k.encode(), sys.argv[1].encode(), hashlib.sha256).hexdigest() f
   elif [[ "${theirs}" == "${ours}" ]]; then
     pass "SearXNG signs with SEARXNG_SECRET from .env, not upstream's published default"
   else
-    bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed. docker compose up -d searxng"
+    bad "SearXNG signs with a key other than .env's SEARXNG_SECRET: it was not recreated after .env changed. make up"
   fi
   # Its tracker remover's rules come from GitHub and ClearURLs, not jsDelivr
   # (images/searxng), and no engine whose data jsDelivr serves is loaded.
-  sx_rules="$(docker exec "${ctr[searxng]}" grep -c 'cdn\.jsdelivr\.net' /usr/local/searxng/searx/data/tracker_patterns.py 2>/dev/null)"
-  sx_engines="$(docker exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
+  sx_rules="$(pm exec "${ctr[searxng]}" grep -c 'cdn\.jsdelivr\.net' /usr/local/searxng/searx/data/tracker_patterns.py 2>/dev/null)"
+  sx_engines="$(pm exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
 from searx import settings
 print(sum(e.get("name") in ("devicons", "lucide", "selfhst icons") for e in settings["engines"]))' 2>/dev/null | tail -n 1)"
   if [[ "${sx_rules}" != 0 ]]; then
@@ -529,7 +541,7 @@ fi
 # which key the ten-second limit between pastes on the connection's address,
 # the Pi's: one limit for the whole household. Its page answers either way.
 if [[ -n "${ctr[privatebin]:-}" ]]; then
-  readable="$(docker exec "${ctr[privatebin]}" sh -c 'test -r /srv/cfg/conf.php && echo yes || echo no' 2>/dev/null)"
+  readable="$(pm exec "${ctr[privatebin]}" sh -c 'test -r /srv/cfg/conf.php && echo yes || echo no' 2>/dev/null)"
   case "${readable}" in
     yes) pass "PrivateBin reads config/static/privatebin/conf.php, so the limit between pastes is each member's" ;;
     no) bad "PrivateBin cannot read config/static/privatebin/conf.php and runs on its defaults: one limit between pastes for the whole household. chmod 644 it" ;;
@@ -555,9 +567,9 @@ if [[ -n "${published[bentopdf]:-}" ]]; then
   done
   csp="$(curl -s -D - -o /dev/null -m 10 "${bp}/" | tr -d '\r' | grep -i '^content-security-policy:')"
   if (( ${#packages[@]} == 0 || ${#fonts[@]} == 0 || ${#missing[@]} )); then
-    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds} - it runs an image not built from images/bentopdf: make build, then make up"
+    bad "BentoPDF does not serve ${missing[*]:-the packages and fonts images/bentopdf/Dockerfile adds}, so it runs an image not built from images/bentopdf: make build, then make up"
   elif [[ -z "${csp}" ]] || grep -qiE 'jsdelivr|githack|fonts\.(googleapis|gstatic)\.com|https://' <<<"${csp}"; then
-    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing} - it runs an image not built from images/bentopdf: make build, then make up"
+    bad "BentoPDF's policy ${csp:+still admits an outside host}${csp:-is missing}, so it runs an image not built from images/bentopdf: make build, then make up"
   else
     pass "BentoPDF serves its engines, OCR and editor's fonts itself, ${#packages[@]} packages at /npm/ and ${#fonts[@]} Noto fonts at /gh/, and its policy admits no host but the site"
   fi
@@ -603,7 +615,7 @@ fi
 # validate.sh sees none of it, as it never opens the image.
 if [[ -n "${ctr[convertx]:-}" ]]; then
   # shellcheck disable=SC2016  # the container's shell expands it
-  wrapped="$(docker exec "${ctr[convertx]}" sh -c 'test "$(command -v soffice)" = /usr/local/bin/soffice && test -x /usr/local/bin/soffice && test -x /usr/bin/soffice && command -v flock >/dev/null && echo yes || echo no' 2>/dev/null)"
+  wrapped="$(pm exec "${ctr[convertx]}" sh -c 'test "$(command -v soffice)" = /usr/local/bin/soffice && test -x /usr/local/bin/soffice && test -x /usr/bin/soffice && command -v flock >/dev/null && echo yes || echo no' 2>/dev/null)"
   case "${wrapped}" in
     yes) pass "ConvertX runs LibreOffice through config/static/convertx/soffice, one conversion at a time" ;;
     no) bad "ConvertX does not run /usr/bin/soffice through config/static/convertx/soffice with flock, so documents converted together fail one of each pair, or every one fails: check its mount, its mode, the image's PATH, flock and /usr/bin/soffice" ;;
@@ -621,10 +633,20 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key: in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
+  # Its pages ask for no password until one is set in its Settings, and then
+  # send a visitor without a session to /login (check_authentication in
+  # flask_app.py at 0.70.4). Until then any household member the gateway lets
+  # in can change or delete every watch.
+  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
+  case "${code} ${where:-}" in
+    "302 "*/login*) pass "changedetection.io has its password, and sends every visitor to sign in" ;;
+    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: set one in its Settings, General" ;;
+    *) bad "changedetection.io answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
+  esac
   # Its diff page's two scripts come from changedetection.io itself, not
   # jsDelivr (images/changedetection).
   cd_static="http://${VM_APPS_HOST}:${published[changedetection]}/static/js"
-  cd_page="$(docker exec "${ctr[changedetection]}" grep -c 'cdn\.jsdelivr\.net' /app/changedetectionio/blueprint/ui/templates/diff.html 2>/dev/null)"
+  cd_page="$(pm exec "${ctr[changedetection]}" grep -c 'cdn\.jsdelivr\.net' /app/changedetectionio/blueprint/ui/templates/diff.html 2>/dev/null)"
   cd_served="$(for f in html2canvas.min.js piexif.js; do curl -s -o /dev/null -w '%{http_code} ' -m 10 "${cd_static}/${f}"; done)"
   if [[ "${cd_page}" != 0 ]]; then
     bad "changedetection.io's diff page asks jsDelivr for its scripts: it runs an image not built from images/changedetection: make build, then make up"
@@ -672,7 +694,7 @@ else
   heard="$(ping -6 -n -c 3 -i 0.5 -w 4 -I "${LAN_IF}" ff02::1 2>/dev/null \
     | sed -E -n 's/^[0-9]+ bytes from ([^ %]+)(%[^:]*)?: .*/\1/p' | sort -u | grep -vxF "${own6}")"
   if [[ -n "${heard}" ]]; then
-    bad "IPv6 reaches the LAN from this VM - $(paste -sd ' ' <<<"${heard}") answered ff02::1: Proxmox's firewall for this VM is not in force"
+    bad "IPv6 reaches the LAN from this VM: $(paste -sd ' ' <<<"${heard}") answered ff02::1, so Proxmox's firewall for this VM is not in force"
   else
     pass "no LAN host answers this VM over IPv6"
   fi
@@ -695,10 +717,21 @@ done
 [[ ${#refused[@]} -eq 3 ]] && pass "the gateway refuses this VM its recovery tools: ${refused[*]} answer 418"
 
 # --- the host -----------------------------------------------------------------
-if pgrep -x docker-proxy >/dev/null; then
-  bad "docker-proxy is running: userland-proxy is on, and inbound connections lose the Pi's address"
-else
-  pass "no docker-proxy: published ports keep the source address"
+# Each published port is the account's own relay, rootlessport, on
+# VM_APPS_HOST alone, which the input chain admits the Pi to: anything else
+# holding one would answer in the container's place.
+listeners="$(ss -Hltnp 2>/dev/null)"
+held=() wrong=()
+for svc in "${services[@]}"; do
+  p="${published[${svc}]}"
+  [[ -n "${p}" ]] || continue
+  line="$(awk -v a="${VM_APPS_HOST}:${p}" '$4 == a' <<<"${listeners}")"
+  if [[ "${line}" == *'"rootlessport"'* ]]; then held+=("${p}"); else wrong+=("${p}"); fi
+done
+if (( ${#wrong[@]} )); then
+  bad "VM_APPS_HOST's ports ${wrong[*]} are not the account's relay's: make up, then ss -ltnp names what holds them"
+elif (( ${#held[@]} )); then
+  pass "every published port, ${held[*]}, is the account's own relay on ${VM_APPS_HOST}"
 fi
 if nft list table inet apps >/dev/null 2>&1; then
   if fw_out="$("${ROOT}/scripts/firewall.sh" --check 2>&1)"; then
@@ -708,7 +741,7 @@ if nft list table inet apps >/dev/null 2>&1; then
     printf '%s\n' "${fw_out}" | sed 's/^/      /'
   fi
 else
-  bad "table inet apps is not loaded: every published port is open to the LAN, and every container to the others"
+  bad "table inet apps is not loaded: every published port is open to the LAN, and the account to every port at home"
 fi
 
 # --- backups ------------------------------------------------------------------
@@ -789,8 +822,8 @@ else
 fi
 
 # The packages under the stack, at ../tools/host-packages.txt's versions:
-# Docker's engine and plugins at their pins and held there, and
-# Debian's at their floors, which unattended-upgrades keeps them above.
+# Podman's and Debian's others at their floors, which unattended-upgrades
+# keeps them above, and no Docker beside them.
 pkgcheck="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
 if [[ -x "${pkgcheck}" ]]; then
   checked=0

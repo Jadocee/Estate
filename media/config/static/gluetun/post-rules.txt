@@ -6,5 +6,6 @@
 # neighbours on loopback use them: Dispatcharr's Postgres, Redis, uWSGI and
 # websocket servers, which its own nginx reaches on 127.0.0.1, and
 # FlareSolverr, an unauthenticated browser that Prowlarr reaches the same way.
-# From media_apps they are refused.
-iptables -I INPUT ! -i lo -p tcp -m multiport --dports 5432,5656,6379,8001,8191 -j DROP
+# slskd's Soulseek listener, 50300, is for peers, and none can reach it: the
+# tunnel forwards it no port. From media_apps they are refused.
+iptables -I INPUT ! -i lo -p tcp -m multiport --dports 5432,5656,6379,8001,8191,50300 -j DROP

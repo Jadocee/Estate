@@ -33,11 +33,37 @@ services:
       - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096:8096
     networks:
       # Fixed, outside the dynamic range, so the firewall's one exception to
-      # "direct egress is internet only" - single sign-on exchanging its code
-      # with Authentik on the Pi's 443 - can never fall to another container.
+      # "direct egress is internet only" (single sign-on exchanging its code
+      # with Authentik on the Pi's 443) can never fall to another container.
       direct:
         ipv4_address: 172.30.1.96
-      apps: {}
+      apps:
+        ipv4_address: 172.30.3.11
+    # media_apps' names, the list stacks/vpn.yaml explains.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8096/health"]
       interval: 30s

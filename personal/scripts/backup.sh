@@ -17,6 +17,18 @@
 # opens and is wrong.
 set -euo pipefail
 
+# The timer runs this twice a night, the second time an hour after the
+# first, as --nightly. Where TZ keeps daylight saving, the first time does
+# not exist on the night the clocks go forward, and systemd skips it, so the
+# second run is that night's backup. Any other night it finds tonight's
+# archive and does nothing. A person's run takes no option.
+nightly=0
+case "${1:-}" in
+  --nightly) nightly=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--nightly]" >&2; exit 2 ;;
+esac
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
@@ -55,6 +67,13 @@ if [[ -f "${RESTORE_STATE}" ]]; then
   echo "Run it again to finish it. If CONFIG_ROOT is known good without that, remove ${RESTORE_STATE}." >&2
   exit 1
 fi
+# After the lock, so a run still writing tonight's archive is waited for
+# and then found. A finished archive alone has the name: a .partial is not
+# one.
+if [[ ${nightly} -eq 1 && -n "$(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz' -mmin -720 -print -quit 2>/dev/null)" ]]; then
+  echo "An archive finished in the last 12 hours is there already: nothing to do."
+  exit 0
+fi
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 install -d -m 0700 "${BACKUP_DEST}"
@@ -73,11 +92,12 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres" "${stage}/mariadb"
 # imported, which the next fetch reads from Up again. The two database data
 # directories are here because they are dumped instead. A bare name is left
 # out at any depth. One with a / only where it stands under CONFIG_ROOT.
-EXCLUDES=(cache Cache logs log ghostfolio-db monica-db monica/framework household/budgets household/feeds)
+EXCLUDES=(cache Cache logs log ghostfolio-db monica-db inbox-zero-db monica/framework household/budgets household/feeds)
 
 # Each snapshot's owner and mode go into OWNERS, one line each, so a restore
-# gives it back the account its container writes as: 33 for linkding's, the
-# stack's for the rest. config.tar records every other file's itself.
+# gives it back the account its container writes as: linkding's 33, as the
+# VM numbers it (scripts/lib.sh, PERSONAL_IMAGE_OWNED), the stack's for the
+# rest. config.tar records every other file's itself.
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${stage}/OWNERS" "${EXCLUDES[@]}" <<'SNAP'
 import os, sqlite3, stat, sys, urllib.parse
 
@@ -178,12 +198,12 @@ print(f"sqlite: {taken} databases snapshotted, {failed} failed")
 sys.exit(1 if failed else 0)
 SNAP
 
-running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+running() { [[ "$(pm inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
 # A data directory is never archived as files, so a server that is not running
 # leaves its database in no form in the archive: for one the stack always
 # runs, or whose profile is on, that is a failed backup, not a quiet one.
 # Postgres trusts its own socket. MariaDB's client takes the password from
-# MYSQL_PWD, set inside the container from the environment Compose gave it:
+# MYSQL_PWD, set inside the container from the environment its unit gave it:
 # on the command line, any local account could read it in the host's process
 # list while the dump ran.
 for row in "${PERSONAL_DATABASES[@]}"; do
@@ -203,7 +223,7 @@ for row in "${PERSONAL_DATABASES[@]}"; do
   fi
   case "${engine}" in
     postgres)
-      docker exec "${container}" pg_dump -U "${user}" -d "${db}" -Fc > "${stage}/postgres/${name}.dump" ||
+      pm exec "${container}" pg_dump -U "${user}" -d "${db}" -Fc > "${stage}/postgres/${name}.dump" ||
         { echo "FAIL pg_dump in ${container} failed" >&2; exit 1; }
       echo "postgres: ${name} dumped"
       ;;
@@ -211,7 +231,7 @@ for row in "${PERSONAL_DATABASES[@]}"; do
       # One transaction, so the tables agree with each other as InnoDB had
       # them at its start. Nothing is locked against Monica meanwhile.
       # shellcheck disable=SC2016  # expanded inside the container, by its sh
-      docker exec "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb-dump -u "$1" \
+      pm exec "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb-dump -u "$1" \
           --single-transaction --routines --events --triggers --default-character-set=utf8mb4 "$2"' \
         sh "${user}" "${db}" > "${stage}/mariadb/${name}.sql" ||
         { echo "FAIL mariadb-dump in ${container} failed" >&2; exit 1; }
@@ -239,17 +259,27 @@ done
 # Nothing is stopped, so a plain file can change, shrink or go while tar reads
 # it: GNU tar 1.35 exits 1 for those alone (src/create.c), archiving the rest,
 # and a file that shrank as what it had read, padded with zeros to the size it
-# began with. That is the copy this backup means to take. 2 is a failure. One
-# such file here is a budget's snapshot, Actual's file-*.blob, which it
-# rewrites in place, though only when a budget is made, reset or uploaded
-# whole, never as it syncs. The next night's is whole.
+# began with. 2 is a failure. One such file here is a budget's snapshot,
+# Actual's file-*.blob, which it rewrites in place, though only when a
+# budget is made, reset or uploaded whole, never as it syncs, and a pass
+# that read one mid-rewrite holds it torn. So a pass tar ends with 1 is read
+# again a minute on, twice at most, long after such a rewrite ends, and the
+# first pass that saw no change is the one kept. Three that each saw one
+# keep the third, and tar's warnings in the log name each file.
 #
-# Owners by number: they are the containers' accounts, 33 among them, which
-# this host may name differently or not at all.
-tar_rc=0
-tar -C "${CONFIG_ROOT}" --numeric-owner "${tar_excludes[@]}" \
-    --no-wildcards --exclude-from="${stage}/live.list" \
-    -cf "${stage}/config.tar" . || tar_rc=$?
+# Owners by number: they are the containers' accounts as the VM numbers
+# them, the account's subordinate IDs among them, which no name gives.
+for pass in 1 2 3; do
+  if (( pass > 1 )); then
+    echo "a file changed while tar read it, so the tree is read again in a minute (pass ${pass} of 3)"
+    sleep 60
+  fi
+  tar_rc=0
+  tar -C "${CONFIG_ROOT}" --numeric-owner "${tar_excludes[@]}" \
+      --no-wildcards --exclude-from="${stage}/live.list" \
+      -cf "${stage}/config.tar" . || tar_rc=$?
+  (( tar_rc == 1 )) || break
+done
 (( tar_rc <= 1 )) || exit "${tar_rc}"
 rm -f "${stage}/live.list"
 

@@ -7,4 +7,8 @@
 # failing its file. The lock takes them one at a time, across jobs as well
 # as within one, which MAX_CONVERT_PROCESS alone cannot: each job runs on
 # its own. The lock is in the container's /tmp, as the profile is.
-exec flock /tmp/libreoffice.lock /usr/bin/soffice "$@"
+# ConvertX gives soffice no time limit (src/converters/libreoffice.ts at
+# v0.20.0), so one that never ends would hold the lock, and every later
+# document, for good. GNU timeout ends it, its children with it, after 15
+# minutes, far past any document here, and kills what is left a minute on.
+exec flock /tmp/libreoffice.lock timeout --kill-after=1m 15m /usr/bin/soffice "$@"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The install order, and the only place it exists. Run as the operator, not
 # as root: the steps that need root escalate one by one, so .env stays the
-# operator's and docker compose never runs as root. The apps VM's driver,
-# with this VM's steps.
+# operator's, and Renovate's Podman is the account renovate's, never root's.
+# The apps VM's driver, with this VM's steps.
 #
 #   ./scripts/setup.sh                 every step, in order
 #   ./scripts/setup.sh --list          the steps
@@ -25,12 +25,12 @@ source "${ROOT}/../tools/progress.sh" ||
 # only its owner can make (docs/02-install.md, section 2).
 STEPS=(packages preflight validate host firewall pull schedule smoke)
 declare -A WHAT=(
-  [packages]="Docker's engine and plugins at their pins, held, and Debian's packages at their floors (root)"
-  [preflight]="the tools, the docker group, and that .env describes this host"
+  [packages]="Podman and Debian's other packages at their floors (root)"
+  [preflight]="the tools, and that .env describes this host"
   [validate]="scripts/validate.sh"
-  [host]="Docker's daemon.json and the OS baseline (root)"
+  [host]="the account renovate, its Podman, and the OS baseline (root)"
   [firewall]="table inet renovate, with a 120-second revert unless kept (root)"
-  [pull]="pull Renovate's image, pinned in compose.yaml"
+  [pull]="pull Renovate's image, pinned in compose.yaml, as the account renovate"
   [schedule]="the weekly run, the resources check and the smoke test's timers (root)"
   [smoke]="prove the VM is ready for its next run (root)"
 )
@@ -72,22 +72,11 @@ step_packages() {
 
 step_preflight() {
   local missing=()
-  for tool in docker nft python3 curl sudo ip; do
+  for tool in podman newuidmap nft python3 curl sudo ip runuser loginctl; do
     command -v "${tool}" >/dev/null || missing+=("${tool}")
   done
   if (( ${#missing[@]} )); then
     echo "Missing: ${missing[*]}. The packages step installs them: ./scripts/setup.sh --only packages" >&2
-    return 1
-  fi
-  local v
-  v="$(docker compose version --short 2>/dev/null || true)"
-  if [[ -z "${v}" ]]; then
-    echo "docker compose (v2) is missing." >&2; return 1
-  fi
-  if ! docker info >/dev/null 2>&1; then
-    echo "$(id -un) cannot reach the Docker socket. Membership of the docker group" >&2
-    echo "is root-equivalent, which is why nothing here grants it for you:" >&2
-    echo "  sudo usermod -aG docker $(id -un)   # then log in again" >&2
     return 1
   fi
   if [[ ! -f .env ]]; then
@@ -107,7 +96,7 @@ step_preflight() {
     echo "The firewall filters LAN_IF, and Proxmox's admits only VM_RENOVATE_HOST, so both must be this VM's." >&2
     return 1
   fi
-  echo "Preflight passed: $(docker --version), compose ${v}, ${LAN_IF} holds ${VM_RENOVATE_HOST}."
+  echo "Preflight passed: $(podman --version), ${LAN_IF} holds ${VM_RENOVATE_HOST}."
 }
 
 step_validate() { ./scripts/validate.sh; }
@@ -118,9 +107,10 @@ step_firewall() {
   fi
   as_root ./scripts/firewall.sh
 }
-# Pulled here, not at the first run, so that a registry or a pin that cannot
-# be had shows now rather than on a Monday morning.
-step_pull() { docker compose --profile job pull --quiet; }
+# Pulled here, into the account renovate's images, not at the first run, so
+# that a registry or a pin that cannot be had shows now rather than on a
+# Monday morning (../tools/podman.sh).
+step_pull() { COMPOSE_PROFILES=job stack_pull; }
 step_schedule() { as_root ./scripts/schedule.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 

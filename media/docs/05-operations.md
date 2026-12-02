@@ -68,18 +68,20 @@ internal API, which a release may change without notice: after `make update`,
 run `make dashboard` and `make smoke`, which name any call the new release
 refuses, and any background job it adds or drops.
 
-A pull that adds a variable Compose requires stops every Compose command,
-`heal.sh`'s timer included, until `.env` holds it: Compose interpolates
-every service whatever the profiles. Homarr's arrival is one, with
-`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. After
-such a pull run `make reload` first, whose `env` step generates the key, or
+A pull that adds a variable the stacks require stops every command that
+renders them, `make up`, `make update`, `make restart` and `make validate`
+among them, until `.env` holds it: `tools/quadlet.py` reads every service
+whatever the profiles, as Compose did. Homarr's arrival is one, with
+`required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value`. The
+units already installed run on, and heal's timer with them. After such a
+pull run `make reload` first, whose `env` step generates the key, or
 `./scripts/setup.sh --only env` for that step alone.
 
 A pull that moves a secret into a file the host step writes is the same.
 Since 2026-10-17 gluetun reads its key from
 `/etc/selfhost-media/wireguard_private_key`, and `make up`, `make update`
-and `make restart` refuse while the file is missing, rather than let Compose
-remove gluetun and fail to create the next. Since 2026-10-30 qui reads its
+and `make restart` refuse while the file is missing, rather than let systemd
+stop gluetun and fail to start it again. Since 2026-10-30 qui reads its
 session secret from `/etc/selfhost-media/qui_session_secret`, and with the
 `qui` profile on the same three refuse while that is missing. With it off,
 nothing needs it, so a pull changes nothing until qui is turned on. Run
@@ -123,6 +125,25 @@ alone.
 make restore ARCHIVE=/srv/backup/media/media-20261009-031500.tar.gz
 ```
 
+### A VM that served qui at qui.${DOMAIN}
+
+qui is qBittorrent's frontend at `qbit.${DOMAIN}` since 2026-12-01, and
+`qui.${DOMAIN}` is routed nowhere. Until the gateway and the VM have both
+pulled, qui refuses the one name that reaches it, so pull both together:
+
+1. On the gateway, add `QUI_OIDC_CLIENT_SECRET` to `.env` before `git pull`
+   (its docs/01-install.md says how), then `make reload`. Its route to qui
+   moves to `qbit.${DOMAIN}`, with qBittorrent's own page while qui does not
+   answer, and Authentik gains qui's client.
+2. Here, `git pull`, then put that secret in `.env` as
+   `QUI_SSO_CLIENT_SECRET`, with `QUI_SSO_CLIENT_ID=qui`, and `make reload`.
+   Its `firewall` step lets qui's `172.30.2.76` reach the Pi's 443, qui
+   starts with its sign-in through Authentik and its password form hidden,
+   and its `downloads` step takes over qui's instance as `downloads.yaml`
+   declares it, under the name `qBittorrent`. An instance already named
+   otherwise stays beside it: delete it in qui's Settings, Instances.
+3. A bookmark to `qui.${DOMAIN}` moves to `qbit.${DOMAIN}`.
+
 ### A VM that ran the LDAP outpost
 
 The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
@@ -130,13 +151,9 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
 1. Delete `ldap` from `COMPOSE_PROFILES`, and the `AUTHENTIK_LDAP_TOKEN` line,
    from `.env`. `make validate` fails on the first and notes the second.
 2. `make reload`. Its `firewall` step drops `172.30.1.53` from the exception
-   to the Pi's 443, and its `stack` step removes `media-authentik-ldap`.
-   Compose counts a container whose service no stack file declares as an
-   orphan, and stops and removes it only with `--remove-orphans`, which
-   `make reload`, `make up`, `make update` and `make restart` pass. A plain
-   `docker compose up -d` only warns of it, and `make down` and
-   `make restore` leave it running. To remove the container alone:
-   `docker rm -f media-authentik-ldap`.
+   to the Pi's 443. `media-authentik-ldap` itself went with the move from
+   Docker, which removes every container of the project's, and the stacks
+   render no unit for it.
 3. In Jellyfin's Dashboard, Plugins, uninstall LDAP Authentication, then
    restart Jellyfin. The accounts it made carry the bare username, beside
    each person's `sso-` account. Without the plugin Jellyfin refuses their
@@ -146,22 +163,60 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
    Authentik, which revokes the token (its docs/01-install.md, Post-install,
    step 4), and take `ldap` out of `MEDIA_PROFILES`.
 
+## The download side
+
+`make downloads` converges what `config/static/downloads/downloads.yaml`
+declares, and `make downloads CHECK=1` compares it, as `make smoke` does
+daily. To add an indexer, declare it under `indexers:` with any account in
+`.env`, then `make downloads`: Prowlarr tests it as it saves it, and hands
+it to every \*arr that can search it. A private tracker is refused while
+`seeding` is false (docs/03-services.md, seeding). One that fails, a site
+down or an account refused, is named and changes nothing. After a failure
+Prowlarr holds an indexer back for a while, and each \*arr its copy, longer
+after each failure, so a search can come back empty until then.
+
+A change to a definition in `config/static/prowlarr` reaches Prowlarr at
+its next definition update, which `make downloads` asks for, or which
+Prowlarr runs daily and as it starts. A word added to an indexer's
+`must_not_contain` reaches each \*arr's release profile for it. Jellyfin's
+connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
+Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
+`make reload` adopts. Until then each says so, and `make smoke` passes.
+Bazarr's integration waits for its key in the same way.
+
+qui's instance, qBittorrent by its API key with Local Filesystem Access,
+and its orphan scan's grace and Auto-cleanup, are `make downloads`'s too,
+under `qui:`, so a change to them in qui's Settings fails `make smoke`
+until `make downloads` puts it back. Everything else in qui is the
+household's own.
+
+Profilarr's database stays at the commit `make downloads` cloned, and its
+daily sync repeats that commit's profiles. A newer one is pulled in
+Profilarr's UI, which the next sync carries into Sonarr and Radarr.
+`make downloads` holds the branch, each instance and that each \*arr holds
+the profiles `quality:` names, so a profile the database renames fails
+`make smoke` until the file names it too. A request for something the
+curated profiles refuse, a film only the Internet Archive or YTS holds,
+waits in Radarr: give that film Radarr's own Any profile.
+
 ## Backups
 
-`media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15:
+`media-backup.timer` runs `scripts/backup.sh` nightly at about 03:15, each
+time on this page being `TZ`'s, named in its timer whatever zone the VM
+keeps ([the estate's section 6](../../AGENTS.md)):
 
 - every SQLite database under `CONFIG_ROOT`, found by its header rather than a
   list, copied through SQLite's online backup API and checked with
   `quick_check`: a database file copied while it is written can restore to
   something that does not open, or opens and is wrong.
 - Jellystat's and Dispatcharr's Postgres, through `pg_dump`. With its
-  profile on, a server that is not running fails the backup, a Docker that
-  will not start included: its data directory is never copied as files, so
-  the archive would hold no trace of it. Until a backup passes again, what
-  changed since the newest archive is in none.
+  profile on, a server that is not running fails the backup: its data
+  directory is never copied as files, so the archive would hold no trace of
+  it. Until a backup passes again, what changed since the newest archive is
+  in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  Dispatcharr's recordings, Homarr's Redis dump, the live database files and
-  `rendered/`, which every `up` writes again.
+  Dispatcharr's recordings made before 2026-11-30, Homarr's Valkey dump, the
+  live database files and `rendered/`, which every `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
@@ -169,34 +224,30 @@ The `ldap` profile is retired (AGENTS.md section 5). On a VM that ran it:
 - a `MANIFEST` of checksums over all of it.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
-just written always among them, and refuses to start unless `BACKUP_KEEP` is a
-positive number: its timer never runs `make validate`. The library and
-Dispatcharr's recordings are not backed up here. docs/01-proxmox.md section 4
-covers rebuilding the VM from the archive.
-
+just written always among them, and refuses to start unless `BACKUP_KEEP` is
+a positive number: its timer never runs `make validate`. The library and
+Dispatcharr's recordings, both in `DATA_ROOT`, are not backed up here.
+docs/01-proxmox.md section 4 covers rebuilding the VM from the archive.
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
-archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
-Debian 13 holds in memory), verifies every checksum, runs `integrity_check` on
-every database, and has `pg_restore` read every dump to its end. It touches
-nothing live, which is why it can run unattended. Both refuse a corrupted
-database and a tampered archive. That was tested.
-
-`media-backup-push.timer`, installed only with `BACKUP_OFFBOX_REMOTE` and
-`BACKUP_AGE_RECIPIENT` both set, runs `scripts/backup-push.sh` nightly at
-about 04:15: each archive since the last it pushed, encrypted to the
-recipient, copied with `rclone copyto` and its size checked on the remote,
-then a `.pushed` marker beside it, which the prune removes with its
-archive. It refuses to send anything in the clear, and fails when its key
-can delete. docs/01-proxmox.md section 4 says which key to give it and how
-to fetch a copy back. `media-offbox-verify.timer`, installed with it,
-reads the newest copy back on the 1st and the 15th of the month at about
-11:20 and fails unless every byte is what left (`make backup-verify` runs
-it now): an object expired, replaced or truncated, or a key that can no
-longer read, shows then and not on the day it is needed. `make smoke`
-fails when the newest archive is more than 27 hours old, and, with a
-remote set, when the newest copied off the VM is more than 28.
-
-A backup, a drill and a restore take one lock,
+archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which Debian
+13 holds in memory), verifies every checksum, runs `integrity_check` on every
+database, and has `pg_restore` read every dump to its end. It touches nothing
+live, which is why it can run unattended. Both refuse a corrupted database
+and a tampered archive. That was tested.  `media-backup-push.timer`,
+installed only with `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` both
+set, runs `scripts/backup-push.sh` nightly at about 04:15: each archive since
+the last it pushed, encrypted to the recipient, copied with `rclone copyto`
+and its size checked on the remote, then a `.pushed` marker beside it, which
+the prune removes with its archive. It refuses to send anything in the clear,
+and fails when its key can delete. docs/01-proxmox.md section 4 says which
+key to give it and how to fetch a copy back. `media-offbox-verify.timer`,
+installed with it, reads the newest copy back on the 1st and the 15th of the
+month at about 11:20 and fails unless every byte is what left (`make
+backup-verify` runs it now): an object expired, replaced or truncated, or a
+key that can no longer read, shows then and not on the day it is needed.
+`make smoke` fails when the newest archive is more than 27 hours old, and,
+with a remote set, when the newest copied off the VM is more than 28.  A
+backup, a drill and a restore take one lock,
 `/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
 waits up to an hour for the run that holds it and a drill up to half an hour,
 each saying so, and then fails naming the lock. A restore refuses at once, so
@@ -206,56 +257,70 @@ Holding the lock, each first removes what a run killed outright left in
 `BACKUP_DEST`, and names it: a backup's `.staging-*` directory and
 `media-*.tar.gz.partial`, and a drill's or a restore's `.unpack-*`. SIGKILL,
 or a power cut, runs none of a run's own cleanup, and these are a copy of
-`CONFIG_ROOT` or a whole archive unpacked.
-
-To restore:
-
-```bash
-make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
-```
-
-It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks
-the archive, reloads each Postgres dump into a fresh server in one transaction,
+`CONFIG_ROOT` or a whole archive unpacked.  To restore:  ```bash make restore
+ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz ```  It stops the
+stack, moves `CONFIG_ROOT` aside rather than deleting it, unpacks the
+archive, reloads each Postgres dump into a fresh server in one transaction,
 once its container has settled (Dispatcharr's after its own migrations), and
 starts everything again. The drill runs first. A restore of an archive that
-fails it does not begin.
-
-An archive restores under the pins it was taken with. A Dispatcharr dump
-from before a move may not load under the new release: 0.33.0 adds a table
-that refers to the accounts, which a 0.32.0 dump cannot drop and make
-again, so its load stops, commits nothing and fails the restore, naming the
-dump (AGENTS.md section 7). Check out the commit the archive was taken
-under, which `git log --oneline -- stacks/vpn.yaml` lists, restore, then
-check the branch out again and `make update`, which migrates it
-(2026-10-24).
-
-Dispatcharr's recordings are in no archive, so a restore leaves them in the
-tree moved aside, and Dispatcharr starts with none. Before removing that tree,
-move them back with Dispatcharr stopped (the moved tree's name is in the
-restore's output):
-
-```bash
-docker stop media-dispatcharr
-sudo mv /srv/media/config.pre-restore-20261003-101500/dispatcharr/recordings /srv/media/config/dispatcharr/
-docker start media-dispatcharr
-```
-
-`mv` refuses if Dispatcharr has recorded since the restore: move what it
-recorded into the old `recordings` first. A recording made after the archive
-comes back as a file the restored database does not list.
+fails it does not begin. From the moment it moves `CONFIG_ROOT` aside until
+the stack is back, it holds `/var/lib/selfhost-media/restore-unfinished`, and
+while that stands `backup.sh` refuses and `make smoke` says so: a restore
+that stopped part-way is finished by running it again, and its half-restored
+tree never becomes the newest archive.  A dump from before a move restores
+under the new release. Each loads into its database's schema emptied first,
+in the one transaction with the load, and the app's next start migrates it
+forward: a dump from Dispatcharr's release before last, which once stopped on
+a table the release after it added, loaded under the pin and was migrated
+with its account and channel kept (2026-11-30, docs/records.md). A dump that
+does not load commits nothing, and fails the restore naming the dump.
+Dispatcharr's recordings are in no archive. From 2026-11-30 they are in
+`DATA_ROOT/recordings`, on the HDD, which Dispatcharr mounts at
+`/data/recordings`, so a restore of `CONFIG_ROOT` leaves them where they are.
+A recording made after the archive comes back as a file the restored database
+does not list. Recordings made before then are in
+`CONFIG_ROOT/dispatcharr/recordings`, which the mount hides from Dispatcharr.
+Move them across once, with Dispatcharr stopped:  ```bash ../tools/stack.sh .
+down dispatcharr sudo mv -n /srv/media/config/dispatcharr/recordings/*
+/srv/media/data/recordings/ ../tools/stack.sh . up dispatcharr ```  After a
+restore, the same goes for any left in the tree moved aside: its name is in
+the restore's output.  ## Reinstalling from nothing  `make reinstall` removes
+what this VM's install made and installs it again, as the gateway's own does
+for the Pi (`../tools/reinstall.sh`).  1. It validates `.env`, then takes a
+backup and drills it, and stops before it changes anything if either fails.
+`FROM=<archive>` uses that archive instead, and `NO_BACKUP=1` takes none. 2.
+It asks you to type `reinstall`, then stops the timers and the stack, and
+removes every `media-` container and `media_` volume and network, the stack's
+units, environment files and target, the schedule's units, the failure
+counters and `CONFIG_ROOT`, every app's data with it. 3. It runs `setup.sh`
+from the start, so every app starts empty, as on a first install. With
+`RESTORE=1` it then restores the archive over the new install.  It keeps
+`.env`, the backups, the media library in `DATA_ROOT`, the keys in
+`/etc/selfhost-media` beside the stack's environment, such as the VPN's and
+Dozzle's pairing, the firewall, the images, and the packages. A run that
+stops part way is recorded, and the next refuses until it is told what the
+first started from, which it names: `make reinstall FROM=<archive>`, never a
+backup of what the first left. `make purge` stops and removes alone, with no
+backup: `make backup` first. `YES=1` asks nothing, for either. Run in a test
+host on Debian 13 with Podman 5.4.2, against stand-ins for `setup.sh`, the
+backup and the restore (the personal VM's docs/records.md).
 
 ## The namespace repair
 
-When Docker restarts gluetun (a crash, a daemon restart), gluetun gets a new
-network namespace and its members are left in the old one, with no interfaces
-at all. They fail closed. They also stay broken. `media-heal.timer` runs
-`scripts/heal.sh` every two minutes, compares each member's namespace with
-gluetun's by inode, and recreates only the stranded ones. Compose's own
-`depends_on: restart: true` covers the case where Compose recreates gluetun.
-A member stopped with its profile out of `COMPOSE_PROFILES` stays stopped.
-An orphan, a member whose service no stack file declares any more, has
-nothing for Compose to recreate it from: heal leaves it, rejoins the rest,
-and then fails naming it.
+A member joins gluetun's network namespace once, as it starts. Each
+member's unit requires gluetun's, so systemd restarts the members with
+gluetun, whether its unit was restarted or its container died and its
+`Restart=` brought it back, and even a `podman restart` outside systemd
+comes back that way: the unit sees its container stop, restarts, and the
+members follow (observed on Podman 5.4.2). Whatever else leaves a member in
+an old namespace, with no interfaces at all, has it fail closed, and stay
+broken. `media-heal.timer` runs `scripts/heal.sh` every two minutes,
+compares each member's namespace with gluetun's by inode, and restarts only
+the stranded members' units, with any member's unit systemd stopped
+restarting while gluetun was down. A member stopped by hand, or with its
+profile out of `COMPOSE_PROFILES`, stays stopped. A container no unit runs,
+one started by hand into gluetun's namespace, has nothing to restart it:
+heal leaves it, rejoins the rest, and then fails naming it.
 
 `media-health.timer` runs `../tools/host-health.sh` every five minutes: each
 filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
@@ -273,52 +338,61 @@ not running.
 With `ALERT_URL` set, `scripts/alert.sh` reports each timer's unit that
 fails: the unit, how it ended and the age of the newest backup, never a log
 line. A unit that never started is reported as one, with how its start job
-ended and each unit it needs that is not active:
+ended. Heal, the backup, the drill and the smoke test each wait for
+`media.target` while the stacks start, at boot say, and the target's start
+ends only once each unit of the stacks has started or failed to:
 
-- `did not start: its start job ended 'dependency'; docker.service is
-  activating (auto-restart) (Result: exit-code)`: Docker would not start, so
-  neither did heal, the drill or the smoke test. `systemctl status docker`
-  and `journalctl -b -u docker` say why. The backup starts without Docker,
-  and fails only for a Postgres server it cannot dump.
-- `did not start: its start job ended 'timeout' after 20min; docker.service
-  is activating (start)`: Docker has not reported itself started, which its
-  own unit allows indefinitely. Each unit waits fifteen minutes beyond its
-  own time limit: heal 20 minutes, the smoke test 45, the drill 1 h 15 min
-  and the backup 2 h 15 min, which then has no archive that night.
-- `is still starting: its start job ended 'timeout'`: Docker came up so late
-  that the unit was still running when its job's bound ran out. Its own end
-  is reported as well, should it fail.
+- `did not start: its start job ended 'timeout' after 20min`: the stacks
+  took longer to start than the unit waits, fifteen minutes beyond its own
+  time limit: heal 20 minutes, the smoke test 45, the drill 1 h 15 min and
+  the backup 2 h 15 min, which then has no archive that night.
+  `systemctl list-jobs` names what is still starting, and `make ps` each
+  unit's state.
+- `is still starting: its start job ended 'timeout'`: the stacks came up so
+  late that the unit was still running when its job's bound ran out. Its
+  own end is reported as well, should it fail.
 
-Each runs again at its next timer, so heal reports again every two minutes
-while Docker fails to start, and every twenty while it hangs.
+With the stacks stopped, by `make down` say, none of them waits: each runs
+at its time, and the smoke test fails naming what is down. Each runs again
+at its next timer, so heal reports again every twenty minutes while the
+stacks hang in their start.
 
 ## When something is wrong
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and Debian's `docker.io` is replaced only when you answer `y` at a terminal. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
-| `media-heal` fails with "no stack file declares its service" | An orphan, the container of a service since retired or renamed, which `make down`, `make restore` and a plain `docker compose up -d` leave running, was stranded when gluetun restarted. The other members have rejoined. `docker rm -f` the container it names, or `make up`, which removes orphans |
-| `media-drill` fails with "docker could not run pg_restore" | Docker could not pull `postgres:18.7-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls, or it could not reach its daemon. The line before says which. The archive was not judged: `make drill` once Docker answers |
+| `make downloads` notes that SABnzbd's news server waits for its host | `.env` names no news provider. Set `SABNZBD_SERVER_HOST`, `SABNZBD_SERVER_USERNAME`, `SABNZBD_SERVER_PASSWORD`, and the port and connections the plan allows, then `make reload` |
+| SABnzbd's news server fails its test, naming an untrusted certificate or a hostname mismatch | The provider's certificate names another host than `SABNZBD_SERVER_HOST`, or no public authority signed it. Use the host name the provider's own guide gives for TLS, which its certificate names. Lowering the check is not the fix: the account's password crosses that connection |
+| SABnzbd's news server fails its test with an authentication error | The provider refused `.env`'s account: `make reload` sends `.env`'s password again once it is right. One changed in SABnzbd's UI is replaced by `.env`'s at the next converge |
+| `make reload` stops at its seed step naming SABnzbd's port or API key | `sabnzbd.ini` was changed by hand. Stop it, `sudo ../tools/stack.sh . down sabnzbd`, then `sudo ./scripts/seed.sh --converge` puts back the port and `.env`'s key |
+| `make smoke` fails because slskd is not signed in to Soulseek | Its log says why: `sudo ../tools/stack.sh . logs slskd`. A refused login means another account holds `SLSKD_SOULSEEK_USERNAME`: empty both it and `SLSKD_SOULSEEK_PASSWORD`, and `make reload` makes a new account. A refused connection means the tunnel's provider blocks Soulseek's server |
+| soularr fetches an album Lidarr then refuses | Lidarr's profile for music does not take that format: soularr's `allowed_filetypes` must follow it (docs/03-services.md, soularr). The album waits in `/data/soulseek/downloads/failed_imports`, and soularr skips it next time |
+| `media-heal` fails with "no unit runs them to restart" | A container no unit of the stacks runs, one started by hand into gluetun's namespace, was stranded when gluetun restarted. The members have rejoined. `sudo podman rm -f` the container it names |
+| `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
+| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull `postgres:18.7-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
 | An app given another at `VM_MEDIA_HOST` and its port times out, as Profilarr's Sonarr might | The VM's firewall drops a container's connection to a published port, which would otherwise reach the app round Authentik: give it the other's name, `http://sonarr:8989` and so on, or `localhost` inside gluetun's namespace (docs/03-services.md). `sudo nft list chain inet media forward` shows the count of "no container reaches a published port" rising |
 | `make smoke` says a container opened ports published at `VM_MEDIA_HOST` | That drop is not in force: `make firewall-check`, then `make firewall` |
-| An ad hoc `docker run` reaches the internet but nothing at home, nor any container | `docker0` is held to the internet and `DNS_SERVERS` by design. Run the container on the stack's network it means to test instead, `--network media_apps` say |
+| An ad hoc `sudo podman run` reaches the internet but nothing at home, nor any container | `podman0`, the bridge of Podman's own network, is held to the internet and `DNS_SERVERS` by design. Run the container on the stack's network it means to test instead, `--network media_apps` say |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_MEDIA_HOST` is a DHCP lease | The VM took its address from the router. Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6). The VM's **Firewall > Log** names what was dropped |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (gateway/AGENTS.md section 8) |
-| `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/dozzle-pair/..." | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
-| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing", or `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/wireguard_private_key" | The host step has not run since this checkout moved gluetun's key into a file, or `.env`'s `WIREGUARD_PRIVATE_KEY` is empty, which `make validate` names. `make reload` writes it and recreates gluetun on it |
+| `make up` says `media-dozzle-agent` failed, and its journal says `statfs /etc/selfhost-media/dozzle-pair/...: no such file or directory` | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
+| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing", or gluetun's journal says `statfs /etc/selfhost-media/wireguard_private_key: no such file or directory` | The host step has not run since this checkout moved gluetun's key into a file, or `.env`'s `WIREGUARD_PRIVATE_KEY` is empty, which `make validate` names. `make reload` writes it and restarts gluetun on it |
 | The gateway's Dozzle lists no container of this VM, or shows it gone | The agent refuses its pair: the two `.env` files differ, or one side has not run `make reload` since the pair changed. The gateway's `make validate` compares them, and its `make smoke` asks the agent. `make smoke` here says whether the agent serves this `.env`'s pair. Or `logs` is off here and on in the gateway's `MEDIA_PROFILES` |
 | The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
-| `make smoke` says `media-dozzle-socket-proxy` started from another policy than `config/static/socket-proxy/dozzle-agent.cfg` | The policy changed in the checkout since the proxy started, a pull among the ways, and a comment counts: Compose does not recreate a container when a file it binds changes, and the proxy reads its policy only as it starts. `docker compose up -d --force-recreate dozzle-socket-proxy`, as the message says |
+| `make smoke` says `media-dozzle-socket-proxy` started from another policy than `config/static/socket-proxy/dozzle-agent.cfg` | The policy changed in the checkout since the proxy started, a pull among the ways, and a comment counts: nothing restarts a container when a file of the checkout it binds changes, and the proxy reads its policy only as it starts. `sudo ../tools/stack.sh . restart dozzle-socket-proxy`, as the message says |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
-| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it: in Settings, General, Security, set Authentication to Form, with a username and password |
+| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. `make reload` adopts the key into `BAZARR_API_KEY`, and its `downloads` step gives Bazarr the login `ARR_USER` |
+| `make downloads` says an \*arr holds every declared indexer but one, which it refuses on its test | The \*arr tests an indexer by its latest releases in the \*arr's categories, and refuses one that gives none. Prowlarr offers it again at each sync, so it arrives once its feed holds one. LimeTorrents' never will for Radarr, Lidarr or Bookshelf: Prowlarr's definition files each of its latest releases but a series' under Other |
+| Radarr finds releases for a film and grabs none | Its quality profile is one Profilarr syncs, which asks a score only a release from a ranked group reaches, and refuses YTS's and a release naming no group. Radarr's Interactive Search shows each release's score. Give the film Radarr's own Any to take what it finds |
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
 | "Sign in with Authentik" returns to Jellyfin with an error | The provider's redirect URI is not exactly `https://media.${DOMAIN}/sso/OID/redirect/authentik`, or its slug is not `jellyfin`. `sudo ./scripts/jellyfin-sso.sh --check` says which half fails |
 | Authentik signs someone in but Jellyfin refuses them | They are in neither `JELLYFIN_SSO_USER_GROUP` nor `JELLYFIN_SSO_ADMIN_GROUP` in Authentik |
@@ -329,19 +403,24 @@ while Docker fails to start, and every twenty while it hangs.
 | The plugin's `/SSOViews/linking` page links or unlinks nothing | Jellyfin 12 refuses the header its client sends, `X-Emby-Authorization`. Remove a link through the API, as "Restoring the local administrator" does |
 | Jellyfin's log warns that an `sso-` user has an invalid or missing authentication provider | Intended: the account names the SSO plugin as its provider, which Jellyfin does not have, so its own login refuses every password for it. Authentik and Quick Connect still sign it in |
 | `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which. `auth.${DOMAIN}` may not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi), or nothing accepts a connection (the gateway is down). No answer may come within 10 seconds, because this VM's firewall drops the request when its exception for `172.30.1.96` is not loaded as `.env` renders it (`make firewall-check`), or because the gateway is slow. The certificate may not be trusted yet, or the gateway answers 502 to 504 while Authentik starts. A 404 means no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares. A 403 is the gateway refusing this VM's address. Otherwise an issuer names another `DOMAIN` |
-| Every Compose command, `make heal` and its timer included, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` predates Homarr. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
+| Every command that renders the stacks, `make up` and `make validate` among them, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` predates Homarr. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
 | `make dashboard` or `make smoke` says Homarr refuses `HOMARR_API_KEY` | The key was deleted in Homarr, or `.env` lost it, or a restore brought back a database made with another key: after a lost disk, the install made a new key for the empty database it found. Put back the key the database was made with, or empty `HOMARR_API_KEY` and run `make dashboard`: it resets `homarr-converge`'s password through Homarr's own CLI, on a one-off, and makes a new key |
 | Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
 | The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again. Its API key survives a new encryption key |
-| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing", or `docker compose up` stops with "bind source path does not exist: /etc/selfhost-media/qui_session_secret" | The `qui` profile is on and the host step has not run since: `make reload` writes it from `.env`, generating `QUI_SESSION_SECRET` first if `.env` lacks it, and recreates qui on it |
-| The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, and give qui qBittorrent's API key again in Settings, Instances: under another secret its stored key does not decrypt, and qui's sessions end |
+| `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/qui_session_secret, qui's session secret, is missing", or qui's journal says `statfs /etc/selfhost-media/qui_session_secret: no such file or directory` | The `qui` profile is on and the host step has not run since: `make reload` writes it from `.env`, generating `QUI_SESSION_SECRET` first if `.env` lacks it, and restarts qui on it |
+| The `env` step refuses because qui's database exists and `QUI_SESSION_SECRET` is empty | `.env` lost the secret. Put the old value back, or set a new one (`openssl rand -hex 32`), `make reload`, then `make downloads`, which gives qui qBittorrent's API key again: under another secret its stored key does not decrypt, and qui's sessions end |
 | `make smoke` says qui serves its setup page | qui started with no account, outside `make up`, `make restart`, `make update` and the `stack` step, which make it first. `./scripts/qui-account.sh` stops qui, makes `QUI_USER`'s with `QUI_PASSWORD`, and `make up` starts it again. If anyone opened the page first, the account is theirs: stop qui, move its `qui.db` aside and run the two again |
-| qui's password is lost | `docker exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
+| qui's password is lost | `sudo podman exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
 | qui's Settings, Logs, will not save a change | Intended: its configuration file is the repository's, read-only, and the stack file sets the level |
-| qui cannot reach qBittorrent | Its instance is not `http://qbittorrent:8080` with Authentication Type API Key and `QBITTORRENT_API_KEY`, or qBittorrent is down, or gluetun, which carries its name, is restarting |
-| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | It is a setting of the instance in qui, off until turned on: Settings, Instances. qui sees `/data/torrents` as qBittorrent does |
-| An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. Keep its Auto-cleanup off and its grace period at 1440 minutes, and read each preview before confirming it |
-| `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before Compose, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
+| qui cannot reach qBittorrent | `make downloads CHECK=1` names what in qui's instance differs from `downloads.yaml`, or that its test fails and why, and `make downloads` puts it back, a changed `QBITTORRENT_API_KEY` among it. Otherwise qBittorrent is down, or gluetun, which carries its name, is restarting |
+| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | Someone turned it off in Settings, Instances, which `make smoke` fails: `make downloads` turns it on again. qui sees `/data/torrents` as qBittorrent does |
+| An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. `make downloads` keeps its Auto-cleanup off and its grace period at 1440 minutes, and `make smoke` fails either changed. Read each preview before confirming it |
+| `make downloads` or `make smoke` notes that qui keeps its own password, not `QUI_PASSWORD` | qui's password was changed in qui, and `.env` holds the old one, so qui's instance is neither compared nor converged. Put the new one in `.env` as `QUI_PASSWORD`, then `make downloads` |
+| `qbit.${DOMAIN}` shows qBittorrent's own sign-in page, not qui | Intended while qui does not answer: the gateway's Traefik asks qui's `/health` every 10 seconds and sends `qbit.${DOMAIN}` to qBittorrent's WebUI until qui answers again, within seconds. qui's journal says why it stopped. With the `qui` profile off, qBittorrent's page is the one there is |
+| qui's sign-in through Authentik fails before Authentik's page, and qui's journal says `OIDC provider discovery failed` | qui could not read Authentik's discovery document, and tries again at the next sign-in. As for Homarr's above, with qui's `172.30.2.76` as the address the firewall must admit to the Pi's 443. While it fails, qui's password form is hidden: take `QUI_SSO_CLIENT_SECRET` out of `.env` and `make reload` to sign in with the password |
+| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`, or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| Authentik refuses someone who asks for qui | Intended: qui's client admits `gateway-admins` alone, as `qbit.${DOMAIN}`'s forward auth does |
+| `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before the units are installed, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
 | `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing. The line names which |
 | Homarr's check says its test of an integration failed and the service is down or not answering | That service is stopped or restarting, or, for one in gluetun's namespace, the namespace is being rebuilt after gluetun restarted (`make heal`). Nothing in Homarr differs. The check passes once it answers. A key it refuses is named as a difference instead, which `make dashboard` repairs: Jellyfin's too, which Homarr's own test cannot see, so the check also asks Jellyfin's `/System/Info` with it |
@@ -353,8 +432,8 @@ while Docker fails to start, and every twenty while it hangs.
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds by share limits of its own or its category's: its indexer's Seed Ratio, its autobrr action's Ratio limit, or a limit, an action of Enable super seeding or a time limit matched as all set in qBittorrent. With the ratio at 0, `make smoke` fails a public torrent that seeds so: stop it and clear the limit, an indexer's in Prowlarr. A private tracker's torrent is noted |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed. `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first. `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one. Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them, and Activity, Queue says why, or its download client has Remove Completed off |
-| `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `docker compose logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
-| `config-render` exited 1 | A template needs a token that is empty, usually Janitorr's. `docker compose logs config-render` names it |
+| `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `../tools/stack.sh . logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
+| `config-render` exited 1 | A template needs a token that is empty, usually Janitorr's. `../tools/stack.sh . logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`. Check that AdGuard answers there |
@@ -365,8 +444,8 @@ while Docker fails to start, and every twenty while it hangs.
 | Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not. `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
 | `make plugins`, `make reload` or `make smoke` says Jellyfin's plugins directory holds something | Jellyfin loads a plugin from every directory there, through a link too, and from an assembly anywhere in `configurations`, so nothing belongs there but the pinned plugins and Jellyfin's own `.jellyfin-plugin` and `configurations`. The line after the list names them. Nothing was removed. Another version of a pinned plugin, left from before its pin moved: `make sso` or `make plugins` installs the pin and removes it. Beside the pin, nothing here put it there. The SSO plugin while `JELLYFIN_SSO_CLIENT_SECRET` is empty still signs people in through the providers on its page, with nothing holding it to its pin: uninstall it under Dashboard > Plugins and restart Jellyfin, or put the secret back and `make sso`. A plugin from Jellyfin's catalogue: uninstall it the same way. Anything nobody installed was written as Jellyfin's account, by Jellyfin or something in its container: copy it somewhere only root reads before removing it, as the record of what that account did |
 | Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
-| `docker compose up` fails: `could not select device driver "nvidia"` | Docker has not picked up the NVIDIA Container Toolkit: `sudo systemctl restart docker` |
-| Containers lose all networking after firewall work | Something flushed the whole ruleset, Docker's tables with it. `systemctl restart docker`. `firewall.sh` never does that, and its drop-in stops `systemctl restart nftables` doing it |
+| Jellyfin's unit fails, its journal saying `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/etc/cdi/nvidia.yaml`, the card's spec for Podman, is missing: the host step has `nvidia-ctk` write it while `COMPOSE_FILE` names `compose.gpu-nvidia.yaml`, so `make reload`. After a driver upgrade the spec names the old driver's files, and `make reload` writes it again |
+| Containers lose all networking after firewall work | Something flushed the whole ruleset, netavark's table and the VM's own with it. `sudo systemctl restart nftables` loads the VM's table again, and `sudo podman network reload --all` netavark's, for every running container. `firewall.sh` never flushes, and its drop-in stops `systemctl restart nftables` doing it |
 
 ## Restoring the local administrator
 
@@ -448,8 +527,8 @@ in `/srv/docker/data/media/<app>/config` and mounted `/mnt/hdd1/media` at
 7. `make setup`, then `make smoke`.
 
 Two things from the old stack are gone on purpose: Dragonfly, because
-Dispatcharr's all-in-one image runs its own Redis, and Wizarr, whose
+Dispatcharr's all-in-one image runs its own cache, and Wizarr, whose
 invitations made local Jellyfin accounts outside Authentik. The gateway's
-`make invite` replaces it, and the old `wizarr` directory is not copied.
-The accounts it made are local, with no second factor: once their owners
-can sign in through Authentik, delete them in Jellyfin's Dashboard, Users.
+`make invite` replaces it, and the old `wizarr` directory is not copied. The
+accounts it made are local, with no second factor: once their owners can
+sign in through Authentik, delete them in Jellyfin's Dashboard, Users.

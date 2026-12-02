@@ -1,7 +1,9 @@
 SHELL := /bin/bash
-COMPOSE := docker compose
+# The stacks' units under root's Podman, through the estate's one tool for
+# them, which asks for sudo itself (../tools/stack.sh).
+STACK := ../tools/stack.sh .
 
-.PHONY: help setup packages validate up down restart logs ps smoke firewall failover schedule adguard \
+.PHONY: help setup purge reinstall packages validate up down restart logs ps smoke firewall failover schedule adguard \
         status pull update
 
 help:
@@ -10,16 +12,16 @@ help:
 setup: ## Install or resume the whole standby (scripts/setup.sh --list for steps)
 	@./scripts/setup.sh
 
-packages: ## Docker's engine and plugins at their pins, held, and Debian's packages at their floors
+packages: ## Podman and Debian's other packages at their floors
 	@./scripts/setup.sh --only packages
 
-validate: ## Pre-flight checks: variables, addresses, rendering, Compose, nftables, keepalived
+validate: ## Pre-flight checks: variables, addresses, rendering, the stacks, nftables, keepalived
 	@./scripts/validate.sh
 
 # Firewall before the stack, as setup.sh orders it. AdGuard's first start on a
 # fresh sb_adguard_conf volume serves its setup wizard, unauthenticated, to
-# anyone who reaches :3000, and without table inet standby Docker's own chains
-# admit the whole LAN there. A guard that cannot look: no passwordless sudo -
+# anyone who reaches :3000, and without table inet standby netavark's own chains
+# admit the whole LAN there. A guard that cannot look (no passwordless sudo)
 # refuses too. FORCE=1 overrides.
 FIREWALL_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  if [ "$$(id -u)" -eq 0 ]; then nft_q=nft; else nft_q="sudo -n nft"; fi; \
@@ -30,9 +32,9 @@ FIREWALL_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  fi; \
 	fi
 
-up: validate ## Start the containers (refuses without the firewall loaded; FORCE=1 overrides)
+up: validate ## Start the containers, and restart any whose settings changed (refuses without the firewall loaded; FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
-	$(COMPOSE) up -d
+	$(STACK) up
 
 # While this standby holds DNS_VIP it is the LAN's only resolver: the Pi 4 is
 # down, unhealthy or handed over, so there is nothing to fail over to. Stopping
@@ -57,18 +59,19 @@ VIP_GUARD = if [ "$(FORCE)" != 1 ]; then \
 
 down: ## Stop the containers, leaving volumes intact (refuses while holding DNS_VIP; FORCE=1 overrides)
 	@$(VIP_GUARD)
-	$(COMPOSE) down
+	$(STACK) down
 
 restart: ## Recreate the containers (refuses without the firewall, or while holding DNS_VIP; FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
 	@$(VIP_GUARD)
-	$(COMPOSE) up -d --force-recreate
+	$(STACK) install
+	$(STACK) restart
 
-logs: ## Follow logs for both containers
-	$(COMPOSE) logs -f --tail=100
+logs: ## Follow both containers' logs in the journal
+	@$(STACK) logs
 
-ps: ## Show container status and health
-	$(COMPOSE) ps
+ps: ## Show each unit's state and its container's, health included
+	@$(STACK) ps
 
 smoke: ## Prove the standby works and could take over now (sudo make smoke checks more)
 	@./scripts/smoke.sh
@@ -103,16 +106,26 @@ status: ## keepalived's state, whether this standby holds DNS_VIP, and the conta
 	  echo "DNS_VIP:     $$vip is not held here (the Pi 4 holds it while healthy)"; \
 	fi; \
 	echo; \
-	$(COMPOSE) ps
+	$(STACK) ps
 
 pull: ## Fetch the pinned images without applying them
-	$(COMPOSE) pull
+	$(STACK) pull
 
 # Pins move on the standby first, then on the gateway, while the Pi 4 holds
-# DNS_VIP (docs/07-standby.md in the gateway repository).
+# DNS_VIP (docs/07-standby.md in the gateway repository). A moved pin changes
+# its unit, which up restarts.
 update: ## Pull and apply the pinned images, then prune (refuses without the firewall, or while holding DNS_VIP; FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
 	@$(VIP_GUARD)
-	$(COMPOSE) pull
-	$(COMPOSE) up -d
-	docker image prune -f
+	$(STACK) pull
+	$(STACK) up
+	$(STACK) prune
+
+# The install removed and made again, as the gateway's make purge and make
+# reinstall do for the Pi (../tools/reinstall.sh). The Pi's sync then pushes
+# its settings here again.
+purge: ## Stop, then remove what the install made, keeping .env and the certificate in tls/ (YES=1)
+	@../tools/reinstall.sh . purge $(if $(filter 1,$(YES)),--yes)
+
+reinstall: ## Purge, then install again from nothing (YES=1)
+	@../tools/reinstall.sh . reinstall $(if $(filter 1,$(YES)),--yes)

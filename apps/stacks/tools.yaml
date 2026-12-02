@@ -5,8 +5,8 @@
 # browser to jsDelivr: BentoPDF is built here with the files its tools would
 # fetch from there (images/bentopdf), and IT-Tools reads its sources from
 # two settings files in this repository. What a browser still fetches for
-# them from elsewhere - fonts from Google, IT-Tools' address lookups and
-# currency rates - is the browser's own, and docs/03-services.md names it.
+# them from elsewhere (fonts from Google, IT-Tools' address lookups and
+# currency rates) is the browser's own, and docs/03-services.md names it.
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -45,9 +45,9 @@ services:
     # Upstream's self-hosted build, every tool and none of bentopdf.com's own
     # pages, rebuilt here so that its PDF engines, its OCR and its editor's
     # fonts come from this VM, not jsDelivr (images/bentopdf). The tag is the
-    # upstream release it is built from: move the two together. Compose never
-    # pulls it by this name: make build and setup's stack step take it from
-    # the estate's registry where CI built it from these files, or build it
+    # upstream release it is built from: move the two together. Nothing pulls
+    # it by this name: make build and setup's stack step take it from the
+    # estate's registry where CI built it from these files, or build it
     # (../tools/images.sh), in seconds when nothing changed.
     image: apps-bentopdf:2.8.12
     build:
@@ -74,9 +74,9 @@ services:
     # as root on an nginx of that year. Upstream's image with My IP's country
     # data served by IT-Tools itself, not jsDelivr (images/it-tools). Tagged
     # with the release images/it-tools/Dockerfile builds from: move the two
-    # together. Compose never pulls it by this name: make build and setup's
-    # stack step take it from the estate's registry where CI built it from
-    # these files, or build it (../tools/images.sh).
+    # together. Nothing pulls it by this name: make build and setup's stack
+    # step take it from the estate's registry where CI built it from these
+    # files, or build it (../tools/images.sh).
     image: apps-it-tools:2026.11.22
     build:
       context: ../images/it-tools

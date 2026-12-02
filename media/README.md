@@ -26,6 +26,9 @@ that the download side has no path to the internet but the tunnel.
 | FlareSolverr | `flaresolverr` | tunnel | none: Prowlarr's, on loopback |
 | Bazarr | `subtitles` | tunnel | `bazarr.${DOMAIN}`, chain-admin |
 | Lidarr | `music` | tunnel | `lidarr.${DOMAIN}`, chain-admin |
+| SABnzbd, the Usenet client | `usenet` | tunnel | `sabnzbd.${DOMAIN}`, chain-admin |
+| slskd, the Soulseek client | `soulseek` | tunnel | `slskd.${DOMAIN}`, chain-admin |
+| soularr, Lidarr's wanted albums from Soulseek | `soulseek` | none | none |
 | Bookshelf (Readarr's fork) | `books` | tunnel | `bookshelf.${DOMAIN}`, chain-admin |
 | autobrr | `autobrr` | tunnel | `autobrr.${DOMAIN}`, chain-admin |
 | Dispatcharr | `iptv` | tunnel | `iptv.${DOMAIN}`, chain-admin |
@@ -33,14 +36,15 @@ that the download side has no path to the internet but the tunnel.
 | Unpackerr, Decluttarr | `unpack`, `declutter` | none | none |
 | Janitorr | `janitorr` | none | none |
 | Profilarr | `profilarr` | direct, internet only | `profilarr.${DOMAIN}`, chain-admin |
-| qui, a web interface for qBittorrent | `qui` | none | `qui.${DOMAIN}`, chain-admin |
+| qui, qBittorrent's frontend | `qui` | Authentik on the Pi's 443 alone | `qbit.${DOMAIN}`, chain-admin, qBittorrent's own page while qui does not answer |
 | Tdarr | `tdarr` | direct, internet only | `tdarr.${DOMAIN}`, chain-admin |
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
 | Dozzle's agent, and its socket proxy | `logs` | none | none: the gateway's Dozzle dials it, at `logs.${DOMAIN}` |
 
-`COMPOSE_PROFILES` in `.env` chooses the optional ones. Compose reads it from
-there, so a plain `docker compose up -d` and `make up` start the same set.
+`COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
+unit for each service it enables, as Compose would have chosen them
+(`../tools/quadlet.py`), and stops and removes the units of the rest.
 
 ## How it fits together
 
@@ -96,9 +100,9 @@ Three properties carry the design, each enforced twice:
   "disabled for local addresses".
 - **What does not need the internet cannot reach it, and nothing reaches the
   LAN.** Five declared networks with pinned bridge names give four egress
-  classes: tunnel, internet-only, none and internal. A bridge Docker invents
-  for an undeclared network is dropped both ways, and Docker's default
-  `docker0`, for a container run by hand, is held to the internet. Proxmox
+  classes: tunnel, internet-only, none and internal. A bridge Podman makes
+  for an undeclared network is dropped both ways, and Podman's default
+  `podman0`, for a container run by hand, is held to the internet. Proxmox
   holds the VM itself to the same from outside it: `make proxmox-firewall`
   prints a firewall for the host to keep at the VM's network device, which
   root on the VM cannot rewrite, and `make smoke` proves the host enforces
@@ -135,12 +139,13 @@ docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
 ## Quick start
 
-On a Debian 13 VM prepared as docs/01-proxmox.md describes, with Docker Engine
-installed and the operator in the `docker` group:
+On a Debian 13 VM prepared as docs/01-proxmox.md describes, as an operator who
+can sudo: the packages step installs Podman, and the stacks run as root's
+systemd units ([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
-git clone --filter=blob:none --sparse https://github.com/Jadocee/selfhost-gateway.git /opt/selfhost
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set media tools   # this VM's directory, and the scripts hosts share
 cd /opt/selfhost/media
 cp .env.example .env && chmod 600 .env && $EDITOR .env
@@ -158,7 +163,7 @@ between them.
 ## Day to day
 
 ```bash
-make validate     # the gate: .env, rendering, firewall, Compose, invariants
+make validate     # the gate: .env, rendering, firewall, the stacks, invariants
 make up           # start what COMPOSE_PROFILES enables
 make reload       # apply a changed .env: host, firewall, seeds, containers
 make update       # pull the pinned images and recreate what changed

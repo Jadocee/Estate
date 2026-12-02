@@ -1,0 +1,89 @@
+#!/usr/sbin/nft -f
+
+# The stack's networks, inside the network namespace of the account it runs
+# as, where Podman makes their bridges and netavark its own table, and where
+# each container's own address is still its source. Each unit with a network
+# applies this file as its container starts (tools/quadlet.py,
+# ExecStartPost), since the namespace, every rule in it with it, goes with
+# the last container and comes back with the next. scripts/firewall.sh
+# installs it, rendered, at /etc/selfhost-personal/netns.nft, and applies it
+# at once while the namespace is there. The VM's own table holds the account
+# to the resolvers, the Pi's 443 and the internet as well, so each class is
+# enforced twice.
+
+table inet personal_netns
+delete table inet personal_netns
+
+table inet personal_netns {
+  set pi {
+    type ipv4_addr
+    elements = { ${PI_LAN_IP} }
+  }
+
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain forward {
+    # Ahead of netavark's own forward chain, so a drop here is final. What
+    # the Pi reaches arrives through the account's relay, from inside this
+    # namespace, so it is never forwarded here. A container that asks for a
+    # published port at VM_PERSONAL_HOST meets this namespace's own copy of
+    # that address, which pasta gives it, where nothing listens.
+    type filter hook forward priority filter - 10; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # No container on the two outward networks reaches its neighbour there.
+    # Podman has no option against it, so this is the lock, with
+    # br_netfilter, which host-prep.sh loads and the namespace inherits.
+    # Wallos's php-fpm answers FastCGI on 9000 to anything beside it, which
+    # is code execution for whoever can send it. The internal networks join
+    # an app to its own database or to the job that reads it, so on each the
+    # bridge's traffic to itself passes. Nothing crosses from one network to
+    # another.
+    iifname "pers-direct" oifname "pers-direct" counter drop comment "no container on pers-direct reaches another"
+    iifname "pers-ingress" oifname "pers-ingress" counter drop comment "no container on pers-ingress reaches another"
+    iifname "pers-apps" oifname "pers-apps" accept comment "the household job to Actual"
+    iifname "pers-folio" oifname "pers-folio" accept comment "Ghostfolio to its database and cache"
+    iifname "pers-people" oifname "pers-people" accept comment "Monica to its database"
+    iifname "pers-gym" oifname "pers-gym" accept comment "OpenGym's web container to its server"
+    iifname "pers-inbox" oifname "pers-inbox" accept comment "Inbox Zero to its database and bridge, the bridge to its cache, the relay to Inbox Zero"
+
+    # Direct egress is the internet and never the LAN: a compromised Wallos
+    # or linkding can reach no host in the house but the resolvers, and the
+    # Pi's 443 for Authentik from the three fixed addresses of the apps that
+    # sign in through it there, where each is one more LAN client, admitted
+    # only to the routes every LAN device already reaches. Each asks the
+    # resolvers itself, from its own address: no network here has a name
+    # service (scripts/lib.sh).
+    iifname "pers-direct" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
+    iifname "pers-direct" ip saddr { 172.29.1.11, 172.29.1.12, 172.29.1.13 } ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: linkding's, Wallos's and Ghostfolio's single sign-on"
+    iifname "pers-direct" ip daddr @private counter drop comment "direct egress is internet only"
+    iifname "pers-direct" accept comment "direct's egress, to the internet"
+
+    # Ingress starts nothing but three things, each from a fixed address:
+    # Actual's single sign-on, its code exchange with Authentik on the Pi's
+    # 443, and Monica's mail, the web container's invitations and password
+    # resets and the scheduler's reminders, sent by SMTP submission to a
+    # server on the internet, with the DNS that finds it, which each asks
+    # the resolvers itself, from its own address.
+    iifname "pers-ingress" ip saddr 172.29.2.10 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Actual's single sign-on"
+    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for Monica's mail server"
+    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr != @private tcp dport { 465, 587 } accept comment "Monica's mail: SMTP submission on the internet"
+
+    # Ingress's anything else, every internal network's way out, which
+    # Podman gives them none of besides, and anything from an undeclared
+    # bridge, Podman's own podman0 among them.
+    counter comment "everything else"
+  }
+}

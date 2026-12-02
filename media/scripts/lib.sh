@@ -19,6 +19,18 @@ load_env() {
   done < "${file}"
 }
 
+# The stacks run under root's Podman, each service a unit Quadlet makes from
+# the one tools/quadlet.py renders, its environment kept apart
+# (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by ../tools/podman.sh
+STACK_PROJECT=media STACK_ROOTLESS=0 STACK_ENV_DIR=/etc/selfhost-media/env
+# shellcheck source=../../tools/podman.sh
+source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
+  echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2
+  echo "  git -C ${ROOT}/.. sparse-checkout add tools" >&2
+  exit 1
+}
+
 # Every substitution goes through scripts/render.sh, so the host-side scripts
 # and the config-render container cannot drift apart on what a variable means.
 render_trees() {
@@ -39,14 +51,14 @@ firewall_values() {
   python3 - <<'FWPY'
 import ipaddress, os, re
 env, out = os.environ, []
-docker_range = ipaddress.ip_network("172.30.0.0/16")
+container_range = ipaddress.ip_network("172.30.0.0/16")
 def address(name, value, shown):
     try:
         a = ipaddress.IPv4Address(value)
     except ValueError:
         out.append(f"{shown} is not an IPv4 address")
         return
-    if a in docker_range:
+    if a in container_range:
         out.append(f"{name} {a} is inside 172.30.0.0/16, the stack's container networks")
     if not a.is_private:
         out.append(f"{name} {a} is not a private address")
@@ -60,7 +72,7 @@ for s in env.get("DNS_SERVERS", "").split(","):
 try:
     admin = ipaddress.IPv4Network(env.get("ADMIN_SUBNET", ""), strict=True)
     if admin.prefixlen < 24:
-        out.append(f"ADMIN_SUBNET {admin} is wider than a /24 - SSH would be open to most of the LAN")
+        out.append(f"ADMIN_SUBNET {admin} is wider than a /24: SSH would be open to most of the LAN")
 except ValueError:
     out.append(f"ADMIN_SUBNET={env.get('ADMIN_SUBNET', '')!r} is not an IPv4 network with its host bits clear")
 port = env.get("VPN_ENDPOINT_PORT", "")
@@ -132,6 +144,14 @@ require_root() {
 # shellcheck disable=SC2034  # read by backup.sh and backup-push.sh
 MEDIA_ARCHIVE='media-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].tar.gz'
 
+# restore.sh writes this when it moves CONFIG_ROOT aside and removes it once
+# the stack is back, its databases loaded. In between, the tree is half a
+# restore, and its archive would become the newest and, night by night,
+# prune the good ones, so backup.sh refuses while it stands and smoke.sh
+# names it. A restore that failed leaves it, and running it again finishes.
+# shellcheck disable=SC2034  # read by backup.sh, restore.sh and smoke.sh
+MEDIA_RESTORE_STATE=/var/lib/selfhost-media/restore-unfinished
+
 # One backup, drill or restore at a time, and what a run killed outright left
 # in BACKUP_DEST removed once the lock is held. Each makes its working files
 # there, a backup its .staging-* and media-*.tar.gz.partial and a drill or a
@@ -169,13 +189,23 @@ backup_lock() {
 # The declared networks: name | subnet | dynamic range | internal | bridge.
 #
 # The bridge name is pinned because the firewall accepts and drops container
-# traffic by interface name, and Docker's generated br-<hash> changes whenever
-# a network is recreated. The dynamic range leaves the bottom of each subnet
-# for fixed addresses, so no container Docker addresses itself can inherit
-# one: the firewall's Authentik exceptions are keyed on Jellyfin's
-# 172.30.1.96 and Homarr's 172.30.2.75. Names stay under 15 characters, the
-# kernel's limit. validate.sh compares this list with the stacks and with the
-# firewall template.
+# traffic by interface name, and Podman's own podman<n> follows the order
+# networks are made in. Bridge names stay under 15 characters, the kernel's
+# limit. The dynamic range leaves the bottom of each subnet for fixed
+# addresses, so no container Podman addresses itself can inherit one: the
+# firewall's Authentik exceptions are keyed on Jellyfin's 172.30.1.96 and
+# Homarr's 172.30.2.75, and each service on media_apps holds one there, the
+# address the stacks' extra_hosts give its name.
+#
+# None has a name service. Podman's, aardvark-dns, answers on an internal
+# network for its containers alone, and NXDOMAIN for any other name, which
+# ends the lookup for an app that also asks the internet's names, Jellyfin's
+# metadata among them. On any other network it asks upstream from the host,
+# where the firewall cannot tell which container asked. So each container
+# asks DNS_SERVERS from its own address, through the forward chain, as under
+# Docker, and finds its neighbours by the hosts lines stacks/vpn.yaml
+# explains. validate.sh compares this list with the stacks, with each network
+# Podman holds and with the firewall template.
 # shellcheck disable=SC2034  # read by every script that sources this file
 MEDIA_NETWORKS=(
   "media_vpn|172.30.0.0/24|172.30.0.128/25|false|media-vpn"
@@ -192,14 +222,14 @@ MEDIA_NETWORKS=(
 # compares this list with the namespace both ways, and smoke.sh fails one
 # running outside it.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
-MEDIA_TUNNELLED=(qbittorrent prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
+MEDIA_TUNNELLED=(qbittorrent sabnzbd slskd prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on. homarr.sh refuses a
 # declared entry whose profile is not here.
 # shellcheck disable=SC2034  # read by validate.sh and homarr.sh
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui"
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui usenet soulseek"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern. seed.sh says why. Here so that validate.sh, the gate, refuses
@@ -207,19 +237,23 @@ KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books aut
 # shellcheck disable=SC2034  # read by validate.sh and seed.sh
 QBT_USER_REFUSED='[,;="\\\x00-\x1f]|^[@\s]|\s$'
 
-# The trees every container expects to find. A bind-mount source that does not
-# exist is created by Docker as root, which the containers then cannot write.
+# The trees every container expects to find. Podman refuses a bind-mount
+# source that does not exist, so host-prep.sh makes each.
 media_dirs() {
   printf '%s\n' \
     "${DATA_ROOT}/torrents/tv" "${DATA_ROOT}/torrents/movies" \
     "${DATA_ROOT}/torrents/music" "${DATA_ROOT}/torrents/books" \
+    "${DATA_ROOT}/torrents/manual" \
+    "${DATA_ROOT}/usenet/incomplete" "${DATA_ROOT}/usenet/complete" \
+    "${DATA_ROOT}/soulseek/incomplete" "${DATA_ROOT}/soulseek/downloads" \
     "${DATA_ROOT}/media/tv" "${DATA_ROOT}/media/movies" \
     "${DATA_ROOT}/media/music" "${DATA_ROOT}/media/books" \
-    "${DATA_ROOT}/transcode"
+    "${DATA_ROOT}/transcode" "${DATA_ROOT}/recordings"
   local app
-  for app in gluetun qbittorrent prowlarr sonarr radarr lidarr bookshelf bazarr \
-             autobrr dispatcharr jellyfin seerr homarr profilarr qui decluttarr/logs \
-             janitorr/logs tdarr/server tdarr/configs tdarr/logs jellystat-db rendered; do
+  for app in gluetun qbittorrent sabnzbd slskd soularr prowlarr sonarr radarr lidarr \
+             bookshelf bazarr autobrr dispatcharr jellyfin seerr homarr profilarr qui \
+             decluttarr/logs janitorr/logs tdarr/server tdarr/configs tdarr/logs \
+             jellystat-db rendered; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }
@@ -235,10 +269,10 @@ profile_on() {
 jellyfin_wait_healthy() {
   local _
   for _ in $(seq 1 60); do
-    [[ "$(docker inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
+    [[ "$(pm inspect -f '{{.State.Health.Status}}' media-jellyfin 2>/dev/null)" == healthy ]] && return 0
     sleep 5
   done
-  echo "FAIL  media-jellyfin did not come back healthy within five minutes: docker compose logs jellyfin" >&2
+  echo "FAIL  media-jellyfin did not come back healthy within five minutes: ../tools/stack.sh . logs jellyfin" >&2
   return 1
 }
 
@@ -250,16 +284,36 @@ jellyfin_wait_healthy() {
 # file, to the size it had then and no more than 64 MiB. Jellyfin loads every
 # .dll in the tree, not only the plugin's own (PluginManager.cs,
 # TryGetPluginDlls), and reports the version the assembly itself declares.
+# Given a base, root's, the path below it is walked a directory at a time,
+# following no link either: a link in the middle, data or plugins replaced
+# by one, would have root read a tree Jellyfin does not load, and reads as
+# unreadable, so no pin matches it.
+#   plugin_assemblies <dir> [base]
 plugin_assemblies() {
-  python3 - "$1" <<'PY'
+  python3 - "$1" "${2:-}" <<'PY'
 import hashlib, os, stat, sys
 flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 def kind(mode):
     return {stat.S_IFDIR: b"d", stat.S_IFCHR: b"c", stat.S_IFBLK: b"b", stat.S_IFIFO: b"p",
             stat.S_IFSOCK: b"s", stat.S_IFREG: b"f"}.get(stat.S_IFMT(mode), b"U")
+def walk_down(path, base):
+    rel = os.path.relpath(path, base)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        raise OSError("outside its base")
+    fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    for part in ([] if rel == os.curdir else rel.split(os.sep)):
+        try:
+            down = os.open(part, flags | os.O_DIRECTORY, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = down
+    return fd
 listed, summed = [], []
 try:
-    todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
+    if sys.argv[2]:
+        todo = [(walk_down(sys.argv[1], sys.argv[2]), b".")]
+    else:
+        todo = [(os.open(sys.argv[1], flags | os.O_DIRECTORY), b".")]
 except OSError:
     todo, listed = [], [b"? . "]
 while todo:
@@ -317,16 +371,35 @@ PY
 #   jellyfin_plugin <check|converge> <plugins dir> <name> <version> <sha256> <url> <dll> <assemblies sha256>
 jellyfin_plugin() {
   local mode="$1" plugins="$2" name="$3" version="$4" sha256="$5" url="$6" dll="$7" assemblies="$8"
-  local dir="${plugins}/${name}_${version}" tmp got other=""
-  if [[ -f "${dir}/${dll}" && ! -L "${dir}" ]]; then
-    if [[ "$(plugin_assemblies "${dir}")" == "${assemblies}" ]]; then
+  local dir="${plugins}/${name}_${version}" tmp got other="" base="" at part link=""
+  local -a parts=()
+  # Below CONFIG_ROOT, Jellyfin's account owns every directory on the way,
+  # and could make one a link: each is looked at, none followed.
+  if [[ "${dir}" == "${CONFIG_ROOT%/}"/* ]]; then
+    base="${CONFIG_ROOT%/}"
+    at="${base}"
+    IFS=/ read -ra parts <<< "${dir#"${base}"/}"
+    for part in "${parts[@]}"; do
+      at+="/${part}"
+      if [[ -L "${at}" ]]; then link="${at}"; break; fi
+    done
+  elif [[ -L "${dir}" ]]; then
+    link="${dir}"
+  fi
+  if [[ -n "${link}" ]]; then
+    echo "FAIL  ${link} is a link, which Jellyfin's account could point at a tree Jellyfin does not load: nothing under it" \
+         "was read or installed. Make it a directory again, then sudo ./scripts/${0##*/}"
+    return 1
+  fi
+  if [[ -f "${dir}/${dll}" ]]; then
+    if [[ "$(plugin_assemblies "${dir}" "${base}")" == "${assemblies}" ]]; then
       echo "OK    the ${name} plugin ${version} is installed, its assemblies the pinned build's"
       return 0
     fi
     other="its assemblies are not the pinned build's"
   fi
   if [[ "${mode}" == check ]]; then
-    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed} - sudo ./scripts/${0##*/}"
+    echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed}: sudo ./scripts/${0##*/}"
     return 1
   fi
   [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}; installing it again"

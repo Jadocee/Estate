@@ -156,23 +156,25 @@ table inet gateway {
 
     tcp flags syn tcp option maxseg size set rt mtu comment "clamp MSS, prevents VPN stalls on PPPoE links"
 
-    # Docker DNATs a port published on 127.0.0.1, the LAPI's 808, for a packet
-    # addressed to it from any interface, before the routing decision. A host
-    # that sends 127.0.0.1:808 to this Pi therefore arrives here DNAT'd to the
-    # LAPI, past every `ct status dnat` below, and only Docker's raw drop, which
-    # can be turned off, stood in its way (AGENTS.md §7.21). The host's own
-    # connections to it never pass this chain.
+    # netavark DNATs a port published on 127.0.0.1, the LAPI's 8080, for a
+    # packet addressed to it from any interface, before the routing decision. A
+    # host that sends 127.0.0.1:8080 to this Pi therefore arrives here DNAT'd to
+    # the LAPI, past every `ct status dnat` below, and this rule is what stands
+    # in its way: Docker kept a raw drop of its own for it, and netavark keeps
+    # none (AGENTS.md §7.21). The host's own connections to it never pass this
+    # chain.
     ct original ip daddr 127.0.0.0/8 drop comment "a loopback publish is the host's alone"
 
-    # AdGuard, Traefik and Squid are containers with published ports, so Docker
-    # DNATs their traffic in prerouting. By the time a packet arrives here its
-    # destination is the container address and it is being FORWARDED: it never
-    # reaches the input chain. The DMZ's three permitted services are therefore
-    # granted here. The input chain's DMZ rules cover only host-namespace
-    # services, of which wg-easy's UI is the one that matters. `ct status dnat`
-    # tells a published port from a packet routed at a container's own address,
-    # which reaches AdGuard and Traefik there wherever Docker's raw drop is off,
-    # and under gateway mode nat-unprotected Unbound too, around AdGuard.
+    # AdGuard, Traefik and Squid are containers with published ports, so
+    # netavark DNATs their traffic in prerouting. By the time a packet arrives
+    # here its destination is the container address and it is being FORWARDED:
+    # it never reaches the input chain. The DMZ's three permitted services are
+    # therefore granted here. The input chain's DMZ rules cover only
+    # host-namespace services, of which wg-easy's UI is the one that matters.
+    # `ct status dnat` tells a published port from a packet routed at a
+    # container's own address, which this chain drops: netavark accepts only
+    # replies into its networks, and Unbound, around AdGuard, would be one such
+    # address.
     iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat udp dport 53 accept comment "DMZ resolves via AdGuard"
     iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport 53 accept
     iifname "${DMZ_IF}" ip daddr @docker_nets ct status dnat tcp dport { 80, 443 } accept comment "DMZ reaches Traefik only"
@@ -193,24 +195,23 @@ table inet gateway {
     iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } ip daddr 100.64.0.0/10 drop comment "nor its WAN side under CGNAT"
 
     # gw_ddns holds the DDNS updater alone, and it needs two things: Cloudflare
-    # over HTTPS, and DNS, which Docker's embedded resolver forwards from inside
-    # the container's namespace to the resolvers host-prep.sh sets, so through
-    # here (moby docker-v29.8.1 daemon/libnetwork/resolver.go L483-L499). It
-    # holds a token that edits WG_HOST's zone, and reaches nothing else: no
-    # private address, no other port. Above the wg0 and bridge accepts, which
-    # would admit what these drop.
+    # over HTTPS, and DNS, which it asks of the public resolvers host-prep.sh
+    # gives the containers, from its own address, so through here: no network
+    # has a name service to ask for it. It holds a token that edits WG_HOST's
+    # zone, and reaches nothing else: no private address, no other port. Above
+    # the wg0 and bridge accepts, which would admit what these drop.
     iifname "gw-ddns" ip daddr { 10.0.0.0/8, 100.64.0.0/10, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop comment "the DDNS updater reaches no private address"
     iifname "gw-ddns" oifname "${LAN_IF}" tcp dport 443 accept comment "the DDNS updater asks Cloudflare"
-    iifname "gw-ddns" oifname "${LAN_IF}" meta l4proto { tcp, udp } th dport 53 accept comment "and resolves through Docker's DNS"
+    iifname "gw-ddns" oifname "${LAN_IF}" meta l4proto { tcp, udp } th dport 53 accept comment "and resolves through the public resolvers"
     iifname "gw-ddns" drop comment "and does nothing else"
 
     # gw_dozzle holds Dozzle alone, for one thing: dialling its agents and
-    # remote hosts on the VMs, an agent on 7007 and a remote Docker API on
-    # 2375, each named in .env by the VM's address written out, so it needs no
-    # DNS either (docs/03-security.md, "Dozzle's network"). Dozzle asks no one
-    # to sign in, and with the internet it would link Dozzle Cloud for whoever
-    # reached it, or send its notifications anywhere. Above the wg0 and bridge
-    # accepts, which would admit what these drop.
+    # remote hosts on the VMs, an agent on 7007 and a remote Docker-compatible
+    # API on 2375, each named in .env by the VM's address written out, so it
+    # needs no DNS either (docs/03-security.md, "Dozzle's network"). Dozzle asks
+    # no one to sign in, and with the internet it would link Dozzle Cloud for
+    # whoever reached it, or send its notifications anywhere. Above the wg0 and
+    # bridge accepts, which would admit what these drop.
     iifname "gw-dozzle" oifname "${LAN_IF}" ip daddr @vm_hosts tcp dport { 7007, 2375 } accept comment "Dozzle dials its agents and remote hosts on the VMs"
     iifname "gw-dozzle" drop comment "and does nothing else"
 
@@ -262,39 +263,63 @@ table inet gateway {
     # internet past everything Traefik applies. Peers arrive on wg0 above.
     iifname "${LAN_IF}" oifname "${DMZ_IF}" ip saddr @lan_nets accept comment "LAN administers the DMZ"
 
-    # Named, not `br-*`. The wildcard also matched any bridge Docker happened to
-    # create: another Compose project's default network, a hand-made one, and
-    # handed its containers the same forwarded-traffic trust as the gateway's
-    # own. host-prep.sh pins these eight names and validate.sh fails if the two
-    # lists drift apart. Adding a network is now a deliberate act in both places.
+    # Named, not `podman*`. A wildcard would also match any bridge Podman makes:
+    # its own default network, a hand-made one, and hand its containers the
+    # same forwarded-traffic trust as the gateway's own. host-prep.sh pins
+    # these eight names and validate.sh fails if the two lists drift apart.
+    # Adding a network is a deliberate act in both places.
     #
-    # All eight, including the `internal` ones: container-to-container traffic
-    # on one bridge still traverses this chain with iifname == oifname, so
-    # leaving gw-identity out would cut Authentik off from its own database, and
-    # gw-logs Traefik off from Dozzle. gw-ddns and gw-dozzle meet their own
-    # drops above first, so here they gain nothing.
+    # Into a bridge from anywhere else, only what netavark DNAT'd from a
+    # published port. The rest was routed at a container's own address: by a
+    # LAN host with a route to DOCKER_SUBNET via this Pi, say. netavark accepts
+    # only replies into its networks, and this chain's policy drops the rest.
+    # The DDNS updater and Dozzle publish none, so from outside the bridges
+    # nothing reaches them. Spell the test `ct status dnat` and nothing else:
+    # with `!=`, `==` or braces nft compares the whole status word, which on a
+    # DNAT'd flow holds other bits besides, so `!= dnat` matches it and
+    # `== dnat` never does. A container reaches a published port on another
+    # network too, as any LAN host does, through the Pi's address.
     #
-    # Into a bridge from anywhere else, only what Docker DNAT'd from a published
-    # port. The rest was routed at a container's own address: by a LAN host
-    # with a route to DOCKER_SUBNET via this Pi, say. Docker drops that itself on
-    # the internal networks in every configuration, and on the other five for
-    # an unpublished port unless gateway mode is nat-unprotected, but a
-    # published port, the LAPI's 8080 included, is stopped there only by its
-    # raw drop, which can be turned off (AGENTS.md §7.21). The DDNS updater
-    # and Dozzle publish none, so from outside the bridges nothing reaches
-    # them. Spell the test `ct status dnat` and nothing else: with `!=`, `==`
-    # or braces nft compares the whole status word, which on a DNAT'd flow
-    # holds other bits besides, so `!= dnat` matches it and `== dnat` never
-    # does.
-    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } accept comment "container egress and same-bridge traffic"
+    # But not from an internal network. Its bridge has an address, its
+    # gateway, which Podman would leave off (tools/podman.sh says why it is
+    # given one), and a packet from one of its containers to that address is
+    # DNAT'd as any to a published port is: Traefik's 80 and 443 publish on
+    # every address. netavark sets an internal bridge's forwarding to 0 each
+    # time a container joins it, so the kernel forwards nothing that arrives
+    # on one, until ip_forward goes from 0 to 1, which sets every interface's
+    # to 1 (both observed). This holds whatever that sysctl says, as Docker's
+    # DOCKER-INTERNAL chain did. Ahead of the accept, or it never matches.
+    iifname { "gw-identity", "gw-socket", "gw-logs" } ct status dnat drop comment "an internal network reaches no published port, not even at its bridge's address"
     oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } ct status dnat accept comment "published ports, DNAT'd in prerouting"
-    # docker0 stays: an ad-hoc `docker run` for troubleshooting lands there, and
-    # unlike `br-*` it is one named interface rather than a pattern. Nothing in
-    # this deployment uses it: backup.sh and restore.sh mount volumes and need
-    # no network, so it can be removed if that trade is ever worth making.
-    # Into it, as into the eight, only a published port.
-    iifname "docker0" accept
-    oifname "docker0" ct status dnat accept
+    oifname "podman0" ct status dnat accept
+    #
+    # Between two networks, nothing else. Docker's isolation chains kept one
+    # network from the next, and netavark keeps none: a container on one
+    # would otherwise reach every container on another by its address, round
+    # what the networks were split to keep apart. Into podman0 as well, where
+    # an ad hoc podman run lands, and out of it.
+    iifname "gw-edge" oifname { "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_edge reaches no other network"
+    iifname "gw-dns" oifname { "gw-edge", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_dns reaches no other network"
+    iifname "gw-identity" oifname { "gw-edge", "gw-dns", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_identity reaches no other network"
+    iifname "gw-socket" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_socket reaches no other network"
+    iifname "gw-security" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-ddns", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_security reaches no other network"
+    iifname "gw-ddns" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-logs", "gw-dozzle", "podman0" } drop comment "gw_ddns reaches no other network"
+    iifname "gw-logs" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-dozzle", "podman0" } drop comment "gw_logs reaches no other network"
+    iifname "gw-dozzle" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "podman0" } drop comment "gw_dozzle reaches no other network"
+    iifname "podman0" oifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } drop comment "podman0 reaches no network of the gateway's"
+    #
+    # All eight, including the internal ones: where br_netfilter is loaded,
+    # container-to-container traffic on one bridge traverses this chain with
+    # iifname == oifname, so leaving gw-identity out would cut Authentik off
+    # from its own database, and gw-logs Traefik off from Dozzle. gw-ddns and
+    # gw-dozzle meet their own drops above first, so here they gain nothing.
+    iifname { "gw-edge", "gw-dns", "gw-identity", "gw-socket", "gw-security", "gw-ddns", "gw-logs", "gw-dozzle" } accept comment "container egress and same-bridge traffic"
+    # podman0 stays: an ad-hoc `podman run` for troubleshooting lands there,
+    # and it is one named interface rather than a pattern. Nothing in this
+    # deployment uses it: backup.sh and restore.sh mount volumes and need no
+    # network, so it can be removed if that trade is ever worth making. Into
+    # it, as into the eight, only a published port, above.
+    iifname "podman0" accept
 
     limit rate 5/minute log prefix "nft-forward-drop " level info
     counter comment "dropped-forward"

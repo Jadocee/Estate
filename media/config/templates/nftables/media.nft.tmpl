@@ -1,8 +1,8 @@
 #!/usr/sbin/nft -f
 
-# Replaces its own table and nothing else. Docker keeps its rules in tables of
-# its own, which `nft flush ruleset` would empty too, so this file is applied
-# only by scripts/firewall.sh.
+# Replaces its own table and nothing else. Podman's netavark keeps its rules
+# in a table of its own, inet netavark, which `nft flush ruleset` would empty
+# too, so this file is applied only by scripts/firewall.sh.
 
 table inet media
 delete table inet media
@@ -53,9 +53,10 @@ table inet media {
     udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
 
     # Host services only. A published container port never arrives here:
-    # Docker DNATs it in prerouting, so it is forwarded, and the forward chain
-    # is where the stack's own ports are guarded. Containers reach no host
-    # service either. Nothing in the stack needs one.
+    # netavark DNATs it in prerouting, so it is forwarded, and the forward
+    # chain is where the stack's own ports are guarded. Containers reach no
+    # host service either, host.containers.internal included. Nothing in the
+    # stack needs one.
     iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
 
     limit rate 5/minute log prefix "media-input-drop " level info
@@ -63,9 +64,9 @@ table inet media {
   }
 
   chain forward {
-    # Ahead of Docker's own rules, so a drop here is final and an accept only
-    # hands the packet on to them: this table narrows what Docker allows and
-    # never widens it.
+    # Ahead of netavark's own rules, so a drop here is final and an accept
+    # only hands the packet on to them: this table narrows what netavark
+    # allows and never widens it.
     type filter hook forward priority filter - 10; policy accept;
 
     ct state established,related accept
@@ -82,17 +83,22 @@ table inet media {
     iifname "${LAN_IF}" counter drop comment "nothing else from the LAN reaches a container"
     # A container that opens a published port at the VM's own address is
     # DNAT'd and forwarded like the Pi's connection, from its own bridge to
-    # the app's, and Docker accepts that from any bridge: it would reach the
-    # app without the gateway's forward authentication. The Pi's connections
-    # were accepted above and the rest of the LAN's dropped, so a DNAT'd
-    # packet that is still here is a container's, docker0's included. No
-    # service needs one: each reaches another by its name on media_apps, or
-    # on loopback in gluetun's namespace (docs/03-services.md).
+    # the app's, and netavark accepts that from any bridge: it would reach
+    # the app without the gateway's forward authentication. The Pi's
+    # connections were accepted above and the rest of the LAN's dropped, so a
+    # DNAT'd packet that is still here is a container's, podman0's included.
+    # No service needs one: each reaches another by its name on media_apps,
+    # or on loopback in gluetun's namespace (docs/03-services.md).
     ct status dnat counter drop comment "no container reaches a published port"
 
-    # Out of the stack, per bridge. The VPN bridge carries the tunnel and
-    # nothing else: gluetun's firewall is the first kill switch, and this is a
-    # second one, outside the container that holds NET_ADMIN.
+    # Out of the stack, per bridge. Each reaches the LAN interface as its
+    # rules here allow, and no other network: Docker's isolation chains kept
+    # one network from the next, and netavark keeps none, so each bridge's
+    # last rule drops the rest. Two containers on one bridge pass this hook
+    # only where br_netfilter is loaded, and are spared, but on media-vpn,
+    # where gluetun has no neighbour. The VPN bridge carries the tunnel and
+    # nothing else: gluetun's firewall is the first kill switch, and this is
+    # a second one, outside the container that holds NET_ADMIN.
     iifname "media-vpn" oifname "${LAN_IF}" ip daddr != @private udp dport ${VPN_ENDPOINT_PORT} accept comment "the WireGuard tunnel"
     iifname "media-vpn" counter drop comment "nothing else leaves the VPN bridge"
 
@@ -103,28 +109,33 @@ table inet media {
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
     iifname "media-direct" oifname "${LAN_IF}" ip saddr 172.30.1.96 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Jellyfin's single sign-on"
     iifname "media-direct" oifname "${LAN_IF}" ip daddr @private counter drop comment "direct egress is internet only"
+    iifname "media-direct" oifname != { "${LAN_IF}", "media-direct" } counter drop comment "media_direct reaches no other network"
 
-    # Ingress starts nothing but Homarr's single sign-on: its code exchange
-    # with Authentik on the Pi's 443, where it is one more LAN client, as
-    # Jellyfin is from media_direct.
+    # Ingress starts nothing but Homarr's and qui's single sign-on: each one's
+    # code exchange with Authentik on the Pi's 443, where it is one more LAN
+    # client, as Jellyfin is from media_direct.
     iifname "media-ingress" oifname "${LAN_IF}" ip saddr 172.30.2.75 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Homarr's single sign-on"
+    iifname "media-ingress" oifname "${LAN_IF}" ip saddr 172.30.2.76 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: qui's single sign-on"
     iifname "media-ingress" oifname "${LAN_IF}" counter drop comment "ingress answers the Pi and starts nothing else"
+    iifname "media-ingress" oifname != "media-ingress" counter drop comment "media_ingress reaches no other network"
     iifname { "media-apps", "media-db" } oifname "${LAN_IF}" counter drop comment "internal networks have no way out"
+    iifname "media-apps" oifname != "media-apps" counter drop comment "media_apps reaches no other network"
+    iifname "media-db" oifname != "media-db" counter drop comment "media_db reaches no other network"
 
-    # docker0, Docker's default bridge, carries an ad hoc docker run, for
-    # troubleshooting. Nothing in the stack runs there. It is held to
-    # media_direct's rule: DNS to DNS_SERVERS, then the internet and never
-    # home, and no container. Accepted whole, as it was, a container started
-    # by hand reached every host in the house, with Proxmox's firewall the
+    # podman0, the bridge of Podman's default network, carries an ad hoc
+    # podman run, for troubleshooting. Nothing in the stack runs there. It is
+    # held to media_direct's rule: DNS to DNS_SERVERS, then the internet and
+    # never home, and no container. Accepted whole, a container started by
+    # hand would reach every host in the house, with Proxmox's firewall the
     # one thing in its way.
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi, for docker0"
-    iifname "docker0" oifname "${LAN_IF}" ip daddr @private counter drop comment "docker0 reaches the internet, never the LAN"
-    iifname "docker0" oifname "${LAN_IF}" accept comment "an ad hoc docker run, for troubleshooting, to the internet"
-    iifname "docker0" counter drop comment "docker0 reaches no container"
+    iifname "podman0" oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi, for podman0"
+    iifname "podman0" oifname "${LAN_IF}" ip daddr @private counter drop comment "podman0 reaches the internet, never the LAN"
+    iifname "podman0" oifname "${LAN_IF}" accept comment "an ad hoc podman run, for troubleshooting, to the internet"
+    iifname "podman0" counter drop comment "podman0 reaches no container"
 
-    # Named, not br-*. A bridge Docker made for an undeclared network: a
-    # Compose default network, a hand-made one: sends nothing, and neither it
-    # nor docker0 receives anything new but the Pi's, accepted above.
+    # Named, not podman<n>. A bridge Podman made for an undeclared network, a
+    # hand-made one, sends nothing, and neither it nor podman0 receives
+    # anything new but the Pi's, accepted above.
     iifname != { "${LAN_IF}", "media-vpn", "media-direct", "media-ingress", "media-apps", "media-db" } counter drop comment "an undeclared bridge"
     oifname != { "${LAN_IF}", "media-vpn", "media-direct", "media-ingress", "media-apps", "media-db" } counter drop comment "an undeclared bridge"
   }

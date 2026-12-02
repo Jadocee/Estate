@@ -1,7 +1,7 @@
 # Renovate, the one service this VM runs, as a job rather than a daemon: once
 # a week renovate-run.timer starts it through scripts/run.sh, and `make run`
-# starts that same unit by hand. Its profile keeps every `docker compose up`
-# from starting it, run.sh hands it its token for the length of one run, and
+# starts that same unit by hand. Its profile keeps it out of every unit the
+# stacks render to, run.sh hands it its token for the length of one run, and
 # the container is removed when the run ends. The GitHub workflow's manual
 # fallback runs this same file through the same script
 # (../.github/workflows/renovate.yml), so the two cannot drift apart.
@@ -10,14 +10,15 @@ name: renovate
 services:
   renovate:
     # Moved by Renovate itself, like any other pin here, through
-    # renovate.json5's Compose manager.
-    image: ghcr.io/renovatebot/renovate:45.3.0@sha256:3960dd8e8f432e7beebd2d34afd35600e66a8a4b7c968a10c033dfaf432484a6
+    # renovate.json5's docker-compose manager, which reads this file.
+    image: ghcr.io/renovatebot/renovate:45.4.0@sha256:fee4fdbe137e25cfaa5f4a53f6be4869afae9fd6e32dc94c8855554d8f020f89
     profiles: [job]
     init: true
-    # Docker's default bridge, which the firewall lets reach the resolvers'
-    # 53 and HTTPS on the internet, and nothing at home
+    # Rootless Podman's own network, pasta: no bridge on the VM, and every
+    # connection the account's own, which the firewall lets reach the
+    # resolvers' 53 and HTTPS on the internet, and nothing at home
     # (config/templates/nftables/renovate.nft.tmpl).
-    network_mode: bridge
+    network_mode: pasta
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -32,7 +33,7 @@ services:
       RENOVATE_ONBOARDING: "false"
       RENOVATE_REQUIRE_CONFIG: required
       # The three tasks renovate.json5 runs after a move, and nothing else.
-      RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|sync-compose|facts --write)$$"]'
+      RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|facts --write)$$"]'
       LOG_LEVEL: ${RENOVATE_LOG_LEVEL:-info}
       TZ: ${TZ:-UTC}
     volumes:
@@ -46,9 +47,10 @@ services:
       # and a run killed partway, or a VM that loses power, takes it with
       # the container rather than leaving the token on the disk. A blobless
       # clone of dev, as Renovate makes one, was 12 MiB on 2026-11-19. Its
-      # mode is given: left out, the tmpfs takes the mode of the root-owned
-      # mountpoint Docker leaves in the volume, and every run after the first
-      # is refused its clone (docs/records.md, item 2).
+      # mode is given: left out, the tmpfs took the mode of the root-owned
+      # mountpoint Docker left in the volume, and every run after the first
+      # was refused its clone (docs/records.md, item 2), as a mountpoint
+      # Podman leaves would refuse it.
       - type: tmpfs
         target: /tmp/renovate/repos
         tmpfs:

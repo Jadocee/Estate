@@ -44,20 +44,20 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
-# --- .env as Compose and the scripts both read it -----------------------------
-# Compose reads more than KEY=value, and load_env reads nothing else. A quoted
-# value, whitespace around it or around '=', a ' #' comment, a carriage return
-# or an 'export' is one value in every container and another, or none, in
-# every script: the gateway's validate.sh makes the same check for the same
-# reason. '$' is refused outright: Compose interpolates it and load_env does
-# not.
+# --- .env as the stacks and the scripts both read it --------------------------
+# The stacks read .env as Compose did (tools/quadlet.py), more than KEY=value,
+# and load_env reads nothing else. A quoted value, whitespace around it or
+# around '=', a ' #' comment, a carriage return or an 'export' is one value in
+# every container and another, or none, in every script: the gateway's
+# validate.sh makes the same check for the same reason. '$' is refused
+# outright: the stacks interpolate it and load_env does not.
 envsyntax="$(python3 -I - .env <<'ENVPY'
 import re, sys
 out = []
 for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     line = raw.rstrip("\n")
     if line.endswith("\r"):
-        out.append("line %d ends in a carriage return (CRLF): Compose drops it, the scripts keep it" % n)
+        out.append("line %d ends in a carriage return (CRLF): the stacks drop it, the scripts keep it" % n)
         line = line[:-1]
     if re.match(r"\s*(#|$)", line):
         continue
@@ -69,24 +69,24 @@ for n, raw in enumerate(open(sys.argv[1], newline=""), 1):
     skipped = [why for wrong, why in ((lead, "is indented"), (export, "starts with 'export'"),
                                       (gap, "has a space before '='")) if wrong]
     if skipped:
-        out.append("%s (line %d) %s: Compose reads it, the scripts skip the line" % (key, n, " and ".join(skipped)))
+        out.append("%s (line %d) %s: the stacks read it, the scripts skip the line" % (key, n, " and ".join(skipped)))
     elif value[:1] in ('"', "'"):
-        out.append("%s (line %d) is quoted: Compose strips the quotes, the scripts keep them" % (key, n))
+        out.append("%s (line %d) is quoted: the stacks strip the quotes, the scripts keep them" % (key, n))
     elif value != value.strip():
-        out.append("%s (line %d) has whitespace around its value: Compose trims it, the scripts keep it" % (key, n))
+        out.append("%s (line %d) has whitespace around its value: the stacks trim it, the scripts keep it" % (key, n))
     elif " #" in value:
-        out.append("%s (line %d) has ' #' in it: Compose reads the rest as a comment, the scripts as the value" % (key, n))
+        out.append("%s (line %d) has ' #' in it: the stacks read the rest as a comment, the scripts as the value" % (key, n))
     elif "$" in value:
-        out.append("%s (line %d) contains '$': Compose interpolates it, the scripts do not" % (key, n))
+        out.append("%s (line %d) contains '$': the stacks interpolate it, the scripts do not" % (key, n))
 print("\n".join(out) if out else "CLEAN")
 ENVPY
 )" || envsyntax=STOPPED
 if [[ "${envsyntax}" == CLEAN ]]; then
-  pass ".env is plain KEY=value throughout, so Compose and the scripts read the same values"
+  pass ".env is plain KEY=value throughout, so the stacks and the scripts read the same values"
 elif [[ "${envsyntax}" == STOPPED ]]; then
   bad "the check of .env's lines stopped on the error above, so they were NOT checked"
 else
-  bad ".env has lines Compose and the scripts read differently: write each as KEY=value, unquoted:"
+  bad ".env has lines the stacks and the scripts read differently: write each as KEY=value, unquoted:"
   printf '%s\n' "${envsyntax}" | sed 's/^/      /'
 fi
 
@@ -100,9 +100,9 @@ fi
 
 # --- the values themselves ------------------------------------------------------
 fw_values="$(firewall_values)" ||
-  fw_values="firewall_values in scripts/lib.sh did not run - LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
-values="$(FIREWALL_VALUES="${fw_values}" RENOVATE_BRIDGE_RANGE="${RENOVATE_BRIDGE_RANGE}" \
-          RENOVATE_TOKEN_FORM="${RENOVATE_TOKEN_FORM}" python3 -I - .env .env.example <<'VALUES'
+  fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
+values="$(FIREWALL_VALUES="${fw_values}" RENOVATE_TOKEN_FORM="${RENOVATE_TOKEN_FORM}" \
+          python3 -I - .env .env.example <<'VALUES'
 import ipaddress, os, re, sys
 
 env = {}
@@ -119,11 +119,6 @@ for k in required:
     if not env.get(k):
         fail(f"{k} is empty or missing")
 
-tz = env.get("TZ", "")
-if tz and not os.path.isfile(os.path.join("/usr/share/zoneinfo", tz)):
-    note(f"TZ={tz} is not a zone in this host's /usr/share/zoneinfo")
-
-bridge = ipaddress.ip_network(os.environ["RENOVATE_BRIDGE_RANGE"])
 try:
     vm = ipaddress.IPv4Address(env.get("VM_RENOVATE_HOST", ""))
 except ValueError:
@@ -131,8 +126,6 @@ except ValueError:
 else:
     if not vm.is_private or vm.is_unspecified or vm.is_loopback or vm.is_link_local or vm.is_reserved:
         fail(f"VM_RENOVATE_HOST {vm} is not a LAN host's private address")
-    if vm in bridge:
-        fail(f"VM_RENOVATE_HOST {vm} is inside {bridge}, Docker's default bridge on this VM")
     if str(vm) == env.get("PI_LAN_IP"):
         fail("VM_RENOVATE_HOST is the Pi's address")
     if str(vm) in [s.strip() for s in env.get("DNS_SERVERS", "").split(",")]:
@@ -222,90 +215,172 @@ fi
 # on Debian 13, else root, or passwordless sudo, each in an empty network
 # namespace, as the apps VM's validate.sh checks its own.
 nft_file="${work}/real/nftables/renovate.nft"
+: > "${work}/nft.json"
 if [[ ! -f "${nft_file}" ]]; then
   bad "the firewall did not render: its syntax was NOT checked"
 elif ! command -v nft >/dev/null; then
   note "nft is not installed here: the firewall's syntax was NOT checked"
 else
   if [[ $EUID -eq 0 ]]; then
-    nft_out="$(unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare --net)
   elif unshare -rn true 2>/dev/null; then
-    nft_out="$(unshare -rn nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(unshare -rn)
   elif sudo -n true 2>/dev/null; then
-    nft_out="$(sudo -n unshare --net nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
+    scratch=(sudo -n unshare --net)
   else
-    nft_rc=200
+    scratch=()
+  fi
+  nft_rc=200
+  if (( ${#scratch[@]} )); then
+    nft_out="$("${scratch[@]}" nft -c -f "${nft_file}" 2>&1)"; nft_rc=$?
   fi
   case "${nft_rc}" in
     0) pass "the firewall parses (nft -c)" ;;
     200) note "the firewall's syntax was NOT checked: nft -c needs root, a user namespace or sudo" ;;
     *) bad "the firewall does not parse:"; printf '%s\n' "${nft_out}" | sed 's/^/      /' ;;
   esac
+  # The table as nft reads it, for the walk below, loaded in a scratch
+  # namespace beside a stand-in for a table another tool keeps on the VM, and
+  # the whole ruleset listed before the file and after it: the walk holds the
+  # file to its own table.
+  if [[ "${nft_rc}" -eq 0 ]]; then
+    printf 'table inet other {\n  chain output {\n    type filter hook output priority filter; policy accept;\n    counter\n  }\n}\n' \
+      > "${work}/other.nft"
+    "${scratch[@]}" sh -c 'nft -f "$2" && nft -j list ruleset > "$3" && nft -f "$1" &&
+      nft -j list ruleset > "$4" && nft -j list table inet renovate' sh "${nft_file}" "${work}/other.nft" \
+      "${work}/before.json" "${work}/after.json" > "${work}/nft.json" 2>/dev/null || : > "${work}/nft.json"
+  fi
 fi
 
-# What the rendered table must say, in the order it must say it. The apps
-# VM walks its table over every flow. This one has two chains of a few
-# rules, held to their text and order: the one service in is SSH from the
-# Pi and the admin range, and docker0 reaches the resolvers' 53, then
-# nothing at home, then HTTPS, then nothing.
-if [[ -f "${nft_file}" ]]; then
-  rules="$(python3 -I - "${nft_file}" <<'RULES'
-import re, sys
-text = open(sys.argv[1]).read()
-out = []
-def chain(name):
-    m = re.search(r"chain %s \{(.*?)\n  \}" % name, text, re.S)
-    if not m:
-        return None
-    rules, held = [], ""
-    for l in m.group(1).splitlines():
-        l = l.strip()
-        if not l or l.startswith("#"):
-            continue
-        # A rule nft reads across lines, a set's elements broken after a comma.
-        held = (held + " " + l).strip() if held else l
-        if not held.endswith(","):
-            rules.append(held)
-            held = ""
-    return rules
-inp, fwd = chain("input"), chain("forward")
-if inp is None or fwd is None:
-    print("FAIL the rendered table lacks its input or forward chain")
-    sys.exit()
-if not inp[0].startswith("type filter hook input priority filter; policy drop;"):
-    out.append("FAIL the input chain's policy is not drop")
-accepts = [l for l in inp[1:] if re.search(r"\baccept\b", l)]
-allowed = (r"ct state established,related accept", r"iif lo accept", r"ip protocol icmp icmp type \{",
-           r"icmpv6 type \{", r"udp sport 67 udp dport 68 accept",
-           r'iifname "[^"]+" ip saddr @ssh_from tcp dport 22 accept')
-for l in accepts:
-    if not any(re.match(a, l) for a in allowed):
-        out.append("FAIL the input chain accepts more than SSH from the Pi and the admin range: " + l)
-if not any(re.match(allowed[-1], l) for l in inp):
-    out.append("FAIL the input chain has no SSH accept for the Pi and the admin range, so setup would lock itself out")
-if not fwd[0].startswith("type filter hook forward priority filter - 10; policy accept;"):
-    out.append("FAIL the forward chain is not ahead of Docker's own, priority filter - 10")
-want = [r'iifname "[^"]+" counter drop comment "nothing from the LAN reaches a container"',
-        r'iifname "docker0" oifname "[^"]+" ip daddr @resolvers meta l4proto \{ tcp, udp \} th dport 53 accept',
-        r'iifname "docker0" oifname "[^"]+" ip daddr @private counter drop',
-        r'iifname "docker0" oifname "[^"]+" tcp dport 443 accept',
-        r'iifname "docker0" counter drop',
-        r'iifname != \{ "[^"]+", "docker0" \} counter drop',
-        r'oifname != \{ "[^"]+", "docker0" \} counter drop']
-at = [next((i for i, l in enumerate(fwd) if re.match(w, l)), None) for w in want]
-if None in at:
-    out.append("FAIL the forward chain lacks a rule it must have: " + want[at.index(None)])
-elif at != sorted(at):
-    out.append("FAIL the forward chain's rules are out of order: home must be refused before HTTPS is accepted")
-others = [l for i, l in enumerate(fwd) if i and i not in at and re.search(r"\baccept\b", l)
-          and not l.startswith("ct state established,related accept")]
-for l in others:
-    out.append("FAIL the forward chain accepts something else: " + l)
-print("\n".join(out) if out else "OK the firewall admits SSH from the Pi and the admin range alone, and gives docker0 "
-      "the resolvers' 53 and HTTPS to the internet, after refusing home")
-RULES
-)" || rules="FAIL the check of the table's rules stopped on the error above"
-  report "the check of the table's rules" "${rules}"
+# --- the firewall, walked ---------------------------------------------------
+# That nft reads the file says nothing of what it does, so the table it
+# listed above is walked as the kernel evaluates it, through the walk the
+# VMs share (../tools/nftwalk.py): every chain on a hook sees each new
+# connection, the first verdict in each decides, else its policy, and a drop
+# in any is final. In: SSH from the Pi and ADMIN_SUBNET on LAN_IF, and
+# nothing else but the ICMP types the input chain lists, with its policy
+# drop. Nothing is forwarded. Out: every account as before but the one
+# Renovate runs as, by its UID, which reaches DNS_SERVERS' 53, then HTTPS on
+# the internet over IPv4, and never home. Renovate runs on pasta, so its
+# containers' connections are that account's own sockets, and no bridge of
+# its own reaches the forward hook. Every address and port the table names
+# is walked at its edges, and a rule the walk cannot read fails rather than
+# passing unread. And the file is held to its own table: firewall.sh loads
+# it whole, so another table in it would take effect unwalked.
+if [[ -s "${work}/nft.json" ]]; then
+  fwwalk="$(STACK_UID="${STACK_UID}" STACK_TOOLS="${STACK_TOOLS}" python3 -I - "${work}/nft.json" \
+            "${work}/before.json" "${work}/after.json" "${nft_file}" <<'FWWALK'
+import os, sys
+sys.path.insert(0, os.environ["STACK_TOOLS"])
+from nftwalk import named_tables, DHCP, HOME, LISTED, Table, Walk, alone, edges, flows_for, home, ip, net
+env, out = os.environ, []
+def fail(msg): out.append("FAIL " + msg)
+lan_if = env["LAN_IF"]
+vm, pi = ip(env["VM_RENOVATE_HOST"]), ip(env["PI_LAN_IP"])
+admin = net(env["ADMIN_SUBNET"], strict=False)
+resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
+account = int(env["STACK_UID"])
+
+host = Table(sys.argv[1], "table inet renovate", fail)
+for hook in sorted(set(host.hooks) - {"input", "forward", "output"}):
+    fail(f"table inet renovate has a chain on the {hook} hook, which the walk does not model")
+for hook in ("input", "forward", "output"):
+    if hook not in host.hooks:
+        fail(f"table inet renovate has no chain on the {hook} hook")
+for chain in host.hooks.get("input", []) + host.hooks.get("forward", []):
+    if chain.get("policy", "accept") != "drop":
+        fail(f"table inet renovate's {chain['hook']} chain {chain['name']} has the policy"
+             f" {chain.get('policy', 'accept')}, so whatever no rule names passes")
+
+if not out:
+    named, flows, others = flows_for((host,))
+    lan = net(f"{vm}/24", strict=False)
+    near = [pi, *sorted(resolvers), lan.network_address + 1, vm - 1, vm + 1, admin.network_address,
+            admin.broadcast_address, lan.broadcast_address - 1, ip("1.1.1.1"), ip("8.8.8.8")]
+    v4 = sorted(a for a in named if a.version == 4)
+    sources = [a for a in dict.fromkeys(near + v4) if a != vm]
+    targets = [a for a in dict.fromkeys(near + v4 + sorted(a for h in HOME for a in edges(h[0], h[-1]))) if a != vm]
+    w = Walk()
+
+    # The VM's input: SSH from the Pi and ADMIN_SUBNET on LAN_IF, DHCP's
+    # answer and the ICMP listed, and nothing else to this VM, from the LAN.
+    v6 = [ip("fe80::1"), ip("fd00::1"), ip("2606:4700:4700::1111"), *sorted(a for a in named if a.version == 6)]
+    for src in sources + list(dict.fromkeys(v6)):
+        for proto, sport, dport in flows + others[src.version]:
+            if (proto, sport, dport) == DHCP or (proto, dport) in LISTED:
+                continue
+            ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
+            w.expect(host, "pass" if ssh else "drop", "input",
+                     "SSH from the Pi and ADMIN_SUBNET" if ssh else "nothing else from the LAN reaches this VM",
+                     lan_if, src, None, vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
+    for src in (pi, admin.network_address):
+        w.expect(host, "drop", "input", "SSH on LAN_IF alone", "wg0", src, None, vm, "tcp", 40000, 22)
+
+    # The VM routes nothing.
+    for src in sources:
+        for dst in (lan.network_address + 1, ip("1.1.1.1")):
+            for proto, sport, dport in flows + others[4]:
+                w.expect(host, "drop", "forward", "this VM routes nothing", lan_if, src, lan_if, dst, proto, sport,
+                         dport)
+
+    # The VM's output: every account but Renovate's as before, and Renovate's,
+    # by its UID, to DNS_SERVERS' 53, then HTTPS on the internet, and never
+    # home.
+    for uid in (0, 1000, account):
+        for dst in targets + [ip("2606:4700:4700::1111")]:
+            for proto, sport, dport in flows + others[dst.version]:
+                if uid != account:
+                    want, label = "pass", "every other account's traffic passes"
+                elif dst.version == 6:
+                    want, label = "drop", "Renovate's account has no IPv6"
+                elif dst in resolvers and dport == 53 and proto in ("tcp", "udp"):
+                    want, label = "pass", "Renovate's account to DNS_SERVERS' 53"
+                elif home(dst):
+                    want, label = "drop", "Renovate's account never home"
+                elif not dst.is_global:
+                    continue
+                else:
+                    want = "pass" if (proto, dport) == ("tcp", 443) else "drop"
+                    label = "Renovate's account to HTTPS" if want == "pass" else "Renovate's account to nothing past HTTPS"
+                w.expect(host, want, "output", label, None, vm if dst.version == 4 else ip("fe80::2"), lan_if, dst,
+                         proto, sport, dport, uid=uid)
+
+    if w.wrong():
+        fail(f"the table decides {w.wrong()} of {w.total} walked flows against its model:")
+        out.extend(w.report())
+    else:
+        out.append(f"OK the table holds its model, walked over {w.total} flows. In come SSH from the Pi and"
+                   " ADMIN_SUBNET and the ICMP listed, alone. Nothing is routed. UID"
+                   f" {account} reaches DNS_SERVERS and HTTPS on the internet, never home, and every other"
+                   " account passes")
+
+# The file holds its own table and nothing else, in its text as well: a
+# table made and deleted within it leaves the namespace above as it found
+# it, and on the VM would delete a table of that name.
+own = "inet renovate"
+beside, touched = alone(own, sys.argv[2], sys.argv[3])
+named, flushes = named_tables(sys.argv[4])
+others = sorted(named - {own})
+if flushes:
+    fail(f"table {own}'s file flushes the whole ruleset: on the VM that empties every other table")
+if others:
+    fail(f"table {own}'s file names table {', '.join(others)} beside its own: one made and deleted there"
+         " leaves this check's namespace as it found it, and on the VM deletes that table")
+if beside:
+    fail(f"table {own}'s file defines table {', '.join(beside)} beside it: firewall.sh would load it, and"
+         " nothing here walks it")
+if touched:
+    fail(f"table {own}'s file flushes, deletes or adds to table {', '.join(touched)}, standing here for"
+         " another tool's: firewall.sh would do the same to it")
+if not beside and not touched and not others and not flushes:
+    out.append(f"OK table {own}'s file holds that table alone, names no other, and leaves the tables beside it as"
+               " it found them")
+print("\n".join(out))
+FWWALK
+)" || fwwalk+="${nl}FAIL the walk of the firewall stopped on the error above, so it was NOT held to its model"
+  report "the walk of the firewall" "${fwwalk}"
+else
+  note "the firewall was NOT walked against its model: nft did not list it in a scratch namespace"
 fi
 
 # --- Proxmox's firewall around the VM ---------------------------------------
@@ -344,18 +419,16 @@ PVE
 fi
 
 # --- compose.yaml -------------------------------------------------------------
-# The service as Compose resolves it, and the line that keeps the token out
-# of the file. Renovate needs no capability, no port, no Docker socket and no
-# file of the host's: its cache is a volume of its own, and its clone, which
-# carries the token, a tmpfs over the volume's repos/, never on the disk.
+# The service as the run resolves it (../tools/quadlet.py, which reads
+# compose.yaml as Compose did), and the line that keeps the token out of
+# the file. Renovate needs no capability, no port, no socket and no file of
+# the host's: its cache is a volume of its own, and its clone, which carries
+# the token, a tmpfs over the volume's repos/, never on the disk.
 if ! grep -qxE '      RENOVATE_TOKEN:' compose.yaml; then
   bad "compose.yaml does not take RENOVATE_TOKEN from run.sh's environment as a bare key, so the token would be written somewhere"
 fi
-if ! docker compose version >/dev/null 2>&1; then
-  note "docker compose is not installed: compose.yaml was NOT checked"
-else
-  if config="$(docker compose --profile job config --format json 2>&1)"; then
-    composecheck="$(python3 -I -c '
+if config="$(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile job --format json 2>&1)"; then
+  composecheck="$(python3 -I -c '
 import json, re, sys
 c = json.load(sys.stdin)
 out = []
@@ -367,9 +440,9 @@ image = s.get("image", "")
 if not re.fullmatch(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}", image):
     out.append("FAIL Renovate'"'"'s image %r is not pinned as name:tag@sha256:<index digest>" % image)
 if s.get("profiles") != ["job"]:
-    out.append("FAIL Renovate does not carry the job profile alone, so docker compose up would start it")
-if s.get("network_mode") != "bridge":
-    out.append("FAIL Renovate is not on Docker'"'"'s default bridge, the one the firewall names")
+    out.append("FAIL Renovate does not carry the job profile alone, so a start of the stacks would start it")
+if s.get("network_mode") != "pasta":
+    out.append("FAIL Renovate is not on pasta, whose connections are the account'"'"'s own, which the firewall polices")
 if "no-new-privileges:true" not in (s.get("security_opt") or []):
     out.append("FAIL Renovate lacks no-new-privileges")
 if s.get("cap_drop") != ["ALL"] or s.get("cap_add"):
@@ -396,20 +469,25 @@ if not clone_in_memory:
     out.append("FAIL Renovate'"'"'s clone, whose remote carries the token, is not on a tmpfs at /tmp/renovate/repos, so a run killed partway leaves the token on the disk")
 env = s.get("environment") or {}
 want = {"RENOVATE_PLATFORM": "github", "RENOVATE_ONBOARDING": "false", "RENOVATE_REQUIRE_CONFIG": "required",
-        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|sync-compose|facts --write)$\"]"}
-# Compose prints an escaped dollar as written, and gives the container one.
+        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|facts --write)$\"]"}
+# The model prints an escaped dollar as written, and the container gets one.
 for k, v in want.items():
     if (env.get(k) or "").replace("$$", "$") != v:
         out.append("FAIL Renovate'"'"'s %s is %r, not %r" % (k, env.get(k), v))
 if "RENOVATE_TOKEN" not in env:
     out.append("FAIL Renovate is not given RENOVATE_TOKEN")
-print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on docker0, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
+print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on pasta, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
 ' <<<"${config}" 2>&1)" || composecheck="FAIL the check of compose.yaml stopped: ${composecheck}"
-    report "the check of compose.yaml" "${composecheck}"
+  report "the check of compose.yaml" "${composecheck}"
+  if args="$(python3 -I "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" renovate --env-file /dev/null --rootless 2>&1 | tr '\0' ' ')" &&
+     [[ "${args}" == *"--network pasta "* ]]; then
+    pass "run.sh's podman run renders from compose.yaml, rootless, on pasta"
   else
-    bad "docker compose cannot read compose.yaml with this .env:"
-    printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
+    bad "run.sh's podman run does not render from compose.yaml: ${args:0:300}"
   fi
+else
+  bad "compose.yaml cannot be read with this .env:"
+  printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
 fi
 
 # --- the schedule -----------------------------------------------------------
@@ -489,9 +567,9 @@ if os.path.isfile(sys.argv[2]):
     if "renovate\\\\.yml" in j:
         out.append("FAIL renovate.json5 still has a manager for Renovate's image in renovate.yml")
     if "compose\\\\.yaml$/" not in j:
-        out.append("FAIL renovate.json5's Compose manager does not read compose.yaml, so Renovate would not move its own pin")
+        out.append("FAIL renovate.json5's docker-compose manager does not read compose.yaml, so Renovate would not move its own pin")
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
-        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|sync-compose|facts --write)", cmd):
+        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
 print("\n".join(out) if out else "OK the workflow runs by hand alone, through run.sh and compose.yaml, and "
       "renovate.json5 moves compose.yaml's pin and runs only the commands the run allows")
@@ -504,7 +582,7 @@ fi
 if [[ -n "${RENOVATE_TOKEN:-}" && ${#RENOVATE_TOKEN} -ge 16 ]]; then
   held="$(grep -rlF -- "${RENOVATE_TOKEN}" compose.yaml config docs scripts README.md AGENTS.md .env.example 2>/dev/null)"
   if [[ -n "${held}" ]]; then
-    bad "RENOVATE_TOKEN's value is in ${held//$'\n'/, } - it belongs in .env alone, which git never sees"
+    bad "RENOVATE_TOKEN's value is in ${held//$'\n'/, }: it belongs in .env alone, which git never sees"
   else
     pass "RENOVATE_TOKEN's value is in .env alone"
   fi
@@ -517,13 +595,26 @@ for f in scripts/*.sh; do
   fi
 done
 if command -v shellcheck >/dev/null; then
-  if sc="$(shellcheck -x -S warning scripts/*.sh 2>&1)"; then
+  # One process a script, as many at once as there are processors: run as one,
+  # ShellCheck was this check's slowest part, and so takes half the time or less.
+  if sc="$(printf '%s\0' scripts/*.sh | xargs -0 -P "$(nproc)" -n 1 shellcheck -x -S warning 2>&1)"; then
     pass "shellcheck finds nothing at warning level"
   else
     bad "shellcheck:"; printf '%s\n' "${sc}" | sed 's/^/      /'
   fi
 else
   note "shellcheck is not installed: the scripts were only parsed"
+fi
+# Every timer schedule.sh writes names TZ's zone, and systemd refuses one
+# whose zone it cannot read, so systemd's own parser judges TZ.
+if [[ -n "${TZ:-}" ]]; then
+  if ! command -v systemd-analyze >/dev/null; then
+    note "TZ NOT checked as a zone: systemd-analyze is not installed here"
+  elif systemd-analyze calendar "daily ${TZ}" >/dev/null 2>&1; then
+    pass "TZ=${TZ} is a zone systemd reads, which every timer here names"
+  else
+    bad "TZ=${TZ} is not a zone systemd reads, and every timer schedule.sh writes names it: pick one from timedatectl list-timezones"
+  fi
 fi
 # A script nobody runs is worse than none: each is a setup.sh step, a unit
 # schedule.sh installs, or a tool listed here as run by hand.

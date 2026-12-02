@@ -2144,3 +2144,316 @@ every run.
   rebuild was read for its versions alone. `validate.sh --strict --pull`
   under Compose 5.8.1 in Ubuntu 26.04: exit 0, 16 OK, no FAIL. Not run:
   on this VM, or with Monica's or Ghostfolio's data.
+
+- **The household job's tests under Podman, on 2026-11-27**, with the move
+  to Podman (the estate's docs/podman.md). The tests now run their
+  containers with Podman unless `HOUSEHOLD_TEST_ENGINE` names another, each
+  rootless one given the caller's own IDs with `--userns keep-id`, and the
+  test server's tmpfs owned by its user with `U`, as Podman refuses the
+  `uid=` and `gid=` Docker took ("unknown mount option"). Run in a Debian
+  13 test host under systemd, as an account of UID 2000, rootless, on
+  Podman 5.4.2 with actual-server 26.11.0: `node --test`, all 52 passed,
+  and no container was left. A one-off with `--userns keep-id`, joined to
+  another container's network namespace as the image-based run joins the
+  server's, reached it and wrote its file as the caller's own UID. Not run:
+  the steps in the built image, `HOUSEHOLD_TEST_IMAGE`, or on this VM.
+
+- **Wallos 5.13.0, Ghostfolio 3.101.0 and MariaDB 12.3.4, on 2026-11-29**,
+  as the owner asked, with the round of the gateway's docs/records.md,
+  section 7an. Wallos 5.12.0 and 5.13.0 were published that day, and
+  Ghostfolio 3.101.0 the day before. Read:
+  - Wallos's six commits from 5.11.3. Its start now finishes its schema
+    changes before it serves, and installs `/etc/cron.d/cronjobs` where
+    5.11.3's deleted root's crontab, so from 5.12.0 its scheduled jobs run
+    at last: the reminders and email queues, the exchange rates, and the
+    six-hourly check for a newer release that docs/03-services.md names.
+    Saved AI providers arrive, with migrations 000071 and 000072.
+    `login.php`, the OpenID callback, the logo search's addresses and the
+    start's renumbering of `www-data` are byte for byte the same, and every
+    citation moved. New in `includes/http_client.php`, a list of the
+    catalogues' hosts let past Wallos's own address checks while a proxy is
+    set names jsDelivr. `tools/wallos` now takes jsDelivr off that list, as
+    nothing here asks it and no proxy is set, and its build failed on the
+    name until then, as it is meant to.
+  - Ghostfolio 3.101.0: translations, dependencies, Prisma 7.10.1 with no
+    new migration, and fixes to the holding chart and the admin lists.
+  - MariaDB 12.3.4, released on 2026-11-16: fixes to InnoDB's crash
+    recovery and to corruption, the Connect engine's, and
+    `slave_connections_needed_for_purge` back to 0 for replication, which
+    nothing here runs. No CVE is named.
+  Run, on a test host's Docker, removed afterwards, each with the stack's
+  flags:
+  - Wallos 5.11.3 as built here from empty, then 5.13.0 over its database
+    and logos: healthy in 2 seconds each, 69 migrations then 71, the
+    database still the account's, no password field on the sign-in page,
+    and the crontab empty under 5.11.3 and holding 11 jobs under 5.13.0,
+    `crond` running.
+  - Ghostfolio 3.101.0 from empty on the stack's PostgreSQL 18.7 and
+    Valkey 9.2.1: healthy in 7 seconds, its 133 migrations applied.
+  - MariaDB 12.3.3 from empty with a row written, then 12.3.4 over its data
+    directory: healthy in 3 seconds, "MariaDB upgrade not required", the row
+    kept and in the dump.
+
+- **The open gaps fixed where they can be here, on 2026-11-30**, as the
+  owner asked, with the round of the gateway's docs/records.md, section
+  7ao. Each change was run as follows, on a test host's Docker unless named
+  otherwise, and removed afterwards:
+  - The backup on the night the clocks go forward (docs/decisions.md, the
+    row on `TZ`'s time). In a Debian 13 test host with systemd 257 as PID
+    1, its own zone UTC: on 2027-10-03 the timer's 02:00 falls on the
+    Monday, and its 03:00 on the Sunday, the timer loaded with both.
+    `backup.sh --nightly` is the apps VM's step, under this VM's archive
+    name, and ran there (apps/docs/records.md, its record of that day).
+    This VM's own was not run.
+  - The firewall file's own text held to its table, as on the apps VM,
+    where a copy given fail2ban's table, made and deleted, failed. The
+    fixture's files passed here.
+  - A failed push held to its second night. `alert.sh` against a stand-in
+    for `ALERT_URL`: nothing on the push's first failure, an alert on its
+    second, and a drill's failure alerted at once.
+  - Ghostfolio's security tokens (docs/gaps.md, item 19). The check's query
+    and verdict, against 3.101.0's database migrated on PostgreSQL 18.7:
+    none of 0 accounts, none of 2 OpenID accounts, "1 of 2" once a token
+    was given to one, none of 2 once the remedy in docs/05-operations.md
+    cleared it, and NOT checked with the database stopped.
+  - MariaDB's upgrade of its system tables (item 23). 12.2.2 from empty
+    with the stack's flags and a row written, then 12.3.4 over its data
+    directory: its entrypoint backed the system database up to
+    `system_mysql_backup_12.2.2-MariaDB.sql.zst`, 617 kB, as `PUID`, ran
+    `mariadb-upgrade` on the system tables alone, kept the row, and was
+    healthy in 6 seconds. The next start said "MariaDB upgrade not
+    required".
+  - `make monica-root` (item 24). Its reset, as the script runs it, in
+    12.3.4 with the stack's flags over a database made with one root
+    password, once with a new one of 28 characters and once with one
+    holding a quote, a backslash, a double quote and a dollar sign: each
+    time root signed in with the new value and not the old, Monica's
+    account and row were kept, root's account kept its form, and root
+    stayed bound to `localhost`, refused over TCP. Against a directory
+    with no database the reset ended 1. Not run: the script's stop and
+    start of Monica's units.
+  - Actual's snapshots read again (item 26). The tar step as `backup.sh`
+    holds it, against a 64 MiB `file-a.blob` rewritten in place: a rewrite
+    through the first pass alone was archived whole by the second, a
+    minute later, and one through all three kept the third, each with
+    tar's warning.
+  - The timers and `OnFailure=` under systemd (items 7 and 8). In the same
+    kind of test host, `schedule.sh` with `ALERT_URL` at a local listener:
+    the health timer fired on its own five minutes after start and its
+    check passed, and the drill, started by hand with no archive to read,
+    failed and reached `alert.sh` through `OnFailure=`, and the listener
+    received "personal-drill.service ended with result 'exit-code'".
+  - The ledger cases read, not run (item 22), each a test of the household
+    job's own against actual-server 26.11.0 on Docker: a third line added
+    by hand left one share with line 1's category and stamped all three
+    lines, two IOU legs in one purchase became two shares each naming its
+    leg, a closed IOU account and one taken off budget were refused by
+    `converge --check` and the mirror, which copied nothing, and two budgets
+    of one name were refused by name. The closed account's first run found
+    the mirror would write into it: `openIou` now refuses a closed account
+    as converge does. All 56 of the job's tests passed.
+  - The smoke test's faults read, not driven (item 31), each check run as
+    `smoke.sh` holds it: Wallos's page with no link to Authentik and a
+    listener on 9000, Ghostfolio's `/api/v1/info` without `enableAuthOidc`
+    and with `enableAuthToken`, linkding's accounts unreadable, and Monica's
+    `/login` answering 500 or writing a link from the request's Host and its
+    `/register` 302 or 418, each against a stand-in, and Ghostfolio's
+    database publishing 5432, its cache on `personal_direct` and an engine
+    smoke does not know, against real containers on Docker. Each failed
+    naming its fault, and each control passed.
+  Not run: on this VM.
+- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+  round of the gateway's docs/records.md, section 7ao. Items 10, 14, 16 to
+  18, 20, 21, 25, 29 and 36 closed by decision, each with its section 5 row
+  or the gateway's, 15 narrowed by change and closed by decision, and 19
+  closed by change:
+  - Ghostfolio's token sign-in refused at the gateway (item 19), and
+    Actual's and Ghostfolio's routers writing no access log (item 15),
+    through the gateway's Traefik as its record says.
+  Not run: on this VM.
+- **Actual set up by `make household`, and 2Up fed, on 2026-12-01**, as
+  the owner asked ("Auto setup actual; finish integrating Up bank and add
+  2Up support"), against actual-server 26.11.0 on Docker in this container:
+  - Read in the 26.11.0 source: a token is checked against `sessions` and
+    `users` alone, `expires_at` in seconds and -1 never
+    (`validate-user.ts`). The multiuser migration makes the hidden `''`
+    owner, and the first named OpenID sign-in becomes the owner while no
+    named user exists (`accounts/openid.ts`). `countUserAccess` counts a
+    file's owner, so `POST /admin/access` for the owner answered 400,
+    `user-already-have-access` (observed), and a transfer of ownership
+    leaves the old owner nothing.
+  - `scripts/household.sh identity`, as root, against a database the stack's
+    account (UID 2000) owned under a running server: with no owner, it
+    failed naming `https://budget.<DOMAIN>`, and made nothing. With one, it
+    made `actual-bot`, its session, and the token in `.env`, whose owner and
+    mode 0600 it kept, and Actual took the token as `actual-bot`, `BASIC`.
+    A second run changed nothing, and the database stayed the account's,
+    with no journal left.
+  - `tools/household/test/setup.test.mjs`, seven steps: the job's account
+    and session, each budget made and handed to its partner with the job's
+    access, the joint budget opened to both, Bob, an ordinary user, seeing
+    his and the joint budget alone, the accounts and categories made, the
+    access taken away and given back, two budgets of one name, the bot
+    disabled, made an administrator or the owner, another's token and an
+    expired session, each refused or renewed. Then 2Up read once with
+    Alice's token, contributions in `Contributions` under each name, joint
+    purchases noted `by` who made them, a hold left, starting balances the
+    day before the cut-over on each fed account, every balance agreeing with
+    Up's, a second run changing nothing, Alice's token refused and Bob's
+    reading 2Up, and a partner's own account named as the joint one refused.
+    All passed. Five faults planted in turn, each failing its step:
+    contributions uncategorised, a handover without the job's access, the
+    starting balance on the cut-over, the joint account picked as any, and
+    an administrator taken as the bot.
+  - The whole suite then, 63 tests across the household, lock, Up and setup
+    files, all passed. Two of the Up feed's messages changed and their tests
+    with them.
+  - `make validate` against the fixture, and against values for the joint
+    budget and 2Up, good and each wrong: a partner named `actual-bot`, a
+    joint owner C, a joint budget that is a partner's, the joint feed's two
+    values apart, and a joint feed with no budget or no token, each named.
+  - The gateway's `access.yaml` keeping `actual-bot`, run against Authentik
+    2026.8.7 as the gateway's record says.
+  Not run: on this VM, and against Up itself (section 7, items 38 and 42).
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
+  the owner asked ("Add a clean install option to completely reinstall
+  everything"), in a test host: the Debian 13.8 image this VM's runs used,
+  under systemd, with Podman 5.4.2, tmpfs under the stores, since rootless
+  overlay storage refuses an overlayfs below it, and `modprobe` stood in
+  for, the kernel there having no module files.
+  - This VM's own `host-prep.sh` made the account and its six networks, and
+    `tools/stack.sh install` its units. Planted on them: a running
+    container, a one-off run's, a volume, a timer and its service, the
+    alert template, data in `CONFIG_ROOT`, a failure counter, a key file
+    beside the stack's environment, and an archive. `make purge` removed one
+    timer, one service, two containers, one volume, six networks, three unit
+    files, the stack's units, environment files and target, and
+    `CONFIG_ROOT`, and kept `.env`, the archive, the key file, the account
+    and its image. A second purge found nothing to do.
+  - Found and fixed: `systemctl list-unit-files` exits 1 when nothing
+    matches, which ended the leftovers check silently, and the first record
+    of a run, made with `install -d -m 0700 /var/lib/selfhost-personal`,
+    locked the account out of its own home, `lstat ... permission denied`
+    from its Podman. The record now has a directory of its own. The same
+    line was in this VM's `restore.sh` and the apps VM's, where the marker
+    of an unfinished restore is written, so a restore would have lost the
+    account its Podman part way: both now keep that directory 0755, as
+    `host-prep.sh` makes it.
+  - `make reinstall`, against stand-ins for `validate.sh`, `setup.sh`,
+    `backup.sh` and `restore.sh`: from nothing, a backup, its drill, the
+    purge and the install, the record cleared, and the archive named for
+    `make restore`. With the install failing, the record kept and the line
+    to run again named, `FROM=` that archive, and a plain run refused.
+    That line run, no new backup, the drill, the install, the record
+    cleared. `RESTORE=1`: a backup, its drill, the purge, the install, and
+    the restore answered `restore`. `RESTORE=1` with `NO_BACKUP=1` and no
+    archive, and `make purge RESTORE=1`, refused. The directory stayed 0755
+    and the account's Podman answered throughout.
+  - The media VM's purge on root's Podman, and the standby's, ran in the
+    same host, as their records say.
+  Not run: a host's own `setup.sh` after a purge, and a real backup and
+  restore, on any VM.
+- **Inbox Zero, on 2026-12-01**, as the owner asked, run in this container
+  under Docker on its pinned images, the stack's settings and the fixtures'
+  domain, as uid 2000 on read-only roots with no capability (section 5).
+  - The image: `personal-inbox-zero:2.30.0` built from upstream's 2.30.0 in
+    66 seconds, the rewrite touching 2.8 MB of pages, 51 files naming
+    `https://inbox.fixture.test` and none a placeholder. An origin over
+    plain HTTP failed the build. The helpers' 20 tests pass in the build.
+  - The app: 213 migrations applied in 9 seconds, then the server. Its
+    health with the header answered `database: healthy`, its pages named
+    the origin, and Google's sign-in began with the redirect URI
+    `https://inbox.fixture.test/api/auth/callback/google` and the scopes
+    `gmail.modify` and `gmail.settings.basic`. The webhook refused a wrong
+    token, 403, and the scheduled routes a missing secret, 401. Nothing in
+    its log was refused a write.
+  - The bridge: the real `@upstash/redis` 1.38.0, the release Inbox Zero
+    bundles, ran 19 checks against it and Valkey 9.2.1: strings in UTF-8,
+    `set` with `ex` and `nx` as the OAuth lock does, objects as JSON,
+    counters, `eval` and scripts by their SHA loaded on `NOSCRIPT`, `scan`,
+    `publish`, pipelines, transactions, 200 commands at once through the
+    client's own batching, 2 MB values, replies without base64, `FLUSHALL`
+    and `CONFIG` refused, and a wrong token refused. Found and fixed:
+    ioredis turns `HGETALL`'s reply into an object, which the bridge sent as
+    null, and the client failed on it. It now sends the list Valkey did,
+    with a test. The app wrote its own keys through it.
+  - The relay, against a stand-in for Google's token endpoint and Pub/Sub
+    under a test CA, which checked the assertion's signature with the
+    service account's public key: one token, the notification pulled,
+    posted to the webhook and acknowledged. Each scheduled call, made as
+    the relay makes it, answered 200, and with a wrong secret 401.
+  - Faults planted at run time, each caught: Pub/Sub refusing the pull, 403,
+    in the relay's state and its health check stale, then passing again
+    once Pub/Sub answered. A wrong verification token, 403, the
+    notification kept and taken by the right relay once it ran. A key
+    Google does not hold, `invalid_grant`. A key naming another token
+    endpoint, refused at start. Valkey stopped, the bridge's health 503 and
+    `make smoke`'s probe failing, then passing once it was back. A database
+    that refused the app's password, the container exiting 1 with no
+    server.
+  - Faults planted in a copy of the repository, each named by `make
+    validate`: 23 on this VM (the pages and the server apart, another
+    origin, a tag apart from the Dockerfile, the upstream stage without its
+    digest, the relay on one network, the database on `personal_direct`,
+    the bridge publishing a port, the relay's cron secret apart, QStash, a
+    health key, the sensitive-data policy allowed, an empty or malformed
+    client ID, an address that is not one, a malformed topic, a key not
+    base64 JSON, a key naming another token endpoint, a model on the LAN, a
+    short bridge token, an empty generated secret, the database left in the
+    tar, the database not dumped, and the network missing from the
+    namespace's table), and 9 on the gateway (the refusal gone, below the
+    route or without the scheduled paths, the access log on, the monitor
+    gone, another port, another chain, the binding to `personal` gone, and
+    the provider off the outpost). Found and fixed: `inbox-google.sh` was
+    neither a step nor a target, which `make validate` refuses once it is
+    committed, so `make inbox-google` runs it.
+  - `scripts/inbox-google.sh` against a stand-in for gcloud: everything made
+    and a key written to a file only its owner reads, then kept on a second
+    run with no second key, an existing file refused, a refused key named
+    with its likely cause and the file removed, and a malformed project ID
+    refused.
+  - `make validate --strict` in the Podman test host: this VM's 16 units
+    read by Quadlet's generator, 19 checks, and the gateway's 111.
+    `make check-tags` called 2.30.0 current.
+  - Measured idle: the app 491 MiB, its Postgres 55 MiB, Valkey 4 MiB, the
+    bridge and the relay 20 MiB each, and at most 12 processes in any.
+  Not run: these units under the account's own Podman on the VM, Google
+  itself (section 7, item 45), `make smoke` on the VM, and the gateway's
+  refusal through a running Traefik, which its validate reads from the
+  routers alone.
+- **Inbox Zero an install of its own, and its unused features off, on
+  2026-12-02**, as the owner asked, run in this container against the pinned
+  2.30.0 (docs/decisions.md, the rows on each):
+  - The image built with all eleven page settings decided in the Dockerfile.
+    A copy whose list left one out failed the build, naming
+    `NEXT_PUBLIC_BASE_URL` as a placeholder the build does not decide. Read
+    in the built server's chunks: the eleven sit there as one object, so the
+    round before's claim that the server reads four of them at run time was
+    wrong, and the stack's copies of them are gone. `make validate` fails a
+    stack that sets one, so the round before's planted fault of the pages
+    and the server apart fails now as a stack setting what the image
+    decides.
+  - Run with the ten switched off in the stack: the external API answered
+    400, "External API is not enabled", follow-up reminders answered that
+    they are disabled, Microsoft's sign-in was not offered, the sign-in page
+    answered 200 and the deep health check healthy, with no error logged.
+  - `make inbox` through a terminal, with a stand-in for `setup.sh`: an
+    address that is not one, and a client ID that is not Google's, were
+    asked for again, neither secret reached the screen, `.env` gained each
+    value and `inbox` in `COMPOSE_PROFILES`, and the reload ran once.
+    `--status` said on and that nothing lacked. `OFF=1` took the profile
+    out, kept the values and reloaded once, and said so again when run
+    twice. On again with no terminal, the values kept, it reloaded at once.
+    With values lacking and no terminal it refused, naming them, and a
+    `--from` file with a bad value was refused before `.env` changed.
+  - `make validate` on a copy with the profile off and every Inbox Zero
+    value empty: passed, 18 checks. With the profile on and the values
+    empty: failed, naming the nine generated secrets, the eight values asked
+    for and the four shared secrets each pair needs.
+  - `env_put` writes `.env` by a rename now, keeping its owner and mode, and
+    refuses a value with a line break. `scripts/household.sh` uses it in
+    place of its own copy. ShellCheck runs one process a script: `make
+    validate` here took 7.0 s where it took 9.0 s.
+  - `make validate --strict` in the Podman test host: 19 checks here, and
+    the gateway's 112.
+  Not run: `make inbox` on the VM, and Google itself (section 7, item 45).
