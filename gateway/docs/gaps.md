@@ -923,7 +923,7 @@ docs/records.md. The rest are AGENTS.md's.
     Both were set on 2026-10-17, once a run of v3.7.14 on this repository's
     rendered configuration showed the 418s and a redirect logged with them, and
     no ping, Docker's health checks included (§7e).
-39. **A forward of 53 put on the router by mistake would make AdGuard an
+39. ~~**A forward of 53 put on the router by mistake would make AdGuard an
     open resolver.** `gateway.nft`'s drop of a source outside `lan_nets`
     arriving on `LAN_IF` covers the bridges' 80 and 443 alone, against a
     forward put back by mistake. AdGuard's 53 is published on `PI_LAN_IP` the
@@ -935,7 +935,13 @@ docs/records.md. The rest are AGENTS.md's.
     working with no change on the Pi while `IOT_SUBNET` is unset. A narrower
     rule, refusing 53 from a source that is not private, would close it and
     keep that working. It is a new rule, wanting its own packet walk in a
-    namespace and docs/09-iot.md beside it.
+    namespace and docs/09-iot.md beside it.~~ **Done** on
+    2026-12-02: the narrower rule, refusing 53 on `LAN_IF` from every
+    source outside 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16, below the
+    drop of callers outside `lan_nets` to Traefik and above the bridges'
+    accept (§5, the row on AdGuard's 53). `validate.sh` walks it both ways,
+    and in scratch namespaces the LAN and a routed segment were answered
+    and the internet and CGNAT's range refused (§7bc).
 40. ~~**The media VM's environment sits in Dozzle's memory.** Its agent sends
     every container's environment to Dozzle as inspect returns it, values
     included: the \*arrs' keys, qBittorrent's password, the databases'

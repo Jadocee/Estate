@@ -3951,6 +3951,35 @@ must_drop(published, "forward", fwd, packets([(env["LAN_IF"], outside)], dmz_net
           packets([(env["LAN_IF"], outside)], dmz_net, "udp", ["1-65535"], env["DMZ_IF"]),
           lambda p: "callers from outside the LAN to the DMZ's %s" % to(p).split(" ", 1)[1])
 print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host" % m for m in published))
+# Nor AdGuard's 53, which a forward of 53 put on the router by mistake would
+# open to the internet. A routed segment asks it from outside the LAN too, the
+# IoT network while IOT_SUBNET is unset (docs/09-iot.md), but from a private
+# range, and must still be answered with nothing changed here.
+rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+internet = [anyone]
+for n in rfc1918:
+    internet = [piece for h in internet for piece in addr_cut(h, n)]
+resolver = []
+must_drop(resolver, "forward", fwd, packets([(env["LAN_IF"], internet)], docker, "udp", [53], "gw-dns", dnat=True,
+                                            orig=published_on) +
+          packets([(env["LAN_IF"], internet)], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on),
+          lambda p: "callers from outside every private range to AdGuard's %s" % to(p).split(" ", 1)[1])
+print("\n".join("PUBLIC %s, so a forward of 53 on the router makes AdGuard an open resolver" % m for m in resolver))
+# The IoT network is left out while IOT_SUBNET is set. iot_forward grants its
+# 53 and then drops the rest of it, and the IoT check below asks for that
+# grant. What is left must be admitted whole, so an accept that holds only
+# part of it decides nothing.
+routed = [piece for n in rfc1918 for piece in addr_cut(n, lan)]
+if iot_net is not None:
+    routed = [piece for h in routed for piece in addr_cut(h, iot_net)]
+for pkt in packets([(env["LAN_IF"], routed)], docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
+        packets([(env["LAN_IF"], routed)], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
+    verdict, at = walk(fwd, pkt, grant=True, whole=True)
+    if verdict != "accept":
+        print("PUBLIC forward %s a routed segment's %s to AdGuard%s, which docs/09-iot.md needs answered" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+        break
 
 # The host's own services, sshd and wg-easy's API, whose admin account is root
 # on the host network namespace (AGENTS.md §5). Their audience is trusted_admin
@@ -4400,7 +4429,7 @@ ORDERPY
     bad "the firewall rule-order check did not run to completion: unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on the VMs is unverified'
-    order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
+    order+=$'\nPUBLIC the drop of outside callers to Traefik, AdGuard and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
@@ -4468,7 +4497,7 @@ ORDERPY
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${public}"
   else
-    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, whatever the router forwards"
+    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, and from outside every private range before AdGuard, whatever the router forwards"
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is

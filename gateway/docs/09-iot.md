@@ -368,7 +368,10 @@ second layer.
 **DNS works with no change.** A query from `192.168.30.x` arrives on
 `${LAN_IF}`, netavark DNATs it to AdGuard in prerouting, and the accept of
 what netavark translated for a published port admits it in `forward`
-(invariant 11). Nothing in the segment needs the Pi for anything else.
+(invariant 11). The drop above that accept, of 53 from every source outside
+the private ranges, passes it, as the segment is private, and stops what a
+forward of 53 on the router would bring in (§5, the row on AdGuard's 53).
+Nothing in the segment needs the Pi for anything else.
 
 **`IOT_SUBNET` names the segment, and confines it.** That accept admits
 every port published on the Pi, now or later, so while nothing names the

@@ -4395,6 +4395,42 @@ Here:
   commit found, moved here and on the standby together, as §7bd records.
 - Not run: on the Pi.
 
+## 7bc. The open gaps fixed here: what was run, 2026-12-02
+
+The same request asked for every open gap fixable here to be fixed. Three of the
+gateway's were, each below, and each item says what closed it. Running the apps
+and personal VMs' copies off the house against S3 for theirs (their
+docs/gaps.md, items 19 and 11) found a fault in the S3 key every host's page
+gave, fixed in all four pushes and pages, the last block below.
+
+**§7.39, AdGuard's 53 from outside the private ranges.** `forward` now drops 53
+arriving on `LAN_IF` from every source outside 10.0.0.0/8, 172.16.0.0/12 and
+192.168.0.0/16, below the drop of callers outside `lan_nets` to Traefik and
+above the bridges' accept (§5, the row on AdGuard's 53). `validate.sh` walks it
+both ways on the fixture: a forward of 53 from the internet must stop, and a
+routed segment's 53 must reach AdGuard. Run:
+- **In scratch namespaces**, the fixture's rendered `gateway.nft` in one
+  standing in for the Pi, `gw-dns` and AdGuard's address in a second, and the
+  router's side in a third, with 53 on `PI_LAN_IP` DNAT'd to AdGuard as netavark
+  does. A stand-in resolver answered the LAN (192.168.0.50) and a routed private
+  segment (10.99.0.5), over UDP and TCP, and the internet (203.0.113.5) and the
+  carrier's shared range (100.64.7.7) went unanswered over both. The same rules
+  without the drop answered all four.
+- **Three faults planted** in copies of the tree, each failing `validate.sh` on
+  the fixture: the drop removed, the drop moved below the accept of DNAT'd
+  connections to the bridges, and the drop narrowed to sources outside
+  `lan_nets`, which stopped the routed segment.
+- **The strict run of all eight**, as CI runs them, first failed the failover
+  fixture, where `IOT_SUBNET` is set: the routed segments were walked with the
+  IoT network among them, and `iot_forward`'s grant, which matches only part
+  of them, was read as one that may not grant. The IoT network is now left out
+  while `IOT_SUBNET` is set, since the IoT check asks for that grant itself,
+  and what is left must be admitted whole. On that fixture the unbroken copy
+  passed and five faults failed: the three above and two more. Widened to
+  every source, the drop stopped the LAN's 53 as well, and with
+  `iot_forward`'s grant removed the IoT check failed. The three above failed
+  again on the first fixture.
+
 ## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
 
 A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two

@@ -238,6 +238,12 @@ table inet gateway {
     # forward to 80 or 443 put back by mistake brings callers in on LAN_IF from
     # outside the LAN, and they stop here rather than at Traefik's allowlists.
     iifname "${LAN_IF}" ip saddr != @lan_nets ip daddr @docker_nets meta l4proto { tcp, udp } th dport { 80, 443 } drop comment "nothing is public: Traefik answers the LAN, wg0 and the DMZ"
+    # Nor AdGuard, which a forward of 53 put on the router by mistake would make
+    # an open resolver, the household's rewrites and filtering given to the
+    # internet. A routed segment asks it from outside lan_nets too, the IoT
+    # network while IOT_SUBNET is unset (docs/09-iot.md), but always from a
+    # private range, so what stops is every source outside them.
+    iifname "${LAN_IF}" ip saddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } ip daddr @docker_nets meta l4proto { tcp, udp } th dport 53 drop comment "AdGuard answers private ranges alone, whatever the router forwards"
 
     # A peer is a device away from home, its key a credential with no second
     # factor. It gets what the DMZ gets, the resolver and the routes through
