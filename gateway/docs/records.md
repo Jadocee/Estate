@@ -4391,4 +4391,108 @@ Here:
   OpenSSL at 3.5.9-1~deb13u1 and zlib's security update. In it
   `tests/sudo-rs.sh` passed 81 checks of 81, with sudo-rs 0.2.5-5+deb13u1,
   and `tests/ssh.sh` 102 of 102, with OpenSSH 1:10.0p1-7+deb13u4.
+- **AdGuard Home v1.0.1**, of 2026-12-01, which a last survey before the
+  commit found, moved here and on the standby together, as §7bd records.
 - Not run: on the Pi.
+
+## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
+
+A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two
+commits after v1.0.0: "AGH-547 client_v2: fix the web UI regressions" and a
+sync with master. Its configuration schema stays 35
+(`internal/configmigrate/configmigrate.go` L5), and dnsproxy v0.86.0 and
+urlfilter v0.23.4 are unchanged. Read between the two tags, for every endpoint
+the scripts on both hosts call:
+- **The query log.** `limit` and `offset` are now read as numbers from 0 to
+  2147483647, and naming either lifts the 50,000 entries a page may scan
+  (`internal/querylog/http.go` L349-L366), where v1.0.0 lifted it for
+  `offset` alone. `make vacuum-report` named `limit=500`, so each of its
+  pages short of 500 entries would read to the end of the log. It names no
+  limit now, and AdGuard's own is the same 500 (`searchparams.go` L11-L15).
+  §5 has the row.
+- **Caching.** Every answer under `/control/` and `/apple/` carries
+  `Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate`,
+  `Pragma: no-cache` and `Expires: 0` (`internal/home/middlewares.go`
+  L62-L77), which only the login set before.
+- **New and deprecated.** `PUT /control/safebrowsing` and
+  `PUT /control/parental` arrive, and the POSTs to their `enable` and
+  `disable` are deprecated, to go in v1.2.0. No script here calls any of them.
+- **Configuration.** AdGuard now refuses a `clients` block without
+  `runtime_sources`, and a persistent client's `upstreams_cache_size` of
+  4 GiB or more (`internal/configmgr/clients.go` L101-L124). Nothing here
+  writes `AdGuardHome.yaml`.
+- **The web interface.** `adg.css` gives the dark theme a green
+  `--product-primary-60`, which the theme's `:root, :root[data-theme]`
+  outranks. The theme sets 59 custom properties, 18 of them its own `--lg-`
+  names, and v1.0.1 defines each of the other 41, as v1.0.0 did.
+- **The rest.** Every other range the scripts and pages cite holds the same
+  code, some of it at new lines, and those citations moved:
+  `internal/home/config.go` L311-L316 and L690-L692,
+  `internal/filtering/http.go` L66-L183 and L356-L358, and
+  `internal/home/web.go` L485-L498, L835-L839 and L898-L906. A measurement
+  taken at v1.0.0, the blocklists' footprint, keeps its version.
+
+Run in a Debian 13 test host, rootful Podman 5.4.2 under systemd with no
+network, each image pulled by its pin: v1.0.0 `sha256:f00a586f0d1c`, v1.0.1
+`sha256:53ab56791bd4` and adguardhome-sync v0.10.2. The Pi's AdGuard and the
+standby's ran side by side as their stacks run them, each set up by its own
+scripts from the tree, the Pi's from `tests/fixtures/gateway.env` with
+`gateway-failover.env` over it and the standby's from `standby.env`. Each
+push ran the pinned sync inside `standby-sync.sh`'s own Python: its guard,
+its check of the log, its record and its compare. For the test alone, each
+blocklist but filter_1 was a two-rule copy served locally and nothing stood
+where Unbound stands behind AdGuard. The standby's network was
+172.29.1.0/24.
+- **v1.0.0 on both, from nothing.** The Pi's `adguard-setup.sh --check`
+  failed on the open wizard, as it should. The converge then set the account,
+  the upstream, the /32 rate limit and the rewrite, and wrote the theme for
+  `main.837b557e639215f86285.css`, and `--check` passed.
+  `adguard-filters.sh` added 17 lists and the vacuum's rules beside the one
+  present, and its `--check` passed. The standby's setup added its 3 lists
+  and served HTTPS on 3443 with a new certificate, and a second run changed
+  nothing. Two pushes matched.
+- **The standby moved first**, as docs/07-standby.md §9.4 orders it, its
+  volumes kept: nothing logged at start, and its setup found everything in
+  place. The next push ran, and `standby-sync.sh` failed it on the log,
+  "AdGuard versions differ between this Pi and the standby", with the compare
+  differing in the version alone, as §9.4 says it will.
+- **Then the Pi**: nothing logged at start, and a wrong password refused with
+  403 and the right one let in with 200. `/control/status` carried the new
+  `Cache-Control`, where `/login.html` carries none.
+  `adguard-setup.sh --check` failed on the theme alone, AdGuard's stylesheets
+  being `031b1cf3ce5e529bb3bf` now, and the converge wrote the theme under the
+  new names and removed the old. `adguard-filters.sh` found the 18 lists and
+  the vacuum's rules present, and its `--check` passed. Two pushes matched,
+  with schema 35 and a healthy AdGuard on both, and each host answered the
+  VRRP probe's name.
+- **A standby rebuilt from nothing at v1.0.1**: a push without `FORCE`, its
+  guard finding nothing to erase, then one with `FORCE=1` and a third, each
+  matched.
+- **The vacuum's report.** A query log written for the test, 800,000 queries
+  over 45 days and 125 MB, the vacuum's 307 among the last 36 hours, read for
+  7 days by the report's own requests:
+
+  | Release | Request | Pages | Each page | All pages |
+  |---|---|---|---|---|
+  | v1.0.0 | `limit=500`, or none | 3 | 0.08 to 0.10 s | 0.25 to 0.29 s |
+  | v1.0.1 | `limit=500`, as it was | 2 | 0.39 to 0.54 s | 0.82 to 0.97 s |
+  | v1.0.1 | none, as it is now | 3 | 0.08 to 0.10 s | 0.24 to 0.26 s |
+
+  At v1.0.1 with the limit, a page short of 500 read the whole log, and an
+  address that never asked took one page of 0.40 s for it, against three of
+  0.25 s in all without. The whole report took 0.49 s at v1.0.0 and 1.07 s at
+  v1.0.1 as the script was, and 0.51 s and 0.53 s as it is now. The four
+  reports were the same, 307 queries for 6 names, 2 refused by its rule and 4
+  allowed.
+- **The theme in a browser.** v1.0.1 on its own, its wizard done and a
+  rewrite and rules set through the API, behind a stand-in for Traefik's
+  `adguard-theme` router, in Playwright's Chromium: the sign-in, dashboard,
+  blocklists, rewrites and custom rules pages, light and dark. Each set
+  `data-theme`, with `--product-primary-50` #8b5cf6 and `-60` #7c4ee8 in both,
+  over v1.0.1's own green, cards white at an alpha of 0.58 in light and 0.09
+  in dark, the field's gradients drawn and the sidebar's glass at 0.42 and
+  0.05. Each of v1.0.1's two stylesheets was answered with the theme, which
+  brought AdGuard's own in with `?original`. Sign-in answered 200, and no
+  request failed. The ten screenshots show the same.
+- Not run: on the Pi or the Zero, on arm64, with the real blocklists or with
+  Unbound behind AdGuard.

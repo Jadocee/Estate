@@ -130,3 +130,21 @@ or on arm64.
     purge removed them and kept `tls/`. `make reinstall RESTORE=1` was
     refused, the standby keeping no backup. Not run: on the Zero, and its
     `setup.sh` after a purge.
+
+## 8. AdGuard Home v1.0.1: what was run, 2026-12-02
+
+The owner asked on 2026-12-02 for everything to be updated. AdGuard Home
+moved to v1.0.1, here and on the Pi together, and the citations of v1.0.0 in
+`adguard-setup.sh`, `host-prep.sh`, `compose.yaml` and AGENTS.md moved where
+the code they cite was read again at v1.0.1: `web.go` L485-L498, L835-L839
+and L898-L906 and `config.go` L690-L692 hold what L481-L494, L831-L835,
+L894-L902 and L707-L709 held. The schema stays 35, and nothing the setup
+sends or reads changed.
+
+Run as the gateway's docs/records.md §7bd records: the standby moved first,
+the sync failing on the version difference alone until the Pi moved, then
+matching. The setup found everything in place at v1.0.1, its certificate
+served on 3443 as before, and a standby rebuilt at v1.0.1 matched without
+`FORCE`.
+
+Not run: on the Zero itself, or on arm64.

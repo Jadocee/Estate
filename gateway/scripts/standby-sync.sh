@@ -201,7 +201,7 @@ def rewrite_guard(path):
     return 1
 
 
-# AdGuard's own install default for the access lists at v1.0.0, as at
+# AdGuard's own install default for the access lists at v1.0.1, as at
 # v0.107.80, refuses these three server-identity queries, observed on a
 # fresh instance (internal/dnsforward/dnsforward.go L64). Anything
 # else there was put there by someone.

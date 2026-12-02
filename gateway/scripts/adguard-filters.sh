@@ -58,7 +58,7 @@ NAMES="${ROOT}/config/static/adguard/vacuum.txt"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
 [[ -f "${NAMES}" ]] || { echo "Missing ${NAMES}" >&2; exit 1; }
 
-# The vacuum's block, its reading back, and its report. AdGuard v1.0.0's
+# The vacuum's block, its reading back, and its report. AdGuard v1.0.1's
 # urlfilter (v0.23.4) decides among the rules that match a name by
 # $important first, then by exception over block (rules/network.go
 # L440-L495), so the block refuses the vacuum everything, ahead of any
@@ -314,7 +314,7 @@ if rules:
 fi
 
 # The AdGuard DNS filter at two addresses: as filter_1, which AdGuard's setup
-# wizard enables (v1.0.0 internal/home/config.go L329-L334), and at its
+# wizard enables (v1.0.1 internal/home/config.go L311-L316), and at its
 # source address, which filters.tsv named until October 2026. HostlistsRegistry
 # compiles filter_1 from that source alone (its
 # filters/general/filter_1_DnsFilter/configuration.json), and both held the
@@ -394,7 +394,7 @@ read_status() {
 }
 
 # AdGuard's blocklist status, read from argv[2], or exit 1 for anything but the
-# JSON v1.0.0 serves. The AdGuard DNS filter is present at either address,
+# JSON v1.0.1 serves. The AdGuard DNS filter is present at either address,
 # enabled or not, so "urls" names filter_1 whenever AdGuard holds either: a
 # filter_1 deleted beside a copy at the source address, or that copy turned
 # off, is not added back. "twice" gives the set_url payload and a label for
@@ -448,7 +448,7 @@ PY
 listed_urls() {
   read_status || return 1
   python3 -c "${STATUS_PY}" urls "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v1.0.0 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v1.0.1 serves." >&2; return 1; }
 }
 
 # Each enabled copy of the AdGuard DNS filter at its source address while
@@ -457,7 +457,7 @@ listed_urls() {
 dns_filter_twice() {
   read_status || return 1
   python3 -c "${STATUS_PY}" twice "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v1.0.0 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v1.0.1 serves." >&2; return 1; }
 }
 
 # The credentials travel through the environment and a pipe, never argv, where
@@ -469,7 +469,7 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
     -H 'Content-Type: application/json' --data-binary @- \
     "${ADGUARD_URL}/control/login" 2>/dev/null)"
 
-# AdGuard v1.0.0 answers a login four ways: 302 before its setup wizard, when
+# AdGuard v1.0.1 answers a login four ways: 302 before its setup wizard, when
 # every path but the wizard's redirects to it, 403 for a wrong name or password,
 # 429 once an address has failed five times, for block_auth_min (15 minutes by
 # default), and 200 with a session cookie.
@@ -513,11 +513,11 @@ decides() {  # decides NAME CLIENT EXPECT RULE
   [[ -n "$2" ]] && q+="&client=$2"
   code="$(api GET "/control/filtering/check_host?${q}")"
   [[ "${code}" == 200 ]] || { echo "HTTP ${code} from check_host"; return 0; }
-  python3 -I -c "${RULES_PY}" judge "${BODY}" "$3" "$4" 2>/dev/null || echo "an answer that is not v1.0.0's JSON"
+  python3 -I -c "${RULES_PY}" judge "${BODY}" "$3" "$4" 2>/dev/null || echo "an answer that is not v1.0.1's JSON"
 }
 
 # AdGuard rebuilds its engine after a write in the background
-# (internal/filtering/http.go L355-L357, EnableFilters(true)), which with this
+# (internal/filtering/http.go L356-L358, EnableFilters(true)), which with this
 # Pi's 65 MB of lists takes a while, so the first answer is waited for.
 # Then each name of vacuum.txt is allowed it, and nobody else is touched.
 applied() {
@@ -567,7 +567,7 @@ if [[ "${MODE}" == check ]]; then
   case $? in
     0) [[ -n "${verdict}" ]] && printf '%s\n' "${verdict}" ;;
     3) checked FAIL "${verdict}" ;;
-    1) [[ -n "${verdict}" ]] || verdict="FAIL  AdGuard's rules are not the JSON v1.0.0 serves"
+    1) [[ -n "${verdict}" ]] || verdict="FAIL  AdGuard's rules are not the JSON v1.0.1 serves"
        printf '%s\n' "${verdict}"
        exit 0 ;;
   esac
@@ -583,7 +583,11 @@ fi
 # Each page of the query log naming the vacuum, newest first, until the days
 # or the log run out. A quoted term matches an address whole
 # (internal/querylog/searchcriterion.go L66-L79), and each page continues
-# from the oldest entry the last one read (search.go L145-L172).
+# from the oldest entry the last one read (search.go L145-L172). It names no
+# limit: AdGuard then answers 500 entries a page and reads at most 50,000 of
+# the log for them (searchparams.go L11-L15, search.go L229). From v1.0.1, a
+# limit or an offset lifts that bound, so a page short of 500 reads to the
+# end of the log (http.go L349-L366).
 if [[ "${MODE}" == report ]]; then
   [[ -n "${host}" ]] || {
     echo "IOT_VACUUM_HOST is empty: set it in .env to the robot's reserved address (docs/09-iot.md" >&2
@@ -600,7 +604,7 @@ if [[ "${MODE}" == report ]]; then
   done
   older="" page=0
   while (( page < 400 )); do
-    q="search=%22${host}%22&limit=500"
+    q="search=%22${host}%22"
     [[ -n "${older}" ]] && q+="&older_than=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "${older}")"
     code="$(api GET "/control/querylog?${q}" "" 120)"
     [[ "${code}" == 200 ]] || { echo "Could not read AdGuard's query log: HTTP ${code}" >&2; exit 1; }
@@ -624,7 +628,7 @@ converge_rules() {
   case ${rc} in
     0) ;;
     3) printf '  FAILED   the vacuum'"'"'s rules: %s\n' "${plan}" >&2; return 1 ;;
-    *) echo "  FAILED   the vacuum's rules: AdGuard's rules are not the JSON v1.0.0 serves" >&2; return 1 ;;
+    *) echo "  FAILED   the vacuum's rules: AdGuard's rules are not the JSON v1.0.1 serves" >&2; return 1 ;;
   esac
   case "${plan}" in
     none) printf '  none     the vacuum'"'"'s rules: IOT_VACUUM_HOST is empty\n'; return 0 ;;
@@ -674,10 +678,10 @@ while IFS=$'\t' read -r name url; do
 
   payload="$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"url":sys.argv[2],"whitelist":False}))' \
              "${name}" "${url}")"
-  # AdGuard v1.0.0 downloads the list inside this request, with a client
+  # AdGuard v1.0.1 downloads the list inside this request, with a client
   # that gives up after five minutes, and answers 200 "OK <n> rules" only once
   # it holds the list. Every refusal is a 400 carrying the reason
-  # (internal/filtering/http.go L65-L182, internal/home/httpclient.go L74-L78
+  # (internal/filtering/http.go L66-L183, internal/home/httpclient.go L74-L78
   # and web.go L43). So the wait outlasts AdGuard's own, and a request cut off
   # before its answer is judged by what AdGuard holds afterwards.
   code="$(api POST /control/filtering/add_url "${payload}" 320)"

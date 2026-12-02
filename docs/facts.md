@@ -10,7 +10,7 @@ so it is never stale.
 | Directory | Service | Image | Tag | Digest | Profiles | Pinned at |
 |---|---|---|---|---|---|---|
 | gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/dns.yaml:109 |
-| gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.0` | `sha256:f00a586f0d1c` | always | gateway/stacks/dns.yaml:37 |
+| gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.1` | `sha256:53ab56791bd4` | always | gateway/stacks/dns.yaml:37 |
 | gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.2` | `sha256:825786a2ff8f` | standby-sync | gateway/stacks/dns.yaml:159 |
 | gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:0115267ab5a5` | always | gateway/stacks/identity.yaml:6 |
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:50 |
@@ -29,7 +29,7 @@ so it is never stale.
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:de8e624f8433` | always | gateway/stacks/dns.yaml:6 |
 | gateway | vector | `docker.io/timberio/vector` | `0.63.0-alpine` | `sha256:de96ff111a4a` | always | gateway/stacks/observability.yaml:135 |
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
-| standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.0` | `sha256:f00a586f0d1c` | always | standby/compose.yaml:43 |
+| standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.1` | `sha256:53ab56791bd4` | always | standby/compose.yaml:43 |
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:de8e624f8433` | always | standby/compose.yaml:11 |
 | media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.91.1` | `sha256:8c63fa0ba732` | autobrr | media/stacks/vpn.yaml:430 |
 | media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:383 |
