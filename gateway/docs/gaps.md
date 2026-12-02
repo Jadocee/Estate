@@ -1035,15 +1035,17 @@ docs/records.md. The rest are AGENTS.md's.
     is measured on its host), though every service has a PID limit since
     2026-11-16 (§7ac). wg-easy keeps the engine's default set in the host's
     namespace, `NET_ADMIN` and `NET_RAW` added since Podman's leaves `NET_RAW`
-    out, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata
-    2.2.0 and protobufjs 7.2.6 carry code-execution CVEs on input only its
-    declared monitors give, though since 2.5.12 jsonata runs in a sandbox of its
-    own (finding 5, §7ae). Its capability finding is closed (§5, the `NET_RAW`
-    row, §7ab). The page gives each one's options. The audit of 2026-11-21
-    (../docs/security-audit-2026-11-21.md, finding 7) found each as it was, and
-    added nothing this Pi holds open but CrowdSec v1.8.2's `x/net/html`, a
-    denial of service at worst, which its next release brings up (its finding 6,
-    §7aj).
+    out, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata 2.2.0
+    and protobufjs 7.2.6 carry code-execution CVEs on input only its declared
+    monitors give, though since 2.5.12 jsonata runs in a sandbox of its own
+    (finding 5, §7ae). 2.5.13, the pin since 2026-12-02, bundles the same two
+    and node-tar 6.2.1, by its `package-lock.json`, and the image built here
+    changes only the page's files. Its capability finding is closed (§5, the
+    `NET_RAW` row, §7ab). The page gives each one's options. The audit of
+    2026-11-21 (../docs/security-audit-2026-11-21.md, finding 7) found each as
+    it was, and added nothing this Pi holds open but CrowdSec v1.8.2's
+    `x/net/html`, a denial of service at worst, which its next release brings up
+    (its finding 6, §7aj).
 45. **sudo-rs has not yet run on a host.** `tools/sudo-rs.sh` passed its 81
     checks in a Debian 13 container (`tests/sudo-rs.sh`, §7al), but has not
     run on a Pi, on Raspberry Pi OS, or on a VM under systemd and over SSH.
