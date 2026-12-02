@@ -4028,3 +4028,63 @@ front of the routes only its relay calls (§5, the rows on each).
   the provider off the outpost.
 - Not run: the route and its refusal through a running Traefik, and the
   smoke check's four probes, which ask that Traefik.
+
+## 7aw. CrowdSec kept automatically, and Inbox Zero's switched-off features: what was run, 2026-12-02
+
+The owner asked for CrowdSec's setup to be checked and then configured, set up
+and integrated automatically, and for the Inbox Zero features the household does
+not use to be off. Here that is `scripts/crowdsec-setup.sh`, the install's
+`crowdsec` step, `gateway-crowdsec-hub.timer`, `make crowdsec` and `make
+crowdsec-enrol`, bans told to `ALERT_URL`, and `inbox-zero-refused` widened (§5,
+the rows on each).
+
+- **CrowdSec v1.8.2, the pinned image, against a stand-in Central API.** It ran
+  under Docker with this estate's acquisition, whitelist and environment, the
+  hub from `cdn-hub.crowdsec.net`, and `api.crowdsec.net` pointed at a TLS
+  stand-in on loopback, so nothing reached CrowdSec's service. The script ran
+  through a `podman` that called Docker:
+  - The allowlist: from a list holding an address added by hand, `--check` named
+    what it lacked and what it held besides, the converge added and removed
+    exactly those, and `--check` then passed. `CROWDSEC_ALLOWLIST` holding
+    `0.0.0.0/0`, or a word, stopped the run before anything changed, a console
+    option it would have turned off still on. `cscli decisions add` for a LAN
+    address was refused as allowlisted, and AppSec answered 200 for a LAN
+    source's `/.env` and 403 for a DMZ host's.
+  - Context and `manual`: each turned on by hand was named by `--check` and
+    turned off by the converge, with a reload of six seconds and no restart.
+  - The Central API: with the credentials emptied, as a first start without
+    egress leaves them, CrowdSec restarted and ran with the Central API off,
+    calling the stand-in for nothing. `--check` named it, and the converge
+    registered and reloaded, after which the LAPI logged in, pulled the stream
+    and sent its metrics. With the stand-in answering 503 the converge warned
+    and exited 0, and the `--hub` run exited 1.
+  - Enrolment: `--enrol pi-test` gave the stand-in's link, its request carrying
+    the name, three tags and `autoenroll`, and no key. The stand-in accepted 30
+    s later, the script saw it within its 20 s poll, reloaded and printed the
+    instance enrolled. That first run left `manual` on, which is why the script
+    now enrols with it off and keeps it off.
+  - The hub: installed from the hub as it was at commit `eb15aaf` (2026-10-05,
+    200 AppSec rules in band) through a hub override, then started as a Pi would
+    be, without it. `--hub` moved 43 items, 18 of them new virtual patches, and
+    `appsec-virtual-patching` from 16.2 to 17.3, in 12 s, the LAPI answering
+    throughout, after which AppSec loaded 218 rules in band, with no restart. At
+    first every run reloaded, the LAPI's own `crowdsec.db` counting as a data
+    file that moved. Left out, a run with nothing to move reloads nothing.
+  - Bans told: a DMZ address asking for 14 missing paths in the Traefik log
+    earned a four-hour ban, and the summary job sent one message to a local
+    receiver, titled "gateway: CrowdSec banned 1 source", saying "A DMZ host,
+    banned for 4h by http-probing.", with no address in it. The next run sent
+    nothing. With the receiver unreachable the run failed and kept the alert,
+    and the run after sent it.
+- **Inbox Zero's refusals through a running Traefik v3.8.0**, which §7av left
+  unrun: the 28 paths of the features turned off and of the relay refused with
+  418, spelled with `//`, `/./`, `/x/../`, `%63` and in upper case as well, and
+  the admitted paths reaching the app behind it.
+- **`make validate --strict` in the Podman test host**: 112 checks for the
+  gateway, 124 with failover and 85 with no Proxmox host, the new step, timer
+  and push monitor among them, and every other host's passing too.
+  `CROWDSEC_ALLOWLIST` with a range in `DMZ_SUBNET`, and one with host bits set,
+  was refused, each named.
+- Not run: the step and the timer under the Pi's systemd, a real console's
+  enrolment, and the Central API itself, which this test environment's network
+  did not reach.

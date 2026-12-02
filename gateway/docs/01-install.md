@@ -35,8 +35,9 @@ root, and every later command as you could not read it.
 | `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
+| `crowdsec` | yes | CrowdSec's own state, which its environment cannot declare (`crowdsec-setup.sh`): registered with the Central API, which a first start without egress leaves undone, sending a console neither alert context nor bans by hand, and the LAPI allowlist `gateway` holding the whitelist's ranges and `CROWDSEC_ALLOWLIST`'s ([03-security.md](03-security.md#operating-it)) |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
-| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is, and the WireGuard geoblock's list once `GEO_ALLOW` is, loading the first now ([03-security.md](03-security.md#geoblocking-wireguard)) |
+| `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is, and the WireGuard geoblock's list once `GEO_ALLOW` is, loading the first now ([03-security.md](03-security.md#geoblocking-wireguard)) |
 | `filters` | no | the default AdGuard blocklists, eighteen of them |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
 
@@ -306,6 +307,7 @@ changes only what differs:
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds, as always, and for a fresh SSH login first, inside the same 120 seconds, when `trusted_admin` changes, then restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
 | `bouncer` | a key the LAPI refuses is registered again. The bouncer restarts only if its configuration changed |
+| `crowdsec` | the allowlist brought to `CROWDSEC_ALLOWLIST` and the whitelist, a value removed from either leaving it as well. A console option turned on since is turned off, and a missing Central API registration made. CrowdSec reloads only when one of the last two changed. A value it will not take stops `make validate` first |
 | `failover`, `schedule` | rewritten, and reloaded where their inputs changed |
 | `smoke` | the whole deployment, checked afterwards |
 

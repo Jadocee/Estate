@@ -110,7 +110,11 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    ├── Cloudflare DDNS updater (optional, keeps WG_HOST's A record)
    ├── gateway-heartbeat.timer (host) ──► HEARTBEAT_URL, off-site, every 5 min
    ├── gateway-crowdsec-summary.timer (host) ──► gw_dashboard_security, which
-   │                                             Homepage serves to itself
+   │                                             Homepage serves to itself, and
+   │                                             the agent's own bans to ALERT_URL
+   ├── gateway-crowdsec-hub.timer (host) ──► CrowdSec's hub items, Central API,
+   │                                         console options and allowlist,
+   │                                         each morning (crowdsec-setup.sh)
    ├── gateway-updates-summary.timer (host) ──► gw_dashboard_updates, likewise,
    │                                            from each checkout's check-tags,
    │                                            and the Renovate VM's status.sh
@@ -836,8 +840,8 @@ absolute path:
 
 - `gateway-backup.timer`, `gateway-log-prune.timer`,
   `gateway-restore-drill.timer`, `gateway-smoke.timer`,
-  `gateway-crowdsec-summary.timer`, `gateway-updates-summary.timer` and
-  `gateway-health.timer`.
+  `gateway-crowdsec-summary.timer`, `gateway-crowdsec-hub.timer`,
+  `gateway-updates-summary.timer` and `gateway-health.timer`.
 - `gateway-backup-push.timer`, `gateway-offbox-verify.timer`,
   `gateway-standby-sync.timer` and `gateway-heartbeat.timer`, when
   configured.

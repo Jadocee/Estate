@@ -217,7 +217,7 @@ and eight rendered enumerations treat that as a credential:
 | `lan-only` | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor: to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
-| CrowdSec whitelist | its detections never produce a decision against the address. One added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
+| CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely: the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |
 

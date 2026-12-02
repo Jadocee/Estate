@@ -53,7 +53,7 @@ rendered enumerations key on LAN membership:
 | `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route: Jellyfin among them. `chain-household`, `chain-personal` and `chain-authenticated` only after Authentik, and `chain-personal` only for the group `personal` |
 | `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route: Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `recovery-refused` answers 418 |
 | `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route, but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
-| CrowdSec whitelist | its detections never produce a decision against the address. One added by hand, pulled from the community blocklist or sent by a console is still taken, and the host bouncer enforces it (`make ban` refuses one) |
+| CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely: the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |
 

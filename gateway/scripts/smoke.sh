@@ -1615,21 +1615,21 @@ else
   bad "cscli lapi status failed: the Traefik plugin and the host bouncer depend on it"
 fi
 
-# With context sharing on, every alert sent to a CrowdSec console carries the
-# paths of its requests, query strings and their tokens included. cscli console
-# enroll turns it on by default (cliconsole/console.go at v1.8.2), so a hand
-# enrolment without --disable context, or `cscli console enable -a`, would.
-# `-o raw` reads console.yaml and asks the Central API nothing.
-if ! console="$(pm exec gw-crowdsec cscli console status -o raw 2>/dev/null)"; then
-  bad "could not read CrowdSec's console options: whether it shares alert context is unknown"
-elif grep -qx 'context,true' <<<"${console}"; then
-  bad "CrowdSec shares alert context with its console: every alert sent carries its requests' query strings"
-  printf '      sudo podman exec gw-crowdsec cscli console disable context, then sudo ../tools/stack.sh . restart crowdsec\n'
-elif grep -qx 'context,false' <<<"${console}"; then
-  pass "CrowdSec sends no alert context to a console"
-else
-  bad "could not find the context option in CrowdSec's console status: whether it shares alert context is unknown"
-fi
+# CrowdSec's own state, which crowdsec-setup.sh declares and its daily run
+# keeps: registered with the Central API, sending a console neither alert
+# context, whose requests carry their query strings and the tokens in them,
+# nor bans by hand, the one below among them, and an allowlist holding the
+# engine whitelist's ranges and CROWDSEC_ALLOWLIST's. An enrolment turns both
+# options on unless told not to (cliconsole/console.go at v1.8.2). Its --check
+# says what differs, so the comparison is written once.
+cscheck="$("${ROOT}/scripts/crowdsec-setup.sh" --check 2>&1)"
+case $? in
+  0) pass "CrowdSec holds what crowdsec-setup.sh declares: registered with the Central API, sending a console no alert context or bans by hand, and its allowlist as .env says" ;;
+  2) bad "${cscheck}" ;;
+  *) bad "CrowdSec differs from what crowdsec-setup.sh declares:"
+     printf '%s\n' "${cscheck}" | sed 's/^/      /'
+     printf '      make crowdsec brings it back, as gateway-crowdsec-hub.timer does each morning\n' ;;
+esac
 
 # Detection itself, which nothing above shows: cscli lapi status passes with
 # every Traefik line unparsed, and a missing AppSec listener reads to the plugin

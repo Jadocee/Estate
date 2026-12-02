@@ -1797,6 +1797,21 @@ else
   note "python3 absent: skipping the LAPI port and CrowdSec whitelist checks"
 fi
 
+# The LAPI allowlist crowdsec-setup.sh keeps: the rendered whitelist's ranges
+# and CROWDSEC_ALLOWLIST's, of which it refuses a value that will not do
+# before it changes anything (its --want, which needs no root). Judged here
+# too, so a value written wrong stops make validate rather than the crowdsec
+# step of a reload.
+if command -v python3 >/dev/null && python3 -c 'import yaml' 2>/dev/null; then
+  if allow="$("${ROOT}/scripts/crowdsec-setup.sh" --want "${RENDERED}/crowdsec/whitelists.yaml" 2>"${RENDERED}/.allow.err")"; then
+    pass "CrowdSec's allowlist would hold $(grep -c . <<<"${allow}") addresses and ranges, from the whitelist${CROWDSEC_ALLOWLIST:+ and CROWDSEC_ALLOWLIST}"
+  else
+    while IFS= read -r line; do bad "${line}"; done <"${RENDERED}/.allow.err"
+  fi
+else
+  note "python3 or PyYAML absent: CROWDSEC_ALLOWLIST was NOT judged"
+fi
+
 # The host bouncer reads its configuration into fixed structs with yaml.v2 and
 # drops any key they lack without a word, so a misspelt option is its default:
 # the package's own example still carries log_compression and log_max_backups,

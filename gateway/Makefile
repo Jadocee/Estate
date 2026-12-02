@@ -6,7 +6,7 @@ STACK := ../tools/stack.sh .
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
-        ban unban decisions dmz bouncer clean invite monitors \
+        ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite monitors \
         failover handover reclaim failover-status standby-sync geo secret-files renovate-key
 
 help:
@@ -183,11 +183,17 @@ standby-sync: ## Push AdGuard settings to the standby now and verify (FORCE=1 ov
 	    { echo "Failed, or not installed. See: journalctl -u gateway-standby-sync.service -n 60" >&2; exit 1; }; \
 	fi
 
-schedule: ## Install log rotation, pruning, the nightly backup and its off-box copy, weekly drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat and geoblock list
+schedule: ## Install log rotation, pruning, the nightly backup and its off-box copy, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat and geoblock list
 	@sudo ./scripts/schedule.sh
 
 decisions: ## List active CrowdSec bans
 	$(STACK) exec crowdsec cscli decisions list
+
+crowdsec: ## Bring CrowdSec's Central API, console options and allowlist to .env now (HUB=1 moves its hub items too)
+	@sudo ./scripts/crowdsec-setup.sh $(if $(filter 1,$(HUB)),--hub)
+
+crowdsec-enrol: ## Enrol CrowdSec in a console by a link, without a key [NAME=pi-gateway]
+	@sudo ./scripts/crowdsec-setup.sh --enrol $(NAME)
 
 # The engine's whitelist spares a source in the logs CrowdSec reads, never a
 # decision added here, and the host bouncer would drop a whitelisted address's

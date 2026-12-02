@@ -422,6 +422,13 @@ monitors:
     type: push
     job: gateway-smoke
     interval: 183600
+  crowdsec-hub:
+    name: CrowdSec's daily upkeep
+    group: jobs
+    type: push
+    job: gateway-crowdsec-hub
+    # alert.sh holds its first failure, as the smoke test's: two periods.
+    interval: 183600
   health:
     name: The Pi's disks, memory and temperature
     group: jobs

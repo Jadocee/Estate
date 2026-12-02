@@ -176,6 +176,48 @@ systemctl daemon-reload
 systemctl enable --now gateway-crowdsec-summary.timer
 systemctl start --no-block gateway-crowdsec-summary.service
 
+# CrowdSec's own upkeep (scripts/crowdsec-setup.sh --hub): the hub's index and
+# every item installed moved to the hub's newest, and a reload when one moved,
+# which the entrypoint does only at a start, so new virtual patches arrive
+# between restarts too. The same run registers again with the Central API
+# where a first start without egress left no credentials, puts the console
+# options it keeps off back off, and the allowlist back to .env. It fails,
+# which alerts, while the hub or the Central API does not answer, and alert.sh
+# holds the first failure: one morning's outage upstream is not the Pi's.
+# Daily, ahead of the smoke test, which then checks what it left.
+cat >/etc/systemd/system/gateway-crowdsec-hub.service <<CSHUB
+[Unit]
+Description=Keep CrowdSec's hub items current and its own state as declared
+After=gateway.target network-online.target
+Wants=network-online.target
+${ONFAILURE}
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/crowdsec-setup.sh --hub
+${CLEARCOUNT}
+${KUMAPUSH}
+Nice=10
+TimeoutStartSec=20min
+CSHUB
+
+cat >/etc/systemd/system/gateway-crowdsec-hub.timer <<CSHUBTIMER
+[Unit]
+Description=Daily upkeep of CrowdSec's hub
+
+[Timer]
+OnCalendar=*-*-* 05:15:00 ${TZ}
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target
+CSHUBTIMER
+
+systemctl daemon-reload
+systemctl enable --now gateway-crowdsec-hub.timer
+
 # The admin dashboard's Updates group: the pins with a release at least three
 # days old, from each checkout's own check-tags.sh, as the file Homepage serves
 # from gw_dashboard_updates (scripts/updates-summary.sh). Every six hours, at a
@@ -716,6 +758,7 @@ Installed:
   gateway-health.timer                  every 5 minutes: disks, memory, PIDs, temperature (HEALTH_*)
   gateway-log-prune.timer               archive kept ${LOG_RETENTION_DAYS} days
   gateway-crowdsec-summary.timer        every 2 minutes, for the admin dashboard's Security group
+  gateway-crowdsec-hub.timer            daily at 05:15: CrowdSec's hub items, Central API, console options and allowlist
   gateway-updates-summary.timer         every 6 hours, for the admin dashboard's Updates group
   gateway-backup.timer                  nightly at 03:00
   gateway-restore-drill.timer           weekly, Sundays at 04:00

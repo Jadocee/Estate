@@ -412,6 +412,8 @@ make reclaim      # take it back
 make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
 make ban IP=x     # add a CrowdSec decision. It refuses a whitelisted address, and restarts the host
                   # bouncer when the address is already in its sets, so the longer ban holds
+make crowdsec     # CrowdSec's Central API, console options and allowlist to .env now (HUB=1: hub items too)
+make crowdsec-enrol  # enrol CrowdSec in a console by a link, no key (NAME=pi-gateway)
 make backup       # snapshot volumes, Postgres, and the CrowdSec and wg-easy SQLite databases
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores

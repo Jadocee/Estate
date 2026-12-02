@@ -153,35 +153,77 @@ home sees. `bouncer-setup.sh` registers both keys again whenever the LAPI
 refuses one, and `make smoke` fails a bouncer that has not pulled decisions in
 the last two minutes.
 
-**The Central API and the console.** Without a console account the agent is
-still online. `DISABLE_ONLINE_API: "false"` registers the instance with
-CrowdSec's Central API on its first start, and from then on it sends the alerts
-its hub scenarios raise (scenario, source address, decision) and usage
-metrics, and pulls the community blocklist every two hours. The list's size
-follows how much the instance contributes, not enrolment. Enrolling attaches
-the instance to a CrowdSec console account, which adds the console, the
-blocklists subscribed there and, on a paid plan, the console's power to add and
-delete decisions on this LAPI (AGENTS.md §5). It is a hand step, made once:
+**What the environment cannot declare** is kept by `scripts/crowdsec-setup.sh`:
+the install's `crowdsec` step and every `make reload` run it, `make crowdsec`
+runs it now, and `gateway-crowdsec-hub.timer` runs it each morning with
+`--hub`. `make smoke` runs its `--check` and fails on anything it would change.
+It holds three things, and only reloads CrowdSec, with no restart's gap, when
+one of the first two changed:
+
+- **Registered with the Central API.** Without a console account the agent is
+  still online. `DISABLE_ONLINE_API: "false"` registers the instance with
+  CrowdSec's Central API on its first start, and from then on it sends the
+  alerts its hub scenarios raise (scenario, source address, decision) and
+  usage metrics, and pulls the community blocklist every two hours. The
+  list's size follows how much the instance contributes, not enrolment. The
+  agent never runs offline: every start asks `version.crowdsec.net` which hub
+  branch to use and exits when it cannot, so CrowdSec restarts in a loop until
+  the WAN returns. A first start that reached the hub but not the Central API
+  leaves `online_api_credentials.yaml` empty and the Central API off for good,
+  with CrowdSec otherwise running and nothing saying so. The script finds the
+  credentials empty and registers again (`cscli capi register`). The daily run
+  fails, which alerts, for as long as the Central API does not answer.
+- **Neither alert context nor bans by hand sent out.** An enrolment turns both
+  on unless told not to (`cliconsole/console.go` at v1.8.2). Context sends
+  each alert's requests to the console, their paths and query strings, tokens
+  included. `manual` sends every decision added by hand to the Central API and
+  the console as the household's own report (`shouldShareAlert`, `apic.go`),
+  and `make smoke` adds one every morning. The script turns either off again.
+- **The LAPI allowlist `gateway`**: the engine whitelist's ranges, as
+  rendered, and those `CROWDSEC_ALLOWLIST` adds in `.env`. The whitelist only
+  filters what the agent reads. The allowlist also refuses a ban by hand
+  (`cscli decisions add` answers that the address "is allowlisted by item
+  192.168.0.0/24 from gateway"), drops what the console and the community
+  blocklist send for its ranges, deletes a decision already held for one, and
+  AppSec inspects none of its sources: AppSec reads the allowlists every 60 s
+  (`pkg/appsec/allowlists/allowlists.go` at v1.8.2). A value added by hand to
+  the list `gateway` is removed at the next run, so an address that must never
+  be banned goes in `CROWDSEC_ALLOWLIST`. `make validate` refuses one that is
+  not an address or a range, one broader than a /8, and one in `DMZ_SUBNET`.
+
+With `--hub` it also moves the hub's index and every item installed to the
+hub's newest, which the entrypoint does only at a start whose index is a day
+old (the hub row in [decisions.md](decisions.md)), so new virtual patches
+arrive between restarts too. It prints what moved, and reloads. The two items
+the estate taints, `crowdsecurity/linux` and `whitelist-good-actors`, stay as
+they are.
+
+**The console.** Enrolling attaches the instance to a CrowdSec console
+account, which adds the console, the blocklists subscribed there and, on a paid
+plan, the console's power to add and delete decisions on this LAPI (AGENTS.md
+§5). The allowlist above bounds that power: a console's ban of a household
+range is dropped. Give the console's account a second factor first. Then:
 
 ```bash
-../tools/stack.sh . exec crowdsec cscli console enroll --disable context \
-  --name pi-gateway --tags raspberry-pi --tags gateway --tags traefik <key>
-# accept it in the console, then:
-../tools/stack.sh . restart crowdsec
+make crowdsec-enrol NAME=pi-gateway
 ```
 
-Not through the environment: the image's entrypoint enrols again at every
-start, under `set -e`, so a key the console refuses, or a console error, stops
-CrowdSec before its Local API and AppSec start, and it enrols with context
-sharing on, which sends every alert's request paths, query strings included,
-to the console. `make smoke` fails while context sharing is on.
+It needs no key. `cscli console enroll --quick` gives a link, valid for
+fifteen minutes, that you open while signed in to the console, and the script
+waits for the console to accept the instance, then reloads CrowdSec and makes
+sure neither option above was turned on. A key on the command line would sit
+in an argv every local account can read while cscli runs. Not through the
+environment either: the image's entrypoint enrols again at every start, under
+`set -e`, so a key the console refuses, or a console error, stops CrowdSec
+before its Local API and AppSec start, and it enrols with context sharing on.
 
-Nor does the agent run offline either way. Every start asks
-`version.crowdsec.net` which hub branch to use and exits when it cannot, so
-CrowdSec restarts in a loop until the WAN returns, and a first start without
-egress leaves `online_api_credentials.yaml` empty and the Central API off for
-good. `cscli capi status` says so, and `cscli capi register -f
-/etc/crowdsec/online_api_credentials.yaml` followed by a restart repairs it.
+**A ban the agent makes itself is told to `ALERT_URL`**, when it is set, by
+`gateway-crowdsec-summary.timer` within two minutes: the kind of source, a DMZ
+host or one of the Pi's containers, the scenario and how long, never the
+address, as `alert.sh` sends none to a notification service. Nothing outside
+the house reaches Traefik, so such a ban is a DMZ host cut off from
+everything through the Pi until it ends, which the household should hear of.
+`make decisions` on the Pi names the address, and `make unban IP=` lifts it.
 
 ### Beyond HTTP: the host bouncer
 
@@ -206,9 +248,9 @@ Three properties of that drop are easy to miss:
   spare it: it is a parser whitelist, which filters the logs CrowdSec reads and
   never a decision pulled from the Central API, added by `cscli` or sent by the
   console (`ApplyApicWhitelists` and `CreateAlert` at v1.8.2). Only a LAPI
-  allowlist does: `cscli allowlists create roaming -d 'WireGuard peer egress'`,
-  then `cscli allowlists add roaming <address>`. `cscli decisions list` hides
-  the community blocklist. `-a` shows it.
+  allowlist does: put the network's address or range in `CROWDSEC_ALLOWLIST`
+  and run `make crowdsec` ([Operating it](#operating-it)). `cscli decisions
+  list` hides the community blocklist. `-a` shows it.
 - **It enforces addresses, not ranges.** A `Range` decision (`cscli decisions
   add --range`, a console blocklist, the image's `default_range_remediation`
   profile) is cut at its `/` into its first address (`normalizedDecisions`,
@@ -225,7 +267,7 @@ flowchart LR
   TBL["table crowdsec, priority -20<br/>one base chain per hook: a base chain has<br/>exactly one, so input and forward are two"]
   DROP(["DROP, an Ip-scoped ban: the source loses HTTP,<br/>DNS, WireGuard, SSH and Squid at once,<br/>and nothing here can reach it either"])
 
-  WL -.->|"the engine's detections never ban these, which is<br/>the ONLY thing sparing an internal source: it filters no<br/>cscli, console or Central API decision, and the bouncer<br/>has no trusted-IP concept of its own"| LAPI
+  WL -.->|"the engine's detections never ban these, and the LAPI<br/>allowlist gateway, holding the same ranges, refuses a<br/>cscli, console or Central API decision for them. The<br/>bouncer has no trusted-IP concept of its own"| LAPI
   LAPI --> BNC --> TBL --> DROP
 ```
 
