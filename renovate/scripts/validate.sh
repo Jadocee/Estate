@@ -595,7 +595,9 @@ for f in scripts/*.sh; do
   fi
 done
 if command -v shellcheck >/dev/null; then
-  if sc="$(shellcheck -x -S warning scripts/*.sh 2>&1)"; then
+  # One process a script, as many at once as there are processors: run as one,
+  # ShellCheck was this check's slowest part, and so takes half the time or less.
+  if sc="$(printf '%s\0' scripts/*.sh | xargs -0 -P "$(nproc)" -n 1 shellcheck -x -S warning 2>&1)"; then
     pass "shellcheck finds nothing at warning level"
   else
     bad "shellcheck:"; printf '%s\n' "${sc}" | sed 's/^/      /'
