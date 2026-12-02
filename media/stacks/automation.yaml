@@ -89,7 +89,7 @@ services:
 
   unpackerr:
     <<: [*hardening, *rendered, *apps-hosts]
-    image: ghcr.io/unpackerr/unpackerr:1.0.1@sha256:22b4693fbeaae4bd927905d63b59b8f67b4a1446682d965ac876c61a48976658
+    image: ghcr.io/unpackerr/unpackerr:1.1.0@sha256:36c5d4a0ecb691ad2ac61f2c40741c7b906fa0a26f83786ef79819c076d5472c
     container_name: media-unpackerr
     profiles: [unpack]
     user: ${PUID}:${PGID}
@@ -102,7 +102,7 @@ services:
       UMASK: ${UMASK:?UMASK must be set in .env}
     # Unpackerr reads no UMASK, and Podman starts it under 0022, which takes
     # the group's write from the template's file_mode and dir_mode
-    # (pkg/unpackerr/start.go at 1.0.1 logs the umask and sets none). The
+    # (pkg/unpackerr/start.go at 1.1.0 logs the umask and sets none). The
     # image's shell sets .env's and hands over to the binary.
     entrypoint: ["/bin/sh", "-c", "umask \"$$UMASK\" && exec /unpackerr"]
     volumes:
@@ -400,7 +400,7 @@ services:
     # Nothing pulls it by this name: make build and setup's stack step
     # take it from the estate's registry where CI built it from these files,
     # or build it (../tools/images.sh), in seconds when nothing changed.
-    image: media-tdarr:3.10.00
+    image: media-tdarr:3.11.00
     build:
       context: ../images/tdarr
     pull_policy: never
@@ -424,7 +424,7 @@ services:
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
       # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.10.00).
+      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.11.00).
       # Sign in with it after the first start (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
