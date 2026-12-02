@@ -143,3 +143,7 @@ a host step in an isolated box, a snapshot broken and restored, two boxes on
 the LAN. §7bf records the first change tested in it end to end, Sign in with
 Apple and with Google, on the pinned Authentik with stand-ins for both
 providers.
+
+It has not yet run a whole install of any host, the VMs' rootless stacks or,
+from a box on the LAN, the services that need the internet. Nor has it run on
+a cgroup2 machine, where every limit applies.

@@ -1874,3 +1874,7 @@ member who joined by it signs in with a passkey, if their second factor is
 one, which signs in alone. Before it goes, ask the others to enrol a passkey,
 or to set a password under their settings' Change password, or give them one
 under Directory, Users, Set password.
+
+Each provider's sign-in has run only against a stand-in, in the sandbox. What
+Apple's and Google's own sites have still to show is a known gap
+(AGENTS.md §7.50).
