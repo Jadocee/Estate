@@ -85,7 +85,7 @@ http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev
 #   refused_probes HOST ROUTER APP WHAT SIGNED_IN "METHOD PATH"...
 refused_probes() {
   local host="$1" router="$2" app="$3" what="$4" signed_in="$5" probe method path code why asked=0
-  local -a pin=(--resolve "${host}:443:${PI_LAN_IP}") args wrong=()
+  local -a pin=(--resolve "${host}:443:${PI_LAN_IP}") args unrefused=()
   shift 5
   for probe in "$@"; do
     read -r method path <<<"${probe}"
@@ -93,20 +93,20 @@ refused_probes() {
     [[ "${method}" == POST ]] && args+=(-H 'Content-Type: application/json' -d '{}')
     code="$(http 8 -k "${pin[@]}" "${args[@]}" "https://${host}${path}")"
     asked=$((asked + 1))
-    [[ "${code}" == 418 ]] || wrong+=("${method} ${path} -> ${code}")
+    [[ "${code}" == 418 ]] || unrefused+=("${method} ${path} -> ${code}")
   done
-  if (( ${#wrong[@]} == 0 )); then
+  if (( ${#unrefused[@]} == 0 )); then
     pass "Traefik refuses ${what} at ${host} (418, ${asked} asked from ${PI_LAN_IP})"
     return 0
   fi
-  case "${wrong[0]##* }" in
+  case "${unrefused[0]##* }" in
     000) why="nothing answered on ${PI_LAN_IP}:443" ;;
     404) why="no router matched, neither ${router} nor ${app}'s route is loaded" ;;
     403) why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
     302) why="forward auth answered instead: ${router} is not loaded, so ${signed_in}" ;;
     *)   why="not Traefik's 418: ${router} is not loaded, or not ahead of ${app}'s route" ;;
   esac
-  bad "${host} answered ${wrong[*]}: ${why}"
+  bad "${host} answered ${unrefused[*]}: ${why}"
 }
 
 # Asks SERVER for NAME's A record, in this shell, leaving the first address in
