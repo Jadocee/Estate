@@ -4223,3 +4223,49 @@ source.
   boot with the server newly enabled, and a client older than OpenSSH 9.0 or a
   PuTTY, whose refusal was shown by offering their key exchange from OpenSSH
   10.0.
+
+## 7az. Podman and its dependencies at Debian 13's newest: what was run, 2026-12-02
+
+The owner asked for the latest Podman and its dependencies, and chose Debian
+13's newest builds, held there, over Podman 6 from upstream (the estate's
+AGENTS.md, section 6, the row on Podman from Debian 13).
+
+- **The floors against the archive.** `tools/estate.py floors` read trixie,
+  trixie-updates and trixie-security on amd64 and arm64: every one of the 33
+  floors stood at the newest build already. Debian's podman,
+  5.4.2+ds1-2+b2, depends on six packages that had none:
+  `golang-github-containers-common` 0.62.2+ds1-2 and, through it,
+  `golang-github-containers-image` 5.34.2-1, `libgpgme11t64`
+  1.24.2-3+deb13u1, a security update, `libseccomp2` 2.6.0-2,
+  `libsqlite3-0` 3.46.1-7+deb13u2 and `libsubid5` 1:4.17.4-2+deb13u1. With
+  floors at those builds, all 39 stood at the archive's newest on both
+  architectures, and `tools/estate.py packages` now requires the six of
+  every host.
+- **trixie-backports**, read the same day, carries passt
+  0.0~git20260728.f8df3f1-1~bpo13+1 and nothing else of Podman's, outside
+  the security suite. Not taken.
+- **What Podman runs**, as `podman info` names it in the Podman test host's
+  image: crun from `crun_1.21-1`, conmon from `conmon_2.1.12-4`, netavark
+  from `netavark_1.14.0-2`, aardvark-dns from `aardvark-dns_1.14.0-3`, and
+  rootless, pasta from passt's build of 2025-05-03, with containers-common's
+  seccomp profile. A binary no package installed, it names `Unknown`.
+- **The new check, rootful**, `tools/host-packages.sh gateway --check` as
+  root in the gateway's image. crun and conmon copied to `/usr/local/bin`
+  and named in a drop-in, netavark and aardvark-dns copied to
+  `/usr/local/lib/podman` and named by `helper_binaries_dir`, a copy of
+  podman in `/usr/local/bin`, `seccomp_profile = "unconfined"` and a profile
+  of no package: each failed, naming the path, and no OK line stood beside a
+  failure. `runtime = "runc"`, with no runc installed, failed with Podman's
+  own error. With the drop-in gone, netavark left in `/usr/local/lib/podman`
+  still failed, as Podman's own search finds it there before
+  `/usr/lib/podman`. Put right, the OK line came back. Run as an account
+  other than root, it asked nothing of Podman. 16 of 16 held.
+- **Rootless**, in the personal VM's image, as the account `.env`'s `PUID`
+  names: the OK line named passt too, slirp4netns set as the account's
+  rootless network failed, and a `PUID` no account holds failed, saying so.
+  4 of 4 held.
+- **The packages step**, offline in the same image with every floor met,
+  installed nothing and left the libraries marked as installed
+  automatically.
+- Not run: a real host's `make smoke`, and a host under one of the new
+  floors, whose check is the one every floor has had since 2026-11-06.

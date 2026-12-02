@@ -128,6 +128,12 @@ unattended-upgrades brings it.
 | crun | debian | `>=1.21-1` | all | packages step |
 | conmon | debian | `>=2.1.12-4` | all | packages step |
 | catatonit | debian | `>=0.2.1-2` | all | packages step |
+| golang-github-containers-common | debian | `>=0.62.2+ds1-2` | all | packages step |
+| golang-github-containers-image | debian | `>=5.34.2-1` | all | packages step |
+| libgpgme11t64 | debian | `>=1.24.2-3+deb13u1` | all | packages step |
+| libseccomp2 | debian | `>=2.6.0-2` | all | packages step |
+| libsqlite3-0 | debian | `>=3.46.1-7+deb13u2` | all | packages step |
+| libsubid5 | debian | `>=1:4.17.4-2+deb13u1` | all | packages step |
 | passt | debian | `>=0.0~git20250503.587980c-2+deb13u1` | apps, personal, renovate | packages step |
 | uidmap | debian | `>=1:4.17.4-2+deb13u1` | apps, personal, renovate | packages step |
 | dbus-user-session | debian | `>=1.16.2-2` | apps, personal, renovate | packages step |
