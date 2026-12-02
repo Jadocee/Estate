@@ -46,6 +46,17 @@ debian   aardvark-dns                        >=1.14.0-3                     all
 debian   crun                                >=1.21-1                       all
 debian   conmon                              >=2.1.12-4                     all
 debian   catatonit                           >=0.2.1-2                      all
+# What Debian's podman depends on in trixie, beside the engine above: its
+# settings and seccomp profile, its registries and signature policy, and the
+# libraries it links for signatures, syscall filters, its database and ID
+# ranges. host-packages.sh --check, as root, also asks podman info whether
+# the binaries Podman runs are these packages' own.
+debian   golang-github-containers-common     >=0.62.2+ds1-2                 all
+debian   golang-github-containers-image      >=5.34.2-1                     all
+debian   libgpgme11t64                       >=1.24.2-3+deb13u1             all
+debian   libseccomp2                         >=2.6.0-2                      all
+debian   libsqlite3-0                        >=3.46.1-7+deb13u2             all
+debian   libsubid5                           >=1:4.17.4-2+deb13u1           all
 debian   passt                               >=0.0~git20250503.587980c-2+deb13u1 apps,personal,renovate
 debian   uidmap                              >=1:4.17.4-2+deb13u1           apps,personal,renovate
 debian   dbus-user-session                   >=1.16.2-2                     apps,personal,renovate

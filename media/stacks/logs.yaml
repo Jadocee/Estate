@@ -13,13 +13,13 @@ services:
   # from any hub once DOZZLE_ENABLE_ACTIONS and DOZZLE_ENABLE_SHELL are set
   # to false, as below. Left unset, the hub still decides
   # (internal/cli/agent_command.go and internal/container/agent/server.go at
-  # v11.5.0). It still reaches Podman's API, which speaks Docker's, through
+  # v11.6.0). It still reaches Podman's API, which speaks Docker's, through
   # dozzle-socket-proxy alone, which refuses every write whatever the agent
   # would do.
   dozzle-agent:
     <<: *hardening
     # The hub's version: the gateway's make validate holds the two equal.
-    image: docker.io/amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
+    image: docker.io/amir20/dozzle:v11.6.0@sha256:1c9b6b9f6b020482ad79059733b78105dd4e66e349fe451e00e140e20462fc8c
     container_name: media-dozzle-agent
     profiles: [logs]
     command: ["agent"]
@@ -32,7 +32,8 @@ services:
       # The address file its healthcheck reads.
       - /tmp
       # The notification and Cloud settings the hub sends it, kept until a
-      # restart. The hub sends them again when it reconnects.
+      # restart. The hub sends them again when it reconnects. From v11.6.0
+      # also an install ID, which goes to Dozzle Cloud alone.
       - /data
     environment:
       TZ: ${TZ:?TZ must be set in .env}

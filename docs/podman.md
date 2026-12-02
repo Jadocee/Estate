@@ -120,11 +120,12 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
 - **Every network has its gateway**, the subnet's first address, which
   Docker gave every network and Podman gives one only when it is not
   internal. Podman's Docker API then reports an internal network's gateway
-  as the string `<nil>`, and Traefik v3.8.0 and Dozzle v11.5.0, its agent
+  as the string `<nil>`, and Traefik v3.8.0 and Dozzle v11.6.0, its agent
   too, read that API with Docker's Go client, which parses every gateway as
   an address (`ParseAddr`): with one container on an internal network,
   Traefik built no route from a label, Dozzle stopped at start and its
-  agent listed nothing (observed). Homepage and Vector read it regardless.
+  agent listed nothing (observed at Dozzle v11.5.0, and v11.6.0 keeps its <!-- not a pin -->
+  moby client, v0.6.3). Homepage and Vector read it regardless.
   Made with its gateway, an internal network still gives its containers no
   default route, and netavark writes no rule for it (observed). The host
   step holds every network to its gateway, and the Pi's firewall drops what
@@ -175,9 +176,18 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
   `nvidia-ctk` write `/etc/cdi/nvidia.yaml`, and the unit names the device
   from it.
 - **Podman's packages are Debian's**, at floors like the rest
-  (`tools/host-packages.txt`), and move with Debian's updates. No daemon
-  holds the containers, so nothing is pinned or held as Docker's engine
-  was. The gateway's CrowdSec bouncer is the one package still pinned.
+  (`tools/host-packages.txt`), each raised to trixie's newest build, and
+  move with Debian's updates. The floors cover what Debian's podman
+  depends on too: containers-common's settings and seccomp profile, the
+  registries and signature policy, and the libraries it links. As root,
+  `tools/host-packages.sh --check`, which `make smoke` runs, asks `podman
+  info`, as the stacks run Podman, whether the runtime, conmon, netavark,
+  aardvark-dns and, rootless, pasta are those packages' own, and whether
+  the seccomp profile is containers-common's. Podman looks for netavark and
+  aardvark-dns under `/usr/local` before Debian's own directory (observed),
+  so a newer build left there would otherwise run unseen. No daemon holds
+  the containers, so nothing is pinned or held as Docker's engine was. The
+  gateway's CrowdSec bouncer is the one package still pinned.
 - **Rootless hosts.** A service the stacks run as a numeric user runs under
   `keep-id`, so that user is the account outside the container, and the
   trees the host step gives `PUID:PGID` stay the container's own. Any other

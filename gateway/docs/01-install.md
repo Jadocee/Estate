@@ -27,7 +27,7 @@ root, and every later command as you could not read it.
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, and warns of nft and logrotate missing. It checks that `.env` is mode 600, narrowing it if not, that Podman runs 64-bit, and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
-| `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key. Without one, password logins stay on and `make smoke` fails |
+| `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy ([03-security.md](03-security.md#ssh-on-every-host)), keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for. Without one, password logins stay on and `make smoke` fails |
 | `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
 | `adguard` | yes | completes AdGuard's setup wizard from the host, with `ADGUARD_USER` and the `ADGUARD_PASSWORD` the `env` step generates, at AdGuard's own address, where nothing else reaches it, then holds the settings the gateway depends on: the upstream, the rate limit, the cache, the `*.${DOMAIN}` rewrite, filtering and rewrites on, and the household's look (`adguard-setup.sh`, and `make adguard` alone) |
 | `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
@@ -44,9 +44,13 @@ root, and every later command as you could not read it.
 The first run stops after `env`, because the values only you know (domain,
 addresses, Cloudflare token, WireGuard host, the security contact) cannot be
 generated. Fill them in and resume, with your SSH public key in
-`ADMIN_SSH_KEYS`: the `host` step adds it to your `authorized_keys`, then
-turns password logins off, and without a key there they stay on and
-`make smoke` fails.
+`ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step
+adds it to your `authorized_keys`, then holds SSH to the estate's policy, keys
+alone among it. Left empty, on a terminal, it asks you to paste one. Without a
+key there, password logins stay on and `make smoke` fails. Your SSH client
+must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the post-quantum key
+exchange the policy alone offers
+([03-security.md](03-security.md#ssh-on-every-host)).
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
 from, and `chain-admin` accepts nothing else on the LAN: leave it at the
@@ -649,6 +653,7 @@ openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # LINKDING_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # NAMETAG_OIDC_CLIENT_SECRET, or make nametag later
 openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
@@ -668,9 +673,13 @@ is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `QUI_OIDC_CLIENT_SECRET` is qui's, qBittorrent's frontend's, the same way: there
 it is `QUI_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
-`WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` are the personal
-VM's four clients', each copied into the personal VM's `.env` under the same
-app's name, `ACTUAL_SSO_CLIENT_SECRET` and so on. `make validate` compares
+`WALLOS_OIDC_CLIENT_SECRET`, `LINKDING_OIDC_CLIENT_SECRET` and
+`NAMETAG_OIDC_CLIENT_SECRET` are the personal VM's five clients', each copied
+into the personal VM's `.env` under the same app's name,
+`ACTUAL_SSO_CLIENT_SECRET` and so on. Nametag's may stay empty, and
+`access.yaml` then declares no client for it: `make nametag` sets it, adds
+`circle` to `PERSONAL_PROFILES` and reloads, and `make nametag OFF=1` takes
+the profile out again, keeping the client. `make validate` compares
 each pair when that checkout, with its `.env`, sits beside this one, and a
 rotation is `make reload` on both hosts. Every client's secret is held to
 `[A-Za-z0-9._~-]{32,}`, since it crosses the stacks, the blueprint and a
@@ -1140,10 +1149,8 @@ generation's `.pushed-offbox`: an object expired, replaced or truncated,
 or a key that can no longer read, shows then and not on the day it is
 needed. It streams the copy through `sha256sum` and writes nothing
 (`tools/offbox-verify.sh`, which each VM's timer runs too). Twice a month,
-not once, because Uptime Kuma waits for it: 2.5.12 holds a monitor's wait in
-one `setTimeout`, which Node runs at once past 24.8 days, and `make
-validate` refuses a monitor that would wait longer. It cannot show that the
-copy decrypts, since the private key is never on the Pi.
+not once, so a copy that has gone bad shows within about a fortnight. It
+cannot show that the copy decrypts, since the private key is never on the Pi.
 
 **The key must not be able to delete.** `copyto` stops the push deleting
 anything, but root on a compromised Pi reads the same `rclone.conf`, so what
@@ -1544,9 +1551,10 @@ ahead of the code.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).
-   - the personal VM's four OpenID clients, `actual`, `ghostfolio`, `wallos`
-     and `linkding`, each bound to `personal` alone, whose secrets are
-     `ACTUAL_OIDC_CLIENT_SECRET` and its three siblings, with the e-mail
+   - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
+     `linkding` and, while its secret is set, `nametag`, each bound to
+     `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its
+     siblings, with the e-mail
      mapping `Personal email` and Wallos's `Wallos household account`:
      the personal VM's docs take them from there.
    - the invitation flow. `make invite FOR=<name>` prints a link that works

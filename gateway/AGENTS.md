@@ -29,7 +29,8 @@ change that widens exposure *silently* is not.
       every login
 - [x] Authentik declared, not clicked: every route's provider, the
       administrators' group, the couple's group, Jellyfin's, Homarr's and the
-      personal VM's four clients, and invitation-only sign-up
+      personal VM's five clients, Nametag's while its secret is set, and
+      invitation-only sign-up
 - [x] Nothing public but WireGuard: every router refuses the internet by
       itself, and the private zone publishes no records
 - [x] CrowdSec IPS + AppSec, the hub's virtual patches with no CRS, as a ban
@@ -578,8 +579,8 @@ unless one is added by hand like the other partner (§5).
 `fonts-self`, a `Content-Security-Policy` of `font-src 'self' data:`. Kuma's
 page adds a font of country flags wherever the system draws none, Windows
 above all, from `cdn.jsdelivr.net` (country-flag-emoji-polyfill 0.1.10's
-default address, called with none in `dist/assets/index-Jx5YQFgc.js` at
-2.5.12), and no browser here reaches jsDelivr. So Kuma is built here
+default address, called with none in `dist/assets/index-BaiO5Z1x.js` at
+2.5.13), and no browser here reaches jsDelivr. So Kuma is built here
 (`images/uptime-kuma`, §5) with that address made its own
 `/assets/TwemojiCountryFlags.woff2`, the copy upstream's image carries in
 `node_modules`, and the policy stays as the guard: a font from anywhere
@@ -658,7 +659,7 @@ updates that row in the same commit.
 - **Third-party option names** are verified against the pinned version's own
   documentation, not from memory. Every option in `crowdsec.yaml.tmpl` was
   checked against the plugin's v1.8.2 source, every Vector key against 0.61,
-  every Dozzle key against v11.5.0's `internal/cli/args.go`, the CrowdSec agent's against
+  every Dozzle key against v11.6.0's `internal/cli/args.go`, the CrowdSec agent's against
   v1.8.2, Authentik's forward-auth surface against 2026.8.7, every Unbound
   option against 1.26.2, where the image's own `unbound-checkconf` passes the file,
   every Squid directive against `cf.data.pre` at `SQUID_7_2`, every wg-easy
@@ -667,7 +668,7 @@ updates that row in the same commit.
   (Debian trixie ships 1:2.3.3-1, the package itself could not be read, so run
   `keepalived -v` on the target), with the gateway's template also run under
   2.2.7, bookworm's, built from its tag (§5), every adguardhome-sync variable
-  against v0.10.1's source, its trust store against Go 1.27.4's `crypto/x509`,
+  against v0.10.2's source, its trust store against Go 1.27.4's `crypto/x509`,
   every AdGuard API call the scripts make against v1.0.0's handlers and
   `openapi.yaml`, every key of the host bouncer's template against
   crowdsec-firewall-bouncer v0.0.36 and go-cs-bouncer v0.0.21, which
@@ -830,7 +831,7 @@ there. Read it when something fails that this page does not explain.
 - The apps VM runs apps/ and the personal VM personal/, each from a sparse
   clone holding its directory and `tools/`, where its own docs put it.
   This tree holds only their routes, forward-auth providers, monitors and
-  tiles, the personal VM's four OpenID clients and the group `personal`, and
+  tiles, the personal VM's five OpenID clients and the group `personal`, and
   the drops and refusals that name their addresses. The client secrets live
   in both `.env` files, and are copied from here to there (§5).
 

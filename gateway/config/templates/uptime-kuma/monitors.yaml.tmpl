@@ -69,12 +69,13 @@ unmonitored:
   # block requires: VM_PERSONAL_HOST
   ghostfolio-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   inbox-zero-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  nametag-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
 
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
 # every monitor below, by group, in this order. Kuma serves it without a login,
 # naming each monitor, its type and whether it is up, never a URL or a
-# heartbeat's message (Kuma 2.5.12), to anything that reaches Kuma: through
+# heartbeat's message (Kuma 2.5.13), to anything that reaches Kuma: through
 # Traefik only chain-admin's administrators, on gw_edge every container there.
 # Its look is the admin dashboard's liquid glass, drawn by status-page.css
 # beside this file, in light or dark as each visitor's system asks (auto, or
@@ -364,6 +365,12 @@ monitors:
     profile: inbox
     url: http://${VM_PERSONAL_HOST}:8484/api/health
     routers: [inbox-zero]
+  nametag:
+    name: Nametag
+    group: personal
+    profile: circle
+    url: http://${VM_PERSONAL_HOST}:8585/api/health
+    routers: [nametag]
 
   # end block
   # The Renovate VM serves nothing, so its SSH is what is asked: it answers
@@ -402,8 +409,8 @@ monitors:
   # the first failure of the smoke test and of the off-box push, so theirs is
   # two periods, or one failed run would page here two hours after alert.sh
   # held it. Each margin covers the timer's random delay, the unit's start
-  # timeout and a daylight-saving hour (Kuma 2.5.12 server/model/monitor.js
-  # L745-L782).
+  # timeout and a daylight-saving hour (Kuma 2.5.13 server/model/monitor.js
+  # L746-L783).
   backup:
     name: Nightly backup
     group: jobs

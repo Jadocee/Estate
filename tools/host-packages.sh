@@ -31,7 +31,8 @@
 # than its pin, which wants the pin moved, not a downgrade nobody chose.
 #
 # --check prints OK, FAIL and note lines, as the smoke tests do, and needs no
-# root.
+# root. As root, as smoke runs it, it also asks podman info, as the stacks
+# run Podman, whether the binaries it runs are Debian's packages' own.
 set -uo pipefail
 
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
@@ -167,6 +168,97 @@ docker_left() {
   return 0
 }
 
+# Podman as the stacks run it, as root or as the account a rootless host's
+# lib.sh names (tools/podman.sh), from Debian's packages throughout: podman
+# info names the package behind each binary it runs, so a build under
+# /usr/local, or a runtime or seccomp profile set in a containers.conf, shows
+# where the floors above cannot see it. Root, as smoke runs it.
+engine_check() {
+  # shellcheck disable=SC2034  # read by tools/podman.sh, sourced next
+  local ROOT="${dir}" STACK_ROOTLESS=0 who=root rc=0 bin by err info rows=0 list="" i v
+  local label want_name want_pkg name path pkg
+  local -a found=()
+  local failed=0
+  fail_engine() { failed=$((failed + 1)); bad "$1"; }
+  command -v podman >/dev/null || return 0
+  grep -qE '^STACK_PROJECT=[^ ]+ STACK_ROOTLESS=1 ' "${dir}/scripts/lib.sh" 2>/dev/null && STACK_ROOTLESS=1
+  # shellcheck source=/dev/null
+  source "${TOOLS}/podman.sh"
+  owned_by() { dpkg-query -S "$1" 2>/dev/null | sed -n '1s/:.*//p'; }
+  bin="$(command -v podman)"
+  by="$(owned_by "$(readlink -f "${bin}")")"
+  [[ "${by}" == podman ]] ||
+    fail_engine "podman on PATH is ${bin}, which ${by:-no package} installed, not Debian's podman, so the stacks' scripts run it rather than /usr/bin/podman: remove it"
+  err="$(mktemp)"
+  if [[ "${STACK_ROOTLESS}" == 1 ]]; then
+    if who="$(stack_account 2>"${err}")"; then
+      info="$(as_account timeout 60 podman info --format json 2>"${err}")" || rc=$?
+    else
+      who="the stacks' account" rc=1
+    fi
+  else
+    info="$(timeout 60 podman info --format json 2>"${err}")" || rc=$?
+  fi
+  if (( rc )) || [[ -z "${info}" ]]; then
+    fail_engine "podman info failed as ${who} ($(grep -v 'level=warning' "${err}" | head -n 1 | cut -c1-200)), so which engine the stacks run is unchecked"
+    rm -f -- "${err}"
+    return 0
+  fi
+  rm -f -- "${err}"
+  while IFS=$'\x1f' read -r label want_name want_pkg name path pkg; do
+    rows=$((rows + 1))
+    if [[ "${label}" == seccomp ]]; then
+      by="$(owned_by "${path}")"
+      if [[ "${name}" != True ]]; then
+        fail_engine "Podman finds no seccomp in this kernel (podman info), so containers run without a syscall filter"
+      elif [[ "${path}" == unconfined ]]; then
+        fail_engine "containers run without a seccomp profile, as a containers.conf sets seccomp_profile = \"unconfined\" (podman info): take it out, and Podman applies containers-common's"
+      elif [[ "${by}" != golang-github-containers-common ]]; then
+        fail_engine "containers run with the seccomp profile ${path}, which ${by:-no package} installed, not containers-common, whose floor tools/host-packages.txt holds (podman info): take seccomp_profile out of the containers.conf that sets it"
+      fi
+      continue
+    fi
+    if [[ -n "${want_name}" && "${name}" != "${want_name}" ]]; then
+      fail_engine "Podman's ${label} is ${name:-unset}, not ${want_name}, whose package tools/host-packages.txt holds at its floor (podman info): take the setting that names it out of the containers.conf that sets it"
+    elif [[ "${pkg%%_*}" != "${want_pkg}" ]]; then
+      by="no package installed"
+      [[ -z "${pkg}" ]] || by="is ${pkg%%_*}'s, not ${want_pkg}'s"
+      fail_engine "Podman runs its ${label} from ${path:-nowhere}, which ${by} (podman info), so ${want_pkg}'s floor in tools/host-packages.txt is not what runs: remove it, or the containers.conf setting that names it, and Podman runs Debian's"
+    else
+      v="${pkg#*_}"
+      found+=("${want_pkg} ${v%_*}")
+    fi
+  done < <(ROOTLESS="${STACK_ROOTLESS}" python3 -I -c '
+import json, os, sys
+h = json.load(sys.stdin)["host"]
+oci, net = h.get("ociRuntime") or {}, h.get("networkBackendInfo") or {}
+dns, pasta, sec = net.get("dns") or {}, h.get("pasta") or {}, h.get("security") or {}
+rows = [("OCI runtime", "crun", "crun", oci.get("name"), oci.get("path"), oci.get("package")),
+        ("conmon", "", "conmon", "", (h.get("conmon") or {}).get("path"), (h.get("conmon") or {}).get("package")),
+        ("network backend", "netavark", "netavark", h.get("networkBackend"), net.get("path"), net.get("package")),
+        ("containers\x27 DNS", "", "aardvark-dns", "", dns.get("path"), dns.get("package"))]
+if os.environ["ROOTLESS"] == "1":
+    rows.append(("rootless network", "pasta", "passt", h.get("rootlessNetworkCmd"), pasta.get("executable"), pasta.get("package")))
+rows.append(("seccomp", "", "", bool(sec.get("seccompEnabled")), sec.get("seccompProfilePath"), ""))
+for r in rows:
+    r = ["" if x == "Unknown" else "True" if x is True else str(x or "") for x in r]
+    print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in r))
+' <<<"${info}" 2>/dev/null)
+  if (( ! rows )); then
+    fail_engine "podman info's report could not be read as ${who}, so which engine the stacks run is unchecked"
+    return 0
+  fi
+  for i in "${!found[@]}"; do
+    if (( i == 0 )); then list="${found[i]}"
+    elif (( i == ${#found[@]} - 1 )); then list+=" and ${found[i]}"
+    else list+=", ${found[i]}"
+    fi
+  done
+  [[ -n "${list}" ]] && (( ! failed )) &&
+    ok "Podman runs Debian's build throughout, as ${who} (podman info): ${list}, each from its package, and containers-common's seccomp profile"
+  return 0
+}
+
 vendors=()
 for e in "${entries[@]}"; do
   src="${e%%|*}"
@@ -222,6 +314,7 @@ if [[ "${mode}" == --check ]]; then
     fi
   done
   (( floors )) && ok "${floors} of Debian's packages at or above their floors in tools/host-packages.txt"
+  [[ $EUID -ne 0 ]] || engine_check
   exit 0
 fi
 

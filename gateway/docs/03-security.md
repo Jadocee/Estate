@@ -652,7 +652,7 @@ flowchart LR
   B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
 
   INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
-  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's five hosts<br/>and its four OpenID clients"])
+  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's hosts<br/>and its OpenID clients"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
@@ -664,7 +664,7 @@ decides who gets a board, and the apps VM's `search`, `pdf`, `tools`,
 `chef`, `paste`, `convert` and `watch`. `personal` is the couple, given by
 hand under Directory, Groups, never by an invitation, and holding no
 administrator unless one is added the same way: administering the network is
-no reason to read the budget. The personal VM's four OpenID clients admit
+no reason to read the budget. The personal VM's five OpenID clients admit
 `personal` alone as well, so either gate holds should the other be loosened.
 `make validate` fails a `chain-admin` router whose application admits anyone
 else, a `chain-personal` router whose application admits anything but
@@ -749,6 +749,50 @@ with one already opened, the flow refused. A weak password was refused at the
 prompt. The link is spent when it is first opened, so a preview that fetched
 it would spend it, but the flow's page is a script that fetches nothing until
 a browser runs it, and no one outside the house can resolve its name.
+
+## SSH on every host
+
+Each host's `host` step sets up its SSH server through
+`../tools/host-baseline.sh`, and each `make reload` holds it there. A host
+without one gets Debian's `openssh-server`, with the policy written before the
+package is unpacked, so the server never runs on Debian's defaults. The
+policy, `/etc/ssh/sshd_config.d/00-selfhost.conf`, first of the files sshd
+reads:
+
+| Part | What it holds |
+|---|---|
+| Keys alone | no passwords, no keyboard-interactive logins and no root. Ed25519 and ECDSA keys, in a file or on a FIDO key, and RSA of 3072 bits or more, read from `~/.ssh/authorized_keys` alone |
+| Who | the groups `sudo` and `ssh-users` (`AllowGroups`). An account in neither is refused whatever key it holds. `renovate-status`, the dashboard's reader on Renovate's VM, is in `ssh-users` |
+| Key exchange | post-quantum alone: ML-KEM with X25519, OpenSSH's default since 10.0, and sntrup761 with X25519, which OpenSSH 9.0 and PuTTY 0.78 speak. A session recorded today is not opened by a quantum computer later |
+| Ciphers | AES-GCM alone, which the Terrapin attack (CVE-2023-48795) does not reach whatever the client. ChaCha20-Poly1305 is out, as clients before OpenSSH 9.6 lack the strict key exchange that guards it |
+| Host keys | Ed25519, and an RSA one of 3072 bits or more where the host has it already, which its clients may know it by. ECDSA is never offered. A host new to SSH has the Ed25519 key alone, as Debian's package makes only the keys the policy names |
+| Forwarding | local alone: `ssh -L` and `ssh -J` work, the standby's AdGuard UI and the jump through the Pi among them. Remote forwarding (`ssh -R`), agent forwarding (`ssh -A`), X11, Unix sockets and tunnels are refused |
+| Limits | three tries a connection, 30 seconds to log in, a client that stops answering dropped after six minutes, and each login's key in the journal (`LogLevel VERBOSE`) |
+
+A client older than OpenSSH 9.0 or PuTTY 0.78 is refused with `no matching key
+exchange method found`. Windows 10's own OpenSSH, 8.1, is one: install a newer
+OpenSSH for Windows, or use WSL's.
+
+The step never locks its operator out. It writes the policy only while an
+account that can sudo holds a key the policy takes, in an `authorized_keys`
+only it can write, or while no SSH server runs, when there is no login to lock
+out. With no key in `ADMIN_SSH_KEYS` and none in place, on a terminal, it asks
+for one to paste, and adds it to the account that ran it, never to `.env`. It
+adds that account to `ssh-users` when it is in neither group. `sshd -t` must
+take the result, or the earlier policy goes back. Run from an SSH session on a
+terminal, a changed policy waits 120 seconds for a fresh login from another
+terminal: anything but `y`, or a hang-up, puts the earlier policy back. The
+session it runs in survives a reload whatever the policy says, so only a fresh
+login proves the next.
+
+`make smoke` reads `sshd -T`, the configuration in force, setting by setting
+against the policy, and fails on any that differ, naming them and how to find
+what set them, on a server that is not running, and on a host nobody can log
+in to. A masked `ssh.service` is a choice it notes and leaves off.
+`../tools/host-baseline.sh <dir> --keys`, as any account, prints the host keys
+as a computer's `known_hosts` takes them, so a first login need not take the
+host on trust. The Proxmox host gets the same key exchange, ciphers and host
+keys as steps ([08-proxmox.md](08-proxmox.md), section 6).
 
 ## Capabilities
 
@@ -1297,7 +1341,7 @@ monitor paused in the UI stays paused.
 group, with no URL, tag or certificate shown. It is how the admin dashboard's
 Uptime Kuma tile counts monitors up and down without a login. Kuma serves it to
 anything that reaches Kuma, naming each monitor, its type and whether it is up,
-never a URL or a heartbeat's message (Kuma 2.5.12 hides both): through Traefik,
+never a URL or a heartbeat's message (Kuma 2.5.13 hides both): through Traefik,
 `status.${DOMAIN}/status/gateway` behind `chain-status`. On `gw_edge`, any
 container there, which reaches Kuma already. Its title, which monitors it lists
 and its look, the theme `auto`, the stylesheet `status-page.css` beside the

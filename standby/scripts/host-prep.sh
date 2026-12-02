@@ -259,10 +259,10 @@ done
 chmod 0700 "$(volume_path sb_adguard_work)"
 
 # --- the operating system ----------------------------------------------------
-# Security updates applied unattended, sudo-rs as sudo, and SSH by key alone
-# once an account that can sudo holds one: the estate's
-# tools/host-baseline.sh, which every host runs. A checkout without tools/
-# beside this directory says so.
+# Security updates applied unattended, sudo-rs as sudo, and SSH installed if
+# it is not, hardened, and by key alone once an account that can sudo holds
+# one: the estate's tools/host-baseline.sh, which every host runs. A checkout
+# without tools/ beside this directory says so.
 baseline="$(cd "${ROOT}/.." && pwd)/tools/host-baseline.sh"
 if [[ -x "${baseline}" ]]; then
   "${baseline}" "${ROOT}"

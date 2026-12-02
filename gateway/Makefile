@@ -7,7 +7,7 @@ STACK := ../tools/stack.sh .
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
         ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite monitors \
-        failover handover reclaim failover-status standby-sync geo secret-files renovate-key
+        failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -117,6 +117,9 @@ dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .en
 
 renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .env holds none (SHOW=1 prints its public half, RENEW=1 replaces it)
 	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
+
+nametag: ## Nametag's client and monitor: make its secret where .env holds none, add circle to PERSONAL_PROFILES, reload (OFF=1 takes circle out)
+	@./scripts/nametag.sh $(if $(filter 1,$(OFF)),--off)
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

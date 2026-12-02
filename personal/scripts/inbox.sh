@@ -90,17 +90,6 @@ missing() {
   return 0
 }
 
-profiles_with() {
-  python3 -I - "$1" "${COMPOSE_PROFILES:-}" <<'PROFILES'
-import sys
-want, have = sys.argv[1], [p.strip() for p in sys.argv[2].split(",") if p.strip()]
-on = want.startswith("+")
-name = want[1:]
-have = [p for p in have if p != name] + ([name] if on else [])
-print(",".join(have))
-PROFILES
-}
-
 if [[ "${mode}" == status ]]; then
   if profile_on inbox; then echo "Inbox Zero is on (COMPOSE_PROFILES holds inbox)."; else echo "Inbox Zero is off."; fi
   lacking="$(missing)"

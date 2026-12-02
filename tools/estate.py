@@ -75,11 +75,14 @@ APT_KEYS = ROOT / "tools" / "apt-keys"
 KEY_FINGERPRINTS = {
     "crowdsec": "6A89E3C2303A901A889971D3376ED5326E93CD0C",
 }
-# What every host runs its containers with, PyYAML for tools/quadlet.py,
-# which reads the stacks, and what a rootless host adds: pasta for its
-# networks, newuidmap and newgidmap for its ID ranges, and a session bus for
-# its account's systemd (tools/podman.sh).
-PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "python3-yaml")
+# What every host runs its containers with, and what Debian's podman depends
+# on beside it, PyYAML for tools/quadlet.py, which reads the stacks, and what
+# a rootless host adds: pasta for its networks, newuidmap and newgidmap for
+# its ID ranges, and a session bus for its account's systemd
+# (tools/podman.sh).
+PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "python3-yaml",
+          "golang-github-containers-common", "golang-github-containers-image", "libgpgme11t64",
+          "libseccomp2", "libsqlite3-0", "libsubid5")
 ROOTLESS = ("passt", "uidmap", "dbus-user-session")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
 # What the hosts' Debian packages come from: trixie as its last point release

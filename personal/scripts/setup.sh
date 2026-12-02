@@ -199,6 +199,15 @@ GEN
     unbound INBOX_ZERO_KV_TOKEN hex32
     unbound INBOX_ZERO_CACHE_PASSWORD hex
   fi
+  # Nametag's, only while its profile is on (make circle). Its database's
+  # account is bound to its database. The session key and the secret its
+  # scheduled calls present may change.
+  if profile_on circle; then
+    bound NAMETAG_DB_PASSWORD nametag-db hex \
+      "Postgres took it when it made the database, and no other opens it."
+    unbound NAMETAG_AUTH_SECRET 48
+    unbound NAMETAG_CRON_SECRET hex32
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."

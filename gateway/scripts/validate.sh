@@ -192,7 +192,8 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
+              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD
+              SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -311,12 +312,12 @@ for var in AUTHENTIK_SECRET_KEY PG_PASS CF_DNS_API_TOKEN; do
 done
 # Each OpenID client's secret crosses three parsers: the stacks into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
-# client, and must match its VM's copy byte for byte (Jellyfin's and Homarr's
-# in the media VM's .env, the other four in the personal VM's), so each is
-# kept to characters none of them treats specially.
+# client, and must match its VM's copy byte for byte (Jellyfin's, Homarr's
+# and qui's in the media VM's .env, the other five in the personal VM's), so
+# each is kept to characters none of them treats specially.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
-           QUI_OIDC_CLIENT_SECRET; do
+           QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -359,6 +360,14 @@ for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; 
     note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
   fi
 done
+# Nametag's client applies only while its secret is set (access.yaml), so an
+# .env from before it reloads as it did. The personal VM's Nametag, its
+# profile circle, cannot sign in without it.
+if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*circle[[:space:]]*, && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
+  bad "PERSONAL_PROFILES names circle and NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik has no client for Nametag to sign in through: make nametag"
+elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
+  note "NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik holds no client for the personal VM's Nametag: make nametag, when it is to run there"
+fi
 # The same split for AdGuard: the standby sync receives these through the stacks,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
 # The sync tool exits 0 on a refused login, so the mismatch would be silent.
@@ -527,7 +536,7 @@ fi
 # of that trust. A CA would admit whatever it signs for the standby's address,
 # a second certificate would be trusted too, and a key has no business on
 # this Pi. The sync reads the file as its image's USER 1001, not as root
-# (adguardhome-sync v0.10.1 Dockerfile L61). Expiry fails every sync, which
+# (adguardhome-sync v0.10.2 Dockerfile L61). Expiry fails every sync, which
 # alerts. Here it is only a note, so a lapse on the optional standby never
 # holds up this Pi's make up, restart or update.
 sb_cert="${STANDBY_ADGUARD_CERT:-}"
@@ -1873,7 +1882,7 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.5.0). The
+# window never opens (FreshDataDir in internal/config/file.go at v11.6.0). The
 # six locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up. The
 # lock is the point.
@@ -1896,7 +1905,7 @@ if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
 # The none provider gives every caller every role (userRoles in
-# internal/web/cloud_chat.go at v11.5.0), so each switch is everyone's: with
+# internal/web/cloud_chat.go at v11.6.0), so each switch is everyone's: with
 # the shell on, inspect shows every variable's value (internal/web/inspect.go
 # L43), the Pi's secrets and each agent VM's, to Uptime Kuma on gw_logs and
 # every administrator Traefik admits. With actions on, any of them stops and
@@ -1907,7 +1916,7 @@ for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, t
     if k in env and env[k] != "false":
         problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, Uptime "
                         "Kuma and every administrator among them, and with it on %s" % (k, env[k], then))
-# Anything else stops it at start (internal/cli/config_file.go at v11.5.0).
+# Anything else stops it at start (internal/cli/config_file.go at v11.6.0).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
@@ -1987,7 +1996,7 @@ fi
 # since a pair outside its dates fails the handshake for that alone.
 # DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
 # a name and a group after each '|' (agent.ParseEndpoint,
-# internal/container/agent/client.go at v11.5.0). Dozzle reads the variable as
+# internal/container/agent/client.go at v11.6.0). Dozzle reads the variable as
 # one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
 # Python's csv takes and smoke.sh splits on bare commas, so a name or group is
 # held to characters all three read alike, and no quote at all. Dozzle's own
@@ -2649,7 +2658,7 @@ else
   note "python3 absent: WG_PORT was not checked against the ports the stacks publish"
 fi
 
-# adguardhome-sync v0.10.1 exits 0 whatever happens and, at its defaults, never
+# adguardhome-sync v0.10.2 exits 0 whatever happens and, at its defaults, never
 # exits at all. Its feature switches count only as the literal string, and any
 # per-replica switch turns every feature back on for that replica, blocklists
 # included. It also reads NAME_FILE, the content of the file named, as NAME for
@@ -2720,7 +2729,7 @@ if env.get("SSL_CERT_FILE") != pin_dir + "/adguard.crt" or env.get("SSL_CERT_DIR
                     % (env.get("SSL_CERT_FILE"), env.get("SSL_CERT_DIR"), pin_dir, pin_dir))
 # The image's CMD reads /config/adguardhome-sync.yaml when it exists, and that
 # file or a flag (--replica-insecure-skip-verify) switches verification off
-# where nothing above would see it (v0.10.1 Dockerfile L56-L57,
+# where nothing above would see it (v0.10.2 Dockerfile L56-L57,
 # internal/config/file.go L12-L25, flags.go L78-L83). Go reads every file in
 # SSL_CERT_DIR. So the service runs the image's CMD and mounts the pin alone.
 for key in ("command", "entrypoint"):
@@ -2759,7 +2768,7 @@ if "REDIRECT_POLICY_NO_OF_REDIRECTS" in env:
     problems.append("REDIRECT_POLICY_NO_OF_REDIRECTS is set: the tool would follow a redirect, to plain "
                     "HTTP included, where unset a redirect fails the request (internal/client/client.go:90-99)")
 # The tool writes nothing and needs no capability, whatever its image holds:
-# scratch at v0.10.1 (Dockerfile L43), and a shell, apk and Go's toolchain at
+# scratch at v0.10.2 (Dockerfile L43), and a shell, apk and Go's toolchain at
 # v0.9.5, should a later release carry them again.
 if svc.get("read_only") is not True:
     problems.append("read_only is not true: the tool writes nothing")
@@ -5976,19 +5985,54 @@ for method, path, refused in (
         problems.append("%s is refused by router %s: Inbox Zero's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# Nametag's scheduled calls are the VM's timer's, made inside its container,
+# and Traefik answers each itself, in any case, as it does the maintenance
+# call, the billing, the native apps' sign-in and the password sign-in's
+# routes. Its pages, its sign-in through Authentik and its own API reach it.
+circle_host = "circle.%s" % domain
+for method, path, refused in (
+        ("GET", "/api/cron/send-reminders", True), ("GET", "/API/Cron/Purge-Deleted", True),
+        ("GET", "/api/cron/carddav-sync", True), ("DELETE", "/api/dev/clear-rate-limits", True),
+        ("POST", "/api/billing/checkout", True), ("GET", "/api/auth/native/browser/start", True),
+        ("POST", "/api/auth/native/login", True), ("POST", "/api/auth/register", True),
+        ("POST", "/api/auth/forgot-password", True), ("POST", "/api/auth/reset-password", True),
+        ("GET", "/api/auth/verify-email", True), ("POST", "/api/auth/resend-verification", True),
+        ("POST", "/api/auth/check-verification", True),
+        ("GET", "/", False), ("GET", "/login", False), ("GET", "/api/health", False),
+        ("GET", "/api/auth/providers", False), ("POST", "/api/auth/signin/oidc", False),
+        ("GET", "/api/auth/callback/oidc", False), ("GET", "/api/auth/session", False),
+        ("GET", "/api/auth/registration-status", False), ("GET", "/api/auth/available-providers", False),
+        ("GET", "/api/people", False), ("GET", "/api/people/search", False), ("GET", "/people/x", False),
+        ("GET", "/api/unsubscribe", False), ("GET", "/settings", False)):
+    if not os.environ.get("VM_PERSONAL_HOST") or circle_host in waiting:
+        break
+    what = "%s %s on %s" % (method, path, circle_host)
+    winner, why = taken({"host": circle_host, "path": path, "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Nametag's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: only the VM's timer calls it, inside "
+                        "Nametag's container, or it serves a feature switched off there" % (what, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Nametag's own pages and sign-in are refused with it"
+                        % (what, winner[0]))
+
 # The routes whose URLs carry a sign-in's session token, Actual's
 # /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
 # log, so no token of theirs reaches the log, its archive or the off-box copy.
-# Nor does Inbox Zero's, whose paths name the couple's correspondents.
-for name in ("actual", "ghostfolio", "inbox-zero"):
+# Nor do Inbox Zero's, whose paths name the couple's correspondents, and
+# Nametag's, whose searches name the people the couple knows.
+for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "its sign-in's session token"),
+                      ("inbox-zero", "the couple's correspondents"), ("nametag", "the people the couple knows")):
     if not os.environ.get("VM_PERSONAL_HOST"):
         break
     key = next((k for k in http["routers"] if k.rsplit("@", 1)[0] == name), None)
     if key is None:
-        problems.append("no router %s, whose URLs carry a sign-in's session token" % name)
+        problems.append("no router %s, whose URLs carry %s" % (name, carried))
     elif (http["routers"][key].get("observability") or {}).get("accesslogs") is not False:
-        problems.append("router %s writes an access log, and its sign-in's session token reaches the log, its "
-                        "archive and Vector's copies with it: observability.accessLogs false" % name)
+        problems.append("router %s writes an access log, and %s reaches the log, its archive and Vector's copies "
+                        "with it: observability.accessLogs false" % (name, carried))
 
 # security-headers-sameorigin is security-headers but for X-Frame-Options,
 # SAMEORIGIN for DENY, and IT-Tools' route alone takes it, through
@@ -6356,9 +6400,11 @@ services = (yaml.safe_load(open(identity)) or {}).get("services") or {}
 worker = services.get("authentik-worker", {}).get("environment") or {}
 server = services.get("authentik-server", {}).get("environment") or {}
 # Every client's secret, as its blueprint entry names it with !Env, so a
-# client added later is held to the same as Jellyfin's and Homarr's.
+# client added later is held to the same as Jellyfin's and Homarr's, and one
+# its conditions leave out with this .env as well.
 secrets = sorted({"JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET"} |
-                 {c["secret_env"] for c in declared["oidc"].values() if c.get("secret_env")})
+                 {c["secret_env"] for c in list(declared["oidc"].values()) +
+                  list((declared.get("unapplied") or {}).values()) if c.get("secret_env")})
 for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secrets]:
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
@@ -6575,12 +6621,6 @@ for path in glob.glob(os.path.join(templates, "*.tmpl")):
     jobs.update(re.findall(r"(?m)^\s+job:\s*(\S+)\s*$", open(path).read()))
 pushes = 0
 for key, m in sorted(watched.items()):
-    # Kuma 2.5.12 waits out an interval in one setTimeout, which Node runs at
-    # once beyond 2^31 - 1 ms: a longer one checks without pause, and a push
-    # monitor among them is down between every push.
-    if int(m.get("interval", 0)) * 1000 > 2**31 - 1:
-        problems.append("monitor %s waits %s seconds, past the 2147483 Node's setTimeout holds: Uptime Kuma would "
-                        "check it without pause" % (key, m["interval"]))
     if m["type"] == "push":
         pushes += 1
         if not units.get(m["job"], (False, False, False))[1]:
@@ -7294,7 +7334,7 @@ out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
 # go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.5.0 takes the URL, or an agent's host and port, before the first '|' of
+# v11.6.0 takes the URL, or an agent's host and port, before the first '|' of
 # each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
@@ -8859,7 +8899,13 @@ for line in source.read_text().splitlines() if source.is_file() else []:
 # allows, asks only for scopes the client maps, and holds the secret this .env
 # gives the worker. A mismatch shows only as a failed sign-in.
 if os.environ["CLIENTS"] == "1":
-    clients = (load(sys.argv[4]) or {}).get("oidc")
+    expected = load(sys.argv[4]) or {}
+    clients = expected.get("oidc")
+    # A client access.yaml applies only under conditions this .env does not
+    # meet is compared all the same, but for its secret, which it waits for.
+    unapplied = expected.get("unapplied") or {}
+    if clients is not None:
+        clients = dict(clients, **unapplied)
     if clients is None or model is None or not declared or yaml is None:
         print("NOTE %s's sign-ins NOT compared: access.yaml, Traefik's routers, the monitors or PyYAML could not be "
               "read" % name)
@@ -8878,10 +8924,12 @@ if os.environ["CLIENTS"] == "1":
         # *_CALLBACK_URL names it, derived as the app derives it: Actual's
         # new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME),
         # Ghostfolio's ROOT_URL + "/api/auth/oidc/callback" unless its
-        # OIDC_CALLBACK_URL names one, and linkding's (mozilla-django-oidc) the
-        # host it was asked at + LD_CONTEXT_PATH + "oidc/callback/". Each is a
-        # list of (address, or None for a base not given, how it is built).
-        # None for an app this does not know.
+        # OIDC_CALLBACK_URL names one, linkding's (mozilla-django-oidc) the
+        # host it was asked at + LD_CONTEXT_PATH + "oidc/callback/", and
+        # Nametag's (NextAuth) NEXTAUTH_URL + "/api/auth/callback/" + its
+        # provider's ID, oidc (lib/auth.ts at 0.68.0). Each is a list of
+        # (address, or None for a base not given, how it is built). None for
+        # an app this does not know.
         def built_returns(svc, names):
             m = re.fullmatch(r"(?:docker\.io/)?([^@:]+(?::\d+/[^@:]+)?)(?::[\w.-]+)?(?:@\S+)?",
                              str(svc.get("image") or ""))
@@ -8899,6 +8947,10 @@ if os.environ["CLIENTS"] == "1":
             if image == "sissbruecker/linkding":
                 return [("https://%s/%soidc/callback/" % (h, env.get("LD_CONTEXT_PATH", "")),
                          "the host it is asked at + LD_CONTEXT_PATH + oidc/callback/") for h in sorted(names)]
+            if image == "ghcr.io/mattogodoy/nametag":
+                base = env.get("NEXTAUTH_URL")
+                return [(base.rstrip("/") + "/api/auth/callback/oidc" if base else None,
+                         "NEXTAUTH_URL + /api/auth/callback/oidc")]
             return None
 
         wrong, notes, unreturned = [], [], []
@@ -8931,7 +8983,7 @@ if os.environ["CLIENTS"] == "1":
                                      % (name, key, slug, cname, c["app"]))
                 named = False
                 for k, v in sorted(environment.items()):
-                    if k.upper().endswith("ISSUER") and not re.fullmatch(
+                    if re.search(r"ISSUER(?:_URL)?$", k.upper()) and not re.fullmatch(
                             r"https://auth\.%s/application/o/%s/" % (DOMAIN_REF, re.escape(str(c["app"]))), v):
                         wrong.append("%s's %s has %s %r, not https://auth.${DOMAIN}/application/o/%s/, the issuer "
                                      "Authentik names in every token of client %s, trailing slash included"
@@ -8963,6 +9015,10 @@ if os.environ["CLIENTS"] == "1":
                     wrong.append("%s's %s gives %s_SSO_CLIENT_ID %r, not %r, client %s's ID" % (
                         name, source.name, app, values.get("%s_SSO_CLIENT_ID" % app), c["client_id"], cname))
                 if not envfile.is_file():
+                    continue
+                if cname in unapplied:
+                    notes.append("%s's %s cannot sign in yet: client %s applies only while this .env holds %s"
+                                 % (name, key, cname, " and ".join(unapplied[cname]["unmet"])))
                     continue
                 if not values.get("%s_SSO_CLIENT_SECRET" % app):
                     notes.append("%s's %s sign-in is not configured there yet: its %s_SSO_CLIENT_SECRET is this "
@@ -9033,7 +9089,7 @@ else:
 # the other answers Unimplemented. Dozzle reads the variable as one CSV
 # record (go-arg v1.6.1), each entry an address, then a name and a group after
 # each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
-# v11.5.0). Without PyYAML no service is read, so none of this is compared.
+# v11.6.0). Without PyYAML no service is read, so none of this is compared.
 dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
            if e.strip()}
 hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
@@ -9354,7 +9410,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

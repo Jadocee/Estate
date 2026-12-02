@@ -83,9 +83,11 @@ $EDITOR .env
 ```
 
 Fill in the addresses, the paths, `COMPOSE_PROFILES` and the VPN section, and
-put your public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it: the
-`host` step adds it to your `authorized_keys`, then turns password logins
-off, and without a key there they stay on and `make smoke` fails. Leave
+put your public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it,
+Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step adds it to your
+`authorized_keys`, then holds SSH to the estate's policy, keys alone among
+it (the gateway's docs/03-security.md, SSH on every host). Without a key
+there, password logins stay on and `make smoke` fails. Leave
 the secrets empty: the `env` step generates each one, and adopts the key an
 \*arr already holds if you are bringing an old configuration across
 (docs/05-operations.md, migrating). For the VPN, take the WireGuard private
@@ -102,7 +104,7 @@ make setup
 | `preflight` | you | the tools, `/dev/net/tun`, the device or toolkit the GPU file needs, and that `LAN_IF` really holds `VM_MEDIA_HOST` |
 | `env` | you | generates every empty secret, and adopts Seerr's key from its settings once Seerr has made one. Never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account, the trees, Podman's settings and its API socket, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds a key, refused until one does |
+| `host` | root | the account, the trees, Podman's settings and its API socket, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml`, the five networks, and with `logs` on the Dozzle agent's pair, as root's files, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy, keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy |
 | `stack` | root | pulls the pinned images and pulls or builds those made here, makes Homarr's account and key before Homarr starts on a database without them (step 7 below), and qui's, then brings the units up and waits for every container |

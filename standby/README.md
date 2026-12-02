@@ -172,9 +172,11 @@ Leave the advertised DNS server alone until the end.
    own, never the gateway's, with a 5-minute period and a 10-minute grace,
    which pages when this host goes quiet (the gateway's docs/07-standby.md
    §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`. Put
-   your SSH public key in `ADMIN_SSH_KEYS`: the `host` step adds it to your
-   `authorized_keys`, then turns password logins off, and without a key there
-   they stay on and `make smoke` fails.
+   your SSH public key in `ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072
+   bits or more: the `host` step adds it to your `authorized_keys`, then
+   holds SSH to the estate's policy, keys alone among it (the gateway's
+   docs/03-security.md, SSH on every host). Without a key there, password
+   logins stay on and `make smoke` fails.
 5. **Check the packages.** The first run's packages step installed Podman
    and its parts from Debian's archive, at or above the floors
    `../tools/host-packages.txt` gives them, with keepalived, dig, arping and
@@ -196,7 +198,7 @@ Leave the advertised DNS server alone until the end.
 | `env` | no | Creates `.env` from `.env.example` with a generated AdGuard password, then stops for you to edit it |
 | `preflight` | no | Requires podman, python3, curl and openssl. It warns if nft or dig is missing |
 | `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, the stacks, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |
-| `host` | yes | `scripts/host-prep.sh`: Podman's settings, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH by key alone once an account that can sudo holds the key Imager installed |
+| `host` | yes | `scripts/host-prep.sh`: Podman's settings, sysctls, the memory cgroup, radios off, resolver and clock, the journal cap, `sb_dns` and the volumes, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH held to the estate's policy, keys alone among it, once an account that can sudo holds the key Imager installed |
 | `firewall` | yes | `scripts/firewall-setup.sh`: static `STANDBY_LAN_IP` under systemd-networkd and `table inet standby`. It asks first, and reverts after 120 seconds unless you type `keep` |
 | `stack` | yes | `../tools/stack.sh . up`: the images pulled, the units rendered and `standby.target` started, once `nft` confirms `table inet standby` is loaded. It refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |

@@ -170,11 +170,13 @@ In this order. Each step names where its detail lives.
     VM from its Proxmox install). Before pulling, add
     `VM_PERSONAL_HOST=192.168.0.23` to the Pi's `.env`, with its router
     reservation and its exclusion from the DHCP pool (docs/05-router.md). Add
-    `APPS_PROFILES=` and `PERSONAL_PROFILES=people`, and
+    `APPS_PROFILES=` and `PERSONAL_PROFILES=people,gym`, and
     `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
     `WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET`, each the
     output of its own `openssl rand -hex 32`. Every Compose command refuses to
-    run without the address or a secret. Then pull and `make reload`, typing
+    run without the address or a secret. Nametag's client and its profile,
+    `circle`, are `make nametag`'s, once the rest is up (personal's
+    docs/02-install.md, section 8). Then pull and `make reload`, typing
     `keep` at the firewall step, which adds the personal VM to the drop from
     sshd and wg-easy's API. The reload retires `apps.${DOMAIN}`, whose
     application the blueprint deletes. Its provider, `Apps VM`, stays in

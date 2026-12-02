@@ -16,6 +16,42 @@ load_env() {
   done < "${file}"
 }
 
+# Sets KEY to VALUE in an env file, in place of its line or after the last,
+# through a file of its own beside it, at the file's mode and owner from the
+# start, renamed over it, so an interrupted run leaves it as it was. The value
+# arrives through the environment, never an argument, where every local user
+# could read it from /proc while python ran.
+#   env_put FILE KEY VALUE
+env_put() {
+  PUT_VALUE="$3" python3 -I - "$1" "$2" <<'PUT'
+import os, re, sys
+path, key = os.path.realpath(sys.argv[1]), sys.argv[2]
+value = os.environ["PUT_VALUE"]
+if "\n" in value or "\r" in value:
+    sys.exit("%s's value holds a line break, which .env cannot hold" % key)
+st = os.stat(path)
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+line = key + "=" + value
+text, n = re.subn(r"(?m)^" + re.escape(key) + r"=.*$", lambda m: line, text)
+if not n:
+    text = text + ("" if text.endswith("\n") or not text else "\n") + line + "\n"
+part = "%s.%d.tmp" % (path, os.getpid())
+fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, st.st_mode & 0o7777)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+    if os.geteuid() == 0:
+        os.chown(part, st.st_uid, st.st_gid)
+    os.replace(part, path)
+except BaseException:
+    os.unlink(part)
+    raise
+PUT
+}
+
 # Every substitution goes through scripts/render.sh, so the host-side scripts
 # and the config-render container cannot drift apart on what a variable means.
 render_trees() {

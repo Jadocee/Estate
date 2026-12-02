@@ -174,8 +174,9 @@ docs/records.md. The rest are AGENTS.md's.
    (§7t), Traefik at v3.7.17 (§7u), Dozzle at v11.4.1 (§7w), and Traefik and
    Dozzle at v3.7.18 and v11.4.2 (§7z), Traefik, Dozzle and the plugin at
    v3.7.19, v11.4.3 and v1.8.2 (§7aa), Vector at 0.62.0 (§7ae), Dozzle at
-   v11.5.0 (§7ah), and Traefik at v3.8.0 (§7am). `check-tags.sh` watches each
-   for its next stable release. Three findings were confirmed against primary
+   v11.5.0 (§7ah), Traefik at v3.8.0 (§7am), and Dozzle and Vector at v11.6.0
+   and 0.63.0 (§7ba). `check-tags.sh` watches each for its next stable
+   release. Three findings were confirmed against primary
    source and fixed: `crowdsecLapiKeyFile` exists (see §5), `dns_v4_first` is
    `TYPE: obsolete` in Squid 6.6, and Vector's default fingerprinting is
    `checksum`. The host surface is now audited as well:
@@ -601,7 +602,7 @@ docs/records.md. The rest are AGENTS.md's.
     any it can download as another list. A second run changes nothing. The
     sync never copies the Pi's blocklists to the standby
     (`FEATURES_FILTERS_BLACKLIST: "false"` in `stacks/dns.yaml`, adguardhome-sync
-    v0.10.1 `internal/sync/action-general.go` L106-L124 writes the replica's
+    v0.10.2 `internal/sync/action-general.go` L106-L124 writes the replica's
     blocklists only with that switch on), so the change stays on the Pi, and
     the standby still switches the same `filter_1` URL off for its memory
     budget. Operator: after the next `make adguard-filters` on the Pi, read
@@ -850,7 +851,10 @@ docs/records.md. The rest are AGENTS.md's.
     state built from the declaration, and by `make validate`, never by an apply.
     The two mappings' expressions, `request.user.attributes` and
     `ak_is_group_member`, were read against 2026.8.3's source, not run, nor was
-    the live read that now lists `personal`. The first `make reload` on the Pi
+    the live read that now lists `personal`. Nametag's client, from 2026-12-02,
+    is the same: the conditions that skip it with an empty secret were read in
+    2026.8.7's source and judged by `authentik-blueprints.sh`, never applied.
+    The first `make reload` on the Pi
     is therefore the first apply: run `make smoke` after it. Four things stay by
     hand and are named in PLAN.md §0, step 12. One is deleting the orphan
     `Apps VM` provider, which serves nothing once the outpost list is replaced,

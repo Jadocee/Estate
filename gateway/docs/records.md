@@ -4088,3 +4088,263 @@ the rows on each).
 - Not run: the step and the timer under the Pi's systemd, a real console's
   enrolment, and the Central API itself, which this test environment's network
   did not reach.
+
+## 7ax. Nametag's route, client and monitor: what was run, 2026-12-02
+
+The owner asked for Nametag, which runs on the personal VM under the profile
+`circle` (personal/docs/records.md has its runs). Here it gained a route,
+`nametag` at `circle.${DOMAIN}` on `chain-personal`, `nametag-refused` in front
+of the paths its timer calls and the sign-ins it does not use, the OpenID client
+`nametag`, declared only while `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, a
+monitor under the profile, and `make nametag` (§5, the rows on each).
+
+- **The client's conditions, judged as Authentik 2026.8.7 judges them.**
+  `authentik-blueprints.sh --expected` declared the provider, its application
+  and the binding to `personal` with the fixture's secret, and listed all three
+  as unapplied with it emptied, the estate's seven other clients the same either
+  way. Two faults planted in a copy were each named, and nothing was declared:
+  the application without the conditions, whose `!KeyOf` to a skipped provider
+  makes Authentik refuse the whole file, and the binding's condition reading a
+  misspelt variable that the worker is not given.
+- **The drift an emptied secret leaves.** The state declared with the secret,
+  given to `compare()` as Authentik's, was compared with an `.env` without it.
+  The report held one line more than with the secret: "Authentik holds the
+  OpenID provider Nametag, which access.yaml applies only while .env holds
+  NAMETAG_OIDC_CLIENT_SECRET, and this .env does not", with what to do. That is
+  the line `--check`, and so `make smoke`, prints.
+- **`make nametag` on a copy of the fixture's `.env`**, with `setup.sh` stubbed:
+  without a secret it made one of 64 hex digits, added `circle` to
+  `PERSONAL_PROFILES` and reloaded, the file kept at mode 600 and no temporary
+  file left beside it. Run again, it changed nothing. With the example's
+  placeholder in place it made one. `OFF=1` took `circle` out and kept the
+  secret, and run again it said so.
+- **`make validate`**: with `circle` named and no secret it failed, naming
+  `make nametag`, and with neither it noted the empty secret. Its checks of the
+  personal VM's files matched the route's 8585 with the port the VM publishes,
+  its health path with the VM's healthcheck, and the client's ID, issuer and
+  return path with what Nametag is given.
+- **`nametag-refused` through a running Traefik v3.8.0**: 21 of 21 refused
+  spellings answered 418, the timer's calls, the billing and developer routes,
+  the native sign-in and the password routes, spelled with `//`, `/./`,
+  `/x/../`, `%63`, `%72`, a trailing slash, in upper case and with a query as
+  well. 16 of 16 admitted paths reached a stand-in behind it,
+  `/api/auth/registered-devices` and `/api/cronjobs` among them.
+- **`make validate --strict` in the Podman test host**: 112 checks for the
+  gateway and 85 with no Proxmox host, and the personal VM's 19, each passing.
+- Not run: an apply to Authentik (gaps item 35), so its own judgement of the
+  conditions was read in its source and not seen, the monitor in a running
+  Uptime Kuma, and `make smoke` on the Pi.
+
+## 7ay. SSH hardened on every host, and set up where there is none: what was run, 2026-12-02
+
+The owner asked for SSH secured and set up automatically.
+`tools/host-baseline.sh` now installs the server where there is none and holds
+every host to the policy in the estate's AGENTS.md, section 6 (the row on SSH
+hardened on every host). `tests/ssh.sh` runs it in a Debian 13 container,
+`debian:trixie` at its pinned digest, with `openssh-server` and
+`openssh-client` 1:10.0p1-7+deb13u4 from Debian's archive that day. That
+container has no systemd, so a stand-in `systemctl` started sshd and reloaded
+it as Debian's unit does, `sshd -t` and then a HUP, and each login came from an
+address of 127.0.0.0/8 of its own, as sshd holds a refused one against its
+source.
+
+- **A host with no SSH server.** The step installed `openssh-server`, and a
+  dpkg hook found the policy in place when apt handed dpkg the package.
+  Debian's package made the Ed25519 host key alone, the one the policy names,
+  and no RSA or ECDSA key. The server started on the policy. `--check` passed
+  the policy and failed the host as one nobody could log in to.
+- **Keys from `ADMIN_SSH_KEYS`.** RSA of 2048 bits was refused with its size
+  named, and a line `ssh-keygen` could not read was refused as such, each with
+  nothing added. Ed25519, ECDSA and RSA of 3072 bits, the last with spaces
+  around it, were added at 600 and owner's, and on a second run none twice.
+- **Logins admitted**: owner by each of the three keys, over
+  `mlkem768x25519-sha256` with AES-GCM, and over
+  `sntrup761x25519-sha512@openssh.com`, as OpenSSH 9.0 to 9.8 offer it. The
+  log named each login's key.
+- **Logins refused**: X25519 alone, as a client before OpenSSH 9.0 offers it
+  (`no matching key exchange method found`), ChaCha20-Poly1305 and AES-CTR
+  (`no matching cipher found`), an ECDSA host key (`no matching host key type
+  found`), a password (`Permission denied (publickey)`), RSA of 2048 bits
+  though in `authorized_keys`, a key in `authorized_keys2`, root with a key,
+  and an account in neither group, which the log named for `AllowGroups`. Put
+  in `ssh-users`, that account logged in.
+- **Forwarding**: `ssh -J` and `ssh -L` worked, `ssh -R` was refused, and
+  `ssh -A` left no agent on the far side.
+- **Host keys**: Ed25519 alone was offered. An RSA host key of 3072 bits, as
+  an older host holds one, went into the policy and was offered, ECDSA never.
+  Swapped for one of 2048 bits, it was left out and not offered, and `--check`
+  noted it.
+- **A forced command**, `restrict,command=` as `renovate-status` holds it, ran
+  its command alone, and a key behind one counted as no login key.
+- **`--check` against an earlier file**: `KexAlgorithms` and
+  `PasswordAuthentication` set in a `0-local.conf`, read before the policy,
+  failed it, naming both with their values and the `grep` that finds them.
+- **`sshd -t` refusing**: with an unknown keyword planted beside the policy,
+  the step exited 1 and put the earlier policy back.
+- **No key the policy takes**: with no policy and no key, the step left
+  password logins on and wrote nothing, and `--check` failed, saying why. With
+  the earlier three-line policy and an RSA key of 2048 bits alone, it kept that
+  policy, saying why. With an Ed25519 key back, it wrote the new one.
+- **A key pasted on a terminal**, through `expect`: a line that is no key and
+  an RSA key of 2048 bits were refused, each saying why, and an Ed25519 key was
+  added to owner's `authorized_keys`, never to `.env`. A login by it worked.
+- **From an SSH session, through sudo, on a terminal**, from the earlier
+  three-line policy: answered `n`, the step exited 1 with the earlier policy
+  back. Hung up at the question, the earlier policy was back within the wait.
+  With a fresh login from another address and then `y`, the new policy stayed
+  and `--check` passed it.
+- **`--keys`**, as an account that cannot sudo, printed `known_hosts` lines for
+  Ed25519 and RSA, and a client holding the host to them alone logged in.
+- **Stopped, then masked**: stopped, `--check` failed and the step started it
+  again. Masked, the step left it off, saying so, and `--check` noted it and
+  did not fail.
+- 102 of 102 checks held, in 47 seconds. `tests/sudo-rs.sh`, whose last
+  section runs the baseline, held 81 of 81, the step now installing the server
+  there too.
+- **Under systemd 257**, in the Podman test host's image, with no network: a
+  running host on the earlier three-line policy took the new one from an SSH
+  session through sudo, answered `n` and put back with `ssh.service` reloaded,
+  not restarted, hung up and put back, then kept after a fresh login and `y`,
+  `sshd -T` and a login over ML-KEM agreeing. The same host with
+  `openssh-server` purged and its host keys gone took it again through apt,
+  from Debian's package of the same build: the policy was in place before dpkg
+  unpacked it, `ssh.service` came up active and enabled with the Ed25519 host
+  key alone, and the key from `.env` logged in. 22 of 22 held.
+- **A probe beside them**, in the same image with the policy in place: three
+  wrong keys before the right one ended the connection with `Too many
+  authentication failures`, and sshd logged an RSA key of 2048 bits as
+  `refusing RSA key: Invalid key length`, the lines docs/failure-modes.md
+  quotes.
+- **`tools/migrate.sh`'s key check** in the same image, on one-line
+  `authorized_keys` files: Ed25519, ECDSA and RSA of 3072 bits taken, with or
+  without a `from=` option, and RSA of 2048 bits, a forced command and a
+  commented line refused.
+- Not run: a Pi's Raspberry Pi OS, whose `openssh-server` is Debian's build, a
+  boot with the server newly enabled, and a client older than OpenSSH 9.0 or a
+  PuTTY, whose refusal was shown by offering their key exchange from OpenSSH
+  10.0.
+
+## 7az. Podman and its dependencies at Debian 13's newest: what was run, 2026-12-02
+
+The owner asked for the latest Podman and its dependencies, and chose Debian
+13's newest builds, held there, over Podman 6 from upstream (the estate's
+AGENTS.md, section 6, the row on Podman from Debian 13).
+
+- **The floors against the archive.** `tools/estate.py floors` read trixie,
+  trixie-updates and trixie-security on amd64 and arm64: every one of the 33
+  floors stood at the newest build already. Debian's podman,
+  5.4.2+ds1-2+b2, depends on six packages that had none:
+  `golang-github-containers-common` 0.62.2+ds1-2 and, through it,
+  `golang-github-containers-image` 5.34.2-1, `libgpgme11t64`
+  1.24.2-3+deb13u1, a security update, `libseccomp2` 2.6.0-2,
+  `libsqlite3-0` 3.46.1-7+deb13u2 and `libsubid5` 1:4.17.4-2+deb13u1. With
+  floors at those builds, all 39 stood at the archive's newest on both
+  architectures, and `tools/estate.py packages` now requires the six of
+  every host.
+- **trixie-backports**, read the same day, carries passt
+  0.0~git20260728.f8df3f1-1~bpo13+1 and nothing else of Podman's, outside
+  the security suite. Not taken.
+- **What Podman runs**, as `podman info` names it in the Podman test host's
+  image: crun from `crun_1.21-1`, conmon from `conmon_2.1.12-4`, netavark
+  from `netavark_1.14.0-2`, aardvark-dns from `aardvark-dns_1.14.0-3`, and
+  rootless, pasta from passt's build of 2025-05-03, with containers-common's
+  seccomp profile. A binary no package installed, it names `Unknown`.
+- **The new check, rootful**, `tools/host-packages.sh gateway --check` as
+  root in the gateway's image. crun and conmon copied to `/usr/local/bin`
+  and named in a drop-in, netavark and aardvark-dns copied to
+  `/usr/local/lib/podman` and named by `helper_binaries_dir`, a copy of
+  podman in `/usr/local/bin`, `seccomp_profile = "unconfined"` and a profile
+  of no package: each failed, naming the path, and no OK line stood beside a
+  failure. `runtime = "runc"`, with no runc installed, failed with Podman's
+  own error. With the drop-in gone, netavark left in `/usr/local/lib/podman`
+  still failed, as Podman's own search finds it there before
+  `/usr/lib/podman`. Put right, the OK line came back. Run as an account
+  other than root, it asked nothing of Podman. 16 of 16 held.
+- **Rootless**, in the personal VM's image, as the account `.env`'s `PUID`
+  names: the OK line named passt too, slirp4netns set as the account's
+  rootless network failed, and a `PUID` no account holds failed, saying so.
+  4 of 4 held.
+- **The packages step**, offline in the same image with every floor met,
+  installed nothing and left the libraries marked as installed
+  automatically.
+- Not run: a real host's `make smoke`, and a host under one of the new
+  floors, whose check is the one every floor has had since 2026-11-06.
+
+## 7ba. Five pins moved, and Uptime Kuma's long waits: what was run, 2026-12-02
+
+The owner asked to update everything. Five of the gateway's pins had a newer
+release: Dozzle v11.6.0, the hub here and the media VM's agent with it,
+Vector 0.63.0, Uptime Kuma 2.5.13, built here, adguardhome-sync v0.10.2, and
+a rebuild of Squid's 26.04 rock. Each was read in its notes and source, its
+citations moved, and run in the Podman test host: Debian 13 and rootful
+Podman 5.4.2 under systemd, the LAN's addresses on its loopback, and, since
+its cgroup has no pids controller, a test-only drop-in of `pids_limit = 0`
+in place of each service's limit (§5, the rows on each).
+
+- **Dozzle v11.6.0 beside v11.5.0**, the hub on this stack's networks with
+  the mounted `dozzle.yml`, and the agent on the media VM's definition with
+  the pair, each behind its own socket proxy. At both releases the two were
+  healthy, the agent connected, the setup window stayed shut, every setup
+  route refused a JSON request with 403, both hosts listed and read a
+  container, and neither logged a warning or an error. New at v11.6.0: a
+  form posted to `agent-cert` or `restart` is refused with 415, where v11.5.0
+  answered 403 (`requireJSON`). A container removed drops from both hosts'
+  lists, where v11.5.0 kept it as exited and asked each proxy for it once
+  more, answered 404. Hub and agent each write an install ID of 37 bytes to
+  their tmpfs `/data`, which goes to Dozzle Cloud alone and only once a key
+  links it (`internal/cloud/install_id.go` and `client.go`). Without the
+  mounted `dozzle.yml`, v11.6.0 opened the window and recorded its start in
+  a `dozzle.yml` of its own, kept across a restart, where v11.5.0 wrote
+  nothing: at both, the mount is what keeps the window shut. Read, not run:
+  the agent refuses the new `ScaleService` while actions are off
+  (`internal/container/agent/server.go`). The proxies saw the same calls at
+  both releases, `/system/df` refused.
+- **Vector 0.63.0**, on this tree's rendering of `vector.yaml` and, with a
+  test `LOG_REMOTE_URL`, `remote.yaml`, behind the socket proxy as
+  `core.yaml` runs it: `vector validate` passed at both releases, and 0.62.0,
+  0.63.0, 0.62.0 and 0.63.0 took over the access log's checkpoint in turn
+  while it grew five lines a second. Of 250 lines none was missing and none
+  archived twice, the key kept in all 250 here and blanked in all 250 sent
+  off-box. A line written twice a second apart was archived twice, and a
+  container's lines written while no Vector ran were not archived, the limit
+  §5 records for `docker_logs`. Neither release logged a warning.
+- **adguardhome-sync v0.10.2 beside v0.10.1**, between two AdGuard Home
+  1.0.0s, the standby's on its own certificate, each push judged by
+  `standby-sync.sh`'s own log check and compare: v0.10.1 sent the blocked
+  services' schedule on each of three passes over a standby already matching,
+  and v0.10.2 sent nothing over the same two. To a standby rebuilt from
+  nothing it sent all five settings the Pi holds, then nothing again. Each
+  pass was clean and left the standby matching the Pi, and a wrong standby
+  password failed the log check.
+- **Squid**, the tag's build of 2026-12-01 against the pin's, by their chisel
+  manifests: 75 packages each, Squid 7.7 in both, and four Ubuntu security
+  updates, to libdbi-perl, libsasl2-2, libsasl2-modules-db and libsqlite3-0.
+  `squid -k parse` read the rendered `gateway.conf` in each, exit 0 and the
+  same 110 lines.
+- **Uptime Kuma 2.5.13**, built here as `images/uptime-kuma` builds it, its
+  page's script now `index-BaiO5Z1x.js` and the build's checks passing, run
+  with the arguments `tools/quadlet.py` gives the service: 2.5.12 converged
+  from empty, the fixture's 50 monitors in 8 groups, Nametag's among them,
+  and the page, then 2.5.13 over its volume, where `--check` was clean and
+  the converge changed nothing. A monitor renamed with its interval doubled
+  and another deleted, through the UI's own events, were named by `--check`
+  (exit 1) and put back, after which `--check` and a second converge changed
+  nothing. `--push gateway-backup` exited 0 and its newest beat read up,
+  `OK`, a push for a job nothing declares exited 1, and `heartbeat.sh`'s read
+  of the newest row worked. The page served its script without jsDelivr,
+  plain, gzipped and in brotli, and the flag font itself. From an empty
+  volume 2.5.13 converged and checked clean, the volume taken over by uid
+  1000. 56 migrations at both, and no error or warning logged.
+- **Found: Kuma waits past 24.8 days.** Reading `server/model/monitor.js`
+  for its moved lines showed that its `setTimeout` is `unlimited-timeout`'s,
+  as it has been since 2.5.0 (#7607), and not Node's, which fires at once
+  past 2,147,483,647 ms. In 2.5.13's image, Node's timer fired at once at
+  that length and Kuma's had not after three seconds. In a running Kuma, a
+  push monitor of 2,150,000 seconds logged no beat in 82 seconds while one of
+  60 seconds went down on time. So the reason given on 2026-11-06 for reading
+  each off-box copy back twice a month, that Kuma would check a longer wait
+  without pause, was wrong from the start. The schedule stays, so a copy
+  gone bad shows within a fortnight, and `validate.sh` no longer refuses a
+  monitor that would wait longer (the estate's AGENTS.md, section 6, the row
+  on reading each copy back).
+- Not run: on the Pi, and the media VM's agent on the VM itself.
