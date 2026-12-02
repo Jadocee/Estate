@@ -113,10 +113,11 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
  linkding 172.29.1.11  wallos 172.29.1.12               actual 172.29.2.10
  ghostfolio 172.29.1.13  up-fetch, run only             monica 172.29.2.14
                                                         monica-scheduler 172.29.2.15
+                 │                                      nametag 172.29.2.16
                  │                                      opengym
                  │                                                          │
-                 ▼ the internet, DNS_SERVERS,                               ▼ .10: the Pi's 443
-   .11 to .13: the Pi's 443, for Authentik            .14, .15: public tcp 465 and 587,
+                 ▼ the internet, DNS_SERVERS,                               ▼ .10, .16: the Pi's 443
+   .11 to .13: the Pi's 443, for Authentik            .14 to .16: public tcp 465 and 587,
    (no other address at home)                         and DNS_SERVERS, ✗ nothing else
 
  personal_folio (internal): ghostfolio, ghostfolio-db, ghostfolio-cache.
@@ -127,6 +128,7 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
    inbox-zero-kv, inbox-zero-relay. inbox-zero and its relay are on
    personal_direct too, from dynamic addresses: Gmail, Google's sign-in,
    the model and Pub/Sub, pulled.
+ personal_circle (internal): nametag, and nametag-db at 172.29.8.10.
  the account's own sockets: an ad hoc podman run, and the household job's
    build, through pasta, held by table inet personal's output chain to
    DNS_SERVERS, the Pi's 443 and the internet, and no other address at home.
@@ -135,18 +137,19 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
 |---|---|---|---|---|---|
 | `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet, up-fetch's Up API among it, from a dynamic address while it runs, and DNS to `DNS_SERVERS`. The Pi's 443 from linkding's, Wallos's and Ghostfolio's fixed addresses alone, and no other address at home |
-| `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from Actual's fixed address, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Monica's two: it exists so a container can publish a port, openGym's nginx's among them |
+| `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from Actual's and Nametag's fixed addresses, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Monica's two and Nametag's: it exists so a container can publish a port, openGym's nginx's among them |
 | `personal_apps` | `pers-apps` | 172.29.3.0/24, .128/25 | yes | on | none: Actual and the household job |
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |
 | `personal_people` | `pers-people` | 172.29.5.0/24, .128/25 | yes | on | none: Monica, its scheduler and its MariaDB |
 | `personal_gym` | `pers-gym` | 172.29.6.0/24, .128/25 | yes | on | none: openGym's nginx and its server |
 | `personal_inbox` | `pers-inbox` | 172.29.7.0/24, .128/25 | yes | on | none: Inbox Zero, its Postgres, its Valkey, the bridge and the relay |
+| `personal_circle` | `pers-circle` | 172.29.8.0/24, .128/25 | yes | on | none: Nametag and its Postgres |
 
-The seven rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
+The eight rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
 addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 `VM_PERSONAL_HOST`, host to container, are Actual's 5006:5006, Ghostfolio's
 3333:3333, Wallos's 8282:80, linkding's 9090:9090, Monica's 8181:80,
-openGym's 8383:8080 and Inbox Zero's 8484:3000.
+openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
 
 ---
 
@@ -189,7 +192,7 @@ openGym's 8383:8080 and Inbox Zero's 8484:3000.
    declared in `PERSONAL_FIXED` and written literally in the namespace's
    template.
    `validate.sh` ties the three together both ways, reading the template as
-   nft lists it, holds the exception to the Pi's 443 to the four apps
+   nft lists it, holds the exception to the Pi's 443 to the five apps
    that sign in through Authentik, and fails any accept towards the LAN,
    from a network other than `personal_direct`, that names no fixed source
    address. `smoke.sh` proves each from inside the container that holds it.
@@ -364,29 +367,33 @@ The contract, all of it:
   invariant 14). A partner who administers the gateway is added by an
   everyday account, their `gateway-admins` account staying out
   (docs/02-install.md, section 2), which nothing checks.
-- Four OpenID clients are the gateway's: its `access.yaml` declares
-  `actual`, `ghostfolio`, `wallos` and `linkding`, each confidential,
+- Five OpenID clients are the gateway's: its `access.yaml` declares `actual`,
+  `ghostfolio`, `wallos`, `linkding` and `nametag`, each confidential,
   `authorization_code` alone, one strict redirect URI on its route
-  (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php` and
-  `/oidc/callback/`), the self-signed signing key, and bound to `personal`
-  alone. `<APP>_SSO_CLIENT_ID` here is fixed to the client's ID, and
-  `<APP>_SSO_CLIENT_SECRET` here is its `<APP>_OIDC_CLIENT_SECRET`. The
-  gateway's setup generates the four only when it first makes its `.env`.
-  On a gateway already running they are added there by hand, each the
-  output of its own `openssl rand -hex 32` (its PLAN.md, section 0, step
-  12), and its `make reload` gives each to its client. Each issuer is
+  (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`,
+  `/oidc/callback/` and `/api/auth/callback/oidc`), the self-signed signing
+  key, and bound to `personal` alone. Nametag's three entries apply only while
+  the gateway's `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, so a gateway
+  without it declares the other four and fails nothing. `<APP>_SSO_CLIENT_ID`
+  here is fixed to the client's ID, and `<APP>_SSO_CLIENT_SECRET` here is its
+  `<APP>_OIDC_CLIENT_SECRET`. The gateway's setup generates the five only when
+  it first makes its `.env`. On a gateway already running the first four are
+  added there by hand, each the output of its own `openssl rand -hex 32` (its
+  PLAN.md, section 0, step 12), `make nametag` there makes Nametag's, and its
+  `make reload` gives each to its client. Each issuer is
   `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash
-  included. Their scopes are upstream's `openid` and `profile`, the
-  gateway's `Personal email`, whose `email_verified` is the account's own
-  attribute of that name, set by an administrator, and for Wallos alone
-  `wallos`, whose `wallos_account` is `household` for every member of
-  `personal`. The gateway's `validate.sh` compares the IDs, the secrets, the
-  slugs, the issuers and each app's own address with this directory's
-  stacks and `.env`, the redirect URI where an app's settings name it,
-  Wallos's, and the scopes where they name them, Ghostfolio's, Wallos's and
-  linkding's. Actual's, built in as `openid email profile`, are not read.
+  included. Their scopes are upstream's `openid` and `profile`, the gateway's
+  `Personal email`, whose `email_verified` is the account's own attribute of
+  that name, set by an administrator, and for Wallos alone `wallos`, whose
+  `wallos_account` is `household` for every member of `personal`. The
+  gateway's `validate.sh` compares the IDs, the secrets, the slugs, the
+  issuers and each app's own address with this directory's stacks and `.env`,
+  Nametag's while its client applies, the redirect URI where an app's settings
+  name it, Wallos's, and the scopes where they name them, Ghostfolio's,
+  Wallos's and linkding's. Actual's, built in as `openid email profile`, are
+  not read.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which
-  admits `VM_PERSONAL_HOST` as a LAN address: the four clients' code
+  admits `VM_PERSONAL_HOST` as a LAN address: the five clients' code
   exchanges arrive from there, each from its container's fixed address. The
   gateway requires a second factor on every Authentik login. This
   repository relies on it and does not repeat it.

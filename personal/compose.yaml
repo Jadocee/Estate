@@ -15,3 +15,5 @@ include:
     env_file: .env
   - path: stacks/inbox.yaml
     env_file: .env
+  - path: stacks/circle.yaml
+    env_file: .env

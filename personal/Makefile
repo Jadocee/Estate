@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
-        check-tags household household-check settle mirror feeds inbox inbox-google
+        check-tags household household-check settle mirror feeds inbox inbox-google circle
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -116,6 +116,13 @@ feeds: ## Fetch each fed partner's Up transactions and import them into their bu
 # writes.
 inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 turns it off, FROM=file)
 	@./scripts/inbox.sh $(if $(filter 1,$(OFF)),--off) $(if $(FROM),--from "$(FROM)")
+
+# Nametag is an install of its own as well, though the one value it needs
+# from you is the gateway's client secret, which this asks for on the
+# terminal, without echo, when .env lacks it. OFF=1 removes its containers
+# and keeps its data.
+circle: ## Turn Nametag on, asking for the gateway's client secret if .env lacks it, then reload (OFF=1 turns it off)
+	@./scripts/circle.sh $(if $(filter 1,$(OFF)),--off)
 
 # Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
 # made with gcloud in the household's Google project. Run where gcloud is

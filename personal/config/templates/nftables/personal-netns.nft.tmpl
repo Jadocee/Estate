@@ -58,6 +58,7 @@ table inet personal_netns {
     iifname "pers-people" oifname "pers-people" accept comment "Monica to its database"
     iifname "pers-gym" oifname "pers-gym" accept comment "OpenGym's web container to its server"
     iifname "pers-inbox" oifname "pers-inbox" accept comment "Inbox Zero to its database and bridge, the bridge to its cache, the relay to Inbox Zero"
+    iifname "pers-circle" oifname "pers-circle" accept comment "Nametag to its database"
 
     # Direct egress is the internet and never the LAN: a compromised Wallos
     # or linkding can reach no host in the house but the resolvers, and the
@@ -71,15 +72,15 @@ table inet personal_netns {
     iifname "pers-direct" ip daddr @private counter drop comment "direct egress is internet only"
     iifname "pers-direct" accept comment "direct's egress, to the internet"
 
-    # Ingress starts nothing but three things, each from a fixed address:
-    # Actual's single sign-on, its code exchange with Authentik on the Pi's
-    # 443, and Monica's mail, the web container's invitations and password
-    # resets and the scheduler's reminders, sent by SMTP submission to a
-    # server on the internet, with the DNS that finds it, which each asks
-    # the resolvers itself, from its own address.
-    iifname "pers-ingress" ip saddr 172.29.2.10 ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Actual's single sign-on"
-    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for Monica's mail server"
-    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15 } ip daddr != @private tcp dport { 465, 587 } accept comment "Monica's mail: SMTP submission on the internet"
+    # Ingress starts nothing but two things, each from a fixed address: the
+    # single sign-on of Actual and Nametag, each one's code exchange with
+    # Authentik on the Pi's 443, and the mail of Monica and Nametag, Monica's
+    # invitations, password resets and reminders and Nametag's reminders,
+    # sent by SMTP submission to a server on the internet, with the DNS that
+    # finds it, which each asks the resolvers itself, from its own address.
+    iifname "pers-ingress" ip saddr { 172.29.2.10, 172.29.2.16 } ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik: Actual's and Nametag's single sign-on"
+    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15, 172.29.2.16 } ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS for Monica's and Nametag's mail servers"
+    iifname "pers-ingress" ip saddr { 172.29.2.14, 172.29.2.15, 172.29.2.16 } ip daddr != @private tcp dport { 465, 587 } accept comment "Monica's and Nametag's mail: SMTP submission on the internet"
 
     # Ingress's anything else, every internal network's way out, which
     # Podman gives them none of besides, and anything from an undeclared

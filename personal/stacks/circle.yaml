@@ -1,0 +1,152 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+# Nametag, the couple's record of the people in their lives: who each is,
+# how they know one another, and the dates worth remembering. Its Postgres
+# beside it, both under the profile circle. Each of its values may be empty
+# while circle is off, and make validate asks for every one once it is on.
+services:
+  nametag:
+    <<: *hardening
+    image: ghcr.io/mattogodoy/nametag:0.68.0@sha256:4e0bb5e6c692ab219bbd9df17176b653084b64a773d165bf97e21c674f852ec0
+    container_name: personal-nametag
+    profiles: [circle]
+    # Its image runs as nextjs (1001). Its entrypoint migrates the database,
+    # seeds the relationship types and starts the server, writing nothing but
+    # npm's cache, which HOME and npm_config_cache put in /tmp, and Next.js's
+    # image cache, so it runs as the stack's account on a read-only root with
+    # no capability.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      NODE_ENV: production
+      HOME: /tmp
+      npm_config_cache: /tmp/npm
+      # Prisma's CLI, which migrates the database at every start, otherwise
+      # asks checkpoint.prisma.io for updates.
+      CHECKPOINT_DISABLE: "1"
+      # Hex, so it needs no escaping in the URL (setup.sh generates it).
+      DATABASE_URL: postgresql://nametag:${NAMETAG_DB_PASSWORD:-}@nametag-db:5432/nametag?connect_timeout=300
+      NEXTAUTH_URL: https://circle.${DOMAIN:?DOMAIN must be set in .env}
+      # Signs the sessions. Another value signs everyone out and loses nothing
+      # else.
+      NEXTAUTH_SECRET: ${NAMETAG_AUTH_SECRET:-}
+      # What its scheduled calls present: the VM's timer makes them inside
+      # this container, so the secret never leaves it (scripts/circle.sh).
+      CRON_SECRET: ${NAMETAG_CRON_SECRET:-}
+      # Sign-in through Authentik alone. With OpenID Connect configured and
+      # password sign-in off, the sign-in page offers Authentik, and the
+      # password form, its sign-up and its reset all refuse. Each partner's
+      # first sign-in makes their account, keyed on their address, and a
+      # sign-in whose email_verified is not true is refused
+      # (handleOAuthSignIn in lib/auth.ts at 0.68.0): the gateway's client
+      # sends true only for an address an administrator has vouched for, and
+      # admits the personal group alone. Registration's switch governs the
+      # password sign-up alone, and is off as well.
+      OIDC_ISSUER_URL: https://auth.${DOMAIN}/application/o/nametag/
+      OIDC_CLIENT_ID: ${NAMETAG_SSO_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${NAMETAG_SSO_CLIENT_SECRET:-}
+      OIDC_DISPLAY_NAME: Authentik
+      DISABLE_PASSWORD_LOGIN: "true"
+      DISABLE_REGISTRATION: "true"
+      # Each address would otherwise go to nominatim.openstreetmap.org, which
+      # the firewall drops, and the map would wait on it.
+      DISABLE_GEOCODING: "true"
+      # The Pi's Traefik is the one proxy, and it replaces X-Forwarded-For
+      # with the address it was reached from, so the sign-in throttle counts
+      # each client rather than the Pi.
+      TRUSTED_PROXY_COUNT: "1"
+      TRUSTED_PROXY_HEADER: x-forwarded-for
+      # Mail, for each reminder, birthday and weekly digest: none is sent
+      # while NAMETAG_MAIL_HOST is empty, and each waits, unsent and not lost,
+      # until it is set. Port 465 is TLS from the first byte, and on 587 it
+      # insists on STARTTLS, refusing a server that offers none. EMAIL_DOMAIN
+      # only marks mail as set up: every mail is from NAMETAG_MAIL_FROM_ADDRESS.
+      SMTP_HOST: ${NAMETAG_MAIL_HOST:-}
+      SMTP_PORT: ${NAMETAG_MAIL_PORT:-}
+      SMTP_SECURE: ${NAMETAG_MAIL_SECURE:-}
+      SMTP_REQUIRE_TLS: "true"
+      SMTP_USER: ${NAMETAG_MAIL_USERNAME:-}
+      SMTP_PASS: ${NAMETAG_MAIL_PASSWORD:-}
+      SMTP_FROM: ${NAMETAG_MAIL_FROM_ADDRESS:-}
+      EMAIL_DOMAIN: ${DOMAIN}
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8585:3000
+    volumes:
+      # Each person's photo, the one state outside its database.
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/nametag/photos:/app/data/photos
+    # Pinned rather than resolved, so the token exchange goes to the Pi
+    # whatever answers DNS, as every other client of Authentik here does.
+    # Its database by its fixed address on circle, which no name service
+    # gives (scripts/lib.sh, PERSONAL_NETWORKS).
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+      - "nametag-db:172.29.8.10"
+    # Ingress: nothing it does needs the internet but its mail.
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exceptions for its
+      # single sign-on and its mail can never fall to another container.
+      ingress:
+        ipv4_address: 172.29.2.16
+      circle: {}
+    depends_on:
+      nametag-db:
+        condition: service_healthy
+    # 200 only while its database answers (app/api/health at 0.68.0).
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+  nametag-db:
+    <<: *hardening
+    # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
+    # there is data, not a tag.
+    image: docker.io/library/postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    container_name: personal-nametag-db
+    profiles: [circle]
+    # As the stack's account, like Ghostfolio's, so the backup and a restore
+    # need no second owner.
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=${PUID},gid=${PGID},mode=2775
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_USER: nametag
+      POSTGRES_PASSWORD: ${NAMETAG_DB_PASSWORD:-}
+      POSTGRES_DB: nametag
+    volumes:
+      - ${CONFIG_ROOT}/nametag-db:/var/lib/postgresql
+    # Fixed, where Nametag's extra_hosts finds it.
+    networks:
+      circle:
+        ipv4_address: 172.29.8.10
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nametag", "-d", "nametag"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+networks:
+  ingress:
+    external: true
+    name: personal_ingress
+  circle:
+    external: true
+    name: personal_circle

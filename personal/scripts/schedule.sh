@@ -10,10 +10,12 @@
 #   personal-drill.timer         weekly            scripts/restore.sh --drill
 #   personal-smoke.timer         daily             scripts/smoke.sh
 #   personal-household.timer     every 15 minutes  scripts/household.sh mirror
+#   personal-circle.timer        daily             scripts/circle.sh --run
 #
 # The push is installed only with BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT
-# both set, and the household mirror only with HOUSEHOLD_MIRROR=true. With its
-# setting off, each is removed, so no timer fails nightly for a reason that is
+# both set, the household mirror only with HOUSEHOLD_MIRROR=true, and
+# Nametag's calls only with the profile circle on. With its setting off, each
+# is removed, so no timer fails nightly for a reason that is
 # nowhere in .env. With ALERT_URL set, each service names
 # personal-alert@%n.service in OnFailure=; with it unset, the handler is
 # removed and no unit refers to it.
@@ -231,6 +233,20 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
   timers+=(personal-household)
 else
   retire personal-household
+fi
+
+# Nametag's two daily calls, its reminders and the purge of its trash, made
+# inside its container (scripts/circle.sh). The reminders go out at about
+# eight in TZ's morning: Nametag has no zone of its own for each person, and
+# reads the day in its container's, which is TZ.
+if profile_on circle; then
+  service personal-circle 15min "${ROOT}/scripts/circle.sh --run" \
+    "Send Nametag's reminders and empty what has been in its trash for 30 days"
+  timer personal-circle "Daily, Nametag's reminders and the purge of its trash" \
+    "OnCalendar=*-*-* 07:45 ${TZ}" "RandomizedDelaySec=15min" "Persistent=true"
+  timers+=(personal-circle)
+else
+  retire personal-circle
 fi
 
 systemctl daemon-reload

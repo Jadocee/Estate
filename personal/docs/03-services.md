@@ -20,6 +20,8 @@
 | Inbox Zero's Valkey | `personal-inbox-zero-cache` | none | none, `personal_inbox` only | `PUID:PGID` | nothing: it keeps no file |
 | Inbox Zero's bridge to its Valkey | `personal-inbox-zero-kv` | none | none, `personal_inbox` only | `PUID:PGID` | nothing |
 | Inbox Zero's relay | `personal-inbox-zero-relay` | none | internet only: Google's token endpoint and Pub/Sub. Inbox Zero on `personal_inbox` | `PUID:PGID` | nothing |
+| Nametag | `personal-nametag` | 8585, its server's 3000 | its mail and Authentik alone, from `172.29.2.16`: 465 and 587 on the internet, DNS, and the Pi's 443. Its Postgres on `personal_circle` | `PUID:PGID` | `nametag/photos/` |
+| Nametag's Postgres | `personal-nametag-db` | none | none, `personal_circle` only | `PUID:PGID` | `nametag-db/` |
 | The household job | `personal-household-run-<id>`, while it runs | none | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
 | Up's fetch | `personal-up-fetch-run-<id>`, while it runs | none | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
@@ -53,6 +55,8 @@ on an internal network of its own, and Authentik through the Pi.
 | Inbox Zero | itself, for the work it queues | `http://127.0.0.1:3000`, with `INBOX_ZERO_INTERNAL_API_KEY` |
 | Inbox Zero's relay | Google | `https://oauth2.googleapis.com/token`, with an assertion its key signs, then `https://pubsub.googleapis.com/v1/<subscription>:pull` and `:acknowledge` |
 | Inbox Zero's relay | Inbox Zero | `http://inbox-zero:3000/api/google/webhook?token=<INBOX_ZERO_PUBSUB_TOKEN>`, and the scheduled routes with `INBOX_ZERO_CRON_SECRET` |
+| Nametag | its Postgres | `nametag-db:5432`, in `DATABASE_URL`, with `NAMETAG_DB_PASSWORD` |
+| Nametag | itself, for its two daily calls | `http://127.0.0.1:3000/api/cron/send-reminders` and `/purge-deleted`, with `NAMETAG_CRON_SECRET`, asked inside its container by `personal-circle.timer` |
 | The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
 | Up's fetch | Up's API | `https://api.up.com.au/api/v1`, with each fed partner's `HOUSEHOLD_<X>_UP_TOKEN`, found through `DNS_SERVERS` |
 | Actual | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/actual/.well-known/openid-configuration`, through the Pi |
@@ -60,8 +64,10 @@ on an internal network of its own, and Authentik through the Pi.
 | Wallos | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`. Signing out, `/application/o/wallos/end-session/` |
 | linkding | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`, and its keys at `/application/o/linkding/jwks/` |
 | Monica, its scheduler | their mail server | `MONICA_MAIL_HOST` on `MONICA_MAIL_PORT`, found through `DNS_SERVERS` |
+| Nametag | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/nametag/.well-known/openid-configuration`, through the Pi, then `/application/o/token/` and `/userinfo/` |
+| Nametag | its mail server | `NAMETAG_MAIL_HOST` on `NAMETAG_MAIL_PORT`, found through `DNS_SERVERS` |
 
-Each of the four that sign in through Authentik has `auth.${DOMAIN}` pinned
+Each of the five that sign in through Authentik has `auth.${DOMAIN}` pinned
 to `PI_LAN_IP` by `extra_hosts`, so its server-side requests go to the Pi
 whatever answers DNS, and reach it only from the fixed address the firewall's
 exception names. The browser is sent to `/application/o/authorize/`. Only the
@@ -273,6 +279,44 @@ mailbox's watch every six hours, which Gmail ends after seven days, and the
 draft and reasoning clean-ups daily. Its state is `/tmp/relay.status` in its
 container, and its health is that Google answered a pull within five
 minutes.
+
+**Nametag.** The people in each partner's life: who each is, how they know
+one another, the groups they belong to, the dates worth remembering and a
+reminder before each, by mail. Upstream's 0.68.0 image, run as the stack's
+account on a read-only root with no capability, its entrypoint migrating the
+database and seeding the relationship types at each start, after which its
+health at `/api/health` answers 200 only while the database does. Sign-in is
+Authentik's alone, by the client `nametag`: with password sign-in off no
+password provider is registered, so a password posted to its sign-in is
+refused, and its page hides its password form once its script has asked
+which ways in are on. Its password sign-up, reset and verification refuse.
+Each partner's first sign-in makes their account, keyed on their address,
+and Nametag refuses one whose `email_verified` is not `true`, which the
+gateway's client sends only for an address an administrator has vouched for
+(AGENTS.md section 4). Each account keeps its own people: neither of you
+sees the other's. Geocoding is off, so no address goes to OpenStreetMap,
+whose server the firewall would drop. Its photos are in
+`CONFIG_ROOT/nametag/photos`, the one state outside its database. Mail is
+optional: while `NAMETAG_MAIL_HOST` is empty nothing is sent, and each
+reminder waits, unsent and not lost. On 587 it insists on STARTTLS. Each
+partner can also point it at a server of their own, for CardDAV, a webhook,
+ntfy, a browser's push service or a photo by its URL, private addresses
+included, as upstream means a self-hosted install to
+(`lib/net/url-validation.ts` at 0.68.0). Here none of those works: the
+firewall holds Nametag to the Pi's 443, where every route but Authentik's
+asks for a session it does not hold, and to public 465 and 587, so set each
+reminder to mail. `personal-circle.timer`, daily at 07:45 in `TZ`, makes its
+two scheduled calls inside its container, the reminders, then the purge of
+what has been in its trash for 30 days, so `NAMETAG_CRON_SECRET` reaches no
+command line and the gateway refuses `/api/cron/` to everyone. The gateway
+also refuses its billing, its native apps' sign-in and the password routes,
+and keeps no access log of it (gateway/docs/decisions.md).
+docs/02-install.md, section 8, sets it up, and `make circle OFF=1` turns it
+off.
+
+**Nametag's Postgres.** As Ghostfolio's: Postgres 18 as the stack's account,
+at its fixed address on `personal_circle`, which reaches nothing, its data
+in `CONFIG_ROOT/nametag-db`, dumped nightly and never archived as files.
 
 **The household job.** Not a service that runs: `scripts/household.sh`, its
 `make` targets and `personal-household.timer` run it once, a container of

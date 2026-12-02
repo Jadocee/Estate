@@ -67,6 +67,8 @@ so it is never stale.
 | personal | monica | `docker.io/library/monica` | `4.1.2-apache` | `sha256:fce559a809b3` | people | personal/stacks/people.yaml:12 |
 | personal | monica-db | `docker.io/library/mariadb` | `12.3.4` | `sha256:7a6c5d2070f9` | people | personal/stacks/people.yaml:166 |
 | personal | monica-scheduler | `docker.io/library/monica` | `4.1.2-apache` | `sha256:fce559a809b3` | people | personal/stacks/people.yaml:12 |
+| personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.68.0` | `sha256:4e0bb5e6c692` | circle | personal/stacks/circle.yaml:14 |
+| personal | nametag-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | circle | personal/stacks/circle.yaml:117 |
 | personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.5` | `sha256:e62167755430` | gym | personal/stacks/gym.yaml:85 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.5` | `sha256:397c83e9ac33` | gym | personal/stacks/gym.yaml:14 |
 | renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.4.0` | `sha256:fee4fdbe137e` | job | renovate/compose.yaml:14 |
@@ -151,6 +153,6 @@ unattended-upgrades brings it.
 | standby | 2 | 0 |
 | media | 23 | 5 |
 | apps | 3 | 4 |
-| personal | 12 | 6 |
+| personal | 14 | 6 |
 | renovate | 1 | 0 |
-| all | 61 | 16 |
+| all | 63 | 16 |

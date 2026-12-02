@@ -60,8 +60,8 @@ Already files: gluetun's WireGuard key and qui's session secret on the media VM
 because the application reads it nowhere else at its pin. That holds for
 Jellystat, Homarr, Janitorr and the \*arr clients on the media VM, for SearXNG
 and ConvertX on the apps VM, and for Ghostfolio, Monica, linkding, Wallos,
-Actual, the household job and Inbox Zero, its bridge and its relay on the
-personal VM. A database server beside one of
+Actual, the household job, Inbox Zero, its bridge and its relay, and Nametag
+on the personal VM. A database server beside one of
 them could take its password from a file (`POSTGRES_PASSWORD_FILE`,
 `MARIADB_PASSWORD_FILE`), but the application beside it holds the same value in
 its own environment, so that alone would move nothing out of reach. What keeps
@@ -71,13 +71,14 @@ operator through sudo.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
-| A database password | `JELLYSTAT_DB_PASSWORD`, `DISPATCHARR_DB_PASSWORD`, `GHOSTFOLIO_DB_PASSWORD`, `MONICA_DB_PASSWORD`, `INBOX_ZERO_DB_PASSWORD` | [Procedure B](#b-a-database-password), then the VM's `make reload` |
-| A signing key or salt | `JELLYSTAT_JWT_SECRET`, `CONVERTX_JWT_SECRET`, `SEARXNG_SECRET`, `GHOSTFOLIO_JWT_SECRET`, `INBOX_ZERO_AUTH_SECRET` | `.env`, `make reload`: sessions signed with the old one end |
+| A database password | `JELLYSTAT_DB_PASSWORD`, `DISPATCHARR_DB_PASSWORD`, `GHOSTFOLIO_DB_PASSWORD`, `MONICA_DB_PASSWORD`, `INBOX_ZERO_DB_PASSWORD`, `NAMETAG_DB_PASSWORD` | [Procedure B](#b-a-database-password), then the VM's `make reload` |
+| A signing key or salt | `JELLYSTAT_JWT_SECRET`, `CONVERTX_JWT_SECRET`, `SEARXNG_SECRET`, `GHOSTFOLIO_JWT_SECRET`, `INBOX_ZERO_AUTH_SECRET`, `NAMETAG_AUTH_SECRET` | `.env`, `make reload`: sessions signed with the old one end |
 | A secret two containers share | `INBOX_ZERO_INTERNAL_API_KEY`, `INBOX_ZERO_CRON_SECRET`, `INBOX_ZERO_PUBSUB_TOKEN`, `INBOX_ZERO_KV_TOKEN`, `INBOX_ZERO_CACHE_PASSWORD` | Empty it in `.env` and `make reload`, which generates another and restarts each container that holds it |
+| A secret one container presents to itself | `NAMETAG_CRON_SECRET`, which the VM's timer sends to Nametag from inside its container | Empty it in `.env` and `make reload`, which generates another and restarts Nametag |
 | A key that encrypts stored data | `HOMARR_SECRET_ENCRYPTION_KEY`, `MONICA_APP_KEY`, `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT` | Not rotated in place: what it encrypted, Homarr's integration secrets, Monica's encrypted fields, each mailbox's Google tokens, is unreadable under a new one. Export, rotate, re-enter, or for Inbox Zero, link each mailbox again |
 | A salt users' tokens are checked against | `GHOSTFOLIO_ACCESS_TOKEN_SALT` | Every security token issued under it stops working: sign-in through Authentik is unaffected |
 | An application's API key | `SONARR_API_KEY`, `RADARR_API_KEY`, `JELLYFIN_API_KEY`, `SEERR_API_KEY` | Regenerate it in the application's own settings, then the same value in `.env`, and `make reload` for the clients that read it |
-| A client secret | `HOMARR_SSO_CLIENT_SECRET`, `ACTUAL_SSO_CLIENT_SECRET`, `WALLOS_SSO_CLIENT_SECRET` | As the Pi's `*_OIDC_CLIENT_SECRET`, above: both `.env` files |
+| A client secret | `HOMARR_SSO_CLIENT_SECRET`, `ACTUAL_SSO_CLIENT_SECRET`, `WALLOS_SSO_CLIENT_SECRET`, `NAMETAG_SSO_CLIENT_SECRET` | As the Pi's `*_OIDC_CLIENT_SECRET`, above: both `.env` files |
 | A Google credential | `INBOX_ZERO_GOOGLE_CLIENT_SECRET`, `INBOX_ZERO_PUBSUB_KEY` | The client's secret is reset under its client in the Google Cloud console. The relay's key is deleted under its service account, and `make inbox-google` makes another ([personal/docs/02-install.md](../personal/docs/02-install.md), section 7). Then `.env` and `make reload` |
 | A model provider's key | `INBOX_ZERO_LLM_API_KEY` | Revoke it at the provider, make another, `.env`, `make reload` |
 | A bank's token | `HOUSEHOLD_A_UP_TOKEN`, `HOUSEHOLD_B_UP_TOKEN` | Revoke it in the Up app, make a new one, `.env`, `make reload` ([personal/docs/06-household.md](../personal/docs/06-household.md)) |

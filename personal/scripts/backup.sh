@@ -92,7 +92,7 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres" "${stage}/mariadb"
 # imported, which the next fetch reads from Up again. The two database data
 # directories are here because they are dumped instead. A bare name is left
 # out at any depth. One with a / only where it stands under CONFIG_ROOT.
-EXCLUDES=(cache Cache logs log ghostfolio-db monica-db inbox-zero-db monica/framework household/budgets household/feeds)
+EXCLUDES=(cache Cache logs log ghostfolio-db monica-db inbox-zero-db nametag-db monica/framework household/budgets household/feeds)
 
 # Each snapshot's owner and mode go into OWNERS, one line each, so a restore
 # gives it back the account its container writes as: linkding's 33, as the

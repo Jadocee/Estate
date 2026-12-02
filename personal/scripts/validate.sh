@@ -125,6 +125,9 @@ if "inbox" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
     generated += """INBOX_ZERO_DB_PASSWORD INBOX_ZERO_EMAIL_ENCRYPT_SECRET INBOX_ZERO_EMAIL_ENCRYPT_SALT
 INBOX_ZERO_AUTH_SECRET INBOX_ZERO_INTERNAL_API_KEY INBOX_ZERO_CRON_SECRET INBOX_ZERO_PUBSUB_TOKEN
 INBOX_ZERO_KV_TOKEN INBOX_ZERO_CACHE_PASSWORD""".split()
+# Nametag's likewise, only while circle is on.
+if "circle" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
+    generated += "NAMETAG_DB_PASSWORD NAMETAG_AUTH_SECRET NAMETAG_CRON_SECRET".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing))
@@ -208,11 +211,15 @@ if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
 # --- secrets --------------------------------------------------------------------
 # setup.sh makes both of these 32 hex characters: the database's sits inside
 # Ghostfolio's DATABASE_URL, where anything else would need escaping.
-for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescaped"), ("GHOSTFOLIO_REDIS_PASSWORD", "")):
+for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescaped"), ("GHOSTFOLIO_REDIS_PASSWORD", ""),
+               ("NAMETAG_DB_PASSWORD", ", as DATABASE_URL carries it unescaped")):
     if env.get(k) and not re.fullmatch(r"[0-9a-f]{32,}", env[k]):
         fail(f"{k} is not 32 or more lowercase hex characters, the form setup.sh generates{why}")
+# Nametag refuses to start with a session key under 32 characters or a cron
+# secret under 16 (lib/env.ts at 0.68.0).
 for k, least in (("GHOSTFOLIO_ACCESS_TOKEN_SALT", 32), ("GHOSTFOLIO_JWT_SECRET", 32), ("MONICA_HASH_SALT", 16),
-                 ("MONICA_DB_PASSWORD", 16), ("MONICA_DB_ROOT_PASSWORD", 16)):
+                 ("MONICA_DB_PASSWORD", 16), ("MONICA_DB_ROOT_PASSWORD", 16), ("NAMETAG_AUTH_SECRET", 32),
+                 ("NAMETAG_CRON_SECRET", 16)):
     if env.get(k) and len(env[k]) < least:
         fail(f"{k} is shorter than {least} characters")
 # Monica's cipher is AES-256-CBC, whose key Laravel takes as exactly 32 bytes,
@@ -250,6 +257,19 @@ for app, cid in clients.items():
     elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", secret):
         fail(f"{app}_SSO_CLIENT_SECRET is not 32 or more of A-Z a-z 0-9 . _ ~ -, which the gateway's validate.sh"
              f" holds its {app}_OIDC_CLIENT_SECRET to")
+# Nametag's client, only while circle is on: the gateway declares it once
+# its own NAMETAG_OIDC_CLIENT_SECRET is set (make nametag there).
+if "circle" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
+    if env.get("NAMETAG_SSO_CLIENT_ID") != "nametag":
+        fail(f"NAMETAG_SSO_CLIENT_ID is {env.get('NAMETAG_SSO_CLIENT_ID', '')!r}, not 'nametag', the client the gateway's access.yaml declares")
+    secret = env.get("NAMETAG_SSO_CLIENT_SECRET", "")
+    if not secret:
+        fail("the profile circle is on, and NAMETAG_SSO_CLIENT_SECRET is empty: copy the gateway's NAMETAG_OIDC_CLIENT_SECRET"
+             " here (make circle asks for it, and make nametag on the Pi makes one where its .env holds none)")
+    elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", secret):
+        fail("NAMETAG_SSO_CLIENT_SECRET is not 32 or more of A-Z a-z 0-9 . _ ~ -, which the gateway's validate.sh"
+             " holds its NAMETAG_OIDC_CLIENT_SECRET to")
+    clients["NAMETAG"] = "nametag"
 # One value in two places is one secret: revoking either revokes both.
 secrets = [k for k in generated + [f"{a}_SSO_CLIENT_SECRET" for a in clients] if env.get(k)]
 for i, a in enumerate(secrets):
@@ -293,6 +313,30 @@ elif mailer == "log" and "people" in profiles:
 sender = env.get("MONICA_MAIL_FROM_ADDRESS", "")
 if sender and not re.fullmatch(r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", sender):
     fail(f"MONICA_MAIL_FROM_ADDRESS={sender!r} is not a mail address. Monica fails every mail without one")
+
+# --- Nametag's mail -------------------------------------------------------------
+# Nametag will not start with any of a port, an account or a password and no
+# host (lib/env.ts at 0.68.0), so without a host all three stay empty. With
+# one, it sends by nodemailer: TLS from the first byte when secure, else
+# STARTTLS, which SMTP_REQUIRE_TLS makes it insist on. The firewall lets it
+# reach 465 and 587 on the internet alone.
+nt = {k: env.get("NAMETAG_MAIL_" + k, "") for k in ("HOST", "PORT", "SECURE", "USERNAME", "PASSWORD", "FROM_ADDRESS")}
+if not nt["HOST"]:
+    stray = [f"NAMETAG_MAIL_{k}" for k in ("PORT", "USERNAME", "PASSWORD") if nt[k]]
+    if stray:
+        fail(", ".join(stray) + " set while NAMETAG_MAIL_HOST is empty: Nametag will not start with either and no host."
+             " Empty them, or set the host")
+    elif "circle" in profiles:
+        note("Nametag's mail is off: its reminders wait on its dashboard, unsent, until NAMETAG_MAIL_HOST is set")
+else:
+    if (nt["PORT"], nt["SECURE"]) not in (("465", "true"), ("587", "false")):
+        fail(f"NAMETAG_MAIL_PORT={nt['PORT']!r} with NAMETAG_MAIL_SECURE={nt['SECURE']!r}: 465 with true, TLS from the"
+             " first byte, or 587 with false, STARTTLS, are what the firewall and Nametag allow")
+    if not re.fullmatch(r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", nt["FROM_ADDRESS"]):
+        fail(f"NAMETAG_MAIL_FROM_ADDRESS={nt['FROM_ADDRESS']!r} is not a mail address, and with a host Nametag sends every"
+             f" mail from it")
+    if parsed(ipaddress.ip_address, nt["HOST"]) and not ipaddress.ip_address(nt["HOST"]).is_global:
+        fail(f"NAMETAG_MAIL_HOST={nt['HOST']} is not on the internet, where the firewall lets Nametag's mail go, and nowhere else")
 
 # --- the household ledger -------------------------------------------------------
 # Empty is allowed while the mirror is off. A value that is set is checked as
@@ -701,13 +745,14 @@ if not published:
     fail("the stacks publish no port, so the walk has no published port to hold the Pi's accept to")
 
 # Each declared network, its bridge, and who on it holds which exception:
-# the apps that sign in through Authentik, on the Pi's 443, and Monica's
-# mail, DNS_SERVERS' 53 and SMTP submission, each by its fixed address
-# (scripts/lib.sh, PERSONAL_FIXED). A container is walked from an address in
-# its network's dynamic range too, and from each address the table names in
-# its subnet, since a container given that address would be the one a rule
-# keyed on it lets through.
-AUTH, MAIL = {"actual", "linkding", "wallos", "ghostfolio"}, {"monica", "monica-scheduler"}
+# the apps that sign in through Authentik, on the Pi's 443, and the mail of
+# Monica and Nametag, DNS_SERVERS' 53 and SMTP submission, each by its fixed
+# address (scripts/lib.sh, PERSONAL_FIXED). Nametag holds both. A container
+# is walked from an address in its network's dynamic range too, and from
+# each address the table names in its subnet, since a container given that
+# address would be the one a rule keyed on it lets through.
+AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag"}
+MAIL = {"monica", "monica-scheduler", "nametag"}
 OUTWARD = {"personal_direct": "internet", "personal_ingress": "none"}
 bridge_of, cls, icc, member, subnet = {}, {}, {}, {}, {}
 for row in env["NETWORKS"].splitlines():
@@ -718,7 +763,10 @@ for row in env["NETWORKS"].splitlines():
 auth, mail = set(), set()
 for row in env["FIXED"].splitlines():
     service, network, addr = row.split("|")
-    (auth if service in AUTH else mail if service in MAIL else set()).add(ip(addr))
+    if service in AUTH:
+        auth.add(ip(addr))
+    if service in MAIL:
+        mail.add(ip(addr))
 STRAY, OUT = "podman0", "pasta0"
 cls[STRAY], icc[STRAY], member[STRAY], subnet[STRAY] = "nothing", False, ip("10.88.0.2"), net("10.88.0.0/16")
 
@@ -1869,6 +1917,46 @@ for app in ("monica", "monica-scheduler"):
                                "each password set would wait 10 seconds on api.pwnedpasswords.com, which the"
                                " firewall drops, then pass unchecked with an error logged"),
     }
+# Nametag signs in through Authentik alone, and reaches nothing on the
+# internet but its mail (lib/env.ts and lib/auth.ts at 0.68.0).
+PINS["nametag"] = {
+    "NEXTAUTH_URL": (f"https://circle.{domain}", "its sign-in would return to an address the route does not serve"),
+    "OIDC_ISSUER_URL": (f"https://auth.{domain}/application/o/nametag/",
+                        "it would find another application's client, or none, at discovery"),
+    "DISABLE_PASSWORD_LOGIN": ("true", "a password form, its sign-up and its reset would sit beside Authentik"),
+    "DISABLE_REGISTRATION": ("true", "were password sign-in ever on, anyone reaching it could make an account"),
+    "DISABLE_GEOCODING": ("true", "each address would go to nominatim.openstreetmap.org, which the firewall drops"),
+    "TRUSTED_PROXY_COUNT": ("1", "its sign-in throttle would count the wrong hop of X-Forwarded-For"),
+    "TRUSTED_PROXY_HEADER": ("x-forwarded-for", "its sign-in throttle would trust a header the Pi does not set"),
+    "SMTP_REQUIRE_TLS": ("true", "on 587 a server that offered no STARTTLS would receive the password in clear"),
+}
+for k, why in (("SAAS_MODE", "billing and its limits, for the hosted service"),
+               ("GOOGLE_CLIENT_ID", "a sign-in by Google beside Authentik"),
+               ("GOOGLE_CLIENT_SECRET", "a sign-in by Google beside Authentik"),
+               ("RESEND_API_KEY", "its mail through Resend's service on the internet"),
+               ("STRIPE_WEBHOOK_SECRET", "billing, for the hosted service"),
+               ("GEOCODER_URL", "each address sent to a geocoder"),
+               ("PHOTO_STORAGE_PATH", "its photos outside the tree the backup holds"),
+               ("VAPID_PUBLIC_KEY", "push through the browsers' services on the internet, which the firewall drops"),
+               ("VAPID_PRIVATE_KEY", "push through the browsers' services on the internet, which the firewall drops")):
+    if k in env_of("nametag"):
+        fail(f"nametag sets {k}: {why}")
+if "nametag" in services:
+    reach = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
+             for name in ("nametag", "nametag-db")}
+    if reach["nametag"] != ["personal_circle", "personal_ingress"]:
+        fail(f"nametag is on {', '.join(map(str, reach['nametag'])) or 'no network'}, not personal_ingress and"
+             " personal_circle: it answers the Pi and reaches Authentik and its mail on the first, and its database on"
+             " the second")
+    if reach["nametag-db"] != ["personal_circle"]:
+        fail(f"nametag-db is on {', '.join(map(str, reach['nametag-db'])) or 'no network'}, not personal_circle alone:"
+             " it holds everyone the couple knows, which nothing outside needs")
+    if (services.get("nametag-db") or {}).get("ports"):
+        fail("nametag-db publishes a port: Nametag's own route is the one way in")
+    url = re.match(r"postgresql://nametag:([^@]*)@nametag-db:5432/nametag\b", env_of("nametag").get("DATABASE_URL", ""))
+    if not url or url.group(1) != env_of("nametag-db").get("POSTGRES_PASSWORD"):
+        fail("nametag's DATABASE_URL is not nametag-db's database as its account, with its POSTGRES_PASSWORD:"
+             " Postgres would refuse it")
 for app, pins in PINS.items():
     if app not in services:
         fail(f"service {app} is gone, and its sign-in settings with it")

@@ -278,6 +278,7 @@ PERSONAL_NETWORKS=(
   "personal_people|172.29.5.0/24|172.29.5.128/25|true|pers-people|true"
   "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
   "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
+  "personal_circle|172.29.8.0/24|172.29.8.128/25|true|pers-circle|true"
 )
 
 # The fixed addresses: service | network | address. Each is below its
@@ -290,6 +291,8 @@ PERSONAL_NETWORKS=(
 #   monica, monica-scheduler               their mail, SMTP submission on
 #                                          465 and 587 and the DNS to find
 #                                          the server
+#   nametag                                both: its single sign-on and its
+#                                          mail
 # validate.sh ties this list to the stacks and to the namespace's template
 # both ways. An address the template names that no service fixes is an
 # exception waiting for whichever container gets it next.
@@ -301,6 +304,7 @@ PERSONAL_FIXED=(
   "ghostfolio|personal_direct|172.29.1.13"
   "monica|personal_ingress|172.29.2.14"
   "monica-scheduler|personal_ingress|172.29.2.15"
+  "nametag|personal_ingress|172.29.2.16"
 )
 
 # The backends, fixed below their networks' dynamic ranges so that each app
@@ -319,13 +323,14 @@ PERSONAL_NAMED=(
   "inbox-zero-cache|personal_inbox|172.29.7.11"
   "inbox-zero-kv|personal_inbox|172.29.7.12"
   "inbox-zero|personal_inbox|172.29.7.13"
+  "nametag-db|personal_circle|172.29.8.10"
 )
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="people gym inbox jobs"
+KNOWN_PROFILES="people gym inbox circle jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
 # that scripts/household.sh and its timer run once each time, as the
@@ -347,6 +352,7 @@ PERSONAL_DATABASES=(
   "personal-ghostfolio-db|postgres|ghostfolio|ghostfolio|ghostfolio|"
   "personal-monica-db|mariadb|monica|monica|monica|people"
   "personal-inbox-zero-db|postgres|inboxzero|inboxzero|inbox-zero|inbox"
+  "personal-nametag-db|postgres|nametag|nametag|nametag|circle"
 )
 
 # The trees every container expects to find, owned by PUID:PGID. Podman
@@ -355,8 +361,8 @@ PERSONAL_DATABASES=(
 # it is dumped, never archived, so after a restore only host-prep.sh makes it
 # again, and a database running as PUID cannot initialise one root owns.
 # Prints one absolute path per line, a parent before what it holds. Inbox
-# Zero's only while its profile is on: an install of its own makes nothing
-# while it is off. validate.sh asks with every profile on.
+# Zero's and Nametag's only while each one's profile is on: an install of its
+# own makes nothing while it is off. validate.sh asks with every profile on.
 personal_dirs() {
   local app
   for app in actual ghostfolio-db wallos wallos/db wallos/logos monica monica/app monica/app/public monica-db \
@@ -364,6 +370,9 @@ personal_dirs() {
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
   if profile_on inbox; then printf '%s\n' "${CONFIG_ROOT}/inbox-zero-db"; fi
+  if profile_on circle; then
+    printf '%s\n' "${CONFIG_ROOT}/nametag" "${CONFIG_ROOT}/nametag/photos" "${CONFIG_ROOT}/nametag-db"
+  fi
 }
 
 # The trees a container writes as an account other than the one it runs
@@ -394,4 +403,18 @@ PERSONAL_IMAGE_OWNED=(
 profile_on() {
   local profiles="${COMPOSE_PROFILES:-}"
   [[ ",${profiles// /}," == *",${1:?},"* ]]
+}
+
+# COMPOSE_PROFILES with one profile added at the end (+NAME) or taken out
+# (-NAME), the rest kept in their order: what make inbox and make circle
+# write to .env.
+#   profiles_with +NAME|-NAME
+profiles_with() {
+  python3 -I - "${1:?+NAME or -NAME}" "${COMPOSE_PROFILES:-}" <<'PROFILES'
+import sys
+want, have = sys.argv[1], [p.strip() for p in sys.argv[2].split(",") if p.strip()]
+name = want[1:]
+have = [p for p in have if p != name] + ([name] if want.startswith("+") else [])
+print(",".join(have))
+PROFILES
 }

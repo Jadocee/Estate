@@ -792,6 +792,54 @@ else:
   esac
 fi
 
+# Nametag: its health with its database, sign-in offered through Authentik
+# alone, the password routes and the scheduled calls refused, its migrations,
+# and its timer's last run. The calls' secret stays in its container.
+if profile_on circle; then
+  if url="$(app_url personal-nametag 3000)"; then
+    health="$(curl -s -m 15 "${url}/api/health")"
+    if [[ "${health}" == *'"database":{"status":"connected"'* ]]; then
+      pass "Nametag answers /api/health with its database"
+    else
+      bad "Nametag's /api/health answered '${health:0:100}'"
+    fi
+    providers="$(curl -s -m 15 "${url}/api/auth/providers" | python3 -c '
+import json, sys
+try:
+    print(" ".join(sorted(json.load(sys.stdin))))
+except ValueError:
+    print("unread")' 2>/dev/null)"
+    [[ "${providers}" == oidc ]] && pass "Nametag offers sign-in through Authentik alone" ||
+      bad "Nametag offers sign-in by ${providers:-nothing}, not Authentik alone: DISABLE_PASSWORD_LOGIN did not take, or its OpenID values are incomplete"
+    code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H 'content-type: application/json' \
+      -d '{"email":"smoke@invalid.test","password":"x","name":"x"}' "${url}/api/auth/register")"
+    [[ "${code}" == 403 ]] && pass "Nametag refuses a password sign-up" ||
+      bad "Nametag answered a password sign-up ${code}, not 403: an account could be made round Authentik"
+    code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 "${url}/api/cron/send-reminders")"
+    [[ "${code}" == 401 ]] && pass "Nametag refuses its scheduled calls without the cron secret" ||
+      bad "Nametag answered /api/cron/send-reminders without the cron secret ${code}, not 401"
+    applied="$(pm exec personal-nametag-db psql -U nametag -d nametag -tAc \
+      'select count(*) from _prisma_migrations where finished_at is not null and rolled_back_at is null' 2>/dev/null)"
+    shipped="$(pm exec personal-nametag sh -c 'ls -d /app/prisma/migrations/*/ | wc -l' 2>/dev/null)"
+    if [[ "${applied}" =~ ^[0-9]+$ && "${applied}" == "${shipped// /}" ]]; then
+      pass "Nametag's database has every one of its ${applied} migrations applied"
+    else
+      bad "Nametag's database has ${applied:-unknown} migrations applied of the image's ${shipped:-unknown}"
+    fi
+  else
+    bad "personal-nametag is not running, so Nametag's checks did not run"
+  fi
+  result="$(systemctl show -p Result --value personal-circle.service 2>/dev/null)"
+  ran="$(systemctl show --timestamp=unix -p ExecMainExitTimestamp --value personal-circle.service 2>/dev/null)"
+  if [[ -z "${ran}" || "${ran}" == n/a ]]; then
+    note "Nametag's daily calls have not run since boot: systemctl list-timers personal-circle.timer"
+  elif [[ "${result}" == success ]]; then
+    pass "Nametag's daily calls last ran cleanly"
+  else
+    bad "Nametag's daily calls last ended ${result:-unknown}: journalctl -u personal-circle.service"
+  fi
+fi
+
 # --- Proxmox's firewall around the VM -----------------------------------------
 # Nothing on this VM filters what the host itself sends, and the Pi answers
 # every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:
@@ -930,6 +978,11 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
   want+=(personal-household)
 else
   unwanted+=(personal-household)
+fi
+if profile_on circle; then
+  want+=(personal-circle)
+else
+  unwanted+=(personal-circle)
 fi
 idle=()
 for t in "${want[@]}"; do

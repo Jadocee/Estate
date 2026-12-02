@@ -2457,3 +2457,41 @@ every run.
   - `make validate --strict` in the Podman test host: 19 checks here, and
     the gateway's 112.
   Not run: `make inbox` on the VM, and Google itself (section 7, item 45).
+- **Nametag, on 2026-12-02**, as the owner asked, run in this container
+  against the pinned 0.68.0 and Postgres 18.7, as `stacks/circle.yaml` sets
+  them, under Docker in place of the account's Podman (docs/decisions.md,
+  the rows on Nametag):
+  - From an empty database, as the stack's account on a read-only root with
+    no capability, behind `init`: its entrypoint applied 35 of 35
+    migrations, seeded the relationship types and served, healthy in 22
+    seconds. `/api/health` reported its database connected,
+    `/api/auth/providers` listed `oidc` alone, and
+    `/api/auth/available-providers` gave password sign-in off and Authentik
+    on. A password sign-up and a reset answered 403, the scheduled calls and
+    the maintenance call 401, without the secret and with a wrong one. A
+    password posted through NextAuth's own sign-in was refused, the log
+    naming no provider `credentials`. The sign-in page's first paint holds
+    the password form, which its script hides once it has read which ways
+    in are on: the docs say so.
+  - `scripts/circle.sh --run`'s two calls, by Node's fetch inside the
+    container: both answered, with no reminder due and nothing in the
+    trash. The blank mail values read as unset, as upstream's check of its
+    environment means them to.
+  - Behind one proxy, the address Nametag recorded for a request was the
+    last in `X-Forwarded-For`, the one Traefik writes.
+  - Stopped in 0.1 s, exit 0. Started again over its data: healthy in 7
+    seconds, no migration pending.
+  - `make circle` through a terminal, with a stand-in for `setup.sh`: a value
+    that is not a secret was asked for again, neither reached the screen
+    when typed after the prompt, `.env` gained the secret, the client's ID
+    and `circle` in `COMPOSE_PROFILES`, keeping its mode, 600, and the reload
+    ran once. With no terminal it refused, naming what to copy. `--status`
+    said on or off and whether the secret is there. `OFF=1` took the profile
+    out, kept the secret and reloaded once, and said so again when run
+    twice.
+  - `make validate` on a copy with the profile on and the client secret
+    empty: failed, naming it. With the profile off and the secret empty:
+    passed, 18 checks.
+  Not run: the units under the account's own Podman on the VM, a sign-in
+  through Authentik, whose client was never applied (the gateway's
+  docs/gaps.md, item 35), mail, and `make smoke` on the VM.
