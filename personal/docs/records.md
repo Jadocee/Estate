@@ -2421,3 +2421,39 @@ every run.
   itself (section 7, item 45), `make smoke` on the VM, and the gateway's
   refusal through a running Traefik, which its validate reads from the
   routers alone.
+- **Inbox Zero an install of its own, and its unused features off, on
+  2026-12-02**, as the owner asked, run in this container against the pinned
+  2.30.0 (docs/decisions.md, the rows on each):
+  - The image built with all eleven page settings decided in the Dockerfile.
+    A copy whose list left one out failed the build, naming
+    `NEXT_PUBLIC_BASE_URL` as a placeholder the build does not decide. Read
+    in the built server's chunks: the eleven sit there as one object, so the
+    round before's claim that the server reads four of them at run time was
+    wrong, and the stack's copies of them are gone. `make validate` fails a
+    stack that sets one, so the round before's planted fault of the pages
+    and the server apart fails now as a stack setting what the image
+    decides.
+  - Run with the ten switched off in the stack: the external API answered
+    400, "External API is not enabled", follow-up reminders answered that
+    they are disabled, Microsoft's sign-in was not offered, the sign-in page
+    answered 200 and the deep health check healthy, with no error logged.
+  - `make inbox` through a terminal, with a stand-in for `setup.sh`: an
+    address that is not one, and a client ID that is not Google's, were
+    asked for again, neither secret reached the screen, `.env` gained each
+    value and `inbox` in `COMPOSE_PROFILES`, and the reload ran once.
+    `--status` said on and that nothing lacked. `OFF=1` took the profile
+    out, kept the values and reloaded once, and said so again when run
+    twice. On again with no terminal, the values kept, it reloaded at once.
+    With values lacking and no terminal it refused, naming them, and a
+    `--from` file with a bad value was refused before `.env` changed.
+  - `make validate` on a copy with the profile off and every Inbox Zero
+    value empty: passed, 18 checks. With the profile on and the values
+    empty: failed, naming the nine generated secrets, the eight values asked
+    for and the four shared secrets each pair needs.
+  - `env_put` writes `.env` by a rename now, keeping its owner and mode, and
+    refuses a value with a line break. `scripts/household.sh` uses it in
+    place of its own copy. ShellCheck runs one process a script: `make
+    validate` here took 7.0 s where it took 9.0 s.
+  - `make validate --strict` in the Podman test host: 19 checks here, and
+    the gateway's 112.
+  Not run: `make inbox` on the VM, and Google itself (section 7, item 45).

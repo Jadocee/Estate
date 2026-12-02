@@ -21,6 +21,38 @@ load_env() {
   done < "${file}"
 }
 
+# Sets KEY to VALUE in an env file, in place of its line or after the rest.
+# The value reaches python through the environment, which /proc shows to this
+# account and root alone, never as an argument, which every local account
+# could read while python ran. The file is replaced whole by a rename, keeping
+# its owner and mode, so a reader sees it before or after and never half
+# written. A value holding a line break is refused: .env holds one a line.
+#   env_put FILE KEY VALUE
+env_put() {
+  PUT_VALUE="$3" python3 -I - "$1" "$2" <<'PUT'
+import os, re, sys
+path, key = sys.argv[1:3]
+value = os.environ["PUT_VALUE"]
+if "\n" in value or "\r" in value:
+    sys.exit("%s's value holds a line break, which .env cannot hold" % key)
+st = os.stat(path)
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+line = key + "=" + value
+text, n = re.subn(r"(?m)^" + re.escape(key) + r"=.*$", lambda m: line, text, count=1)
+if not n:
+    text = text.rstrip("\n") + "\n" + line + "\n"
+part = "%s.%d.tmp" % (path, os.getpid())
+fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write(text)
+if os.geteuid() == 0:
+    os.chown(part, st.st_uid, st.st_gid)
+os.chmod(part, st.st_mode & 0o7777)
+os.replace(part, path)
+PUT
+}
+
 # Every substitution goes through scripts/render.sh, so firewall.sh and
 # validate.sh cannot drift apart on what a variable means. Renders the named
 # trees of config/templates into OUT. Exits non-zero when a template does not
@@ -322,13 +354,16 @@ PERSONAL_DATABASES=(
 # each. Each database's data directory is here too:
 # it is dumped, never archived, so after a restore only host-prep.sh makes it
 # again, and a database running as PUID cannot initialise one root owns.
-# Prints one absolute path per line, a parent before what it holds.
+# Prints one absolute path per line, a parent before what it holds. Inbox
+# Zero's only while its profile is on: an install of its own makes nothing
+# while it is off. validate.sh asks with every profile on.
 personal_dirs() {
   local app
   for app in actual ghostfolio-db wallos wallos/db wallos/logos monica monica/app monica/app/public monica-db \
-             opengym inbox-zero-db household household/feeds; do
+             opengym household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
+  if profile_on inbox; then printf '%s\n' "${CONFIG_ROOT}/inbox-zero-db"; fi
 }
 
 # The trees a container writes as an account other than the one it runs

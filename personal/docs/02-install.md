@@ -394,10 +394,12 @@ here and nothing else.
 
 Inbox Zero sorts each partner's Gmail, archives and labels by rules you
 write in plain words, drafts replies and answers questions about the mail,
-with a model of your choice. It is optional, under the profile `inbox`, as
-it needs a Google Cloud project of your own: its OAuth client signs each of
-you in and grants the mailbox at the same consent, and its Pub/Sub tells
-Inbox Zero of new mail. Nothing reaches this VM from the internet for it:
+with a model of your choice. It is optional, under the profile `inbox`,
+and an install of its own: until `make inbox` turns it on, nothing of it is
+generated, built or started, and `.env` needs none of its values. It needs
+a Google Cloud project of your own: its OAuth client signs each of you in
+and grants the mailbox at the same consent, and its Pub/Sub tells Inbox
+Zero of new mail. Nothing reaches this VM from the internet for it:
 the relay pulls Gmail's notifications from a subscription and makes the
 calls upstream's hosted service makes on a timer (docs/decisions.md). Gmail
 alone is wired. Outlook's notifications must reach a public address, which
@@ -427,10 +429,10 @@ nothing here offers.
    https://inbox.<DOMAIN>/api/google/linking/callback
    ```
 
-   Its client ID and secret go in `.env` as `INBOX_ZERO_GOOGLE_CLIENT_ID`
-   and `INBOX_ZERO_GOOGLE_CLIENT_SECRET`. Calendar and Drive, which Inbox
-   Zero offers too, need `/api/google/calendar/callback` and
-   `/api/google/drive/callback` added, and their APIs enabled.
+   Keep its client ID and secret for step 5. Calendar, which Inbox Zero
+   offers too, needs `/api/google/calendar/callback` added and its API
+   enabled. Drive, for filing attachments, is switched off here
+   (docs/03-services.md).
 
 4. **Pub/Sub**, where gcloud is signed in as the project's owner, your own
    computer or Cloud Shell, from a checkout of this directory:
@@ -445,35 +447,50 @@ nothing here offers.
    `inbox-zero-relay`, which may pull from that subscription and nothing
    else, with one key. It writes `INBOX_ZERO_PUBSUB_TOPIC`,
    `INBOX_ZERO_PUBSUB_SUBSCRIPTION` and `INBOX_ZERO_PUBSUB_KEY` to
-   `inbox-zero-pubsub.env`, readable by you alone: copy the three lines
-   into the VM's `.env`, then remove the file. Run again, it keeps what
-   exists and makes no second key. By hand instead: the same four things in
-   the console, the key's JSON file base64-encoded on one line
-   (`base64 -w0 key.json`) as `INBOX_ZERO_PUBSUB_KEY`.
+   `inbox-zero-pubsub.env`, readable by you alone: copy it to the VM for
+   step 5, then remove both copies once Inbox Zero runs. Run again, it
+   keeps what exists and makes no second key. By hand instead: the same
+   four things in the console, and step 5 asks for the three values, the
+   key's JSON file base64-encoded on one line (`base64 -w0 key.json`).
 
-5. **The rest of `.env`**: `INBOX_ZERO_ALLOWED_EMAILS`, your two Google
-   addresses, comma-separated, the only ones that may make an account, and
-   the model: `INBOX_ZERO_LLM_PROVIDER`, one of `anthropic`, `openai`,
-   `google`, `openrouter` and `groq`, its API key as
-   `INBOX_ZERO_LLM_API_KEY`, and a model's name as `INBOX_ZERO_LLM_MODEL`,
-   or empty for Inbox Zero's default for that provider. The model's
-   provider reads the mail Inbox Zero hands it. Add `inbox` to
-   `COMPOSE_PROFILES` here and to `PERSONAL_PROFILES` in the gateway's
-   `.env`, then `make reload` here and there. The secrets are generated,
-   the image built for your domain, in about a minute, and the five
-   containers started, the app once its migrations have applied.
+5. **Turn it on**, on the VM:
+
+   ```bash
+   make inbox FROM=inbox-zero-pubsub.env
+   ```
+
+   or `make inbox` alone, without the file from step 4. It asks for each
+   value `.env` lacks, a secret without echo, and asks again for one that
+   will not do: your two Google addresses, the only ones that may make an
+   account, the OAuth client's ID and secret, the three Pub/Sub values
+   unless the file gave them, and the model, `anthropic` unless you name
+   `openai`, `google`, `openrouter` or `groq`, its API key and a model's
+   name, or Enter for Inbox Zero's default for that provider. The model's
+   provider reads the mail Inbox Zero hands it. Each value is written to
+   `.env` as it is given, the profile `inbox` added to `COMPOSE_PROFILES`,
+   and `make reload` run: the secrets are generated, the image built for
+   your domain, in about a minute, and the five containers started, the
+   app once its migrations have applied. Then, as it says, add `inbox` to
+   `PERSONAL_PROFILES` in the gateway's `.env` and `make reload` on the
+   Pi, so Uptime Kuma watches it.
 
 6. **Sign in**, each of you, at `https://inbox.<DOMAIN>`: Authentik first,
    as `personal`, then **Continue with Google**, with the address listed
    for you, granting what it asks for. Inbox Zero makes the account and
    links that mailbox, and asks the relay's topic to watch it. Its
-   **Settings** say which model it uses, and let each of you change what
-   it does, the sensitive-data setting included (docs/04-security.md).
+   **Settings** let each of you change what it does, the sensitive-data
+   setting included (docs/04-security.md). The model is `.env`'s for both.
    `sudo make smoke` then checks each mailbox's watch and the relay's last
    pull from Google.
 
-To start again with Google, delete the key in the console and run
-`make inbox-google` again for a new one. Each mailbox's tokens are
+`scripts/inbox.sh --status` says whether it is on and what `.env` still
+lacks. `make inbox OFF=1` turns it off: the profile leaves
+`COMPOSE_PROFILES`, its containers stop and go, and its database and its
+values in `.env` stay, so `make inbox` brings it back as it was. Turned
+off, take `inbox` out of `PERSONAL_PROFILES` on the Pi too, and each of
+you may revoke its access at myaccount.google.com, under third-party
+connections. To start again with Google, delete the key in the console and
+run `make inbox-google` again for a new one. Each mailbox's tokens are
 encrypted in Inbox Zero's database with a key `.env` holds: a new
 `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` or `INBOX_ZERO_EMAIL_ENCRYPT_SALT` means
 linking each mailbox again, and `setup.sh` never makes one over a database

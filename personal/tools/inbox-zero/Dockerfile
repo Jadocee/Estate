@@ -2,13 +2,14 @@
 # pages carry written in at build, and two helpers of the estate's own beside
 # it, all run as the stack's account on a read-only root.
 #
-# Upstream builds its pages with a placeholder for each NEXT_PUBLIC_ setting
-# and rewrites them, in place, at every start (docker/scripts/start.sh at
-# 2.30.0). A read-only root refuses that, so this build runs upstream's own
-# rewrite once, with the origin the household reaches it at. The image then
-# holds that origin: tools/images.sh builds it on the VM for the domain .env
-# names. stacks/inbox.yaml gives the server the same values, which it reads
-# at run time: make validate holds the two together.
+# Upstream builds its pages and its server with a placeholder for each of
+# eleven NEXT_PUBLIC_ settings and rewrites them, in place, at every start
+# (docker/scripts/start.sh at 2.30.0). A read-only root refuses that, so this
+# build runs upstream's own rewrite once, with the origin the household
+# reaches it at and the features it uses. The rewrite reaches the server's
+# code as well as the pages', so the container's environment cannot change
+# any of the eleven, and the stack sets none (make validate). The image holds
+# the origin: tools/images.sh builds it on the VM for the domain .env names.
 #
 # kv.mjs answers the HTTP protocol Inbox Zero's Redis client speaks from the
 # stack's Valkey, and relay.mjs pulls Gmail's notifications and makes the
@@ -18,25 +19,47 @@
 # release upstream names: move the two together.
 FROM ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc AS upstream
 
-# The origin the household reaches Inbox Zero at, https://inbox.${DOMAIN}.
-ARG ORIGIN
-
 # The site stage rewrites. The image is upstream's with only the files that
-# stage changed copied over it. The build fails when the origin is not an
-# HTTPS address, when the pages hold no placeholder, as a release that dropped
-# the scheme would, or when one is left after the rewrite. Each file and its
-# directories keep the owner and mode upstream gave them.
+# stage changed copied over it. Each placeholder is decided here, and the
+# build fails on one it does not know, as a new release's would be: what it
+# switches must be read first. It fails too when the origin is not an HTTPS
+# address, when the pages hold no placeholder, and when one is left after the
+# rewrite. Each file and its directories keep the owner and mode upstream
+# gave them.
+#   BYPASS_PREMIUM_CHECKS     every feature without a subscription, as upstream
+#                             means a self-hosted one to be
+#   WEBHOOK_ACTION_ENABLED    off: a rule, or the assistant persuaded by a mail
+#                             it read, could post mail anywhere on the internet
+#   DIGEST_ENABLED            off: only Resend's service sends digests
+#   INTEGRATIONS_ENABLED      off: each connector, Notion's and the rest, needs
+#                             an OAuth app of its provider's that is not made
+#   MEETING_BRIEFS_ENABLED    off: briefs need a linked calendar and a scheduled
+#                             call the relay does not make
+#   CLEANER_ENABLED           off, upstream's default for a self-hosted one
+#   AI_MODEL_SETTINGS_DISABLED  the model is the household's choice in .env:
+#                             nobody stores a key or a provider of their own
+#   EMAIL_SEND_ENABLED, AUTO_DRAFT_DISABLED, SELF_HOSTED_LOGIN_FOOTER_TEXT
+#                             upstream's defaults: replies are sent and drafted
 FROM upstream AS site
+# The origin the household reaches Inbox Zero at, https://inbox.${DOMAIN}.
 ARG ORIGIN
 RUN set -eu; \
     case "${ORIGIN}" in https://?*) ;; *) echo "ORIGIN is '${ORIGIN}', not the https address Inbox Zero is reached at" >&2; exit 1 ;; esac; \
     cd /app; \
     grep -rlE 'NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER' apps/web/.next apps/web/public > /tmp/files || true; \
     if [ ! -s /tmp/files ]; then echo "the pages hold no placeholder: is this the release it was written for?" >&2; exit 1; fi; \
+    known=" BASE_URL BYPASS_PREMIUM_CHECKS WEBHOOK_ACTION_ENABLED DIGEST_ENABLED INTEGRATIONS_ENABLED MEETING_BRIEFS_ENABLED CLEANER_ENABLED AI_MODEL_SETTINGS_DISABLED EMAIL_SEND_ENABLED AUTO_DRAFT_DISABLED SELF_HOSTED_LOGIN_FOOTER_TEXT "; \
+    for name in $(xargs grep -hoE 'NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER' < /tmp/files | sed 's/^NEXT_PUBLIC_//; s/_PLACEHOLDER$//' | sort -u); do \
+      case "${known}" in *" ${name} "*) ;; *) echo "NEXT_PUBLIC_${name} is a placeholder this build does not decide: read what it switches first" >&2; exit 1 ;; esac; \
+    done; \
     NEXT_PUBLIC_BASE_URL="${ORIGIN}" \
     NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS=true \
     NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED=false \
     NEXT_PUBLIC_DIGEST_ENABLED=false \
+    NEXT_PUBLIC_INTEGRATIONS_ENABLED=false \
+    NEXT_PUBLIC_MEETING_BRIEFS_ENABLED=false \
+    NEXT_PUBLIC_CLEANER_ENABLED=false \
+    NEXT_PUBLIC_AI_MODEL_SETTINGS_DISABLED=true \
       sh docker/scripts/replace-next-public-placeholders.sh > /dev/null; \
     left="$(grep -rlE 'NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER' apps/web/.next apps/web/public || true)"; \
     if [ -n "${left}" ]; then echo "placeholders left after the rewrite:" >&2; echo "${left}" >&2; exit 1; fi; \

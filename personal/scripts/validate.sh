@@ -118,10 +118,13 @@ OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
 # holds. The stacks are read whole whatever the profiles (tools/quadlet.py),
 # so Monica's are needed while Monica is off as well.
 generated = """GHOSTFOLIO_DB_PASSWORD GHOSTFOLIO_REDIS_PASSWORD GHOSTFOLIO_ACCESS_TOKEN_SALT
-GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD
-INBOX_ZERO_DB_PASSWORD INBOX_ZERO_EMAIL_ENCRYPT_SECRET INBOX_ZERO_EMAIL_ENCRYPT_SALT INBOX_ZERO_AUTH_SECRET
-INBOX_ZERO_INTERNAL_API_KEY INBOX_ZERO_CRON_SECRET INBOX_ZERO_PUBSUB_TOKEN INBOX_ZERO_KV_TOKEN
-INBOX_ZERO_CACHE_PASSWORD""".split()
+GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD""".split()
+# Inbox Zero's only while its profile is on: an install of its own, of which
+# .env holds nothing until make inbox turns it on.
+if "inbox" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
+    generated += """INBOX_ZERO_DB_PASSWORD INBOX_ZERO_EMAIL_ENCRYPT_SECRET INBOX_ZERO_EMAIL_ENCRYPT_SALT
+INBOX_ZERO_AUTH_SECRET INBOX_ZERO_INTERNAL_API_KEY INBOX_ZERO_CRON_SECRET INBOX_ZERO_PUBSUB_TOKEN
+INBOX_ZERO_KV_TOKEN INBOX_ZERO_CACHE_PASSWORD""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing))
@@ -1131,9 +1134,10 @@ esac
 invariants() {
   NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
     NAMED="$(printf '%s\n' "${PERSONAL_NAMED[@]}")" IMAGE_OWNED="$(printf '%s\n' "${PERSONAL_IMAGE_OWNED[@]}")" DATABASES="$(printf '%s\n' "${PERSONAL_DATABASES[@]}")" \
-    DIRS="$(personal_dirs)" RUN_ONLY="${RUN_ONLY_PROFILES}" PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" \
+    DIRS="$(COMPOSE_PROFILES="${all_profiles}" personal_dirs)" RUN_ONLY="${RUN_ONLY_PROFILES}" PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" \
     VM_PERSONAL_HOST="${VM_PERSONAL_HOST:-}" PI_LAN_IP="${PI_LAN_IP:-}" DOMAIN="${DOMAIN:-}" LAN_IF="${LAN_IF:-}" \
     CONFIG_ROOT="${CONFIG_ROOT:-}" PUID="${PUID:-}" PGID="${PGID:-}" COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}" \
+    ON_PROFILES="${COMPOSE_PROFILES:-}" \
     python3 - "$1" config/templates/nftables/personal-netns.nft.tmpl "${work}/netns.json" <<'INVARIANTS'
 import glob, ipaddress, json, os, re, sys
 
@@ -1147,6 +1151,9 @@ vm, pi, domain, repo = E["VM_PERSONAL_HOST"], E["PI_LAN_IP"], E["DOMAIN"], E["RE
 config_root = os.path.normpath(E["CONFIG_ROOT"] or "/nonexistent")
 puid = f"{E['PUID']}:{E['PGID']}"
 run_only = set(E["RUN_ONLY"].split())
+# The profiles .env turns on. The model has every one on, so a part switched
+# off is still judged, though its generated values may be empty.
+on = {p.strip() for p in E["ON_PROFILES"].split(",") if p.strip()}
 containers = ipaddress.ip_network(E["PERSONAL_RANGE"])
 out = []
 def fail(msg): out.append(msg)
@@ -1373,19 +1380,28 @@ for name, s in sorted(services.items()):
                  " would send the browser to another origin than the route's")
         for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
             fail(f"tools/inbox-zero/Dockerfile adds a file, though it is built from upstream's image and its own: {line.strip()[:90]}")
-        # The pages' settings, written in at build, and the server's, read at
-        # run time, are one set: a pair that differs shows the browser one
-        # app and runs another.
-        baked = dict(re.findall(r"(?m)^\s*(NEXT_PUBLIC_[A-Z0-9_]+)=(\S+)\s*\\$", dockerfile))
-        if baked.get("NEXT_PUBLIC_BASE_URL") != '"${ORIGIN}"':
-            fail("tools/inbox-zero/Dockerfile does not write NEXT_PUBLIC_BASE_URL from ORIGIN")
-        envs = s.get("environment") or {}
-        runtime = {k: v for k, v in envs.items() if k.startswith("NEXT_PUBLIC_")}
-        want = {k: (f"https://inbox.{domain}" if k == "NEXT_PUBLIC_BASE_URL" else v) for k, v in baked.items()}
-        if runtime != want:
-            differ = sorted(k for k in set(runtime) | set(want) if runtime.get(k) != want.get(k))
-            fail(f"{where}'s NEXT_PUBLIC_ settings differ from those its pages were built with in"
-                 f" tools/inbox-zero/Dockerfile: {', '.join(differ)}")
+        # The eleven settings upstream built as placeholders are written in at
+        # build, into the server's code as well as the pages', so a value in
+        # the stack's environment would change nothing and only mislead. The
+        # Dockerfile decides each, and these three are held here: the origin,
+        # no rule posting mail to the internet, and the model kept the
+        # household's choice.
+        baked = dict(re.findall(r"(?m)^\s*NEXT_PUBLIC_([A-Z0-9_]+)=(\S+)\s*\\$", dockerfile))
+        for k, want, why in (("BASE_URL", '"${ORIGIN}"', "the pages would name another origin than the one built for"),
+                             ("WEBHOOK_ACTION_ENABLED", "false", "a rule, or the assistant persuaded by a mail it read,"
+                              " could post mail to any address on the internet"),
+                             ("AI_MODEL_SETTINGS_DISABLED", "true", "each of you could store a key and a provider of"
+                              " your own, a server on the LAN among them, which the firewall keeps out of reach")):
+            if baked.get(k) != want:
+                fail(f"tools/inbox-zero/Dockerfile writes NEXT_PUBLIC_{k} as {baked.get(k)!r}, not {want}: {why}")
+        known = re.search(r'known=" ([A-Z0-9_ ]+) "', dockerfile)
+        placeholders = set(known.group(1).split()) if known else set()
+        if not placeholders or set(baked) - placeholders:
+            fail("tools/inbox-zero/Dockerfile's list of the placeholders it decides could not be read, or misses one it writes")
+        for k in sorted(s.get("environment") or {}):
+            if k.startswith("NEXT_PUBLIC_") and k[len("NEXT_PUBLIC_"):] in placeholders:
+                fail(f"{where} sets {k}, which the image's server reads from its build, never from here: decide it in"
+                     " tools/inbox-zero/Dockerfile")
     elif name in ("inbox-zero-kv", "inbox-zero-relay"):
         # Inbox Zero's own image with a helper as its command, never pulled:
         # checked with Inbox Zero below.
@@ -1891,20 +1907,29 @@ if (env_of("opengym").get("BACKEND"), env_of("opengym").get("PORT")) != (api_add
 if "inbox-zero" in services:
     web = services["inbox-zero"]
     for k, (want, why) in {
-        "NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED": ("false", "a rule, or the assistant persuaded by a mail it read, could post"
-                                               " your mail to any address on the internet"),
         "SENSITIVE_DATA_POLICY_DEFAULT": ("REDACT", "a new mailbox would hand the model's provider whatever looks like a"
                                           " credential or a card number"),
         "INTERNAL_API_URL": ("http://127.0.0.1:3000", "the work it queues for itself would go through the gateway, whose"
                              " forward authentication answers it"),
         "HOSTNAME": ("0.0.0.0", "Next.js would listen on the container's name alone, and its calls to itself would fail"),
         "UPSTASH_REDIS_URL": ("http://inbox-zero-kv:8079", "its cache would be another than the bridge on its own network"),
+        "NEXT_PUBLIC_EXTERNAL_API_ENABLED": ("false", "an API key would read and change the rules from outside a browser"),
+        "NEXT_PUBLIC_BOOKING_LINKS_ENABLED": ("false", "it would offer booking pages nobody outside the house could reach"),
+        "NEXT_PUBLIC_SMART_FILING_ENABLED": ("false", "it would file attachments into Drive, whose access is not set up"),
+        "NEXT_PUBLIC_FOLLOW_UP_REMINDERS_ENABLED": ("false", "it would offer reminders whose scheduled call the relay does"
+                                                    " not make"),
+        "NEXT_PUBLIC_CONTACTS_ENABLED": ("false", "it would ask Google for every contact as well as the mail"),
+        "NEXT_PUBLIC_WELCOME_UPGRADE_ENABLED": ("false", "it would offer the hosted service's plans"),
+        "NEXT_PUBLIC_DISABLE_REFERRAL_SIGNATURE": ("true", "a reply could carry upstream's referral link"),
+        "SSO_LOGIN_ENABLED": ("false", "it would offer a sign-in of its own beside Google's"),
+        "APP_REVIEW_DEMO_ENABLED": ("false", "it would sign in the app stores' review accounts"),
+        "CLI_LLM_ENABLED": ("false", "it could run a command line tool in a model's place"),
     }.items():
         if env_of("inbox-zero").get(k) != want:
             fail(f"inbox-zero's {k} is {env_of('inbox-zero').get(k)!r}, not {want!r}: {why}")
     for k in sorted(env_of("inbox-zero")):
         if re.match(r"(POSTHOG|SENTRY|AXIOM|TINYBIRD|LANGFUSE|QSTASH|LEMON_SQUEEZY|STRIPE|LOOPS|DUB|CRISP|RESEND)_", k) \
-                or k.startswith("NEXT_PUBLIC_POSTHOG") or k.startswith("NEXT_PUBLIC_SENTRY"):
+                or re.match(r"NEXT_PUBLIC_(POSTHOG|SENTRY|AXIOM|GTM|CRISP|DUB)_", k):
             fail(f"inbox-zero sets {k}: it would send what it sees, or schedule its work, through a service on the internet")
     if "HEALTH_API_KEY" in env_of("inbox-zero"):
         fail("inbox-zero sets HEALTH_API_KEY: its health check's header would be refused, and it would never be healthy")
@@ -1940,8 +1965,10 @@ if "inbox-zero" in services:
             (("inbox-zero", "CRON_SECRET"), ("inbox-zero-relay", "CRON_SECRET"), "Inbox Zero would refuse every scheduled call"),
             (("inbox-zero", "GOOGLE_PUBSUB_VERIFICATION_TOKEN"), ("inbox-zero-relay", "PUBSUB_TOKEN"),
              "Inbox Zero's webhook would refuse every notification")):
-        if not env_of(a).get(ka) or env_of(a).get(ka) != env_of(b).get(kb):
-            fail(f"{a}'s {ka} and {b}'s {kb} differ, or are empty: {what}")
+        if env_of(a).get(ka) != env_of(b).get(kb):
+            fail(f"{a}'s {ka} and {b}'s {kb} differ: {what}")
+        elif not env_of(a).get(ka) and "inbox" in on:
+            fail(f"{a}'s {ka} and {b}'s {kb} are empty, and the profile inbox is on: {what}")
     web_addr = next((((v or {}).get("ipv4_address")) for k, v in (web.get("networks") or {}).items()
                      if netname(k) == "personal_inbox"), None)
     relay_hosts = dict(re.split(r"[=:]", str(h), maxsplit=1)

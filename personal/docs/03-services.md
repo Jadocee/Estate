@@ -230,13 +230,26 @@ first Google sign-in, which only an address in `INBOX_ZERO_ALLOWED_EMAILS`
 may make, and which also grants that mailbox. Built here over upstream's
 2.30.0 with its pages' settings written in for `https://inbox.${DOMAIN}`
 (`tools/inbox-zero`), and run as the stack's account on a read-only root,
-with no capability, after every migration has applied. Every feature is
-on without a subscription, as upstream means a self-hosted one to be, but
-two: the rule action that posts mail to a webhook, and digests, which only
-Resend sends. Its health at `/api/health` asks its database when the
-request carries `x-health-api-key`, and answers 200 regardless without it,
-which is what the gateway's monitor asks. docs/02-install.md, section 7,
-sets it up.
+with no capability, after every migration has applied. Every feature the
+household uses is on without a subscription, as upstream means a self-hosted
+one to be, and the rest are off, so none asks for an account, an app or a
+service nobody made. Off in the image, where the build writes each of
+upstream's eleven page settings into its pages and its server alike, so the
+container's environment cannot turn one back on: the rule action that posts
+mail to a webhook, digests, which only Resend sends, the connectors to
+Notion and the like, meeting briefs, the bulk cleaner, and the model
+settings, the model being `.env`'s for both of you. Off in the stack, which
+Inbox Zero reads at run time: booking links, filing attachments to Drive,
+follow-up reminders, contacts, the external API, the upgrade prompts, the
+referral line in sent mail, single sign-on, the app-review demo and the
+model on the command line. `make validate` fails a stack that sets one of
+the eleven or leaves out one of the ten, and the build fails on a page
+setting it does not decide, as a new release's would be. The gateway refuses
+the routes of every feature that is off (gateway/docs/decisions.md). Its
+health at `/api/health` asks its database when the request carries
+`x-health-api-key`, and answers 200 regardless without it, which is what the
+gateway's monitor asks. docs/02-install.md, section 7, sets it up, and `make
+inbox OFF=1` turns it off.
 
 **Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 18 as the
 stack's account, its data in `CONFIG_ROOT/inbox-zero-db`, dumped nightly

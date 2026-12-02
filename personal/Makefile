@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
-        check-tags household household-check settle mirror feeds inbox-google
+        check-tags household household-check settle mirror feeds inbox inbox-google
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -108,6 +108,14 @@ mirror: ## Split what the rules left whole, then mirror each partner's shares in
 # nothing, leaving the files for the next run.
 feeds: ## Fetch each fed partner's Up transactions and import them into their budget, now
 	@sudo ./scripts/household.sh feeds $(if $(DRY_RUN),--dry-run)
+
+# Inbox Zero is an install of its own: off, nothing of it is generated, built
+# or started. This asks on the terminal for each value .env lacks, a secret
+# without echo, adds the profile, then reloads. OFF=1 removes its containers
+# and keeps its data, FROM takes values from a file such as make inbox-google
+# writes.
+inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 turns it off, FROM=file)
+	@./scripts/inbox.sh $(if $(filter 1,$(OFF)),--off) $(if $(FROM),--from "$(FROM)")
 
 # Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
 # made with gcloud in the household's Google project. Run where gcloud is

@@ -121,26 +121,11 @@ else:
 GEN
   }
   put() {
-    local key="$1" value="$2"
-    # In the environment, which /proc shows only to this account and root. As
-    # an argument, every local account could read it while python ran.
-    PUT_VALUE="${value}" python3 - .env "${key}" <<'PUT'
-import os, sys
-path, key = sys.argv[1:]
-value = os.environ["PUT_VALUE"]
-lines = open(path).read().splitlines()
-for i, line in enumerate(lines):
-    if line.startswith(key + "="):
-        lines[i] = f"{key}={value}"
-        break
-else:
-    lines.append(f"{key}={value}")
-open(path, "w").write("\n".join(lines) + "\n")
-PUT
+    env_put .env "$1" "$2"
     # load_env exported the empty value, and the model a later step reads in
     # this process, validate.sh's, takes its environment over .env, as
     # Compose did.
-    export "${key}=${value}"
+    export "$1=$2"
     changed=1
   }
   # Whether an app has left state at the path, asked as root and answered in
@@ -195,21 +180,25 @@ PUT
   bound MONICA_DB_ROOT_PASSWORD monica-db 32 \
     "MariaDB gave it to root when it made the database. Monica never signs in as root: a new value set by hand starts the stack, and root keeps the old one."
   unbound MONICA_HASH_SALT 32
-  # Inbox Zero's: its database's account, and the key and salt it encrypts
-  # each mailbox's Google tokens with, are bound to its database. The rest
-  # sign sessions, or join its containers to each other, and may change.
-  bound INBOX_ZERO_DB_PASSWORD inbox-zero-db hex \
-    "Postgres took it when it made the database, and no other opens it."
-  bound INBOX_ZERO_EMAIL_ENCRYPT_SECRET inbox-zero-db hex32 \
-    "Inbox Zero encrypted each mailbox's Google tokens with it, and another opens none: each mailbox would need linking again."
-  bound INBOX_ZERO_EMAIL_ENCRYPT_SALT inbox-zero-db hex \
-    "Inbox Zero derived the key for each mailbox's Google tokens with it, and another opens none."
-  unbound INBOX_ZERO_AUTH_SECRET 48
-  unbound INBOX_ZERO_INTERNAL_API_KEY hex32
-  unbound INBOX_ZERO_CRON_SECRET hex32
-  unbound INBOX_ZERO_PUBSUB_TOKEN hex32
-  unbound INBOX_ZERO_KV_TOKEN hex32
-  unbound INBOX_ZERO_CACHE_PASSWORD hex
+  # Inbox Zero's, only while its profile is on: it is an install of its own
+  # (make inbox), and .env holds nothing of it until then. Its database's
+  # account, and the key and salt it encrypts each mailbox's Google tokens
+  # with, are bound to its database. The rest sign sessions, or join its
+  # containers to each other, and may change.
+  if profile_on inbox; then
+    bound INBOX_ZERO_DB_PASSWORD inbox-zero-db hex \
+      "Postgres took it when it made the database, and no other opens it."
+    bound INBOX_ZERO_EMAIL_ENCRYPT_SECRET inbox-zero-db hex32 \
+      "Inbox Zero encrypted each mailbox's Google tokens with it, and another opens none: each mailbox would need linking again."
+    bound INBOX_ZERO_EMAIL_ENCRYPT_SALT inbox-zero-db hex \
+      "Inbox Zero derived the key for each mailbox's Google tokens with it, and another opens none."
+    unbound INBOX_ZERO_AUTH_SECRET 48
+    unbound INBOX_ZERO_INTERNAL_API_KEY hex32
+    unbound INBOX_ZERO_CRON_SECRET hex32
+    unbound INBOX_ZERO_PUBSUB_TOKEN hex32
+    unbound INBOX_ZERO_KV_TOKEN hex32
+    unbound INBOX_ZERO_CACHE_PASSWORD hex
+  fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."

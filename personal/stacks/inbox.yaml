@@ -5,9 +5,12 @@ x-hardening: &hardening
   pids_limit: 2048
 
 # Inbox Zero, its database and cache, and the estate's two helpers beside it,
-# all under the profile inbox. The app, the bridge to its cache and the relay
-# are one image, built here (tools/inbox-zero), each as the stack's account
-# on a read-only root with no capability.
+# all under the profile inbox, an install of its own: make inbox turns it on,
+# and nothing here is needed while it is off. Each of its values may be empty
+# then, and make validate asks for every one once it is on. The app, the
+# bridge to its cache and the relay are one image, built here
+# (tools/inbox-zero), each as the stack's account on a read-only root with no
+# capability.
 x-inbox-zero: &inbox-zero
   # Upstream's 2.30.0 with its pages' settings written in, and the helpers.
   # The tag is the upstream release it is built from: move the two together.
@@ -53,34 +56,44 @@ services:
       # asks checkpoint.prisma.io for updates.
       CHECKPOINT_DISABLE: "1"
       # Hex, so it needs no escaping in the URL (setup.sh generates it).
-      DATABASE_URL: postgresql://inboxzero:${INBOX_ZERO_DB_PASSWORD:?INBOX_ZERO_DB_PASSWORD must be set in .env}@inbox-zero-db:5432/inboxzero?connect_timeout=300
+      DATABASE_URL: postgresql://inboxzero:${INBOX_ZERO_DB_PASSWORD:-}@inbox-zero-db:5432/inboxzero?connect_timeout=300
       # Its cache through the bridge, which speaks the HTTP its Upstash client
       # asks for (tools/inbox-zero/kv.mjs). Without it, linking a mailbox
       # fails at its lock, and much else on its way.
       UPSTASH_REDIS_URL: http://inbox-zero-kv:8079
-      UPSTASH_REDIS_TOKEN: ${INBOX_ZERO_KV_TOKEN:?INBOX_ZERO_KV_TOKEN must be set in .env}
+      UPSTASH_REDIS_TOKEN: ${INBOX_ZERO_KV_TOKEN:-}
       # Work it queues for itself goes to itself, not through the gateway,
       # whose forward authentication would answer it.
       INTERNAL_API_URL: http://127.0.0.1:3000
-      INTERNAL_API_KEY: ${INBOX_ZERO_INTERNAL_API_KEY:?INBOX_ZERO_INTERNAL_API_KEY must be set in .env}
-      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET:?INBOX_ZERO_CRON_SECRET must be set in .env}
+      INTERNAL_API_KEY: ${INBOX_ZERO_INTERNAL_API_KEY:-}
+      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET:-}
       # Signs the sessions. Another value signs everyone out and loses nothing
       # else: the tokens are encrypted with the two below.
-      AUTH_SECRET: ${INBOX_ZERO_AUTH_SECRET:?INBOX_ZERO_AUTH_SECRET must be set in .env}
+      AUTH_SECRET: ${INBOX_ZERO_AUTH_SECRET:-}
       # Encrypt each mailbox's Google tokens in the database (AES-256-GCM).
       # Another value opens none, and each mailbox must be linked again.
       # Never generated over a database that exists.
-      EMAIL_ENCRYPT_SECRET: ${INBOX_ZERO_EMAIL_ENCRYPT_SECRET:?INBOX_ZERO_EMAIL_ENCRYPT_SECRET must be set in .env}
-      EMAIL_ENCRYPT_SALT: ${INBOX_ZERO_EMAIL_ENCRYPT_SALT:?INBOX_ZERO_EMAIL_ENCRYPT_SALT must be set in .env}
-      # The four the image's pages were built with (tools/inbox-zero), which
-      # the server reads here at run time: make validate holds them equal.
-      # Every feature without a subscription, as upstream intends a
-      # self-hosted one. No rule may post mail to an address on the internet.
-      # No digest, which only Resend's service would send.
-      NEXT_PUBLIC_BASE_URL: https://inbox.${DOMAIN}
-      NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS: "true"
-      NEXT_PUBLIC_WEBHOOK_ACTION_ENABLED: "false"
-      NEXT_PUBLIC_DIGEST_ENABLED: "false"
+      EMAIL_ENCRYPT_SECRET: ${INBOX_ZERO_EMAIL_ENCRYPT_SECRET:-}
+      EMAIL_ENCRYPT_SALT: ${INBOX_ZERO_EMAIL_ENCRYPT_SALT:-}
+      # The features its server reads from here, every one upstream built with
+      # no placeholder. The eleven it did are written into the image at build
+      # (tools/inbox-zero), the server's code with the pages', and none is
+      # set here. Each is off but the referral signature's switch, on, which
+      # keeps upstream's referral link out of every reply. No public booking
+      # page, which nobody outside could reach, no filing into Drive, no
+      # follow-up reminders, whose scheduled call the relay does not make, no
+      # contacts, no external API, no sign-in but Google's and nothing run
+      # from a command line in place of a model (make validate holds each).
+      NEXT_PUBLIC_BOOKING_LINKS_ENABLED: "false"
+      NEXT_PUBLIC_SMART_FILING_ENABLED: "false"
+      NEXT_PUBLIC_FOLLOW_UP_REMINDERS_ENABLED: "false"
+      NEXT_PUBLIC_CONTACTS_ENABLED: "false"
+      NEXT_PUBLIC_EXTERNAL_API_ENABLED: "false"
+      NEXT_PUBLIC_WELCOME_UPGRADE_ENABLED: "false"
+      NEXT_PUBLIC_DISABLE_REFERRAL_SIGNATURE: "true"
+      SSO_LOGIN_ENABLED: "false"
+      APP_REVIEW_DEMO_ENABLED: "false"
+      CLI_LLM_ENABLED: "false"
       # Sign-in is Google's, the same consent that grants the mailbox, and
       # only the addresses listed here may make an account. The gateway's
       # forward authentication stands in front, bound to personal.
@@ -90,7 +103,7 @@ services:
       # The topic each mailbox's watch names. The relay pulls what Gmail
       # publishes there and posts it to the webhook with this token.
       GOOGLE_PUBSUB_TOPIC_NAME: ${INBOX_ZERO_PUBSUB_TOPIC:-}
-      GOOGLE_PUBSUB_VERIFICATION_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN:?INBOX_ZERO_PUBSUB_TOKEN must be set in .env}
+      GOOGLE_PUBSUB_VERIFICATION_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN:-}
       # The model that reads the mail, at its provider on the internet.
       DEFAULT_LLM_PROVIDER: ${INBOX_ZERO_LLM_PROVIDER:-anthropic}
       DEFAULT_LLM_MODEL: ${INBOX_ZERO_LLM_MODEL:-}
@@ -142,7 +155,7 @@ services:
       - ALL
     environment:
       POSTGRES_USER: inboxzero
-      POSTGRES_PASSWORD: ${INBOX_ZERO_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${INBOX_ZERO_DB_PASSWORD:-}
       POSTGRES_DB: inboxzero
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/inbox-zero-db:/var/lib/postgresql
@@ -173,8 +186,8 @@ services:
       - ALL
     command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --save '' --appendonly no"]
     environment:
-      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD:?INBOX_ZERO_CACHE_PASSWORD must be set in .env}
-      REDISCLI_AUTH: ${INBOX_ZERO_CACHE_PASSWORD}
+      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD:-}
+      REDISCLI_AUTH: ${INBOX_ZERO_CACHE_PASSWORD:-}
     # Fixed, where the bridge's extra_hosts finds it.
     networks:
       inbox:
@@ -197,9 +210,9 @@ services:
     tmpfs:
       - /tmp
     environment:
-      KV_TOKEN: ${INBOX_ZERO_KV_TOKEN}
+      KV_TOKEN: ${INBOX_ZERO_KV_TOKEN:-}
       VALKEY_HOST: inbox-zero-cache
-      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD}
+      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD:-}
     extra_hosts:
       - "inbox-zero-cache:172.29.7.11"
     # Fixed, where Inbox Zero's extra_hosts finds it.
@@ -229,8 +242,8 @@ services:
       - /tmp
     environment:
       APP_URL: http://inbox-zero:3000
-      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET}
-      PUBSUB_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN}
+      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET:-}
+      PUBSUB_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN:-}
       PUBSUB_SUBSCRIPTION: ${INBOX_ZERO_PUBSUB_SUBSCRIPTION:-}
       # The service account's JSON key, base64-encoded on one line: it may
       # pull from the subscription and nothing else (docs/02-install.md).

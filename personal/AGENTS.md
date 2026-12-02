@@ -36,8 +36,8 @@ VM only encrypted.
       Monica, its scheduler and its MariaDB behind the `people` profile.
       openGym, its web container and its server, behind the `gym` profile.
       Inbox Zero, its Postgres and Valkey, the bridge to its Valkey and the
-      relay of Gmail's notifications, behind the `inbox` profile, its image
-      built here. Every image pinned, every container with `no-new-privileges` and
+      relay of Gmail's notifications, behind the `inbox` profile, an install
+      of its own that `make inbox` turns on and off, its image built here. Every image pinned, every container with `no-new-privileges` and
       `cap_drop: ALL`, and none but Wallos and linkding adding a capability
 - [x] Published ports admitted from the Pi only, in the VM's input chain,
       where the account's relay listens
