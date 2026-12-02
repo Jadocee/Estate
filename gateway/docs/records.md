@@ -4474,6 +4474,35 @@ old, in `TZ`'s zone, and anything else by its mtime, as before. Run:
   parse.
 - Not run: on the Pi, under Podman, or a Squid that failed by itself.
 
+**§7.35, the personal VM's side of Authentik.** Applied whole on 2026-12-01
+(§7as) but neither read back nor run. Here the pinned Postgres and Authentik
+2026.8.7, server and worker as `identity.yaml` runs them, with the committed
+blueprints, the fixture's `.env` and a bootstrap token of the test's, under
+Docker:
+- **From empty**, the worker applied all three blueprints in 135 seconds. Every
+  entry of `access.yaml`'s personal block was then read back through the API:
+  the group `personal`, 13 applications each bound to it, 8 forward-auth
+  providers each served by the embedded outpost, 5 OpenID clients, each
+  confidential with the authorization code grant alone and `Personal email`,
+  Wallos's with `Wallos household account` as well, the two mappings, and
+  `actual-bot`, deactivated and in no group.
+- **The two expressions, run** by Authentik's test of a mapping, which evaluates
+  it with `request.user` the account named
+  (`PropertyMappingEvaluator.set_context`,
+  `authentik/core/expression/evaluator.py` at 2026.8.7). For a member of
+  `personal` whose account has `email_verified: true`, `Personal email` gave
+  that address and `true`, and `Wallos household account`
+  `{"wallos_account": "household"}`. For a member without the attribute, `false`
+  and the same account. For an account outside `personal` with the attribute,
+  `true`, and `{}` from Wallos's.
+- **Nametag's secret emptied.** The worker restarted without it and
+  `access.yaml` applied again in place: successful, Nametag's client and
+  application left standing, the drift `--check` names (§7ax). From empty
+  without it, all three blueprints applied and Nametag's client and application
+  alone of the block were absent, the two expressions answering as before.
+- Not run: a sign-in through any of the five clients, which the personal VM's
+  gap 3 keeps.
+
 ## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
 
 A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two

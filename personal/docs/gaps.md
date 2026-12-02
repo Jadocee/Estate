@@ -53,19 +53,23 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
    the first push, which the step does not make. `--list`, and dry runs of
    the whole order, `--from stack`, `--reload` and `--only backup`, showed
    it so. The step was not run through `setup.sh` against a stack.
-3. **Nothing here was run against Authentik itself.** In the stand-in house
-   (section 8), a stand-in serving Authentik's paths over TLS under a test CA,
-   its clients bound to `personal` as the gateway's blueprint binds them,
-   signed both partners in to Actual, Ghostfolio, Wallos and linkding, each
-   app making its code exchange from its own fixed address, and refused an
-   account outside `personal`. Wallos's guard against server-side requests let
-   `auth.${DOMAIN}`, a private address, through, which had been read in
-   `ssrf_helper.php` alone. Not run: Authentik 2026.8.3 itself, and Traefik
-   with the gateway's forward authentication and wildcard certificate, the
-   stand-in for it routing each name with no chain, so only the client's
-   binding refused the stranger. Nor was the gateway's blueprint applied to a
-   live Authentik (the gateway's AGENTS.md section 7, item 35). Every sign-in
-   was driven over HTTP by a script, never clicked in a browser.
+3. **No sign-in here was run against Authentik itself.** In the stand-in
+   house (section 8), a stand-in serving Authentik's paths over TLS under a
+   test CA, its clients bound to `personal` as the gateway's blueprint binds
+   them, signed both partners in to Actual, Ghostfolio, Wallos and linkding,
+   each app making its code exchange from its own fixed address, and refused
+   an account outside `personal`. Wallos's guard against server-side requests
+   let `auth.${DOMAIN}`, a private address, through, which had been read in
+   `ssrf_helper.php` alone. Not run: a sign-in through Authentik itself, and
+   Traefik with the gateway's forward authentication and wildcard
+   certificate, the stand-in for it routing each name with no chain, so only
+   the client's binding refused the stranger. The gateway's blueprint has
+   since been applied to the pinned Authentik 2026.8.7 from empty, every
+   entry this VM needs read back, and `Personal email` and
+   `Wallos household account` run for both partners and an account outside
+   `personal`, on 2026-12-02 (the gateway's AGENTS.md section 7, item 35).
+   Every sign-in was driven over HTTP by a script, never clicked in a
+   browser.
 4. ~~**The household job's own sign-in was not run.** The harness signed in by
    password and used that session's token, the code path the job takes. The
    bot's sign-in through Authentik, its token read from `account.sqlite` for

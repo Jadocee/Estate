@@ -850,7 +850,7 @@ docs/records.md. The rest are AGENTS.md's.
     archive, run on Traefik v3.8.0 (§7ao). A signed-out request's URL is logged
     once on `authentik-outpost` and in the OAuth state on `auth.${DOMAIN}`, and
     blanked off-box from 2026-11-30, as the SearXNG row says.
-35. **The personal VM's Authentik side was never applied to Authentik.**
+35. ~~**The personal VM's Authentik side was never applied to Authentik.**
     Authentik's image could not be pulled where this was built, so the group
     `personal`, the twelve forward-auth providers, the four clients,
     `Personal email` and `Wallos household account` were checked by
@@ -861,14 +861,25 @@ docs/records.md. The rest are AGENTS.md's.
     the live read that now lists `personal`. Nametag's client, from 2026-12-02,
     is the same: the conditions that skip it with an empty secret were read in
     2026.8.7's source and judged by `authentik-blueprints.sh`, never applied.
-    The first `make reload` on the Pi
-    is therefore the first apply: run `make smoke` after it. Four things stay by
-    hand and are named in PLAN.md §0, step 12. One is deleting the orphan
-    `Apps VM` provider, which serves nothing once the outpost list is replaced,
-    and another adding the couple to `personal`. The third is setting
-    `email_verified: true` on each partner's account once their address is known
-    to be theirs, without which Wallos signs nobody in. The fourth is the
-    router's reservation and pool exclusion for `${VM_PERSONAL_HOST}`.
+    The first `make reload` on the Pi is therefore the first apply: run
+    `make smoke` after it. Four things stay by hand and are named in PLAN.md §0,
+    step 12. One is deleting the orphan `Apps VM` provider, which serves nothing
+    once the outpost list is replaced, and another adding the couple to
+    `personal`. The third is setting `email_verified: true` on each partner's
+    account once their address is known to be theirs, without which Wallos signs
+    nobody in. The fourth is the router's reservation and pool exclusion for
+    `${VM_PERSONAL_HOST}`.~~ **Done** on 2026-12-02. Applied whole, if not read
+    back, on 2026-12-01 (§7as). Then, from empty, the pinned Authentik 2026.8.7
+    with the committed blueprints and the fixture's `.env` applied all three,
+    and every entry of the personal VM's block was read back: the group, its 13
+    applications each bound to `personal`, the 8 forward-auth providers each
+    served by the outpost, the 5 clients confidential with the code grant alone
+    and `Personal email`, Wallos's with its own mapping, and `actual-bot`
+    deactivated. Both expressions ran, for two members of `personal` and an
+    account outside it, through Authentik's test of a mapping. With Nametag's
+    secret emptied the file applied, in place and from empty, and from empty its
+    client and application alone were absent (§7bc). The four steps by hand stay
+    in PLAN.md §0, step 12.
 36. ~~**Some of the apps VM's utilities meet the gateway's headers and lose a
     feature.** `security-headers` sends `X-Frame-Options: DENY` on every route,
     replacing an app's own `SAMEORIGIN`, and IT-Tools' visual subnet calculator
