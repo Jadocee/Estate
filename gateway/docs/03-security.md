@@ -1506,7 +1506,7 @@ traffic when the state is selected. Homepage asks Podman's API for them through
 `dashboard-socket-proxy`, never `docker-socket-proxy`, which serves `GET
 /containers/{id}/json` to Traefik and Vector, nor `dozzle-socket-proxy`, which
 serves it to Dozzle, and its `Config.Env` is every container's environment,
-secrets included. Homepage v2.8.0 needs only the container list, whose health
+secrets included. Homepage v2.9.0 needs only the container list, whose health
 filters give each state, and one-shot stats. So the dashboard's proxy answers
 `GET /containers/json` and `GET /containers/{id}/stats?stream=false` and 403 to
 everything else (`config/static/socket-proxy/dashboard.cfg`), matched on the raw
@@ -1537,7 +1537,7 @@ at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges`, and `gw_edge` alone with no published port. It answers
 `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime Kuma, and
 gives any other `Host` 400 on the page and every API route (observed from v2.4.0
-to v2.8.0), which is what keeps a name some site rebinds to the Pi from
+to v2.9.0), which is what keeps a name some site rebinds to the Pi from
 reaching it from a browser at home. Up to v2.5.0 that check lived only in
 middleware, which Next.js skips for a request carrying the preview key every
 copy of the image ships (GHSA-qxcr-4rv3-v23r): run at v2.5.0, such a request
@@ -1546,7 +1546,7 @@ repeats the check in each page and API handler, so the same request got 404
 and 400 there, and only the public files, the banner and the two summaries
 among them, still answered it. v2.7.0 runs that middleware as Next.js's
 proxy, in Node.js rather than the Edge sandbox, with the same check, and
-answered alike. v2.8.0's `src/proxy.js` is v2.7.0's. Traefik takes
+answered alike. v2.9.0's `src/proxy.js` is v2.7.0's. Traefik takes
 `X-Prerender-Revalidate` off every request as well (`security-headers`), so
 such a request reaches no Next.js application behind it, Homarr's and
 Seerr's included. Its update
@@ -1562,7 +1562,7 @@ page once per start, and each rebuild, which the read-only root would not let
 it write back, logged one `Failed to update prerender cache for /en` warning.
 From v2.6.0 the page is rendered per request from the configuration, which a
 start reads into memory, so the health check asks only `/api/healthcheck`.
-Run at v2.6.0, v2.7.0 and v2.8.0 with that check, the first request after a
+Run at v2.6.0 to v2.9.0 with that check, the first request after a
 start, a restart and a kill read "Gateway", and no warning was logged. After
 `make reload` changes a setting, a browser that has visited before finds the
 configuration's hash changed, has Homepage drop what it read, and reloads once

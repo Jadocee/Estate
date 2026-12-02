@@ -4348,3 +4348,47 @@ in place of each service's limit (§5, the rows on each).
   monitor that would wait longer (the estate's AGENTS.md, section 6, the row
   on reading each copy back).
 - Not run: on the Pi, and the media VM's agent on the VM itself.
+
+## 7bb. Every pin a ninth time: what was run, 2026-12-02
+
+The owner asked on 2026-12-02, once the pull request of §7ba had merged, for
+every open gap fixable here to be fixed and everything to be updated.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`, a
+read of every pinned tag's digest, `tools/estate.py floors` and a look at the
+pins neither reads, found nine releases newer than their pins and five pins
+rebuilt under their tags. Debian's 39 floors were at the archive's newest
+builds, and Postgres 18.7 and MariaDB 12.3 are held. Each was read, moved and
+run as its directory's records say:
+- personal/docs/records.md: Nametag 0.69.0, Actual 26.12.0 with the
+  household job's API, lock and image, Node 26.14.0 under that image, and
+  MariaDB 12.3.4 and Monica 4.1.2 rebuilt.
+- apps/docs/records.md: changedetection.io 0.71.1 and SearXNG
+  2026.12.1-21ec6283b.
+- media/docs/records.md: Tdarr 3.11.00 and Unpackerr 1.1.0, and Radarr 7.0.3
+  and Jellyfin 12.4 rebuilt.
+- renovate/docs/records.md, item 11: Renovate 45.12.1.
+
+Here:
+- **Homepage v2.9.0**, of 2026-12-01, beside v2.8.0, each with this stack's
+  flags on its rendered configuration (§5, the row on Homepage). Healthy in 6
+  seconds at v2.8.0 and 1 at v2.9.0, "Gateway" the title on the first
+  request after a start, on a second, after a restart and after a kill, and
+  no warning logged. A foreign `Host` got 400 on `/`, `/api/healthcheck` and
+  `/api/services`, and `custom.css` answered 200. The CrowdSec tile, read
+  through the service proxy from a test copy of its summary, answered 200
+  with that JSON at both, at v2.8.0 as `application/json; charset=UTF-8`
+  and at v2.9.0 as `application/json` under
+  `Content-Security-Policy: sandbox; default-src 'none'`. One script names
+  jsDelivr at both, the icon bases, which no tile here asks for. Each
+  logged the three foreign `Host`s it refused and, with no socket proxy in
+  the test, the container list it could not read, and nothing else.
+- **Nametag's two citations here**, in Authentik's blueprint and
+  `validate.sh`, moved to 0.69.0, whose `lib/auth.ts` is 0.68.0's byte for
+  byte.
+- **`debian:trixie`, the tests' image**, moved to its build of 2026-11-23,
+  Debian 13.8, whose 78 packages include the C library at 2.41-12+deb13u5,
+  OpenSSL at 3.5.9-1~deb13u1 and zlib's security update. In it
+  `tests/sudo-rs.sh` passed 81 checks of 81, with sudo-rs 0.2.5-5+deb13u1,
+  and `tests/ssh.sh` 102 of 102, with OpenSSH 1:10.0p1-7+deb13u4.
+- Not run: on the Pi.
