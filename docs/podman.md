@@ -120,11 +120,12 @@ with Podman 5.4.2, netavark 1.14 and systemd 257, as each says.
 - **Every network has its gateway**, the subnet's first address, which
   Docker gave every network and Podman gives one only when it is not
   internal. Podman's Docker API then reports an internal network's gateway
-  as the string `<nil>`, and Traefik v3.8.0 and Dozzle v11.5.0, its agent
+  as the string `<nil>`, and Traefik v3.8.0 and Dozzle v11.6.0, its agent
   too, read that API with Docker's Go client, which parses every gateway as
   an address (`ParseAddr`): with one container on an internal network,
   Traefik built no route from a label, Dozzle stopped at start and its
-  agent listed nothing (observed). Homepage and Vector read it regardless.
+  agent listed nothing (observed at Dozzle v11.5.0, and v11.6.0 keeps its <!-- not a pin -->
+  moby client, v0.6.3). Homepage and Vector read it regardless.
   Made with its gateway, an internal network still gives its containers no
   default route, and netavark writes no rule for it (observed). The host
   step holds every network to its gateway, and the Pi's firewall drops what

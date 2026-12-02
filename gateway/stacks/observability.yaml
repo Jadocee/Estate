@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: docker.io/amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
+    image: docker.io/amir20/dozzle:v11.6.0@sha256:1c9b6b9f6b020482ad79059733b78105dd4e66e349fe451e00e140e20462fc8c
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -99,12 +99,16 @@ services:
       # tmpfs here means preferences last until a restart and the archive is
       # quiet, which is all a log viewer's preferences need. Dozzle counts any
       # mount here as persisted, and a start that finds it empty as a fresh
-      # install, which the dozzle.yml mounted into it rules out.
+      # install, which the dozzle.yml mounted into it rules out. From v11.6.0
+      # it also keeps an install ID here, which goes to Dozzle Cloud alone and
+      # only once a key links it (internal/cloud/install_id.go and client.go).
       - /data
     volumes:
-      # Comments only, and read-only. Every write to dozzle.yml is a setup
-      # route's, so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.5.0).
+      # Comments only, and read-only. Dozzle writes dozzle.yml from its setup
+      # routes and, from v11.6.0, at a fresh install's first start, to record
+      # the setup window. A /data holding this file is never a fresh install,
+      # so nothing Dozzle does fails for it (internal/web/setup.go and
+      # setup_agents.go at v11.6.0).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -128,7 +132,7 @@ services:
       traefik.http.services.dozzle.loadbalancer.server.port: "8080"
 
   vector:
-    image: docker.io/timberio/vector:0.62.0-alpine@sha256:149c77c09aabf16a3aa543abf9cea2e2152c1d9a7d4a45669fe7ad05f4ed8b27
+    image: docker.io/timberio/vector:0.63.0-alpine@sha256:de96ff111a4a060b655d75d0d2a3ced2e6d8c83399803b726e4800fc2a1dd343
     container_name: gw-vector
     restart: unless-stopped
     command: ["--config-dir", "/etc/vector"]
@@ -171,7 +175,7 @@ services:
     # images/uptime-kuma/Dockerfile builds from: move the two together. No
     # registry holds it, so it is never pulled. setup.sh's stack step and
     # make update build it, in seconds when nothing changed.
-    image: gw-uptime-kuma:2.5.12-slim-rootless
+    image: gw-uptime-kuma:2.5.13-slim-rootless
     build:
       context: ../images/uptime-kuma
     pull_policy: never

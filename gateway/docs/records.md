@@ -4269,3 +4269,70 @@ AGENTS.md, section 6, the row on Podman from Debian 13).
   automatically.
 - Not run: a real host's `make smoke`, and a host under one of the new
   floors, whose check is the one every floor has had since 2026-11-06.
+
+## 7ba. Five pins moved: what was run, 2026-12-02
+
+The owner asked to update everything. Five of the gateway's pins had a newer
+release: Dozzle v11.6.0, the hub here and the media VM's agent with it,
+Vector 0.63.0, Uptime Kuma 2.5.13, built here, adguardhome-sync v0.10.2, and
+a rebuild of Squid's 26.04 rock. Each was read in its notes and source, its
+citations moved, and run in the Podman test host: Debian 13 and rootful
+Podman 5.4.2 under systemd, the LAN's addresses on its loopback, and, since
+its cgroup has no pids controller, a test-only drop-in of `pids_limit = 0`
+in place of each service's limit (§5, the rows on each).
+
+- **Dozzle v11.6.0 beside v11.5.0**, the hub on this stack's networks with
+  the mounted `dozzle.yml`, and the agent on the media VM's definition with
+  the pair, each behind its own socket proxy. At both releases the two were
+  healthy, the agent connected, the setup window stayed shut, every setup
+  route refused a JSON request with 403, both hosts listed and read a
+  container, and neither logged a warning or an error. New at v11.6.0: a
+  form posted to `agent-cert` or `restart` is refused with 415, where v11.5.0
+  answered 403 (`requireJSON`). A container removed drops from both hosts'
+  lists, where v11.5.0 kept it as exited and asked each proxy for it once
+  more, answered 404. Hub and agent each write an install ID of 37 bytes to
+  their tmpfs `/data`, which goes to Dozzle Cloud alone and only once a key
+  links it (`internal/cloud/install_id.go` and `client.go`). Without the
+  mounted `dozzle.yml`, v11.6.0 opened the window and recorded its start in
+  a `dozzle.yml` of its own, kept across a restart, where v11.5.0 wrote
+  nothing: at both, the mount is what keeps the window shut. Read, not run:
+  the agent refuses the new `ScaleService` while actions are off
+  (`internal/container/agent/server.go`). The proxies saw the same calls at
+  both releases, `/system/df` refused.
+- **Vector 0.63.0**, on this tree's rendering of `vector.yaml` and, with a
+  test `LOG_REMOTE_URL`, `remote.yaml`, behind the socket proxy as
+  `core.yaml` runs it: `vector validate` passed at both releases, and 0.62.0,
+  0.63.0, 0.62.0 and 0.63.0 took over the access log's checkpoint in turn
+  while it grew five lines a second. Of 250 lines none was missing and none
+  archived twice, the key kept in all 250 here and blanked in all 250 sent
+  off-box. A line written twice a second apart was archived twice, and a
+  container's lines written while no Vector ran were not archived, the limit
+  §5 records for `docker_logs`. Neither release logged a warning.
+- **adguardhome-sync v0.10.2 beside v0.10.1**, between two AdGuard Home
+  1.0.0s, the standby's on its own certificate, each push judged by
+  `standby-sync.sh`'s own log check and compare: v0.10.1 sent the blocked
+  services' schedule on each of three passes over a standby already matching,
+  and v0.10.2 sent nothing over the same two. To a standby rebuilt from
+  nothing it sent all five settings the Pi holds, then nothing again. Each
+  pass was clean and left the standby matching the Pi, and a wrong standby
+  password failed the log check.
+- **Squid**, the tag's build of 2026-12-01 against the pin's, by their chisel
+  manifests: 75 packages each, Squid 7.7 in both, and four Ubuntu security
+  updates, to libdbi-perl, libsasl2-2, libsasl2-modules-db and libsqlite3-0.
+  `squid -k parse` read the rendered `gateway.conf` in each, exit 0 and the
+  same 110 lines.
+- **Uptime Kuma 2.5.13**, built here as `images/uptime-kuma` builds it, its
+  page's script now `index-BaiO5Z1x.js` and the build's checks passing, run
+  with the arguments `tools/quadlet.py` gives the service: 2.5.12 converged
+  from empty, the fixture's 50 monitors in 8 groups, Nametag's among them,
+  and the page, then 2.5.13 over its volume, where `--check` was clean and
+  the converge changed nothing. A monitor renamed with its interval doubled
+  and another deleted, through the UI's own events, were named by `--check`
+  (exit 1) and put back, after which `--check` and a second converge changed
+  nothing. `--push gateway-backup` exited 0 and its newest beat read up,
+  `OK`, a push for a job nothing declares exited 1, and `heartbeat.sh`'s read
+  of the newest row worked. The page served its script without jsDelivr,
+  plain, gzipped and in brotli, and the flag font itself. From an empty
+  volume 2.5.13 converged and checked clean, the volume taken over by uid
+  1000. 56 migrations at both, and no error or warning logged.
+- Not run: on the Pi, and the media VM's agent on the VM itself.
