@@ -302,6 +302,7 @@ matches the resolved address.
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
 │   ├── schedule.sh           rotation, pruning, nightly backup and its off-box copy, weekly drill, daily smoke, the dashboard's summaries, standby sync, heartbeat, geoblock list
+│   ├── log-prune.sh          the log archive's days past LOG_RETENTION_DAYS, by the day each names, daily
 │   ├── validate.sh           pre-flight checks: run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold

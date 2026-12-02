@@ -26,13 +26,12 @@ served="$(mktemp)"
 refused="$(mktemp)"
 trap 'rm -f "${log}" "${raw}" "${served}" "${refused}"' EXIT
 
-# The file, not the container's log. The image's entrypoint tails it into
-# Pebble, which reaches that log only with PEBBLE_VERBOSE set and prefixes every
-# line with a timestamp and "[squid]": shifting each field this report reads,
-# so a busy proxy would report no requests at all. A read that fails is said
-# so, rather than reported as "nothing used the proxy".
-if ! pm exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access.log > "${raw}" 2>&1; then
-  echo "Could not read /var/log/squid/access.log inside ${CONTAINER}:" >&2
+# The copy Squid keeps for this report (gateway.conf), not the container's log,
+# where Pebble puts a timestamp and "[squid]" before every line: shifting each
+# field this report reads, so a busy proxy would report no requests at all. A
+# read that fails is said so, rather than reported as "nothing used the proxy".
+if ! pm exec "${CONTAINER}" tail -n "${LINES}" /var/log/squid/access-report.log > "${raw}" 2>&1; then
+  echo "Could not read /var/log/squid/access-report.log inside ${CONTAINER}:" >&2
   sed 's/^/  /' "${raw}" >&2
   exit 1
 fi

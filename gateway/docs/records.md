@@ -4431,6 +4431,49 @@ routed segment's 53 must reach AdGuard. Run:
   `iot_forward`'s grant removed the IoT check failed. The three above failed
   again on the first fixture.
 
+**§7.27, Squid's repeated tails and the prune.** Squid now writes `cache.log`
+and its access log to stderr, and keeps a copy of the access log for
+`cache-report.sh` as `access-report.log` (§5, the row on Squid's logs). Vector
+files its lines by the journal's stamp, as every container's, and its parse of
+Squid's own stamps is gone. `gateway-log-prune` runs `log-prune.sh`, which
+removes a day directory once its name is more than `LOG_RETENTION_DAYS` days
+old, in `TZ`'s zone, and anything else by its mtime, as before. Run:
+- **The prune** on a scratch archive in Sydney's zone: 21 day directories,
+  today's and the 20 before, each last written just after the midnight ending
+  its day, the one of 18 days before written again as a repeat would write it,
+  and two others, one 20 days old and one new. At 14 days the old unit's `find`
+  kept 18: every day to 15 days before and the repeat's, which it would have
+  kept 14 days more. `log-prune.sh` kept 16, today's and the 14 days before it
+  and the new directory, and removed the repeat's day and the old one. A `DAYS`
+  of `1x` exited 2 and a missing archive 1, each saying why. Shellcheck was
+  clean.
+- **Squid as the gateway ran it**, in the pinned rock, Squid 7.7, under Docker
+  29.9.2 with `shutdown_lifetime 3 seconds`: Pebble's stop logged Pebble's lines
+  and none of Squid's, while `cache.log` in the stopped container ended with
+  Squid's stop lines, "Exiting normally" and the resource summary among them. A
+  request, Squid killed and restarted by Pebble, a second request and a stop:
+  the first request's line reached the container's log twice, the second's once,
+  and the stop lines never.
+- **Squid with its logs on stderr**, the same steps: each request's line reached
+  the container's log once, the copy held both, and at the stop Squid's lines
+  reached the log, "Exiting normally" and the resource summary once each. The
+  access log first went to stderr from Squid itself and then through its log
+  daemon, the same each way, and the daemon was kept. A copy in a directory the
+  image lacks stopped Squid: its log daemon could not open the file, and Squid
+  exited at its first write. The four tails a start leaves behind do not build
+  up: two seconds after a restart four ran as the gateway ran Squid, and eight
+  changed, and after three restarts four ran either way.
+- **The gateway's whole rendered `gateway.conf`**, from the fixture, in the same
+  rock with this stack's `no-new-privileges`, dropped `NET_RAW` and PID limit:
+  Squid started, a request was refused with 403 and logged once, still once
+  after Pebble's restart, the second request once, `cache-report.sh`'s read of
+  the copy found both, and the stop logged "Exiting normally" and the resource
+  summary. Its only warnings were the configuration's, at each parse: ranges
+  covered by wider ones, Via and `no_suid`.
+- **Vector 0.63.0's `validate`** passed the rendered `vector.yaml` without the
+  parse.
+- Not run: on the Pi, under Podman, or a Squid that failed by itself.
+
 ## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
 
 A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two

@@ -81,36 +81,14 @@ transforms:
     inputs:
       - container_once
     # The journal stamps each line as the container writes it, which files these
-    # by record time already, save one case: Squid's entrypoint
-    # (/usr/local/bin/entrypoint.sh) tails its logs into Pebble, and tail
-    # repeats the last ten lines of each at every start, under the time of the
-    # repeat. Access-log lines open with their own %ts.%03tu (logformat squid,
-    # src/cf.data.pre L5224 at SQUID_7_2) and cache.log lines with Squid's local
-    # time (debugLogTime, src/debug/debug.cc L1226-L1253), read in the TZ
-    # gw-squid shares with this container. Each is filed by it. A gw-squid line
-    # with neither, or with a local time in the hour that repeats when daylight
-    # saving ends, which chrono refuses, keeps the API's stamp, docker_logs's,
-    # and is marked gw_time_from: docker, but not reported: Pebble's own lines
-    # and Squid's unstamped ones, indented continuations among them, are part of
-    # normal running.
+    # by record time already. Squid's too: it writes its logs to stderr
+    # (squid/gateway.conf), so they reach the journal as they happen. Until
+    # 2026-12-02 the image's entrypoint tailed them in from files, repeating the
+    # last ten lines of each at every start, and each was filed by Squid's own
+    # stamp (AGENTS.md §7.27).
     source: |
       .gw_stream = string!(.container_name)
       .gw_host = "pi-gateway"
-      if .gw_stream == "gw-squid" {
-        line = string(.message) ?? ""
-        access, err = parse_regex(line, r'^\S+ \[squid\] +(?P<s>\d{1,10})\.(?P<ms>\d{3}) ')
-        if err == null {
-          .timestamp = from_unix_timestamp!(to_int!(access.s) * 1000 + to_int!(access.ms), unit: "milliseconds")
-        } else {
-          cache, err = parse_regex(line, r'^\S+ \[squid\] (?P<t>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?)[ |]')
-          recorded, err = parse_timestamp(cache.t, "%Y/%m/%d %H:%M:%S%.f", timezone: "local")
-          if err == null {
-            .timestamp = recorded
-          } else {
-            .gw_time_from = "docker"
-          }
-        }
-      }
 
 sinks:
   archive:

@@ -698,40 +698,47 @@ docs/records.md. The rest are AGENTS.md's.
     passed again, over 2.5.11's data and from empty (§7ae).~~ **Closed by
     decision**: see §5, the row on the scripts that drive Authentik's and Uptime
     Kuma's internals.
-27. **Partly closed: Squid's entrypoint repeats the end of its logs when
-    Pebble restarts Squid.** The
-    rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
-    `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
-    `cache.log`, and `tail` begins with the last ten lines of each. Every start
-    of the container, a restart of its unit, a host reboot and Pebble's
-    restart of a failed Squid among them, therefore puts up to ten access-log
-    and ten `cache.log` lines into Dozzle and the archive again. The lines
-    Squid writes while it stops reach Docker only through that repeat
+27. ~~**Squid's entrypoint repeats the end of its logs when Pebble restarts
+    Squid.** The rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into
+    Pebble with `tail --follow=name --retry` on `access.log`, `error.log`,
+    `store.log` and `cache.log`, and `tail` begins with the last ten lines of
+    each. Every start of the container, a restart of its unit, a host reboot and
+    Pebble's restart of a failed Squid among them, therefore puts up to ten
+    access-log and ten `cache.log` lines into Dozzle and the archive again. The
+    lines Squid writes while it stops reach Docker only through that repeat
     (observed). A recreated container, as `make render` and an image update
     make, starts with empty logs, because `/var/log/squid` is not a volume.
     `container_stream` files a repeated line by its own stamp (§5). One older
     than `LOG_RETENTION_DAYS`, as after Squid has been idle or stopped that
     long, therefore recreates the day directory `gateway-log-prune` removed,
-    holding only repeated lines. The prune goes by a directory's mtime, which
-    is then the repeat's, so it keeps that directory another
-    `LOG_RETENTION_DAYS` (observed). A line without a stamp keeps the time of
-    the repeat, so a start after midnight files it under the new day, marked
-    `gw_time_from: docker`: an indented continuation, the resource summary
-    Squid writes when it stops (`PrintRusage`, `src/tools.cc` L328-L342 at
-    `SQUID_7_2`), and a `cache.log` line stamped in the hour repeated when
-    daylight saving ends. `error.log` is written by nothing at that tag, and
-    `store.log` only with `cache_store_log`, which defaults to `none`, so their
-    tails stay silent. Ending the repeat means replacing the image's
-    entrypoint, and a `tail` started at the end would lose the stopping lines
-    instead. Pruning by the day a directory names, not its mtime, would remove
-    a recreated one at the next run. None of these is done. Under Podman each
-    start of the unit is a new container: Quadlet runs it with `--replace
-    --rm` and its stop removes it (Podman 5.4.2's generator, read on
-    2026-11-30), so a restart of the unit and a host reboot begin with empty
-    logs and repeat nothing. Only Pebble's restart of a failed Squid, inside a
-    container still running, repeats its tails. The lines Squid writes as it
-    stops are no longer repeated at the next start, as the container is gone,
-    and whether its `tail` passes them on before it ends was not run.
+    holding only repeated lines. The prune goes by a directory's mtime, which is
+    then the repeat's, so it keeps that directory another `LOG_RETENTION_DAYS`
+    (observed). A line without a stamp keeps the time of the repeat, so a start
+    after midnight files it under the new day, marked `gw_time_from: docker`: an
+    indented continuation, the resource summary Squid writes when it stops
+    (`PrintRusage`, `src/tools.cc` L328-L342 at `SQUID_7_2`), and a `cache.log`
+    line stamped in the hour repeated when daylight saving ends. `error.log` is
+    written by nothing at that tag, and `store.log` only with `cache_store_log`,
+    which defaults to `none`, so their tails stay silent. Ending the repeat
+    means replacing the image's entrypoint, and a `tail` started at the end
+    would lose the stopping lines instead. Pruning by the day a directory names,
+    not its mtime, would remove a recreated one at the next run. None of these
+    is done. Under Podman each start of the unit is a new container: Quadlet
+    runs it with `--replace --rm` and its stop removes it (Podman 5.4.2's
+    generator, read on 2026-11-30), so a restart of the unit and a host reboot
+    begin with empty logs and repeat nothing. Only Pebble's restart of a failed
+    Squid, inside a container still running, repeats its tails. The lines Squid
+    writes as it stops are no longer repeated at the next start, as the
+    container is gone, and whether its `tail` passes them on before it ends was
+    not run.~~ **Done** on 2026-12-02: Squid writes `cache.log` and its access
+    log to stderr, which Pebble passes on as each line is written, and keeps a
+    copy of the access log for `cache-report.sh` under a name no tail follows,
+    so the tails have nothing to repeat, and the lines Squid writes as it stops
+    reach the log (§5, the row on Squid's logs). Run, those lines were what this
+    item had left: as the gateway ran Squid, Pebble's stop ended the tails
+    before Squid wrote them, so under Podman they were lost. The prune goes by
+    the day a directory names, so a day a repeat recreated goes at the next run
+    (`log-prune.sh`). Both run on 2026-12-02 (§7bc).
 28. ~~**Homarr's sign-out ends Homarr's session and the outpost's, not
     Authentik's.** media/ sends it to
     `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends the
