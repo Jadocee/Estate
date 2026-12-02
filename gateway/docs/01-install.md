@@ -1594,14 +1594,17 @@ ahead of the code.
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
      unlike any existing one ignoring case, and a password, which Authentik's
-     password policy checks, enrols a second factor, and joins
-     `jellyfin-users`. Jellyfin knows the account as `sso-<username>`, so no
-     chosen name can land on a local Jellyfin account. Name none of those
-     `sso-` anything. The link is spent the moment it is opened, so it is
-     finished in one browser. Revoke an unused one under Directory,
-     Invitations. The account also passes forward auth on every route bound
-     to no group, which `make invite` names: `api.<domain>`,
-     `mediahub.<domain>` and the apps VM's seven. It never joins `personal`.
+     password policy checks, or Apple or Google where `.env` sets them up
+     ([Sign in with Apple or Google](#sign-in-with-apple-or-google)), enrols
+     a second factor, and joins `jellyfin-users`. Jellyfin knows the account
+     as `sso-<username>`, so no chosen name can land on a local Jellyfin
+     account. Name none of those `sso-` anything. Opening the link spends
+     nothing: it is spent when the person sends their details, just before
+     the account is written, so whoever finishes first gets the account.
+     Revoke an unused one under Directory, Invitations. The account also
+     passes forward auth on every route bound to no group, which
+     `make invite` names: `api.<domain>`, `mediahub.<domain>` and the apps
+     VM's seven. It never joins `personal`.
 
    The couple are given `personal` by hand, never by an invitation, since a
    link that granted it would open the finances to whoever held it: invite
@@ -1791,3 +1794,83 @@ ahead of the code.
    the stacks run without its tile. It holds no credential, so it shows no
    tool's own figures but that summary, which the host writes for it
    (docs/03-security.md).
+
+### Sign in with Apple or Google
+
+Either, both or neither. With one set up, the invitation's page offers
+**Continue with Apple** or **Continue with Google** above the username and
+password, and whoever joins that way signs in with it from then on, from the
+sign-in page's button. The invitation still decides: without one the page
+refuses, and an Apple or Google account alone admits nobody. Every sign-in
+still ends at the second factor. An account is found by the provider's own
+identifier for the person and never by a matching e-mail address, which
+would hand a member's account to whoever held that address at Apple or
+Google. `config/static/authentik/blueprints/sources.yaml` declares both from
+`.env`, and applies each only while all of its values are set.
+
+**Google**, in Google Cloud's console, in a project of the household's own,
+under Google Auth Platform:
+
+1. Branding: the app's name, as the household knows it, and your e-mail
+   address. Audience: External, and published In production. Data Access:
+   nothing beyond `openid`, `email` and `profile`, which Google does not
+   review.
+2. Clients: a client of the type Web application, whose one authorised
+   redirect URI is `https://auth.<domain>/source/oauth/callback/google/`. It
+   needs no JavaScript origin.
+3. Its client ID goes in `GOOGLE_CLIENT_ID` and its secret in
+   `GOOGLE_CLIENT_SECRET`.
+
+**Apple** needs a membership of the Apple Developer Program. In Certificates,
+Identifiers and Profiles:
+
+1. Identifiers: an App ID with Sign in with Apple, if the team has none. It
+   stands for no app: any bundle ID of reverse-DNS form will do.
+2. Identifiers: a Services ID, such as `<your domain reversed>.auth`, with
+   Sign in with Apple configured: its primary App ID the one above, and
+   under Website URLs `auth.<domain>` and
+   `https://auth.<domain>/source/oauth/callback/apple/`. Apple asks for no
+   file on the gateway to register the domain.
+3. Keys: a key with Sign in with Apple, for that App ID. Download its `.p8`
+   file, which Apple offers once, and note the key's ID.
+4. `APPLE_SERVICES_ID` is the Services ID's identifier, `APPLE_TEAM_ID` the
+   team's ID, shown under Membership, and `APPLE_KEY_ID` the key's ID.
+   `APPLE_PRIVATE_KEY` is the `.p8` file's lines between its BEGIN and END
+   lines joined into one, as `.env` holds one line a value:
+   `grep -v -- ----- AuthKey_<key ID>.p8 | tr -d '\n'` prints it.
+
+Then `make reload`. `make validate` holds each value to the form its provider
+gives it, Apple's key to a P-256 private key as every key for Sign in with
+Apple is, and refuses a provider with some of its values set and not all,
+which Authentik would otherwise leave off without a word. The reload restarts
+the worker with the values and applies `sources.yaml`. Authentik fetches a
+provider's published configuration and signing keys as it saves the source,
+from the worker, which is on `gw_edge` for that, so the apply needs Apple's
+and Google's sites to answer. While one does not, that apply fails, says so,
+and is made again by the next reload or `./scripts/authentik-blueprints.sh`.
+`make invite` then says the page offers them, and `make smoke` names a
+provider on in Authentik and not in `.env`, or the reverse, each day.
+
+Neither provider needs to reach the gateway, so `auth.<domain>` stays on the
+LAN and WireGuard. The person's browser carries the answer back: Google's in
+the address it returns to, Apple's in a form it posts there. Authentik then
+exchanges it for the person's identity itself, from the server, which is on
+`gw_edge` as before.
+
+Apple gives no name: it sends one only at the person's first sign-in to the
+Services ID, in a part of its answer Authentik 2026.8.7 does not read. The
+e-mail address it gives may be a relay at `privaterelay.appleid.com`, if the
+person chose to hide theirs. So the page asks every new member for a username
+and a name, whichever way they joined.
+
+A member who joined by password can link either provider later, from their
+own settings under Connected services, and then sign in either way. One who
+joined by Apple or Google has no password: their account's is empty, which
+matches nothing. To stop offering a provider, empty its values and
+`make reload`: the reload switches it off and never deletes it, so each
+member's link to it survives, and switching it on again restores their
+sign-in, as the sandbox showed (docs/records.md, §7bf). While it is off, a
+member who joined by it signs in with a passkey, if their second factor is
+one, which signs in alone. Before it goes, ask the others to enrol a passkey,
+or to set a password under their settings' Change password, or give them one
+under Directory, Users, Set password.

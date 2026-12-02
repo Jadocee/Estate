@@ -651,7 +651,7 @@ flowchart LR
   B -->|"gateway-admins or personal,<br/>and not a member"| NO(["access denied"])
   B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>a password, or Apple or Google,<br/>then the invitation taken,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
   HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's hosts<br/>and its OpenID clients"])
 ```
 
@@ -734,9 +734,10 @@ against 2026.8.6 and 2026.8.7 all thirty-two the blueprints now declare.
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
-one: a new account chooses its password under Authentik's password policy,
-enrols a second factor, and joins `jellyfin-users`, which Jellyfin and Homarr
-admit. Like every account, it also passes forward auth on `api.${DOMAIN}`,
+one: a new account chooses its password under Authentik's password policy, or
+joins by Apple or Google where `.env` sets them up (below), enrols a second
+factor, and joins `jellyfin-users`, which Jellyfin and Homarr admit. Like
+every account, it also passes forward auth on `api.${DOMAIN}`,
 `mediahub.${DOMAIN}` and the apps VM's seven hosts, which are bound to no
 group, and `make invite` names them. It never joins `personal`, which the
 couple's apps admit alone and an administrator gives by hand, so no link,
@@ -745,10 +746,34 @@ and unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`:
 the SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
 case, so a bare name could land on another member's account or on Jellyfin's
 local administrator. Tested: without an invitation, with an expired one, and
-with one already opened, the flow refused. A weak password was refused at the
-prompt. The link is spent when it is first opened, so a preview that fetched
-it would spend it, but the flow's page is a script that fetches nothing until
-a browser runs it, and no one outside the house can resolve its name.
+with one already used, the flow refused, and again on 2026.8.7 with Apple and
+Google offered (docs/records.md, §7bf). A weak password was refused at the
+prompt. The flow checks the invitation as it starts and takes it only once
+the person has sent their details, just before the account is written, so
+opening the link spends nothing: a preview that fetched it, even one that ran
+the page's script, would leave it whole. A provider's round trip leaves the
+flow and starts it again, and an invitation taken at the start would be gone
+by its return. No one outside the house can resolve the link's name anyway.
+
+**Sign in with Apple or Google** is optional, each provider on while `.env`
+holds all of its values (docs/01-install.md, Sign in with Apple or Google).
+It opens no other door. Joining by either still takes an invitation: the
+provider's sign-in arrives as a new start of `household-enrollment`, which
+the policy on the flow refuses without a valid invitation, before anything is
+shown or written, and `sources.yaml`'s mapping carries the invitation through
+the round trip from the page the person left. Once joined, an account is
+linked to the provider by the provider's own identifier for the person
+(`user_matching_mode: identifier`), never by e-mail address: matching by
+address would let whoever holds a member's address at Apple or Google, a
+recycled one among them, sign in as that member. A returning member's
+provider sign-in runs `household-source-authentication`: the same second
+factor as every sign-in, then the session. Opened directly, without a
+provider's sign-in behind it, that flow refuses. Authentik checks Google's
+answer by exchanging its code for the person's profile, and Apple's by the
+signature on its identity token, against the keys it fetched from Apple when
+it saved the source. Tested on 2026.8.7 with stand-ins for both providers:
+someone holding a member's address at the provider, with no invitation and
+then with a spent one, was refused and given no session.
 
 ## SSH on every host
 

@@ -7,9 +7,10 @@
 #
 # The name only labels the invitation in Authentik's list, under Directory,
 # Invitations, which is also where one is revoked. The person chooses their
-# own username. Whoever opens the link first gets the account, so send it
-# privately. It opens from the LAN or over WireGuard only, like every name in
-# DOMAIN: someone away from home needs a WireGuard peer before they can use it.
+# own username. Whoever finishes joining with the link first gets the
+# account, so send it privately. It opens from the LAN or over WireGuard only,
+# like every name in DOMAIN: someone away from home needs a WireGuard peer
+# before they can use it.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -97,6 +98,12 @@ print(" ".join(sorted(p["external_host"].replace("https://", "") for p in fa.val
 ' 2>/dev/null)"
 
 IFS='|' read -r token name expires <<<"${result}"
+# The providers sources.yaml applies with this .env, whose buttons the link's
+# page shows beside a username and password.
+providers=()
+[[ -n "${APPLE_SERVICES_ID:-}" && -n "${APPLE_TEAM_ID:-}" && -n "${APPLE_KEY_ID:-}" &&
+   -n "${APPLE_PRIVATE_KEY:-}" ]] && providers+=(Apple)
+[[ -n "${GOOGLE_CLIENT_ID:-}" && -n "${GOOGLE_CLIENT_SECRET:-}" ]] && providers+=(Google)
 cat <<DONE
 Invitation ${name}, for one use, until ${expires}:
 
@@ -108,3 +115,12 @@ every route whose application is bound to no group: ${open_routes:-each route on
 It is never in personal, which the couple's apps admit alone: that is given by
 hand in Authentik, under Directory, Groups, personal.
 DONE
+if [[ ${#providers[@]} -eq 2 ]]; then
+  offered="Apple and Google" pick=either any="Apple or Google"
+elif [[ ${#providers[@]} -eq 1 ]]; then
+  offered="${providers[0]}" pick=it any="${providers[0]}"
+fi
+if [[ ${#providers[@]} -gt 0 ]]; then
+  printf '\nThe page also offers Sign in with %s, so the person may join with %s in place of a password and sign in with it from then on. The invitation still decides: no %s account admits anyone without one.\n' \
+    "${offered}" "${pick}" "${any}" | fmt -w 80
+fi
