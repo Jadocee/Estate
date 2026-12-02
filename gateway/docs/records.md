@@ -4270,7 +4270,7 @@ AGENTS.md, section 6, the row on Podman from Debian 13).
 - Not run: a real host's `make smoke`, and a host under one of the new
   floors, whose check is the one every floor has had since 2026-11-06.
 
-## 7ba. Five pins moved: what was run, 2026-12-02
+## 7ba. Five pins moved, and Uptime Kuma's long waits: what was run, 2026-12-02
 
 The owner asked to update everything. Five of the gateway's pins had a newer
 release: Dozzle v11.6.0, the hub here and the media VM's agent with it,
@@ -4335,4 +4335,16 @@ in place of each service's limit (§5, the rows on each).
   plain, gzipped and in brotli, and the flag font itself. From an empty
   volume 2.5.13 converged and checked clean, the volume taken over by uid
   1000. 56 migrations at both, and no error or warning logged.
+- **Found: Kuma waits past 24.8 days.** Reading `server/model/monitor.js`
+  for its moved lines showed that its `setTimeout` is `unlimited-timeout`'s,
+  as it has been since 2.5.0 (#7607), and not Node's, which fires at once
+  past 2,147,483,647 ms. In 2.5.13's image, Node's timer fired at once at
+  that length and Kuma's had not after three seconds. In a running Kuma, a
+  push monitor of 2,150,000 seconds logged no beat in 82 seconds while one of
+  60 seconds went down on time. So the reason given on 2026-11-06 for reading
+  each off-box copy back twice a month, that Kuma would check a longer wait
+  without pause, was wrong from the start. The schedule stays, so a copy
+  gone bad shows within a fortnight, and `validate.sh` no longer refuses a
+  monitor that would wait longer (the estate's AGENTS.md, section 6, the row
+  on reading each copy back).
 - Not run: on the Pi, and the media VM's agent on the VM itself.
