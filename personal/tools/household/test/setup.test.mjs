@@ -8,12 +8,12 @@
 // fake of Up's API that both partners' tokens see it in: money each moves in
 // from an account of their own, purchases by either, and the starting
 // balances. The partners' own accounts in Actual are made as its OpenID
-// sign-in makes them (accounts/openid.ts at 26.11.0), there being no
+// sign-in makes them (accounts/openid.ts at 26.12.0), there being no
 // Authentik here. The steps run in order and build on each other. Each check
 // that guards something is also made to fail here, on purpose.
 //
 //   npm test                                     from src/, with node
-//   HOUSEHOLD_TEST_IMAGE=personal-household:26.11.0 npm test
+//   HOUSEHOLD_TEST_IMAGE=personal-household:26.12.0 npm test
 //                                                in the built image
 
 import { after, before, test } from 'node:test';

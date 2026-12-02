@@ -216,7 +216,7 @@ for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescape
     if env.get(k) and not re.fullmatch(r"[0-9a-f]{32,}", env[k]):
         fail(f"{k} is not 32 or more lowercase hex characters, the form setup.sh generates{why}")
 # Nametag refuses to start with a session key under 32 characters or a cron
-# secret under 16 (lib/env.ts at 0.68.0).
+# secret under 16 (lib/env.ts at 0.69.0).
 for k, least in (("GHOSTFOLIO_ACCESS_TOKEN_SALT", 32), ("GHOSTFOLIO_JWT_SECRET", 32), ("MONICA_HASH_SALT", 16),
                  ("MONICA_DB_PASSWORD", 16), ("MONICA_DB_ROOT_PASSWORD", 16), ("NAMETAG_AUTH_SECRET", 32),
                  ("NAMETAG_CRON_SECRET", 16)):
@@ -316,7 +316,7 @@ if sender and not re.fullmatch(r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", sende
 
 # --- Nametag's mail -------------------------------------------------------------
 # Nametag will not start with any of a port, an account or a password and no
-# host (lib/env.ts at 0.68.0), so without a host all three stay empty. With
+# host (lib/env.ts at 0.69.0), so without a host all three stay empty. With
 # one, it sends by nodemailer: TLS from the first byte when secure, else
 # STARTTLS, which SMTP_REQUIRE_TLS makes it insist on. The firewall lets it
 # reach 465 and 587 on the internet alone.
@@ -357,7 +357,7 @@ if mirror == "true":
              " mirror signs in with (docs/06-household.md, section 3)")
     if not env.get("ALERT_URL"):
         note("HOUSEHOLD_MIRROR is true and ALERT_URL is empty: a mirror that fails, or IOU accounts that disagree, tell no one")
-# Actual makes every session token a UUID (account-db at 26.11.0, as 26.9.0).
+# Actual makes every session token a UUID (accounts/openid.ts at 26.12.0).
 if h("TOKEN") and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", h("TOKEN")):
     fail("HOUSEHOLD_TOKEN is not a session token, which Actual makes a UUID: empty it, and make household makes the job's"
          " own (docs/06-household.md, section 3)")
@@ -1918,7 +1918,7 @@ for app in ("monica", "monica-scheduler"):
                                " firewall drops, then pass unchecked with an error logged"),
     }
 # Nametag signs in through Authentik alone, and reaches nothing on the
-# internet but its mail (lib/env.ts and lib/auth.ts at 0.68.0).
+# internet but its mail (lib/env.ts and lib/auth.ts at 0.69.0).
 PINS["nametag"] = {
     "NEXTAUTH_URL": (f"https://circle.{domain}", "its sign-in would return to an address the route does not serve"),
     "OIDC_ISSUER_URL": (f"https://auth.{domain}/application/o/nametag/",

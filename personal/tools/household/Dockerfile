@@ -3,13 +3,13 @@
 #
 # Node 26 on Alpine, an LTS line from 2026-10-28, held there
 # (scripts/check-tags.sh, HELD): the job is built and tested on it, and
-# @actual-app/api 26.11.0 and better-sqlite3 13 beneath it ask for 22 or
+# @actual-app/api 26.12.0 and better-sqlite3 13 beneath it ask for 22 or
 # later. better-sqlite3, the one native module, carries its prebuilt binary
 # for musl in the package npm fetches, built against Node-API 10 and so
 # loaded by any Node that offers it: the build reaches npm's registry alone
 # and the image carries no compiler. The tag is pinned to a release, as
 # every image in the stack is (AGENTS.md section 6).
-FROM docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM docker.io/library/node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 
 WORKDIR /app
 ENV NODE_ENV=production

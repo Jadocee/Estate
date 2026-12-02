@@ -82,14 +82,24 @@ alone, from its first start (AGENTS.md section 5): the first account to sign
 in owns the server and can open every budget on it. Anyone else Authentik
 admits is made an ordinary user at their first sign-in, and sees the budgets
 shared with them. Sessions never expire, which the household job's token
-relies on. From 26.11.0 signing out of the interface ends that one session on
-the server, as `/account/logout` ends any whose token it is given, and
-disabling a user in Actual's **User Directory** ends all of theirs. Nothing
-else short of deleting the user or switching the login method does (read in
-`account-db` and `app-account` at 26.11.0, and the upgrade's run in AGENTS.md
-section 8). Its default listen address, `::`, makes it log that it listens and
-exit on a kernel without IPv6, so `ACTUAL_HOSTNAME` is `0.0.0.0`. Its
-healthcheck asks `/health` for `UP`. Actual offers bank sync through providers
+relies on. Signing out of the interface ends that one session on the server,
+as `/account/logout` ends any whose token it is given, and disabling a user
+in Actual's **User Directory** ends all of theirs. Nothing else short of
+deleting the user or switching the login method does (read in `account-db`,
+`app-account` and `services/user-service.ts` at 26.12.0, and the upgrades'
+runs in AGENTS.md section 8). Each user can also make an API key under
+**Security** in the settings, for budgets they can open: a script holding
+it lists, downloads and syncs those budgets alone, and reaches a bank only
+through a connection set up for them, which no budget here has. Actual
+keeps only its SHA-256, drops it once its user can open none of them or the
+login method is switched, and refuses it while its user is disabled. A key
+is made only from a session, and every request from off this VM still
+crosses the Pi's forward auth, so it is no way round Authentik
+(`app-api-keys.ts`, `services/user-service.ts` and
+`validate-budget-session.ts` at 26.12.0, read and run). It listens on
+`ACTUAL_HOSTNAME`, `0.0.0.0`: before 26.12.0 its default, `::`, made it log
+that it listened and exit on a kernel without IPv6. Its healthcheck asks
+`/health` for `UP`. Actual offers bank sync through providers
 on the internet, which its network does not reach, and none serves an
 Australian bank: statements are imported as files, OFX or QFX where the bank
 offers them (docs/06-household.md, section 4). Its interface asks GitHub, from
@@ -282,7 +292,7 @@ minutes.
 
 **Nametag.** The people in each partner's life: who each is, how they know
 one another, the groups they belong to, the dates worth remembering and a
-reminder before each, by mail. Upstream's 0.68.0 image, run as the stack's
+reminder before each, by mail. Upstream's 0.69.0 image, run as the stack's
 account on a read-only root with no capability, its entrypoint migrating the
 database and seeding the relationship types at each start, after which its
 health at `/api/health` answers 200 only while the database does. Sign-in is
@@ -302,7 +312,7 @@ reminder waits, unsent and not lost. On 587 it insists on STARTTLS. Each
 partner can also point it at a server of their own, for CardDAV, a webhook,
 ntfy, a browser's push service or a photo by its URL, private addresses
 included, as upstream means a self-hosted install to
-(`lib/net/url-validation.ts` at 0.68.0). Here none of those works: the
+(`lib/net/url-validation.ts` at 0.69.0). Here none of those works: the
 firewall holds Nametag to the Pi's 443, where every route but Authentik's
 asks for a session it does not hold, and to public 465 and 587, so set each
 reminder to mail. `personal-circle.timer`, daily at 07:45 in `TZ`, makes its

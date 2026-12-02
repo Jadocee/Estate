@@ -2495,3 +2495,128 @@ every run.
   Not run: the units under the account's own Podman on the VM, a sign-in
   through Authentik, whose client was never applied (the gateway's
   docs/gaps.md, item 35), mail, and `make smoke` on the VM.
+- **Nametag 0.69.0, on 2026-12-02**, run in this container against
+  Postgres 18.7 with the settings `stacks/circle.yaml` gives them, under
+  Docker in place of the account's Podman (docs/decisions.md, the rows on
+  Nametag):
+  - 0.68.0 from an empty database: 35 of 35 migrations, healthy in 16
+    seconds. 0.69.0 over that database: its one new migration applied, 36
+    in all, `carddav_pending_imports.ignoredAt` there, healthy in 3 seconds.
+    Stopped in 0.17 s, exit 0, then started again over its data: healthy in
+    4 seconds, no migration pending. 0.69.0 from an empty database: 36
+    migrations, healthy in 4 seconds.
+  - At each version: `/api/health` reported its database connected,
+    `/api/auth/providers` listed `oidc` alone, named Authentik, and
+    `/api/auth/available-providers` gave password sign-in off. A password
+    sign-up and a reset answered 403. The scheduled calls answered 401
+    without the secret and with a wrong one, and 200 with it, with nothing
+    to do. The new route to set aside an import answered 401 to a request
+    with no session, where 0.68.0, which lacks it, answered 404.
+  - Its log held a warning for each refused request and one that no Redis
+    is set, and nothing else.
+  Not run: what the record above did not run.
+- **Actual 26.12.0, on 2026-12-02**, with the household job's API, its lock
+  and its image, and Node from 26.13.1 to 26.14.0, run in this container
+  under Docker 29.9.2 in place of the account's Podman:
+  - Read: the notes of 26.12.0, of 2026-12-01 and the only release since
+    26.11.0, the server's, `@actual-app/core`'s and the API's source at both
+    tags, and Node 26.14.0's notes, a minor LTS release with no security
+    fix. The server adds API keys for single budgets and its first two
+    migrations of its own database since 26.4.0, three tables for them. A
+    budget gains one migration. Sync refuses a message stamped more than
+    five minutes ahead. The server falls back to `0.0.0.0` where `::`
+    fails, and the API's `deleteTransaction` now waits for its write, as
+    `updateTransaction` has since 26.11.0 (#9307, #9602). The import's
+    matching, `validate-user.ts`, `accounts/openid.ts`, `app-admin.js` and
+    the rate limit are 26.11.0's, and the rules gain only a date range and
+    leave a completed schedule's rule out of new transactions.
+  - The lock, moved as docs/06-household.md, section 9, says, on Node
+    26.14.0: `@actual-app/api` and `@actual-app/core` to 26.12.0 and
+    lru-cache from 11.5.3 to 11.5.4, inside its range, and
+    `@sqlite.org/sqlite-wasm` 3.54.1-build1 added, which core declares for
+    the browser and the API's Node bundle never names. 35 packages in all,
+    each from registry.npmjs.org with a sha512 integrity.
+  - The harness from source on Node 26.14.0 against actual-server 26.12.0:
+    63 of 63 in 114 s, `npm ci` leaving the lock as it was.
+  - The image, from a copy of the Dockerfile differing only in its `npm ci`
+    line, which read that run's npm cache, `--offline`, with no network:
+    built in 15 s, Node v26.14.0 with npm 11.21.3 on Alpine 3.24.4, 32
+    entries in `node_modules`, `better-sqlite3` loading its prebuilt
+    binary, SQLite 3.54.1, no compiler and no npm cache. As 2000, read-only,
+    with no capability, the job answered with its usage and `up-fetch`
+    refused for want of tokens.
+  - The harness through the image first failed 3 of 63: the job there
+    shares the server's network namespace, so its requests count against
+    that namespace's loopback, an address the harness's wait for Actual's
+    limit of 500 requests a minute did not watch, and it ran out. The wait
+    now asks the server's own container too (`test/household.test.mjs`,
+    `headroom()`), and the run then passed 63 of 63 in 132 s.
+  - P4 (docs/06-household.md, section 7) is now a step of the harness:
+    against 26.12.0 the API's edit of a split's line changed that line and
+    that field alone, its transfer kept, and its edit and its deletion had
+    each written when they answered. The step that waited for the API's
+    edit no longer waits. With it, and with `src/actual.js`'s comment
+    corrected, the tree as committed: 64 of 64 from source in 108 s, and
+    64 of 64 in 135 s through its image rebuilt, `/app` the tree's 18
+    files, file for file.
+  - The upgrade in place, as on 2026-11-03, from the stack's settings:
+    actual-server as 2000:2000, read-only, with every capability dropped,
+    against a stand-in OpenID provider. Under 26.11.0 from an empty `/data`
+    alice signed in as owner and administrator, bob and `actual-bot` as
+    ordinary users, and alice made a budget through the 26.11.0 API, which
+    the bot could not see until she granted it access, then wrote to.
+    26.12.0 over that `/data`: healthy in 1.6 s, its two migrations applied
+    and the rest of `.migrate` kept, and OpenID alone in `needs-bootstrap`.
+    The three sessions were valid with their roles, a request with no token
+    answered 401, a password sign-in and `/account/bootstrap` were refused,
+    and a new sign-in made an ordinary user. The bot wrote through the
+    26.12.0 API to its 26.11.0 copy, and its token stayed valid after that
+    API's `shutdown`. Alice's account read the bot's rows from a fresh copy,
+    and bob's, not granted, saw no budget.
+  - The API keys, over that data: bob's request for one to alice's budget
+    was refused, 403. Alice's was made, 201, and stored as its SHA-256
+    alone. It listed that budget and nothing else, and the users, another
+    key and who may open the budget each answered 401. A key the bot made
+    for the budget it had been granted was refused once alice took the
+    access away, and stayed refused when she gave it back. Alice's own,
+    revoked, answered 401. No session's token and no key was in the
+    server's log.
+  - Back to 26.11.0 over that data: it refused to start, exit 1,
+    `Missing migration file: 1793059200000-create-api-keys.js`. With the
+    three tables dropped and the two entries taken out of `.migrate`, as
+    root and in place, as docs/06-household.md, section 9, now says: the
+    files kept their owner and mode, 26.11.0 started with its 8
+    migrations, and 26.12.0 after it applied both again, 10.
+  - The listen address, `ACTUAL_HOSTNAME` unset, on this kernel without
+    IPv6: 26.11.0 logged `Listening on :::5008...` and exited 0, and
+    26.12.0 logged `Listening on 0.0.0.0:5008...`, healthy in 1.6 s.
+  Not run: the job through Podman against a running stack, the image built
+  on the VM from npm's registry, the P4 step against an older release, and
+  a disabled user's key and a switched login method, which were read.
+
+- **MariaDB's and Monica's images rebuilt under their tags, on
+  2026-12-02**, run in this container on Docker 29.9.2 with the stack's
+  flags, each removed afterwards. MariaDB 12.3.4's image was rebuilt for
+  Ubuntu 24.04's security updates: the C library and `libc-bin` from
+  2.39-0ubuntu8.9 to 8.12, OpenSSL and `libssl3t64` from
+  3.0.13-0ubuntu3.16 to 3.17, `libsystemd0` and `libudev1` from
+  255.4-1ubuntu8.18 to 8.19, rsync from 3.2.7-1ubuntu1.5 to
+  3.2.8-0ubuntu0.24.04.1, `libdbi-perl` and the CA certificates. It is
+  12.3.4-MariaDB-ubu2404 still, with `gosu` 1.20 and the same
+  `docker-entrypoint.sh`. Monica's index changed its riscv64 image and that
+  image's attestation alone: its amd64 image, `sha256:2b3e92707370...`, and
+  its arm64 one are those it named before, so `/var/www/html` is file for
+  file the same.
+  - The previous digests from empty: the database healthy after 7 seconds
+    and Monica after 6, its 276 migrations applied and none pending,
+    `/login` answering 200 and `/` 302 to `/register`, no `X-Powered-By`, a
+    PHP file in the uploads refused, 403, every process `www-data` and the
+    database 2000. The database stopped in 0.28 seconds, exit 0.
+  - The new digests over that data: the database healthy after 3 seconds,
+    "MariaDB upgrade not required", and Monica after 3, with the same
+    answers, the data directory still owned by 2000:2000 and the storage
+    by `www-data`.
+  - The new digests from empty: healthy after 5 and 6 seconds, with the
+    same answers. The one line at error in Monica's log was Apache's
+    refusal of the uploads' PHP file, AH01630.
+  Not run: on this VM, with an account signed in, or the scheduler.
