@@ -5,7 +5,7 @@ whole before any change. It is current, and kept as the briefing is: a change to
 behaviour a row describes updates that row in the same commit, and a decision
 reverted is a row rewritten with the reason, never one deleted. Section numbers
 are the briefing's: §5 docs/decisions.md, §7 docs/gaps.md, §8
-docs/failure-modes.md and §7a to §7w docs/records.md. The rest are AGENTS.md's.
+docs/failure-modes.md and §7a onwards docs/records.md. The rest are AGENTS.md's.
 
 | Decision | Rationale | What a naive change would break |
 |---|---|---|
