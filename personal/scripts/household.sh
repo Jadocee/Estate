@@ -256,25 +256,7 @@ sys.exit(4 if failed else 0)
 PY
   # 4: the account and its session hold, and a budget does not.
   if (( new )) && (( rc == 0 || rc == 4 )); then
-    if PUT_VALUE="${HOUSEHOLD_TOKEN}" python3 -I - "${ROOT}/.env" <<'PUT'
-import os, re, sys
-path = sys.argv[1]
-st = os.stat(path)
-line = "HOUSEHOLD_TOKEN=" + os.environ["PUT_VALUE"]
-with open(path, encoding="utf-8") as fh:
-    text = fh.read()
-text, n = re.subn(r"(?m)^HOUSEHOLD_TOKEN=.*$", lambda m: line, text, count=1)
-if not n:
-    text = text.rstrip("\n") + "\n" + line + "\n"
-part = "%s.%d.tmp" % (path, os.getpid())
-fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w", encoding="utf-8") as fh:
-    fh.write(text)
-os.chown(part, st.st_uid, st.st_gid)
-os.chmod(part, st.st_mode & 0o7777)
-os.replace(part, path)
-PUT
-    then
+    if env_put "${ROOT}/.env" HOUSEHOLD_TOKEN "${HOUSEHOLD_TOKEN}"; then
       say SET "wrote the job's session token to .env as HOUSEHOLD_TOKEN"
     else
       say FAIL "could not write HOUSEHOLD_TOKEN to .env, so the next run makes the job another session"
