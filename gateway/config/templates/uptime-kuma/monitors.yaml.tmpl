@@ -69,6 +69,7 @@ unmonitored:
   # block requires: VM_PERSONAL_HOST
   ghostfolio-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   inbox-zero-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  nametag-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
 
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
@@ -364,6 +365,12 @@ monitors:
     profile: inbox
     url: http://${VM_PERSONAL_HOST}:8484/api/health
     routers: [inbox-zero]
+  nametag:
+    name: Nametag
+    group: personal
+    profile: circle
+    url: http://${VM_PERSONAL_HOST}:8585/api/health
+    routers: [nametag]
 
   # end block
   # The Renovate VM serves nothing, so its SSH is what is asked: it answers

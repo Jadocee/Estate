@@ -78,6 +78,37 @@ need() { command -v "$1" >/dev/null 2>&1; }
 # must be no `|| echo` fallback here: that was the defect described above.
 http() { curl -sS -o /dev/null -w '%{http_code}' --max-time "$1" "${@:2}" 2>/dev/null; }
 
+# Asks HOST, pinned to the Pi, each "METHOD PATH" after the first five
+# arguments, and passes when Traefik answered every one itself, 418 from the
+# refusal ROUTER on chain-internal, ahead of APP's own route. WHAT names what
+# is refused, and SIGNED_IN what a signed-in session would reach without it.
+#   refused_probes HOST ROUTER APP WHAT SIGNED_IN "METHOD PATH"...
+refused_probes() {
+  local host="$1" router="$2" app="$3" what="$4" signed_in="$5" probe method path code why asked=0
+  local -a pin=(--resolve "${host}:443:${PI_LAN_IP}") args wrong=()
+  shift 5
+  for probe in "$@"; do
+    read -r method path <<<"${probe}"
+    args=(-X "${method}")
+    [[ "${method}" == POST ]] && args+=(-H 'Content-Type: application/json' -d '{}')
+    code="$(http 8 -k "${pin[@]}" "${args[@]}" "https://${host}${path}")"
+    asked=$((asked + 1))
+    [[ "${code}" == 418 ]] || wrong+=("${method} ${path} -> ${code}")
+  done
+  if (( ${#wrong[@]} == 0 )); then
+    pass "Traefik refuses ${what} at ${host} (418, ${asked} asked from ${PI_LAN_IP})"
+    return 0
+  fi
+  case "${wrong[0]##* }" in
+    000) why="nothing answered on ${PI_LAN_IP}:443" ;;
+    404) why="no router matched, neither ${router} nor ${app}'s route is loaded" ;;
+    403) why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
+    302) why="forward auth answered instead: ${router} is not loaded, so ${signed_in}" ;;
+    *)   why="not Traefik's 418: ${router} is not loaded, or not ahead of ${app}'s route" ;;
+  esac
+  bad "${host} answered ${wrong[*]}: ${why}"
+}
+
 # Asks SERVER for NAME's A record, in this shell, leaving the first address in
 # the answer in dns_addr and the reply's own status in dns_status: NOERROR,
 # NXDOMAIN, SERVFAIL, REFUSED and so on, or "no reply". Only NOERROR and
@@ -838,29 +869,9 @@ fi
 if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
   skip "Ghostfolio's refused token sign-in: VM_PERSONAL_HOST is empty, so no personal route is rendered"
 elif need curl; then
-  gf_pin=(--resolve "wealth.${DOMAIN}:443:${PI_LAN_IP}")
-  gf_asked=0
-  gf_wrong=()
-  for gf_probe in "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous"; do
-    read -r gf_method gf_path <<<"${gf_probe}"
-    gf_args=(-X "${gf_method}")
-    [[ "${gf_method}" == POST ]] && gf_args+=(-H 'Content-Type: application/json' -d '{}')
-    code="$(http 8 -k "${gf_pin[@]}" "${gf_args[@]}" "https://wealth.${DOMAIN}${gf_path}")"
-    gf_asked=$((gf_asked + 1))
-    [[ "${code}" == 418 ]] || gf_wrong+=("${gf_method} ${gf_path} -> ${code}")
-  done
-  if (( ${#gf_wrong[@]} == 0 )); then
-    pass "Traefik refuses Ghostfolio's token sign-in at wealth.${DOMAIN} (418, ${gf_asked} asked from ${PI_LAN_IP})"
-  else
-    case "${gf_wrong[0]##* }" in
-      000) gf_why="nothing answered on ${PI_LAN_IP}:443" ;;
-      404) gf_why="no router matched, neither ghostfolio-refused nor Ghostfolio's route is loaded" ;;
-      403) gf_why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
-      302) gf_why="forward auth answered instead: ghostfolio-refused is not loaded, so a signed-in household member can sign in as any account whose token they hold" ;;
-      *)   gf_why="not Traefik's 418: ghostfolio-refused is not loaded, or not ahead of Ghostfolio's route" ;;
-    esac
-    bad "wealth.${DOMAIN} answered ${gf_wrong[*]}: ${gf_why}"
-  fi
+  refused_probes "wealth.${DOMAIN}" ghostfolio-refused Ghostfolio "Ghostfolio's token sign-in" \
+    "a signed-in household member can sign in as any account whose token they hold" \
+    "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous"
 fi
 
 # Inbox Zero's webhooks and scheduled calls are the personal VM's relay's,
@@ -871,29 +882,24 @@ fi
 if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
   skip "Inbox Zero's refused webhooks: VM_PERSONAL_HOST is empty, so no personal route is rendered"
 elif need curl; then
-  iz_pin=(--resolve "inbox.${DOMAIN}:443:${PI_LAN_IP}")
-  iz_asked=0
-  iz_wrong=()
-  for iz_probe in "POST /api/google/webhook" "POST /API/Google/Webhook" "GET /api/cron/scheduled-actions" "GET /api/watch/all"; do
-    read -r iz_method iz_path <<<"${iz_probe}"
-    iz_args=(-X "${iz_method}")
-    [[ "${iz_method}" == POST ]] && iz_args+=(-H 'Content-Type: application/json' -d '{}')
-    code="$(http 8 -k "${iz_pin[@]}" "${iz_args[@]}" "https://inbox.${DOMAIN}${iz_path}")"
-    iz_asked=$((iz_asked + 1))
-    [[ "${code}" == 418 ]] || iz_wrong+=("${iz_method} ${iz_path} -> ${code}")
-  done
-  if (( ${#iz_wrong[@]} == 0 )); then
-    pass "Traefik refuses Inbox Zero's webhooks and scheduled calls at inbox.${DOMAIN} (418, ${iz_asked} asked from ${PI_LAN_IP})"
-  else
-    case "${iz_wrong[0]##* }" in
-      000) iz_why="nothing answered on ${PI_LAN_IP}:443" ;;
-      404) iz_why="no router matched, neither inbox-zero-refused nor Inbox Zero's route is loaded" ;;
-      403) iz_why="chain-internal refused the Pi's own address: lan-only no longer admits ${PI_LAN_IP}" ;;
-      302) iz_why="forward auth answered instead: inbox-zero-refused is not loaded, so a signed-in session reaches what only the relay should call" ;;
-      *)   iz_why="not Traefik's 418: inbox-zero-refused is not loaded, or not ahead of Inbox Zero's route" ;;
-    esac
-    bad "inbox.${DOMAIN} answered ${iz_wrong[*]}: ${iz_why}"
-  fi
+  refused_probes "inbox.${DOMAIN}" inbox-zero-refused "Inbox Zero" "Inbox Zero's webhooks and scheduled calls" \
+    "a signed-in session reaches what only the relay should call" \
+    "POST /api/google/webhook" "POST /API/Google/Webhook" "GET /api/cron/scheduled-actions" "GET /api/watch/all"
+fi
+
+# Nametag's scheduled calls are the personal VM's timer's, made inside its
+# container, never through here, and the native apps' and password sign-ins
+# are off there: Traefik answers each itself, 418 from nametag-refused on
+# chain-internal (config/templates/traefik/dynamic/personal.yaml.tmpl). The
+# probes carry no session, so were the refusal gone, forward auth would stop
+# them before Nametag.
+if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
+  skip "Nametag's refused routes: VM_PERSONAL_HOST is empty, so no personal route is rendered"
+elif need curl; then
+  refused_probes "circle.${DOMAIN}" nametag-refused Nametag "Nametag's scheduled calls and unused sign-ins" \
+    "a signed-in session reaches what only the VM's timer should call" \
+    "GET /api/cron/send-reminders" "GET /API/Cron/Purge-Deleted" "DELETE /api/dev/clear-rate-limits" \
+    "POST /api/auth/native/login" "POST /api/auth/register"
 fi
 
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then

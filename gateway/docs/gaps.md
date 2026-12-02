@@ -850,7 +850,10 @@ docs/records.md. The rest are AGENTS.md's.
     state built from the declaration, and by `make validate`, never by an apply.
     The two mappings' expressions, `request.user.attributes` and
     `ak_is_group_member`, were read against 2026.8.3's source, not run, nor was
-    the live read that now lists `personal`. The first `make reload` on the Pi
+    the live read that now lists `personal`. Nametag's client, from 2026-12-02,
+    is the same: the conditions that skip it with an empty secret were read in
+    2026.8.7's source and judged by `authentik-blueprints.sh`, never applied.
+    The first `make reload` on the Pi
     is therefore the first apply: run `make smoke` after it. Four things stay by
     hand and are named in PLAN.md §0, step 12. One is deleting the orphan
     `Apps VM` provider, which serves nothing once the outpost list is replaced,

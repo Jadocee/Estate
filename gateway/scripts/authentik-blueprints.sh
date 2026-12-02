@@ -17,7 +17,9 @@
 # lands in sits under gateway-admins, and no other group under personal,
 # whatever the blueprints say. Each OpenID client by its provider's name, its
 # secret compared by hash, and no OpenID provider the blueprints do not
-# declare. Jellyfin's profile scope compared by hash, judged to be the only
+# declare. An entry under conditions that read .env alone, such as Nametag's
+# client, is judged as Authentik judges it, and expected only while they
+# hold. Jellyfin's profile scope compared by hash, judged to be the only
 # one and to put sso- before preferred_username, and held with --check to
 # upstream's, which it copies but for that line, and that no two usernames
 # differ only in case. The invitation flow and every policy that decides
@@ -98,7 +100,8 @@ ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
        "ACTUAL_OIDC_CLIENT_SECRET": os.environ.get("ACTUAL_OIDC_CLIENT_SECRET", ""),
        "GHOSTFOLIO_OIDC_CLIENT_SECRET": os.environ.get("GHOSTFOLIO_OIDC_CLIENT_SECRET", ""),
        "WALLOS_OIDC_CLIENT_SECRET": os.environ.get("WALLOS_OIDC_CLIENT_SECRET", ""),
-       "LINKDING_OIDC_CLIENT_SECRET": os.environ.get("LINKDING_OIDC_CLIENT_SECRET", "")}
+       "LINKDING_OIDC_CLIENT_SECRET": os.environ.get("LINKDING_OIDC_CLIENT_SECRET", ""),
+       "NAMETAG_OIDC_CLIENT_SECRET": os.environ.get("NAMETAG_OIDC_CLIENT_SECRET", "")}
 
 
 class Tag:
@@ -141,6 +144,29 @@ def resolve(value, context):
     return value
 
 
+# Whether an entry's conditions hold, where each reads .env alone: Authentik
+# applies an entry only when every one resolves to something true
+# (check_all_conditions_match in blueprints/v1/common.py at 2026.8.7), and a
+# !Env resolves to the worker's value or else its default. None for any other
+# condition, which only Authentik can judge.
+def conditions_hold(conditions, name):
+    if not conditions:
+        return True
+    if not isinstance(conditions, list) or not all(isinstance(c, Tag) and c.kind == "Env" for c in conditions):
+        return None
+    for c in conditions:
+        key = c.value if isinstance(c.value, str) else c.value[0]
+        if key not in ENV:
+            sys.exit("%s: a condition reads %s, which the worker is not given here, so whether it holds cannot be "
+                     "judged: give the worker it in stacks/identity.yaml and add it to ENV in this script"
+                     % (name, key))
+    return all(resolve(c, {}) for c in conditions)
+
+
+# The entries each file's conditions skip with this .env, by file.
+SKIPPED = {}
+
+
 def load(name):
     with open(os.path.join(os.environ["BLUEPRINT_DIR"], name)) as f:
         doc = yaml.load(f, Loader=Loader) or {}
@@ -148,18 +174,33 @@ def load(name):
     raw = doc.get("entries") or []
     if isinstance(raw, dict):
         raw = [e for section in raw.values() for e in (section or [])]
-    entries = [{"model": e.get("model"), "id": e.get("id"),
-                "state": resolve(e.get("state", "present"), context), "conditions": e.get("conditions"),
-                "identifiers": resolve(e.get("identifiers") or {}, context),
-                "attrs": resolve(e.get("attrs") or {}, context),
-                "env": env_names(e.get("attrs") or {})} for e in raw]
+    entries, skipped = [], set()
+    for e in raw:
+        met = conditions_hold(e.get("conditions"), name)
+        entry = {"model": e.get("model"), "id": e.get("id"),
+                 "state": resolve(e.get("state", "present"), context),
+                 "conditions": None if met else e.get("conditions"),
+                 "identifiers": resolve(e.get("identifiers") or {}, context),
+                 "attrs": resolve(e.get("attrs") or {}, context),
+                 "env": env_names(e.get("attrs") or {})}
+        if met is False:
+            if e.get("id"):
+                skipped.add(e["id"])
+            entry["unmet"] = sorted(c.value if isinstance(c.value, str) else c.value[0] for c in e["conditions"])
+            SKIPPED.setdefault(name, []).append(entry)
+            continue
+        entries.append(entry)
     # Authentik resolves a !KeyOf only to an entry it has already applied,
     # walking the file in order, and refuses the whole file otherwise
     # (KeyOf.resolve in blueprints/v1/common.py, _apply_models in importer.py at
-    # 2026.8.7).
+    # 2026.8.7). An entry its conditions skip is never applied.
     applied = set()
     for e in entries:
         for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
+            if ref in skipped:
+                sys.exit("%s: the %s entry %s names !KeyOf %s, which its conditions skip with this .env, so "
+                         "Authentik refuses the whole file: give it the same conditions"
+                         % (name, e["model"], e["id"] or e["identifiers"], ref))
             sys.exit("%s: the %s entry %s names !KeyOf %s before any entry with that id, so Authentik refuses the "
                      "whole file: put the entry it names first" % (name, e["model"], e["id"] or e["identifiers"], ref))
         if e["id"]:
@@ -238,7 +279,8 @@ def bindings(entries, by_id, target_id):
         if e["conditions"] or e["state"] not in ("present", "created", "must_created", "absent") \
                 or not isinstance(b.get("enabled", True), bool) or not isinstance(b.get("negate", False), bool):
             sys.exit("access.yaml binds %s only under a condition or a tag, which cannot be judged before "
-                     "Authentik applies it: bind it outright" % names["slug"])
+                     "Authentik applies it: bind it outright, or under conditions that read .env alone"
+                     % names["slug"])
         if e["state"] == "absent" or not b.get("enabled", True):
             continue
         kind = next((k for k in ("group", "user", "policy") if b.get(k)), None)
@@ -389,6 +431,25 @@ def may_bootstrap(identifiers):
     return key not in ("name", "path") or not isinstance(value, str) or (key, value) in BOOTSTRAPS
 
 
+# An OpenID client as the comparison names it, its secret by hash.
+def client(e, by_id, app, bound):
+    attrs = e["attrs"]
+    return {
+        "name": e["identifiers"]["name"], "client_id": attrs.get("client_id"),
+        "client_type": attrs.get("client_type"),
+        "secret_sha256": hashlib.sha256((attrs.get("client_secret") or "").encode()).hexdigest(),
+        "secret_env": e["env"].get("client_secret"),
+        "grant_types": sorted(attrs.get("grant_types") or []),
+        "redirect_uris": sorted("%s %s" % (r["matching_mode"], r["url"]) for r in attrs.get("redirect_uris") or []),
+        "signing_key": label(attrs.get("signing_key"), by_id),
+        "scopes": sorted(scope(m, by_id) for m in attrs.get("property_mappings") or []),
+        "profiles": [by_id[m[1]]["attrs"].get("expression") for m in attrs.get("property_mappings") or []
+                     if m[0] == "ref" and by_id[m[1]]["attrs"].get("scope_name") == "profile"],
+        "authentication_flow": label(attrs.get("authentication_flow"), by_id),
+        "app": app["identifiers"]["slug"] if app else None,
+        "bindings": bound}
+
+
 def declared():
     access = load("access.yaml")
     by_id = {e["id"]: e for e in access if e["id"]}
@@ -434,21 +495,14 @@ def declared():
                 "authentik_host": (attrs.get("config") or {}).get("authentik_host", ""),
                 "providers": sorted(label(p, by_id) for p in attrs.get("providers") or [])}
         elif model == "authentik_providers_oauth2.oauth2provider":
-            state["oidc"][ident["name"]] = {
-                "name": ident["name"], "client_id": attrs.get("client_id"),
-                "client_type": attrs.get("client_type"),
-                "secret_sha256": hashlib.sha256((attrs.get("client_secret") or "").encode()).hexdigest(),
-                "secret_env": e["env"].get("client_secret"),
-                "grant_types": sorted(attrs.get("grant_types") or []),
-                "redirect_uris": sorted("%s %s" % (r["matching_mode"], r["url"])
-                                        for r in attrs.get("redirect_uris") or []),
-                "signing_key": label(attrs.get("signing_key"), by_id),
-                "scopes": sorted(scope(m, by_id) for m in attrs.get("property_mappings") or []),
-                "profiles": [by_id[m[1]]["attrs"].get("expression") for m in attrs.get("property_mappings") or []
-                             if m[0] == "ref" and by_id[m[1]]["attrs"].get("scope_name") == "profile"],
-                "authentication_flow": label(attrs.get("authentication_flow"), by_id),
-                "app": app["identifiers"]["slug"] if app else None,
-                "bindings": bindings(access, by_id, app["id"]) if app else []}
+            state["oidc"][ident["name"]] = client(e, by_id, app, bindings(access, by_id, app["id"]) if app else [])
+    # A client its conditions leave out with this .env: what it would be, and
+    # what it waits for. Nothing of it is in Authentik, nor expected there.
+    skipped = SKIPPED.get("access.yaml") or []
+    later = {e["attrs"]["provider"][1]: e for e in skipped
+             if e["model"] == "authentik_core.application" and isinstance(e["attrs"].get("provider"), tuple)}
+    state["unapplied"] = {e["identifiers"]["name"]: dict(client(e, by_id, later.get(e["id"]), []), unmet=e["unmet"])
+                          for e in skipped if e["model"] == "authentik_providers_oauth2.oauth2provider"}
     state["groups"].sort()
     state["kept"].sort()
     state["parents"] = parents()
@@ -718,6 +772,11 @@ def compare(want, have, check=False):
                 name, ", ".join(hj["bindings"]) or "anyone who can sign in", ", ".join(wj["bindings"]))))
     # An apply never deletes a provider, so only a person can.
     for name in sorted(set(have["oidc"]) - set(want["oidc"])):
+        if name in want.get("unapplied", {}):
+            out.append(("-", "Authentik holds the OpenID provider %s, which access.yaml applies only while .env holds "
+                             "%s, and this .env does not. Put that value back, or delete the provider, and its "
+                             "application, in Authentik" % (name, " and ".join(want["unapplied"][name]["unmet"]))))
+            continue
         out.append(("-", "Authentik also holds the OpenID provider %s, which no blueprint declares: a sign-in no "
                          "file records. Delete it, and its application, in Authentik, or declare it in access.yaml"
                     % name))

@@ -29,7 +29,8 @@ change that widens exposure *silently* is not.
       every login
 - [x] Authentik declared, not clicked: every route's provider, the
       administrators' group, the couple's group, Jellyfin's, Homarr's and the
-      personal VM's four clients, and invitation-only sign-up
+      personal VM's five clients, Nametag's while its secret is set, and
+      invitation-only sign-up
 - [x] Nothing public but WireGuard: every router refuses the internet by
       itself, and the private zone publishes no records
 - [x] CrowdSec IPS + AppSec, the hub's virtual patches with no CRS, as a ban
@@ -830,7 +831,7 @@ there. Read it when something fails that this page does not explain.
 - The apps VM runs apps/ and the personal VM personal/, each from a sparse
   clone holding its directory and `tools/`, where its own docs put it.
   This tree holds only their routes, forward-auth providers, monitors and
-  tiles, the personal VM's four OpenID clients and the group `personal`, and
+  tiles, the personal VM's five OpenID clients and the group `personal`, and
   the drops and refusals that name their addresses. The client secrets live
   in both `.env` files, and are copied from here to there (§5).
 

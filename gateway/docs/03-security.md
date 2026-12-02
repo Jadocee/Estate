@@ -652,7 +652,7 @@ flowchart LR
   B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
 
   INV(["make invite"]) --> FLOW["household-enrollment:<br/>the invitation, a password,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
-  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's five hosts<br/>and its four OpenID clients"])
+  HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's hosts<br/>and its OpenID clients"])
 ```
 
 `config/static/authentik/blueprints/access.yaml` therefore binds every
@@ -664,7 +664,7 @@ decides who gets a board, and the apps VM's `search`, `pdf`, `tools`,
 `chef`, `paste`, `convert` and `watch`. `personal` is the couple, given by
 hand under Directory, Groups, never by an invitation, and holding no
 administrator unless one is added the same way: administering the network is
-no reason to read the budget. The personal VM's four OpenID clients admit
+no reason to read the budget. The personal VM's five OpenID clients admit
 `personal` alone as well, so either gate holds should the other be loosened.
 `make validate` fails a `chain-admin` router whose application admits anyone
 else, a `chain-personal` router whose application admits anything but

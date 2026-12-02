@@ -283,7 +283,7 @@ Every route is on `chain-personal`, which admits the same range as
 group `personal` alone (AGENTS.md §4 and invariant 14). Being in the household
 does not open the couple's finances: an invitation puts an account in
 `jellyfin-users`, never in `personal`, which is given by hand, and holds no
-administrator unless one is added by hand like the other partner. Four of the
+administrator unless one is added by hand like the other partner. Five of the
 apps also sign each partner in through Authentik themselves, by an OpenID client
 of their own bound the same way, so each has an identity of their own inside the
 app. Forward auth stays in front all the same, because what each leaves open to
@@ -296,7 +296,10 @@ Ghostfolio's route, and so are Inbox Zero's webhooks and scheduled routes,
 which only the VM's relay calls, on the stack's own network, and the routes of
 the features it runs without, Microsoft's mail, the chat and MCP integrations,
 the external API, single sign-on, digests, reminders, meeting briefs, booking
-links and billing: 418 from `inbox-zero-refused` (AGENTS.md §5).
+links and billing: 418 from `inbox-zero-refused` (AGENTS.md §5). Nametag's
+scheduled calls, which only the VM's timer makes, inside its container, its
+maintenance call, its billing, its native apps' sign-in and its password
+routes are refused the same way, 418 from `nametag-refused`.
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
 |---|---|---|---|---|---|
@@ -307,6 +310,7 @@ links and billing: 418 from `inbox-zero-refused` (AGENTS.md §5).
 | `monica` | `people.${DOMAIN}` | `8181:80` | `/login` | `people` | none: Monica 4 has no OpenID sign-in, so its own password and second factor |
 | `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | none: openGym has no OpenID sign-in, so each partner's passkey, bound to `gym.${DOMAIN}` |
 | `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | none: Inbox Zero signs in through Google, the consent that grants the mailbox, for the addresses the VM's `.env` lists |
+| `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc`, declared only while this `.env` holds `NAMETAG_OIDC_CLIENT_SECRET` |
 
 Wallos's `/health.php` is the image's own healthcheck. Monica has no health
 endpoint, so its health path is its sign-in form, which answers the same before
@@ -315,27 +319,29 @@ address until that account exists, and a Traefik health check that followed it
 would take Monica out of the route the account is made through. openGym's
 `/api/health` passes through its nginx to its server, which answers 503 while it
 cannot write its data. Inbox Zero's `/api/health` answers 200 while its server
-runs, and asks its database only for a header the VM's own check sends. Neither
-Inbox Zero's route writes an access log, as its paths name the couple's
-correspondents and Google's sign-in returns a code through them.
+runs, and asks its database only for a header the VM's own check sends.
+Nametag's answers 200 only while its database does. Neither Inbox Zero's route
+nor Nametag's writes an access log: Inbox Zero's paths name the couple's
+correspondents, and Google's sign-in returns a code through them, and
+Nametag's name the people the couple knows.
 
 | Concern | The gateway | personal/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the seven above on `chain-personal`, and `ghostfolio-refused` and `inbox-zero-refused` on `chain-internal`, Traefik's own 418 for Ghostfolio's token sign-in and for Inbox Zero's webhooks and scheduled routes. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
+| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the eight above on `chain-personal`, and `ghostfolio-refused`, `inbox-zero-refused` and `nametag-refused` on `chain-internal`, Traefik's own 418 for Ghostfolio's token sign-in, for Inbox Zero's webhooks and scheduled routes, and for Nametag's scheduled calls and the sign-ins it runs without. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}`, in short syntax, and nowhere else |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
-| OpenID clients | `access.yaml` declares four, `actual`, `ghostfolio`, `wallos` and `linkding`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, with secrets `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
+| OpenID clients | `access.yaml` declares five, `actual`, `ghostfolio`, `wallos`, `linkding` and `nametag`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, with secrets `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET`, `LINKDING_OIDC_CLIENT_SECRET` and `NAMETAG_OIDC_CLIENT_SECRET`. Nametag's provider, application and binding carry a condition on its secret, so with it empty Authentik skips the three, and `make nametag` sets it | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
 | Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal` | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account |
 | The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
-| Monitoring | each service at its published port, on the path its healthcheck asks. Monica only while `people` is in `PERSONAL_PROFILES`, openGym while `gym` is, as both ship, and Inbox Zero while `inbox` is, which ships off | `COMPOSE_PROFILES=people,gym`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
+| Monitoring | each service at its published port, on the path its healthcheck asks. Monica only while `people` is in `PERSONAL_PROFILES`, openGym while `gym` is and Nametag while `circle` is, as all three ship, and Inbox Zero while `inbox` is, which ships off | `COMPOSE_PROFILES=people,gym,circle`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the Actual Budget tile under Servers: Actual runs under no profile, so its status is the VM's. Its link answers `personal` alone, so an administrator outside it is refused there by design. The Personal VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
 | Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET`, and the four secrets | the same values, the secrets as `<APP>_SSO_CLIENT_SECRET` |
 
 Forward auth costs the couple what it costs everyone, and more of it here
 (AGENTS.md §7.32 and §7.33). linkding's browser extension and phone apps,
-Monica's CardDAV and CalDAV, and every app's API from anything but a browser get
-a sign-in page, and no carve-out is made. A forward-auth session lasts about an
+Monica's CardDAV and CalDAV, Nametag's phone apps, and every app's API from
+anything but a browser get a sign-in page, and no carve-out is made. A forward-auth session lasts about an
 hour, so Actual or Ghostfolio left open across it stops syncing until the page
 is reloaded. Actual's sign-in ends at `/openid-cb?token=<session token>`, and
 Ghostfolio's at `/<language>/auth/<session token>`, so from 2026-11-30 neither

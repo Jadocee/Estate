@@ -649,6 +649,7 @@ openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
 openssl rand -hex 32             # LINKDING_OIDC_CLIENT_SECRET
+openssl rand -hex 32             # NAMETAG_OIDC_CLIENT_SECRET, or make nametag later
 openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
@@ -668,9 +669,13 @@ is `HOMARR_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `QUI_OIDC_CLIENT_SECRET` is qui's, qBittorrent's frontend's, the same way: there
 it is `QUI_SSO_CLIENT_SECRET`, and a rotation is `make reload` on both hosts.
 `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
-`WALLOS_OIDC_CLIENT_SECRET` and `LINKDING_OIDC_CLIENT_SECRET` are the personal
-VM's four clients', each copied into the personal VM's `.env` under the same
-app's name, `ACTUAL_SSO_CLIENT_SECRET` and so on. `make validate` compares
+`WALLOS_OIDC_CLIENT_SECRET`, `LINKDING_OIDC_CLIENT_SECRET` and
+`NAMETAG_OIDC_CLIENT_SECRET` are the personal VM's five clients', each copied
+into the personal VM's `.env` under the same app's name,
+`ACTUAL_SSO_CLIENT_SECRET` and so on. Nametag's may stay empty, and
+`access.yaml` then declares no client for it: `make nametag` sets it, adds
+`circle` to `PERSONAL_PROFILES` and reloads, and `make nametag OFF=1` takes
+the profile out again, keeping the client. `make validate` compares
 each pair when that checkout, with its `.env`, sits beside this one, and a
 rotation is `make reload` on both hosts. Every client's secret is held to
 `[A-Za-z0-9._~-]{32,}`, since it crosses the stacks, the blueprint and a
@@ -1544,9 +1549,10 @@ ahead of the code.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).
-   - the personal VM's four OpenID clients, `actual`, `ghostfolio`, `wallos`
-     and `linkding`, each bound to `personal` alone, whose secrets are
-     `ACTUAL_OIDC_CLIENT_SECRET` and its three siblings, with the e-mail
+   - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
+     `linkding` and, while its secret is set, `nametag`, each bound to
+     `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its
+     siblings, with the e-mail
      mapping `Personal email` and Wallos's `Wallos household account`:
      the personal VM's docs take them from there.
    - the invitation flow. `make invite FOR=<name>` prints a link that works

@@ -216,7 +216,7 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw agpw jf hm qu ac gf wl ld kuma value written=0
+  local secret pg csb csf wgpw akpw agpw jf hm qu ac gf wl ld nt kuma value written=0
   # Nothing below stops on its own failure, and a half-written .env is skipped
   # by the next run, so every failure removes it. An empty
   # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
@@ -240,13 +240,14 @@ LEFT
   gf="$(openssl rand -hex 32)"
   wl="$(openssl rand -hex 32)"
   ld="$(openssl rand -hex 32)"
+  nt="$(openssl rand -hex 32)"
   kuma="$(openssl rand -base64 24 | tr -d '\n')"
   # On stdin, one per line, by printf, a builtin: in an argument each would
   # be readable from /proc by every local user while python ran.
-  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma" |
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$nt" "$kuma" |
     python3 -c '
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw, akpw, agpw, jf, hm, qu, ac, gf, wl, ld, kuma = sys.stdin.read().split("\n")[:15]
+secret, pg, csb, csf, wgpw, akpw, agpw, jf, hm, qu, ac, gf, wl, ld, nt, kuma = sys.stdin.read().split("\n")[:16]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
@@ -261,11 +262,12 @@ for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("GHOSTFOLIO_OIDC_CLIENT_SECRET", gf),
                    ("WALLOS_OIDC_CLIENT_SECRET", wl),
                    ("LINKDING_OIDC_CLIENT_SECRET", ld),
+                   ("NAMETAG_OIDC_CLIENT_SECRET", nt),
                    ("UPTIME_KUMA_PASSWORD", kuma)):
     s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
 ' && written=1
-  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$kuma"; do
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$nt" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
   # And the pair Dozzle and its agents authenticate each other with, by the
@@ -282,7 +284,7 @@ p.write_text(s)
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the fifteen generated secrets and Dozzle's
+    .env created at mode 600, with the sixteen generated secrets and Dozzle's
     certificate pair filled in.
     Note four of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin',
@@ -291,9 +293,10 @@ p.write_text(s)
     media/.env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
     as JELLYFIN_SSO_CLIENT_SECRET, HOMARR_OIDC_CLIENT_SECRET as
     HOMARR_SSO_CLIENT_SECRET, and QUI_OIDC_CLIENT_SECRET as
-    QUI_SSO_CLIENT_SECRET. Four go into personal/.env when you
+    QUI_SSO_CLIENT_SECRET. Five go into personal/.env when you
     install that, each <APP>_OIDC_CLIENT_SECRET as <APP>_SSO_CLIENT_SECRET for
-    ACTUAL, GHOSTFOLIO, WALLOS and LINKDING. DOZZLE_AGENT_CERT and
+    ACTUAL, GHOSTFOLIO, WALLOS, LINKDING and NAMETAG, the last only while
+    its profile circle is on there. DOZZLE_AGENT_CERT and
     DOZZLE_AGENT_KEY go into media/.env as they are, for its logs
     profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
     (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes

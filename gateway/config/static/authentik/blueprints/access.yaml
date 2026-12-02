@@ -2,7 +2,7 @@
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
 # and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
-# VM's Actual, Ghostfolio, Wallos and linkding sign in through.
+# VM's Actual, Ghostfolio, Wallos, linkding and Nametag sign in through.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -903,6 +903,59 @@ entries:
       identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
       attrs: {order: 0}
 
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-circle
+      identifiers: {name: Nametag forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://circle.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-circle
+      identifiers: {slug: circle}
+      attrs: {name: Nametag forward auth, group: Personal, provider: !KeyOf provider-circle, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-circle, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Nametag asks for openid, email and profile with PKCE, refuses a sign-in
+    # whose email_verified is not true, and finds an account by e-mail
+    # address, making one where none has it, whatever its registration switch
+    # says (handleOAuthSignIn in lib/auth.ts at 0.68.0): the binding to
+    # personal, and an address an administrator has vouched for, decide who
+    # has one. The three entries apply only while .env holds
+    # NAMETAG_OIDC_CLIENT_SECRET, which setup.sh generates and make nametag
+    # makes for an .env from before Nametag, so such a gateway reloads as it
+    # did until Nametag is wanted.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-nametag
+      identifiers: {name: Nametag}
+      conditions:
+        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: nametag
+        client_secret: !Env NAMETAG_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://circle.%s/api/auth/callback/oidc, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+    - model: authentik_core.application
+      id: app-nametag
+      identifiers: {slug: nametag}
+      conditions:
+        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
+      attrs: {name: Nametag, group: Personal, provider: !KeyOf provider-nametag}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
+      conditions:
+        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
+      attrs: {order: 0}
+
   outpost:
     # authentik_host is where the outpost sends a browser to sign in. Empty,
     # the embedded one sends it to http://localhost. Both attributes are
@@ -950,3 +1003,4 @@ entries:
           - !KeyOf provider-people
           - !KeyOf provider-gym
           - !KeyOf provider-inbox
+          - !KeyOf provider-circle

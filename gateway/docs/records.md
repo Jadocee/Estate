@@ -4088,3 +4088,49 @@ the rows on each).
 - Not run: the step and the timer under the Pi's systemd, a real console's
   enrolment, and the Central API itself, which this test environment's network
   did not reach.
+
+## 7ax. Nametag's route, client and monitor: what was run, 2026-12-02
+
+The owner asked for Nametag, which runs on the personal VM under the profile
+`circle` (personal/docs/records.md has its runs). Here it gained a route,
+`nametag` at `circle.${DOMAIN}` on `chain-personal`, `nametag-refused` in front
+of the paths its timer calls and the sign-ins it does not use, the OpenID client
+`nametag`, declared only while `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, a
+monitor under the profile, and `make nametag` (§5, the rows on each).
+
+- **The client's conditions, judged as Authentik 2026.8.7 judges them.**
+  `authentik-blueprints.sh --expected` declared the provider, its application
+  and the binding to `personal` with the fixture's secret, and listed all three
+  as unapplied with it emptied, the estate's seven other clients the same either
+  way. Two faults planted in a copy were each named, and nothing was declared:
+  the application without the conditions, whose `!KeyOf` to a skipped provider
+  makes Authentik refuse the whole file, and the binding's condition reading a
+  misspelt variable that the worker is not given.
+- **The drift an emptied secret leaves.** The state declared with the secret,
+  given to `compare()` as Authentik's, was compared with an `.env` without it.
+  The report held one line more than with the secret: "Authentik holds the
+  OpenID provider Nametag, which access.yaml applies only while .env holds
+  NAMETAG_OIDC_CLIENT_SECRET, and this .env does not", with what to do. That is
+  the line `--check`, and so `make smoke`, prints.
+- **`make nametag` on a copy of the fixture's `.env`**, with `setup.sh` stubbed:
+  without a secret it made one of 64 hex digits, added `circle` to
+  `PERSONAL_PROFILES` and reloaded, the file kept at mode 600 and no temporary
+  file left beside it. Run again, it changed nothing. With the example's
+  placeholder in place it made one. `OFF=1` took `circle` out and kept the
+  secret, and run again it said so.
+- **`make validate`**: with `circle` named and no secret it failed, naming
+  `make nametag`, and with neither it noted the empty secret. Its checks of the
+  personal VM's files matched the route's 8585 with the port the VM publishes,
+  its health path with the VM's healthcheck, and the client's ID, issuer and
+  return path with what Nametag is given.
+- **`nametag-refused` through a running Traefik v3.8.0**: 21 of 21 refused
+  spellings answered 418, the timer's calls, the billing and developer routes,
+  the native sign-in and the password routes, spelled with `//`, `/./`,
+  `/x/../`, `%63`, `%72`, a trailing slash, in upper case and with a query as
+  well. 16 of 16 admitted paths reached a stand-in behind it,
+  `/api/auth/registered-devices` and `/api/cronjobs` among them.
+- **`make validate --strict` in the Podman test host**: 112 checks for the
+  gateway and 85 with no Proxmox host, and the personal VM's 19, each passing.
+- Not run: an apply to Authentik (gaps item 35), so its own judgement of the
+  conditions was read in its source and not seen, the monitor in a running
+  Uptime Kuma, and `make smoke` on the Pi.
