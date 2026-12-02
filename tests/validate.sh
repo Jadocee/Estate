@@ -45,7 +45,7 @@ done
 # A check that did not run is not a pass. On a host these are notes, since a
 # workstation may lack the tool. Where every tool is installed and every
 # sibling is present, as in CI, each one is a check silently skipped.
-SKIPPED='is not installed|absent[:.,] |not pulled into this user.s storage, or Podman is not here|nft -c needs root|needs root and passwordless sudo is unavailable|neither PyYAML nor yq|nft did not list it from a scratch namespace|nft could not load it in a scratch namespace|parity NOT checked'
+SKIPPED='is not installed|older than the [0-9.]* the hosts hold|absent[:.,] |not pulled into this user.s storage, or Podman is not here|nft -c needs root|needs root and passwordless sudo is unavailable|neither PyYAML nor yq|nft did not list it from a scratch namespace|nft could not load it in a scratch namespace|parity NOT checked'
 # CI also installs keepalived's health script where keepalived -t looks for it.
 [[ "${GITHUB_ACTIONS:-}" == true ]] && SKIPPED+='|keepalived.conf NOT checked'
 
