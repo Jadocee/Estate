@@ -36,7 +36,7 @@ source "${ROOT}/../tools/progress.sh" ||
 STEPS=(
   "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the AdGuard password"
-  "preflight|no|Check for podman, python3, curl and openssl; warn if nft or dig is missing"
+  "preflight|no|Check for podman, python3, curl and openssl, and warn if nft or dig is missing"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Podman's settings, sysctls, memory cgroup, radios, resolver, sb_dns, the OS baseline (scripts/host-prep.sh)"
   "firewall|yes|Static address and default-drop policy, auto-reverting (scripts/firewall-setup.sh)"
@@ -166,7 +166,7 @@ PY
       LAN_SUBNET, ROUTER_IP, PI_LAN_IP, ADMIN_SUBNET, DOMAIN
       STANDBY_LAN_IP      this Zero's own address
       DNS_VIP             the floating address the router's DHCP advertises
-      IOT_SUBNET          the gateway's, when it has an IoT network; else empty
+      IOT_SUBNET          the gateway's when it has an IoT network, else empty
       ALERT_URL           optional: its own ntfy topic, not the gateway's
       HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's
 

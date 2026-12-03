@@ -909,8 +909,8 @@ def reset_password():
                 return found.group(1)
             seen.append(line.strip())
     if any("not found" in line for line in seen):
-        fail("this database was not made by homarr.sh, and has no %s: sudo rm -r %s/homarr, then make dashboard;"
-             " everything in it is declared" % (ACCOUNT, env["CONFIG_ROOT"]))
+        fail("this database was not made by homarr.sh, and has no %s: sudo rm -r %s/homarr, then make dashboard."
+             " Everything in it is declared" % (ACCOUNT, env["CONFIG_ROOT"]))
     else:
         fail("Homarr's reset-password gave no password for %s: %s" % (ACCOUNT, " / ".join(seen[-3:]) or "no output"))
     return None
@@ -992,7 +992,7 @@ def settings_part(api, want, unknown=()):
     off = wrong()
     if not off:
         say("OK", "the server settings are as declared, and Homarr's defaults where the file says nothing: %s%s"
-            % (listed(want), "; %s not compared" % listed("%s.%s" % kf for kf in unknown) if unknown else ""))
+            % (listed(want), ". Not compared: %s" % listed("%s.%s" % kf for kf in unknown) if unknown else ""))
         return
     # A long text, as the custom CSS is, is shown by its length and digest,
     # within the theme that holds it too.
@@ -1687,7 +1687,7 @@ def users_part(api):
     if others:
         fail("users who sign in around Authentik: %s. Delete them in Homarr (Manage, Users)" % listed(others))
     else:
-        say("OK", "no user but %s signs in without Authentik; %d through it so far" % (ACCOUNT, oidc))
+        say("OK", "no user but %s signs in without Authentik. Users signed in through it so far: %d" % (ACCOUNT, oidc))
 
 def providers_part(api):
     status, raw = api.request("GET", "/api/auth/providers")

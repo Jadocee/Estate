@@ -30,7 +30,7 @@ table inet gateway {
   chain standby_forward {
     ip daddr ${STANDBY_LAN_IP} tcp dport 22 drop comment "reach the standby's SSH from the Pi itself, not through it"
     ip daddr ${DNS_VIP} tcp dport 22 drop comment "nor the standby's SSH while it holds DNS_VIP"
-    ip daddr ${STANDBY_LAN_IP} tcp dport 3000 drop comment "the standby's AdGuard API is HTTPS on 3443; nothing forwarded speaks plain HTTP to it"
+    ip daddr ${STANDBY_LAN_IP} tcp dport 3000 drop comment "the standby's AdGuard API is HTTPS on 3443, so nothing forwarded speaks plain HTTP to it"
     ip daddr ${STANDBY_LAN_IP} tcp dport 3443 iifname != "gw-dns" drop comment "only gw_dns (the sync, AdGuard and Unbound) reaches the standby's AdGuard API"
     # Post-DNAT, so these match the ports Traefik publishes one to one. The
     # input chain keeps the standby off wg-easy directly. Without these it

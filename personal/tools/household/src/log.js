@@ -38,9 +38,9 @@ function say(tag, message) {
 export const ok = (message) => say('OK', message);
 /** @param {string} message what was changed */
 export const set = (message) => say('SET', message);
-/** @param {string} message worth knowing; not a failure */
+/** @param {string} message worth knowing, not a failure */
 export const note = (message) => say('note', message);
-/** @param {string} message what is wrong; the process will exit non-zero */
+/** @param {string} message what is wrong, after which the process exits non-zero */
 export const fail = (message) => {
   failures += 1;
   say('FAIL', message);

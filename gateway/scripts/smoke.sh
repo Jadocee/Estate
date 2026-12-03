@@ -1674,7 +1674,7 @@ print("IDLE" if r == 0 else "OK %d" % r if p and not u else
     OK*) pass "CrowdSec parsed every one of the ${verdict#OK } Traefik log lines it read" ;;
     SOME*)
       read -r _ reads parsed unparsed <<<"${verdict}"
-      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started; ${unparsed} it could not" ;;
+      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started, and could not parse ${unparsed}" ;;
     BAD*)
       read -r _ reads parsed unparsed <<<"${verdict}"
       bad "CrowdSec read ${reads} lines of Traefik's access log and parsed ${parsed} (${unparsed} not): its type label or the hub's parser no longer matches" ;;

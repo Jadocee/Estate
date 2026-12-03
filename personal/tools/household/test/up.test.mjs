@@ -65,7 +65,7 @@ const up = {
   requests: [],
 };
 
-/** A transaction as the fake keeps it; amounts in cents, the day as days ago. */
+/** A transaction as the fake keeps it, amounts in cents and the day as days ago. */
 function add(id, account, fields) {
   up.transactions.set(id, { id, account, status: 'SETTLED', time: '12:00:00', rawText: null, message: null, note: null, category: null, transfer: null, cashback: null, foreign: null, ...fields });
 }
@@ -300,7 +300,7 @@ function run(command, argv, vars) {
 const contained = ['--user', `${process.getuid()}:${process.getgid()}`, '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL',
   '--security-opt', 'no-new-privileges:true', '--init'];
 
-/** Runs the job; resolves to its exit code and everything it printed. */
+/** Runs the job and resolves to its exit code and everything it printed. */
 function job(args, extra = {}) {
   const vars = { ...env, ...extra };
   if (!IMAGE) return run(process.execPath, [MAIN, ...args], { ...process.env, ...vars });
@@ -316,8 +316,8 @@ function job(args, extra = {}) {
 
 /**
  * Runs up-fetch with what the stack gives it alone: no Actual URL, token or
- * password reaches it. From src/, its environment is that and PATH; in the
- * image, the values named with -e.
+ * password reaches it. From src/, its environment is that and PATH. In the
+ * image, it is the values named with -e.
  */
 function fetchUp(extra = {}) {
   const vars = { ...fetchEnv, ...extra };

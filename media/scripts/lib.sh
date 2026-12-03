@@ -402,7 +402,7 @@ jellyfin_plugin() {
     echo "FAIL  the ${name} plugin ${version} ${other:+is installed, but }${other:-is not installed}: sudo ./scripts/${0##*/}"
     return 1
   fi
-  [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}; installing it again"
+  [[ -z "${other}" ]] || echo "      the ${name} plugin ${version} in place: ${other}. Installing it again"
   tmp="$(mktemp -d)"
   if ! curl -fsSL --max-time 120 -o "${tmp}/plugin.zip" "${url}"; then
     echo "FAIL  the ${name} plugin ${version} could not be downloaded from ${url}" >&2
@@ -422,7 +422,7 @@ PY
     got="$(plugin_assemblies "${tmp}/plugin")"
     if [[ "${got}" != "${assemblies}" ]]; then
       echo "FAIL  the ${name} plugin archive matches its pinned SHA-256, but its assemblies hash to ${got}," \
-           "not the pinned ${assemblies}; nothing was installed" >&2
+           "not the pinned ${assemblies}, so nothing was installed" >&2
       rm -rf "${tmp}"
       return 1
     fi
@@ -445,7 +445,7 @@ PY
       echo "SET   the ${name} plugin ${version}, checked against its pinned SHA-256"
       return 10
     fi
-    echo "FAIL  the ${name} plugin ${version} could not be put in ${plugins}; nothing was installed" >&2
+    echo "FAIL  the ${name} plugin ${version} could not be put in ${plugins}, so nothing was installed" >&2
   fi
   rm -rf "${tmp}"
   return 1

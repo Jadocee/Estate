@@ -161,8 +161,8 @@ if need dig; then
   elif [[ ${rw_rc} -eq 9 ]]; then
     bad "nothing answers on ${STANDBY_LAN_IP}:53. sb-adguardhome is down or not published there"
   elif [[ -z "${rw}" ]]; then
-    bad "${PROBE} does not resolve through ${STANDBY_LAN_IP}: the *.${DOMAIN} rewrite is missing;"
-    printf '      scripts/adguard-setup.sh adds it, and the gateway'"'"'s sync keeps it\n'
+    bad "${PROBE} does not resolve through ${STANDBY_LAN_IP}: the *.${DOMAIN} rewrite is missing,"
+    printf '      which scripts/adguard-setup.sh adds and the gateway'"'"'s sync keeps\n'
   else
     bad "${PROBE} resolves to ${rw} through ${STANDBY_LAN_IP}, not ${PI_LAN_IP}: internal names would"
     printf '      go to the public record while this standby serves\n'
@@ -392,7 +392,7 @@ except ValueError:
 check(left is not None and left >= RENEW_DAYS,
       "the certificate is valid for %s more days" % left,
       "the certificate %s: renew it with make adguard, then copy tls/adguard.crt to the gateway's "
-      "STANDBY_ADGUARD_CERT; its sync stops at expiry"
+      "STANDBY_ADGUARD_CERT. The gateway's sync stops at expiry"
       % ("has no readable expiry" if left is None else
          "expired %d days ago" % -left if left < 0 else "expires in %d days" % left))
 if "BEGIN CERTIFICATE" in kept:

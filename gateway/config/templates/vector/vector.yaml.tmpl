@@ -47,7 +47,7 @@ transforms:
         .timestamp = recorded
       } else {
         .gw_time_from = "read"
-        log("Traefik access log line has no readable time; archived under the day Vector read it", level: "warn", rate_limit_secs: 60)
+        log("Traefik access log line has no readable time, so it is archived under the day Vector read it", level: "warn", rate_limit_secs: 60)
       }
 
   # docker_logs follows a container from a whole second before its last line

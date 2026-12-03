@@ -3,7 +3,7 @@
 
     tools/estate.py facts [--write]   docs/facts.md, the images each directory
                                       pins and builds and the packages each
-                                      host runs; without --write, fail when
+                                      host runs. Without --write, fail when
                                       the committed page differs
     tools/estate.py citations         fail an image reference, or a version
                                       beside an image's name, on a page of
@@ -13,7 +13,8 @@
                                       dash in a page's prose or a diagram's
                                       labels, records and history aside, an
                                       em dash in any other file, and a
-                                      semicolon between words in a comment
+                                      semicolon or a spaced dash in a
+                                      comment, a docstring or a message
     tools/estate.py parity            fail a file kept in several directories
                                       whose copies no longer match
     tools/estate.py diagrams          fail a mermaid block outside the six
@@ -29,7 +30,7 @@
                                       whose OnCalendar= names no zone
     tools/estate.py sync-local-tags   give each image built here the tag of
                                       the release it builds from, as every
-                                      validate.sh requires; Renovate runs it
+                                      validate.sh requires. Renovate runs it
                                       after moving a pin
     tools/estate.py floors [--write] [--json] [--cache DIR]
                                       Debian's floors in tools/host-packages.txt
@@ -37,8 +38,8 @@
                                       point updates and its security suite, on
                                       both architectures the hosts run: name
                                       each floor under the archive's newest
-                                      build, or with --write raise it there;
-                                      fail one the archive cannot meet. --json
+                                      build, or with --write raise it there.
+                                      Fail one the archive cannot meet. --json
                                       is the dashboard's, and --cache keeps
                                       each index to ask again only whether it
                                       changed. It asks the network, so check
@@ -47,7 +48,7 @@
                                       and floors, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
-annotation on its line; a warning is printed in the log alone.
+annotation on its line. A warning is printed in the log alone.
 """
 import base64
 import datetime
@@ -526,51 +527,104 @@ def cmd_typography():
 
 
 TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/history/|^tests/fixtures/")
-TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|;(?=\s))\s?(.*)$")
-TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);\s+(?=[A-Za-z])")
+TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|/\*+(?=\s|$)|\*(?=\s|$)|;(?=\s))\s?(.*)$")
+TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);(?:\s+(?=[A-Za-z])|\s*$)")
 TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}
 # A spaced hyphen standing for a dash: between words, or ending the line to
 # carry a sentence on. Not arithmetic, n - 1, nor a list's bullet.
 TYPOGRAPHY_CODE_DASH = re.compile(r"(?<=[A-Za-z0-9)\"'\u2019*.,%}]) -(?: (?=[A-Za-z(\"'*`$%{][A-Za-z])|\s*$)")
+# What a person reads besides comments: a docstring, a shell script's
+# message printed by cat from a here-document, and a quoted message, which
+# holds a sentence when words stand on each side of its semicolon and nothing
+# in it reads as code. A variable or a placeholder in it reads as a word, and
+# a message that opens on a semicolon carries on a sentence from the one
+# before it.
+TYPOGRAPHY_DOCSTRING = re.compile(r'^[ \t]*[rRuU]?"""(.*?)"""', re.S | re.M)
+TYPOGRAPHY_HEREDOC = re.compile(r"(?<!\$\()\bcat(?:\s+>&2)?\s*<<(-?)\s*(['\"]?)(\w+)\2\s*$")
+TYPOGRAPHY_STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"|'((?:[^'\\\n]|\\.)*)'")
+TYPOGRAPHY_PROSE_SEMI = re.compile(r"\b[A-Za-z][a-z'\u2019]+ [a-z'\u2019]+;(?:\s+[A-Za-z][a-z'\u2019]* [a-z]|\s*$)")
+TYPOGRAPHY_NOT_PROSE = re.compile(r"[{}=<>$&^]| \| |\|\||\\[^n]|\.\*")
+TYPOGRAPHY_PLACEHOLDER = re.compile(r"\$\{[^}\s]*\}|\$[A-Za-z_]\w*|%[-\d.]*[dsr]|\{\w*\}")
+TYPOGRAPHY_LEAD_SEMI = re.compile(r"^\s*;\s+[A-Za-z][a-z'\u2019]* [a-z'\u2019]+ [a-z]")
 
 
 def code_typography():
-    """The rest of the tree: an em dash anywhere, and in a comment a semicolon between words
-    or a spaced hyphen standing for a dash."""
+    """The rest of the tree: an em dash anywhere, a semicolon between words or a
+    spaced hyphen standing for a dash in a comment, a docstring or a message
+    printed from a here-document, and a semicolon in a quoted sentence or
+    opening one."""
     files = [f for f in tracked() if not TYPOGRAPHY_CODE_SKIP.search(f)]
     found = 0
+
+    def prose(f, n, text, where, shell_words):
+        nonlocal found
+        text = re.sub(r"`[^`]*`|'[^'\s]{1,20}'|\"[^\"]*\"", " ", text)
+        for s in TYPOGRAPHY_CODE_SEMI.finditer(text):
+            near = text[:s.start()].split()[-1:] + text[s.end():].split()[:1]
+            if shell_words and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in near):
+                continue
+            found += 1
+            report("error", f, n, "a semicolon in %s, which the rule keeps out (AGENTS.md section 5): "
+                   "...%s..." % (where, text[max(0, s.start() - 40):s.end() + 30].strip()))
+            return
+        d = None if re.match(r"\s*-{1,2}\s", text) else TYPOGRAPHY_CODE_DASH.search(text)
+        if d:
+            found += 1
+            report("error", f, n, "a spaced hyphen standing for a dash in %s, which the rule keeps out "
+                   "(AGENTS.md section 5): ...%s..." % (where, text[max(0, d.start() - 40):d.end() + 30].strip()))
+
     for f in files:
         try:
-            lines = (ROOT / f).read_text(encoding="utf-8").split("\n")
+            body = (ROOT / f).read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        lines = body.split("\n")
         ini = f.endswith((".ini", ".php"))
+        message, heredoc = set(), None
+        for n, line in enumerate(lines, 1):
+            if heredoc:
+                if (line.lstrip("\t") if heredoc[0] else line) == heredoc[1]:
+                    heredoc = None
+                else:
+                    message.add(n)
+                continue
+            m = TYPOGRAPHY_HEREDOC.search(line)
+            if m and f.endswith(".sh"):
+                heredoc = (m.group(1), m.group(3))
+        for m in TYPOGRAPHY_DOCSTRING.finditer(body):
+            first = body.count("\n", 0, m.start(1)) + 1
+            for i, text in enumerate(m.group(1).split("\n")):
+                prose(f, first + i, text, "a docstring", True)
         for n, line in enumerate(lines, 1):
             if "\u2014" in line:
                 found += 1
                 report("error", f, n, "an em dash, which the rule keeps out of comments and "
                        "messages as well (AGENTS.md section 5): %s" % line.strip()[:100])
                 continue
-            m = TYPOGRAPHY_COMMENT.match(line)
-            if not m or (line.lstrip().startswith(";") and not ini):
+            if n in message:
+                prose(f, n, line, "a message", False)
                 continue
-            text = re.sub(r"`[^`]*`|'[^'\s]{1,20}'|\"[^\"]*\"", " ", m.group(1))
-            for s in TYPOGRAPHY_CODE_SEMI.finditer(text):
-                near = text[:s.start()].split()[-1:] + text[s.end():].split()[:1]
-                if not ini and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in near):
+            m = TYPOGRAPHY_COMMENT.match(line)
+            if m and not (line.lstrip().startswith(";") and not ini):
+                prose(f, n, m.group(1), "a comment", not ini)
+                continue
+            for s in TYPOGRAPHY_STRING.finditer(line):
+                said = s.group(1) if s.group(1) is not None else s.group(2)
+                text = TYPOGRAPHY_PLACEHOLDER.sub("x", said)
+                if TYPOGRAPHY_NOT_PROSE.search(text):
                     continue
-                found += 1
-                report("error", f, n, "a semicolon in a comment, which the rule keeps out "
-                       "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
-                break
-            d = None if re.match(r"\s*-{1,2}\s", text) else TYPOGRAPHY_CODE_DASH.search(text)
-            if d:
-                found += 1
-                report("error", f, n, "a spaced hyphen standing for a dash in a comment, which the "
-                       "rule keeps out (AGENTS.md section 5): ...%s..." % text[max(0, d.start() - 40):d.end() + 30].strip())
+                semi = TYPOGRAPHY_PROSE_SEMI.search(text)
+                if semi and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in semi.group(0).split()):
+                    semi = None
+                if TYPOGRAPHY_LEAD_SEMI.match(text) or semi and (
+                        not semi.group(0).rstrip().endswith(";") or len(text.split()) > 3):
+                    found += 1
+                    report("error", f, n, "a semicolon in a quoted sentence, which the rule keeps out "
+                           "(AGENTS.md section 5): %s" % said.strip()[:100])
+                    break
     if not found:
-        print("OK    %d other files hold no em dash, and their comments no semicolon between words and no "
-              "spaced hyphen for a dash" % len(files))
+        print("OK    %d other files hold no em dash, and their comments, docstrings and messages no "
+              "semicolon between words and no spaced hyphen for a dash" % len(files))
 
 
 
@@ -694,7 +748,7 @@ def cmd_diagrams():
 
 
 def host_packages():
-    """tools/host-packages.txt's lines, each a dict with its line number; one
+    """tools/host-packages.txt's lines, each a dict with its line number. One
     that tools/host-packages.sh would refuse is reported and left out."""
     out = []
     rel = "tools/host-packages.txt"

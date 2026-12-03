@@ -313,8 +313,8 @@ fi
 if [[ ${db_rc} -eq 3 ]]; then
   cat >&2 <<TOTP
 wg-easy's database differs from .env, and admin has TOTP on, so wg-easy refuses
-this script's login whatever the password. Fix each line by hand, as it says;
-the UI is at https://vpn.${DOMAIN:-<DOMAIN>}:
+this script's login whatever the password. Fix each line by hand, as it says.
+The UI is at https://vpn.${DOMAIN:-<DOMAIN>}:
 
 $(sed 's/^/  /' <<<"${db_said}")
 
@@ -479,7 +479,7 @@ elif [[ ${RENUMBER} -eq 1 ]]; then
   python3 -c 'import json, sys; d = json.load(sys.stdin); print(json.dumps({"ipv4Cidr": sys.argv[1], "ipv6Cidr": d["ipv6Cidr"]}))' \
       "${WG_SUBNET}" <<<"${iface}" | api POST admin/interface/cidr --data-binary @- >/dev/null ||
     { echo "could not move the tunnel to ${WG_SUBNET}" >&2; exit 1; }
-  echo "tunnel moved to ${WG_SUBNET}, was ${was_cidr}; every peer has a new address"
+  echo "tunnel moved to ${WG_SUBNET} from ${was_cidr}, so every peer has a new address"
   restart=1 renumbered=1
 else
   cidr_off=1

@@ -9,9 +9,9 @@
 # differences here:
 #   - the household job's base image, the FROM line of tools/household's
 #     Dockerfile, is a pin like any in the stacks, and the job's own image,
-#     built here and on no registry, is not asked about;
+#     built here and on no registry, is not asked about.
 #   - a hold keeps a pin within a release line, not at its tag: postgres's
-#     next 18.x is still reported, and only 19 is held;
+#     next 18.x is still reported, and only 19 is held.
 #   - Actual's server, the @actual-app/api the job is built from and the job's
 #     image tag move together, and a check below says when they do not.
 # A registry that could not be asked is counted, not passed over.
@@ -253,7 +253,7 @@ def ghcr_created(repo, tag):
 
 
 def stamp(text):
-    """A registry date as UTC, to the second; None for none or one unreadable."""
+    """A registry date as UTC, to the second. None for none or one unreadable."""
     m = re.match(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?$", (text or "").strip())
     if not m:
         return None
@@ -331,7 +331,7 @@ def lead_str(t):
 
 
 def lead(t):
-    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    """The leading dotted version of a tag, v-prefix ignored. None for a bare
     integer or a date stamp, which cannot be told apart from a build number."""
     m = lead_str(t)
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None

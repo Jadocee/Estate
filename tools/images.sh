@@ -159,7 +159,7 @@ if [[ -n "${user}" && -n "${token}" ]]; then
   if pm login "${registry%%/*}" -u "${user}" --password-stdin <<<"${token}" >/dev/null 2>&1; then
     logged_in=1
   else
-    echo "note: could not log in to ${registry%%/*} as ${user}; every image is built here" >&2
+    echo "note: could not log in to ${registry%%/*} as ${user}, so every image is built here" >&2
   fi
 fi
 

@@ -99,7 +99,7 @@
       semanticCommitType: "ci",
     },
     {
-      description: "Images built here are on no registry; their upstream stages are pinned in their Dockerfiles.",
+      description: "Images built here are on no registry. Their upstream stages are pinned in their Dockerfiles.",
       matchDatasources: ["docker"],
       matchPackageNames: ["/^(gw|sb|media|apps|personal)-/"],
       enabled: false,
@@ -127,7 +127,7 @@
       dependencyDashboardApproval: true,
     },
     {
-      description: "The hub and the media VM's agent move together; the gateway's validate.sh holds them to one release.",
+      description: "The hub and the media VM's agent move together, as the gateway's validate.sh holds them to one release.",
       matchPackageNames: ["amir20/dozzle", "docker.io/amir20/dozzle"],
       groupName: "Dozzle, the hub and the media VM's agent",
     },
@@ -152,7 +152,7 @@
     },
     {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],
-      prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on; CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
+      prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on. CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
     },
     {
       matchPackageNames: ["ghcr.io/tecnativa/docker-socket-proxy"],
@@ -210,7 +210,7 @@
     // Three tag shapes Docker versioning cannot order, so it proposed none of
     // their releases. Each check-tags.sh orders them as these do.
     {
-      description: "SearXNG tags each build with its date and commit; the commit is not a flavour, and the date orders them.",
+      description: "SearXNG tags each build with its date and commit. The commit is not a flavour, and the date orders them.",
       matchPackageNames: ["docker.io/searxng/searxng"],
       versioning: "regex:^(?<major>\\d{4})\\.(?<minor>\\d{1,2})\\.(?<patch>\\d{1,2})-[0-9a-f]{7,40}$",
     },
@@ -225,7 +225,7 @@
       versioning: "regex:^softcover-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
     },
     {
-      description: "Held at 12.3, the long-term line; 13 is a rolling release.",
+      description: "Held at 12.3, the long-term line, as 13 is a rolling release.",
       matchPackageNames: ["docker.io/library/mariadb"],
       allowedVersions: "/^12\\.3\\./",
     },

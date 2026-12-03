@@ -168,9 +168,11 @@ its units from the new one
   and every script's comments and messages on 2026-11-27, code untouched.
   Records keep their words, as below, but for who asked (the next rule).
   `tools/estate.py check`, which CI runs, fails a page whose prose or diagram
-  labels break the rule, an em dash in any other file, and a semicolon between
-  words in a comment. In `gateway/`, `standby/`, this page and `docs/`, `§` is
-  allowed and lines wrap at 80. In `media/`, `apps/`, `personal/` and
+  labels break the rule, an em dash in any other file and a semicolon or a
+  spaced dash in a comment, a docstring, a message a script prints from a
+  here-document or a quoted sentence, one that names a variable or opens on
+  the semicolon included. In `gateway/`, `standby/`, this page and `docs/`,
+  `§` is allowed and lines wrap at 80. In `media/`, `apps/`, `personal/` and
   `renovate/`, write "section N" for `§`, and wrap lines at about 76 to 78.
   Australian English throughout.
 - **Nobody is named as asking for a change or making it**, in a page, a

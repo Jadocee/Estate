@@ -202,7 +202,7 @@ ka_version="$(keepalived -v 2>&1 | head -n 1)" || true
 test_rc=0
 test_out="$(unshare --pid --fork keepalived -t -f "${CANDIDATE}" 2>&1)" || test_rc=$?
 if [[ ${test_rc} -ne 0 ]] || grep -qE "${DANGER}" <<<"${test_out}"; then
-  echo "${ka_version:-keepalived} rejected the rendered configuration (exit ${test_rc}); ${CONF} is unchanged:" >&2
+  echo "${ka_version:-keepalived} rejected the rendered configuration (exit ${test_rc}), so ${CONF} is unchanged:" >&2
   printf '%s\n' "${test_out:-(no output)}" | sed 's/^/  /' >&2
   exit 1
 fi

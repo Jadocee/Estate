@@ -26,7 +26,7 @@ STATE_DIR=/var/lib/gateway-alert
 
 if [[ -z "${ALERT_URL:-}" ]]; then
   logger -t gateway-alert "unit ${UNIT} failed but ALERT_URL is unset: nothing sent"
-  echo "ALERT_URL is unset; ${UNIT} failed and nobody was told." >&2
+  echo "ALERT_URL is unset, so nobody was told that ${UNIT} failed." >&2
   exit 1
 fi
 
@@ -117,7 +117,7 @@ backup_field=NONE
 # sizes and per cents, no name of a file or an app.
 crossed=""
 if [[ "${UNIT}" == gateway-health.service && -s /run/selfhost-health/gateway.breaches ]]; then
-  crossed="$(printf '\ncrossed: %s' "$(paste -sd '|' /run/selfhost-health/gateway.breaches | sed 's/|/; /g')")"
+  crossed="$(printf '\ncrossed: %s' "$(paste -sd '|' /run/selfhost-health/gateway.breaches | sed 's/|/. /g')")"
 fi
 
 body="$(printf '%s failed on %s\nresult: %s (exit %s)\nfailures in a row: %s\nnewest backup: %s%s\n\nLook with: journalctl -u %s -n 40' \
@@ -144,6 +144,6 @@ else
   # state, so `systemctl list-units --failed 'gateway-*'` shows the alert path
   # broke rather than showing nothing at all.
   logger -t gateway-alert "FAILED to report ${UNIT} failure: check ALERT_URL"
-  echo "could not reach ALERT_URL; ${UNIT} failed and the alert did not send." >&2
+  echo "could not reach ALERT_URL, so the alert that ${UNIT} failed was not sent." >&2
   exit 1
 fi

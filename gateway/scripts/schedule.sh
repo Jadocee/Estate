@@ -97,11 +97,11 @@ ${TRAEFIK_LOGS}/access.log {
         running=\$(/usr/bin/timeout 20 /usr/bin/podman inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)
         if [ \$? -eq 124 ]; then
             logger -t gateway-logrotate -p daemon.err \
-                "podman did not answer within 20 s; Traefik is still writing to the rotated file"
+                "podman did not answer within 20 s, so Traefik is still writing to the rotated file"
         elif [ "\${running}" = true ]; then
             /usr/bin/timeout 20 /usr/bin/podman kill --signal=USR1 gw-traefik >/dev/null 2>&1 ||
                 logger -t gateway-logrotate -p daemon.err \
-                    "USR1 to gw-traefik failed or timed out; Traefik is still writing to the rotated file"
+                    "USR1 to gw-traefik failed or timed out, so Traefik is still writing to the rotated file"
         fi
     endscript
 }
@@ -703,7 +703,7 @@ GEOTIMER
   if ! nft -t list set inet gateway geo_allow >/dev/null 2>&1; then
     GEO="gateway-geo.timer                     weekly, for ${GEO_ALLOW}, from the first make dmz, which loads geo.nft"
   elif systemctl start gateway-geo.service; then
-    GEO="gateway-geo.timer                     weekly, Mondays at 04:40, for ${GEO_ALLOW}; restored after every ruleset load"
+    GEO="gateway-geo.timer                     weekly, Mondays at 04:40, for ${GEO_ALLOW}, and restored after every ruleset load"
   else
     GEO="gateway-geo.timer                     its first run FAILED, so every country may reach WireGuard: journalctl -u gateway-geo"
   fi

@@ -122,7 +122,7 @@ install -m 0755 -o root -g root "${ROOT}/config/static/keepalived/dns-health.sh"
 install -m 0644 -o root -g root "${STAGE}/keepalived/keepalived.conf" "${CANDIDATE}"
 if ! test_out="$(keepalived -t -f "${CANDIDATE}" 2>&1)" ||
    grep -qE "${DANGER}" <<<"${test_out}"; then
-  echo "keepalived rejected the rendered configuration; ${CONF} is unchanged:" >&2
+  echo "keepalived rejected the rendered configuration, so ${CONF} is unchanged:" >&2
   printf '%s\n' "${test_out}" | sed 's/^/  /' >&2
   exit 1
 fi
@@ -202,6 +202,6 @@ Verify:
 
 A healthy gateway at ${PI_LAN_IP} outbids this host (150 against 100), so
 BACKUP is the normal state here. With no adverts from the gateway, this host
-takes DNS_VIP within about four seconds; the gateway's own failover-setup.sh is
+takes DNS_VIP within about four seconds. The gateway's own failover-setup.sh is
 what makes that the exception.
 VERIFY

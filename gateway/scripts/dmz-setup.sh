@@ -185,7 +185,7 @@ tables="$(nft list tables)"
 # place. Found out now, while nothing has changed.
 if ! nft -c -f "${ROLLBACK}"; then
   echo "The gateway's loaded tables do not load again as nft lists them, so a revert could" >&2
-  echo "not put them back. Nothing was changed; ${ROLLBACK} holds the listing." >&2
+  echo "not put them back. Nothing was changed, and ${ROLLBACK} holds the listing." >&2
   exit 1
 fi
 
@@ -387,8 +387,8 @@ if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make 
   systemctl daemon-reload
   systemctl enable nftables
   rm -rf "${BACKUP}"
-  echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone;"
-  echo "network units kept."
+  echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone."
+  echo "Network units kept."
   # Docker's engine set iptables' FORWARD policy to DROP when it turned
   # forwarding on itself, and on a host moved to Podman that policy outlives
   # it until a reboot. Its chain comes after the forward chain just kept, so

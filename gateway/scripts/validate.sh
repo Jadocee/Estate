@@ -81,7 +81,7 @@ else
   pass "Authentik's server and worker run one pin, ${authentik_pins}, which backup.sh records and restore.sh holds a dump to"
 fi
 if grep -qE '^AUTHENTIK_TAG=' .env; then
-  note "AUTHENTIK_TAG in .env is read by nothing: stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}; remove the line"
+  note "AUTHENTIK_TAG in .env is read by nothing, as stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}. Remove the line"
 fi
 
 # Every image pulled is pinned by its tag and by the digest of the index that
@@ -644,7 +644,7 @@ else
       note "the standby's certificate expired on ${sb_end}, so every sync fails until make adguard on the"
       printf '      standby makes a new one and its tls/adguard.crt is copied to %s (docs/07-standby.md §9.6)\n' "${sb_cert}"
     else
-      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}; SHA-256 ${sb_fp}"
+      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}. SHA-256: ${sb_fp}"
       if ! openssl x509 -in "${sb_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         note "the standby's certificate expires within 30 days: make adguard on the standby renews it, then copy tls/adguard.crt here"
       fi
@@ -6841,7 +6841,7 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients,
          " and ".join(enrol["default_groups"]) or "none", homarr_said,
          recovery_said, hardening_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
-         "; %d providers wait for the routes of a VM or Proxmox host whose address is not set yet"
+         ". Providers waiting for the routes of a VM or Proxmox host whose address is not set yet: %d"
          % waiting_providers if waiting_providers else ""))
 ACCESSPY
 )" || access_rc=$?
@@ -7604,13 +7604,13 @@ else
   for want in error:1 nodone:1 version:1 good:0; do
     timeout 30 "./${SYNCSH}" --check-log "${logs}/${want%%:*}.log" </dev/null >/dev/null 2>&1
     got=$?
-    [[ "${got}" == "${want##*:}" ]] || verdicts+="${want%%:*} log exited ${got}, expected ${want##*:}; "
+    [[ "${got}" == "${want##*:}" ]] || verdicts+="${want%%:*} log exited ${got}, expected ${want##*:}. "
   done
   if [[ -z "${verdicts}" ]]; then
     pass "standby-sync.sh fails an ERROR line, a missing 'Sync done' and a version mismatch, and passes a clean run"
   else
     bad "standby-sync.sh --check-log misjudges a sync log, so its unit cannot be trusted to fail:"
-    printf '      %s\n' "${verdicts%; }"
+    printf '      %s\n' "${verdicts% }"
   fi
 fi
 

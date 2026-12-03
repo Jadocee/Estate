@@ -353,7 +353,7 @@ topic is the credential, and goes to curl on its standard input rather than
 its command line. A unit that never started is reported as one, with how its
 start job ended and each unit it needs that is not active:
 
-- `did not start: its start job ended 'dependency'; user@PUID.service is
+- `did not start: its start job ended 'dependency'. user@PUID.service is
   ...`: the account's session, whose Podman runs the stack, would not
   start, so neither did the drill, the smoke test or the household mirror.
   `systemctl status user@PUID` and `journalctl -b -u user@PUID` say why,

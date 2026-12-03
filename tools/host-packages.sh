@@ -451,14 +451,14 @@ fi
 if (( ${#debian_want[@]} )); then
   echo "From the Debian archive: ${debian_want[*]}"
   "${APT[@]}" install --no-install-recommends "${debian_want[@]}" ||
-    { echo "apt-get could not install ${debian_want[*]}; its output above says why." >&2; exit 1; }
+    { echo "apt-get could not install ${debian_want[*]}. Its output above says why." >&2; exit 1; }
 fi
 
 if (( ${#vendor_want[@]} )); then
   echo "From the vendors' repositories: ${vendor_want[*]}"
   rc=0
   "${APT[@]}" install --allow-change-held-packages "${vendor_want[@]}" || rc=$?
-  (( rc == 0 )) || { echo "apt-get could not install ${vendor_want[*]}; its output above says why." >&2; exit 1; }
+  (( rc == 0 )) || { echo "apt-get could not install ${vendor_want[*]}. Its output above says why." >&2; exit 1; }
 fi
 (( ${#hold[@]} )) && apt-mark hold "${hold[@]}" >/dev/null
 

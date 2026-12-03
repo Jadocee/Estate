@@ -375,7 +375,7 @@ PLAN
   remove_all
   cat <<'DONE'
 
-Purged; what stays is listed above. make reinstall, or ./scripts/setup.sh,
+Purged. What stays is listed above. make reinstall, or ./scripts/setup.sh,
 installs it again.
 DONE
 }
@@ -477,7 +477,7 @@ do_reinstall() {
              "backup with FROM=, or go without one with NO_BACKUP=1."
     BACKUP="$(newest_backup)"
     [[ -n "${BACKUP}" && "${BACKUP}" != "${before}" ]] ||
-      refuse "backup.sh finished, but no new generation is in ${DEST}; nothing has been changed."
+      refuse "backup.sh finished, but no new generation is in ${DEST}, so nothing has been changed."
   fi
   if [[ -n "${BACKUP}" ]]; then
     say "Drilling ${BACKUP}"
@@ -497,7 +497,7 @@ This removes the gateway, installs it again and puts the backup back:
 
   removed   ${REMOVED_LIST}
   restored  AdGuard, Authentik, CrowdSec, wg-easy and the certificate, from
-            the backup below; Uptime Kuma's history and the log archive are
+            the backup below. Uptime Kuma's history and the log archive are
             in no backup, and start again
   kept      ${KEPT_LIST}
   backup    ${backup_line}
@@ -587,7 +587,7 @@ case "${ACTION}" in
     cat <<'DONE'
 
 Stopped, and nothing of it starts at boot: no container, timer, bouncer or
-keepalived. Uptime Kuma stops with the rest, so nothing on the Pi says so;
+keepalived. Uptime Kuma stops with the rest, so nothing on the Pi says so.
 HEARTBEAT_URL's service, off it, does once its grace period passes. The VMs'
 routes and sign-ins are down with Traefik and Authentik. make start brings
 all of it back.

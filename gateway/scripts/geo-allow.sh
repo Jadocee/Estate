@@ -211,8 +211,8 @@ addresses="$(sed -n 's/^addresses=//p' "${WORK}/summary")"
 before="$(state addresses)"
 if [[ ${FORCE} -eq 0 && "$(state countries)" == "${countries}" && "${before}" =~ ^[0-9]+$ ]] &&
    (( addresses * 2 < before )); then
-  echo "The new list holds ${addresses} addresses for ${countries}, under half the ${before} of the last;" >&2
-  echo "kept the last. A list that shrank that far is more likely broken than true: --force loads it." >&2
+  echo "The new list holds ${addresses} addresses for ${countries}, under half the ${before} of the last," >&2
+  echo "so the last is kept. A list that shrank that far is more likely broken than true: --force loads it." >&2
   if current; then restore >/dev/null; fi
   exit 1
 fi

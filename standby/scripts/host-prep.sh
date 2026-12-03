@@ -82,8 +82,8 @@ sysctl --system >/dev/null
 # kill.
 CMDLINE=/boot/firmware/cmdline.txt
 if [[ -f "${CMDLINE}" && "$(grep -c . "${CMDLINE}")" -gt 1 ]]; then
-  echo "WARNING: ${CMDLINE} has more than one line, which the firmware does not read;" >&2
-  echo "         not editing it. Join it into one line and re-run." >&2
+  echo "WARNING: ${CMDLINE} has more than one line, which the firmware does not read," >&2
+  echo "         so it is left as it is. Join it into one line and re-run." >&2
 elif [[ -f "${CMDLINE}" ]]; then
   read -r -a words <"${CMDLINE}" || true
   kept=()

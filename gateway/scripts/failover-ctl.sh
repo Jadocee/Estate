@@ -82,7 +82,7 @@ vip_holder() {
   if [[ -z "${vip_mac}" ]]; then
     echo "nobody: no host on ${LAN_IF} answers ARP for ${DNS_VIP}"
   elif [[ -z "${standby_mac}" ]]; then
-    echo "the standby, by inference (not this Pi; ${vip_mac} answers, and ${STANDBY_LAN_IP}'s MAC is not known here to confirm it)"
+    echo "the standby, by inference: ${vip_mac} answers, which is not this Pi, and ${STANDBY_LAN_IP}'s MAC is not known here to confirm it"
   elif [[ "${vip_mac}" == "${standby_mac}" ]]; then
     echo "the standby (${STANDBY_LAN_IP}, ${vip_mac})"
   else

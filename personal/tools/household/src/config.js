@@ -16,7 +16,7 @@ export const CONTRIBUTIONS = 'Contributions';
 /** The Actual account name the household job signs in as, which household.sh makes. */
 export const BOT_USER = 'actual-bot';
 
-/** A configuration that cannot work; main.js prints it and exits 2. */
+/** A configuration that cannot work, which main.js prints before it exits 2. */
 export class ConfigError extends Error {}
 
 // A real day as YYYY-MM-DD: Date.parse takes 2026-02-30 as 2 March.
@@ -300,6 +300,6 @@ export function readCategories(configDir) {
  * @property {string|undefined} e2ePassword
  * @property {number|null} share this partner's percentage of a shared purchase
  * @property {{accounts: Map<string, string>, since: string}|null} up Up accounts by
- *   name to Actual accounts by name, and the first day the feed imports; null when not fed
+ *   name to Actual accounts by name, and the first day the feed imports, or null when not fed
  * @property {Partner} other
  */

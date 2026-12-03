@@ -165,7 +165,7 @@ def record(name, ref, pin, status, candidate=None, published=None, major=False, 
 def choose(newer, date_of, known=lambda cand: None):
     """The update among newer releases, newest first: with --min-age, the
     newest published long enough ago. A date the tag listing already holds is
-    taken from it; any other is asked for, LOOKUPS times a pin at most. A
+    taken from it, and any other is asked for, LOOKUPS times a pin at most. A
     release that cannot be dated is never taken for one old enough."""
     if not MIN_AGE:
         return "update", newer[0], None, ""
@@ -333,7 +333,7 @@ def lead_str(t):
 
 
 def lead(t):
-    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    """The leading dotted version of a tag, v-prefix ignored. None for a bare
     integer or a date stamp, which cannot be told apart from a build number."""
     m = lead_str(t)
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None

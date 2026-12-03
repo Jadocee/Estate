@@ -375,7 +375,7 @@ def converge():
                 ", ".join(sorted(set(unsure))), "has" if len(set(unsure)) == 1 else "have",
                 "its" if len(set(unsure)) == 1 else "their",
                 "%s could not be read (%s)" % (env["DB"], why) if stored is None
-                else "Jellyfin's database did not list %s when it was read; run this again"
+                else "Jellyfin's database did not list %s when it was read, so run this again"
                 % ("it" if len(set(unsure)) == 1 else "them")))
 
         brand = call("GET", "/System/Configuration/branding") or {}
