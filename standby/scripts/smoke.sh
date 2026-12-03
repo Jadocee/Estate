@@ -251,7 +251,7 @@ import base64, datetime, json, os, socket, ssl, sys
 
 where, domain, pi, lists = sys.argv[1], sys.argv[2].lower().rstrip("."), sys.argv[3], sys.argv[4]
 standby, cert = sys.argv[5], sys.argv[6]
-# AGENTS.md §5, the lean-blocklist row: where a rebuild stays inside the
+# docs/decisions.md, the lean blocklists: where a rebuild stays inside the
 # memory AdGuard has on a Zero, with room for the lists' own daily swings.
 BUDGET = 380000
 QUERYLOG_MS = 6 * 3600 * 1000

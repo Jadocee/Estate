@@ -24,14 +24,11 @@ It is called the *standby* in code and prose, never the *backup*, because
 *backup* already means the gateway's backups (`backup.sh`,
 `gateway-backup.timer`).
 
-**The runbook is in the gateway repository:**
-[docs/07-standby.md](../gateway/docs/07-standby.md), how the failover
-decides, its timings, planned handover, the acceptance drills, split-brain, and
-the order in which to bump pins. [AGENTS.md](AGENTS.md) records this
-repository's invariants and the decisions behind them. Read it before changing
-anything. The five repositories' architecture review, findings and target
-design included, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md).
+**The runbook is the gateway's
+[docs/07-standby.md](../gateway/docs/07-standby.md)**: how the failover
+decides, its timings, planned handover, the acceptance drills, split-brain,
+and the order in which to move pins. [AGENTS.md](AGENTS.md) holds this
+directory's invariants. Read it before changing anything.
 
 ## Hardware
 
@@ -48,7 +45,8 @@ cut only if it, and the router and switch the LAN needs, still have power
 when the Pi 4 does not. On the Pi 4's supply, or on the same unprotected
 socket, a power cut takes both nodes down together: the LAN has no DNS, and
 nothing in the house is left to send the alert, so only the heartbeat checks
-outside it page, on each host whose `HEARTBEAT_URL` is set (AGENTS.md §7.3).
+outside it page, on each host whose `HEARTBEAT_URL` is set
+([docs/decisions.md](docs/decisions.md), "An off-site heartbeat").
 Under-voltage on a Zero shows first as the USB adapter dropping out, which
 reads as a flapping standby. `make smoke` reports `vcgencmd get_throttled`.
 
@@ -107,7 +105,7 @@ rewrites, user rules, allowlists, clients, blocked services, access lists and
 the filtering switch, and its `gateway-standby-sync.timer` pushes them here
 every 15 minutes: **edit them on the Pi, never here.** This host owns its
 blocklists (`config/static/adguard/filters.tsv`), its query log (6 hours) and
-its statistics (24 hours).
+its statistics (24 hours). [AGENTS.md](AGENTS.md) §4 has the detail.
 
 What failover does not cover: DMZ hosts, WireGuard peers and Squid resolve at
 `PI_LAN_IP:53` by the gateway's decision, and lose DNS with the Pi. Internal
@@ -203,7 +201,7 @@ Leave the advertised DNS server alone until the end.
 | `stack` | yes | `../tools/stack.sh . up`: the images pulled, the units rendered and `standby.target` started, once `nft` confirms `table inet standby` is loaded. It refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host, seeds the gateway's values until the first sync, applies the lean blocklists, query log and statistics, and makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
 | `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes. It fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
-| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set, and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is. Each time is `TZ`'s, named in its timer whatever zone the Zero keeps ([the estate's §6](../AGENTS.md)) |
+| `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set, and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is. Each time is `TZ`'s, named in its timer whatever zone the Zero keeps ([the estate's decisions](../docs/decisions.md)) |
 | `smoke` | no | `scripts/smoke.sh`, advisory at this point |
 
 The firewall comes *before* the stack, the reverse of the gateway's order,
@@ -236,10 +234,9 @@ the gateway's own does for the main Pi (`../tools/reinstall.sh`).
 
 It keeps `.env`, the keys in `/etc/selfhost-standby` beside the stack's
 environment, the certificate in `tls/`, which the Pi's sync trusts, the
-firewall, the images, and the packages. A run that stops part way is recorded,
+firewall, the images and the packages. A run that stops part way is recorded,
 and the next goes on from where it stopped. `make purge` stops and removes
-alone. `YES=1` asks nothing, for either. Its purge was run in a test host on
-Debian 13 with Podman 5.4.2 (the personal VM's docs/records.md).
+alone. `YES=1` asks nothing, for either.
 
 ## Then, on the gateway
 
@@ -275,25 +272,13 @@ Debian 13 with Podman 5.4.2 (the personal VM's docs/records.md).
    `make handover` and `make reclaim` on the Pi, with a query loop running
    against `DNS_VIP`.
 
-From then on, change AdGuard on the Pi 4. Each sync overwrites this host's
-rewrites, rules, allowlists, clients and DNS settings. Before it pushes, it
-reads this host back and compares it with its last push, and it refuses,
-failing its unit, to push over an edit made here to any of: the rewrites and
-their switch, custom rules, allowlists, the filtering switch and update
-interval, client names and IDs, blocked-service IDs, access lists and thirteen
-of the DNS settings. Make the edit on the Pi too, or discard it with
-`make standby-sync FORCE=1` there. An edit here to anything else the Pi
-mirrors (a client's other settings, the blocked-services schedule, the
-remaining DNS settings, parental control, safe browsing or safe search) is
-overwritten without warning.
-
-The push never touches this host's own blocklists, but each sync records them
-and refuses once they differ from its last push: a list added, removed,
-enabled or disabled, here or through `filters.tsv`. `make standby-sync FORCE=1`
-on the Pi records the new set once the change is known to be yours, and this
-host's `make smoke` fails any enabled list `filters.tsv` does not name. The
-query-log and statistics settings are compared by no sync. `make smoke` checks
-the query log's retention and that both ignore the probe names.
+From then on, change AdGuard on the Pi 4. Each sync overwrites what the Pi
+owns here, and refuses to push over an edit made here to what it reads back.
+Make such an edit on the Pi too, or discard it with `make standby-sync
+FORCE=1` there. The push never touches this host's own blocklists, but the
+sync refuses once they change, until `FORCE=1` records the new set.
+[AGENTS.md](AGENTS.md) §4 lists what is mirrored, what is read back and what
+is overwritten without warning.
 
 ## Common operations
 
@@ -379,25 +364,18 @@ Four files are the gateway's and are copied, never edited here:
 `scripts/lib.sh`, and `scripts/render.sh` apart from its variable list and
 `is_secret()`. Its header still names the gateway's callers, on purpose.
 
+## Rebuilding, and the certificate
+
 Nothing on this host is backed up. A dead standby is rebuilt with the steps
-above, then `make standby-sync` on the Pi. The Pi's record of its last push
-still describes the old standby, but the sync recognises a rebuilt one: it
-holds only what `adguard-setup.sh` seeds, where the last push left more. It
-says the standby looks freshly built, and pushes. A standby that lost only
-part of its mirrored settings is still refused. So is a rebuilt one whose
-blocklists differ from the old one's, because `filters.tsv` changed in
-between, and one rebuilt while the Pi itself holds nothing beyond those seeds
-but has moved a mirrored setting, such as the DNS cache size, from a fresh
-install's value. In each of those the first push is
-`make standby-sync FORCE=1`. The AdGuard account, the one secret the gateway
-also holds, is in its `.env` as `STANDBY_ADGUARD_*`. Keep `ALERT_URL` and
-`HEARTBEAT_URL` somewhere else, or replace them, because a rebuild without
-`HEARTBEAT_URL` leaves its check paging. A rebuild also makes a new
-certificate, so copy `tls/adguard.crt` to the Pi again (step 2 above).
+above, then `make standby-sync` on the Pi, which recognises a freshly built
+standby and pushes to it. [docs/decisions.md](docs/decisions.md), "Nothing
+here is backed up", gives the two cases where the first push needs
+`FORCE=1`. Keep `ALERT_URL` and `HEARTBEAT_URL` somewhere else, or replace
+them: a rebuild without `HEARTBEAT_URL` leaves its check paging.
 
 The certificate is valid for two years. `make smoke` fails here, and on the
 Pi, from 30 days before it expires. `make adguard` then makes a new one, and
-`RENEW=1 make adguard` makes one at any time. Each new certificate stops the
-gateway's sync until the Pi holds it, so copy it across straight away. An
-expired one stops the sync too, loudly: nothing falls back to plain HTTP, which
-this host's firewall no longer admits from the LAN.
+`RENEW=1 make adguard` makes one at any time. A rebuild makes one too. Each
+new certificate stops the gateway's sync until the Pi holds it, so copy
+`tls/adguard.crt` across straight away (step 2 above). Nothing falls back to
+plain HTTP.
