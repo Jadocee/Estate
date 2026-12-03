@@ -129,6 +129,13 @@ after a changed `.env` or checkout.
    `tools/host-baseline.sh`, setup's first step `tools/host-packages.sh`,
    and `renovate-health.timer` `tools/host-health.sh`. `smoke.sh` reads all
    three.
+9. **A move waits three days, names a digest and waits for a person**:
+   `renovate.json5` sets `minimumReleaseAge` at its top, no rule waits less
+   than three days, it extends `docker:pinDigests` and
+   `helpers:pinGitHubActionDigests`, and nothing in it merges by itself.
+   `validate.sh` fails each, and any setting of Renovate's in
+   `compose.yaml` beyond those it holds, as `RENOVATE_EXPOSE_ALL_ENV` would
+   hand the token to the commands a move runs.
 
 ---
 
