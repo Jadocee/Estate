@@ -3,7 +3,8 @@
 Renovate runs in a VM of its own on the Proxmox host, not in a container on
 it and not on another guest. The VM has its own kernel, so its nftables
 table and its containers are its own, and the token it holds sits beside
-nothing else the household runs (docs/decisions.md, its first row).
+nothing else the household runs (docs/decisions.md, "A VM of its own on
+the Proxmox host").
 
 The host itself is set up in the gateway's docs/08-proxmox.md: installing
 it, its address, the VLAN-aware bridge, and who may reach its web UI.
@@ -14,7 +15,8 @@ docs/01-proxmox.md gives the longer reason.
 ## 1. Create the VM
 
 Debian 13 (trixie) is what the scripts are written for, and what the
-estate runs on every VM: the root's AGENTS.md, section 6, says why.
+estate runs on every host
+([../../docs/decisions.md](../../docs/decisions.md) says why).
 
 In the web UI, **Create VM** (top right), with *Advanced* ticked at the foot
 of the wizard. On the OS tab, the Debian 13 netinst ISO the host downloaded
@@ -24,10 +26,10 @@ for itself (the gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | the other VMs', so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
-| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | a lookup of the whole repository peaked at 688 MiB in Renovate's container (docs/records.md), and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
+| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | lookups of the whole repository peaked at up to 732 MiB in Renovate's container, and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
 | OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, Renovate's 2 GB image and its cache, with room for an image's move. Section 2 |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address in the web UI, and a VM that stays off misses its Monday (section 7, item 3) |
+| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday |
 
 In Debian's installer, give root a password, kept in your password
 manager. SSH refuses root once the OS baseline holds it to keys, so the
@@ -57,11 +59,11 @@ nothing else is given it. On Proxmox the virtio NIC is `ens18`. That is
 
 ## 2. Memory and disk
 
-What was measured, on a test host (docs/records.md): Renovate's container
-peaked at 688 MiB and 13 processes over a 46-second lookup of the whole
-repository. Its image is 2.01 GB. A run that clones the repository, makes
-branches and runs `tools/estate.py` after each move has not been measured,
-and may need more (section 7, item 2). Read the first one's peak where it
+What was measured, on a test host (docs/records.md): Renovate's lookups
+of the whole repository peaked between 637 and 732 MiB in its container.
+Its image is 2.01 GB. A run that clones the repository, makes branches and
+runs `tools/estate.py` after each move has not been measured, and may need
+more (section 7, item 2). Read the first one's peak where it
 shows whole: the VM's **Summary** in the web UI, its memory graph over the
 hour of the run. Renovate runs in a cgroup of the account's own session, not
 the unit's, so the unit's own count of its memory leaves the run out.
@@ -106,9 +108,9 @@ again, as section 5 says.
 ## 5. Proxmox's firewall around the VM
 
 table inet renovate is written by root on this VM, so whoever takes root
-here can rewrite it, and the account's namespace with it. Proxmox holds a second
-firewall at the VM's network device, outside the VM. `make proxmox-firewall`
-prints it from `.env`:
+here can rewrite it, and the account's namespace with it. Proxmox holds a
+second firewall at the VM's network device, outside the VM.
+`make proxmox-firewall` prints it from `.env`:
 
 - **In**: SSH from the Pi and from `ADMIN_SUBNET`, and the admin range's
   ping. Nothing here answers the Pi's Traefik or its Uptime Kuma, so the Pi

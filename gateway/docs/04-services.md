@@ -358,7 +358,7 @@ the same, in every list of them (AGENTS.md invariant 15): `gateway.nft` drops
 it from sshd and wg-easy's API, `recovery-refused` refuses it the recovery
 tools, since it reads the registries' answers with a token that pushes to
 the branch every host deploys, and Uptime Kuma asks whether its SSH answers,
-the one thing that notices the VM off (renovate/docs/gaps.md, item 3).
+the one thing that notices the VM off.
 
 **The Updates group's two Renovate tiles** say how its last run went and
 when, when it runs next, how many pull requests it has open and how many

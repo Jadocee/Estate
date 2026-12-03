@@ -12,24 +12,25 @@ deploys, so the VM runs nothing else. Nothing reaches it but SSH from the Pi
 and the admin range, and Renovate's container reaches the resolvers and
 HTTPS on the internet, and nothing at home.
 
-It replaced the scheduled GitHub workflow on 2026-11-19. The workflow stays as
-its fallback, started by hand
-([../.github/workflows/renovate.yml](../.github/workflows/renovate.yml)), and
-runs this directory's `compose.yaml` through the same script, so the two runs
-cannot differ.
+A GitHub workflow is its fallback, started by hand
+([../.github/workflows/renovate.yml](../.github/workflows/renovate.yml)). It
+runs this directory's `compose.yaml` through the same script, so the two
+runs cannot differ.
 
 ## What runs
 
 | Unit | When | What |
 |---|---|---|
 | `renovate-run.timer` | Monday 04:47 in Sydney, in either season | `scripts/run.sh`: one run of Renovate's container, from `compose.yaml`'s image, removed when it ends |
-| `renovate-smoke.timer` | daily at 06:15, `TZ`'s time ([the estate's section 6](../AGENTS.md)) | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
+| `renovate-status.timer` | every six hours, and after each run | `scripts/status.sh --refresh`: what Renovate proposes, for the gateway's dashboard |
+| `renovate-smoke.timer` | daily at 06:15, in `TZ`'s time | `scripts/smoke.sh`: the token accepted and not about to expire, both firewalls against controls, the timers, the last run, the packages and the baseline |
 | `renovate-health.timer` | every five minutes | `../tools/host-health.sh`, as on every host |
 
-Each reports its failure to `ALERT_URL` through `scripts/alert.sh`. The
-run's time sits inside Monday's first six hours in Sydney, where
-`renovate.json5` schedules the week's digest refresh. `make validate` holds
-the two together.
+The run, the smoke test and the health check report a failure to
+`ALERT_URL` through `scripts/alert.sh`. The run's time sits inside Monday's
+first six hours in Sydney, where `renovate.json5` schedules the week's
+digest refresh, and `make validate` holds the two together. Every other
+timer keeps `TZ`'s time ([the estate's decisions](../docs/decisions.md)).
 
 ## How it fits together
 
@@ -90,8 +91,9 @@ scripts/
   host-prep.sh                the rootless account, its Podman settings and the OS baseline
   firewall.sh                 renders, applies and keeps table inet renovate
   proxmox-firewall.sh         prints Proxmox's file around the VM
-  schedule.sh                 the three timers and the alert handler
+  schedule.sh                 the four timers and the alert handler
   smoke.sh                    the daily readiness check
+  status.sh                   what the gateway's dashboard reads, over SSH
   validate.sh                 the checks before any change
   alert.sh, lib.sh, render.sh
 docs/

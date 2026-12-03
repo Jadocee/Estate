@@ -47,7 +47,7 @@ token, in GitHub's **Settings > Developer settings > Personal access tokens
 
   Metadata, read-only, comes with any of them. Workflows is what lets
   Renovate move the Actions' pins in `.github/workflows/`. Without it the
-  run fails on that move alone (section 7, item 6). Issues holds the
+  run fails on that move alone (docs/decisions.md). Issues holds the
   Dependency Dashboard, `renovate.json5`'s issue of what waits.
 
 Copy it once, into `.env` below. GitHub shows it no more. For the
