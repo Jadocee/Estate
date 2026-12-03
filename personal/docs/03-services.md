@@ -75,38 +75,39 @@ code exchange, the user's details and the keys are asked for from the server.
 
 ## Notes, service by service
 
-**Actual Budget.** The budgets, in `CONFIG_ROOT/actual`: `server-files/` holds
-`account.sqlite`, its accounts, sessions and who may open which budget, and
-`user-files/` each budget's database and its snapshots. Sign-in is OpenID
-alone, from its first start (AGENTS.md section 5): the first account to sign
-in owns the server and can open every budget on it. Anyone else Authentik
-admits is made an ordinary user at their first sign-in, and sees the budgets
-shared with them. Sessions never expire, which the household job's token
-relies on. Signing out of the interface ends that one session on the server,
-as `/account/logout` ends any whose token it is given, and disabling a user
-in Actual's **User Directory** ends all of theirs. Nothing else short of
-deleting the user or switching the login method does (read in `account-db`,
-`app-account` and `services/user-service.ts` at 26.12.0, and the upgrades'
-runs in AGENTS.md section 8). Each user can also make an API key under
-**Security** in the settings, for budgets they can open: a script holding
-it lists, downloads and syncs those budgets alone, and reaches a bank only
-through a connection set up for them, which no budget here has. Actual
-keeps only its SHA-256, drops it once its user can open none of them or the
-login method is switched, and refuses it while its user is disabled. A key
-is made only from a session, and every request from off this VM still
-crosses the Pi's forward auth, so it is no way round Authentik
-(`app-api-keys.ts`, `services/user-service.ts` and
-`validate-budget-session.ts` at 26.12.0, read and run). It listens on
-`ACTUAL_HOSTNAME`, `0.0.0.0`: before 26.12.0 its default, `::`, made it log
-that it listened and exit on a kernel without IPv6. Its healthcheck asks
-`/health` for `UP`. Actual offers bank sync through providers
-on the internet, which its network does not reach, and none serves an
-Australian bank: statements are imported as files, OFX or QFX where the bank
-offers them (docs/06-household.md, section 4). Its interface asks GitHub, from
-each browser rather than the server, for the newest release and, from 26.10.0,
-for a news feed every six hours. Unticking *Display a notification when
-updates are available* and *Show in-app notifications* under Settings, in each
-browser, stops both (read in the 26.10.0 web bundle, not run).
+**Actual Budget.** The budgets, in `CONFIG_ROOT/actual`: `server-files/`
+holds `account.sqlite`, its accounts, sessions and who may open which
+budget, and `user-files/` each budget's database and its snapshots. Sign-in
+is OpenID alone, from its first start (AGENTS.md section 5): the first
+account to sign in owns the server and can open every budget on it. Anyone
+else Authentik admits is made an ordinary user at their first sign-in, and
+sees the budgets shared with them. Sessions never expire, which the
+household job's token relies on. Signing out of the interface ends that one
+session on the server, as `/account/logout` ends any whose token it is
+given, and disabling a user in Actual's **User Directory** ends all of
+theirs. Nothing else short of deleting the user or switching the login
+method does (read in `account-db`, `app-account` and
+`services/user-service.ts` at 26.12.0, and the upgrade's run in
+docs/records.md). Each user can also make an API key under **Security** in
+the settings, for budgets they can open: a script holding it lists,
+downloads and syncs those budgets alone, and reaches a bank only through a
+connection set up for them, which no budget here has. Actual keeps only its
+SHA-256, drops it once its user can open none of them or the login method is
+switched, and refuses it while its user is disabled. A key is made only from
+a session, and every request from off this VM still crosses the Pi's forward
+auth, so it is no way round Authentik (`app-api-keys.ts`,
+`services/user-service.ts` and `validate-budget-session.ts` at 26.12.0, read
+and run). It listens on `ACTUAL_HOSTNAME`, `0.0.0.0`: before 26.12.0 its
+default, `::`, made it log that it listened and exit on a kernel without
+IPv6. Its healthcheck asks `/health` for `UP`. Actual offers bank sync
+through providers on the internet, which its network does not reach, and
+none serves an Australian bank: statements are imported as files, OFX or QFX
+where the bank offers them (docs/06-household.md, section 4). Its interface
+asks GitHub, from each browser rather than the server, for the newest
+release and, from 26.10.0, for a news feed every six hours. Unticking
+*Display a notification when updates are available* and *Show in-app
+notifications* under Settings, in each browser, stops both (read in the
+26.10.0 web bundle, not run).
 
 **Ghostfolio.** The portfolio, its prices fetched from Yahoo Finance and
 CoinGecko on `personal_direct`. ASX holdings are Yahoo's, with the `.AX`
@@ -115,16 +116,15 @@ Authentik with all three endpoints given, so it discovers nothing and starts
 whether or not the Pi answers. Its issuer carries the trailing slash
 Authentik's ID tokens carry, which it compares exactly. Accounts are keyed
 on Authentik's `sub`. The security-token sign-in is hidden, not removed, and
-from 2026-11-30 the gateway refuses its route, so through the Pi a token
-signs nobody in. Still, no account should have one (docs/02-install.md,
-section 4), and sign-up is switched off by hand once both partners have
-signed in. Its sessions last 180 days. Prisma migrates its database at every
-start, without asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs
-with an init process, as upstream's own Compose file runs it, and has a
-minute to stop, as upstream asks: from 3.79.0 it lets open requests and
-running jobs finish on the stop signal. Statistics and subscriptions are
-off: on, they poll third parties and put the hosted service's paywall in
-front.
+the gateway refuses its route, so through the Pi a token signs nobody in.
+Still, no account should have one (docs/02-install.md, section 4), and
+sign-up is switched off by hand once both partners have signed in. Its
+sessions last 180 days. Prisma migrates its database at every start, without
+asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init
+process, as upstream's own Compose file runs it, and has a minute to stop,
+as upstream asks: from 3.79.0 it lets open requests and running jobs finish
+on the stop signal. Statistics and subscriptions are off: on, they poll
+third parties and put the hosted service's paywall in front.
 
 **Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can

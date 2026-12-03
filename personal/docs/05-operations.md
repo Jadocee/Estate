@@ -26,8 +26,8 @@ any other, and one beyond it is shown and not counted.
 - **Postgres at 18**: a major is a `pg_upgrade` once there is data, not a
   tag.
 - **MariaDB at 12.3**, the long-term line. 13 is a rolling release.
-- **Node at 24**, an LTS line, which the household job is built and tested
-  on. 26 is an LTS line only from 2026-10-28.
+- **Node at 26**, an LTS line from 2026-10-28 and in maintenance from
+  2027-10-20, which the household job is built and tested on.
 - **Monica at 4**: Docker Hub's `5.0-apache` is the 5.0 beta upstream
   abandoned, with its sign-up bypass (AGENTS.md section 5).
 
@@ -54,8 +54,8 @@ pins have an update at least three days old. `--min-age DAYS` counts a newer
 release only once it was published that many days before, and reports a pin
 whose newer releases are all younger as waiting, not behind. `--json` prints
 one JSON document, an entry per pin with its status, candidate and the
-candidate's date, and exits 0 whatever it found (AGENTS.md section 5,
-2026-10-23). Without either, `make check-tags` reports as it always has.
+candidate's date, and exits 0 whatever it found (docs/decisions.md). Without
+either, `make check-tags` reports as it always has.
 
 ```bash
 ./scripts/check-tags.sh --min-age 3          # updates at least three days old
@@ -140,19 +140,19 @@ removes its `.pushed` mark (below) with it.
 
 `personal-drill.timer` runs `restore.sh --drill` weekly, on Sundays at about
 04:10: it unpacks the newest archive into a scratch directory in
-`BACKUP_DEST` (never `/tmp`, which Debian 13 holds in memory), verifies every
-checksum, runs `integrity_check` on every SQLite database and matches each
-to its `OWNERS` line, has `pg_restore` read the Postgres dump to its end, and
-loads the MariaDB dump into a throwaway server (no network, read-only,
-every capability dropped, nothing kept) failing a table the dump makes that
-did not come back, or one it fills that came back empty. That server runs as
-its image's account, so the drill first makes the dump readable, inside its
-scratch directory, which is root's alone: an archive taken by
-`sudo make backup` under a tight umask holds a dump root alone can read, and
-would otherwise fail as not loading. Both images are the
-ones the stacks pin, read from their `image:` lines. It touches nothing live,
-which is why it runs unattended. Tampered and truncated archives were made to
-fail it, twelve ways (AGENTS.md section 8). `make drill` runs it now.
+`BACKUP_DEST` (never `/tmp`, which Debian 13 holds in memory), verifies
+every checksum, runs `integrity_check` on every SQLite database and matches
+each to its `OWNERS` line, has `pg_restore` read the Postgres dump to its
+end, and loads the MariaDB dump into a throwaway server (no network,
+read-only, every capability dropped, nothing kept) failing a table the dump
+makes that did not come back, or one it fills that came back empty. That
+server runs as its image's account, so the drill first makes the dump
+readable, inside its scratch directory, which is root's alone: an archive
+taken by `sudo make backup` under a tight umask holds a dump root alone can
+read, and would otherwise fail as not loading. Both images are the ones the
+stacks pin, read from their `image:` lines. It touches nothing live, which
+is why it runs unattended. Tampered and truncated archives were made to fail
+it, twelve ways (docs/records.md). `make drill` runs it now.
 
 A backup, a drill and a restore take one lock,
 `/run/selfhost-personal/backup.lock`, so that only one runs at a time. A

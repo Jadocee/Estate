@@ -47,9 +47,8 @@ repository does.
 | `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
 Every check `validate.sh` and `smoke.sh` make in this table was made to fail
-on purpose, but the smoke branches AGENTS.md section 7, item 31, lists,
-which were read and not driven (AGENTS.md section 3, invariant 14).
-AGENTS.md section 8 records what was run, against what, and what it showed.
+on purpose (AGENTS.md section 3, invariant 14). docs/records.md records what
+was run, against what, and what it showed.
 
 ## Why the apps keep their own sign-ins
 
@@ -115,11 +114,12 @@ included, so peers reach the stack through Traefik and nothing else.
   owner. Monica's first registration is its account too, and `/register`
   then answers 403. Until each is done, forward auth keeps every other LAN
   device and household account from getting there first.
-- **Tokens in the gateway's log.** Actual's sign-in returns through
-  `/openid-cb?token=<session token>`, and its sessions never expire.
-  Ghostfolio's through `/<language>/auth/<token>`, valid 180 days. Traefik's
-  local access log on the Pi keeps both. The gateway's off-box copy of it
-  blanks them (AGENTS.md section 7).
+- **No access log for the budget or the portfolio.** Actual's sign-in
+  returns through `/openid-cb?token=<session token>`, and its sessions never
+  expire. Ghostfolio's returns through `/<language>/auth/<token>`, valid 180
+  days. Neither router on the Pi writes an access log, so neither token
+  reaches the gateway's log, its archive or the copy off the Pi (the
+  gateway's docs/decisions.md).
 
 ## Checking it from the LAN
 
@@ -181,11 +181,11 @@ outside `personal`.
   `personal_direct` would deliver them, encrypted to each browser, and give
   a taken-over server a way to send both profiles' workouts anywhere public.
 - **Ghostfolio's token sign-in still takes a token, on the VM.** Hidden, not
-  removed. From 2026-11-30 the gateway refuses its route, 418 ahead of
-  Ghostfolio's, and nothing else reaches Ghostfolio's port, so through the
-  Pi a token signs nobody in. A route made around the gateway would let an
-  account given a security token in its settings sign in with it round
-  Authentik. None is made by default. Make none: `make smoke` fails one.
+  removed. The gateway refuses its route, 418 ahead of Ghostfolio's, and
+  nothing else reaches Ghostfolio's port, so through the Pi a token signs
+  nobody in. A route made around the gateway would let an account given a
+  security token in its settings sign in with it round Authentik. None is
+  made by default. Make none: `make smoke` fails one.
 - **Up's fetch reaches the internet with the Up tokens.** Taken over, it
   could send the fed partners' Up transactions anywhere, though never their
   budgets, which it cannot reach. A token moves no money, but besides reading

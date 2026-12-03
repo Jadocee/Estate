@@ -77,15 +77,15 @@ design:
   VM from the Pi, so a header naming the user is anyone's to send. The
   Receipts page therefore signs each of you in through an OpenID client of
   its own in Authentik, as Actual, Ghostfolio, Wallos and linkding do.
-- **Phone apps that call an API cannot pass forward auth** (section 7,
-  item 16). This is why Paperless-ngx's and Immich's phone apps were left
-  out. Authentik's outpost does accept Basic authentication with an app
-  password, but it removes the `Authorization` header once it has checked
-  it, so the app behind could know the caller only by trusting a header or
-  by holding a second credential on the phone. The rules exclude both
-  (section 11, Authentik). Capture is therefore a web page in the phone's
-  browser, which carries both sign-ins as cookies like any page. It is not a
-  native app, nor a Shortcut with a token.
+- **Phone apps that call an API cannot pass forward auth** (the gateway's
+  docs/decisions.md). This is why Paperless-ngx's and Immich's phone apps
+  were left out. Authentik's outpost does accept Basic authentication with
+  an app password, but it removes the `Authorization` header once it has
+  checked it, so the app behind could know the caller only by trusting a
+  header or by holding a second credential on the phone. The rules exclude
+  both (section 11, Authentik). Capture is therefore a web page in the
+  phone's browser, which carries both sign-ins as cookies like any page. It
+  is not a native app, nor a Shortcut with a token.
 - **This VM's size.** Two cores and 3 GiB, with the balloon's floor at 2 GiB
   and about 1 GiB in use idle (docs/01-proxmox.md). Reading a receipt must
   fit in a few hundred MiB for a few seconds. A vision language model does

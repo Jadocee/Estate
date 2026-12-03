@@ -21,7 +21,7 @@
 #
 # Two options, for the gateway's dashboard, whose timer runs every
 # repository's copy as check-tags.sh --json --min-age 3 and merges the
-# results (AGENTS.md section 5):
+# results (docs/decisions.md):
 #   --min-age DAYS  a newer release counts only once it was published DAYS
 #                   days ago: Docker Hub's tag_last_pushed, else its
 #                   last_updated. On GHCR the OCI annotation
@@ -90,7 +90,7 @@ NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 
 # Pins held on purpose, each within a release line: a candidate in it is
 # reported like any other, and one beyond it is shown and not counted. The
-# reason is also beside the pin in its stack file and in AGENTS.md section 5.
+# reason is also beside the pin in its stack file and in docs/decisions.md.
 HELD = {
     "docker.io/library/postgres": ("18.", "a major is a pg_upgrade once there is data, not a tag"),
     "docker.io/library/mariadb": ("12.3.", "12.3 is the long-term line, and 13 a rolling release"),

@@ -59,12 +59,11 @@ that make the account, or work as it, ask for root themselves.
 
 ## 2. The gateway side
 
-Install the gateway's side first. This stack cannot start without it: each app
-that signs in through Authentik refuses to start without its client's secret,
-which the gateway's `.env` holds, and `make validate` fails until Actual's,
-Ghostfolio's, Wallos's and linkding's are in `.env` here, and Nametag's too
-while its profile `circle` is on. On the Pi, as the gateway's PLAN.md, section
-0, step 12, gives in full:
+Install the gateway's side first. This stack cannot start without it: each
+app that signs in through Authentik refuses to start without its client's
+secret, which the gateway's `.env` holds, and `make validate` fails until
+Actual's, Ghostfolio's, Wallos's and linkding's are in `.env` here, and
+Nametag's too while its profile `circle` is on. On the Pi:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
   here, which the gateway ships empty. While it is, the gateway routes nothing
@@ -138,11 +137,10 @@ make check-tags
 ```
 
 `make check-tags` needs no `.env`, and reports each pin that has moved
-upstream since it was set. Five had on the day they were (AGENTS.md
-section 7, item 30). Decide on each now, while no app holds data: read its
-release notes and move its tag in the stack file, or leave it on purpose.
-Actual's pin moves only together with the household job's API and image
-tag, as docs/06-household.md, section 9, gives, now or later.
+upstream since it was set. Decide on each now, while no app holds data: read
+its release notes and move its tag in the stack file, or leave it on
+purpose. Actual's pin moves only together with the household job's API and
+image tag, as docs/06-household.md, section 9, gives, now or later.
 `./scripts/check-tags.sh --min-age 3` counts only releases at least three
 days old, as the gateway's dashboard does (docs/05-operations.md).
 
@@ -242,11 +240,11 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    It then bootstraps OpenID as a first start does, and no password exists.
    With `.migrate` kept, Actual makes an empty account database, runs no
    migration on it, and answers every sign-in with an error while its health
-   check passes. `make smoke` says its account database has no tables.
-   If budgets were made meanwhile, or `make smoke` finds a `password` row,
+   check passes. `make smoke` says its account database has no tables. If
+   budgets were made meanwhile, or `make smoke` finds a `password` row,
    export each budget from Actual's **Settings** first, start afresh as
-   above, and import them as their owners. That export and import was not
-   run here (AGENTS.md section 7).
+   above, and import them as their owners. That export and import has not
+   been run.
 2. **Ghostfolio** at `https://wealth.${DOMAIN}`, signing in through
    Authentik, its only sign-in offered. The first account is Ghostfolio's
    administrator: the partner meant to be signs in first. To count in
@@ -292,8 +290,8 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    ```
 
    linkding's browser extension and phone apps send an API token, which
-   forward auth refuses. The bookmarklet, a page of its own, works
-   (AGENTS.md section 7).
+   forward auth refuses (the gateway's docs/decisions.md). The bookmarklet,
+   a page of its own, works.
 5. **Monica** (`people`) at `https://people.${DOMAIN}`. Register at once: the
    first account can always register, whatever `APP_DISABLE_SIGNUP` says, and
    after it `/register` answers 403, which `make smoke` checks. Then
@@ -324,19 +322,18 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    as `.env.example` ships them, `MONICA_MAIL_USERNAME`,
    `MONICA_MAIL_PASSWORD`, and a `MONICA_MAIL_FROM_ADDRESS` the server will
    send as. Then `make reload`. On 465 Monica speaks TLS from the first byte
-   and checks the server's certificate before it sends its password. Use
-   587 with `tls` only for a provider that has no 465: there Monica's
-   mailer uses STARTTLS when the server offers it and cannot insist on it,
-   so where the offer is missing, or stripped by anyone on the way, the
-   password and every mail go in clear. A test server that offered none
-   received both (AGENTS.md section 7, item 10), and `make validate` notes
-   587 on every run.
-   The firewall lets Monica's two containers reach 465 and 587 on the
-   internet and nowhere else, so `make validate` refuses another port, or a
-   private address written as the host. It does not resolve a name, since
-   the VM's resolver may answer otherwise than the containers'.
-   `make smoke` then opens the server from both, and fails one the
-   firewall drops, a name that resolves to an address at home among them.
+   and checks the server's certificate before it sends its password. Use 587
+   with `tls` only for a provider that has no 465: there Monica's mailer
+   uses STARTTLS when the server offers it and cannot insist on it, so where
+   the offer is missing, or stripped by anyone on the way, the password and
+   every mail go in clear. A test server that offered none received both
+   (docs/decisions.md), and `make validate` notes 587 on every run. The
+   firewall lets Monica's two containers reach 465 and 587 on the internet
+   and nowhere else, so `make validate` refuses another port, or a private
+   address written as the host. It does not resolve a name, since the VM's
+   resolver may answer otherwise than the containers'. `make smoke` then
+   opens the server from both, and fails one the firewall drops, a name that
+   resolves to an address at home among them.
 7. **openGym** (`gym`) at `https://gym.${DOMAIN}`, each of you on your own
    phone or computer. Make your profile, and its passkey when asked: the
    passkey is bound to `gym.${DOMAIN}`, works there alone, and stays with

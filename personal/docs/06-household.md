@@ -244,14 +244,14 @@ neither of you (Privacy, below).
 
 **The job's access.** To take it away, disable `actual-bot` in Actual's
 **User Directory**: Actual deletes a disabled user's sessions
-(`services/user-service.ts` at 26.12.0, read, not run). `make household` then fails, naming it, and
-never enables it again: enable it there to give the access back. A partner
-can also take the job's access to their own budget away under **User Access
-Management**, which the next `make household` gives back while `.env` names
-that budget. A token `.env` held before 2026-12-01, made by signing
-`actual-bot` in by hand, is kept as long as it is still the bot's, and the
-gateway's `make reload` deactivates that Authentik account, if it was not
-already.
+(`services/user-service.ts` at 26.12.0, read, not run). `make household`
+then fails, naming it, and never enables it again: enable it there to give
+the access back. A partner can also take the job's access to their own
+budget away under **User Access Management**, which the next `make
+household` gives back while `.env` names that budget. A token `.env` already
+holds, made by signing `actual-bot` in by hand, is kept as long as it is
+still the bot's, and the gateway's `make reload` deactivates that Authentik
+account, if it was not already.
 
 The job keeps its copy of each budget in `CONFIG_ROOT/household/budgets`, so
 a run downloads only what changed. Backups leave it out, and deleting it
@@ -482,28 +482,26 @@ as it was.
 
 Going back past 26.12.0 needs one more. Its two migrations of the server's
 own database, the first since 26.4.0, add three tables for its API keys, and
-26.11.0 then refuses to start:
-`Missing migration file: 1793059200000-create-api-keys.js`. Undo them as
-their own `down()` would, with Actual stopped
-(`../tools/stack.sh . down actual`): drop the tables `api_key_permissions`,
-`api_key_budgets` and `api_keys` from
+26.11.0 then refuses to start: `Missing migration file:
+1793059200000-create-api-keys.js`. Undo them as their own `down()` would,
+with Actual stopped (`../tools/stack.sh . down actual`): drop the tables
+`api_key_permissions`, `api_key_budgets` and `api_keys` from
 `CONFIG_ROOT/actual/server-files/account.sqlite`, then take the two entries,
 `1793059200000-create-api-keys.js` and
 `1794182400000-api-key-permissions.js`, out of `CONFIG_ROOT/actual/.migrate`
 and set its `lastRun` to the entry now last, editing both files in place so
-that each keeps its owner. Each partner's API keys go with them. Run on
-2026-12-02 over 26.12.0's data, as root: 26.11.0 then started, the files kept
-their owner and mode, and 26.12.0 after it applied both again.
+that each keeps its owner. Each partner's API keys go with them. Run over
+26.12.0's data, as root (docs/records.md): 26.11.0 then started, the files
+kept their owner and mode, and 26.12.0 after it applied both again.
 
 The base image, `node:26.14.0-alpine`, is held at Node 26 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line from
 2026-10-28, in maintenance from 2027-10-20 and supported until 2029-04-30,
 and the API at 26.12.0, and better-sqlite3 13 beneath it, need 22 or later.
-It moved there from Node 24 on 2026-10-30, as it had from 22 to 24 on
-2026-10-22: each time the image was built on the new line and step 4's tests
-run from source and through that image (`tools/household/README.md`) first
-(AGENTS.md section 8). The next even line becomes an LTS line a year after
-Node 26 did. An odd line never is one.
+A move to a new line builds the image on it and runs step 4's tests from
+source and through that image first (`tools/household/README.md`), as the
+move from Node 24 did on 2026-10-30. The next even line becomes an LTS line
+a year after Node 26 did. An odd line never is one.
 
 ## 10. Other ways to do it
 

@@ -199,9 +199,8 @@ before anything starts. A fresh gateway's setup generates them with its
 `.env`. On a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
 `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
 `LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
-own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives, and
-run `make nametag` there for Nametag's (docs/02-install.md, sections 2 and
-8). Then, on a Debian 13 VM prepared as
+own `openssl rand -hex 32`, and run `make nametag` there for Nametag's
+(docs/02-install.md, sections 2 and 8). Then, on a Debian 13 VM prepared as
 docs/01-proxmox.md describes, as an operator who can sudo. The packages step
 installs Podman, and the stacks run rootless as the account `personal`
 ([docs/podman.md](../docs/podman.md)):
@@ -253,11 +252,15 @@ stacks/
   bookmarks.yaml          linkding
   people.yaml             Monica, its scheduler and its MariaDB
   gym.yaml                openGym: its web container and its server
+  inbox.yaml              Inbox Zero, its Postgres and Valkey, the bridge to that Valkey and Gmail's relay
+  circle.yaml             Nametag and its Postgres
 config/
   static/household/       the Shared group's categories, read by the household job
   static/monica/          Monica's PHP and Apache hardening, and its scheduler's healthcheck
   templates/nftables/     table inet personal, rendered by scripts/render.sh from .env
 tools/household/          the household ledger's job: Node, @actual-app/api pinned to the server, and its tests
+tools/inbox-zero/         Inbox Zero's image, its settings written in at build, with its bridge and relay
+tools/wallos/             Wallos's image, its logo search asking GitHub, not jsDelivr
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
   01-proxmox.md           the VM: its settings, storage, backups, rebuilding it, Proxmox's firewall
@@ -266,17 +269,15 @@ docs/
   04-security.md          the layers, what each stops, how to prove it
   05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
   06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
+  decisions.md            each decision in force, why, and what a naive change would break
+  gaps.md                 the gaps still open
+  records.md              the latest run of each part no automated check repeats
   plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
-  plans/bank-feeds.md     Up's API into the ledger, built, and CommBank and ANZ by open banking or file, proposed
+  plans/bank-feeds.md     proposed, not built: CommBank and ANZ by open banking or file
 AGENTS.md                 decisions and invariants: read before changing anything
 ```
 
 ## Relationship to the gateway
-
-The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md).
-Those that reach this VM are AGENTS.md section 7, item 40.
 
 The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on

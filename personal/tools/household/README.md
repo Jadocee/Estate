@@ -72,15 +72,15 @@ read once with either partner's token, into the joint budget, with each
 partner's money moved in as their contribution and the starting balances.
 It also needs `python3`, as the VM has.
 
-All need Podman and Node 22 or later, 26 being the image's, and remove
-their containers when done, or when Ctrl-C or SIGTERM ends the run. Run
-rootless, each container is given the caller's own IDs (`--userns
-keep-id`), so what the job writes to the work directory is the caller's.
-`HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 passed
-under rootless Podman 5.4.2 on 2026-11-27, and all 63, with the setup file,
-on Docker on 2026-12-01 (docs/records.md). `.npmrc`
-keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
-binary needs no build, so no Python or compiler is needed either:
+All need Podman and Node 22 or later, 26 being the image's, and remove their
+containers when done, or when Ctrl-C or SIGTERM ends the run. Run rootless,
+each container is given the caller's own IDs (`--userns keep-id`), so what
+the job writes to the work directory is the caller's.
+`HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 then in
+the suite passed under rootless Podman 5.4.2 on 2026-11-27, and all 64 on
+Docker on 2026-12-02 (docs/records.md). `.npmrc` keeps `npm ci` from running
+node-gyp over better-sqlite3, whose prebuilt binary needs no build, so no
+Python or compiler is needed either:
 
 ```bash
 cd tools/household && npm ci && npm test
