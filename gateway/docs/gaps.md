@@ -22,13 +22,14 @@ docs/records.md. The rest are AGENTS.md's.
    networks, pins their bridge names the same way, and drops every other bridge
    in `forward`.
 2. **IPv6 stays off end to end, by decision**: see §5's IPv6 row. It is
-   disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables,
-   `ipv6.enabled: false` in the bouncer), and no IPv6 ruleset is written. A
-   v4-only policy on a dual-stack host is an open door, so turning it on is
-   the project that row describes, not a setting. What remains is accepted:
-   off is a router setting no file here renders, and a firmware update or an
-   ISP change can turn it on. The Pi cannot see that happen, because it
-   ignores the router's advertisements and its input chain drops them.
+   disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables but
+   a drop of all IPv6 from `wg0`, `ipv6.enabled: false` in the bouncer), and no
+   IPv6 ruleset is written (§7bl). A v4-only policy on a dual-stack host is an
+   open door, so turning it on is the project that row describes, not a
+   setting. What remains is accepted: off is a router setting no file here
+   renders, and a firmware update or an ISP change can turn it on. The Pi
+   cannot see that happen, because it ignores the router's advertisements and
+   its input chain drops them.
    `client-check.sh` fails an IPv6 resolver on a client (§7.18), and between
    its runs devices hold a path nothing here polices. The Pi itself used to
    forward IPv6, by a `host-prep.sh` sysctl that nothing needed. It no longer

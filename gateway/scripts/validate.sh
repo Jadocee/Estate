@@ -4298,6 +4298,26 @@ must_drop(direct, "forward", fwd,
           packets(forged_wg, docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) +
           by_any(forged_wg, [lan], env["LAN_IF"]) + by_any(forged_wg, public, env["LAN_IF"]),
           lambda p: "wg0 sending from outside WG_SUBNET, to %s" % to(p))
+# The walks above send IPv4 alone, so the drop of IPv6 on wg0 is read as
+# written: its two matches, in either order, and the verdict, in input and
+# forward alike and above every accept and jump. wg-easy gives no peer an IPv6
+# address, so one there came by a range given in Server Allowed IPs or by hand.
+# Below an accept it meets rules written for IPv4: the forward chain's accept
+# to the internet names no family, and the private ranges it is denied are
+# IPv4's, so wherever the Pi routes IPv6 a peer reaches the LAN by it.
+WG6 = re.compile(r'(?:(?:meta )?iifname "?wg0"? meta nfproto ipv6|meta nfproto ipv6 (?:meta )?iifname "?wg0"?) drop')
+WHY6 = {"input": "WireGuard's own port among them, whose accept names no family",
+        "forward": "and wherever the Pi routes IPv6, the accept to the internet, which names no family, "
+                   "takes it to the LAN"}
+for name, rules in (("input", body("input")), ("forward", body("forward"))):
+    plain = [re.sub(r" ?\bcounter\b", "", r).strip() for r in rules]
+    at = next((i for i, t in enumerate(plain) if WG6.fullmatch(t)), None)
+    first = next((i for i, r in enumerate(rules) if re.search(r"\b(?:accept|jump|goto)\b", r)), None)
+    if at is None:
+        direct.append("%s does not hold 'iifname \"wg0\" meta nfproto ipv6 drop', so IPv6 a peer sends meets rules "
+                      "written for IPv4, %s" % (name, WHY6[name]))
+    elif first is not None and first < at:
+        direct.append("%s drops IPv6 from wg0 only below '%s', which may admit it first" % (name, rules[first]))
 print("\n".join("DIRECT " + m for m in direct))
 
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
@@ -4608,7 +4628,7 @@ ORDERPY
     done <<<"${direct}"
   else
     pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback. Peers reach AdGuard, Traefik and the internet, and no other published port, Squid's among them, no LAN or DMZ host, other peer or private address"
-    pass "nothing at home opens a connection to a WireGuard peer, and nothing on wg0 sends as an address outside WG_SUBNET"
+    pass "nothing at home opens a connection to a WireGuard peer, nothing on wg0 sends as an address outside WG_SUBNET, and no IPv6 passes wg0"
   fi
 
   # The IoT network reaches AdGuard and nothing else here (docs/09-iot.md).

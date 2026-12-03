@@ -5332,3 +5332,129 @@ where signed in:
 - Not run: in Firefox, Safari or a phone's own browser, none of which the
   sandbox holds, or with a screen reader speaking, so whether each browser names
   the logo PurpleCoral is not known. Gap 51 holds them.
+
+## 7bl. The flow pages' spinner, the second factor's forms and the sources WireGuard takes: what was run, 2026-12-03
+
+The request was to "fix the spinner", to "conduct a full audit of everything",
+to "make sure that exposing services via wireguard is secure" and to "harden and
+automate anything". This section holds the spinner, the second factor's forms
+and WireGuard, and the audit is ../docs/estate-audit-2026-12-03.md.
+03-security.md, under Authentik's look, and 02-networking.md, under what a peer
+reaches, say what was taken and why, and decisions.md rows 37, 58, 61 and 110
+record the choices.
+
+The look ran in §7bi's box at Authentik 2026.8.7, with its stand-ins and test
+Traefik, the pages drawn in Playwright's Chromium for pat, light and dark:
+
+- **Applied.** The sync set the worker applying what had changed on disk, which
+  put the sign-in's heading back to "Welcome to authentik!" and failed
+  `look.yaml`'s own apply, as §7bi found applies side by side can. The converge
+  named both and the brand's styles, applied `look.yaml` and matched. The check
+  then named only akadmin's missing second factor, as on any new install.
+- **The spinner.** Before, a flow's page turned its spinner in PatternFly's
+  blue, `#06c`, light and dark: the one its HTML holds until the scripts arrive,
+  and the executor's own while a stage loads. Both take it from
+  `--pf-global--primary-color--100`, which PatternFly declares on the page's
+  root for every component to inherit, and only the user interface's root
+  element declared the palette's in its place. After, the flow executor declares
+  it too, and both spinners turned in the palette's deep violet, rgb(78 30 147),
+  on light and in its violet, rgb(124 77 214), on dark.
+- **The second factor's forms.** Before, a code from an app and a passkey were
+  asked for in Authentik's own drawing on the glass card, white fields and
+  square blue buttons. The stage draws the form for the device chosen as an
+  element of its own, `ak-stage-authenticator-validate-code` or
+  `ak-stage-authenticator-validate-webauthn`, which does not carry the stage's
+  part, so no rule scoped to the stage reached it. After, every selector
+  `look.css` gives the stage's fields, labels, buttons, links and forms names
+  the two forms beside it, 35 for each, and both wear the stage's wells and
+  pills.
+- **Every state, counted.** A probe walked every element of each page, through
+  every shadow root, and counted each colour a visible one drew that matched
+  PatternFly's blues as the page's root declares them, or was as blue, an OKLCH
+  hue from 235 to 268 with a chroma over 0.06. It counted again with each
+  control hovered, focused and pressed. Light and dark, the page before its
+  scripts arrived and while the executor loaded, the name, password and code
+  stages, a refused code, the offer of a passkey and the passkey's form waiting
+  and failed drew none, over 4 to 6 controls each. The library and the settings
+  drew six each, all on the header's logo link and its image, whose colour draws
+  nothing, as before the change, over 62 to 76 controls.
+- **A passkey.** pat enrolled one on Chromium's virtual authenticator and signed
+  in again by name and password. With a passkey enrolled, Authentik 2026.8.7
+  went straight to the passkey's form, with no list of devices to choose from.
+  Waiting, it read "Authenticating...", and once an authenticator holding no key
+  for the site had answered, "Authentication was cancelled or timed out", with a
+  button to retry.
+- **Two traps in the probe.** The reputation policy of §7bh turned the probe's
+  own address away after its deliberate wrong codes, at a score of -5, as it is
+  meant to, so each run cleared that score first. Chromium switches the virtual
+  authenticator off for a page once any other DevTools session on that page
+  detaches, so the probe saved the credential, restored it and shared one
+  session for both.
+- **Faults planted.** `validate.sh`'s check of the look, run on copies of the
+  files, refused each of ten plants and passed the files as they stand: the code
+  form's field dropped from its rule, the passkey form's primary button dropped,
+  the code form dropped from a rule inside a media query, the flow executor's
+  light and its dark colours each dropped, Duo offered in `require-mfa.yaml`, a
+  factor it does not know offered, a longer element's name passed as a scope
+  (`ak-interface-user-x`), a form element outside the scopes
+  (`ak-stage-authenticator-validate-form`) and a near miss on a form's name.
+- Not run: Firefox, Safari or a phone's own browser, which gap 51 holds, and
+  Duo's form, which no blueprint offers.
+
+WireGuard, read from wg-easy 15.5.0's bundle and migrations, taken from its
+image as text, and run as far as this container allows:
+
+- **What tells peers apart.** `input` and `forward` take any source in
+  `${WG_SUBNET}` from `wg0`, so only WireGuard's allowed IPs keep one peer from
+  sending as another. wg-easy writes an enabled peer's as its own /32 and its
+  Server Allowed IPs (`generateServerPeer`), leaves a disabled peer out of
+  `wg0.conf` (`#saveWireguardConfig`) and writes that file from its database as
+  it starts, before `wg-quick up` (`WireGuard.Startup`). Restart Interface runs
+  `wg-quick down` and `up` on the file as it stands (`WireGuard.Restart`), so it
+  keeps a hand edit there, and the remedy the check gives is a restart of the
+  container.
+- **On a kernel.** The rendered ruleset, IPv6 drop included, loaded into network
+  namespaces standing for the Pi and its neighbours, as in §7bh, with `wg0` a
+  veth of that name, so no cryptokey routing: of 68 connections, 61 went as
+  wanted, none did not and 7 did not run. A peer reached Traefik, AdGuard and
+  the internet, and no LAN host, Squid, DMZ host, Authentik's server, the Pi's
+  SSH, wg-easy's API or VM's application, and no peer reached another, either
+  way round. A packet sent as a LAN address was dropped. One sent as another
+  peer's address passed (W13), since nothing but WireGuard refuses it, which is
+  what the new check of `wg0` holds. The ruleset before the change gave the same
+  61, so the drop changes nothing for IPv4.
+- **IPv6, not run.** This container's kernel has no IPv6, so the seven IPv6
+  cases, a peer to a LAN host, the internet, the Pi's SSH, WireGuard's port and
+  another peer, and the LAN to the Pi's SSH and to a peer, could not run. They
+  are counted as not run, not as passed. `validate.sh` holds the drop instead,
+  as written.
+- **Faults planted in the firewall.** On copies of the template, `validate.sh`'s
+  walk refused each of five plants and passed the template as it stands:
+  `input`'s drop removed, `forward`'s moved below
+  `ct state established,related accept`, `input`'s made an accept, `forward`'s
+  on another interface and `input`'s moved below the jump to `standby_vrrp`.
+- **The check of `wg0`, on stand-ins.** `wg-easy-config.sh --check` ran against
+  a database built from 15.5.0's own migrations and a stand-in `podman`
+  answering `wg show`'s three reads, in 11 cases. A peer given another peer's
+  address on `wg0` failed it, named as inside `WG_SUBNET`, and with
+  `WG_ADMIN_SUBNET` over that address, as reaching the administrators' range. A
+  peer given an IPv6 range or a LAN range on `wg0` failed it too. A source given
+  and missing, and an enabled peer `wg0` lacked, were noted with the restart.
+  Peers idle 100 days, and one made in January with no handshake since, were
+  named, and one made that day with none was not. Reads that failed were noted
+  as unverified, never passed. An IPv6 range in Server Allowed IPs, given and
+  held, was noted as carrying nothing, and no peers at all and the clean case
+  passed.
+- **Two reads kept as they are.** wg-easy's per-client firewall, off here, adds
+  rules to iptables' `FORWARD` that drop. A drop in any base chain at a hook is
+  final, so it can narrow what `gateway.nft` grants and never widen it.
+  CrowdSec's engine whitelist holds `${WG_SUBNET}`, so a peer is never banned,
+  which trusts a key as the LAN is trusted. It is kept, since a key is the
+  credential and a ban would cut the household's own devices off while away, and
+  the audit records it as a risk accepted.
+- **Dead code.** `wg-easy-config.sh` exits unless run as root, so its fallbacks
+  to `sudo` never ran, and `sudo` would have dropped the new reads' variables
+  besides. They are gone, and the 11 cases gave the same output before and
+  after.
+- Not run: on the Pi, with a real peer and its keys, and any IPv6 at all, for
+  want of it in this kernel.

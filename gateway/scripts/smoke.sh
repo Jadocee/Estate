@@ -2204,13 +2204,17 @@ fi
 # the API's Basic authentication answers a TOTP account as it answers a wrong
 # password. So is every peer's Server Allowed IPs, which must claim no other
 # peer's address, and with WG_ADMIN_SUBNET set, who holds an administrator's.
+# So are the sources wg0 itself takes from each peer, as WireGuard reports
+# them, which must be those wg-easy gives it, since the firewall takes any
+# address in WG_SUBNET from wg0. A peer with no handshake in 90 days is named,
+# as its key may be on a device lost or sold.
 # ---------------------------------------------------------------------------
 wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
-  0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another"
+  0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another, in the database or on wg0"
      while IFS= read -r line; do note "${line#note  }"; done < <(grep '^note  ' <<<"${wgcheck}") ;;
   2) skip "wg-easy's database and its admins' TOTP: ${wgcheck}" ;;
-  *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, or could not be read:"
+  *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, wg0 takes a source wg-easy does not give, or the database could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 # TOTP slows a holder of admin's password without stopping one, and Dozzle and

@@ -97,6 +97,26 @@ otherwise pose as `${ADMIN_SUBNET}` to sshd and to `admin-only`. Inside
 every peer's Server Allowed IPs from wg-easy's database and fails one that
 reaches into it.
 
+Only WireGuard tells one peer from another. The firewall takes any address in
+`${WG_SUBNET}` from `wg0`, so a peer can send as another exactly when WireGuard
+takes that address from it, which is when the peer's allowed IPs on `wg0` name
+it. wg-easy writes them from its database, its own address and its Server
+Allowed IPs, but a hook or a `wg set` run by hand widens them past it. So `make
+smoke` also asks `wg0` itself (`wg show wg0 allowed-ips`) and fails any source
+wg-easy does not give the peer. The remedy is to remove what added it and
+restart wg-easy, `sudo ../tools/stack.sh . restart wg-easy`, which writes `wg0`
+from its database as it starts. Its Restart Interface button runs `wg-quick`
+again on the file as it stands, a hand edit included.
+
+IPv6 on `wg0` is dropped whole, in `input` and `forward`, ahead of every grant.
+wg-easy runs with `DISABLE_IPV6` and gives no peer an IPv6 address, and the
+rules above hold a source to account for IPv4 alone: the accept to the internet
+names no family, and the private ranges dropped before it are IPv4's. Were the
+Pi ever to route IPv6, as netavark would for a network with IPv6, a peer given
+an IPv6 range by hand would otherwise pass that accept to the LAN. `make
+validate` reads the drop as written in both chains, above every accept and
+jump, since its walk sends IPv4 alone.
+
 ### Administering from away
 
 The household's routes need nothing more. An administrator's own device can be
@@ -137,6 +157,11 @@ VM, behind Authentik and Proxmox's own login.
   `${WG_SUBNET}`'s own addresses, so Server Allowed IPs outside it carry
   nothing, which `make smoke` notes, and inside it they are a disguise, which it
   fails.
+- A key a device no longer uses still opens the tunnel for whoever holds the
+  device, lost, sold or forgotten in a drawer. `make smoke` names every enabled
+  peer with no handshake in 90 days, and one made 90 days ago that has never
+  completed one, for disabling in wg-easy. It is a note, not a failure, since a
+  device kept for travel may sit unused that long.
 
 ## Exposure model
 
