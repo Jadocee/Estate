@@ -5448,26 +5448,28 @@ fi
 # ---------------------------------------------------------------------------
 # The household's look on Authentik's pages. look.yaml gives the default brand
 # PurpleCoral's name, logo, icon and reef, the user interface's settings and
-# look.css, and retitles the sign-in flow. Authentik puts a brand's styles in
-# the head of every page it draws, escaped as a script's JSON is, which breaks a
-# rule holding an angle bracket or an ampersand, and adopts them into every
-# component's shadow root, the admin interface's too. So every rule must name a
-# flow's own elements or the user interface's, by its root element or a shadow
-# root only it draws, those that set the palette's custom properties aside, and
-# a flow card's title is restyled only through properties a flow's stage sets.
-# Every visitor's browser would fetch an address the styles named, so they name
-# none: CSS decodes a backslash escape anywhere outside a string, where it could
-# spell url(, so one is refused there. The files look.yaml names are
-# config/static/authentik/brand, which the server serves to anyone at
-# /static/dist/assets/purplecoral/. So each there must be one look.yaml names,
-# and an SVG of shapes alone, since a script in one opened at its own address
-# would run as Authentik, or a PNG. Authentik leaves %(theme)s as it stands in
-# the address a flow's page names in its head (flows/views/interface.py at
-# 2026.8.7), so the reef is one file for both themes. The icon is the one the
-# status page wears. The settings are those the user interface reads
-# (web/src/common/ui/config.ts at 2026.8.7), where a typo is ignored without a
-# word, and each application access.yaml lets the library show wears a Font
-# Awesome icon in place of its initial.
+# look.css, and retitles the sign-in and signing-out flows. Authentik puts a
+# brand's styles in the head of every page it draws, escaped as a script's JSON
+# is, which breaks a rule holding an angle bracket or an ampersand, and adopts
+# them into every component's shadow root, the admin interface's too. So every
+# rule must name a flow's own elements or the user interface's, by its root
+# element or a shadow root only it draws, those that set the palette's custom
+# properties aside, and a flow card's title is restyled only through properties
+# a flow's stage sets. Every visitor's browser would fetch an address the styles
+# named, so they name none but the logo's own files, as look.yaml names them,
+# which a flow's page has fetched already: look.css draws the logo again from
+# them under the brand's title, the name a screen reader reads. CSS decodes a
+# backslash escape anywhere outside a string, where it could spell url(, so one
+# is refused there. The files look.yaml names are config/static/authentik/brand,
+# which the server serves to anyone at /static/dist/assets/purplecoral/. So each
+# there must be one look.yaml names, and an SVG of shapes alone, since a script
+# in one opened at its own address would run as Authentik, or a PNG. Authentik
+# leaves %(theme)s as it stands in the address a flow's page names in its head
+# (flows/views/interface.py at 2026.8.7), so the reef is one file for both
+# themes. The icon is the one the status page wears. The settings are those the
+# user interface reads (web/src/common/ui/config.ts at 2026.8.7), where a typo
+# is ignored without a word, and each application access.yaml lets the library
+# show wears a Font Awesome icon in place of its initial.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! look="$(python3 - config/static/authentik/blueprints/look.css config/static/authentik/blueprints/look.yaml \
@@ -5681,12 +5683,22 @@ for n, line in enumerate(text.split("\n"), 1):
 if "*/" not in text.split("/*")[-1] and "/*" in text:
     problems.append("look.css leaves a comment open")
 css = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-bare = re.sub(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", '""', css)
+logo = attrs.get("branding_logo") if isinstance(attrs.get("branding_logo"), str) else ""
+LOGOS = {t: 'url("%s")' % logo.replace("%(theme)s", t) for t in ("light", "dark")} if logo.startswith(PREFIX) else {}
+scan = css
+for ref in set(LOGOS.values()):
+    scan = scan.replace(ref, "")
+bare = re.sub(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", '""', scan)
 if "\\" in bare:
     problems.append("look.css carries a backslash escape outside a string, which can spell url( or an address "
                     "this check cannot read: write it out")
 for name in sorted(set(m.lower() for m in re.findall(r"(?i)(url\(|src\(|image\(|image-set\(|@import)", bare))):
-    problems.append("look.css names an address by %s, which every visitor's browser would fetch" % name)
+    problems.append("look.css names an address by %s, which every visitor's browser would fetch: the logo's own "
+                    "files alone may be named, by url(\"%s\") as look.yaml names the logo" % (name, logo))
+for alt in re.findall(r'content\s*:\s*var\(\s*--lg-logo\s*\)\s*/\s*"([^"]*)"', css):
+    if alt != attrs.get("branding_title"):
+        problems.append("look.css draws the logo under the name %r, not the brand's title, %r, which the user "
+                        "interface's logo carries" % (alt, attrs.get("branding_title")))
 
 # Rules as a tree: (prelude, items) for a block, a string for a declaration.
 pos = 0
@@ -5763,6 +5775,12 @@ def check(items):
                     problems.append("look.css's %s sets %s, which reaches every page Authentik draws: there it may "
                                     "set the palette's --lg- properties alone, not a flow card's --lg-title-"
                                     % (sel, stray[0].split(":")[0]))
+                theme = "light" if sel == ":root" else "dark"
+                for d in decls:
+                    prop, _, value = d.partition(":")
+                    if prop.strip() == "--lg-logo" and value.strip() != LOGOS.get(theme):
+                        problems.append("look.css's %s gives --lg-logo %s, not the %s theme's logo, %s, as look.yaml "
+                                        "names it" % (sel, value.strip(), theme, LOGOS.get(theme)))
             elif sel.startswith(":host(ak-flow-card)"):
                 stray = [d for d in decls if not re.fullmatch(r"[-a-z]+\s*:\s*var\(--lg-title-[a-z-]+\s*,.+\)", d)]
                 if stray:
@@ -5782,7 +5800,7 @@ LOOKPY
     bad "the look check did not run to completion: unverified, not passed:"
     printf '%s\n' "${look}" | sed 's/^/      /' | head -n 20
   elif [[ "${look}" == OK ]]; then
-    pass "Authentik's look styles a flow's pages and the user interface alone, names no address, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
+    pass "Authentik's look styles a flow's pages and the user interface alone, names no address but the logo's own, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "look: ${line#FAIL }"

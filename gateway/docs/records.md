@@ -5258,9 +5258,77 @@ drawn in Playwright's Chromium for pat, as there:
 - **Left as Authentik draws them.** The sign-in carries three fields named
   only by their `autocomplete`, username, current-password and
   one-time-code, in a form of their own at the page's root, placed far off
-  the page (`IdentificationStage.ts`). The keyboard did not reach them. It
-  did stop once on the flow inspector's closed drawer, a panel of no width at
-  the page's right edge, which Chromium makes focusable as a box that scrolls:
-  Tab from "Log in" lands there before it leaves the page.
+  the page (`IdentificationStage.ts`). The keyboard stopped once on the flow
+  inspector's closed drawer, a panel of no width at the page's right edge, which
+  Chromium makes focusable as a box that scrolls. Tab went on from there to the
+  first of the fields, which sent focus back to the name field before the key
+  came up, so the probe, which read focus once each key had come up, took the
+  fields for out of the keyboard's reach and Tab for leaving the page. §7bk read
+  them again.
 - Not run: in Firefox, Safari or a phone's own browser, none of which the
   sandbox holds, or with a screen reader speaking. Gap 51 holds them.
+
+## 7bk. The flow inspector's closed drawer, the logo's name and the signing-out heading: what was run, 2026-12-03
+
+The request was to "fix the issues" §7bj and its report left: the keyboard's
+stop on the flow inspector's closed drawer and the signing-out page's heading,
+"Default Invalidation Flow", and, as far as configuration allows, the flow
+card's logo, named "authentik Logo", and the sign-in's three fields for password
+managers. 03-security.md, under Authentik's look, says what was taken and why,
+and decisions.md row 37 records the choices. Run in §7bi's box at Authentik
+2026.8.7, with its stand-ins and test Traefik, the pages drawn in Playwright's
+Chromium before the change and again after the converge that applied it, for pat
+where signed in:
+
+- **Applied.** After the sync, the converge found `sources.yaml`'s last apply
+  failed, applied it and then `look.yaml`, and matched. The check then named
+  only akadmin's missing second factor, as on any new install.
+- **The closed drawer.** Before, Tab from the top of the sign-in stopped on the
+  name field, "Log in" and the drawer's panel, of no width at the page's right
+  edge, before it came round. After, the panel is hidden while the drawer is
+  closed, and Tab stops on the name field and "Log in" alone. The accessibility
+  tree leaves the hidden panel out as not visible, where with the rule
+  overridden it holds the panel as a generic node. The sign-in drew the same
+  pixel for pixel, light and dark.
+- **The inspector still opens.** Offered by `?inspector=closed` and opened by
+  its button, the panel drew 281 pixels wide with the inspector in it, and Tab
+  reached the inspector's close button. Closed by that button, the panel slid
+  out of sight. Before, Tab still stopped on the close button there. After, it
+  stops on the name field and "Log in" alone. Opened by `?inspector` and by
+  `?inspector=open`, the panel drew at once. One thing differed: the close
+  button, which opens under the pointer where the toggle was, took its hover
+  colour only once the pointer moved, where before it took it at once.
+- **The logo's name.** Before, the tree named the flow card's logo "authentik
+  Logo", from its `alt`. After, it names it PurpleCoral, light and dark, the
+  logo drawn from `logo-light.svg` and `logo-dark.svg`, the very files the
+  page's own image names in each theme. The sign-in drew the same pixel for
+  pixel, light and dark: at 1280 by 900 before and after, and as a Pixel 7 with
+  the rule and with it overridden.
+- **The signing-out heading.** Before, the signing-out flow's title, which its
+  page draws as the card's heading, was "Default Invalidation Flow". After the
+  converge it was "Signing out", and pat, signed in and then signed out, saw the
+  page draw "Signing out" over its reef before the sign-in came back. The tab
+  read "PurpleCoral" alone on that page, before and after.
+- **Put back.** With the title set back to "Default Invalidation Flow" in
+  Authentik, as an upgrade that changed upstream's blueprint would set it, the
+  check named the flow and both titles, and the converge applied `look.yaml` and
+  matched. The check then named only akadmin's missing second factor.
+- **Faults planted.** `validate.sh`'s check of the look, run on copies of the
+  files, refused each of seven plants and passed the files as they stand. In
+  `look.css`: an address on another site, a brand file other than the logo given
+  as the light theme's logo, the dark theme's logo in single quotes, the two
+  themes' logos swapped, the logo drawn under the name "authentik" and the
+  drawer's rule without a flow's scope. In `look.yaml`: the signing-out flow
+  given a blank title.
+- **The helper fields read again.** The sign-in's three fields for password
+  managers, `username`, `password` and `code`, sit in a form of their own at the
+  page's root, each with a tab index of 0. Tab from "Log in" moved focus to the
+  first as the key went down, and the field sent it back to the name field
+  before the key came up. So Tab circles the form, the name field and "Log in",
+  and the list of languages before them is reached by Shift+Tab. §7bj read focus
+  only once each key had come up, so it took the fields for out of the
+  keyboard's reach and Tab for leaving the page after the drawer, and now says
+  so. The fields stay, for the reason gap 51 gives.
+- Not run: in Firefox, Safari or a phone's own browser, none of which the
+  sandbox holds, or with a screen reader speaking, so whether each browser names
+  the logo PurpleCoral is not known. Gap 51 holds them.

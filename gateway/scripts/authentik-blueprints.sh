@@ -40,11 +40,12 @@
 # breached passwords and alerts.yaml's rules, each to gateway-admins. The
 # household's look: look.css by its hash, the brand's name, logo, icon,
 # background and settings for the user interface, the reef look.yaml gives
-# each flow, and the title and layout it gives the sign-in flow, which
-# upstream's own blueprint puts back whenever it is applied: on an upgrade
-# that changes it, and with require-mfa.yaml, which applies it first. Each
-# name access.yaml keeps by an account no one can sign in as, such as
-# actual-bot: there, and deactivated. That Authentik's
+# each flow, the title and layout it gives the sign-in flow and the title it
+# gives the signing-out flow, which upstream's own blueprints put back
+# whenever they are applied: on an upgrade that changes one, and with
+# require-mfa.yaml, which applies the sign-in's first. Each name access.yaml
+# keeps by an account no one can sign in as, such as actual-bot: there, and
+# deactivated. That Authentik's
 # last apply of each blueprint succeeded: one that fails stops partway, and can
 # leave its status unknown rather than failed. Besides the blueprints, it holds
 # Authentik to having recorded its setup, which closes the initial-setup flow,

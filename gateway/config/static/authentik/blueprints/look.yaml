@@ -181,13 +181,18 @@ entries:
       - !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
     attrs:
       background: /static/dist/assets/purplecoral/onward.svg
-  # Signing out of Authentik, or of one application.
+  # Signing out of Authentik, or of one application. Upstream's blueprint
+  # titles the first "Default Invalidation Flow", which the page wore, and
+  # puts that back whenever an upgrade changes it, so authentik-blueprints.sh
+  # compares this title as it does the sign-in's. The second keeps upstream's,
+  # which names the application.
   - model: authentik_flows.flow
     identifiers:
       slug: default-invalidation-flow
     conditions:
       - !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
     attrs:
+      title: Signing out
       background: /static/dist/assets/purplecoral/signed-out.svg
   - model: authentik_flows.flow
     identifiers:

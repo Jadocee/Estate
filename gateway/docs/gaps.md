@@ -1176,21 +1176,26 @@ docs/records.md. The rest are AGENTS.md's.
     (2026-12-03). It ran on Authentik 2026.8.7 in the sandbox (the estate's
     docs/sandbox.md), through a test Traefik with the gateway's own
     configuration: the sign-in, join and second-factor pages and every flow
-    given a reef of its own, the library and the settings, light and dark,
-    wide and phone-sized, and the admin interface with the styles and without
-    them (docs/records.md, §7bi and §7bj). Chromium also drew it as a Pixel 7
-    and asked for less transparency, more contrast, forced colours or less
-    motion, and gave its accessibility tree. In forced colours the fields and
-    cards had no edge and focus showed nothing, which `look.css` now draws in
-    the system's colours (§7bj). Not seen: Firefox, Safari or a phone's own
-    browser, none of which the sandbox holds, or a screen reader speaking.
-    Three things stay as Authentik draws them. The accessibility tree, which a
-    screen reader reads, names the flow card's logo "authentik Logo", text
-    Authentik fixes in `web/src/flow/FlowExecutor.ts` at 2026.8.7 and no brand
-    setting reaches. The sign-in carries three fields named only by their
+    given a reef of its own, the library and the settings, light and dark, wide
+    and phone-sized, and the admin interface with the styles and without them
+    (docs/records.md, §7bi and §7bj). Chromium also drew it as a Pixel 7 and
+    asked for less transparency, more contrast, forced colours or less motion,
+    and gave its accessibility tree. In forced colours the fields and cards had
+    no edge and focus showed nothing, which `look.css` now draws in the system's
+    colours (§7bj). The tree named the flow card's logo "authentik Logo", text
+    Authentik fixes in `web/src/flow/FlowExecutor.ts` at 2026.8.7, and the
+    keyboard stopped, unseen, on the flow inspector's closed drawer. `look.css`
+    now draws the logo again under the brand's title and hides the closed drawer
+    (§7bk). Not seen: Firefox, Safari or a phone's own browser, none of which
+    the sandbox holds, or a screen reader speaking, so whether each browser
+    reads the logo by its new name is not known either. One thing stays as
+    Authentik draws it. The sign-in carries three fields named only by their
     `autocomplete`, for a password manager to fill, in a form of their own
-    placed far off the page (`IdentificationStage.ts`), which the keyboard
-    does not reach. The keyboard also stops once on the flow inspector's
-    closed drawer, a panel of no width at the page's right edge. The first
+    placed far off the page (`IdentificationStage.ts`). Tab from "Log in"
+    reaches the first, which sends focus back to the name field, so Tab circles
+    the form and the list of languages is reached by Shift+Tab. Hidden from the
+    keyboard, the fields would be hidden from the password managers too, so the
+    mend is upstream's: the fields kept from the keyboard and the accessibility
+    tree alike, as `tabindex="-1"` and `aria-hidden` would keep them. The first
     member to sign in on the LAN from a phone and from a computer, light and
     dark, is the proof of the rest.

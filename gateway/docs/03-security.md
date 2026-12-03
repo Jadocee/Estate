@@ -630,21 +630,22 @@ Connect. What an install made for it in Authentik is deleted by hand
 
 Authentik wears PurpleCoral in its own brand's place. `look.yaml` gives the
 default brand, the one that answers for `auth.<domain>`, the household's name,
-logo, icon and reef, the user interface's settings and `look.css`, gives the
+logo, icon and reef, the user interface's settings and `look.css`. It gives the
 sign-in flow the heading "Sign in" where upstream's blueprint names Authentik,
-and gives each flow the household meets a reef of its own.
-The logo is drawn in the page's theme, ink on light and lavender on dark, and
-the icon is the one the status page wears. Every page a flow draws, the sign-in
-and join pages, the second factor and the rest, sets a translucent, blurred card
-over its reef, PurpleCoral's corals at several depths on a field of navy or
-lavender, ringed by a turning iris, its fields in wells, its buttons glass pills
-and its title inked in the palette, light or dark as each visitor's system asks.
-Authentik's credit under the card is hidden. The user interface's library sets
-each application on a glass tile over a reef of its own, its icon inked in the
-mark's colours, two groups across where the screen allows, and its settings sit
-on glass cards, with the palette's violet where Authentik's blue would be. The
-drawer of API requests and editing an application from the library are switched
-off, since `access.yaml` declares every application.
+and the signing-out flow "Signing out" where upstream's reads "Default
+Invalidation Flow". It also gives each flow the household meets a reef of its
+own. The logo is drawn in the page's theme, ink on light and lavender on dark,
+and the icon is the one the status page wears. Every page a flow draws, the
+sign-in and join pages, the second factor and the rest, sets a translucent,
+blurred card over its reef, PurpleCoral's corals at several depths on a field of
+navy or lavender, ringed by a turning iris, its fields in wells, its buttons
+glass pills and its title inked in the palette, light or dark as each visitor's
+system asks. Authentik's credit under the card is hidden. The user interface's
+library sets each application on a glass tile over a reef of its own, its icon
+inked in the mark's colours, two groups across where the screen allows, and its
+settings sit on glass cards, with the palette's violet where Authentik's blue
+would be. The drawer of API requests and editing an application from the library
+are switched off, since `access.yaml` declares every application.
 
 **A reef for each page.** Every reef is drawn from the mark, in 16 to 19 kB of
 vector. The sign-in keeps the brand's swaying reef, which a flow `look.yaml`
@@ -685,20 +686,21 @@ it with the tree, since without the mount every page shows a broken logo and
 no reef while the brand's fields read as declared.
 
 **Held to the files.** The worker applies `look.yaml` again only when it
-changes, and upstream's blueprint gives the sign-in flow its old heading back
-whenever it is applied: on an upgrade that changes it, and each time
-`require-mfa.yaml` is applied, since that applies upstream's first, and so each
-time `enrollment.yaml` or `sources.yaml` is, as both apply `require-mfa.yaml`.
-So `authentik-blueprints.sh` compares the brand's name, files, settings and
-styles, the styles by SHA-256, the sign-in flow's heading and layout and each
-flow's reef with the files. It applies `look.yaml` when any differ, and after
-any of those three whenever it applies one. It first waits until every apply
-the worker began itself has ended, as the worker begins one for each blueprint
-changed on disk. Run beside each other, those can put the heading back after
-`look.yaml`, or fail `look.yaml` on a deadlock in Postgres, and a comparison
-made sooner misses both (§7bi). A change made in Authentik's admin interface,
-or to `look.css` alone, is put right at `make reload`, and `make smoke`
-reports it until then.
+changes, and upstream's blueprints give the two flows their old headings back
+whenever they are applied. The signing-out flow's comes back on an upgrade that
+changes its blueprint. The sign-in flow's comes back on such an upgrade and each
+time `require-mfa.yaml` is applied, since that applies upstream's first, and so
+each time `enrollment.yaml` or `sources.yaml` is, as both apply
+`require-mfa.yaml`. So `authentik-blueprints.sh` compares the brand's name,
+files, settings and styles, the styles by SHA-256, the sign-in flow's heading
+and layout, the signing-out flow's heading and each flow's reef with the files.
+It applies `look.yaml` when any differ, and after any of those three whenever it
+applies one. It first waits until every apply the worker began itself has ended,
+as the worker begins one for each blueprint changed on disk. Run beside each
+other, those can put the sign-in's heading back after `look.yaml`, or fail
+`look.yaml` on a deadlock in Postgres, and a comparison made sooner misses both
+(§7bi). A change made in Authentik's admin interface, or to `look.css` alone, is
+put right at `make reload`, and `make smoke` reports it until then.
 
 **Scoped to a flow's pages and the user interface.** Authentik 2026.8.7 gives a
 brand's styles to every page it draws, the admin interface too: in the page's
@@ -721,11 +723,14 @@ script's JSON is (`brands/utils.py`), which breaks a rule holding an angle
 bracket or an ampersand, so `make validate` fails one anywhere in the file,
 comments too. It also fails an address, by `url()`, `image()`, `image-set()`,
 `src()` or `@import` in any case, and a backslash escape outside a string, which
-could spell one, so the styles ask the browser for nothing beyond the brand's
-own files. A session opened by a recovery link is drawn without the styles
-(`recovery/views.py`), so a broken rule cannot keep an administrator from the
-page that would mend it. A `look.css` the worker cannot read fails the apply,
-which the `authentik` step reports, and the pages keep the styles they had.
+could spell one. Only the logo's own two files may be named, by `url()` exactly
+as `look.yaml` names the logo, and each theme's `--lg-logo` must name that
+theme's, which its pages fetch already. So the styles ask the browser for
+nothing beyond the brand's own files. A session opened by a recovery link is
+drawn without the styles (`recovery/views.py`), so a broken rule cannot keep an
+administrator from the page that would mend it. A `look.css` the worker cannot
+read fails the apply, which the `authentik` step reports, and the pages keep the
+styles they had.
 
 **The name beyond the pages.** The brand's title is also the issuer an
 authenticator app shows beside a code and the name a passkey is saved under.
@@ -745,6 +750,25 @@ colours in its white and its black contrast themes (§7bj). Firefox before 128
 cannot animate the iris, which stands still there, and a browser without
 `:has()` keeps Authentik's own drawing of the reef behind the card, still and
 without the glow.
+
+**What a screen reader and the keyboard meet.** Authentik names the flow card's
+logo "authentik Logo" for a screen reader, in text no brand setting reaches
+(`FlowExecutor.ts`). `look.css` draws the logo again from its theme's file,
+which the page has fetched already, and gives it the brand's title as its
+alternative text, as CSS's `content` can for an image it replaces. It draws the
+same, pixel for pixel, light and dark, wide and phone-sized, and a screen reader
+reads PurpleCoral, as it does the user interface's logo. A browser that cannot
+replace an image so keeps Authentik's name. The flow inspector's drawer stays in
+the page while closed, with no width until the inspector first opens and slid
+out of sight once it closes. Chromium stopped the keyboard there, unseen and
+unnamed: on the empty panel, which it treats as a box that scrolls, and later on
+the inspector's close button. `look.css` hides the panel while the drawer is
+closed, so the keyboard passes it and the accessibility tree leaves it out, and
+the inspector opens as before. Three fields Authentik adds to the sign-in for
+password managers, in a form of their own far off the page, stay as it builds
+them. Tab reaches the first, which sends focus back to the name field, and
+hidden from the keyboard they would be hidden from the managers that fill them
+(gap 51, §7bk).
 
 ### Hardening, by Authentik's own guide
 
