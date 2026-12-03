@@ -59,6 +59,7 @@ it. This VM's firewall does, and this directory declares it.
 | Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes netavark's | `firewall.sh --check`. Smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
+| `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
 Every "smoke test" row was also run against a stand-in LAN and provider before
 release, and each negative one was made to fail on purpose, but two. The probe

@@ -34,6 +34,7 @@ does, and this directory declares it.
 | Each published port the account's relay alone, `rootlessport`, on `VM_APPS_HOST` | another listener taking a port the Pi is admitted to | Smoke test: every published port is held by the account's relay |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes the whole ruleset | `firewall.sh --check`. Smoke test |
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
+| `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
 Every "smoke test" row was also run against stand-ins for the LAN, the Pi and
 the internet before release, piece by piece and then in a stand-in house
