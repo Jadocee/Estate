@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The operating system under each host's stack: security updates applied
 # unattended, sudo-rs as sudo, and SSH by key alone, hardened
-# (docs/architecture-review.md, F2). The containers are pinned and read
+# (docs/decisions.md). The containers are pinned and read
 # release by release. This is what is under them, which until 2026-11-06 was
 # patched when someone remembered.
 #

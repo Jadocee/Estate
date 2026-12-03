@@ -1,34 +1,28 @@
 # Secrets: where each lives, who can read it, and how to rotate it
 
 Every secret starts in a host's `.env`, mode 0600 and never committed. From
-there it reaches its consumer one of two ways:
+there it reaches its consumer in one of two ways.
 
-- **As a file.** `host-prep.sh` writes it under `/etc/selfhost-<host>/`, owned
-  by root and readable by the consuming container's group alone, and the
-  container reads it from `/run/secrets` through a setting of its own
-  (`*_FILE`, or Authentik's `file://`). Nothing but root, that group and the
-  container sees it. On the Pi the writer is `scripts/secret-files.sh`, which
-  the host step runs and so does everything that starts one of its consumers:
-  `make up`, `render`, `restart` and `update`, the stack step, a restore and
-  a reinstall's backup.
-- **In the environment.** The container's environment holds it, which `podman
-  inspect` shows to root, to the stack's account on a rootless VM, and to
-  anything reading Podman's socket through a proxy that allows container
-  inspect: on the Pi Traefik's Docker provider, Vector and Dozzle. On the media
-  VM its Dozzle agent. It is also in `/proc/<pid>/environ`, readable by root and
-  the container's own user.
+- **As a file**, wherever the application reads one. `host-prep.sh` writes it
+  under `/etc/selfhost-<host>/`, owned by root and readable by the consuming
+  container's group alone. The container reads it from `/run/secrets` through
+  a setting of its own (`*_FILE`, or Authentik's `file://`). On the Pi,
+  `scripts/secret-files.sh` writes these files. The host step runs it, and so
+  does everything that starts a consumer: `make up`, `render`, `restart` and
+  `update`, the stack step, a restore and a reinstall's backup.
+- **In the environment**, where the application reads the secret nowhere
+  else. `podman inspect` shows it to root, to the stack's account on a
+  rootless VM, and to anything that reads Podman's socket through a proxy
+  allowing container inspect: on the Pi, Traefik's Docker provider, Vector and
+  Dozzle, and on the media VM, its Dozzle agent. It is also in
+  `/proc/<pid>/environ`, readable by root and the container's own user.
 
-The review's F11 ([architecture-review.md](architecture-review.md)) asked for
-the first wherever the application supports it. Since 2026-11-06 the Pi's most
-valuable secrets go that way. The rest stay in the environment because their
-applications read them nowhere else. A secret below marked *file* is checked:
-the gateway's `make validate` fails a service whose environment carries its
-value, and `make smoke` fails a running container that does. `make validate`
-also fails one holding a `$`, which the stacks, carrying them before, expanded
-and the file holds as written, so the container would be given another value,
-and Postgres keeps the password it was made with: such a value takes a new
-one, by the procedure its row names. Quotes, blanks and comments around a
-value it fails in any key.
+A secret below marked *file* is checked. The gateway's `make validate` fails
+a service whose environment carries its value, and `make smoke` fails a
+running container that does. `make validate` also fails such a value holding
+a `$`, since the file holds it as written where the stacks expanded it: give
+it a new value, by the procedure its row names. It fails quotes, blanks and
+comments around a value in any key.
 
 ## The Pi (gateway/)
 
@@ -55,19 +49,15 @@ and its `make standby-sync`.
 
 ## The VMs (media/, apps/, personal/)
 
-Already files: gluetun's WireGuard key and qui's session secret on the media VM
+gluetun's WireGuard key and qui's session secret on the media VM are files
 (`/etc/selfhost-media/`). Every other secret is read from the environment,
-because the application reads it nowhere else at its pin. That holds for
-Jellystat, Homarr, Janitorr and the \*arr clients on the media VM, for SearXNG
-and ConvertX on the apps VM, and for Ghostfolio, Monica, linkding, Wallos,
-Actual, the household job, Inbox Zero, its bridge and its relay, and Nametag
-on the personal VM. A database server beside one of
-them could take its password from a file (`POSTGRES_PASSWORD_FILE`,
-`MARIADB_PASSWORD_FILE`), but the application beside it holds the same value in
-its own environment, so that alone would move nothing out of reach. What keeps
-them is each VM's firewall, Proxmox's around it, and that only root, and on
-a rootless VM the stack's account, reads the containers' inspect: the
-operator through sudo.
+because the application reads it nowhere else. A database server could take
+its password from a file (`POSTGRES_PASSWORD_FILE`, `MARIADB_PASSWORD_FILE`),
+but the application beside it holds the same value in its environment, so
+that alone would move nothing out of reach.
+
+What protects them is each VM's firewall, Proxmox's around it, and that only
+root, or the stack's account on a rootless VM, can inspect the containers.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
@@ -90,7 +80,14 @@ nowhere else.
 
 | `.env` key | Read by | How | Rotating it |
 |---|---|---|---|
-| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment: `scripts/run.sh` exports it, `compose.yaml` names it as a bare key, and `stack_run` writes the run's environment to a file of the account's alone for `podman run --env-file`, removed after, so it is on no command line, and the container goes with the run. Between runs it is in `.env` alone: the remote of Renovate's clone carries it during a run, on a tmpfs that goes with the container, a run killed partway included, so it reaches no disk unless the VM swaps. `make smoke` hands it to curl on standard input | Before it expires, which `make smoke` fails a week ahead, make a new fine-grained token on this repository alone, with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists. Put it in `.env`, run `make smoke`, then revoke the old one. The workflow's fallback reads the repository's own `RENOVATE_TOKEN` secret, which moves the same way |
+| `RENOVATE_TOKEN` | Renovate, for the length of one run | environment, for one run | Before it expires, which `make smoke` fails a week ahead, make a new fine-grained token on this repository alone, with the permissions [renovate/docs/02-install.md](../renovate/docs/02-install.md), section 2, lists. Put it in `.env`, run `make smoke`, then revoke the old one. The fallback workflow's repository secret moves the same way |
+
+Between runs the token is in `.env` alone. For a run, `scripts/run.sh`
+exports it and `stack_run` writes the run's environment to a file only the
+account can read, for `podman run --env-file`, and removes it after. So the
+token is on no command line. During a run, the remote of Renovate's clone
+carries it on a tmpfs that goes with the container, so it reaches no disk
+unless the VM swaps. `make smoke` hands it to curl on standard input.
 
 ## Procedures
 
@@ -103,18 +100,17 @@ sudo ./scripts/secret-files.sh     # rewrites only the files that differ
 make smoke
 ```
 
-`secret-files.sh` replaces each file by a rename, and the containers bind
-the directory, not the file, so a restarted container reads the new value.
-`make up` writes the files too, and restarts each running unit that binds a
-file written since it started, a directory bound whole among them
-(`stack_stale`, tools/podman.sh).
+`secret-files.sh` replaces each file by a rename. The containers bind the
+directory, not the file, so a restarted container reads the new value.
+`make up` also writes the files, and restarts each running unit that binds a
+file written since it started (`stack_stale` in tools/podman.sh).
 
 ### B. A database password
 
-The server keeps the password the role was made with: `POSTGRES_PASSWORD_FILE`
-and its peers are read only as the cluster is first made. So the role
-changes first, from standard input, never an argument, which every local
-user can read in the process list:
+The server keeps the password the role was made with, since
+`POSTGRES_PASSWORD_FILE` and its peers are read only when the cluster is
+first made. So change the role first. Pass the password on standard input,
+never as an argument, which every local user can read in the process list.
 
 ```bash
 # Postgres, with the Pi's Authentik as the example and the new value already in .env.
@@ -127,8 +123,8 @@ sudo ./scripts/secret-files.sh
 ../tools/stack.sh . restart authentik-postgres authentik-server authentik-worker
 ```
 
-On a VM the role, the container and the clients are the stack's own:
-Jellystat's or Dispatcharr's Postgres, Ghostfolio's, or Monica's MariaDB
+On a VM, use the stack's own role, container and clients: Jellystat's or
+Dispatcharr's Postgres, Ghostfolio's, or Monica's MariaDB
 (`ALTER USER … IDENTIFIED BY …`, through `mariadb -u root -p` with the root
-password typed at its prompt), then `make reload`. Typed by hand, a single
-quote in the password is doubled inside the SQL.
+password typed at its prompt). Then run `make reload`. When typing the SQL by
+hand, double any single quote in the password.
