@@ -5254,8 +5254,9 @@ fi
 # home-only or admin-only. A route without one would be public the day a
 # forward came back.
 #
-# chain-identity is Authentik's alone, by router: on anything else it serves
-# every lan-only source with no session.
+# chain-identity is Authentik's alone, by router, and chain-identity-admin
+# its admin interface's page's: on anything else either serves every lan-only
+# source with no session.
 # ---------------------------------------------------------------------------
 if [[ -s "${TRAEFIK_MODEL}" ]]; then
   if ! routes="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'ROUTESPY'
@@ -5264,7 +5265,8 @@ import ipaddress, json, re, sys
 model = json.load(open(sys.argv[1]))
 http, tcp = model["http"], model["tcp"]
 GUARDS = {"lan-only@file", "home-only@file", "admin-only@file"}
-IDENTITY = {"authentik@docker", "authentik-outpost@file"}
+IDENTITY = {"chain-identity@file": ("authentik@docker", "authentik-outpost@file"),
+            "chain-identity-admin@file": ("authentik-admin@file",)}
 out = []
 
 
@@ -5314,9 +5316,10 @@ for key, r in sorted(http["routers"].items()):
         out.append("3 %s would answer the internet: %s" % (where, "%s, chains expanded, holds none of lan-only, "
                                                             "home-only and admin-only" % carries
                                                             if mws else "it has no middleware"))
-    if "chain-identity@file" in held and key not in IDENTITY:
-        out.append("I %s is on chain-identity, which only Authentik's own two routes may use: it serves "
-                   "every lan-only source without a session" % where)
+    for reserved, owners in sorted(IDENTITY.items()):
+        if reserved in held and key not in owners:
+            out.append("I %s is on %s, which only %s may use: it serves every lan-only source without a session"
+                       % (where, reserved.split("@")[0], " and ".join(o.split("@")[0] for o in owners)))
 
 # A TCP router has no chains and a UDP router no middlewares at all: one on
 # the same entry points as everything else answers the LAN, wg0 and the DMZ
@@ -5359,7 +5362,7 @@ ROUTESPY
       pass "all $((http_routers + stream_routers)) routers carry lan-only, home-only or admin-only, chains expanded"
     fi
     if [[ -n "${strayid}" ]]; then
-      bad "chain-identity is reserved for Authentik's own routes:"
+      bad "chain-identity and chain-identity-admin are reserved for Authentik's own routes:"
       printf '%s\n' "${strayid}"
     fi
   fi
@@ -6410,7 +6413,8 @@ for method, path, refused in (
 # decoded but a reserved character's written in capitals, %2F among them
 # (pkg/muxer/http/mux.go), and Authentik hands the path on for Django to
 # decode the rest. Reads of the same, the rest of the API, the sign-in and
-# the pages must reach Authentik, and its uploads authentik-files.
+# the pages must reach Authentik, its uploads authentik-files and the admin
+# interface's page alone authentik-admin.
 RESERVED = {"%3A", "%2F", "%3F", "%23", "%5B", "%5D", "%40", "%21", "%24", "%26", "%27", "%28", "%29", "%2A",
             "%2B", "%2C", "%3B", "%3D", "%25"}
 
@@ -6434,7 +6438,8 @@ for method, path, want in (
         ("OPTIONS", "/api/v3/propertymappings/all/", "authentik"),
         ("POST", "/api/v3/stages/prompt/stages/", "authentik"), ("POST", "/api/v3/policies/all/0/test/", "authentik"),
         ("POST", "/api/v3/flows/executor/default-authentication-flow/", "authentik"),
-        ("GET", "/if/flow/default-authentication-flow/", "authentik"), ("GET", "/if/admin/", "authentik"),
+        ("GET", "/if/flow/default-authentication-flow/", "authentik"), ("GET", "/if/user/", "authentik"),
+        ("GET", "/if/admin/", "authentik-admin"),
         ("GET", "/files/media/public/household.png", "authentik-files")):
     what = "%s %s on %s" % (method, path, auth_host)
     winner, why = taken({"host": auth_host, "path": routed(path), "method": method, "headers": {}})
@@ -6448,6 +6453,10 @@ for method, path, want in (
         problems.append("%s reaches router %s, not %s: %s" % (what, winner[0], want, (
             "Authentik's uploads would be answered under authentik-csp, which lets inline script run, in place of "
             "Authentik's own sandbox" if want == "authentik-files" else
+            "the admin interface's help panels would be refused the script they build from their text, and stay "
+            "blank" if want == "authentik-admin" else
+            "it would be answered under authentik-csp-admin, which lets script be built from a string, beyond the "
+            "admin interface's page" if winner[0] == "authentik-admin" else
             "Authentik's own pages, sign-in and reads are refused with it")))
 
 # Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
@@ -8212,6 +8221,26 @@ for source in csp.get("img-src", []):
     if source not in ("'self'", "data:"):
         out.append("FAIL authentik-csp lets Authentik's pages load images from %s, beyond Authentik itself and data:, "
                    "and an image's address carries whatever an injected page puts in it" % source)
+
+# authentik-csp-admin is the admin interface's page's: authentik-csp's,
+# directive for directive, with script built from a string, which its help
+# panels need (ak-mdx), and without Apple's script, which no admin page loads.
+# chain-identity-admin is chain-identity's composition with it in
+# authentik-csp's place, so the page answers whom the sign-in answers, and
+# under no looser policy than this. Which paths it takes is the route walk's.
+admin_csp = {}
+for part in policy_of("authentik-csp-admin").split(";"):
+    if part.split():
+        admin_csp.setdefault(part.split()[0].lower(), part.split()[1:])
+if admin_csp != dict(csp, **{"script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"]}):
+    out.append("FAIL authentik-csp-admin is not authentik-csp with script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+               "alone, so the admin interface's page is answered under a policy no check here bounds")
+identity_admin, want_admin = chain("chain-identity-admin"), ["authentik-csp-admin" if m == "authentik-csp" else m
+                                                             for m in chain("chain-identity")]
+if identity_admin != want_admin:
+    out.append("FAIL chain-identity-admin is %s, not chain-identity's composition with authentik-csp-admin in "
+               "authentik-csp's place (%s): the admin interface's page would answer callers, or under rules, the "
+               "sign-in does not" % (", ".join(identity_admin) or "missing", ", ".join(want_admin)))
 files = (model.get("routers") or {}).get("authentik-files@file")
 held, todo = [], [str(m).split("@")[0] for m in (files or {}).get("middlewares") or []]
 while todo:
@@ -8370,7 +8399,7 @@ CHAINPY
     pass "chain-admin is narrower than chain-internal, and not vacuously so. chain-household admits lan-only's range through forward auth, with no rate limit, and chain-personal is its composition"
     pass "the recovery tools are on chain-recovery, the LAN alone. Peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
     pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
-    pass "authentik-csp bounds Authentik's pages: no frame, plugin or other base, connections to Authentik alone, images from Authentik and data: alone, and script from Authentik and Apple's one file. Authentik's uploads keep Authentik's own sandbox, through a route on lan-only"
+    pass "authentik-csp bounds Authentik's pages: no frame, plugin or other base, connections to Authentik alone, images from Authentik and data: alone, and script from Authentik and Apple's one file. The admin interface's page alone may build script from a string, for its help panels, and loads no script but Authentik's. Authentik's uploads keep Authentik's own sandbox, through a route on lan-only"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue

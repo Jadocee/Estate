@@ -5187,3 +5187,80 @@ sign-in page:
 - Not run: in Firefox, Safari or a phone's own browser, with a screen reader,
   or with a system's settings for more contrast, less motion or less
   transparency. Gap 51 holds them.
+
+## 7bj. The admin interface's help panels, a reef for each page and the display settings: what was run, 2026-12-03
+
+The request was to "fix the issues" §7bi and its report left, among them the
+admin interface's documentation panels, blank under `authentik-csp`, a long
+name in the library broken within the word and the settings gap 51 names,
+and to "add different backgrounds per page". 03-security.md, under
+Authentik's look and the policy on Authentik's pages, says what was taken
+and why, and decisions.md rows 37 and 45 record the choices. Run in §7bi's
+box at Authentik 2026.8.7, with its stand-ins and test Traefik, the pages
+drawn in Playwright's Chromium for pat, as there:
+
+- **The admin interface's own policy.** Through the test Traefik,
+  `/if/admin/` came back under `authentik-csp-admin`, and a flow's page,
+  `/if/user/`, the API and the static files under `authentik-csp`. Signed in,
+  the Applications page's guide drew beside the list, 2,391 characters of it,
+  and the overview, flows, brands, users and blueprints pages, light and dark,
+  reported no refusal.
+- **Faults planted.** `make validate` refused each of these by name. On the
+  policy: `authentik-files` put on `chain-identity-admin` or given the admin
+  policy, the admin policy widened and CrowdSec dropped from its chain. On
+  the route: widened to `/if/`, which sent a flow's page and `/if/user/` to
+  it, or removed, which sent `/if/admin/` to Authentik's own router and left a
+  monitor naming a router that was gone. On the reefs: a drawing in the
+  brand's directory that `look.yaml` does not name, a reef it names that is
+  not there, the settings' reef given from another site, the join flow's
+  entry without its condition and a rule for the settings' reef without the
+  user interface's scope.
+- **A reef for each page.** After each of two syncs the converge found the
+  sign-in's heading put back and `enrollment.yaml`'s last apply failed, the
+  first time `look.yaml`'s as well. It applied both and matched. Read back, each
+  flow held the reef `look.yaml` gives it, and the rest none. Signed out, the
+  sign-in, join and welcome-back pages drew their own reefs, light and dark,
+  wide and phone-sized, and the signed-out page its own. Signed in, the four
+  security flows drew theirs, as did the library and the settings, and the
+  explicit consent drew the onward reef. Going back to the library from the
+  settings within the page brought the library's back. The implicit consent and
+  an application's sign-out went on to the library at once, too soon to show
+  theirs. Nothing was refused on any page.
+- **The theme turned while open.** A flow's page puts the background its
+  challenge names in the reef's place whenever the theme changes, and for a
+  flow that names none that is Authentik's photograph, which the reef gave
+  way to. Drawn from the page's root, the reef held: the sign-in and the
+  source enrolment flow, which names none, kept theirs through the turn,
+  light to dark and dark to light.
+- **The library's names.** "changedetection.io" was wider than its tile's
+  title and broke within the word. At 15 px, and given more of its tile's
+  width, each of the 36 names drew on one line, none cut off, at a desktop's
+  and a tablet's widths. At a phone's the library is a list.
+- **Display settings.** Emulated in Chromium: less transparency made the
+  cards and tiles opaque, and more contrast firmed the edges and inked the
+  titles plainly. Less motion stilled the reef, the iris, the card's rise and
+  the tiles. In forced colours the sign-in's card and fields had no edge and
+  focus showed nothing, as the system drops shadows, and the library's names
+  were smeared by their rings. Now the cards, fields, tiles and the settings'
+  cards draw a border in the system's colour on its ground, focus takes the
+  system's outline and the names drop their rings, in the white and the black
+  contrast themes alike. Without these settings the library and the
+  settings drew the same pixel for pixel as before.
+- **A phone and the accessibility tree.** Emulated as a Pixel 7 by name, the
+  sign-in, join, library and settings pages drew their reefs and glass,
+  light and dark. In the tree the sign-in names its heading "Sign in", its
+  field "Email or Username", its button "Log in", its list of languages and
+  its logo, which Authentik names "authentik Logo". The join page names its
+  five fields and its button. The library names a link to skip to its
+  content, PurpleCoral, Settings and the admin interface. It names each group
+  by its heading and each of its 36 applications twice: by a link, "Open" and
+  the name, and by an image, the name and "Icon".
+- **Left as Authentik draws them.** The sign-in carries three fields named
+  only by their `autocomplete`, username, current-password and
+  one-time-code, in a form of their own at the page's root, placed far off
+  the page (`IdentificationStage.ts`). The keyboard did not reach them. It
+  did stop once on the flow inspector's closed drawer, a panel of no width at
+  the page's right edge, which Chromium makes focusable as a box that scrolls:
+  Tab from "Log in" lands there before it leaves the page.
+- Not run: in Firefox, Safari or a phone's own browser, none of which the
+  sandbox holds, or with a screen reader speaking. Gap 51 holds them.

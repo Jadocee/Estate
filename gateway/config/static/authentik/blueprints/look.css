@@ -1,13 +1,14 @@
 /*
  * Authentik's pages in PurpleCoral's liquid glass. A flow's pages, sign-in,
  * the join page, the second factor and every other, draw a translucent,
- * blurred and saturated card over the brand's reef: corals in the mark's
- * violet to coral, swaying on a field of navy or lavender, lit along the
- * card's upper edge and ringed by a turning iris. Fields sit in wells,
+ * blurred and saturated card over a reef of the page's own: corals in the
+ * mark's violet to coral, swaying on a field of navy or lavender, lit along
+ * the card's upper edge and ringed by a turning iris. Fields sit in wells,
  * buttons are glass pills and titles are inked as the wordmark is. The user
- * interface's library sets its applications on glass tiles over the same
- * reef, each icon in the mark's colours, and its settings sit on glass
- * cards, with the palette's violet where Authentik's blue would be.
+ * interface's library sets its applications on glass tiles over a reef
+ * garden, each icon in the mark's colours, and its settings sit on glass
+ * cards over a tide pool, with the palette's violet where Authentik's blue
+ * would be.
  *
  * Authentik gives a brand's styles to every page it draws, the admin and
  * user interfaces too, in the page's head and again in every component's
@@ -18,10 +19,10 @@
  * draws, and the admin interface draws the same with it as without it. In
  * the head the text is escaped as a script's JSON is, which breaks a rule
  * that holds an angle bracket or an ampersand, so validate.sh refuses those
- * anywhere here, comments too, as it refuses any address. The reef comes
- * from the brand's flow background, which Authentik hands the page as a
- * custom property, and the library's from the brand's own setting, so
- * nothing here asks the browser for more.
+ * anywhere here, comments too, as it refuses any address. A flow's reef is
+ * the background look.yaml names for it, which Authentik hands the page as a
+ * custom property, and the user interface's are the two its setting names,
+ * so nothing here asks the browser for more.
  *
  * A browser asking for less transparency gets opaque cards. One asking for
  * more contrast gets firmer edges and plain titles, and one asking for less
@@ -118,9 +119,15 @@ html[data-theme="dark"] {
 }
 
 /* The field, the reef swaying over it and a slow glow, on a flow's page
- * alone. The reef is the brand's flow background, which the page sets as
- * Authentik's custom property on its root and again on the body. */
+ * alone. The reef is the flow's background, or the brand's where it names
+ * none, which the server sets as Authentik's custom property on the page's
+ * root. The page's script sets that property again on the body, from what
+ * the flow's challenge names, whenever the theme changes while the page is
+ * open, and for a flow that names none the challenge names Authentik's
+ * photograph (look.yaml). So the reef is read where the server wrote it, on
+ * the root, which the script leaves alone. */
 html:has(ak-flow-executor) {
+  --lg-reef-image: var(--ak-global--background-image, none);
   background-color: var(--lg-field);
   background-image: var(--lg-glow);
   background-attachment: fixed;
@@ -135,7 +142,7 @@ html:has(ak-flow-executor) body::before {
   position: fixed;
   inset: -2vh -3vw 0;
   z-index: -1;
-  background: var(--ak-global--background-image, none) center bottom / cover no-repeat;
+  background: var(--lg-reef-image) center bottom / cover no-repeat;
   opacity: var(--lg-reef);
   transform-origin: 50% 100%;
   pointer-events: none;
@@ -624,9 +631,24 @@ ak-flow-executor ak-brand-links [part="list-item"]:last-child {
 }
 
 :host(ak-library-impl) [part="card-title"] {
+  margin-inline: -0.625rem;
   color: var(--lg-text);
   font-family: var(--lg-font);
   font-weight: 600;
+}
+
+/* A name keeps its words whole. Authentik breaks a word at whichever letter
+ * meets the tile's edge, which split changedetection.io into changedetectio
+ * and n.io, so a name is given the tile's width but a narrow margin and a
+ * size a little smaller, room for each of the library's names on one line.
+ * A longer word still breaks, between syllables where the browser knows
+ * them. Tiles are drawn only on a screen wider than 768 pixels, each 10rem
+ * across, and a list below that. */
+:host(ak-library-impl) [part="card-title"] .clamp-wrapper {
+  font-size: 0.9375rem;
+  overflow-wrap: break-word;
+  -webkit-hyphens: auto;
+  hyphens: auto;
 }
 
 /* The icon by its own part's name: the library's shadow root holds the
@@ -674,6 +696,15 @@ html[data-theme="dark"] ak-interface-user {
   --pf-global--primary-color--light-100: var(--lg-link);
   --pf-global--primary-color--dark-100: var(--lg-link);
   --pf-global--active-color--100: rgb(var(--lg-lavender));
+}
+
+/* The settings page's reef. The brand's setting draws one background for
+ * every page the interface shows, naming the library's reef and the
+ * settings' as properties (look.yaml), and the page the interface shows sits
+ * beside it, in the same shadow root, so the background takes the settings'
+ * reef while that page is the one shown. */
+:host(ak-interface-user) [part="page"]:has(ak-user-settings) [part="background-wrapper"] {
+  --lg-reef-page: var(--lg-reef-settings);
 }
 
 :host(ak-interface-user) .pf-c-button.pf-m-secondary {
@@ -834,6 +865,36 @@ html[data-theme="dark"] ak-interface-user {
     background-image: none;
     -webkit-text-fill-color: currentcolor;
     color: CanvasText;
+  }
+
+  /* A contrast theme draws no shadow, and every edge here is one, so the
+   * card, the fields, the tiles and the settings' cards take a border in the
+   * system's colour, on its ground, with no glass to blur the reef behind
+   * them. */
+  :host(ak-flow-executor) .pf-c-login__main,
+  :host([part~="challenge"]) .pf-c-form-control,
+  :host(ak-library-impl) [part="card"],
+  :host(ak-user-settings) .pf-c-card,
+  :host(ak-user-settings-flow-executor) .pf-c-card,
+  :host(ak-user-settings-password) .pf-c-card {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* The focus rings are shadows too, so focus takes the system's outline. */
+  :host([part~="challenge"]) .pf-c-form-control:focus,
+  :host([part~="challenge"]) .pf-c-button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* Authentik rings each application's name in its tile's colour, so that
+   * it reads over the icon. The system paints the ring in the name's own
+   * colour, which smears the name, so the ring goes. */
+  :host(ak-library-impl) [part="card-title"] {
+    -webkit-text-stroke-width: 0;
   }
 }
 

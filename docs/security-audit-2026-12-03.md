@@ -187,4 +187,7 @@ change.
   running MDX in the page (`ak-mdx`), so those panels stay blank, the
   Applications page's side panel among them, and the rest of both interfaces
   drew. A panel of help text is not worth letting an injected page run
-  whatever it builds.
+  whatever it builds. Later that day the admin interface's page alone was
+  allowed it, under a policy of its own, so that its panels draw. The
+  sign-in, every other flow and the user interface keep this one, where an
+  injected page would meet the household (the gateway's records, §7bj).

@@ -52,6 +52,28 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # The admin interface's page, under chain-identity-admin, whose policy lets
+    # its help panels build their script from their text (middlewares.yaml).
+    # The page alone: a browser reads no policy on what the page asks for
+    # after, the API and the static files, and the user interface and every
+    # flow stay on Authentik's own router under authentik-csp. The admin
+    # interface routes by the address's fragment, which no request carries,
+    # so its every view is this one page. Placed as authentik-files is.
+    authentik-admin:
+      rule: 'Host(`auth.${DOMAIN}`) && PathPrefix(`/if/admin/`)'
+      entryPoints:
+        - websecure
+      service: authentik-embedded
+      middlewares:
+        - chain-identity-admin
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     # A write to what runs code inside Authentik, or names a script for its
     # pages, refused to everyone, superusers too, as Authentik's security
     # hardening guide asks: expression policies, property mappings, prompts,

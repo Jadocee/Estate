@@ -38,25 +38,25 @@ holding a session token, Actual's `/openid-cb?token=` and Ghostfolio's
 archive keep them, as they keep every credential in a URL (AGENTS.md §7.34).
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
-loaded via `experimental.plugins` and mounted into `chain-authenticated` and
-`chain-identity` as the **first** middleware, so a banned address is dropped
-before Authentik, rate limiting or any backend is touched. Nothing is
-published, so every household caller sits in `clientTrustedIPs` and passes
-uninspected. The plugin inspects only callers from outside the trusted ranges.
-There are two kinds: a DMZ host, which `gateway.nft` lets reach Traefik, and
-the Pi's own containers, whose connections arrive from a `${DOCKER_SUBNET}`
-bridge address (Uptime Kuma's certificate monitor asks `auth.${DOMAIN}` every
-minute, and the engine's whitelist spares it). A caller from the internet
-through a forward put back on the router is dropped by `gateway.nft` before it
-reaches Traefik. CrowdSec can ban a DMZ host, and `lan-only` refuses both kinds
-in any case, so AppSec protects no backend here: it yields alerts and
-decisions.
+loaded via `experimental.plugins` and mounted into `chain-authenticated`,
+`chain-identity` and `chain-identity-admin` as the **first** middleware, so a
+banned address is dropped before Authentik, rate limiting or any backend is
+touched. Nothing is published, so every household caller sits in
+`clientTrustedIPs` and passes uninspected. The plugin inspects only callers
+from outside the trusted ranges. There are two kinds: a DMZ host, which
+`gateway.nft` lets reach Traefik, and the Pi's own containers, whose
+connections arrive from a `${DOCKER_SUBNET}` bridge address (Uptime Kuma's
+certificate monitor asks `auth.${DOMAIN}` every minute, and the engine's
+whitelist spares it). A caller from the internet through a forward put back
+on the router is dropped by `gateway.nft` before it reaches Traefik. CrowdSec
+can ban a DMZ host, and `lan-only` refuses both kinds in any case, so AppSec
+protects no backend here: it yields alerts and decisions.
 
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-household<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin,<br/>chain-household and<br/>chain-personal"])
-  CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-status,<br/>chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal and<br/>chain-recovery"])
+  CH -->|"chain-authenticated,<br/>chain-identity or<br/>chain-identity-admin"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
   TRUST -->|"yes: ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, and on<br/>chain-authenticated,<br/>rate-limit and authentik"])
@@ -630,22 +630,43 @@ Connect. What an install made for it in Authentik is deleted by hand
 
 Authentik wears PurpleCoral in its own brand's place. `look.yaml` gives the
 default brand, the one that answers for `auth.<domain>`, the household's name,
-logo, icon and reef, the user interface's settings and `look.css`, and gives the
-sign-in flow the heading "Sign in" where upstream's blueprint names Authentik.
+logo, icon and reef, the user interface's settings and `look.css`, gives the
+sign-in flow the heading "Sign in" where upstream's blueprint names Authentik,
+and gives each flow the household meets a reef of its own.
 The logo is drawn in the page's theme, ink on light and lavender on dark, and
 the icon is the one the status page wears. Every page a flow draws, the sign-in
 and join pages, the second factor and the rest, sets a translucent, blurred card
-over the reef, PurpleCoral's corals at several depths on a field of navy or
+over its reef, PurpleCoral's corals at several depths on a field of navy or
 lavender, ringed by a turning iris, its fields in wells, its buttons glass pills
 and its title inked in the palette, light or dark as each visitor's system asks.
 Authentik's credit under the card is hidden. The user interface's library sets
-each application on a glass tile over the same reef, its icon inked in the
+each application on a glass tile over a reef of its own, its icon inked in the
 mark's colours, two groups across where the screen allows, and its settings sit
 on glass cards, with the palette's violet where Authentik's blue would be. The
 drawer of API requests and editing an application from the library are switched
 off, since `access.yaml` declares every application.
 
-**Served by Authentik itself.** The logo, icon and reef are files in
+**A reef for each page.** Every reef is drawn from the mark, in 16 to 19 kB of
+vector. The sign-in keeps the brand's swaying reef, which a flow `look.yaml`
+does not name wears too. A member joining sees a young coral with bubbles
+rising from it, and one returning by Apple, Google or GitHub a low sun across a
+ridge of corals. Setting a second factor or a password, two tall corals stand
+guard over six lights, as the six figures of a code. Opening an application,
+currents run onward past leaning corals, and signing out, the reef lies small
+and far below. The library has a reef garden, its corals kept to the corners
+under the tiles, and the settings a tide pool. Each flow the household meets
+names its reef in `look.yaml`, the sign-in too, rather than leaving it to the
+brand. The challenge a flow's page fetches names Authentik's photograph of
+1 MB for a flow that names none (`Flow.background_url`, `flows/models.py` at
+2026.8.7, asked without a request), and the page puts that in the reef's place
+whenever its theme changes while it is open, as when the system turns dark at
+dusk (`FlowExecutor.ts`). `look.css` draws the reef from the page's root, which
+the page's head sets and that change leaves alone, so a flow added later
+without one keeps the brand's. The user interface takes one background for
+every page it shows, so its setting names both of its reefs, and `look.css`
+gives the settings page the tide pool.
+
+**Served by Authentik itself.** The logo, icon and reefs are files in
 `config/static/authentik/brand`, which `stacks/identity.yaml` mounts read-only
 into the server at `web/dist/assets/purplecoral`, so `look.yaml` names each by
 its address under `/static/dist/`. The pages' content security policy takes
@@ -654,13 +675,14 @@ fields take no `data:` address, so the files must be Authentik's own. Authentik
 serves them with no stated lifetime and with a validator, so a browser asks
 again once its own estimate of their freshness runs out, and a changed file
 needs neither a new name nor a restart. A flow's page names its background in
-its head as the address stands, unlike the logo, so the reef is one file for
+its head as the address stands, unlike the logo, so each reef is one file for
 both themes. `make validate` refuses a file there that `look.yaml` does not
-name, an SVG holding anything but shapes, gradients and blurs, since a script in
-one opened at its own address would run as Authentik, and an icon other than the
-status page's. `make smoke` fetches each file from the server as a browser would
-and compares it with the tree, since without the mount every page shows a broken
-logo and no reef while the brand's fields read as declared.
+name, a reef it names that the directory does not hold, an SVG holding anything
+but shapes, gradients and blurs, since a script in one opened at its own
+address would run as Authentik, and an icon other than the status page's.
+`make smoke` fetches each file from the server as a browser would and compares
+it with the tree, since without the mount every page shows a broken logo and
+no reef while the brand's fields read as declared.
 
 **Held to the files.** The worker applies `look.yaml` again only when it
 changes, and upstream's blueprint gives the sign-in flow its old heading back
@@ -668,14 +690,15 @@ whenever it is applied: on an upgrade that changes it, and each time
 `require-mfa.yaml` is applied, since that applies upstream's first, and so each
 time `enrollment.yaml` or `sources.yaml` is, as both apply `require-mfa.yaml`.
 So `authentik-blueprints.sh` compares the brand's name, files, settings and
-styles, the styles by SHA-256, and the sign-in flow's heading and layout with
-the files. It applies `look.yaml` when any differ, and after any of those three
-whenever it applies one. It first waits until every apply the worker began
-itself has ended, as the worker begins one for each blueprint changed on disk.
-Run beside each other, those can put the heading back after `look.yaml`, or
-fail `look.yaml` on a deadlock in Postgres, and a comparison made sooner misses
-both (§7bi). A change made in Authentik's admin interface, or to `look.css`
-alone, is put right at `make reload`, and `make smoke` reports it until then.
+styles, the styles by SHA-256, the sign-in flow's heading and layout and each
+flow's reef with the files. It applies `look.yaml` when any differ, and after
+any of those three whenever it applies one. It first waits until every apply
+the worker began itself has ended, as the worker begins one for each blueprint
+changed on disk. Run beside each other, those can put the heading back after
+`look.yaml`, or fail `look.yaml` on a deadlock in Postgres, and a comparison
+made sooner misses both (§7bi). A change made in Authentik's admin interface,
+or to `look.css` alone, is put right at `make reload`, and `make smoke`
+reports it until then.
 
 **Scoped to a flow's pages and the user interface.** Authentik 2026.8.7 gives a
 brand's styles to every page it draws, the admin interface too: in the page's
@@ -712,9 +735,16 @@ template names by path (`stages/email/utils.py`), but no flow here sends mail.
 
 A browser asking for less transparency gets opaque cards. One asking for more
 contrast gets firmer edges and plain titles and icons, and one asking for less
-motion a still reef. Firefox before 128 cannot animate the iris, which stands
-still there, and a browser without `:has()` keeps Authentik's own drawing of the
-reef behind the card, still and without the glow.
+motion a still reef. In forced colours, as Windows's contrast themes draw, the
+system drops every shadow, and every edge here is one. So the cards, fields,
+tiles and the settings' cards take a border in the system's colour on its
+ground, without the glass. Focus takes the system's outline, and the library's
+names lose the ring Authentik draws in each tile's colour, which the system
+would paint in the name's own and smear. Each was drawn in Chromium, forced
+colours in its white and its black contrast themes (§7bj). Firefox before 128
+cannot animate the iris, which stands still there, and a browser without
+`:has()` keeps Authentik's own drawing of the reef behind the card, still and
+without the glow.
 
 ### Hardening, by Authentik's own guide
 
@@ -812,13 +842,24 @@ page puts in it, so an application's icon must be uploaded, not linked
 and from the one file of Apple's that its sign-in loads. Inline script stays,
 which Authentik's pages need, so the policy bounds what an injected page could
 load and send, not whether it runs. Script built from a string stays out, as in
-the guide, so the admin interface's documentation panels, which Authentik draws
-by running MDX in the page (`ak-mdx`), stay blank: the Applications page's side
-panel, for one. Authentik's uploads keep the stricter policy Authentik gives
-them, a sandbox with no script at all, through a route of their own
-(`authentik-files`), since Traefik sets its header over any Authentik sent. In
-Chromium a member signed in from name to library, and every page drew with
-nothing refused but those panels, the admin and user interfaces included (§7bh).
+the guide, but for the admin interface's page. Its documentation panels, which
+Authentik draws by running MDX in the page (`ak-mdx`), need it: the
+Applications page's guide beside the list, a user's or a group's notes, a
+blueprint's description and a provider's instructions. So that page alone,
+`/if/admin/`, has a route of its own, `authentik-admin` on
+`chain-identity-admin`, and a policy of its own, `authentik-csp-admin`:
+`authentik-csp` with script built from a string and without Apple's file,
+which no admin page loads. A browser holds a page to the policy its own
+response carried, whatever its later requests bring back, so the page's route
+alone needs it, and the API, the static files, the sign-in, every other flow
+and the user interface keep `authentik-csp`. Inline script already runs on
+the admin page, so an injected one gains little there, and the allowance
+reaches no page but the one an administrator works in. Authentik's uploads
+keep the stricter policy Authentik gives them, a sandbox with no script at
+all, through a route of their own (`authentik-files`), since Traefik sets its
+header over any Authentik sent. In Chromium a member signed in from name to
+library, and every page drew with nothing refused, the admin and user
+interfaces included, the Applications page's guide among them (§7bh, §7bj).
 
 **Not taken, and why.**
 

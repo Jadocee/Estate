@@ -39,12 +39,12 @@
 # rather than the account it matched, the password policy's check against
 # breached passwords and alerts.yaml's rules, each to gateway-admins. The
 # household's look: look.css by its hash, the brand's name, logo, icon,
-# background and settings for the user interface, and the title and layout
-# look.yaml gives the sign-in flow, which upstream's own blueprint puts back
-# whenever it is applied: on an upgrade that changes it, and with
-# require-mfa.yaml, which applies it first. Each name access.yaml keeps by an
-# account no one
-# can sign in as, such as actual-bot: there, and deactivated. That Authentik's
+# background and settings for the user interface, the reef look.yaml gives
+# each flow, and the title and layout it gives the sign-in flow, which
+# upstream's own blueprint puts back whenever it is applied: on an upgrade
+# that changes it, and with require-mfa.yaml, which applies it first. Each
+# name access.yaml keeps by an account no one can sign in as, such as
+# actual-bot: there, and deactivated. That Authentik's
 # last apply of each blueprint succeeded: one that fails stops partway, and can
 # leave its status unknown rather than failed. Besides the blueprints, it holds
 # Authentik to having recorded its setup, which closes the initial-setup flow,
@@ -1092,9 +1092,9 @@ def compare(want, have, check=False):
     if hk.get("attributes") != wk["attributes"]:
         out.append(("look.yaml", "the brand that answers for %s, %s, does not hold look.yaml's settings for the "
                                  "user interface" % (auth, hl.get("brand"))))
-    # A flow look.yaml retitles, compared only while it exists, as the entry's
-    # condition applies it: require-mfa.yaml's comparison names a missing
-    # sign-in flow.
+    # A flow look.yaml retitles or gives a reef, compared only while it
+    # exists, as the entry's condition applies it: require-mfa.yaml's
+    # comparison names a missing sign-in flow.
     flows = have.get("flows") or {}
     for slug, attrs in sorted(wk["flows"].items()):
         for key, value in sorted(attrs.items()):
