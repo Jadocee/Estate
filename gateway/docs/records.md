@@ -4841,3 +4841,239 @@ the box has no internet and the providers no accounts for a test:
   button runs a script it loads from Apple, so robin's return went through
   Authentik's link for Apple, the one the join page offers. A browser's
   handling of Apple's cross-site POST back to Authentik was not tried either.
+
+## 7bg. Sign in with GitHub, groups by invitation and the sign-in pages' look: what was run, 2026-12-03
+
+The request was to "add GitHub sign in support", to "style Authentik with an
+expressive liquid glass design" and to "verify Authentik blueprints and setup
+automatic group assignment based on invite". `sources.yaml` declares GitHub
+beside Apple and Google, `enrollment.yaml` gives an account the groups its
+invitation names, judged by `household-enrollment-invited`, and `look.yaml`
+gives the default brand `look.css`. docs/01-install.md says how to set up each,
+03-security.md describes the look, and §5 has the rows. Run in §7be's box on
+Authentik 2026.8.7, the tree's blueprints applied by
+`scripts/authentik-blueprints.sh`, with a stand-in server as in §7bf, since the
+box has no internet:
+
+- **Every blueprint from empty.** The box removed with its volumes and made
+  again from the fixtures, then the host step, the stand-in's drop-ins and
+  Authentik's containers, and the database volume removed and made again by the
+  host step. The `authentik` step then converged an empty database: Authentik
+  migrated and made its embedded outpost and signing key, the worker's own first
+  pass over 36 blueprints was waited out, the script disabled the bootstrap
+  blueprint and set impersonation, and Authentik matched, in 4 minutes 24
+  seconds. The check named akadmin's missing second factor alone, as on any
+  first install, and a second converge, as `make reload` runs it, found
+  Authentik already matching. That state was kept as the snapshot
+  `gateway/r16-converged`, which every later run started from.
+- **The stand-in.** One HTTPS server at 172.28.0.250 on `gw_edge`, with a
+  certificate from a CA made for the run, answered as `github.com`,
+  `api.github.com`, `token.actions.githubusercontent.com` and
+  `api.pwnedpasswords.com`, beside Google's and Apple's names. Drop-ins for
+  Authentik's containers, for the test alone, gave those names its address and
+  its requests the CA. As GitHub it held an OAuth App's client ID and secret
+  made for the run, checked both and the PKCE verifier at the exchange of a
+  code, and served four accounts: alex (number 1001, login `Alex-Hub`), alex
+  renamed (1001, `alex-renamed`), another account holding `Alex-Hub` (2002) and
+  sam (3003, `SamCodes`). As Have I Been Pwned it answered each range with
+  twelve made-up suffixes, and with the suffix of two passwords made breached
+  for the run, one on 3861493 lists and one on 412, or on demand with 503 or not
+  at all.
+- **Groups by invitation.** Groups made for the run: `household-music`, marked
+  `gateway_invitable`, `household-unmarked`, not marked, and three marked that
+  the policy refuses, `household-sneaky` beneath `gateway-admins`,
+  `household-super` a superuser group and `personal`. Then:
+  - `authentik-blueprints.sh --check`, which `make smoke` runs, named
+    `household-sneaky`'s parent and the three marks the policy refuses, each
+    with where to remove it.
+  - `make invite` refused eight lists, each with why and what a link may name,
+    and left no link: `gateway-admins`, `household-unmarked`,
+    `household-sneaky`, `household-super`, `personal`, `no-such-group`,
+    `jellyfin-admins` and `jellyfin-users,gateway-admins`.
+  - pat joined by `make invite FOR=pat GROUPS=jellyfin-users,household-music`,
+    whose link named both groups. A breached password was refused, "Password
+    exists on 3861493 online lists.", then pat chose another, enrolled an
+    authenticator app and was signed in, in both groups. The spent link again:
+    "This invitation has been used or has expired. Ask for a new one."
+  - quinn joined by a link that named no group, and riley by one made in
+    Authentik's admin interface, which names none: each in `jellyfin-users`
+    alone.
+  - Two links forged in Authentik, one naming `gateway-admins` and one
+    `jellyfin-users` with `household-sneaky`, were refused as they were opened:
+    "This invitation names a group nobody joins by invitation. Ask for a new
+    one."
+  - `household-music` unmarked while sam was at the prompt: the join stopped and
+    nothing was written, but the page said "Unknown error". Found and fixed: a
+    write whose policy fails is skipped, and the stage after it, finding no
+    account, ends the flow so (`flows/markers.py` at 2026.8.7). A deny stage,
+    `household-enrollment-not-joined` at 35, judged as it is reached, now stands
+    where no account was written. With it, the same change under sam2's join
+    ended "This invitation no longer lets anyone join. Ask for a new one.", and
+    taylor's, by an unchanged link, went past it into `household-music` and
+    `jellyfin-users`.
+  - The run's groups were removed after, and `personal`'s mark with them.
+- **GitHub.** With the stand-in's values in `.env` through `up --env` and the
+  worker restarted, the script found GitHub set in `.env` and absent from
+  Authentik, applied `sources.yaml` and matched, in 28 seconds. The source took
+  PKCE `S256`, the invitation's mapping and the username's, matching by GitHub's
+  number, and one key of GitHub Actions', fetched from
+  `token.actions.githubusercontent.com` as it was saved. The sign-in page
+  offered GitHub, and `make invite` said so. Then:
+  - alex joined by GitHub from an invitation's page: sent to `github.com` with
+    `read:user user:email`, an `S256` challenge and Authentik's callback. The
+    stand-in verified the client and a 128-character verifier, and Authentik
+    read `/user` and `/user/emails` with the token. `household-enrollment` asked
+    only for a username and a name, offering `alex-hub` and "Alex Hub". With an
+    authenticator app enrolled, alex was signed in, in `household-music` and
+    `jellyfin-users`, linked to GitHub's 1001, with no password set.
+  - alex signed in again by GitHub, through `household-source-authentication`
+    and the code, and again once the stand-in had renamed the account
+    `alex-renamed` under the same number.
+  - The other account holding `Alex-Hub` was refused without an invitation, with
+    "Joining the household takes an invitation link." and "Already a member?
+    Sign in as usual, then connect GitHub from your account's settings.", and
+    with alex's spent link, "This invitation has been used or has expired. Ask
+    for a new one." It was given no session.
+  - sam joined by GitHub while the range API failed, as `samcodes` in
+    `jellyfin-users`, since a join by a provider sets no password.
+  - A provider planted with the GitHub source in `jwt_federation_sources`: the
+    check named it twice, as declared by no blueprint and as admitting any
+    GitHub Actions workflow's token. It was removed.
+  - With Google's values beside GitHub's, the page offered both. With neither,
+    both sources were switched off with their links kept, the page offered none,
+    GitHub's start and callback answered 404 and nobody was signed in. With
+    GitHub's values back, alex signed in by the link kept.
+- **The look.** In Playwright's Chromium on the box's network, through §7bh's
+  Traefik: the sign-in and join pages, light and dark, wide and phone-sized,
+  drew with nothing refused in the console. The admin interface's flows and
+  applications and the user interface's library and settings, light and dark,
+  were drawn with the brand's styles, then with them cleared. Seven of the eight
+  pairs matched byte for byte. The eighth, the applications page in light,
+  differed in eleven pixels of anti-aliasing in the header's "API" label, the
+  same to the eye at four times the size. With the styles cleared, the check
+  named the brand that answers for `auth.<domain>` as not drawing the pages in
+  `look.css`, and the converge put the file's 20,029 bytes back.
+- Not run: against GitHub itself, so neither an OAuth App's real set-up nor what
+  GitHub really sends back, and no sign-in in a browser on the LAN through the
+  Pi's certificate (gaps.md, 50).
+
+## 7bh. Authentik hardened by its own guide, and the gateway and DMZ audited: what was run, 2026-12-03
+
+The request was to "harden Authentik by following this guide", Authentik's
+security hardening guide, and to "audit the security of the gateway and DMZ".
+03-security.md, under Hardening, by Authentik's own guide, says what was taken
+and why the rest was not, and the audit is
+`../docs/security-audit-2026-12-03.md`. Run in §7bg's box after its runs,
+through a Traefik of the run's own, and in network namespaces on this machine:
+
+- **The test Traefik.** The estate's own was masked for the run, and the same
+  image, v3.8.0, started at Traefik's address on `gw_edge` with the gateway's
+  rendered static and dynamic configuration, published on the box's LAN address.
+  Two changes: CrowdSec's plugin, which Traefik fetches at each start, was left
+  out, with a headers middleware of its name standing in, and a certificate from
+  the run's CA served the domain. Requests came from the box's own LAN address,
+  through the routes' chains as a LAN device's would.
+- **Headers.** Every Authentik page through it carried `authentik-csp`, HSTS and
+  `X-Frame-Options: DENY`. An upload came back under Authentik's own policy,
+  `default-src 'none'; style-src 'unsafe-inline'; sandbox`, through Traefik and
+  straight from the server alike, and 404 without its token.
+- **Writes refused.** Through Traefik with a superuser's token, POST, PUT, PATCH
+  and DELETE to expression policies, property mappings, OAuth sources' mappings,
+  prompts, blueprints, the blueprint import and CAPTCHA stages came back 418, 57
+  requests in all: among them a slash encoded as `%2F` or `%2f`, every slash
+  encoded, a letter encoded (`%65xpression`), the path in capitals or without
+  its last slash and the method in lower case. A read came back 200.
+- **The client's address.** A failed sign-in naming 203.0.113.9 in
+  `X-Forwarded-For` was logged and scored as 192.168.0.2, the box, through
+  Traefik, and as 172.28.0.1, the bridge, sent straight to the server.
+- **Turning away.** pat signed in through Traefik, answering the passkey offer
+  "later", which scored the box's address +1. Five failures from it followed,
+  three wrong passwords, a wrong code and a wrong password for `nobody-at-all`,
+  whose password page showed what was typed and an avatar of its initials. They
+  brought the address's scores to -6, the name that matches no one scoring at
+  the name and again at the password. Its sixth visit was turned away before a
+  name was asked, "Too many sign-ins from this device have failed. It can try
+  again within the hour.", while pat, straight to the server from another
+  address, signed in. With the box's scores deleted through the API, pat signed
+  in from it again. Each score was due to expire an hour after it was made.
+- **Alerts.** Six failed sign-ins from the runs above, and one each of a
+  suspicious request, a configuration error, a configuration warning, a policy
+  exception and a property mapping exception raised by hand, put eleven notices
+  in akadmin's bell, akadmin being in `gateway-admins`. A `model_updated` raised
+  beside them put none.
+- **Have I Been Pwned.** pat's breached password at joining, in §7bg, and at a
+  change: "Password exists on 412 online lists." With the stand-in answering
+  503, the change failed with "not enough values to unpack (expected 2, got 1)",
+  and with it stopped, after 47 seconds, with a message naming
+  `api.pwnedpasswords.com` and a connection that timed out. pat's own then went
+  through. The stand-in saw only the first five hex digits of each SHA-1, one
+  range for each password tried. The test's client first sent the change without
+  the Referer a browser sends, and the flow answered 500, so the change was run
+  again with it.
+- **Impersonation and avatars.** Before the converge Authentik drew avatars by
+  `gravatar,initials`, and the check said so. The converge set initials alone,
+  and pat's avatar came back as a `data:` image. akadmin's impersonation of pat
+  was answered 401. With impersonation turned on, no reason asked and Gravatar
+  put back by hand, the check named all three and the converge set them back.
+- **The initial-setup flow.** Authentik held itself set up, akadmin with a
+  usable password and the out-of-box blueprint `default/flow-oobe.yaml` enabled.
+  `/` sent the browser to the sign-in page and so did `/setup`, which answered
+  HEAD with 503, and the flow itself, opened directly, admitted no one: "Access
+  the authentik setup by navigating to https://auth.home.fixture.test/".
+- **An app password at the outpost.** An app password of akadmin's, a superuser
+  in `gateway-admins`, was made for the run. Through Traefik to `api.<domain>`
+  on `chain-authenticated`, a request with none, with it as Basic and with it as
+  Bearer was each sent to sign in. Straight to the outpost from Traefik's
+  address, run in Traefik's network namespace, none and Bearer were sent to sign
+  in, and Basic came back 200 as akadmin,
+  `X-authentik-groups: authentik Admins|gateway-admins`. From the box's own
+  address, which is no trusted proxy, the outpost answered 404. The app password
+  was then deleted. A first try through Homepage's route answered 403 to every
+  request, the box being outside `ADMIN_SUBNET`, so it tested nothing of the
+  outpost.
+- **Tokens.** Authentik then held two: the embedded outpost's, which Authentik
+  manages, and the run's own administrator token, with an expiry.
+- **The pages in Chromium.** With `img-src 'self' data:` in the test Traefik,
+  Playwright's Chromium drew the sign-in and join pages, a recovery link's
+  landing for akadmin and for pat, the admin interface's overview, flows,
+  applications, policies, reputation scores, event log, brands and settings, and
+  the user interface's library and settings. No image, connection or frame was
+  refused on any of them. On the applications page, the documentation panel was
+  refused script built from a string, `script-src` naming `eval`, and raised a
+  page error, the panel left blank. The admin pages after it, in the same
+  document, listed that refusal and no other. A sign-in drawn by the page, from
+  the name to the password and the code, with the passkey offer answered
+  "later", landed on the library with nothing refused. Its first try timed out
+  at the code, as the identification page holds hidden fields of the same names
+  for password managers, and the test's driver now fills each stage's own field.
+- **The firewall.** `gateway.nft`, rendered from the fixtures, was loaded into
+  network namespaces on this machine standing in for the Pi, a LAN device, a VM,
+  an internet address arriving on the LAN interface as a forward on the router
+  would bring it, a DMZ host, a WireGuard peer and the containers, with rules of
+  the run's own standing in for netavark's port forwarding and masquerade. Of 57
+  connections, each wanted open or refused, 56 went as wanted, and the
+  internet's reached Squid on 3128. With the new drop in `forward`, all 57 did.
+  The audit's finding 7 tabulates them.
+- **Plants.** `validate.sh` on the tree without the Squid drop failed once, at
+  the walk for a caller from outside the LAN to 3128, and with `authentik-csp`'s
+  images back at the guide's `https: data:`, once, at the images' sources. Each
+  exited 1.
+- **Found and fixed on the way**, beside the audit's three findings, each above:
+  `access.yaml` cited the 2026.8.4 outpost for taking an app password whatever
+  `intercept_header_auth` says, and now cites 2026.8.7 and this run.
+- **Typography.** `tools/estate.py typography` now also reads docstrings,
+  messages a script prints from a here-document, quoted sentences and C-style
+  comment lines. It found 76 semicolons and spaced dashes standing for a dash
+  across every host's scripts and the tools, in comments, docstrings, messages
+  and quoted sentences, and each was rewritten. It had passed over a quoted
+  sentence that names a variable, and one that opens on its semicolon to carry
+  on the string before it. Read as words, those held 31 more. Looser scans and
+  searches, read line by line, found 15 that the check's patterns still miss,
+  among them a semicolon after a bracket, after a name in capitals or before
+  one. Each was rewritten. Every host's alert now joins the thresholds crossed
+  with full stops, and each VM's the units not active, where semicolons joined
+  them.
+- Not run: on the Pi, with the router, a real DMZ host or a household peer, or
+  through CrowdSec's plugin. On the Pi, netavark's own rules forward the
+  published ports, and `validate.sh` walks the same rendered rules at every
+  change.
