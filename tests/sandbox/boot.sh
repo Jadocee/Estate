@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# A sandbox box's own set-up at each boot, run by estate-sandbox.service from
+# /etc/estate-sandbox/box.env, which tests/sandbox.sh writes when it makes
+# the box:
+#
+#   - an isolated box's LAN: eth0, a dummy interface, or one end of a veth
+#     pair where the kernel has no dummy driver, given the host's address and
+#     a default route through the router's, as the host's own LAN has. A box
+#     on the sandbox's LAN has both from Podman already.
+#   - SSH host keys of the box's own, made once. The image carries none.
+#   - this machine's image store as one root's Podman here reads images from,
+#     where tests/sandbox.sh mounted it: images pulled there are used here as
+#     they are, by tag and digest, and never copied. Debian's Podman reads no
+#     storage.conf.d, so the box's storage.conf says so, marked as the
+#     sandbox's, and only a marked one is removed.
+#   - the PID limits each service sets, switched off where the box's cgroups
+#     lack the pids controller and say so, since Podman cannot apply them
+#     there. A cgroup2 machine gives the controller, and nothing is changed.
+set -uo pipefail
+
+# shellcheck source=/dev/null
+source /etc/estate-sandbox/box.env
+
+if [[ "${BOX_NETWORK}" == isolated ]] && ! ip link show dev eth0 >/dev/null 2>&1; then
+  if ! ip link add eth0 type dummy 2>/dev/null; then
+    ip link add eth0 type veth peer name eth0-peer && ip link set eth0-peer up
+  fi
+  ip address add "${BOX_ADDRESS}" dev eth0
+  ip link set eth0 up
+  ip route replace default via "${BOX_ROUTER}" dev eth0 onlink
+fi
+
+if command -v ssh-keygen >/dev/null && ! compgen -G '/etc/ssh/ssh_host_*_key' >/dev/null; then
+  ssh-keygen -A >/dev/null
+fi
+
+shared=/etc/containers/storage.conf
+mark="# tests/sandbox/boot.sh: this machine's image store, read-only"
+if mountpoint -q /var/lib/estate-sandbox/images; then
+  printf '%s\n[storage]\ndriver = "overlay"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n[storage.options]\nadditionalimagestores = ["/var/lib/estate-sandbox/images"]\n' \
+    "${mark}" >"${shared}"
+elif [[ "$(head -n 1 "${shared}" 2>/dev/null)" == "${mark}" ]]; then
+  rm -f "${shared}"
+fi
+
+pids=(/etc/containers/containers.conf.d/90-estate-sandbox.conf
+  /etc/containers/systemd/container.d/90-estate-sandbox.conf
+  /etc/containers/systemd/users/container.d/90-estate-sandbox.conf)
+if grep -qw pids /sys/fs/cgroup/cgroup.controllers; then
+  rm -f "${pids[@]}"
+else
+  mkdir -p "${pids[0]%/*}" "${pids[1]%/*}" "${pids[2]%/*}"
+  printf '[containers]\npids_limit = 0\n' >"${pids[0]}"
+  printf '[Container]\nPidsLimit=0\n' | tee "${pids[1]}" >"${pids[2]}"
+  echo "This machine's cgroups give the box no pids controller: every service's PID limit is off here."
+fi

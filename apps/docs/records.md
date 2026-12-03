@@ -1758,3 +1758,80 @@ Read, not run:
   which locked the personal VM's account out of its Podman: here it now
   keeps that directory 0755, as `host-prep.sh` makes it. Not run: on this
   VM's stack.
+
+- **changedetection.io 0.71.1, on 2026-12-02**, of 2026-11-30, younger
+  than the three days `make check-tags` waits and moved now as the owner
+  asked, with the round of the gateway's docs/records.md, section 7bb. Read:
+  its 85 commits from 0.70.4 at the tag, and the code both images run,
+  copied out of each (docs/decisions.md, its rows). Every citation here
+  moved. Run in this container on Docker 29.9.2, removed afterwards, each
+  start with the stack's flags as 2000:2000:
+  - Both images built from their Dockerfiles, 0.70.4's from the last
+    commit's: Debian 12, Python 3.11.18, requests 2.34.2 and urllib3
+    2.8.0 in each, apprise 2.2.0 then 2.3.0, `verify=True` twice and
+    `verify=False` nowhere in the fetcher, a fresh datastore's own watches
+    off, no jsDelivr in the app and both scripts in its `static/js`.
+  - 0.70.4 from empty: healthy after 1 second, no watch, `/` open with no
+    password. With a password set in `changedetection.json` as Settings,
+    General stores one: `/` with no session sent to `/login?redirect=/`, a
+    sign-in answered 302 with two cookies, neither marked SameSite, and `/`
+    with them 200, again after a restart.
+  - 0.71.1 over that datastore: healthy after 9 seconds on its first,
+    unwarmed start. It kept `changedetection-0-71-1.json` beside 0.70.4's
+    copy, took `before-update-35-<time>.tar.gz` and
+    `before-update-36-<time>.tar.gz` and applied both updates, schema 34 to
+    36, and made `notifications/`, every file 2000's. 0.70.4's cookies
+    were sent to `/login?redirect=/`. A new sign-in set both cookies
+    `SameSite=Lax`, and `/` with them answered 200. The API refused a
+    request with no key or a wrong one, 403, and with its key listed no
+    watch and an empty notification queue. The diff page's two scripts
+    answered 200 with no session.
+  - 0.71.1 from empty: healthy after 1 second, with no password `/mcp/v1`,
+    both `/.well-known/oauth-*` routes, `/oauth/authorize` and
+    `/oauth/token` each 404. With a password, signed in, each 404, and with
+    no session each sent to `/login`, as an address that does not exist
+    is. `flaskapi_guard` is not installed.
+  - With `ALLOW_IANA_RESTRICTED_ADDRESSES` true for this start alone and a
+    test CA named in `REQUESTS_CA_BUNDLE`: a watch on an HTTPS stand-in
+    under a self-signed certificate refused, `CERTIFICATE_VERIFY_FAILED`,
+    with nothing recorded, and one on a stand-in under the test CA fetched
+    and recorded. No HAR file was written.
+  Not run: on this VM, a notification sent or retried, and its live
+  updates in a browser before and after a password change, which were
+  read.
+
+- **SearXNG at 2026.12.1-21ec6283b, on 2026-12-02**, of 2026-12-01, the
+  newest of three builds since and younger than the three days
+  `make check-tags` waits, moved now as the owner asked, with the round of
+  the gateway's docs/records.md, section 7bb. Read: its 11 commits.
+  OpenStreetMap's labels now load into SearXNG's data cache in `/tmp` when
+  the first is asked for, not into each process's memory. Wikidata's queries
+  carry a timeout, highlighting no longer doubles a backslash, and the
+  bundled data was refreshed. `searx/settings.yml`, `utils.py`, `webapp.py`,
+  the cache's code, the Wikipedia engine and the tracker list are byte for
+  byte the same, and every citation moved. Run, built here in 7 seconds, with
+  this stack's flags, `settings.yml` and `limiter.toml`, in this container on
+  Docker 29.9.2: the tracker list asking GitHub first, Python 3.14.8 on Void
+  Linux, healthy after 8 seconds, the healthcheck as the stack runs it
+  passing, 80 engines on of 258, and a search page 200 with no engine
+  reachable. Every label read back after loading in 0.2 seconds, in German,
+  French and English, and `/tmp` held 8.2 MB of its 64, where it had held
+  0.2. Not run: a search that reaches an engine, on this VM.
+
+- **The copy off the VM against S3, on 2026-12-02**, against SeaweedFS 4.56's
+  S3 gateway with versioning on, as the gateway's docs/records.md, section
+  7bc, records it, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them
+  and this VM's push and `../tools/offbox-verify.sh` from the tree. The scope
+  docs/01-proxmox.md, section 4, gave had every upload refused: rclone 1.60.1
+  sends an ACL with each, `private` when none is set, which needs
+  `s3:PutObjectAcl`, and reads each upload's head back by the version it
+  returned, which needs `s3:GetObjectVersion`. The push now passes
+  `--s3-acl bucket-owner-full-control`, and the page grants both,
+  `s3:PutObjectAcl` for that ACL alone. Under that scope, the first push sent
+  the one archive there was and exited 0, its probe's delete refused. With
+  the next archive made, the push caught up to it, exit 0, and a run with
+  nothing new probed again, exit 0. The read-back passed, and both copies,
+  fetched with the key and decrypted, were their archives byte for byte.
+  Under a key that could delete, `--force` pushed and then failed, exit 1.
+  After the newest copy was written over with another key, the read-back
+  failed, exit 1. Not run: on this VM, or against B2 or AWS itself.

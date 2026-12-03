@@ -85,11 +85,22 @@ pinger_enable off
 # next start.
 shutdown_lifetime 3 seconds
 
-# Logging is left at the package default, which writes to /var/log/squid/. That
-# file is what the image's entrypoint tails into Pebble, and on to the
-# container's log, with PEBBLE_VERBOSE set, and what cache-report.sh reads, so
-# pointing access_log at /dev/stdout would leave the report nothing to read. In
-# the 26.04 rock Squid starts as _daemon_ and never changes identity. In the
-# 24.04 image it started as root and dropped to `proxy` before opening its logs
-# (main.cc:1110 before 1171), so /dev/stdout, a root-owned pipe, was a fatalf()
-# and a crash loop.
+# Squid writes cache.log and its access log to stderr, which Pebble passes on to
+# the container's log, with PEBBLE_VERBOSE set, as each line is written. The
+# image's entrypoint tails /var/log/squid/access.log and cache.log into Pebble
+# instead, and tail begins with the last ten lines of each, so every restart
+# Pebble made of a failed Squid put them in Dozzle and the archive again.
+# Pebble's stop also ends the tails at once, before the lines Squid writes as it
+# stops, which under Podman, where the stop removes the container, were never
+# seen (AGENTS.md §7.27). Nothing writes those files now, so the tails wait,
+# silent. The access log reaches stderr through Squid's log daemon, a helper, as
+# the file did. cache-report.sh reads a second copy from a file, because the
+# container's log puts a timestamp and "[squid]" before each line. The copy is
+# named apart from access.log, which a tail would pass on a second time. In the
+# 26.04 rock Squid starts as _daemon_ and never changes identity, so it opens
+# stderr, Pebble's pipe. In the 24.04 image it started as root and dropped to
+# `proxy` before opening its logs (main.cc:1110 before 1171), so /dev/stdout, a
+# root-owned pipe, was a fatalf() and a crash loop.
+cache_log stdio:/dev/stderr
+access_log daemon:/dev/stderr squid
+access_log daemon:/var/log/squid/access-report.log squid

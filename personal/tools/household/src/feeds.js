@@ -47,7 +47,7 @@ import { lineStamps } from './ledger.js';
 
 const FILE = /^up-\d{8}T\d{6}Z-[0-9a-f]{8}\.json$/;
 // Actual's import matches a row to one a week either side of it
-// (matchTransactions, @actual-app/api 26.11.0).
+// (matchTransactions, @actual-app/api 26.12.0).
 const MATCH_DAYS = 7;
 
 const isString = (v) => typeof v === 'string';

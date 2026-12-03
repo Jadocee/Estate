@@ -114,7 +114,9 @@ Description=Prune the gateway log archive beyond ${LOG_RETENTION_DAYS} days
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/find ${ARCHIVE} -mindepth 1 -maxdepth 1 -type d -mtime +${LOG_RETENTION_DAYS} -exec rm -rf {} +
+# By the day each directory names, in the zone Vector names them in.
+Environment=TZ=${TZ}
+ExecStart=${ROOT}/scripts/log-prune.sh ${ARCHIVE} ${LOG_RETENTION_DAYS}
 # Type=oneshot disables TimeoutStartSec= by default, so without this a unit that
 # hangs never reaches the failed state: it sits in "activating" forever, the
 # timer shows as running, and no OnFailure= can fire. Deliberately no alert on

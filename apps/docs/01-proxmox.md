@@ -153,19 +153,22 @@ rebuild, with the newest archive over it for the nights since the dump.
    instead is refused: it would carry the key into rclone's command line
    and the journal.
 3. **A key that can write, list and read, and cannot delete.** Root on a
-   compromised VM reads the same `rclone.conf`, so what keeps the copies is
-   a key that cannot remove them. The gateway's docs/01-install.md,
-   "Copying it off the device", argues each permission. On B2, an
-   application key restricted to the bucket, with `listBuckets`,
-   `listFiles`, `readFiles` and `writeFiles`, and none of `deleteFiles`,
-   `writeBuckets`, which could set a lifecycle rule that deletes on its
-   behalf, or the file-lock capabilities. On S3, versioning on, and
-   `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject` and
-   `s3:AbortMultipartUpload` on its objects, and none of `s3:DeleteObject`,
-   `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
-   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. Each push
-   writes a small probe, `.apps-delete-probe-<time>`, tries to delete it,
-   and fails if it can. The read-back twice a month needs the reads.
+   compromised VM reads the same `rclone.conf`, so what keeps the copies is a
+   key that cannot remove them. The gateway's docs/01-install.md, "Copying it
+   off the device", argues each permission. On B2, an application key
+   restricted to the bucket, with `listBuckets`, `listFiles`, `readFiles` and
+   `writeFiles`, and none of `deleteFiles`, `writeBuckets`, which could set a
+   lifecycle rule that deletes on its behalf, or the file-lock capabilities.
+   On S3, versioning on, and `s3:ListBucket` on the bucket, `s3:PutObject`,
+   `s3:GetObject`, `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its
+   objects, and `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
+   `bucket-owner-full-control`, the one ACL the push sets, and none of
+   `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
+   `s3:BypassGovernanceRetention`. The gateway's page gives that policy as
+   JSON. Each push writes a small probe, `.apps-delete-probe-<time>`, tries
+   to delete it, and fails if it can. The read-back twice a month needs the
+   reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
    expire old versions and the probes, as the push only ever adds.
 5. `make reload`. Its `schedule` step installs the timer, and

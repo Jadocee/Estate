@@ -1189,19 +1189,49 @@ the Pi's, clears them. The key each provider needs:
       },
       {
         "Effect": "Allow",
-        "Action": ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload"],
+        "Action": [
+          "s3:PutObject",
+          "s3:GetObject",
+          "s3:GetObjectVersion",
+          "s3:AbortMultipartUpload"
+        ],
         "Resource": "arn:aws:s3:::<bucket>/*"
+      },
+      {
+        "Effect": "Allow",
+        "Action": "s3:PutObjectAcl",
+        "Resource": "arn:aws:s3:::<bucket>/*",
+        "Condition": {
+          "StringEquals": { "s3:x-amz-acl": "bucket-owner-full-control" }
+        }
       }
     ]
   }
   ```
 
-  In particular it must not allow `s3:DeleteObject`,
-  `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
-  `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. `GetObject`
-  is there because rclone 1.60.1 reads an object's head before it replaces
-  it, and stops on any answer but 404 (`fs/operations/operations.go`,
-  `copyFile`). `s3:CreateBucket` is not, because the push passes
+  In particular it must not allow `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+  `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
+  `s3:BypassGovernanceRetention`. `GetObject` is there because rclone 1.60.1
+  reads an object's head before it replaces it, and stops on any answer but 404
+  (`fs/operations/operations.go`, `copyFile`). `GetObjectVersion` is there
+  because, in a versioned bucket, rclone reads each upload's head back by the
+  version ID the upload returned (`backend/s3/s3.go`, `Update` and
+  `headObject`), and for that AWS asks "the relevant read object (or version)
+  permission". Refused, the upload lands and rclone reports it failed.
+  `PutObjectAcl` is there, for one ACL alone, because rclone 1.60.1 sends every
+  upload with a canned ACL, `private` when none is set (`backend/s3/s3.go`,
+  `NewFs`), and AWS lists `s3:PutObjectAcl` as "Required if you want to put the
+  object access control list (ACL) when you make a PutObject request", and
+  likewise for an upload in parts. The push sets `bucket-owner-full-control`
+  (`--s3-acl`), the one ACL a bucket with ACLs disabled still takes, and AWS
+  disables them on every new bucket by default. There, AWS says, "All S3 PUT
+  requests must either specify the bucket-owner-full-control canned ACL or not
+  specify an ACL, or these requests will fail." The condition lets the key set
+  no other ACL, a public one included. Neither permission changes an object's
+  bytes or removes a version, and the older versions `GetObjectVersion` reads
+  are the same encrypted archives. Without the two, as this page gave the policy
+  until 2026-12-02, a SeaweedFS stand-in refused every upload (docs/records.md,
+  §7bc). `s3:CreateBucket` is not there, because the push passes
   `--s3-no-check-bucket`: without it rclone 1.60.1 asks to create the bucket
   before its first write to it, and stops on the refusal (`backend/s3/s3.go`,
   `makeBucket`). `AbortMultipartUpload` is there because rclone sends a backup
@@ -1212,17 +1242,20 @@ the Pi's, clears them. The key each provider needs:
   level, and the parts stay, billed and in no listing of the bucket's objects.
   The call cannot remove a stored object or version: it names an upload in
   progress by its ID, and AWS documents that after a successful complete "the
-  parts no longer exist", and that in a versioned bucket "completing a
-  multipart upload always creates a new version". The S3 API reference's list
-  of what to deny "to block users or accounts from removing or deleting
-  objects" is `s3:DeleteObject`, `s3:DeleteObjectVersion` and
-  `s3:PutLifecycleConfiguration` (`PutBucketLifecycleConfiguration`).
-  Lifecycle rules are set with another credential, one of them below. The
-  probe asks for `DeleteObject` with no version, which is what rclone sends
-  (`backend/s3/s3.go`, `Remove`). The deny on `DeleteObjectVersion` it does
-  not exercise, so check that once by hand, with the Pi's credential:
+  parts no longer exist", and that in a versioned bucket "completing a multipart
+  upload always creates a new version". The S3 API reference's list of what to
+  deny "to block users or accounts from removing or deleting objects" is
+  `s3:DeleteObject`, `s3:DeleteObjectVersion` and `s3:PutLifecycleConfiguration`
+  (`PutBucketLifecycleConfiguration`). Lifecycle rules are set with another
+  credential, one of them below. The probe asks for `DeleteObject` with no
+  version, which is what rclone sends (`backend/s3/s3.go`, `Remove`). The deny
+  on `DeleteObjectVersion` it does not exercise, so check that once by hand,
+  with the Pi's credential:
   `aws s3api delete-object --bucket … --key <a probe> --version-id <its id>`
-  must be refused.
+  must be refused. Take the ID from `aws s3api head-object` on the same key,
+  which the policy allows. A SeaweedFS stand-in refused that call for this
+  policy, and carried out the same request from its admin key (docs/records.md,
+  §7bc).
 
 On S3, a push whose abort never arrives leaves its parts as well: one killed
 outright, by a power cut, `SIGKILL` or a hang-up, as when the SSH session
@@ -1423,7 +1456,7 @@ ahead of the code.
    rather than retrying, since AdGuard refuses this Pi for 15 minutes after five
    failed logins. A forgotten password is set anew in AdGuard's own file, which
    keeps each account as a name and a bcrypt hash (`users` in
-   `AdGuardHome.yaml`, `internal/home/auth.go` at v1.0.0):
+   `AdGuardHome.yaml`, `internal/home/auth.go` at v1.0.1):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd
@@ -1561,14 +1594,17 @@ ahead of the code.
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
      unlike any existing one ignoring case, and a password, which Authentik's
-     password policy checks, enrols a second factor, and joins
-     `jellyfin-users`. Jellyfin knows the account as `sso-<username>`, so no
-     chosen name can land on a local Jellyfin account. Name none of those
-     `sso-` anything. The link is spent the moment it is opened, so it is
-     finished in one browser. Revoke an unused one under Directory,
-     Invitations. The account also passes forward auth on every route bound
-     to no group, which `make invite` names: `api.<domain>`,
-     `mediahub.<domain>` and the apps VM's seven. It never joins `personal`.
+     password policy checks, or Apple or Google where `.env` sets them up
+     ([Sign in with Apple or Google](#sign-in-with-apple-or-google)), enrols
+     a second factor, and joins `jellyfin-users`. Jellyfin knows the account
+     as `sso-<username>`, so no chosen name can land on a local Jellyfin
+     account. Name none of those `sso-` anything. Opening the link spends
+     nothing: it is spent when the person sends their details, just before
+     the account is written, so whoever finishes first gets the account.
+     Revoke an unused one under Directory, Invitations. The account also
+     passes forward auth on every route bound to no group, which
+     `make invite` names: `api.<domain>`, `mediahub.<domain>` and the apps
+     VM's seven. It never joins `personal`.
 
    The couple are given `personal` by hand, never by an invitation, since a
    link that granted it would open the finances to whoever held it: invite
@@ -1758,3 +1794,87 @@ ahead of the code.
    the stacks run without its tile. It holds no credential, so it shows no
    tool's own figures but that summary, which the host writes for it
    (docs/03-security.md).
+
+### Sign in with Apple or Google
+
+Either, both or neither. With one set up, the invitation's page offers
+**Continue with Apple** or **Continue with Google** above the username and
+password, and whoever joins that way signs in with it from then on, from the
+sign-in page's button. The invitation still decides: without one the page
+refuses, and an Apple or Google account alone admits nobody. Every sign-in
+still ends at the second factor. An account is found by the provider's own
+identifier for the person and never by a matching e-mail address, which
+would hand a member's account to whoever held that address at Apple or
+Google. `config/static/authentik/blueprints/sources.yaml` declares both from
+`.env`, and applies each only while all of its values are set.
+
+**Google**, in Google Cloud's console, in a project of the household's own,
+under Google Auth Platform:
+
+1. Branding: the app's name, as the household knows it, and your e-mail
+   address. Audience: External, and published In production. Data Access:
+   nothing beyond `openid`, `email` and `profile`, which Google does not
+   review.
+2. Clients: a client of the type Web application, whose one authorised
+   redirect URI is `https://auth.<domain>/source/oauth/callback/google/`. It
+   needs no JavaScript origin.
+3. Its client ID goes in `GOOGLE_CLIENT_ID` and its secret in
+   `GOOGLE_CLIENT_SECRET`.
+
+**Apple** needs a membership of the Apple Developer Program. In Certificates,
+Identifiers and Profiles:
+
+1. Identifiers: an App ID with Sign in with Apple, if the team has none. It
+   stands for no app: any bundle ID of reverse-DNS form will do.
+2. Identifiers: a Services ID, such as `<your domain reversed>.auth`, with
+   Sign in with Apple configured: its primary App ID the one above, and
+   under Website URLs `auth.<domain>` and
+   `https://auth.<domain>/source/oauth/callback/apple/`. Apple asks for no
+   file on the gateway to register the domain.
+3. Keys: a key with Sign in with Apple, for that App ID. Download its `.p8`
+   file, which Apple offers once, and note the key's ID.
+4. `APPLE_SERVICES_ID` is the Services ID's identifier, `APPLE_TEAM_ID` the
+   team's ID, shown under Membership, and `APPLE_KEY_ID` the key's ID.
+   `APPLE_PRIVATE_KEY` is the `.p8` file's lines between its BEGIN and END
+   lines joined into one, as `.env` holds one line a value:
+   `grep -v -- ----- AuthKey_<key ID>.p8 | tr -d '\n'` prints it.
+
+Then `make reload`. `make validate` holds each value to the form its provider
+gives it, Apple's key to a P-256 private key as every key for Sign in with
+Apple is, and refuses a provider with some of its values set and not all,
+which Authentik would otherwise leave off without a word. The reload restarts
+the worker with the values and applies `sources.yaml`. Authentik fetches a
+provider's published configuration and signing keys as it saves the source,
+from the worker, which is on `gw_edge` for that, so the apply needs Apple's
+and Google's sites to answer. While one does not, that apply fails, says so,
+and is made again by the next reload or `./scripts/authentik-blueprints.sh`.
+`make invite` then says the page offers them, and `make smoke` names a
+provider on in Authentik and not in `.env`, or the reverse, each day.
+
+Neither provider needs to reach the gateway, so `auth.<domain>` stays on the
+LAN and WireGuard. The person's browser carries the answer back: Google's in
+the address it returns to, Apple's in a form it posts there. Authentik then
+exchanges it for the person's identity itself, from the server, which is on
+`gw_edge` as before.
+
+Apple gives no name: it sends one only at the person's first sign-in to the
+Services ID, in a part of its answer Authentik 2026.8.7 does not read. The
+e-mail address it gives may be a relay at `privaterelay.appleid.com`, if the
+person chose to hide theirs. So the page asks every new member for a username
+and a name, whichever way they joined.
+
+A member who joined by password can link either provider later, from their
+own settings under Connected services, and then sign in either way. One who
+joined by Apple or Google has no password: their account's is empty, which
+matches nothing. To stop offering a provider, empty its values and
+`make reload`: the reload switches it off and never deletes it, so each
+member's link to it survives, and switching it on again restores their
+sign-in, as the sandbox showed (docs/records.md, §7bf). While it is off, a
+member who joined by it signs in with a passkey, if their second factor is
+one, which signs in alone. Before it goes, ask the others to enrol a passkey,
+or to set a password under their settings' Change password, or give them one
+under Directory, Users, Set password.
+
+Each provider's sign-in has run only against a stand-in, in the sandbox. What
+Apple's and Google's own sites have still to show is a known gap
+(AGENTS.md §7.50).

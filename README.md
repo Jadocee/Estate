@@ -85,6 +85,10 @@ Podman with [docs/podman.md](docs/podman.md), keeping every volume.
   on a page of current state to its pin. `tests/validate.sh --strict` and
   `python3 tools/estate.py check` run the same locally, never touching a real
   `.env`, and are what a pull request into `dev` is checked by.
+- **A change runs in the sandbox before a host**:
+  [tests/sandbox.sh](tests/sandbox.sh) makes each host a box of Debian 13
+  under systemd, with Podman inside, to install into, snapshot, break and
+  restore ([docs/sandbox.md](docs/sandbox.md)).
 - **Images made here are built once**, by CI on a push to `main`
   ([.github/workflows/images.yml](.github/workflows/images.yml)), into the
   repository's private packages on GHCR. A pull request into `main` builds
@@ -109,5 +113,6 @@ Podman with [docs/podman.md](docs/podman.md), keeping every volume.
 | [docs/facts.md](docs/facts.md) | every image each directory pulls or builds, generated from the Compose files |
 | [docs/podman.md](docs/podman.md) | how the stacks run under Podman, what changed from Docker and why, and moving a host from Docker |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI into the private registry, pulled by the hosts that have their files |
+| [docs/sandbox.md](docs/sandbox.md) | the sandbox: each host as a box of Debian 13 under systemd with Podman inside, to install into, snapshot, break and restore while testing a change |
 | [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it, which reach their containers as files, and how to rotate each |
 | [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, how CI checks it against each release, and the request that would retire it |

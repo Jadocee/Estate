@@ -291,7 +291,7 @@ What is particular to this directory:
   3.11 and 3.13 with warnings as errors, and those `validate.sh`, `smoke.sh`
   and `setup.sh` run raise no DeprecationWarning under either.
 - **Versions checked against**, for this host: keepalived 2.3.3 (Debian trixie),
-  AdGuard Home v1.0.0, Unbound 1.26.2, systemd 257, NetworkManager 1.52.1,
+  AdGuard Home v1.0.1, Unbound 1.26.2, systemd 257, NetworkManager 1.52.1,
   Python 3.13 (trixie's, which runs every script's Python) and 3.11, and
   OpenSSL 3.5.7 (trixie's, which makes the certificate). On the gateway's side
   they are adguardhome-sync v0.10.2, its `stacks/dns.yaml` pin, whose go.mod

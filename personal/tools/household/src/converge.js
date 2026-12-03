@@ -13,7 +13,7 @@
 // So is the joint budget, for HOUSEHOLD_JOINT_OWNER's partner and the other.
 // scripts/household.sh hands each to its owner as the run ends, the job
 // keeping its access: Actual's own routes cannot, as they count an owner as
-// having access already (countUserAccess, app-admin.js at 26.11.0), so the
+// having access already (countUserAccess, app-admin.js at 26.12.0), so the
 // job's access would go with the file. Each account
 // HOUSEHOLD_<X>_ACCOUNTS or an Up map names, missing, is made on budget with
 // nothing in it, for Up's feed to give its starting balance. With a joint

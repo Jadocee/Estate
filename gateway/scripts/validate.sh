@@ -368,6 +368,51 @@ if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*circle[[:space:]]*, && -z "${NA
 elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
   note "NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik holds no client for the personal VM's Nametag: make nametag, when it is to run there"
 fi
+# Sign in with Google and with Apple, each applied only while all of its
+# values are set (sources.yaml), so a value left out switches its provider
+# off without a word from Authentik. Each value crosses the worker's
+# environment and a blueprint into Authentik, and each is held to the form
+# its provider gives it: Apple's three IDs are joined by ';' into one field.
+given=0
+for var in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do [[ -n "${!var:-}" ]] && given=$((given + 1)); done
+if [[ ${given} -eq 1 ]]; then
+  bad "Sign in with Google takes GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET together, and one is empty, so Authentik does not offer it: set the other, or empty both"
+elif [[ ${given} -eq 2 ]]; then
+  if [[ ! "${GOOGLE_CLIENT_ID}" =~ ^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$ ]]; then
+    bad "GOOGLE_CLIENT_ID is not a Google client ID, which reads <digits>-<letters and digits>.apps.googleusercontent.com"
+  elif [[ ! "${GOOGLE_CLIENT_SECRET}" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+    bad "GOOGLE_CLIENT_SECRET holds a character other than A-Z a-z 0-9 . _ ~ -, which no Google client secret does: copy it again from the client's page"
+  else
+    pass "Sign in with Google is configured: its client ID and secret are both set and well formed"
+  fi
+fi
+given=0
+for var in APPLE_SERVICES_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY; do [[ -n "${!var:-}" ]] && given=$((given + 1)); done
+if [[ ${given} -gt 0 && ${given} -lt 4 ]]; then
+  bad "Sign in with Apple takes APPLE_SERVICES_ID, APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY together, and not all four are set, so Authentik does not offer it: set the rest, or empty them all"
+elif [[ ${given} -eq 4 ]]; then
+  apple_bad=0
+  if [[ ! "${APPLE_SERVICES_ID}" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+    bad "APPLE_SERVICES_ID is not a Services ID, which reads as a domain reversed, such as com.example.auth"
+    apple_bad=1
+  fi
+  for var in APPLE_TEAM_ID APPLE_KEY_ID; do
+    if [[ ! "${!var}" =~ ^[A-Z0-9]{10}$ ]]; then
+      bad "${var} is not ten capital letters and digits, as Apple's team and key IDs are"
+      apple_bad=1
+    fi
+  done
+  if [[ ! "${APPLE_PRIVATE_KEY}" =~ ^[A-Za-z0-9+/]+={0,2}$ ]]; then
+    bad "APPLE_PRIVATE_KEY is not the .p8 file's lines between its BEGIN and END lines, joined into one"
+    apple_bad=1
+  elif command -v openssl >/dev/null &&
+       ! printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "${APPLE_PRIVATE_KEY}" |
+         openssl pkey -pubout 2>/dev/null | openssl pkey -pubin -noout -text 2>/dev/null | grep -q prime256v1; then
+    bad "APPLE_PRIVATE_KEY is not a P-256 private key, as a key for Sign in with Apple is: copy the .p8 file's lines between its BEGIN and END lines again"
+    apple_bad=1
+  fi
+  [[ ${apple_bad} -eq 0 ]] && pass "Sign in with Apple is configured: its Services ID, team ID, key ID and P-256 key are all set and well formed"
+fi
 # The same split for AdGuard: the standby sync receives these through the stacks,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
 # The sync tool exits 0 on a refused login, so the mismatch would be silent.
@@ -1462,7 +1507,7 @@ for f, doc in sorted(docs.items()):
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
     # Homepage turns an icon's name, mdi-, si-, sh- or a dashboard-icons file,
     # into a cdn.jsdelivr.net address the browser fetches (the resolved-icon
-    # bases in .next/static/chunks/pages/index-*.js at v2.8.0), and no browser
+    # bases in .next/static/chunks/pages/index-*.js at v2.9.0), and no browser
     # here reaches jsDelivr.
     icons = sorted(p for p, k in keys(doc) if str(k).lower() == "icon")
     if icons:
@@ -3951,6 +3996,35 @@ must_drop(published, "forward", fwd, packets([(env["LAN_IF"], outside)], dmz_net
           packets([(env["LAN_IF"], outside)], dmz_net, "udp", ["1-65535"], env["DMZ_IF"]),
           lambda p: "callers from outside the LAN to the DMZ's %s" % to(p).split(" ", 1)[1])
 print("\n".join("PUBLIC %s, so a port forward on the router publishes a DMZ host" % m for m in published))
+# Nor AdGuard's 53, which a forward of 53 put on the router by mistake would
+# open to the internet. A routed segment asks it from outside the LAN too, the
+# IoT network while IOT_SUBNET is unset (docs/09-iot.md), but from a private
+# range, and must still be answered with nothing changed here.
+rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+internet = [anyone]
+for n in rfc1918:
+    internet = [piece for h in internet for piece in addr_cut(h, n)]
+resolver = []
+must_drop(resolver, "forward", fwd, packets([(env["LAN_IF"], internet)], docker, "udp", [53], "gw-dns", dnat=True,
+                                            orig=published_on) +
+          packets([(env["LAN_IF"], internet)], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on),
+          lambda p: "callers from outside every private range to AdGuard's %s" % to(p).split(" ", 1)[1])
+print("\n".join("PUBLIC %s, so a forward of 53 on the router makes AdGuard an open resolver" % m for m in resolver))
+# The IoT network is left out while IOT_SUBNET is set. iot_forward grants its
+# 53 and then drops the rest of it, and the IoT check below asks for that
+# grant. What is left must be admitted whole, so an accept that holds only
+# part of it decides nothing.
+routed = [piece for n in rfc1918 for piece in addr_cut(n, lan)]
+if iot_net is not None:
+    routed = [piece for h in routed for piece in addr_cut(h, iot_net)]
+for pkt in packets([(env["LAN_IF"], routed)], docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) + \
+        packets([(env["LAN_IF"], routed)], docker, "tcp", [53], "gw-dns", dnat=True, orig=published_on):
+    verdict, at = walk(fwd, pkt, grant=True, whole=True)
+    if verdict != "accept":
+        print("PUBLIC forward %s a routed segment's %s to AdGuard%s, which docs/09-iot.md needs answered" % (
+            {"drop": "drops", "maybe": "may not grant", "policy": "never grants"}[verdict],
+            to(pkt).split(" ", 1)[1], " at '%s', above any grant" % fwd[at] if at is not None else ""))
+        break
 
 # The host's own services, sshd and wg-easy's API, whose admin account is root
 # on the host network namespace (AGENTS.md §5). Their audience is trusted_admin
@@ -4400,7 +4474,7 @@ ORDERPY
     bad "the firewall rule-order check did not run to completion: unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on the VMs is unverified'
-    order+=$'\nPUBLIC the drop of outside callers to Traefik and the DMZ is unverified'
+    order+=$'\nPUBLIC the drop of outside callers to Traefik, AdGuard and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
@@ -4468,7 +4542,7 @@ ORDERPY
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${public}"
   else
-    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, whatever the router forwards"
+    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, and from outside every private range before AdGuard, whatever the router forwards"
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is
@@ -6376,10 +6450,16 @@ for cname, client in sorted(declared["oidc"].items()):
             problems.append("OpenID client %s returns to %s, which router %s takes on %s, not chain-personal"
                             % (cname, url, winner[0], ", ".join(chain_of.get(winner[0]) or []) or "no chain"))
 
+# The invitation is taken after the prompts, since a provider's round trip
+# starts the flow again (enrollment.yaml), and must still come before the
+# account is written, with no policy on its binding that could skip it.
 stages = [s.split(" ", 1)[1] for s in enrol["stages"]]
-if enrol["without_invitation"] or not stages or stages[0] != enrol["invitation_stage"]:
-    problems.append("the household-enrollment flow does not begin with an invitation it insists on: anyone who "
-                    "reaches auth.%s could make an account" % domain)
+invitation, write = enrol["invitation_stage"], enrol["write_stage"]
+skippable = [k for k in enrol["gates"] if k != "flow" and k.split(" ", 1)[1] == invitation]
+if (enrol["without_invitation"] or invitation not in stages or write not in stages
+        or stages.index(invitation) > stages.index(write) or skippable):
+    problems.append("the household-enrollment flow does not insist on an invitation before it writes an account: "
+                    "anyone who reaches auth.%s could make one" % domain)
 mfa = declared["mfa"]["name"]
 if mfa not in stages or enrol["login_stage"] not in stages or stages.index(mfa) > stages.index(enrol["login_stage"]):
     problems.append("the household-enrollment flow logs a new account in before %s makes it enrol a second factor" % mfa)
@@ -6405,11 +6485,14 @@ server = services.get("authentik-server", {}).get("environment") or {}
 secrets = sorted({"JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET"} |
                  {c["secret_env"] for c in list(declared["oidc"].values()) +
                   list((declared.get("unapplied") or {}).values()) if c.get("secret_env")})
-for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secrets]:
+# Sign in with Google's and with Apple's values, which sources.yaml reads.
+providers = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_SERVICES_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID",
+             "APPLE_PRIVATE_KEY"]
+for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secrets + providers]:
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
                         % (key, source))
-for key in secrets + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
+for key in secrets + providers + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
 
@@ -8927,7 +9010,7 @@ if os.environ["CLIENTS"] == "1":
         # OIDC_CALLBACK_URL names one, linkding's (mozilla-django-oidc) the
         # host it was asked at + LD_CONTEXT_PATH + "oidc/callback/", and
         # Nametag's (NextAuth) NEXTAUTH_URL + "/api/auth/callback/" + its
-        # provider's ID, oidc (lib/auth.ts at 0.68.0). Each is a list of
+        # provider's ID, oidc (lib/auth.ts at 0.69.0). Each is a list of
         # (address, or None for a base not given, how it is built). None for
         # an app this does not know.
         def built_returns(svc, names):
@@ -9410,7 +9493,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh log-prune.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

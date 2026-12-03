@@ -169,6 +169,14 @@ services:
       # Nametag's alone may be empty: its client applies only while it is set
       # (access.yaml), so an .env from before Nametag starts as it did.
       NAMETAG_OIDC_CLIENT_SECRET: ${NAMETAG_OIDC_CLIENT_SECRET:-}
+      # Sign in with Google and with Apple, each applied only while all of its
+      # values are set (sources.yaml), so these may all be empty.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      APPLE_SERVICES_ID: ${APPLE_SERVICES_ID:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD must be set in .env}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
     # nocopy, as for the server.
@@ -189,7 +197,14 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # On gw_edge, as the server is, for the internet: Authentik checks Apple's
+    # and Google's published configuration and keys as it saves a source, and
+    # the worker saves them and fetches the keys again every three hours
+    # (sources.yaml). The same image, key and database as the server, so it
+    # reaches nothing there that the server does not. No fixed address: no
+    # one dials it.
     networks:
+      - edge
       - identity
     extra_hosts:
       - "authentik-postgres:172.28.2.10"

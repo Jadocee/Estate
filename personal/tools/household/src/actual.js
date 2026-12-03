@@ -113,11 +113,11 @@ export async function createBudget(name) {
 
 /**
  * Applies additions, updates and deletions to transactions in one call that
- * the API awaits. api.updateTransaction and deleteTransaction do not await
- * their own work (actualbudget/actual#9104): on a split's lines that loses
- * the transfer to the IOU account. This is the path Actual's own interface
- * takes. Rules do not run on it, and it never matches a row to another the
- * way an import does.
+ * the API awaits, the path Actual's own interface takes. Until 26.12.0,
+ * api.updateTransaction and deleteTransaction answered before their work
+ * landed (actualbudget/actual#9104), and until 26.11.0 an edit of a split's
+ * line lost its transfer to the IOU account. Rules do not run on it, and it
+ * never matches a row to another the way an import does.
  * @param {{added?: object[], updated?: object[], deleted?: object[]}} batch
  */
 export async function writeTransactions({ added = [], updated = [], deleted = [] }) {

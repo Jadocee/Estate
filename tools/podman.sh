@@ -103,9 +103,12 @@ stack_render() {
 
 # The units the stacks render to, read by Quadlet's own generator where
 # Podman is installed, as the stack step's daemon-reload reads them. One line
-# for validate.sh: OK, NOTE or FAIL, then what was found.
+# for validate.sh: OK, NOTE or FAIL, then what was found. A Podman older than
+# the hosts hold (tools/host-packages.txt), as Ubuntu 24.04's 4.9.3 is, has a
+# generator that refuses keys theirs reads, so its reading proves nothing
+# either way, and tests/sandbox.sh check reads them with the hosts' own.
 stack_check_units() {
-  local out n gen flags=(--dryrun) dry
+  local out n gen flags=(--dryrun) dry have floor
   out="$(mktemp -d)"
   if ! dry="$(stack_render "${out}" 2>&1)"; then
     echo "FAIL the stacks do not render to units: ${dry}"
@@ -118,8 +121,13 @@ stack_check_units() {
     gen=/usr/lib/systemd/user-generators/podman-user-generator
     flags=(--user --dryrun)
   fi
+  have="$(podman --version 2>/dev/null | awk '{print $3}')"
+  floor="$(awk '$2 == "podman" { sub(/^>=/, "", $3); sub(/[+~-].*/, "", $3); print $3; exit }' \
+    "${STACK_TOOLS}/host-packages.txt" 2>/dev/null)"
   if [[ ! -x "${gen}" ]]; then
     echo "NOTE the stacks render to ${n} units, which Quadlet did NOT read: Podman is not installed here"
+  elif [[ -n "${have}" && -n "${floor}" && "$(printf '%s\n' "${floor}" "${have}" | sort -V | head -n 1)" != "${floor}" ]]; then
+    echo "NOTE the stacks render to ${n} units, which Quadlet did NOT read: Podman here is ${have}, older than the ${floor} the hosts hold, whose generator reads keys this one refuses (tests/sandbox.sh check reads them with theirs)"
   elif dry="$(QUADLET_UNIT_DIRS="${out}" "${gen}" "${flags[@]}" 2>&1)" &&
        ! grep -qiE 'error|warning|unsupported' <<<"${dry}"; then
     echo "OK the stacks render to ${n} units, and Quadlet's generator reads every one"

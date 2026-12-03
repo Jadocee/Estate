@@ -11,6 +11,6 @@
     "test": "node --test --test-concurrency=1 test/*.test.mjs"
   },
   "dependencies": {
-    "@actual-app/api": "26.11.0"
+    "@actual-app/api": "26.12.0"
   }
 }

@@ -10,6 +10,17 @@
 #
 # The link is https://auth.<domain>/if/flow/household-enrollment/?itoken=<id>,
 # so it opens from the LAN or over WireGuard only, like everything else here.
+#
+# Two ways through it. By password: the page asks for a username, a name and
+# a password. By Apple or Google, where sources.yaml declares them from .env:
+# the same page offers a button for each, the provider proves who it is, and
+# the flow comes back here as that source's enrolment, asking only for a
+# username and a name. Either way the invitation is checked as the flow
+# starts, taken as the last step before the account is written, and the
+# second factor follows. Checked first and taken last, because a provider's
+# round trip leaves this flow and starts it again: taken at the start, as it
+# was before 2026-12-02, it would be gone by the time the provider sent the
+# person back.
 version: 1
 metadata:
   name: Gateway - Household enrollment
@@ -50,6 +61,36 @@ entries:
     attrs:
       continue_flow_without_invitation: false
 
+  # Above the password path's fields: a button for each provider Authentik
+  # has enabled, and nothing while it has none. Each is a plain link to
+  # Authentik's own sign-in for that source, which Apple's and Google's
+  # sign-in pages answer, with no script of theirs on this page. The session
+  # still holds the link's query when the provider sends the person back, so
+  # sources.yaml's mapping carries the invitation into the enrolment.
+  - model: authentik_stages_prompt.prompt
+    id: field-providers
+    identifiers:
+      name: household-enrollment-field-providers
+    attrs:
+      field_key: household_providers
+      label: Sign up with
+      type: static
+      required: false
+      placeholder: ""
+      placeholder_expression: false
+      initial_value_expression: true
+      initial_value: |
+        from authentik.sources.oauth.models import OAuthSource
+
+        names = {"apple": "Apple", "google": "Google"}
+        links = "".join(
+            '<a class="pf-c-button pf-m-secondary pf-m-block" style="margin-bottom: 0.5rem" '
+            'href="/source/oauth/login/%s/">Continue with %s</a>'
+            % (source.slug, names[source.slug])
+            for source in OAuthSource.objects.filter(enabled=True, slug__in=list(names)).order_by("slug")
+        )
+        return links + "<p>Or choose a username and password.</p>" if links else ""
+      order: 0
   - model: authentik_stages_prompt.prompt
     id: field-username
     identifiers:
@@ -61,7 +102,7 @@ entries:
       required: true
       placeholder: Username
       placeholder_expression: false
-      order: 0
+      order: 1
   - model: authentik_stages_prompt.prompt
     id: field-name
     identifiers:
@@ -73,7 +114,7 @@ entries:
       required: true
       placeholder: Name
       placeholder_expression: false
-      order: 1
+      order: 2
   - model: authentik_stages_prompt.prompt
     id: field-email
     identifiers:
@@ -85,7 +126,7 @@ entries:
       required: false
       placeholder: Email (optional)
       placeholder_expression: false
-      order: 2
+      order: 3
   - model: authentik_stages_prompt.prompt
     id: field-password
     identifiers:
@@ -97,7 +138,7 @@ entries:
       required: true
       placeholder: Password
       placeholder_expression: false
-      order: 3
+      order: 4
   - model: authentik_stages_prompt.prompt
     id: field-password-repeat
     identifiers:
@@ -109,7 +150,7 @@ entries:
       required: true
       placeholder: Password (repeat)
       placeholder_expression: false
-      order: 4
+      order: 5
   # Jellyfin's SSO plugin signs a name in as whichever Jellyfin account holds
   # it ignoring case (access.yaml's Jellyfin profile), so nobody joins under a
   # name that differs only in case from an existing account's. Lower-case
@@ -139,6 +180,7 @@ entries:
       name: household-enrollment-prompt
     attrs:
       fields:
+        - !KeyOf field-providers
         - !KeyOf field-username
         - !KeyOf field-name
         - !KeyOf field-email
@@ -147,6 +189,90 @@ entries:
       validation_policies:
         - !KeyOf username-policy
         - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
+
+  # The provider's way: a username, suggested from the address the provider
+  # gave unless Apple relayed it, and the name it gave, which Apple never
+  # does. No password: the provider and the second factor sign this account
+  # in, and its owner can add a password from their settings.
+  - model: authentik_stages_prompt.prompt
+    id: field-sso-username
+    identifiers:
+      name: household-enrollment-field-sso-username
+    attrs:
+      field_key: username
+      label: Username
+      type: username
+      required: true
+      placeholder: Username
+      placeholder_expression: false
+      initial_value_expression: true
+      initial_value: |
+        import re
+
+        email = (prompt_context.get("email") or "").lower()
+        local = "" if email.endswith("@privaterelay.appleid.com") else email.split("@")[0]
+        name = re.sub(r"[^a-z0-9._-]", "", local)[:40]
+        return name if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", name) else ""
+      order: 0
+  - model: authentik_stages_prompt.promptstage
+    id: prompt-sso
+    identifiers:
+      name: household-enrollment-sso-prompt
+    attrs:
+      fields:
+        - !KeyOf field-sso-username
+        - !KeyOf field-name
+      validation_policies:
+        - !KeyOf username-policy
+
+  # Whether the flow is a provider's enrolment, which Authentik marks.
+  - model: authentik_policies_expression.expressionpolicy
+    id: if-sso
+    identifiers:
+      name: household-enrollment-if-sso
+    attrs:
+      expression: |
+        return ak_is_sso_flow
+
+  # Bound to the flow, so judged as it starts, on either way through: the
+  # link's own query, or the invitation sources.yaml's mapping carried back
+  # from the provider. Never cached: Authentik caches no policy for someone
+  # not signed in (policies/types.py at 2026.8.7), and nobody here is.
+  - model: authentik_policies_expression.expressionpolicy
+    id: invited
+    identifiers:
+      name: household-enrollment-invited
+    attrs:
+      expression: |
+        from django.core.exceptions import ValidationError
+        from django.utils.timezone import now
+        from authentik.sources.oauth.models import OAuthSource
+        from authentik.stages.invitation.models import Invitation
+
+        query = {}
+        if request.http_request is not None:
+            query = request.http_request.session.get("authentik/flows/get") or {}
+        token = query.get("itoken") or query.get("token") or (request.context.get("prompt_data") or {}).get("token")
+        if not token:
+            providers = sorted(OAuthSource.objects.filter(enabled=True, slug__in=["apple", "google"]).values_list("name", flat=True))
+            ak_message("Joining the household takes an invitation link.")
+            if providers:
+                ak_message("Already a member? Sign in as usual, then connect %s from your account's settings." % " or ".join(providers))
+            return False
+        try:
+            invitation = Invitation.objects.filter(pk=token).first()
+        except ValidationError:
+            invitation = None
+        if invitation is None or (invitation.expiring and invitation.expires and invitation.expires < now()):
+            ak_message("This invitation has been used or has expired. Ask for a new one.")
+            return False
+        if invitation.flow is not None and invitation.flow.slug != "household-enrollment":
+            ak_message("This invitation is for something else.")
+            return False
+        return True
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf flow, policy: !KeyOf invited}
+    attrs: {order: 0}
 
   - model: authentik_stages_user_write.userwritestage
     id: write
@@ -163,10 +289,33 @@ entries:
     identifiers:
       name: household-enrollment-login
 
+  # The invitation's binding from before 2026-12-02, first in the flow, which
+  # an apply removes from a gateway that has it, and only while there is one:
+  # for an absent entry that finds nothing, Authentik builds an unsaved
+  # binding to delete, whose own key is set as it is built, and the delete
+  # fails the whole apply (blueprints/v1/importer.py at 2026.8.7, observed in
+  # the sandbox).
   - model: authentik_flows.flowstagebinding
+    state: absent
+    conditions:
+      - !Find [authentik_flows.flowstagebinding, [target, !KeyOf flow], [stage, !KeyOf invitation], [order, 10]]
     identifiers: {target: !KeyOf flow, stage: !KeyOf invitation, order: 10}
   - model: authentik_flows.flowstagebinding
+    id: prompt-binding
     identifiers: {target: !KeyOf flow, stage: !KeyOf prompt, order: 20}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf prompt-binding, policy: !KeyOf if-sso}
+    attrs: {order: 0, negate: true}
+  - model: authentik_flows.flowstagebinding
+    id: prompt-sso-binding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf prompt-sso, order: 21}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf prompt-sso-binding, policy: !KeyOf if-sso}
+    attrs: {order: 0}
+  # Taken here, once the person has chosen a way and answered for it. A
+  # single-use invitation is deleted as this stage passes.
+  - model: authentik_flows.flowstagebinding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf invitation, order: 25}
   - model: authentik_flows.flowstagebinding
     identifiers: {target: !KeyOf flow, stage: !KeyOf write, order: 30}
   # After the write, because a device needs an account to belong to. Before

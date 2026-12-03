@@ -5,7 +5,7 @@
 # stack_run). Root, which hands the job its environment in a file only the
 # account reads:
 #
-#   ./scripts/household.sh build               build personal-household:26.11.0
+#   ./scripts/household.sh build               build personal-household:26.12.0
 #                                              from tools/household's lock file
 #   ./scripts/household.sh identity            the job's own account in Actual,
 #                                              actual-bot, its session in .env
@@ -90,7 +90,7 @@ fi
 # The job's own account in Actual, made here rather than by a person through
 # Authentik and a private window, as it was until 2026-12-01. It is written
 # into Actual's account database, which a session token is checked against
-# alone (account-db, validateSession, at actual-server 26.11.0), as the
+# alone (account-db, validateSession, at actual-server 26.12.0), as the
 # OpenID sign-in would have: actual-bot, an ordinary user, enabled, never an
 # owner, and a session that never expires, its token generated here into
 # .env as HOUSEHOLD_TOKEN. Only once Actual has an owner: the first account

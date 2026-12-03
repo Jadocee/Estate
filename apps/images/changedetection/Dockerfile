@@ -1,7 +1,7 @@
 # changedetection.io as the household runs it: upstream's image with the two
 # scripts its diff page takes from cdn.jsdelivr.net, html2canvas 1.4.1 and
 # piexifjs 1.0.6, which draw a diff as a picture to save
-# (blueprint/ui/templates/diff.html at 0.70.4), served from its own static
+# (blueprint/ui/templates/diff.html at 0.71.1), served from its own static
 # files instead. Each (MIT) is fetched from the npm registry and checked
 # against its sha256 before any step runs, so no step here reaches the
 # network. piexifjs ships no minified copy, which jsDelivr makes on request,
@@ -10,7 +10,7 @@
 # Two of upstream's defaults are changed as well (the architecture review's
 # F12). Its requests fetcher, the only one here, passes verify=False on each
 # request and each redirect it follows (content_fetchers/requests.py, lines
-# 114 and 134 at 0.70.4), so whatever answered for a watched site's name was
+# 122 and 142 at 0.71.1), so whatever answered for a watched site's name was
 # recorded and notified as that site. It now checks the certificate against
 # the image's own CA bundle, and a page that fails says why. And a fresh
 # datastore no longer starts watching news.ycombinator.com and upstream's
@@ -18,7 +18,7 @@
 # turns off (changedetectionio/__init__.py), now starts false.
 # stacks/extras.yaml builds this as apps-changedetection, tagged with the
 # release upstream names: move the two together.
-FROM docker.io/dgtlmoon/changedetection.io:0.70.4@sha256:b6aae2572a0bf1a671b1b202365ddcfe16a31fa8a60be89df606705731b55f8b AS upstream
+FROM docker.io/dgtlmoon/changedetection.io:0.71.1@sha256:abac7e59b7dd891e25b4f9aba264335fc382c4bfd0fea57c33b0aca336784351 AS upstream
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.

@@ -159,7 +159,7 @@ share in their own categories, whoever's card was used. Measured: the first
 three rows, imported and run through `scripts/household.sh` against
 actual-server 26.9.0, gave these balances, these lines and these totals, and <!-- not a pin -->
 `tools/household/test` runs the same purchases and a settlement at every
-upgrade, last against 26.11.0.
+upgrade, last against 26.12.0.
 
 ## 3. Setting it up
 
@@ -204,8 +204,8 @@ neither of you (Privacy, below).
      whose token it writes to `.env` as `HOUSEHOLD_TOKEN`. It writes both
      into Actual's account database as Actual's own OpenID sign-in would,
      as the stack's account, which owns that database. Actual checks a
-     token against its own sessions and users alone (`validate-user.ts` at
-     26.11.0), so the job needs no sign-in, and reaches Actual straight over
+     session's token against its sessions and users alone (`validate-user.ts`
+     at 26.12.0), so the job needs no sign-in, and reaches Actual straight over
      `personal_apps`, with neither Traefik nor Authentik in the way. Only
      once Actual has its owner: the first named account to sign in becomes
      the owner, and the job's made first would take that. It then fails,
@@ -243,8 +243,8 @@ neither of you (Privacy, below).
    `make reload` remove it, and `make mirror` still runs the job by hand.
 
 **The job's access.** To take it away, disable `actual-bot` in Actual's
-**User Directory**: Actual deletes a disabled user's sessions (`account-db`
-in 26.11.0, read, not run). `make household` then fails, naming it, and
+**User Directory**: Actual deletes a disabled user's sessions
+(`services/user-service.ts` at 26.12.0, read, not run). `make household` then fails, naming it, and
 never enables it again: enable it there to give the access back. A partner
 can also take the job's access to their own budget away under **User Access
 Management**, which the next `make household` gives back while `.env` names
@@ -389,21 +389,21 @@ The two sides match as a bank transfer's would.
 ## 7. Pitfalls
 
 Found by running each against actual-server 26.9.0 and the API at the same <!-- not a pin -->
-version, unless marked read. P1, P5 and P16 ran again against 26.10.0, and
-P5 and P16 against 26.11.0. The numbers are IDs, kept from the research
-behind the ledger so that a reference elsewhere stays right. The gaps are
-deliberate.
+version, unless marked read. P1, P5 and P16 ran again against 26.10.0, P5
+and P16 against 26.11.0, and P4, P5 and P16 against 26.12.0. The numbers
+are IDs, kept from the research behind the ledger so that a reference
+elsewhere stays right. The gaps are deliberate.
 
 | | Pitfall | What happens | What to do |
 |---|---|---|---|
 | P1 | Two split rules match one purchase | its lines come out wrong: with a 50/50 rule and a `#split70` rule both matching -100.00, the lines were 0.00 and -30.00, both into the IOU account, and no longer added up to the purchase | keep rules S and G the only split rules. `make household` fails on any other rule that splits into a transfer, and creates neither S nor G beside one |
 | P2 | `transfer is false` as a condition | never matches a new or imported transaction, whose transfer is unset until it is saved, so the rule never fires | rule S tests the account instead |
 | P3 | A split re-applied, or the amount changed after the split appeared | in the interface, the lines go wrong: -100.00 corrected to -120.00 left -10.00 and -60.00. *Apply actions* on a split transaction adds a 0.00 line and a 0.00 transfer | fix the lines with **Distribute**, or delete and re-enter. Leave split transactions out of *Apply actions* and **Run Rules**. The job never splits a split purchase again |
-| P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | the transfer to the IOU account is lost and the wrong line edited: they do not wait for their own work (actualbudget/actual#9104, open) | edit in the interface. The job writes only through the awaited batch the interface uses |
+| P4 | A split's lines edited through the API's `updateTransaction` or `deleteTransaction` | at 26.9.0 the transfer to the IOU account was lost and the wrong line edited, and neither call waited for its own work (actualbudget/actual#9104). 26.11.0 keeps a line's other fields on an edit and waits for it, and 26.12.0 waits for a deletion. Against 26.12.0 an edit changed the line it named and that field alone, its transfer kept, and each call had written when it answered | nothing from 26.12.0. The job still writes only through the awaited batch the interface uses, which runs no rule |
 | P5 | A later import of the same amount as a split's line | merged into that line and gone: Actual matches an import to a row of the same account and amount, a week either side, with no import ID, which a split's lines never have (actualbudget/actual#4805, open) | the mirror stamps the lines of every shared purchase, and Up's feed every split line in a fed account before it imports. Import OFX or QFX, and for CSV, untick **Merge** in the import preview for a matched row that is not the same transaction |
 | P11 | Category learning | once three of a merchant's last five purchases are in one category, Actual makes a rule that puts every purchase there in that category, the personal ones too, and they are then split (read in the 26.10.0 source, not run, from 26.11.0 it makes none where a rule naming the payee already sets that category) | disable learning for a merchant you shop at both ways (**Payees**, the merchant, *Disable learning*), and fix a wrong split's lines |
 | P12 | Tags in another case | rules and the job match tags in any case, Actual's Tags page lists them apart | write `#theirs` in lower case |
-| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.11.0 source) | section 3, Privacy |
+| P14 | Actual's owner sees every budget | an administrator can open any budget on the server (read in the 26.12.0 source) | section 3, Privacy |
 | P16 | A category or `#theirs` given after the import | no rule runs on a saved edit, so the purchase stays whole and is not shared | the job splits it at its next run, as S or G would. **Run Rules** on the selected purchase does it at once (P3) |
 
 ## 8. When the mirror alerts
@@ -455,7 +455,7 @@ migrations. Three pins therefore move together: the server's image in
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
    which rewrites both files. On a machine without Node 26, run it in
-   `node:26.13.1-alpine` with the directory mounted. Then `npm update`,
+   `node:26.14.0-alpine` with the directory mounted. Then `npm update`,
    which moves each package beneath the API only as far as the range
    declared for it allows, and read `git diff package-lock.json`: nothing
    else should move. The lock is kept once step 4 passes.
@@ -480,10 +480,25 @@ of its own, which may need the same, closed and opened again from the server
 (not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
 as it was.
 
-The base image, `node:26.13.1-alpine`, is held at Node 26 in
+Going back past 26.12.0 needs one more. Its two migrations of the server's
+own database, the first since 26.4.0, add three tables for its API keys, and
+26.11.0 then refuses to start:
+`Missing migration file: 1793059200000-create-api-keys.js`. Undo them as
+their own `down()` would, with Actual stopped
+(`../tools/stack.sh . down actual`): drop the tables `api_key_permissions`,
+`api_key_budgets` and `api_keys` from
+`CONFIG_ROOT/actual/server-files/account.sqlite`, then take the two entries,
+`1793059200000-create-api-keys.js` and
+`1794182400000-api-key-permissions.js`, out of `CONFIG_ROOT/actual/.migrate`
+and set its `lastRun` to the entry now last, editing both files in place so
+that each keeps its owner. Each partner's API keys go with them. Run on
+2026-12-02 over 26.12.0's data, as root: 26.11.0 then started, the files kept
+their owner and mode, and 26.12.0 after it applied both again.
+
+The base image, `node:26.14.0-alpine`, is held at Node 26 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line from
 2026-10-28, in maintenance from 2027-10-20 and supported until 2029-04-30,
-and the API at 26.11.0, and better-sqlite3 13 beneath it, need 22 or later.
+and the API at 26.12.0, and better-sqlite3 13 beneath it, need 22 or later.
 It moved there from Node 24 on 2026-10-30, as it had from 22 to 24 on
 2026-10-22: each time the image was built on the new line and step 4's tests
 run from source and through that image (`tools/household/README.md`) first
@@ -654,7 +669,7 @@ the job's own. Neither container prints one, nor any amount or payee. Up
 calls its API beta, for personal use: `up-fetch` checks every field it reads
 against the published API, and fails naming the field, never its value, if
 one changes. Tested end to end against a stand-in for Up's API and
-actual-server 26.10.0 and 26.11.0 (`tools/household/README.md`). <!-- not a pin -->
+actual-server 26.10.0 to 26.12.0 (`tools/household/README.md`). <!-- not a pin -->
 
 ## 12. The joint budget and 2Up
 
@@ -711,7 +726,7 @@ both of you, and each partner's own budget sees only what they moved in.
 | `... has no Contributions or Joint's 2Up category, so what lands there comes in uncategorised` (note) | the category was renamed or deleted | `make household` |
 | `the joint budget's ...: the balance in Actual differs from Up's without its holds` (note) | the balance check, as in section 11 | find the transaction |
 
-Tested end to end against a stand-in for Up's API and actual-server 26.11.0
+Tested end to end against a stand-in for Up's API and actual-server 26.12.0
 (`tools/household/test/setup.test.mjs`): both of you moving money in, a
 purchase by each, a hold, the starting balances, a second run that changes
 nothing, one token revoked and the other reading 2Up, and an account of one

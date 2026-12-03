@@ -57,14 +57,15 @@ VM only encrypted.
       (section 8)
 - [x] The household ledger: its model converged on both budgets, the mirror,
       the zero-sum check and who owes whom, run against actual-server 26.9.0 <!-- not a pin -->
-      and again at 26.10.0 and 26.11.0 (section 8). The job's own account,
-      the budgets it makes and hands over, and 2Up's joint budget, run
-      against actual-server 26.11.0, not on the VM (section 7, items 42, 43)
+      and again at 26.10.0, 26.11.0 and 26.12.0 (section 8). The job's own
+      account, the budgets it makes and hands over, and 2Up's joint
+      budget, run against actual-server 26.12.0, not on the VM (section 7,
+      items 42, 43)
 - [x] Each mirror run first splits, as rule S or G would, every shared
       purchase categorised or tagged `#theirs` after its import, which
       Actual's rules never see. Tested against actual-server 26.9.0, the <!-- not a pin -->
       gap reproduced before the fix, and the gap's standing check holding
-      at 26.10.0 and 26.11.0 (section 8)
+      at 26.10.0, 26.11.0 and 26.12.0 (section 8)
 - [x] Secrets generated once and never replaced over a database bound to
       them
 - [x] Nightly consistent backup, SQLite, Postgres and MariaDB each through
@@ -93,7 +94,7 @@ VM only encrypted.
       `up-fetch` on `personal_direct`, which holds no way into Actual, and
       imported by the job, which holds no Up token (invariant 18). Run end to
       end against a stand-in for Up's API and
-      actual-server 26.10.0 and <!-- not a pin --> 26.11.0, from source and
+      actual-server 26.10.0 to <!-- not a pin --> 26.12.0, from source and
       through the image (section 8), and not against Up itself (section 7,
       item 38)
 
@@ -301,14 +302,15 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, in
     a `Shared` category without `#theirs` or tagged `#theirs`. Never a
     split, a split's line, a transfer, a starting balance, a zero amount, or
-    a row in the IOU account. Never the API's `updateTransaction` on a split
+    a row in the IOU account. Never the API's `updateTransaction` on a
+    split, which lost a line's transfer until 26.11.0
     (actualbudget/actual#9104). Up's feed imports into the accounts
     `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, and the joint budget's, through
     Actual's own import, which gives a row typed by hand, or a transfer's
     far side, the matching transaction's ID, and stamps those accounts'
     split lines (invariant 18), with a starting balance only in an account
     that holds nothing yet. The harness in `tools/household/test` holds each
-    against actual-server 26.11.0, the rows it must leave alone among them
+    against actual-server 26.12.0, the rows it must leave alone among them
     (section 5).
 18. **Up's feed is split by what each half holds, and `validate.sh` holds
     the split.** `up-fetch` is the household job's own image, never

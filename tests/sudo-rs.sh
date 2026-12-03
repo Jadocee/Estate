@@ -8,19 +8,21 @@
 # would install. Run it when tools/sudo-rs.sh changes or sudo-rs's floor
 # moves (the estate's AGENTS.md, section 6).
 #
-#   tests/sudo-rs.sh             needs Docker, and Debian's archive over HTTP
+#   tests/sudo-rs.sh             needs Podman, or Docker, and Debian's archive
+#                                over HTTP
 #
 # The container runs on the host's network so that a proxy the caller's
 # environment names is reachable, and it starts nothing: policy-rc.d refuses
 # every service.
 set -uo pipefail
 
-IMAGE="docker.io/library/debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6"
+IMAGE="docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2"
 
 if [[ "${1:-}" != --inside ]]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-  command -v docker >/dev/null || { echo "Docker is not installed here." >&2; exit 2; }
-  exec docker run --rm --network host -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+  engine="$(command -v podman || command -v docker)" ||
+    { echo "Neither Podman nor Docker is installed here." >&2; exit 2; }
+  exec "${engine}" run --rm --network host -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
     -e http_proxy -e https_proxy -e no_proxy -v "${ROOT}:/tree:ro" "${IMAGE}" \
     bash /tree/tests/sudo-rs.sh --inside
 fi

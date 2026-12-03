@@ -623,7 +623,7 @@ onboarding. Two things to know before writing policy for it:
 - **Its control path is the cloud.** Blocking its telemetry often breaks the
   app, and the realistic outcome of that is somebody disabling filtering for
   the whole house on a Sunday. Make the exception per client instead: AdGuard
-  v1.0.0 takes a `$client` or `$ctag` modifier in **Custom filtering
+  v1.0.1 takes a `$client` or `$ctag` modifier in **Custom filtering
   rules**, and a persistent client can have filtering turned off entirely.
   What it cannot do is enable one blocklist for one client: filter lists are
   global, and the per-client fields are the filtering, parental, safe-browsing

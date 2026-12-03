@@ -134,132 +134,174 @@ then fails, saying why: an archive without `.env` is better than none, and
 the alert says what it lacks.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
-just written always among them, and refuses to start unless `BACKUP_KEEP` is
-a positive number: its timer never runs `make validate`. Pruning an archive
-removes its `.pushed` mark (below) with it.  `personal-drill.timer` runs
-`restore.sh --drill` weekly, on Sundays at about 04:10: it unpacks the newest
-archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which Debian
-13 holds in memory), verifies every checksum, runs `integrity_check` on every
-SQLite database and matches each to its `OWNERS` line, has `pg_restore` read
-the Postgres dump to its end, and loads the MariaDB dump into a throwaway
-server (no network, read-only, every capability dropped, nothing kept)
-failing a table the dump makes that did not come back, or one it fills that
-came back empty. That server runs as its image's account, so the drill first
-makes the dump readable, inside its scratch directory, which is root's alone:
-an archive taken by `sudo make backup` under a tight umask holds a dump root
-alone can read, and would otherwise fail as not loading. Both images are the
+just written always among them, and refuses to start unless `BACKUP_KEEP` is a
+positive number: its timer never runs `make validate`. Pruning an archive
+removes its `.pushed` mark (below) with it.
+
+`personal-drill.timer` runs `restore.sh --drill` weekly, on Sundays at about
+04:10: it unpacks the newest archive into a scratch directory in
+`BACKUP_DEST` (never `/tmp`, which Debian 13 holds in memory), verifies every
+checksum, runs `integrity_check` on every SQLite database and matches each
+to its `OWNERS` line, has `pg_restore` read the Postgres dump to its end, and
+loads the MariaDB dump into a throwaway server (no network, read-only,
+every capability dropped, nothing kept) failing a table the dump makes that
+did not come back, or one it fills that came back empty. That server runs as
+its image's account, so the drill first makes the dump readable, inside its
+scratch directory, which is root's alone: an archive taken by
+`sudo make backup` under a tight umask holds a dump root alone can read, and
+would otherwise fail as not loading. Both images are the
 ones the stacks pin, read from their `image:` lines. It touches nothing live,
 which is why it runs unattended. Tampered and truncated archives were made to
-fail it, twelve ways (AGENTS.md section 8). `make drill` runs it now.  A
-backup, a drill and a restore take one lock,
+fail it, twelve ways (AGENTS.md section 8). `make drill` runs it now.
+
+A backup, a drill and a restore take one lock,
 `/run/selfhost-personal/backup.lock`, so that only one runs at a time. A
 backup waits up to an hour for the run that holds it and a drill up to half
 an hour, each saying so, and then fails naming the lock. A restore refuses at
 once, so run it again once the other has finished. Holding the lock, each
-first removes what a run killed outright left in `BACKUP_DEST`, and names it:
-a backup's `.staging-*` directory and `personal-*.tar.gz.partial`, and a
-drill's or a restore's `.unpack-*`.  To restore:  ```bash make restore
-ARCHIVE=/srv/backup/personal/personal-20261009-023012.tar.gz ```  It drills
-the archive first, and a restore of one that fails does not begin. Then, once
-you type `restore`, it stops `personal-household.timer` if it is enabled,
-refuses if a run of the household job is under way, stops every profile's
-containers, records that a restore has begun, moves `CONFIG_ROOT` aside
-rather than deleting it, and unpacks the archive in its place, every file
-with the owner and mode it was archived with. It starts each database server
-on its own, empty, and loads its dump: Postgres in one transaction, so a load
-that fails commits nothing. MariaDB table by table, so running the restore
-again starts it afresh. A database whose profile is off is loaded all the
-same, ready for the day it is on, and removed again. Then it starts the
-stack, removes its record, starts the household timer again, and names the
-tree it set aside: remove that once the apps are checked.  A restore that
-stops before moving `CONFIG_ROOT` (refused for a run of the stack's jobs, a
-stop of the stack that failed, a container still running after it) has
-changed nothing in the tree, and starts the household timer again as it
-leaves. The last has stopped the rest of the stack, and says so: `make up`
-starts it again.  `/var/lib/selfhost-personal/restore-unfinished` is the
-record of one that moved it. While it exists, `backup.sh` refuses to run, so
-a half-restored tree never becomes the newest archive and, night by night,
-prunes the good ones, and `make smoke` fails, quoting it. Such a restore says
-what state it left, and leaves the household timer stopped. Run it again to
-finish, and it names the first attempt's tree, which holds the stack as it
-was before either.  ### The copy off the VM  `BACKUP_DEST` is on the disk it
-backs up, so the archives undo a mistake made in an app but not a lost disk.
-Set both of these, and the `schedule` step installs
-`personal-backup-push.timer`, which encrypts each night's newest archive
-whole and copies it off at about 03:50, after the backup and once the apps
-VM's own push and the media VM's backup have started (Timers, below):
-```bash # .env BACKUP_AGE_RECIPIENT=age1...                     # the public
-half (docs/01-proxmox.md, section 3)
-BACKUP_OFFBOX_REMOTE=b2:house-backups/personal   # a remote named in root's
-rclone.conf, and a path ```  ```bash sudo rclone config                # as
-root: the timer runs as root, and the packages step installed rclone make
-reload                       # its schedule step installs the timer make
-backup-push                  # send the newest archive now ```  Each archive
-goes to `<remote>/personal-<stamp>.tar.gz.age`, staged first in `BACKUP_DEST`
-as `.push-<archive>.age`. The push checks the remote's size of it, then
-writes `<archive>.pushed` beside the archive, with where it went, when, its
-size, its SHA-256 and the recipient. `ls` over `BACKUP_DEST` shows which
-archives made it off the VM. An archive already pushed is not sent again
-unless `--force` is given. A push that finds the backup still running waits
-up to an hour for it, then takes the newest archive finished.
+first removes what a run killed outright left in `BACKUP_DEST`, and names
+it: a backup's `.staging-*` directory and `personal-*.tar.gz.partial`, and a
+drill's or a restore's `.unpack-*`.
+
+To restore:
+
+```bash
+make restore ARCHIVE=/srv/backup/personal/personal-20261009-023012.tar.gz
+```
+
+It drills the archive first, and a restore of one that fails does not begin.
+Then, once you type `restore`, it stops `personal-household.timer` if it is
+enabled, refuses if a run of the household job is under way, stops every
+profile's containers, records that a restore has begun, moves `CONFIG_ROOT`
+aside rather than deleting it, and unpacks the archive in its place, every
+file with the owner and mode it was archived with. It starts each database
+server on its own, empty, and loads its dump: Postgres in one
+transaction, so a load that fails commits nothing. MariaDB table by table, so
+running the restore again starts it afresh. A database whose profile is off
+is loaded all the same, ready for the day it is on, and removed again. Then it
+starts the stack, removes its record, starts the household timer again, and
+names the tree it set aside: remove that once the apps are checked.
+
+A restore that stops before moving `CONFIG_ROOT` (refused for a run of the
+stack's jobs, a stop of the stack that failed, a container still running
+after it) has changed nothing in the tree, and starts the household
+timer again as it leaves. The last has stopped the rest of the stack, and
+says so: `make up` starts it again.
+
+`/var/lib/selfhost-personal/restore-unfinished` is the record of one that
+moved it. While it exists, `backup.sh` refuses to run, so a half-restored
+tree never becomes the newest archive and, night by night, prunes the good
+ones, and `make smoke` fails, quoting it. Such a restore says what state it
+left, and leaves the household timer stopped. Run it again to finish, and
+it names the first attempt's tree, which holds the stack as it was before
+either.
+
+### The copy off the VM
+
+`BACKUP_DEST` is on the disk it backs up, so the archives undo a mistake made
+in an app but not a lost disk. Set both of these, and the `schedule` step
+installs `personal-backup-push.timer`, which encrypts each night's newest
+archive whole and copies it off at about 03:50, after the backup and once
+the apps VM's own push and the media VM's backup have started (Timers,
+below):
+
+```bash
+# .env
+BACKUP_AGE_RECIPIENT=age1...                     # the public half (docs/01-proxmox.md, section 3)
+BACKUP_OFFBOX_REMOTE=b2:house-backups/personal   # a remote named in root's rclone.conf, and a path
+```
+
+```bash
+sudo rclone config                # as root: the timer runs as root, and the packages step installed rclone
+make reload                       # its schedule step installs the timer
+make backup-push                  # send the newest archive now
+```
+
+Each archive goes to `<remote>/personal-<stamp>.tar.gz.age`, staged first in
+`BACKUP_DEST` as `.push-<archive>.age`. The push checks the remote's size of
+it, then writes `<archive>.pushed` beside the archive, with where it went,
+when, its size, its SHA-256 and the recipient. `ls` over `BACKUP_DEST` shows
+which archives made it off the VM. An archive already pushed is not sent
+again unless `--force` is given. A push that finds the backup still running
+waits up to an hour for it, then takes the newest archive finished.
+
 `personal-offbox-verify.timer`, installed with the push, reads the newest
 copy back on the 1st and the 15th of the month at about 11:00, every byte,
 and fails unless it is the size and SHA-256 its marker recorded: an object
-expired, replaced or truncated, or a key that can no longer read, shows then
-and not on the day it is needed. `make backup-verify` runs it now. It streams
-the copy and writes nothing, and cannot show that the copy decrypts: the
-private key is never on the VM.  **The key must not be able to delete.**
-`copyto` stops the push deleting anything, but root on a compromised VM reads
-the same `rclone.conf`, so what keeps the copies off the VM is the key's
-scope. Every run, after the upload or on finding the newest archive already
-pushed, the push writes a probe of a few bytes beside the archives,
-`.personal-delete-probe-<time>`, and tries to delete it for good. If it can,
-the unit fails, after the copy has been made and recorded. A probe the key
-could not delete stays, one a night. A lifecycle rule on that prefix, set
-with another credential, clears them. The key each provider needs, as the
-gateway's docs/01-install.md, "Copying it off the device", argues permission
-by permission:  - **Backblaze B2:** an application key restricted to the
-bucket, with `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and
-none of `deleteFiles`, `writeBuckets` or the file-lock capabilities. Any key
-that can write can also hide a file, which keeps its versions, so set the
-bucket's lifecycle, with the master key, to keep hidden versions for longer
-than a compromise could go unnoticed. - **S3:** versioning on, or Object Lock
-in compliance mode, and a policy for the VM's user allowing `s3:ListBucket`
-on the bucket and `s3:PutObject`, `s3:GetObject` and
-`s3:AbortMultipartUpload` on its objects, and nothing else: in particular not
-`s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
-`s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. The push passes
-`--s3-no-check-bucket`, so `s3:CreateBucket` is not needed.  The probe asks
-for B2's `deleteFiles` and S3's `DeleteObject` alone. Check the rest in the
-key's own listing once, by hand. A remote with no credential that can write
-without deleting (OneDrive, Google Drive, Dropbox, a plain SFTP account)
-makes the copy and then fails every night. Name the remote in `rclone.conf`:
-an inline connection string, or a `remote,key=value:` override, carries the
-key into rclone's command line and the journal, and `make validate` and the
-push refuse both.  Getting one back is docs/01-proxmox.md, section 4. To
-prove a fetched archive restores before using it, `sudo ./scripts/restore.sh
---drill ./personal-<stamp>.tar.gz`, with `BACKUP_DEST` existing. The drill
-proves an archive restores, not who wrote it: age to a public recipient says
-nothing about the sender. If the VM was compromised, restore an archive older
-than the compromise.  ## Reinstalling from nothing  `make reinstall` removes
-what this VM's install made and installs it again, as the gateway's own does
-for the Pi (`../tools/reinstall.sh`).  1. It validates `.env`, then takes a
-backup and drills it, and stops before it changes anything if either fails.
-`FROM=<archive>` uses that archive instead, and `NO_BACKUP=1` takes none. 2.
-It asks you to type `reinstall`, then stops the timers and the stack, and
-removes every `personal-` container and `personal_` volume and network, the
-stack's units, environment files and target, the schedule's units, the
-failure counters and `CONFIG_ROOT`, every app's data with it. 3. It runs
-`setup.sh` from the start, so every app starts empty, as on a first install.
-With `RESTORE=1` it then restores the archive over the new install.  It keeps
-`.env`, the backups, the keys in `/etc/selfhost-personal` beside the stack's
-environment, the firewall, the service account and its images, and the
-packages. A run that stops part way is recorded, and the next refuses until
-it is told what the first started from, which it names: `make reinstall
-FROM=<archive>`, never a backup of what the first left. `make purge` stops
-and removes alone, with no backup: `make backup` first. `YES=1` asks nothing,
-for either. Run in a test host on Debian 13 with Podman 5.4.2, against
-stand-ins for `setup.sh`, the backup and the restore (docs/records.md).
+expired, replaced or truncated, or a key that can no longer read, shows
+then and not on the day it is needed. `make backup-verify` runs it now. It
+streams the copy and writes nothing, and cannot show that the copy
+decrypts: the private key is never on the VM.
+
+**The key must not be able to delete.** `copyto` stops the push deleting
+anything, but root on a compromised VM reads the same `rclone.conf`, so what
+keeps the copies off the VM is the key's scope. Every run, after the upload
+or on finding the newest archive already pushed, the push writes a probe of
+a few bytes beside the archives, `.personal-delete-probe-<time>`, and tries to
+delete it for good. If it can, the unit fails, after the copy has been made
+and recorded. A probe the key could not delete stays, one a night. A
+lifecycle rule on that prefix, set with another credential, clears them.
+The key each provider needs, as the gateway's docs/01-install.md, "Copying
+it off the device", argues permission by permission:
+
+- **Backblaze B2:** an application key restricted to the bucket, with
+  `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
+  `deleteFiles`, `writeBuckets` or the file-lock capabilities. Any key that
+  can write can also hide a file, which keeps its versions, so set the
+  bucket's lifecycle, with the master key, to keep hidden versions for
+  longer than a compromise could go unnoticed.
+- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
+  the VM's user allowing `s3:ListBucket` on the bucket, `s3:PutObject`,
+  `s3:GetObject`, `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its
+  objects, and `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
+  `bucket-owner-full-control`, and nothing else: in particular not
+  `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+  `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
+  `s3:BypassGovernanceRetention`. The gateway's page gives it as JSON, with
+  the reason for each. The push passes `--s3-no-check-bucket`, so
+  `s3:CreateBucket` is not needed, and `--s3-acl bucket-owner-full-control`,
+  the one ACL a bucket with ACLs disabled takes.
+
+The probe asks for B2's `deleteFiles` and S3's `DeleteObject` alone. Check
+the rest in the key's own listing once, by hand. A remote with no credential
+that can write without deleting (OneDrive, Google Drive, Dropbox, a plain
+SFTP account) makes the copy and then fails every night. Name the remote in
+`rclone.conf`: an inline connection string, or a `remote,key=value:`
+override, carries the key into rclone's command line and the journal, and
+`make validate` and the push refuse both.
+
+Getting one back is docs/01-proxmox.md, section 4. To prove a fetched
+archive restores before using it, `sudo ./scripts/restore.sh --drill
+./personal-<stamp>.tar.gz`, with `BACKUP_DEST` existing. The drill proves an
+archive restores, not who wrote it: age to a public recipient says nothing
+about the sender. If the VM was compromised, restore an archive older than
+the compromise.
+
+## Reinstalling from nothing
+
+`make reinstall` removes what this VM's install made and installs it again, as
+the gateway's own does for the Pi (`../tools/reinstall.sh`).
+
+1. It validates `.env`, then takes a backup and drills it, and stops before it
+   changes anything if either fails. `FROM=<archive>` uses that archive
+   instead, and `NO_BACKUP=1` takes none.
+2. It asks you to type `reinstall`, then stops the timers and the stack, and
+   removes every `personal-` container and `personal_` volume and network, the
+   stack's units, environment files and target, the schedule's units, the
+   failure counters and `CONFIG_ROOT`, every app's data with it.
+3. It runs `setup.sh` from the start, so every app starts empty, as on a first
+   install. With `RESTORE=1` it then restores the archive over the new
+   install.
+
+It keeps `.env`, the backups, the keys in `/etc/selfhost-personal` beside the
+stack's environment, the firewall, the service account and its images, and
+the packages. A run that stops part way is recorded, and the next refuses
+until it is told what the first started from, which it names:
+`make reinstall FROM=<archive>`, never a backup of what the first left.
+`make purge` stops and removes alone, with no backup: `make backup` first.
+`YES=1` asks nothing, for either. Run in a test host on Debian 13 with Podman
+5.4.2, against stand-ins for `setup.sh`, the backup and the restore
+(docs/records.md).
 
 ## Timers
 

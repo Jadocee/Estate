@@ -509,11 +509,14 @@ device", argues permission by permission:
   `deleteFiles`, `writeBuckets` or the file-lock capabilities.
   `writeBuckets` could set a lifecycle rule that deletes on its behalf.
 - **S3:** versioning on, and a policy for the VM's user allowing
-  `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject` and
-  `s3:AbortMultipartUpload` on its objects, and nothing else: in
-  particular not `s3:DeleteObject`, `s3:DeleteObjectVersion`,
+  `s3:ListBucket` on the bucket, `s3:PutObject`, `s3:GetObject`,
+  `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its objects, and
+  `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
+  `bucket-owner-full-control`, the one ACL the push sets, and nothing else:
+  in particular not `s3:DeleteObject`, `s3:DeleteObjectVersion`,
   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
-  `s3:BypassGovernanceRetention`.
+  `s3:BypassGovernanceRetention`. The gateway's page gives it as JSON, with
+  the reason for each.
 
 Each push leaves its probe, `.media-delete-probe-<time>`. Retention is the
 provider's, set with another credential as lifecycle rules that expire old

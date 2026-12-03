@@ -1,0 +1,15 @@
+[Unit]
+Description=The sandbox box's own set-up (tests/sandbox.sh)
+DefaultDependencies=no
+After=local-fs.target systemd-sysctl.service
+Before=sysinit.target network-pre.target ssh.service
+Wants=network-pre.target
+ConditionPathExists=/etc/estate-sandbox/box.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/estate-sandbox-boot
+
+[Install]
+WantedBy=sysinit.target

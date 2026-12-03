@@ -4348,3 +4348,504 @@ in place of each service's limit (§5, the rows on each).
   monitor that would wait longer (the estate's AGENTS.md, section 6, the row
   on reading each copy back).
 - Not run: on the Pi, and the media VM's agent on the VM itself.
+
+## 7bb. Every pin a ninth time: what was run, 2026-12-02
+
+The owner asked on 2026-12-02, once the pull request of §7ba had merged, for
+every open gap fixable here to be fixed and everything to be updated.
+
+**The pins.** A survey that day, with each directory's `check-tags.sh`, a
+read of every pinned tag's digest, `tools/estate.py floors` and a look at the
+pins neither reads, found nine releases newer than their pins and five pins
+rebuilt under their tags. Debian's 39 floors were at the archive's newest
+builds, and Postgres 18.7 and MariaDB 12.3 are held. Each was read, moved and
+run as its directory's records say:
+- personal/docs/records.md: Nametag 0.69.0, Actual 26.12.0 with the
+  household job's API, lock and image, Node 26.14.0 under that image, and
+  MariaDB 12.3.4 and Monica 4.1.2 rebuilt.
+- apps/docs/records.md: changedetection.io 0.71.1 and SearXNG
+  2026.12.1-21ec6283b.
+- media/docs/records.md: Tdarr 3.11.00 and Unpackerr 1.1.0, and Radarr 7.0.3
+  and Jellyfin 12.4 rebuilt.
+- renovate/docs/records.md, item 11: Renovate 45.12.1.
+
+Here:
+- **Homepage v2.9.0**, of 2026-12-01, beside v2.8.0, each with this stack's
+  flags on its rendered configuration (§5, the row on Homepage). Healthy in 6
+  seconds at v2.8.0 and 1 at v2.9.0, "Gateway" the title on the first
+  request after a start, on a second, after a restart and after a kill, and
+  no warning logged. A foreign `Host` got 400 on `/`, `/api/healthcheck` and
+  `/api/services`, and `custom.css` answered 200. The CrowdSec tile, read
+  through the service proxy from a test copy of its summary, answered 200
+  with that JSON at both, at v2.8.0 as `application/json; charset=UTF-8`
+  and at v2.9.0 as `application/json` under
+  `Content-Security-Policy: sandbox; default-src 'none'`. One script names
+  jsDelivr at both, the icon bases, which no tile here asks for. Each
+  logged the three foreign `Host`s it refused and, with no socket proxy in
+  the test, the container list it could not read, and nothing else.
+- **Nametag's two citations here**, in Authentik's blueprint and
+  `validate.sh`, moved to 0.69.0, whose `lib/auth.ts` is 0.68.0's byte for
+  byte.
+- **`debian:trixie`, the tests' image**, moved to its build of 2026-11-23,
+  Debian 13.8, whose 78 packages include the C library at 2.41-12+deb13u5,
+  OpenSSL at 3.5.9-1~deb13u1 and zlib's security update. In it
+  `tests/sudo-rs.sh` passed 81 checks of 81, with sudo-rs 0.2.5-5+deb13u1,
+  and `tests/ssh.sh` 102 of 102, with OpenSSH 1:10.0p1-7+deb13u4.
+- **AdGuard Home v1.0.1**, of 2026-12-01, which a last survey before the
+  commit found, moved here and on the standby together, as §7bd records.
+- Not run: on the Pi.
+
+## 7bc. The open gaps fixed here: what was run, 2026-12-02
+
+The same request asked for every open gap fixable here to be fixed. Three of the
+gateway's were, each below, and each item says what closed it. Running the apps
+and personal VMs' copies off the house against S3 for theirs (their
+docs/gaps.md, items 19 and 11) found a fault in the S3 key every host's page
+gave, fixed in all four pushes and pages, the last block below.
+
+**§7.39, AdGuard's 53 from outside the private ranges.** `forward` now drops 53
+arriving on `LAN_IF` from every source outside 10.0.0.0/8, 172.16.0.0/12 and
+192.168.0.0/16, below the drop of callers outside `lan_nets` to Traefik and
+above the bridges' accept (§5, the row on AdGuard's 53). `validate.sh` walks it
+both ways on the fixture: a forward of 53 from the internet must stop, and a
+routed segment's 53 must reach AdGuard. Run:
+- **In scratch namespaces**, the fixture's rendered `gateway.nft` in one
+  standing in for the Pi, `gw-dns` and AdGuard's address in a second, and the
+  router's side in a third, with 53 on `PI_LAN_IP` DNAT'd to AdGuard as netavark
+  does. A stand-in resolver answered the LAN (192.168.0.50) and a routed private
+  segment (10.99.0.5), over UDP and TCP, and the internet (203.0.113.5) and the
+  carrier's shared range (100.64.7.7) went unanswered over both. The same rules
+  without the drop answered all four.
+- **Three faults planted** in copies of the tree, each failing `validate.sh` on
+  the fixture: the drop removed, the drop moved below the accept of DNAT'd
+  connections to the bridges, and the drop narrowed to sources outside
+  `lan_nets`, which stopped the routed segment.
+- **The strict run of all eight**, as CI runs them, first failed the failover
+  fixture, where `IOT_SUBNET` is set: the routed segments were walked with the
+  IoT network among them, and `iot_forward`'s grant, which matches only part
+  of them, was read as one that may not grant. The IoT network is now left out
+  while `IOT_SUBNET` is set, since the IoT check asks for that grant itself,
+  and what is left must be admitted whole. On that fixture the unbroken copy
+  passed and five faults failed: the three above and two more. Widened to
+  every source, the drop stopped the LAN's 53 as well, and with
+  `iot_forward`'s grant removed the IoT check failed. The three above failed
+  again on the first fixture.
+
+**§7.27, Squid's repeated tails and the prune.** Squid now writes `cache.log`
+and its access log to stderr, and keeps a copy of the access log for
+`cache-report.sh` as `access-report.log` (§5, the row on Squid's logs). Vector
+files its lines by the journal's stamp, as every container's, and its parse of
+Squid's own stamps is gone. `gateway-log-prune` runs `log-prune.sh`, which
+removes a day directory once its name is more than `LOG_RETENTION_DAYS` days
+old, in `TZ`'s zone, and anything else by its mtime, as before. Run:
+- **The prune** on a scratch archive in Sydney's zone: 21 day directories,
+  today's and the 20 before, each last written just after the midnight ending
+  its day, the one of 18 days before written again as a repeat would write it,
+  and two others, one 20 days old and one new. At 14 days the old unit's `find`
+  kept 18: every day to 15 days before and the repeat's, which it would have
+  kept 14 days more. `log-prune.sh` kept 16, today's and the 14 days before it
+  and the new directory, and removed the repeat's day and the old one. A `DAYS`
+  of `1x` exited 2 and a missing archive 1, each saying why. Shellcheck was
+  clean.
+- **Squid as the gateway ran it**, in the pinned rock, Squid 7.7, under Docker
+  29.9.2 with `shutdown_lifetime 3 seconds`: Pebble's stop logged Pebble's lines
+  and none of Squid's, while `cache.log` in the stopped container ended with
+  Squid's stop lines, "Exiting normally" and the resource summary among them. A
+  request, Squid killed and restarted by Pebble, a second request and a stop:
+  the first request's line reached the container's log twice, the second's once,
+  and the stop lines never.
+- **Squid with its logs on stderr**, the same steps: each request's line reached
+  the container's log once, the copy held both, and at the stop Squid's lines
+  reached the log, "Exiting normally" and the resource summary once each. The
+  access log first went to stderr from Squid itself and then through its log
+  daemon, the same each way, and the daemon was kept. A copy in a directory the
+  image lacks stopped Squid: its log daemon could not open the file, and Squid
+  exited at its first write. The four tails a start leaves behind do not build
+  up: two seconds after a restart four ran as the gateway ran Squid, and eight
+  changed, and after three restarts four ran either way.
+- **The gateway's whole rendered `gateway.conf`**, from the fixture, in the same
+  rock with this stack's `no-new-privileges`, dropped `NET_RAW` and PID limit:
+  Squid started, a request was refused with 403 and logged once, still once
+  after Pebble's restart, the second request once, `cache-report.sh`'s read of
+  the copy found both, and the stop logged "Exiting normally" and the resource
+  summary. Its only warnings were the configuration's, at each parse: ranges
+  covered by wider ones, Via and `no_suid`.
+- **Vector 0.63.0's `validate`** passed the rendered `vector.yaml` without the
+  parse.
+- Not run: on the Pi, under Podman, or a Squid that failed by itself.
+
+**§7.35, the personal VM's side of Authentik.** Applied whole on 2026-12-01
+(§7as) but neither read back nor run. Here the pinned Postgres and Authentik
+2026.8.7, server and worker as `identity.yaml` runs them, with the committed
+blueprints, the fixture's `.env` and a bootstrap token of the test's, under
+Docker:
+- **From empty**, the worker applied all three blueprints in 135 seconds. Every
+  entry of `access.yaml`'s personal block was then read back through the API:
+  the group `personal`, 13 applications each bound to it, 8 forward-auth
+  providers each served by the embedded outpost, 5 OpenID clients, each
+  confidential with the authorization code grant alone and `Personal email`,
+  Wallos's with `Wallos household account` as well, the two mappings, and
+  `actual-bot`, deactivated and in no group.
+- **The two expressions, run** by Authentik's test of a mapping, which evaluates
+  it with `request.user` the account named
+  (`PropertyMappingEvaluator.set_context`,
+  `authentik/core/expression/evaluator.py` at 2026.8.7). For a member of
+  `personal` whose account has `email_verified: true`, `Personal email` gave
+  that address and `true`, and `Wallos household account`
+  `{"wallos_account": "household"}`. For a member without the attribute, `false`
+  and the same account. For an account outside `personal` with the attribute,
+  `true`, and `{}` from Wallos's.
+- **Nametag's secret emptied.** The worker restarted without it and
+  `access.yaml` applied again in place: successful, Nametag's client and
+  application left standing, the drift `--check` names (§7ax). From empty
+  without it, all three blueprints applied and Nametag's client and application
+  alone of the block were absent, the two expressions answering as before.
+- Not run: a sign-in through any of the five clients, which the personal VM's
+  gap 3 keeps.
+
+**The S3 key every host's page gave.** No MinIO image was to be had:
+`docker.io/minio/minio:latest` answered "not found". Two of its `RELEASE` tags
+did not pull here either, nor did quay.io's `latest` and one of its `RELEASE`
+tags, nor `bitnami/minio:latest`. The stand-in was SeaweedFS 4.56,
+`weed version` "30GB 4.56 604d39101", the image of 2026-11-30 by digest:
+`weed mini` with its S3 gateway, versioning on, and a static configuration whose
+identities each hold an IAM policy as written, with `-s3.iam=false` so that
+those policies decide. Each host's push and `tools/offbox-verify.sh` ran from
+the tree, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them. Run:
+- **The scope the pages gave**, `s3:ListBucket` on the bucket and
+  `s3:PutObject`, `s3:GetObject` and `s3:AbortMultipartUpload` on its objects:
+  every upload refused, `AccessDenied`, whatever ACL rclone sent. rclone 1.60.1
+  sends one with every upload, `private` when none is set (`backend/s3/s3.go`,
+  `NewFs`), and SeaweedFS, as AWS documents of itself, asks `s3:PutObjectAcl` of
+  an upload that sets one (`weed/s3api/s3api_object_upload_acl.go`). With
+  `s3:PutObjectAcl` granted for `bucket-owner-full-control` alone, that upload
+  landed and rclone reported it failed, 403: its read of the head back names the
+  version the upload returned (`Update`, `headObject`), which needs
+  `s3:GetObjectVersion`.
+- **The scope the pages now give**, both added, `s3:PutObjectAcl` only where
+  `s3:x-amz-acl` is `bucket-owner-full-control`: `private` and `public-read`
+  refused, `bucket-owner-full-control` uploaded, 7 MiB in parts of 5 MiB
+  uploaded, and the key's delete of its own upload refused. A key holding
+  `s3:DeleteObject` as well deleted it.
+- **Each host's push, as in the tree**, its `S3_WRITE` passing
+  `--s3-acl bucket-owner-full-control`, under the new scope: each of the four
+  pushed, exit 0, and said "This credential could not delete the probe it
+  wrote." Media's sent 12 MB in three parts, by `RCLONE_S3_UPLOAD_CUTOFF` and
+  `RCLONE_S3_CHUNK_SIZE` of 5M, and apps' sent one archive and then caught up to
+  the next. A second run with nothing new probed again, exit 0, and
+  `offbox-verify.sh` read each copy back whole. Under a key that could delete,
+  `--force` pushed and then failed, exit 1, naming its page. Each copy, fetched
+  with the scoped key and decrypted, was its archive byte for byte.
+- **What the scoped key cannot do**: delete the newest copy, which stayed
+  listed. Nor could it list versions, upload with `public-read` or suspend
+  versioning, which stayed `Enabled`. Each was refused, `AccessDenied`. A
+  version delete rclone 1.60.1 could not send: given a version's name, it listed
+  the versions and then reported the file missing, for every key. Sent directly
+  and signed by hand, a `DELETE` naming a `versionId` was refused, 403
+  `AccessDenied`, for the scoped key and for one holding `s3:DeleteObject`, on
+  the older version and the current. The same request from the admin key removed
+  the version, 204. The scoped key's `HEAD` gave the current version's ID, as
+  the manual check on docs/01-install.md takes it.
+- **A replaced copy**: after the admin key wrote over the newest apps copy,
+  `offbox-verify.sh` failed, exit 1, "The remote lists 16 for … not the 3146680
+  bytes pushed". The server logged no panic.
+- Not run: AWS, whose IAM this stands in for, a bucket with ACLs disabled, B2
+  and the hosts themselves.
+
+## 7bd. AdGuard Home v1.0.1 on the Pi and the standby: what was run, 2026-12-02
+
+A last survey before the commit found AdGuard Home v1.0.1, of 2026-12-01, two
+commits after v1.0.0: "AGH-547 client_v2: fix the web UI regressions" and a
+sync with master. Its configuration schema stays 35
+(`internal/configmigrate/configmigrate.go` L5), and dnsproxy v0.86.0 and
+urlfilter v0.23.4 are unchanged. Read between the two tags, for every endpoint
+the scripts on both hosts call:
+- **The query log.** `limit` and `offset` are now read as numbers from 0 to
+  2147483647, and naming either lifts the 50,000 entries a page may scan
+  (`internal/querylog/http.go` L349-L366), where v1.0.0 lifted it for
+  `offset` alone. `make vacuum-report` named `limit=500`, so each of its
+  pages short of 500 entries would read to the end of the log. It names no
+  limit now, and AdGuard's own is the same 500 (`searchparams.go` L11-L15).
+  §5 has the row.
+- **Caching.** Every answer under `/control/` and `/apple/` carries
+  `Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate`,
+  `Pragma: no-cache` and `Expires: 0` (`internal/home/middlewares.go`
+  L62-L77), which only the login set before.
+- **New and deprecated.** `PUT /control/safebrowsing` and
+  `PUT /control/parental` arrive, and the POSTs to their `enable` and
+  `disable` are deprecated, to go in v1.2.0. No script here calls any of them.
+- **Configuration.** AdGuard now refuses a `clients` block without
+  `runtime_sources`, and a persistent client's `upstreams_cache_size` of
+  4 GiB or more (`internal/configmgr/clients.go` L101-L124). Nothing here
+  writes `AdGuardHome.yaml`.
+- **The web interface.** `adg.css` gives the dark theme a green
+  `--product-primary-60`, which the theme's `:root, :root[data-theme]`
+  outranks. The theme sets 59 custom properties, 18 of them its own `--lg-`
+  names, and v1.0.1 defines each of the other 41, as v1.0.0 did.
+- **The rest.** Every other range the scripts and pages cite holds the same
+  code, some of it at new lines, and those citations moved:
+  `internal/home/config.go` L311-L316 and L690-L692,
+  `internal/filtering/http.go` L66-L183 and L356-L358, and
+  `internal/home/web.go` L485-L498, L835-L839 and L898-L906. A measurement
+  taken at v1.0.0, the blocklists' footprint, keeps its version.
+
+Run in a Debian 13 test host, rootful Podman 5.4.2 under systemd with no
+network, each image pulled by its pin: v1.0.0 `sha256:f00a586f0d1c`, v1.0.1
+`sha256:53ab56791bd4` and adguardhome-sync v0.10.2. The Pi's AdGuard and the
+standby's ran side by side as their stacks run them, each set up by its own
+scripts from the tree, the Pi's from `tests/fixtures/gateway.env` with
+`gateway-failover.env` over it and the standby's from `standby.env`. Each
+push ran the pinned sync inside `standby-sync.sh`'s own Python: its guard,
+its check of the log, its record and its compare. For the test alone, each
+blocklist but filter_1 was a two-rule copy served locally and nothing stood
+where Unbound stands behind AdGuard. The standby's network was
+172.29.1.0/24.
+- **v1.0.0 on both, from nothing.** The Pi's `adguard-setup.sh --check`
+  failed on the open wizard, as it should. The converge then set the account,
+  the upstream, the /32 rate limit and the rewrite, and wrote the theme for
+  `main.837b557e639215f86285.css`, and `--check` passed.
+  `adguard-filters.sh` added 17 lists and the vacuum's rules beside the one
+  present, and its `--check` passed. The standby's setup added its 3 lists
+  and served HTTPS on 3443 with a new certificate, and a second run changed
+  nothing. Two pushes matched.
+- **The standby moved first**, as docs/07-standby.md §9.4 orders it, its
+  volumes kept: nothing logged at start, and its setup found everything in
+  place. The next push ran, and `standby-sync.sh` failed it on the log,
+  "AdGuard versions differ between this Pi and the standby", with the compare
+  differing in the version alone, as §9.4 says it will.
+- **Then the Pi**: nothing logged at start, and a wrong password refused with
+  403 and the right one let in with 200. `/control/status` carried the new
+  `Cache-Control`, where `/login.html` carries none.
+  `adguard-setup.sh --check` failed on the theme alone, AdGuard's stylesheets
+  being `031b1cf3ce5e529bb3bf` now, and the converge wrote the theme under the
+  new names and removed the old. `adguard-filters.sh` found the 18 lists and
+  the vacuum's rules present, and its `--check` passed. Two pushes matched,
+  with schema 35 and a healthy AdGuard on both, and each host answered the
+  VRRP probe's name.
+- **A standby rebuilt from nothing at v1.0.1**: a push without `FORCE`, its
+  guard finding nothing to erase, then one with `FORCE=1` and a third, each
+  matched.
+- **The vacuum's report.** A query log written for the test, 800,000 queries
+  over 45 days and 125 MB, the vacuum's 307 among the last 36 hours, read for
+  7 days by the report's own requests:
+
+  | Release | Request | Pages | Each page | All pages |
+  |---|---|---|---|---|
+  | v1.0.0 | `limit=500`, or none | 3 | 0.08 to 0.10 s | 0.25 to 0.29 s |
+  | v1.0.1 | `limit=500`, as it was | 2 | 0.39 to 0.54 s | 0.82 to 0.97 s |
+  | v1.0.1 | none, as it is now | 3 | 0.08 to 0.10 s | 0.24 to 0.26 s |
+
+  At v1.0.1 with the limit, a page short of 500 read the whole log, and an
+  address that never asked took one page of 0.40 s for it, against three of
+  0.25 s in all without. The whole report took 0.49 s at v1.0.0 and 1.07 s at
+  v1.0.1 as the script was, and 0.51 s and 0.53 s as it is now. The four
+  reports were the same, 307 queries for 6 names, 2 refused by its rule and 4
+  allowed.
+- **The theme in a browser.** v1.0.1 on its own, its wizard done and a
+  rewrite and rules set through the API, behind a stand-in for Traefik's
+  `adguard-theme` router, in Playwright's Chromium: the sign-in, dashboard,
+  blocklists, rewrites and custom rules pages, light and dark. Each set
+  `data-theme`, with `--product-primary-50` #8b5cf6 and `-60` #7c4ee8 in both,
+  over v1.0.1's own green, cards white at an alpha of 0.58 in light and 0.09
+  in dark, the field's gradients drawn and the sidebar's glass at 0.42 and
+  0.05. Each of v1.0.1's two stylesheets was answered with the theme, which
+  brought AdGuard's own in with `?original`. Sign-in answered 200, and no
+  request failed. The ten screenshots show the same.
+- Not run: on the Pi or the Zero, on arm64, with the real blocklists or with
+  Unbound behind AdGuard.
+
+## 7be. The sandbox, each host a box of root's Podman: what was run, 2026-12-02
+
+The owner asked for "the tools, etc., for iterative testing as a reusable
+sandbox using Podman". They are `tests/sandbox.sh` and `tests/sandbox/`, and
+docs/sandbox.md is their page. A box takes the place of the test host each
+round built by hand, a Docker container made afresh each time. Run on Ubuntu
+24.04.5 in a cloud container, which mounts cgroup v1, with Ubuntu's Podman
+4.9.3 installed for the purpose and no Docker running. Each box was Debian 13
+with systemd 257.13-1~deb13u1 and Podman 5.4.2, the hosts' own.
+- **The image.** `build` made `localhost/estate-sandbox:trixie` from
+  `debian:trixie` by its pin, with every package `tools/host-packages.txt`
+  names for any host, in 28 to 29 seconds a build.
+- **cgroup v1.** systemd 257 refuses it, so a box mounts a cgroup2 hierarchy
+  of its own (`init.sh`), which held no controller on this machine. In a
+  box, `podman run --pids-limit` failed, "crun: controller `pids` is not
+  available", and `--memory` failed, crun finding no `memory.max` to open.
+  With Podman's `pids_limit = 0` a container ran. Since then a box sets that
+  default and each unit's limit to none, and says so as it starts. The
+  host step's `net.core.rmem_max` and `net.core.wmem_max` were refused, and
+  `modprobe wireguard` found no module, each the machine's and not the box's.
+- **The gateway's box.** `pull gateway` pulled its 15 images, 14 of them new,
+  in 1 minute 21 seconds. `up gateway --isolated --images` made the box at
+  192.168.0.2, with no network, and its preflight and host steps ran as on
+  the Pi. The host step made Podman's settings, 8 networks, 22 volumes and
+  the secrets. It set up the security updates and sudo-rs and warned that no
+  account has an SSH key the policy takes. Quadlet's units went to
+  `/etc/containers/systemd/gateway`, and Authentik's three services started.
+  §7bf ran in this box.
+- **What starts at boot.** A box's systemd starts every unit installed, as a
+  host's does, so each start of the box brought up the whole gateway, not
+  Authentik alone. Of its containers, 13 ran, the 7 of those with a health
+  check healthy, and five did not, each for want of the internet or of a step
+  not run:
+  - Traefik had restarted 47 times, failing to fetch its CrowdSec plugin as
+    it starts.
+  - CrowdSec restarted, its hub upgrade unable to reach
+    `version.crowdsec.net`.
+  - Unbound ran unhealthy, its check resolving `cloudflare.com` through root
+    servers it cannot reach.
+  - wg-easy failed for the missing WireGuard module.
+  - Uptime Kuma failed, its image never made: the `stack` step builds it, and
+    the host step alone had run. docs/sandbox.md says so now.
+- **Commands that outlive `run`.** `run` starts its command as a unit of the
+  box's systemd. A stand-in started from one with `podman run -d` went quiet
+  when the unit ended. systemd stopped everything in the unit's cgroup,
+  `conmon` among it, so the container ran on with no log. Its stop failed,
+  "conmon exited prematurely, exit code could not be retrieved", and its
+  process outlived it, still holding its address when the stand-in was made
+  again. The unit is `KillMode=process` since, and a container started the
+  same way kept its `conmon` past the unit's end, then stopped and was
+  removed cleanly.
+- **Health checks.** Podman runs each container's health check as a unit
+  named for the container's ID, and a check that fails while its stack
+  starts fails that unit, so every start left the box's systemd degraded.
+  `up` now counts those units and names any other that failed.
+- **Each command**, in the gateway's box after §7bf, run by a script:
+  - `sync`: a file new to the tree went in with the rest, 436 files, and once
+    deleted from the tree it was removed from the box, 435 files and 1 gone.
+  - `snapshot gateway signin`: 620 MB, the box's committed image with its
+    volumes beside it. Started again, the box had Authentik ready after 36
+    seconds.
+  - The box broken: `.env` removed, and robin's account deleted from
+    Authentik, 8 rows with its links, group, sessions and authenticator.
+  - `restore gateway signin`: the account and `.env` back, and Authentik
+    ready after 84 seconds.
+  - `down`, then `up`: everything kept, and Authentik ready after 131
+    seconds. `ls` listed the stopped box and the snapshot. `up` noted that
+    the box keeps the network and images it was made with and runs a
+    snapshot's image.
+  - The LAN: `up standby` and `up renovate`, not isolated, made
+    `estate-sb-lan`, 192.168.0.0/24 with the router's 192.168.0.1 for its
+    gateway, and put the boxes at 192.168.0.3 and 192.168.0.24, the
+    fixtures' addresses, each with its default route through 192.168.0.1.
+    Each reached the other's SSH, which answered as OpenSSH 10.0. `rm`
+    removed both with their volumes and left the network for the next.
+- **The host tests on Podman.** `tests/sudo-rs.sh` and `tests/ssh.sh` now
+  start their Debian 13 container with Podman where Docker is absent. They
+  passed here, 81 cases of 81 and 102 of 102.
+- **`check`.** Its first run failed one check of the failover fixture's,
+  "net.ipv4.ip_nonlocal_bind is 0 and DNS_VIP is not on this host": the box
+  held the gateway's address, so the gateway's validate.sh took it for the
+  Pi and asked its kernel. The box now holds one of the documentation's
+  addresses, as CI's runner holds none of the hosts'. Then all eight runs
+  passed, as CI makes them, in 41 seconds: standby 21 OK, media 22, apps 19,
+  personal 19, renovate 17, gateway 112, gateway-failover 125 and gateway-pi
+  85, Quadlet's generator reading every unit of each.
+- Not run: a whole install of any host, the VMs' rootless stacks, the
+  services that need the internet in a box on the LAN or a box on a cgroup2
+  machine, where every limit applies.
+
+## 7bf. Sign in with Apple and with Google: what was run, 2026-12-02
+
+The owner asked to "add support for apple id and google sign in to authentik
+to streamline media signup". `sources.yaml` declares both, each on while
+`.env` holds all of its values, and an invitation's page offers a button for
+each. docs/01-install.md says how to set them up, under Sign in with Apple or
+Google, and §5 has the rows. Run in §7be's box on Authentik 2026.8.7, the
+tree's blueprints applied by
+`scripts/authentik-blueprints.sh`, with stand-ins for both providers, since
+the box has no internet and the providers no accounts for a test:
+- **The stand-ins.** One HTTPS server at 172.28.0.250 on `gw_edge`, with a
+  certificate from a CA made for the run, answered as `accounts.google.com`,
+  `oauth2.googleapis.com`, `www.googleapis.com` and `appleid.apple.com`. A
+  drop-in for each of Authentik's containers, for the test alone, gave those
+  names that address (`AddHost`) and its requests the CA
+  (`REQUESTS_CA_BUNDLE`). The server gave each provider's published
+  configuration and keys. It answered the exchange of a code with a signed
+  identity and Google's profile request with the profile. The test's client
+  stood in for the browser, coming back from each provider with the code its
+  page would have given. The server checked what Authentik sent. Google's
+  client ID and secret matched. Apple's client secret, which Authentik signs
+  itself, verified as ES256, by key `SBX0KEY001` of team `SBX0TEAM01` for the
+  Services ID, against the public half of a P-256 key given to `.env` on one
+  line, as docs/01-install.md gives it. The values reached the box's `.env`
+  through `up --env`, from files outside the tree.
+- **Found and fixed on the way.**
+  - The first apply of `enrollment.yaml` with the invitation moved to order
+    25 removed its old binding at order 10. With that gone, the worker's
+    apply of `sources.yaml`, which applies `enrollment.yaml` first, failed on
+    the removal: "RelatedObjectDoesNotExist: FlowStageBinding has no
+    policybindingmodel_ptr". For an absent entry that finds nothing,
+    Authentik builds an unsaved binding to delete
+    (`blueprints/v1/importer.py` at 2026.8.7). The exception escaped the
+    worker's task and left `sources.yaml`'s status unknown, so
+    `authentik-blueprints.sh` found Authentik matching. The entry is now
+    guarded by a `!Find` of the binding, and the script holds each
+    blueprint's last apply to having succeeded (§5's rows).
+  - With no provider set, Authentik refused `sources.yaml`'s entry for the
+    sign-in page's stage, "When no user fields are selected, at least one
+    source must be selected". It validates an entry whole, not merged with
+    the stage it updates (`stages/identification/api.py`), and the entry
+    named only the stage's sources. It now states upstream's user fields,
+    `email` and `username`, as `require-mfa.yaml` does.
+  - The refusal without an invitation suggested connecting Apple or Google
+    while neither was on. It now names only the providers that are on, and
+    says nothing of them while none is.
+- **Neither provider set.** The apply disabled Authentik's bootstrap
+  blueprint and matched. The sign-in page offered no button and the join
+  page no provider. Without an invitation the join page refused, "Joining
+  the household takes an invitation link.", and
+  `household-source-authentication`, opened directly, refused, "Flow does
+  not apply to current user." pat joined by password from `make invite`'s
+  link, enrolled an authenticator app as the second factor and was signed
+  in, in `jellyfin-users`. The same link again: "This invitation has been
+  used or has expired. Ask for a new one."
+- **Both set.** With the stand-ins' values in `.env` and the worker
+  restarted, the script found each provider set in `.env` and absent from
+  Authentik, and the sign-in page offering neither. It applied
+  `sources.yaml` and matched. `make invite` now added that the page offers
+  Sign in with Apple and Google, and the page showed "Continue with Apple"
+  and "Continue with Google" above "Or choose a username and password."
+  Then:
+  - alex joined by Google from that page: sent to `accounts.google.com` with
+    the scope `email profile` and Authentik's callback, then back to
+    `household-enrollment`, which asked only for a username and a name and
+    offered `alex.member` and "Alex Member" from Google's profile. With an
+    authenticator app enrolled, alex was signed in, in `jellyfin-users`.
+  - robin joined by Apple: sent to `appleid.apple.com` with `email name` and
+    `form_post`, then back to the same prompt, which offered neither a
+    username, the address being a relay at `privaterelay.appleid.com`, nor a
+    name, as Authentik never reads Apple's. The rest went as alex's.
+  - sam, holding pat's address at Google, with no invitation and then with
+    alex's spent one, was refused at the enrolment and given no session, the
+    first time with "Joining the household takes an invitation link." and
+    "Already a member? Sign in as usual, then connect Apple or Google from
+    your account's settings." Matching by Google's identifier, not the
+    address, kept sam out of pat's account.
+  - alex by Google and robin by Apple signed in again, each through
+    `household-source-authentication`, which asked for the authenticator
+    app's code and then signed them in. The sign-in page showed Apple's and
+    Google's buttons below its Log in button.
+  - Authentik then held three members, each in `users/household` and
+    `jellyfin-users`, with alex linked to Google and robin to Apple by the
+    providers' identifiers. No invitation was left, and each blueprint's last
+    apply had succeeded. alex's and robin's stored passwords were empty,
+    which Django counts usable and which matches nothing, an empty password
+    included.
+- **Both switched off.** With the values emptied and the worker restarted,
+  the script found each provider on in Authentik without its credentials in
+  `.env`, applied `sources.yaml` and matched. Both sources stayed, switched
+  off, with both links. The sign-in page offered no button and the
+  join page no provider. Its refusal without an invitation named neither.
+  Each provider's sign-in and callback answered 404, and nobody was signed
+  in. `make invite` no longer mentioned Apple or Google.
+- **Both on again.** With the values back, the script found each provider
+  switched off and the sign-in page offering neither, applied and matched.
+  alex by Google and robin by Apple signed in through the links kept, each
+  with the second factor.
+- **The pages**, in Playwright's Chromium from the box's network: the join
+  page's two buttons touched in the first screenshot, and a margin of 0.5rem
+  parts them since.
+- Not run: against Apple or Google themselves. The sign-in page's Apple
+  button runs a script it loads from Apple, so robin's return went through
+  Authentik's link for Apple, the one the join page offers. A browser's
+  handling of Apple's cross-site POST back to Authentik was not tried either.

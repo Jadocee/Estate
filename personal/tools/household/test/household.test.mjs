@@ -8,12 +8,12 @@
 // guards something is also made to fail here, on purpose.
 //
 //   npm test                                     the job from src/, with node
-//   HOUSEHOLD_TEST_IMAGE=personal-household:26.11.0 npm test
+//   HOUSEHOLD_TEST_IMAGE=personal-household:26.12.0 npm test
 //                                                the job in its built image
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -161,26 +161,30 @@ async function open(name) {
 }
 
 const parentOf = (rows, importedId) => rows.find((t) => t.imported_id === importedId);
-/** Waits for a write the API does not wait for itself (actualbudget/actual#9104). */
-async function until(landed) {
-  for (let i = 0; i < 100; i += 1) {
-    if (await landed()) return;
-    await sleep(100);
-  }
-  assert.fail('the edit never landed');
-}
 
 /**
  * Waits, if need be, for the server to allow the requests a step makes.
- * actual-server allows one address 500 requests a minute (26.11.0), and says
- * how many are left in every answer; the harness and the job run from
- * source are one address, and the steps above use most of a minute's.
+ * actual-server allows one address 500 requests a minute (26.12.0), and says
+ * how many are left in every answer. The harness and the job run from source
+ * are one address, and the steps above use most of a minute's. The job in its
+ * image shares the server's network namespace, so its requests come from that
+ * namespace's loopback, another address, asked from inside it: unwatched, it
+ * ran out of requests there on 2026-12-02, and three steps failed.
  */
 async function headroom(requests) {
   const r = await fetch(`${server.url}/health`);
   await r.arrayBuffer();
-  if (Number(r.headers.get('ratelimit-remaining')) < requests) await sleep((Number(r.headers.get('ratelimit-reset')) + 1) * 1000);
+  const counts = [[r.headers.get('ratelimit-remaining'), r.headers.get('ratelimit-reset')]];
+  if (IMAGE) counts.push(execFileSync(ENGINE, ['exec', server.name, 'node', '-e', ASK_LOOPBACK], { encoding: 'utf8' }).trim().split(' '));
+  const wait = Math.max(0, ...counts.filter(([left]) => Number(left) < requests).map(([, reset]) => Number(reset) + 1));
+  if (wait) await sleep(wait * 1000);
 }
+
+/** What headroom() runs inside the server's container: its loopback's count and reset, in seconds. */
+const ASK_LOOPBACK = `fetch('http://127.0.0.1:5006/health').then(async (a) => {
+  await a.arrayBuffer();
+  console.log(a.headers.get('ratelimit-remaining'), a.headers.get('ratelimit-reset'));
+});`;
 
 // No line the job prints may carry an amount or a merchant.
 const quiet = (out) => {
@@ -699,11 +703,11 @@ test('purchases categorised or tagged after their import: the edit runs no rule'
   await api.sync();
   b = await open(B);
   rows = await b.rows('B Everyday');
-  // The API's own edit, on a whole row, where its not waiting for its own
-  // write (#9104) costs only time.
+  // The API's own edit, on a whole row, which waits for its write from
+  // 26.11.0 (#9104).
   const b20 = parentOf(rows, 'b20').id;
   await api.updateTransaction(b20, { category: b.category('Dining out') });
-  await until(async () => (await b.rows('B Everyday')).find((t) => t.id === b20).category === b.category('Dining out'));
+  assert.equal((await b.rows('B Everyday')).find((t) => t.id === b20).category, b.category('Dining out'), 'landed before it answered');
   await b.batch({ updated: [{ id: parentOf(rows, 'b22').id, notes: 'birthday #Theirs' }] });
   await api.sync();
 
@@ -945,6 +949,36 @@ test('two budgets of one name are refused by name, and the job opens neither', a
   await lib.send('delete-budget', { id: twin[0].id, cloudFileId: twin[0].cloudFileId });
   r = await job(['balance']);
   assert.equal(r.code, 0, r.out);
+});
+
+// P4 in docs/06-household.md. Until 26.11.0 the API's edit of a split's line
+// replaced the line whole, losing its transfer, and until 26.12.0 its edit
+// and its deletion each answered before its write landed (#9104). The job
+// writes only through the batch the interface awaits all the same.
+test("the API's own edit and deletion of a split's line keep its transfer, and land before they answer", async () => {
+  await headroom(60);
+  const b = await open(A);
+  await b.import('A Everyday', [{ date: day(2), amount: -7000, payee_name: 'ALDI 0700', imported_id: 'a70', category: 'Groceries' }]);
+  const lines = async () => parentOf(await b.rows('A Everyday'), 'a70')?.subtransactions ?? [];
+  const shape = (s) => [s.id, s.amount, s.category, s.transfer_id, s.notes];
+  const [own, share] = await lines();
+  assert.deepEqual([own.amount, share.amount, !!share.transfer_id], [-4200, -2800, true], 'rule S split it');
+  const far = async () => (await b.rows('IOU Bob')).find((t) => t.id === share.transfer_id);
+  assert.ok(await far(), "the share's far side is in IOU Bob");
+
+  await api.updateTransaction(share.id, { notes: 'P4' });
+  assert.deepEqual((await lines()).map(shape), [shape(own), shape({ ...share, notes: 'P4' })], 'the line it named, and that field alone');
+  assert.ok(await far(), 'the transfer kept');
+  await api.updateTransaction(own.id, { category: b.category('Household') });
+  assert.deepEqual((await lines()).map(shape), [shape({ ...own, category: b.category('Household') }), shape({ ...share, notes: 'P4' })]);
+  assert.ok(await far(), 'the transfer kept');
+
+  await api.deleteTransaction(share.id);
+  assert.deepEqual((await lines()).map((s) => s.id), [own.id], 'the line gone before it answered');
+  assert.equal(await far(), undefined, 'and its far side with it');
+  await api.deleteTransaction(parentOf(await b.rows('A Everyday'), 'a70').id);
+  assert.equal(parentOf(await b.rows('A Everyday'), 'a70'), undefined);
+  await api.sync();
 });
 
 test('the model is still whole after all of it', async () => {

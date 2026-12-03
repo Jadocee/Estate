@@ -9,7 +9,7 @@ x-hardening: &hardening
 x-monica: &monica
   # Held at 4 (scripts/check-tags.sh, HELD): Docker Hub's 5.0 is the 5.0.0
   # beta upstream abandoned, with its sign-up bypass.
-  image: docker.io/library/monica:4.1.2-apache@sha256:fce559a809b3b19336b27f72d0713222beb7b955e99adcc8813cd85f070cbd38
+  image: docker.io/library/monica:4.1.2-apache@sha256:6e48cd8be4e2cf75008a267e80cdf782c9b1da45872e4c5a21cde84bcb06addf
   profiles: [people]
   # www-data. Its entrypoint chowns storage to www-data under set -e, which
   # fails as any other account, so the image's own account it is, and its
@@ -163,7 +163,7 @@ services:
     <<: *hardening
     # Held at 12.3 (scripts/check-tags.sh, HELD), the long-term line. 13 is a
     # rolling release.
-    image: docker.io/library/mariadb:12.3.4@sha256:7a6c5d2070f93bb2b233ca818e46dc5ae2f25dd655f794e5216e36dba2d114a3
+    image: docker.io/library/mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
     container_name: personal-monica-db
     profiles: [people]
     # As the stack's account, like the other trees, so the backup and a

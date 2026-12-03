@@ -10,7 +10,7 @@
 // is also made to fail here, on purpose.
 //
 //   npm test                                     both from src/, with node
-//   HOUSEHOLD_TEST_IMAGE=personal-household:26.11.0 npm test
+//   HOUSEHOLD_TEST_IMAGE=personal-household:26.12.0 npm test
 //                                                both in the built image
 
 import { after, before, test } from 'node:test';

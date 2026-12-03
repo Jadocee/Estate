@@ -4961,3 +4961,73 @@ model `COMPOSE_FILE` starts.
   album through soularr into Lidarr, a real provider and indexer, and
   Homarr's SABnzbd integration.
 
+- **Every pin at its newest release a ninth time, on 2026-12-02**, as the
+  owner asked, with the round of the gateway's docs/records.md, section 7bb:
+  Tdarr to 3.11.00, built that day, Unpackerr to 1.1.0, and Radarr 7.0.3
+  and Jellyfin 12.4 each rebuilt under its tag, as linuxserver's builds
+  ls329 and ls62. Read: Unpackerr's 163 commits, Tdarr's image against
+  3.10.00's, the rebuilds' packages, and each file cited here at both tags,
+  which hold (docs/decisions.md, rows 30, 31, 92 and 93), and every
+  citation here moved. Run, on a test host's Docker, removed afterwards,
+  each with the stack's flags:
+  - Tdarr 3.11.00 as built here, in 89 seconds: the build's own checks
+    passed, and its page asks `/monaco/vs` and no jsDelivr. Its first nine
+    of 16 layers are 3.10.00's, a base built on 2026-11-12 and under every
+    release since 3.08.00, which carries jellyfin-ffmpeg8 8.1.2 where
+    3.03.00's carried jellyfin-ffmpeg7 7.1.4, a change docs/decisions.md,
+    row 30, missed at 3.08.00 and now records. Run from empty, it refused
+    anonymous API calls with 401, took the key, registered the internal node
+    and reported its Rust server `good` at 3.11.00. It logged 3.10.00's
+    five errors and six more, each from this test host: its key and
+    version checks at start refused the proxy's certificate, and its
+    encoder check wanted a plugin the updater could not fetch.
+  - Unpackerr 1.1.0 drops the general `delete_delay`, which this file never
+    set, a Starr app's own staying 5 minutes, and adds Syncthing's folders
+    and a hook's `gate`, neither used here. It leaves `.img` packed in watch
+    folders alone, turns MPTCP off on its listeners, declares 5656 in its
+    image and moves xtractr from v0.8.0 to v0.10.0. `password.go` and
+    `webserver.go` are 1.0.1's, and `historyfile.go` still writes nothing
+    while `keep_history` is 0. On the rendered file, against stand-ins for
+    Sonarr and Radarr each holding one finished download: both were
+    extracted within 15 seconds, under `UMASK` 002 at 664 and 775 and under
+    022 at 644 and 755, every file `PUID`'s. Unpackerr ran as `PUID` with
+    no capability and `no_new_privs`, listened on nothing, wrote nothing in
+    `/config`, asked the stand-ins only for their queues with the right key,
+    logged no error and stopped with exit 0.
+  - Unpackerr refuses a Starr app's archive that would unpack to more than
+    7.5 times its size, a cap no setting changes for them
+    (`pkg/unpackerr/start.go` and `handlers.go` at 1.0.1 and 1.1.0 alike),
+    where `max_ratio` is a watch folder's alone. The test's first archives,
+    of text packed some 50 to 1, were refused, and archives of random data,
+    which pack as video does, were not.
+  - Radarr 7.0.3.10918's new build on Alpine 3.24.4 and .NET 10.0.15, its
+    OpenSSL at 3.5.9-r1, libxml2 at 2.13.9-r5, shadow at 4.20.4-r0 and zstd
+    at 1.6.0-r1, from an empty `/config` with the stack's capabilities,
+    account and Forms authentication: `/ping` answered in 15 seconds, 401
+    without the key and with a wrong one, 200 with it, a browser's `/` sent
+    to `/login`, and an XHR without a session answered 401. It logged
+    errors only for its own server, whose certificate this test host's
+    proxy replaces.
+  - Jellyfin 12.4's new build, its libexpat, SQLite library and tzdata
+    moved, the last to 2026f, and jellyfin-ffmpeg8 8.1.3 kept with its
+    chromaprint muxer, from an empty `/config`: healthy in 8 seconds by the
+    stack's check, its 61 migrations applied, run as `PUID`, every file
+    under `/config` `PUID`'s, and no error.
+  Not run: on this VM, its card or its disks, Tdarr's transcodes, and
+  Unpackerr against the real Starr apps.
+
+- **The copy off the VM against S3, on 2026-12-02**, against SeaweedFS 4.56's
+  S3 gateway with versioning on, as the gateway's docs/records.md, section
+  7bc, records it, with rclone 1.60.1 and age 1.1.1 as Debian 13 ships them
+  and this VM's push and `../tools/offbox-verify.sh` from the tree. The scope
+  docs/01-proxmox.md, section 4, gave had every upload refused: rclone 1.60.1
+  sends an ACL with each, `private` when none is set, which needs
+  `s3:PutObjectAcl`, and reads each upload's head back by the version it
+  returned, which needs `s3:GetObjectVersion`. The push now passes
+  `--s3-acl bucket-owner-full-control`, and the page grants both,
+  `s3:PutObjectAcl` for that ACL alone. Under that scope, a 12 MB archive
+  went in three parts of 5 MiB and the push exited 0, its probe's delete
+  refused. A second run with nothing new probed again, exit 0, the read-back
+  passed, and the copy, fetched with the key and decrypted, was the archive
+  byte for byte. Under a key that could delete, `--force` pushed and then
+  failed, exit 1. Not run: on this VM, or against B2 or AWS itself.

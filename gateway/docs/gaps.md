@@ -698,40 +698,47 @@ docs/records.md. The rest are AGENTS.md's.
     passed again, over 2.5.11's data and from empty (§7ae).~~ **Closed by
     decision**: see §5, the row on the scripts that drive Authentik's and Uptime
     Kuma's internals.
-27. **Partly closed: Squid's entrypoint repeats the end of its logs when
-    Pebble restarts Squid.** The
-    rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into Pebble with
-    `tail --follow=name --retry` on `access.log`, `error.log`, `store.log` and
-    `cache.log`, and `tail` begins with the last ten lines of each. Every start
-    of the container, a restart of its unit, a host reboot and Pebble's
-    restart of a failed Squid among them, therefore puts up to ten access-log
-    and ten `cache.log` lines into Dozzle and the archive again. The lines
-    Squid writes while it stops reach Docker only through that repeat
+27. ~~**Squid's entrypoint repeats the end of its logs when Pebble restarts
+    Squid.** The rock's `/usr/local/bin/entrypoint.sh` brings Squid's logs into
+    Pebble with `tail --follow=name --retry` on `access.log`, `error.log`,
+    `store.log` and `cache.log`, and `tail` begins with the last ten lines of
+    each. Every start of the container, a restart of its unit, a host reboot and
+    Pebble's restart of a failed Squid among them, therefore puts up to ten
+    access-log and ten `cache.log` lines into Dozzle and the archive again. The
+    lines Squid writes while it stops reach Docker only through that repeat
     (observed). A recreated container, as `make render` and an image update
     make, starts with empty logs, because `/var/log/squid` is not a volume.
     `container_stream` files a repeated line by its own stamp (§5). One older
     than `LOG_RETENTION_DAYS`, as after Squid has been idle or stopped that
     long, therefore recreates the day directory `gateway-log-prune` removed,
-    holding only repeated lines. The prune goes by a directory's mtime, which
-    is then the repeat's, so it keeps that directory another
-    `LOG_RETENTION_DAYS` (observed). A line without a stamp keeps the time of
-    the repeat, so a start after midnight files it under the new day, marked
-    `gw_time_from: docker`: an indented continuation, the resource summary
-    Squid writes when it stops (`PrintRusage`, `src/tools.cc` L328-L342 at
-    `SQUID_7_2`), and a `cache.log` line stamped in the hour repeated when
-    daylight saving ends. `error.log` is written by nothing at that tag, and
-    `store.log` only with `cache_store_log`, which defaults to `none`, so their
-    tails stay silent. Ending the repeat means replacing the image's
-    entrypoint, and a `tail` started at the end would lose the stopping lines
-    instead. Pruning by the day a directory names, not its mtime, would remove
-    a recreated one at the next run. None of these is done. Under Podman each
-    start of the unit is a new container: Quadlet runs it with `--replace
-    --rm` and its stop removes it (Podman 5.4.2's generator, read on
-    2026-11-30), so a restart of the unit and a host reboot begin with empty
-    logs and repeat nothing. Only Pebble's restart of a failed Squid, inside a
-    container still running, repeats its tails. The lines Squid writes as it
-    stops are no longer repeated at the next start, as the container is gone,
-    and whether its `tail` passes them on before it ends was not run.
+    holding only repeated lines. The prune goes by a directory's mtime, which is
+    then the repeat's, so it keeps that directory another `LOG_RETENTION_DAYS`
+    (observed). A line without a stamp keeps the time of the repeat, so a start
+    after midnight files it under the new day, marked `gw_time_from: docker`: an
+    indented continuation, the resource summary Squid writes when it stops
+    (`PrintRusage`, `src/tools.cc` L328-L342 at `SQUID_7_2`), and a `cache.log`
+    line stamped in the hour repeated when daylight saving ends. `error.log` is
+    written by nothing at that tag, and `store.log` only with `cache_store_log`,
+    which defaults to `none`, so their tails stay silent. Ending the repeat
+    means replacing the image's entrypoint, and a `tail` started at the end
+    would lose the stopping lines instead. Pruning by the day a directory names,
+    not its mtime, would remove a recreated one at the next run. None of these
+    is done. Under Podman each start of the unit is a new container: Quadlet
+    runs it with `--replace --rm` and its stop removes it (Podman 5.4.2's
+    generator, read on 2026-11-30), so a restart of the unit and a host reboot
+    begin with empty logs and repeat nothing. Only Pebble's restart of a failed
+    Squid, inside a container still running, repeats its tails. The lines Squid
+    writes as it stops are no longer repeated at the next start, as the
+    container is gone, and whether its `tail` passes them on before it ends was
+    not run.~~ **Done** on 2026-12-02: Squid writes `cache.log` and its access
+    log to stderr, which Pebble passes on as each line is written, and keeps a
+    copy of the access log for `cache-report.sh` under a name no tail follows,
+    so the tails have nothing to repeat, and the lines Squid writes as it stops
+    reach the log (§5, the row on Squid's logs). Run, those lines were what this
+    item had left: as the gateway ran Squid, Pebble's stop ended the tails
+    before Squid wrote them, so under Podman they were lost. The prune goes by
+    the day a directory names, so a day a repeat recreated goes at the next run
+    (`log-prune.sh`). Both run on 2026-12-02 (§7bc).
 28. ~~**Homarr's sign-out ends Homarr's session and the outpost's, not
     Authentik's.** media/ sends it to
     `https://mediahub.${DOMAIN}/outpost.goauthentik.io/sign_out`, which ends the
@@ -843,7 +850,7 @@ docs/records.md. The rest are AGENTS.md's.
     archive, run on Traefik v3.8.0 (§7ao). A signed-out request's URL is logged
     once on `authentik-outpost` and in the OAuth state on `auth.${DOMAIN}`, and
     blanked off-box from 2026-11-30, as the SearXNG row says.
-35. **The personal VM's Authentik side was never applied to Authentik.**
+35. ~~**The personal VM's Authentik side was never applied to Authentik.**
     Authentik's image could not be pulled where this was built, so the group
     `personal`, the twelve forward-auth providers, the four clients,
     `Personal email` and `Wallos household account` were checked by
@@ -854,14 +861,25 @@ docs/records.md. The rest are AGENTS.md's.
     the live read that now lists `personal`. Nametag's client, from 2026-12-02,
     is the same: the conditions that skip it with an empty secret were read in
     2026.8.7's source and judged by `authentik-blueprints.sh`, never applied.
-    The first `make reload` on the Pi
-    is therefore the first apply: run `make smoke` after it. Four things stay by
-    hand and are named in PLAN.md §0, step 12. One is deleting the orphan
-    `Apps VM` provider, which serves nothing once the outpost list is replaced,
-    and another adding the couple to `personal`. The third is setting
-    `email_verified: true` on each partner's account once their address is known
-    to be theirs, without which Wallos signs nobody in. The fourth is the
-    router's reservation and pool exclusion for `${VM_PERSONAL_HOST}`.
+    The first `make reload` on the Pi is therefore the first apply: run
+    `make smoke` after it. Four things stay by hand and are named in PLAN.md §0,
+    step 12. One is deleting the orphan `Apps VM` provider, which serves nothing
+    once the outpost list is replaced, and another adding the couple to
+    `personal`. The third is setting `email_verified: true` on each partner's
+    account once their address is known to be theirs, without which Wallos signs
+    nobody in. The fourth is the router's reservation and pool exclusion for
+    `${VM_PERSONAL_HOST}`.~~ **Done** on 2026-12-02. Applied whole, if not read
+    back, on 2026-12-01 (§7as). Then, from empty, the pinned Authentik 2026.8.7
+    with the committed blueprints and the fixture's `.env` applied all three,
+    and every entry of the personal VM's block was read back: the group, its 13
+    applications each bound to `personal`, the 8 forward-auth providers each
+    served by the outpost, the 5 clients confidential with the code grant alone
+    and `Personal email`, Wallos's with its own mapping, and `actual-bot`
+    deactivated. Both expressions ran, for two members of `personal` and an
+    account outside it, through Authentik's test of a mapping. With Nametag's
+    secret emptied the file applied, in place and from empty, and from empty its
+    client and application alone were absent (§7bc). The four steps by hand stay
+    in PLAN.md §0, step 12.
 36. ~~**Some of the apps VM's utilities meet the gateway's headers and lose a
     feature.** `security-headers` sends `X-Frame-Options: DENY` on every route,
     replacing an app's own `SAMEORIGIN`, and IT-Tools' visual subnet calculator
@@ -923,7 +941,7 @@ docs/records.md. The rest are AGENTS.md's.
     Both were set on 2026-10-17, once a run of v3.7.14 on this repository's
     rendered configuration showed the 418s and a redirect logged with them, and
     no ping, Docker's health checks included (§7e).
-39. **A forward of 53 put on the router by mistake would make AdGuard an
+39. ~~**A forward of 53 put on the router by mistake would make AdGuard an
     open resolver.** `gateway.nft`'s drop of a source outside `lan_nets`
     arriving on `LAN_IF` covers the bridges' 80 and 443 alone, against a
     forward put back by mistake. AdGuard's 53 is published on `PI_LAN_IP` the
@@ -935,7 +953,13 @@ docs/records.md. The rest are AGENTS.md's.
     working with no change on the Pi while `IOT_SUBNET` is unset. A narrower
     rule, refusing 53 from a source that is not private, would close it and
     keep that working. It is a new rule, wanting its own packet walk in a
-    namespace and docs/09-iot.md beside it.
+    namespace and docs/09-iot.md beside it.~~ **Done** on
+    2026-12-02: the narrower rule, refusing 53 on `LAN_IF` from every
+    source outside 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16, below the
+    drop of callers outside `lan_nets` to Traefik and above the bridges'
+    accept (§5, the row on AdGuard's 53). `validate.sh` walks it both ways,
+    and in scratch namespaces the LAN and a routed segment were answered
+    and the internet and CGNAT's range refused (§7bc).
 40. ~~**The media VM's environment sits in Dozzle's memory.** Its agent sends
     every container's environment to Dozzle as inspect returns it, values
     included: the \*arrs' keys, qBittorrent's password, the databases'
@@ -1011,15 +1035,17 @@ docs/records.md. The rest are AGENTS.md's.
     is measured on its host), though every service has a PID limit since
     2026-11-16 (§7ac). wg-easy keeps the engine's default set in the host's
     namespace, `NET_ADMIN` and `NET_RAW` added since Podman's leaves `NET_RAW`
-    out, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata
-    2.2.0 and protobufjs 7.2.6 carry code-execution CVEs on input only its
-    declared monitors give, though since 2.5.12 jsonata runs in a sandbox of its
-    own (finding 5, §7ae). Its capability finding is closed (§5, the `NET_RAW`
-    row, §7ab). The page gives each one's options. The audit of 2026-11-21
-    (../docs/security-audit-2026-11-21.md, finding 7) found each as it was, and
-    added nothing this Pi holds open but CrowdSec v1.8.2's `x/net/html`, a
-    denial of service at worst, which its next release brings up (its finding 6,
-    §7aj).
+    out, waiting for a run on the Pi (finding 8). Uptime Kuma's jsonata 2.2.0
+    and protobufjs 7.2.6 carry code-execution CVEs on input only its declared
+    monitors give, though since 2.5.12 jsonata runs in a sandbox of its own
+    (finding 5, §7ae). 2.5.13, the pin since 2026-12-02, bundles the same two
+    and node-tar 6.2.1, by its `package-lock.json`, and the image built here
+    changes only the page's files. Its capability finding is closed (§5, the
+    `NET_RAW` row, §7ab). The page gives each one's options. The audit of
+    2026-11-21 (../docs/security-audit-2026-11-21.md, finding 7) found each as
+    it was, and added nothing this Pi holds open but CrowdSec v1.8.2's
+    `x/net/html`, a denial of service at worst, which its next release brings up
+    (its finding 6, §7aj).
 45. **sudo-rs has not yet run on a host.** `tools/sudo-rs.sh` passed its 81
     checks in a Debian 13 container (`tests/sudo-rs.sh`, §7al), but has not
     run on a Pi, on Raspberry Pi OS, or on a VM under systemd and over SSH.
@@ -1126,3 +1152,19 @@ docs/records.md. The rest are AGENTS.md's.
     from the LAN through the Pi's certificate and the outpost. Signing in by
     a passkey once on the Pi is the proof of the first, and opening
     qbit.<domain> after it of the second.
+50. **Sign-in by Apple and by Google has not run against either provider**
+    (2026-12-02). It ran on Authentik 2026.8.7 in the sandbox (the estate's
+    docs/sandbox.md), with one stand-in server for both providers, which
+    Authentik's containers reached at the providers' own host names: a join
+    by each from an invitation's page, the refusals without an invitation
+    and with a spent one, each member's return with the second factor, then
+    both switched off and on again (docs/records.md, §7bf). Not run: Apple
+    and Google themselves, so neither the set-up at each that
+    docs/01-install.md gives nor what each really sends back. The sign-in
+    page's Apple button runs a script it loads from Apple, which has not run
+    either. Nor has a browser posted Apple's answer back to Authentik: Apple
+    sends it as a form from its own site, and that request carries
+    Authentik's session only as the browser's rules for cross-site cookies
+    allow. The first member to join by each provider in a browser on the
+    LAN, then sign in by it from the sign-in page, is the proof of all
+    three.

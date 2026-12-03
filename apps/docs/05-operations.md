@@ -51,7 +51,11 @@ worker, until it reloads. After a changedetection.io move, send a test
 notification from its Settings, Notifications: a release of apprise, which
 sends them, can refuse a notification URL the one before took, as 2.0 does
 a setting it does not know (AGENTS.md section 5), and changedetection.io
-counts any warning apprise logs as a failed notification.
+counts any warning apprise logs as a failed notification. From 0.71.1 a
+sign-in lasts only while the password it was made under is set, so the
+move to it, and any later change of password, signs every member out,
+and a notification that fails is tried again over two hours, then kept
+15 days among its failed notifications for a retry.
 
 An image a pin moved away from stays on the disk, and ConvertX's alone is
 5.6 GB. Once `make smoke` passes, with the stack up,

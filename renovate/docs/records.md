@@ -207,3 +207,24 @@ references to section 8 read here. New records go at the end.
 10. **A clean install, on 2026-12-01**: `make purge` and `make reinstall`,
     by `../tools/reinstall.sh`, which the personal VM's record says was run
     for that VM, rootless as this one is. Not run: on this VM's stack.
+
+11. **Run on 2026-12-02**, with the round of the gateway's docs/records.md,
+    section 7bb: Renovate moved from 45.4.0 to 45.12.1, built on
+    2026-12-02. Read: its 58 commits. On GitHub, the platform this VM uses,
+    a pull request Renovate closed and cannot reopen is now made afresh from
+    the new commit, which it pushes back first, where the branch was left at
+    the old request's head. Lock file maintenance, off here, skips package
+    files without lock files, and the local platform passes its environment
+    to `git ls-files`. GitHub Actions' ratchet comments and npm's nested
+    overrides, neither used here, are fixed. Renovate's base image moved
+    from 14.2.0 to 14.6.2, Node from 26.13.1 to 26.14.0 and cronstrue from
+    3.43.0 to 3.50.0. The rest add to or fix managers, platforms and presets
+    this configuration does not use. The seven files cited here are byte for
+    byte 45.3.0's, so their lines hold, and every citation moved. Run on a
+    test host's Docker under `compose.yaml`'s hardening: 45.12.1 validated
+    `renovate.json5` strictly, as a global and as a repository
+    configuration, and its lookup of this tree after the round's moves said
+    "No config migration necessary", exit 0 after 48 seconds, 659 MiB and
+    14 processes at most, 88 pins read and 5 updates proposed, each a
+    Postgres 19 major the estate holds back. Not run: on this VM, or
+    against GitHub.
