@@ -2364,6 +2364,51 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# The household's brand, as Authentik serves it. look.yaml names the logo, the
+# icon and the reef by their addresses under /static/dist/, which reach the
+# files only through the server's mount of config/static/authentik/brand
+# (stacks/identity.yaml). Without it every page shows a broken logo and no
+# reef, and the comparison above, which reads the brand's fields, cannot tell.
+# So each file is fetched from the server as a visitor's browser fetches it,
+# and compared with the file here, with the type a browser draws it by.
+# ---------------------------------------------------------------------------
+brand_body="$(mktemp)"
+if ! need curl || ! need sha256sum; then
+  skip "whether Authentik serves the household's brand: curl or sha256sum is not installed"
+elif [[ -z "${ak_ip}" ]]; then
+  skip "whether Authentik serves the household's brand: gw-authentik-server has no gw_edge address"
+else
+  misserved=""; files=0
+  for file in "${ROOT}"/config/static/authentik/brand/*; do
+    [[ -f "${file}" ]] || continue
+    files=$((files + 1))
+    name="${file##*/}"
+    case "${name}" in
+      *.svg) want_type="image/svg+xml" ;;
+      *.png) want_type="image/png" ;;
+      *)     want_type="a type validate.sh refuses" ;;
+    esac
+    got="$(curl -sS --max-time 8 -o "${brand_body}" -w '%{http_code} %{content_type}' \
+             "http://${ak_ip}:9000/static/dist/assets/purplecoral/${name}" 2>/dev/null)"
+    if [[ "${got%% *}" != 200 ]]; then
+      misserved+="${name} (${got%% *}) "
+    elif [[ "${got#* }" != "${want_type}"* ]]; then
+      misserved+="${name} (served as ${got#* }) "
+    elif [[ "$(sha256sum < "${brand_body}")" != "$(sha256sum < "${file}")" ]]; then
+      misserved+="${name} (not the file here) "
+    fi
+  done
+  if (( files == 0 )); then
+    bad "config/static/authentik/brand holds no files, so Authentik's pages show no logo"
+  elif [[ -n "${misserved}" ]]; then
+    bad "Authentik does not serve the household's brand as config/static/authentik/brand holds it: ${misserved% }. Check authentik-server's mount of it in stacks/identity.yaml"
+  else
+    pass "Authentik serves all ${files} files of the household's brand as config/static/authentik/brand holds them"
+  fi
+fi
+rm -f "${brand_body}"
+
+# ---------------------------------------------------------------------------
 # Uptime Kuma, live: the one thing watching between these runs, and so the one
 # whose drift goes unseen longest. What it holds is compared with
 # config/templates/uptime-kuma. What its monitors report now is a note, not a

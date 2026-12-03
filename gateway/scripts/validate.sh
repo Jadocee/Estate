@@ -5443,21 +5443,35 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# The household's look on Authentik's pages, look.css, which look.yaml gives
-# the default brand. Authentik puts a brand's styles in the head of every
-# page it draws, escaped as a script's JSON is, which breaks a rule holding an
-# angle bracket or an ampersand, and adopts them into every component's
-# shadow root, the admin and user interfaces' too. So every rule must name a
-# flow's own elements, those that set the palette's custom properties aside,
-# and a flow card's title is restyled only through properties a flow's stage
-# sets. Every visitor's browser would fetch an address the styles named, so
-# they name none: CSS decodes a backslash escape anywhere outside a string,
-# where it could spell url(, so one is refused there.
+# The household's look on Authentik's pages. look.yaml gives the default brand
+# PurpleCoral's name, logo, icon and reef, the user interface's settings and
+# look.css, and retitles the sign-in flow. Authentik puts a brand's styles in
+# the head of every page it draws, escaped as a script's JSON is, which breaks a
+# rule holding an angle bracket or an ampersand, and adopts them into every
+# component's shadow root, the admin interface's too. So every rule must name a
+# flow's own elements or the user interface's, by its root element or a shadow
+# root only it draws, those that set the palette's custom properties aside, and
+# a flow card's title is restyled only through properties a flow's stage sets.
+# Every visitor's browser would fetch an address the styles named, so they name
+# none: CSS decodes a backslash escape anywhere outside a string, where it could
+# spell url(, so one is refused there. The files look.yaml names are
+# config/static/authentik/brand, which the server serves to anyone at
+# /static/dist/assets/purplecoral/. So each there must be one look.yaml names,
+# and an SVG of shapes alone, since a script in one opened at its own address
+# would run as Authentik, or a PNG. Authentik leaves %(theme)s as it stands in
+# the address a flow's page names in its head (flows/views/interface.py at
+# 2026.8.7), so the reef is one file for both themes. The icon is the one the
+# status page wears. The settings are those the user interface reads
+# (web/src/common/ui/config.ts at 2026.8.7), where a typo is ignored without a
+# word, and each application access.yaml lets the library show wears a Font
+# Awesome icon in place of its initial.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! look="$(python3 - config/static/authentik/blueprints/look.css config/static/authentik/blueprints/look.yaml \
-                 stacks/identity.yaml 2>&1 <<'LOOKPY'
-import re, sys, yaml
+                 stacks/identity.yaml config/static/authentik/brand config/static/authentik/blueprints/access.yaml \
+                 config/static/uptime-kuma/purplecoral-icon.png 2>&1 <<'LOOKPY'
+import os, re, struct, sys, yaml
+import xml.etree.ElementTree as ET
 
 class Loader(yaml.SafeLoader):
     pass
@@ -5469,23 +5483,192 @@ def tagged(loader, suffix, node):
 
 Loader.add_multi_constructor("!", tagged)
 problems = []
+css_path, look_path, stack_path, brand_dir, access_path, icon_path = sys.argv[1:7]
 try:
-    text = open(sys.argv[1], encoding="utf-8").read()
-    doc = yaml.load(open(sys.argv[2], encoding="utf-8"), Loader=Loader) or {}
+    text = open(css_path, encoding="utf-8").read()
+    doc = yaml.load(open(look_path, encoding="utf-8"), Loader=Loader) or {}
+    access = yaml.load(open(access_path, encoding="utf-8"), Loader=Loader) or {}
+    services = (yaml.safe_load(open(stack_path)) or {}).get("services") or {}
+    held = {n: open(os.path.join(brand_dir, n), "rb").read() for n in sorted(os.listdir(brand_dir))}
+    icon = open(icon_path, "rb").read()
 except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
     sys.exit(print("FAIL the look cannot be read: %s" % exc))
 
+# What look.yaml declares, and the files it names.
+PREFIX = "/static/dist/assets/purplecoral/"
+FIELDS = ("branding_title", "branding_logo", "branding_favicon", "branding_default_flow_background",
+          "branding_custom_css", "attributes")
+named = {}
+
+def brand_file(what, value, themed=False):
+    if not isinstance(value, str) or not value.startswith(PREFIX):
+        problems.append("look.yaml's %s is %r, not a file in config/static/authentik/brand by its address under "
+                        "%s" % (what, value, PREFIX))
+        return
+    name = value[len(PREFIX):]
+    if "%(theme)s" in name and not themed:
+        problems.append("look.yaml's %s names %s, one file for each theme, but Authentik names it as it stands "
+                        "in the head of a flow's page, which would ask for that name itself" % (what, name))
+        return
+    for one in sorted({name.replace("%(theme)s", t) for t in ("light", "dark")}):
+        if one not in held:
+            problems.append("look.yaml's %s names %s, which config/static/authentik/brand does not hold" % (what, one))
+        named.setdefault(one, what)
+
+def addresses(what, value):
+    if not isinstance(value, str):
+        problems.append("look.yaml's %s is %r, not a list of CSS declarations" % (what, value))
+        return
+    bare = re.sub(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", '""', value)
+    if "\\" in bare or re.search(r"(?i)src\(|image\(|image-set\(|@import", bare):
+        problems.append("look.yaml's %s names an address otherwise than by url(\"%s...\")" % (what, PREFIX))
+    for found in re.findall(r"""(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)""", value):
+        brand_file(what, "".join(found))
+    if len(re.findall(r"(?i)url\(", value)) != len(re.findall(r"""(?i)url\(\s*(?:"[^"]*"|'[^']*'|[^)'"\s]*)\s*\)""",
+                                                              value)):
+        problems.append("look.yaml's %s holds a url( this check cannot read" % what)
+
 entries = doc.get("entries") or []
 brand = [e for e in entries if isinstance(e, dict) and e.get("model") == "authentik_brands.brand"]
-css = ((brand[0].get("attrs") or {}).get("branding_custom_css") if len(brand) == 1 else None)
-if len(entries) != 1 or len(brand) != 1 or brand[0].get("identifiers") != {"default": True} \
-        or css != ("File", "/blueprints/custom/look.css"):
+flows = [e for e in entries if isinstance(e, dict) and e.get("model") == "authentik_flows.flow"]
+attrs = (brand[0].get("attrs") or {}) if len(brand) == 1 else {}
+if len(brand) != 1 or brand[0].get("identifiers") != {"default": True} \
+        or attrs.get("branding_custom_css") != ("File", "/blueprints/custom/look.css"):
     problems.append("look.yaml does not give the default brand look.css alone, by !File /blueprints/custom/look.css")
-worker = ((yaml.safe_load(open(sys.argv[3])) or {}).get("services") or {}).get("authentik-worker") or {}
+if len(brand) + len(flows) != len(entries):
+    problems.append("look.yaml declares what is neither the brand nor a flow's title, layout or background")
+for key in sorted(set(attrs) - set(FIELDS)):
+    problems.append("look.yaml gives the brand its %s, which is not its look" % key)
+if not isinstance(attrs.get("branding_title"), str) or not attrs["branding_title"].strip():
+    problems.append("look.yaml gives the brand no title, so the pages and authenticator apps say authentik")
+brand_file("branding_logo", attrs.get("branding_logo"), themed=True)
+brand_file("branding_favicon", attrs.get("branding_favicon"), themed=True)
+brand_file("branding_default_flow_background", attrs.get("branding_default_flow_background"))
+
+# The user interface's settings, as it reads them.
+SETTINGS = {"enabledFeatures": ("apiDrawer", "notificationDrawer", "settings", "applicationEdit", "search",
+                                "requests", "agents"),
+            "navbar": ("userDisplay",), "theme": ("base", "background", "cardBackground"),
+            "pagination": ("perPage",), "layout": ("type",), "locale": None, "defaults": ("userPath",)}
+CHOICES = {("navbar", "userDisplay"): ("username", "name", "email", "none"),
+           ("theme", "base"): ("automatic", "light", "dark"), ("layout", "type"): ("row", "2-column", "3-column")}
+extra = attrs.get("attributes") or {}
+settings = extra.get("settings") if isinstance(extra, dict) else None
+if not isinstance(extra, dict) or set(extra) - {"settings"} or not isinstance(settings, dict):
+    problems.append("look.yaml gives the brand attributes other than the user interface's settings")
+    settings = {}
+for group, value in sorted(settings.items()):
+    if group not in SETTINGS:
+        problems.append("look.yaml's settings name %s, which the user interface does not read" % group)
+    elif SETTINGS[group] is None:
+        if not isinstance(value, str):
+            problems.append("look.yaml's settings give %s as %r, not a string" % (group, value))
+    elif not isinstance(value, dict):
+        problems.append("look.yaml's settings give %s as %r, not a map" % (group, value))
+    else:
+        for key, setting in sorted(value.items()):
+            what = "%s.%s" % (group, key)
+            if key not in SETTINGS[group]:
+                problems.append("look.yaml's settings name %s, which the user interface does not read" % what)
+            elif group == "enabledFeatures" and not isinstance(setting, bool):
+                problems.append("look.yaml's settings give %s as %r, not true or false" % (what, setting))
+            elif (group, key) in CHOICES and setting not in CHOICES[(group, key)]:
+                problems.append("look.yaml's settings give %s as %r, not one of %s"
+                                % (what, setting, ", ".join(CHOICES[(group, key)])))
+            elif group == "theme" and key in ("background", "cardBackground"):
+                addresses("settings' %s" % what, setting)
+
+# What it sets on a flow: only on one that exists, which upstream's blueprint
+# makes, or an apply before that one makes a flow with nothing else in it.
+LAYOUTS = ("stacked", "content_left", "content_right", "sidebar_left", "sidebar_right")
+for e in flows:
+    ident, flow = e.get("identifiers") or {}, e.get("attrs") or {}
+    slug = ident.get("slug")
+    if set(ident) != {"slug"} or e.get("conditions") != [("Find", ["authentik_flows.flow", ["slug", slug]])]:
+        problems.append("look.yaml's entry for the flow %s does not name it by its slug alone, on the condition "
+                        "that it exists" % slug)
+    for key in sorted(set(flow) - {"title", "layout", "background"}):
+        problems.append("look.yaml sets the %s of the flow %s, which is not its look" % (key, slug))
+    if "title" in flow and (not isinstance(flow["title"], str) or not flow["title"].strip()):
+        problems.append("look.yaml gives the flow %s no title" % slug)
+    if "layout" in flow and flow["layout"] not in LAYOUTS:
+        problems.append("look.yaml gives the flow %s the layout %r, not one of %s"
+                        % (slug, flow["layout"], ", ".join(LAYOUTS)))
+    if "background" in flow:
+        brand_file("background of the flow %s" % slug, flow["background"])
+
+# The mounts: look.css where the worker reads it, the brand where the server
+# serves it.
+worker = services.get("authentik-worker") or {}
 if not any(str(v).split(":")[:2] == ["../config/static/authentik/blueprints", "/blueprints/custom"]
            for v in worker.get("volumes") or []):
     problems.append("authentik-worker does not mount config/static/authentik/blueprints at /blueprints/custom, "
                     "where look.yaml reads look.css")
+server = services.get("authentik-server") or {}
+if "../config/static/authentik/brand:/web/dist/assets/purplecoral:ro" not in [str(v) for v in
+                                                                             server.get("volumes") or []]:
+    problems.append("authentik-server does not mount config/static/authentik/brand read-only at "
+                    "/web/dist/assets/purplecoral, where it serves the files look.yaml names")
+
+# The files, served to anyone who asks.
+SVG = "{http://www.w3.org/2000/svg}"
+ELEMENTS = {"svg", "title", "desc", "defs", "g", "path", "use", "rect", "circle", "ellipse", "linearGradient",
+            "radialGradient", "stop", "filter", "feGaussianBlur"}
+ATTRIBUTES = {"viewBox", "preserveAspectRatio", "role", "aria-labelledby", "aria-hidden", "id", "d", "fill",
+              "fill-rule", "fill-opacity", "opacity", "transform", "filter", "href", "x", "y", "width", "height", "cx",
+              "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "gradientUnits", "gradientTransform", "offset",
+              "stop-color", "stop-opacity", "stdDeviation", "stroke", "stroke-width", "stroke-opacity"}
+for name, data in held.items():
+    where = "config/static/authentik/brand/" + name
+    if name not in named:
+        problems.append("%s is served to anyone who asks, and look.yaml does not name it" % where)
+    if name.endswith(".svg"):
+        if re.search(rb"(?i)<!DOCTYPE|<!ENTITY|<\?xml-stylesheet", data):
+            problems.append("%s declares a document type, an entity or a stylesheet" % where)
+            continue
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError as exc:
+            problems.append("%s cannot be read as SVG: %s" % (where, exc))
+            continue
+        if root.tag != SVG + "svg":
+            problems.append("%s is not an SVG" % where)
+        for el in root.iter():
+            tag = el.tag[len(SVG):] if el.tag.startswith(SVG) else el.tag
+            if not el.tag.startswith(SVG) or tag not in ELEMENTS:
+                problems.append("%s holds %s, which is not a shape, a gradient or a blur" % (where, tag))
+            for key, value in el.attrib.items():
+                if key not in ATTRIBUTES:
+                    problems.append("%s gives %s the attribute %s, which is not drawing alone" % (where, tag, key))
+                elif key == "href" and not re.fullmatch(r"#[A-Za-z][\w.-]*", value):
+                    problems.append("%s links %s to %s, outside the file" % (where, tag, value))
+                elif "url(" in value.lower() and not re.fullmatch(r"url\(#[A-Za-z][\w.-]*\)", value.strip()):
+                    problems.append("%s gives %s the address %s, outside the file" % (where, tag, value))
+    elif name.endswith(".png"):
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            problems.append("%s is not a PNG" % where)
+        elif named.get(name) == "branding_favicon":
+            width, height = struct.unpack(">II", data[16:24])
+            if width != height or width < 32:
+                problems.append("%s, the brand's icon, is %dx%d, where a tab draws it square" % (where, width, height))
+            if data != icon:
+                problems.append("%s, the brand's icon, is not config/static/uptime-kuma/purplecoral-icon.png, the "
+                                "one the status page wears" % where)
+    else:
+        problems.append("%s is neither an SVG nor a PNG" % where)
+
+# The library's icons.
+raw = access.get("entries") or []
+if isinstance(raw, dict):
+    raw = [e for section in raw.values() for e in (section or [])]
+for e in raw:
+    if not isinstance(e, dict) or e.get("model") != "authentik_core.application" or e.get("state") == "absent":
+        continue
+    app = e.get("attrs") or {}
+    if app.get("meta_hide") is not True and not re.fullmatch(r"fa://fa-[a-z0-9]+(-[a-z0-9]+)*",
+                                                             str(app.get("meta_icon"))):
+        problems.append("access.yaml's application %s shows in the library without a Font Awesome icon, "
+                        "meta_icon: fa://fa-..., so it wears its initial" % (e.get("identifiers") or {}).get("slug"))
 
 for n, line in enumerate(text.split("\n"), 1):
     if re.search(r"[<>&]", line):
@@ -5546,7 +5729,11 @@ def selectors(prelude):
     return out + [cur.strip()]
 
 PALETTE = (":root", 'html[data-theme="dark"]')
-SCOPES = ("html:has(ak-flow-executor)", ":host(ak-flow-executor)", ':host([part~="challenge"])')
+SCOPES = ("html:has(ak-flow-executor)", ":host(ak-flow-executor)", ':host([part~="challenge"])',
+          "ak-flow-executor ak-brand-links", ":host(ak-library-impl)", "ak-interface-user",
+          'html[data-theme="dark"] ak-interface-user', ":host(ak-interface-user)", ":host(ak-user-settings)",
+          ":host(ak-user-settings-flow-executor)", ":host(ak-user-settings-password)",
+          ":host(ak-user-stage-prompt)")
 
 def check(items):
     for item in items:
@@ -5579,8 +5766,8 @@ def check(items):
                     problems.append("look.css restyles every flow card, the user settings' too, by %s: there each "
                                     "value must be var(--lg-title-..., Authentik's own)" % stray[0].split(":")[0])
             elif not sel.startswith(SCOPES):
-                problems.append("look.css styles %s, which is not a flow's own: the admin and user interfaces "
-                                "would wear it" % sel[:80])
+                problems.append("look.css styles %s, which is neither a flow's own nor the user interface's: "
+                                "the admin interface would wear it" % sel[:80])
 
 try:
     check(block(True))
@@ -5592,7 +5779,7 @@ LOOKPY
     bad "the look check did not run to completion: unverified, not passed:"
     printf '%s\n' "${look}" | sed 's/^/      /' | head -n 20
   elif [[ "${look}" == OK ]]; then
-    pass "Authentik's look styles a flow's pages alone, names no address, and survives the head's escaping"
+    pass "Authentik's look styles a flow's pages and the user interface alone, names no address, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "look: ${line#FAIL }"
@@ -9904,9 +10091,10 @@ fi
 # ./<service>/, and each file STATIC_READS gives it. A file a service mounts
 # from config/static that the list omits reaches the running container only
 # at its next restart, as acquis.yaml, unbound.conf and both socket proxies'
-# configurations once did. A directory shows each file as it now is: the one
-# mounted, Authentik's blueprints, the worker applies as they change, and the
-# authentik step converges.
+# configurations once did. A directory shows each file as it now is: Authentik's
+# blueprints, which the worker applies as they change and the authentik step
+# converges, and the household's brand, whose files the server serves as they
+# are on disk.
 if command -v python3 >/dev/null; then
   static_missing="$(STATIC_DIR="${ROOT}/config/static" \
                     python3 - "${RENDERED}/.compose-all.json" scripts/setup.sh 2>&1 <<'STATICPY'
@@ -9920,7 +10108,7 @@ listed = set(re.findall(r'"([^"|]+)\|([^"]+)"', block.group(1))) if block else s
 if not listed:
     sys.exit(print("UNREADABLE"))
 static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
-followed = {("authentik-worker", "authentik/blueprints")}
+followed = {("authentik-worker", "authentik/blueprints"), ("authentik-server", "authentik/brand")}
 mounted, missing = set(), []
 for name, svc in sorted(services.items()):
     for vol in svc.get("volumes") or []:

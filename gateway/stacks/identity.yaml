@@ -107,6 +107,11 @@ services:
         volume:
           nocopy: true
       - authentik-templates:/templates
+      # The household's brand, the logo, icon and background look.yaml names
+      # under /static/dist/assets/purplecoral/: the server serves web/dist at
+      # /static/dist/ from its working directory, /, so the pages fetch them
+      # from Authentik itself, as its content security policy allows.
+      - ../config/static/authentik/brand:/web/dist/assets/purplecoral:ro
       # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/authentik

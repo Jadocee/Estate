@@ -1172,3 +1172,18 @@ docs/records.md. The rest are AGENTS.md's.
     session only as the browser's rules for cross-site cookies allow. The
     first member to join by each provider in a browser on the LAN, then sign
     in by it from the sign-in page, is the proof of all three.
+51. **PurpleCoral's look has been seen only in the sandbox's Chromium**
+    (2026-12-03). It ran on Authentik 2026.8.7 in the sandbox (the estate's
+    docs/sandbox.md), through a test Traefik with the gateway's own
+    configuration: the sign-in, join and second-factor pages, the library and
+    the settings, light and dark, wide and phone-sized, and the admin interface
+    with the styles and without them (docs/records.md, §7bi). Not seen: Firefox,
+    Safari or a phone's own browser, a screen reader, or a system that asks for
+    more contrast, less motion or less transparency, each of which `look.css`
+    answers in rules no run has drawn. Two things stay as Authentik draws them.
+    A screen reader names the flow card's logo "authentik Logo", text Authentik
+    fixes in `web/src/flow/FlowExecutor.ts` at 2026.8.7 and no brand setting
+    reaches. A long name on a library tile breaks within the word, as
+    changedetection.io does, since Authentik lets a tile's title break anywhere.
+    The first member to sign in on the LAN from a phone and from a computer,
+    light and dark, is the proof of the rest.

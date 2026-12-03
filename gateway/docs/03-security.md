@@ -626,48 +626,95 @@ retired: Jellyfin signs in through its SSO plugin, and devices by Quick
 Connect. What an install made for it in Authentik is deleted by hand
 (docs/01-install.md, Post-install, step 4).
 
-### The sign-in pages' look
+### Authentik's look
 
-Every page a flow draws, the sign-in and join pages, the second factor and
-the rest, wears the household's liquid glass: the card translucent and
-blurred over a slow field of purplecoral's colours, ringed by a turning iris,
-its fields in wells, its buttons glass pills and its title inked in the
-palette, light or dark as each visitor's system asks. It is
-`config/static/authentik/blueprints/look.css`, which `look.yaml` gives the
-default brand. The worker reads the file as it applies the blueprint, and
-`authentik-blueprints.sh` compares the brand's styles with it by SHA-256, so
-a change to `look.css` alone, or one made in Authentik's admin interface, is
-put right at `make reload`, and `make smoke` reports it until then.
+Authentik wears PurpleCoral in its own brand's place. `look.yaml` gives the
+default brand, the one that answers for `auth.<domain>`, the household's name,
+logo, icon and reef, the user interface's settings and `look.css`, and gives the
+sign-in flow the heading "Sign in" where upstream's blueprint names Authentik.
+The logo is drawn in the page's theme, ink on light and lavender on dark, and
+the icon is the one the status page wears. Every page a flow draws, the sign-in
+and join pages, the second factor and the rest, sets a translucent, blurred card
+over the reef, PurpleCoral's corals at several depths on a field of navy or
+lavender, ringed by a turning iris, its fields in wells, its buttons glass pills
+and its title inked in the palette, light or dark as each visitor's system asks.
+Authentik's credit under the card is hidden. The user interface's library sets
+each application on a glass tile over the same reef, its icon inked in the
+mark's colours, two groups across where the screen allows, and its settings sit
+on glass cards, with the palette's violet where Authentik's blue would be. The
+drawer of API requests and editing an application from the library are switched
+off, since `access.yaml` declares every application.
 
-**Scoped to a flow's pages.** Authentik 2026.8.7 gives a brand's styles to every
-page it draws, the admin and user interfaces too: in the page's head, and again
-in every component's shadow root (`web/src/elements/Base.ts`). So every rule
-names a flow's own elements, by the flow executor's shadow root or the stage it
-draws, those that set the palette's custom properties aside, and a flow card's
-title, which the user settings share, is restyled only through properties a
-flow's stage sets. `make validate` fails a rule that does neither. With the
-styles and without them, the admin interface's flows and applications and the
-user interface's library and settings drew the same, light and dark, pixel for
-pixel but for eleven pixels of anti-aliasing in one header label, the same to
-the eye (§7bg).
+**Served by Authentik itself.** The logo, icon and reef are files in
+`config/static/authentik/brand`, which `stacks/identity.yaml` mounts read-only
+into the server at `web/dist/assets/purplecoral`, so `look.yaml` names each by
+its address under `/static/dist/`. The pages' content security policy takes
+images from Authentik and `data:` alone (Hardening, below), and Authentik's file
+fields take no `data:` address, so the files must be Authentik's own. Authentik
+serves them with no stated lifetime and with a validator, so a browser asks
+again once its own estimate of their freshness runs out, and a changed file
+needs neither a new name nor a restart. A flow's page names its background in
+its head as the address stands, unlike the logo, so the reef is one file for
+both themes. `make validate` refuses a file there that `look.yaml` does not
+name, an SVG holding anything but shapes, gradients and blurs, since a script in
+one opened at its own address would run as Authentik, and an icon other than the
+status page's. `make smoke` fetches each file from the server as a browser would
+and compares it with the tree, since without the mount every page shows a broken
+logo and no reef while the brand's fields read as declared.
+
+**Held to the files.** The worker applies `look.yaml` again only when it
+changes, and upstream's blueprint gives the sign-in flow its old heading back
+whenever it is applied: on an upgrade that changes it, and each time
+`require-mfa.yaml` is applied, since that applies upstream's first, and so each
+time `enrollment.yaml` or `sources.yaml` is, as both apply `require-mfa.yaml`.
+So `authentik-blueprints.sh` compares the brand's name, files, settings and
+styles, the styles by SHA-256, and the sign-in flow's heading and layout with
+the files. It applies `look.yaml` when any differ, and after any of those three
+whenever it applies one. It first waits until every apply the worker began
+itself has ended, as the worker begins one for each blueprint changed on disk.
+Run beside each other, those can put the heading back after `look.yaml`, or
+fail `look.yaml` on a deadlock in Postgres, and a comparison made sooner misses
+both (§7bi). A change made in Authentik's admin interface, or to `look.css`
+alone, is put right at `make reload`, and `make smoke` reports it until then.
+
+**Scoped to a flow's pages and the user interface.** Authentik 2026.8.7 gives a
+brand's styles to every page it draws, the admin interface too: in the page's
+head, and again in every component's shadow root (`web/src/elements/Base.ts`).
+So every rule names a flow's own elements, by the flow executor's shadow root or
+the stage it draws, or the user interface's, by its root element or a shadow
+root no other interface draws, those that set the palette's custom properties
+aside. A flow card's title, which the user settings share, is restyled only
+through properties a flow's stage sets. The user interface takes the palette's
+violet through the colours PatternFly's components inherit from a page's root,
+which its own root element declares. `make validate` fails a rule that does none
+of these. Signed in, with the styles and without them, the admin interface's
+flows, applications, brands, system settings and a user's consents drew the same
+pixel for pixel, light and dark. Its overview, its list of users, a user's own
+page and that user's sessions differed only in live times, events and counts
+(§7bi).
 
 **Nothing more to fetch, nothing to break.** The head's copy is escaped as a
 script's JSON is (`brands/utils.py`), which breaks a rule holding an angle
 bracket or an ampersand, so `make validate` fails one anywhere in the file,
-comments too. It also fails an address, by `url()`, `image()`,
-`image-set()`, `src()` or `@import` in any case, and a backslash escape
-outside a string, which could spell one, so the pages ask the browser for
-nothing more. A session opened by a recovery link is drawn without the
-styles (`recovery/views.py`), so a broken rule cannot keep an administrator
-from the page that would mend it. A `look.css` the worker cannot read fails
-the apply, which the `authentik` step reports, and the pages keep the styles
-they had.
+comments too. It also fails an address, by `url()`, `image()`, `image-set()`,
+`src()` or `@import` in any case, and a backslash escape outside a string, which
+could spell one, so the styles ask the browser for nothing beyond the brand's
+own files. A session opened by a recovery link is drawn without the styles
+(`recovery/views.py`), so a broken rule cannot keep an administrator from the
+page that would mend it. A `look.css` the worker cannot read fails the apply,
+which the `authentik` step reports, and the pages keep the styles they had.
 
-A browser asking for less transparency gets an opaque card. One asking for
-more contrast gets firmer edges and plain titles, and one asking for less
-motion a still field. Firefox before 128 cannot animate the iris, which stands
-still there, and a browser without `:has()` keeps Authentik's own background
-behind the card.
+**The name beyond the pages.** The brand's title is also the issuer an
+authenticator app shows beside a code and the name a passkey is saved under.
+Each set up before the brand was named PurpleCoral keeps the name it was saved
+with, and still works. Authentik's mail would carry its own logo, which its
+template names by path (`stages/email/utils.py`), but no flow here sends mail.
+
+A browser asking for less transparency gets opaque cards. One asking for more
+contrast gets firmer edges and plain titles and icons, and one asking for less
+motion a still reef. Firefox before 128 cannot animate the iris, which stands
+still there, and a browser without `:has()` keeps Authentik's own drawing of the
+reef behind the card, still and without the glow.
 
 ### Hardening, by Authentik's own guide
 

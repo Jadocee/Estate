@@ -37,26 +37,31 @@
 # hardening guide asked of the sign-in: the policy and stage that turn away a
 # device whose sign-ins keep failing, a sign-in page that shows what was typed
 # rather than the account it matched, the password policy's check against
-# breached passwords and alerts.yaml's rules, each to gateway-admins. Each name
-# access.yaml keeps by an account no one can sign in as, such as actual-bot:
-# there, and deactivated. That Authentik's last apply of each blueprint
-# succeeded: one that fails stops partway, and can leave its status unknown
-# rather than failed. Besides the blueprints, it holds Authentik to having
-# recorded its setup, which closes the initial-setup flow, to its bootstrap
-# blueprint being disabled and to three settings no blueprint can reach,
-# Authentik's tenant being internally managed (blueprints/v1/importer.py
-# is_model_allowed at 2026.8.7): impersonation off and a reason asked for it
-# should it be turned back on, both as the guide asks, and avatars drawn from
-# initials. Upstream's default asks Gravatar first, which sends Gravatar a hash
-# of each member's email (lib/avatars.py at 2026.8.7). Those three it sets
-# itself, outside any apply. The bootstrap blueprint disabled stops the worker
-# applying it on its own, not Authentik's events blueprint applying it on an
-# upgrade that changes that file, and then it makes a missing akadmin again. So
-# every account that can sign in as a superuser must be in gateway-admins, and
-# with --check have a second factor too. akadmin is deactivated, never deleted
-# or renamed. Membership of the groups is Authentik's to keep, and is not
-# compared. Their parents are, so one added in the UI is named until it is
-# removed there or declared.
+# breached passwords and alerts.yaml's rules, each to gateway-admins. The
+# household's look: look.css by its hash, the brand's name, logo, icon,
+# background and settings for the user interface, and the title and layout
+# look.yaml gives the sign-in flow, which upstream's own blueprint puts back
+# whenever it is applied: on an upgrade that changes it, and with
+# require-mfa.yaml, which applies it first. Each name access.yaml keeps by an
+# account no one
+# can sign in as, such as actual-bot: there, and deactivated. That Authentik's
+# last apply of each blueprint succeeded: one that fails stops partway, and can
+# leave its status unknown rather than failed. Besides the blueprints, it holds
+# Authentik to having recorded its setup, which closes the initial-setup flow,
+# to its bootstrap blueprint being disabled and to three settings no blueprint
+# can reach, Authentik's tenant being internally managed
+# (blueprints/v1/importer.py is_model_allowed at 2026.8.7): impersonation off
+# and a reason asked for it should it be turned back on, both as the guide asks,
+# and avatars drawn from initials. Upstream's default asks Gravatar first, which
+# sends Gravatar a hash of each member's email (lib/avatars.py at 2026.8.7).
+# Those three it sets itself, outside any apply. The bootstrap blueprint
+# disabled stops the worker applying it on its own, not Authentik's events
+# blueprint applying it on an upgrade that changes that file, and then it makes
+# a missing akadmin again. So every account that can sign in as a superuser must
+# be in gateway-admins, and with --check have a second factor too. akadmin is
+# deactivated, never deleted or renamed. Membership of the groups is Authentik's
+# to keep, and is not compared. Their parents are, so one added in the UI is
+# named until it is removed there or declared.
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
 # permissions for all of its providers, and queues the worker a task that
@@ -87,8 +92,9 @@ load_env "${ROOT}/.env"
 require_pyyaml "$(basename "$0")" || exit 2
 
 # Dependency order: enrollment binds the stage require-mfa sets, and the
-# sign-in providers enrol through enrollment's flow. The look needs none, the
-# alerts only the group access.yaml makes.
+# sign-in providers enrol through enrollment's flow. The look needs none, but
+# comes after both, which put upstream's heading back on the sign-in flow. The
+# alerts need only the group access.yaml makes.
 BLUEPRINTS=(require-mfa.yaml access.yaml enrollment.yaml sources.yaml look.yaml alerts.yaml)
 BLUEPRINT_DIR="${ROOT}/config/static/authentik/blueprints"
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
@@ -708,11 +714,18 @@ def declared():
             own.setdefault(keys[target[1]], []).append(policy(e["identifiers"].get("policy"), ids))
     state["login"]["own_gates"] = {k: sorted(v) for k, v in own.items()}
     state["login"]["own_flags"] = flags
-    # The household's look, by the hash of look.css as the worker reads it.
-    # None when it cannot be read, as the worker's apply would then fail.
+    # The household's look: look.css by its hash as the worker reads it,
+    # None when it cannot be read, as the worker's apply would then fail. The
+    # brand's other fields as declared, its settings for the user interface
+    # whole, as an apply replaces them whole, and what look.yaml sets on a flow.
     look = next(e for e in files["look.yaml"] if e["model"] == "authentik_brands.brand")
     css = look["attrs"].get("branding_custom_css")
-    state["look"] = {"css": sha256(css) if isinstance(css, str) else None}
+    state["look"] = {
+        "css": sha256(css) if isinstance(css, str) else None,
+        "brand": {k: v for k, v in look["attrs"].items() if k not in ("branding_custom_css", "attributes")},
+        "attributes": look["attrs"].get("attributes") or {},
+        "flows": {e["identifiers"]["slug"]: e["attrs"] for e in files["look.yaml"]
+                  if e["model"] == "authentik_flows.flow"}}
     # What the security hardening guide asked of the sign-in. The policy
     # that turns away a device whose sign-ins keep failing, with Authentik's
     # defaults for what an entry leaves out.
@@ -1063,14 +1076,31 @@ def compare(want, have, check=False):
         out.append(("require-mfa.yaml", "the brand that answers for %s, %s, signs people in through %s, not %s, "
                                         "the flow that asks for the second factor"
                     % (auth, hl.get("brand"), hl.get("flow") or "no flow of its own", wl["flow"])))
-    # The look only a brand's styles give, so one edited in the UI, or a
-    # look.css changed since the last apply, is put back from the file.
-    if want["look"]["css"] is None:
+    # The look, so one edited in the UI, or a look.css changed since the
+    # last apply, is put back from the files.
+    wk, hk = want["look"], hl.get("look") or {}
+    if wk["css"] is None:
         out.append(("look.yaml", "look.css cannot be read, so applying look.yaml fails and the pages keep the "
                                  "styles they have"))
-    elif hl.get("css") != want["look"]["css"]:
+    elif hl.get("css") != wk["css"]:
         out.append(("look.yaml", "the brand that answers for %s, %s, does not draw the pages in look.css"
                     % (auth, hl.get("brand"))))
+    for key, value in sorted(wk["brand"].items()):
+        if (hk.get("brand") or {}).get(key) != value:
+            out.append(("look.yaml", "the brand that answers for %s, %s, has the %s %r, not %r"
+                        % (auth, hl.get("brand"), key, (hk.get("brand") or {}).get(key), value)))
+    if hk.get("attributes") != wk["attributes"]:
+        out.append(("look.yaml", "the brand that answers for %s, %s, does not hold look.yaml's settings for the "
+                                 "user interface" % (auth, hl.get("brand"))))
+    # A flow look.yaml retitles, compared only while it exists, as the entry's
+    # condition applies it: require-mfa.yaml's comparison names a missing
+    # sign-in flow.
+    flows = have.get("flows") or {}
+    for slug, attrs in sorted(wk["flows"].items()):
+        for key, value in sorted(attrs.items()):
+            if slug in flows and flows[slug].get(key) != value:
+                out.append(("look.yaml", "the flow %s has the %s %r, not %r"
+                            % (slug, key, flows[slug].get(key), value)))
     if "mfa_first" not in hl:
         out.append(("require-mfa.yaml", "there is no %s, the flow that asks for the second factor" % wl["flow"]))
     else:
@@ -1221,9 +1251,11 @@ PY
 # What Authentik holds, in the same shape. Runs in the worker.
 LIVE_PY="$(cat <<'PY'
 import hashlib, json, os
+from datetime import timedelta
 import yaml
 from django.db.models import Q
 from django.test import RequestFactory
+from django.utils import timezone
 from authentik.blueprints.models import BlueprintInstance
 from authentik.brands.utils import get_brand_for_request
 from authentik.core.apps import Setup
@@ -1250,6 +1282,7 @@ from authentik.stages.invitation.models import InvitationStage
 from authentik.stages.prompt.models import PromptStage
 from authentik.stages.user_login.models import UserLoginStage
 from authentik.stages.user_write.models import UserWriteStage
+from authentik.tasks.models import Task
 from authentik.tenants.utils import get_current_tenant
 
 MFA_STAGE = "default-authentication-mfa-validation"
@@ -1325,6 +1358,10 @@ embedded = Outpost.objects.filter(managed="goauthentik.io/outposts/embedded").fi
 state = {
     "ready": bool(embedded) and CertificateKeyPair.objects.filter(name="authentik Self-signed Certificate").exists(),
     "unapplied": BlueprintInstance.objects.filter(enabled=True, status="unknown").count(),
+    "applying": Task.objects.filter(actor_name__in=("authentik.blueprints.v1.tasks.apply_blueprint",
+                                                    "authentik.blueprints.v1.tasks.blueprints_discovery"),
+                                    mtime__gte=timezone.now() - timedelta(minutes=15))
+                            .exclude(state__in=("done", "rejected")).count(),
     "applied": {b.path.split("/", 1)[1]: b.status for b in BlueprintInstance.objects.filter(path__startswith="custom/")},
     "groups": sorted(Group.objects.filter(name__in=["gateway-admins", "jellyfin-users", "jellyfin-admins",
                                                     "personal"]).values_list("name", flat=True)),
@@ -1428,7 +1465,13 @@ if mfa:
 brand = get_brand_for_request(RequestFactory().get("/", HTTP_HOST="auth." + os.environ.get("GATEWAY_DOMAIN", "")))
 state["login"] = {"brand": brand.domain,
                   "flow": brand.flow_authentication.slug if brand.flow_authentication else None,
-                  "css": sha256(brand.branding_custom_css)}
+                  "css": sha256(brand.branding_custom_css),
+                  "look": {"brand": {k: getattr(brand, k) for k in (
+                      "branding_title", "branding_logo", "branding_favicon", "branding_default_flow_background")},
+                           "attributes": brand.attributes}}
+# What a flow's pages show of it, for every flow.
+state["flows"] = {f.slug: {"title": f.title, "layout": f.layout, "background": f.background}
+                  for f in Flow.objects.all()}
 login = Flow.objects.filter(slug=LOGIN_FLOW).first()
 if login:
     bound = list(FlowStageBinding.objects.filter(target=login).select_related("stage"))
@@ -1745,20 +1788,35 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   sleep 10
 done
 
-# A first start queues every blueprint at once. Applying over that pass would
-# race it, so its end is waited for, but not forever, since a queued apply
-# the worker lost waits for the next hourly discovery.
-unapplied() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["unapplied"])' "${state}"; }
+# A first start queues every blueprint at once. After that the worker's watcher
+# applies a blueprint as soon as its file changes, and looks over them all
+# again when one is made anew, as git and tar make them. Applying over either
+# would race it, and comparing before it ends would miss what it undoes:
+# require-mfa.yaml applies upstream's sign-in flow again, which puts back the
+# heading look.yaml gives it (observed in the sandbox, docs/records.md §7bi).
+# So each task is waited for until it ends, running as well as queued, but not
+# forever, since a queued apply the worker lost waits for the next hourly
+# discovery. Only the last quarter hour's tasks count, so one a crashed worker
+# left half done holds nothing up.
+pending() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${state}" "$1"; }
 settling=${SECONDS}
 left=""
-while (( $(unapplied) > 0 && SECONDS - settling < SETTLE_TIMEOUT )); do
-  if [[ "$(unapplied)" != "${left}" ]]; then
-    left="$(unapplied)"
-    echo "    waiting for the worker's own first pass over the blueprints (${left} left)"
+while (( ($(pending unapplied) > 0 || $(pending applying) > 0) && SECONDS - settling < SETTLE_TIMEOUT )); do
+  if [[ "$(pending unapplied) $(pending applying)" != "${left}" ]]; then
+    left="$(pending unapplied) $(pending applying)"
+    if (( $(pending unapplied) > 0 )); then
+      echo "    waiting for the worker's own first pass over the blueprints ($(pending unapplied) left)"
+    else
+      echo "    waiting for the worker to finish applying what changed on disk ($(pending applying) left)"
+    fi
   fi
   sleep 10
-  live_state "${state}" || break
+  live_state "${state}" || { echo "    could not read Authentik while waiting for the worker: $(unread)" >&2; exit 1; }
 done
+if (( $(pending unapplied) > 0 || $(pending applying) > 0 )); then
+  echo "    the worker is still applying after $(minutes "${SETTLE_TIMEOUT}"), so this compares while it works:" \
+    "make reload again once it is done" >&2
+fi
 
 drift="$(declared_py compare "${state}")" || { echo "    could not compare Authentik with the blueprints" >&2; exit 1; }
 if [[ -n "${drift}" ]]; then
@@ -1769,10 +1827,17 @@ elif [[ ${MODE} != force ]]; then
   exit 0
 fi
 
+# require-mfa.yaml applies upstream's sign-in flow again, enrollment.yaml
+# applies require-mfa.yaml and sources.yaml applies both, so each puts back the
+# heading look.yaml gives that flow. Each takes look.yaml with it, which
+# BLUEPRINTS applies after all three.
 paths=()
+heading=0
 for bp in "${BLUEPRINTS[@]}"; do
-  if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx "${bp}"; then
+  if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx "${bp}" ||
+       [[ ${bp} == look.yaml && ${heading} -eq 1 ]]; then
     paths+=("custom/${bp}")
+    [[ ${bp} == require-mfa.yaml || ${bp} == enrollment.yaml || ${bp} == sources.yaml ]] && heading=1
   fi
 done
 disable=0

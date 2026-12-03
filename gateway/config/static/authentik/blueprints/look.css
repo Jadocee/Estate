@@ -1,36 +1,43 @@
 /*
- * Authentik's flow pages in liquid glass: sign-in, the join page, the second
- * factor and every other page a flow draws. The card is translucent, blurred
- * and saturated over a slow field of the household's colours, purplecoral's
- * violet and coral with orchid, amber and aqua, lit along its upper edge and
- * ringed by a turning iris. Its fields sit in wells, its buttons are glass
- * pills and its title is inked in the palette, as on the dashboards.
+ * Authentik's pages in PurpleCoral's liquid glass. A flow's pages, sign-in,
+ * the join page, the second factor and every other, draw a translucent,
+ * blurred and saturated card over the brand's reef: corals in the mark's
+ * violet to coral, swaying on a field of navy or lavender, lit along the
+ * card's upper edge and ringed by a turning iris. Fields sit in wells,
+ * buttons are glass pills and titles are inked as the wordmark is. The user
+ * interface's library sets its applications on glass tiles over the same
+ * reef, each icon in the mark's colours, and its settings sit on glass
+ * cards, with the palette's violet where Authentik's blue would be.
  *
  * Authentik gives a brand's styles to every page it draws, the admin and
  * user interfaces too, in the page's head and again in every component's
  * shadow root (look.yaml). So every rule but those that set the palette's
- * custom properties names a flow's own elements, by the flow executor's
- * shadow root or the stage it draws as its challenge, and nothing else
- * draws differently. In the head the text is escaped as a script's JSON is,
- * which breaks a rule that holds an angle bracket or an ampersand, so
- * validate.sh refuses those anywhere here, comments too, as it refuses any
- * address: the pages ask the browser for nothing more.
+ * custom properties names a flow's own elements, by the flow executor, its
+ * shadow root or the stage it draws as its challenge, or the user
+ * interface's own, by its root element or a shadow root no other interface
+ * draws, and the admin interface draws the same with it as without it. In
+ * the head the text is escaped as a script's JSON is, which breaks a rule
+ * that holds an angle bracket or an ampersand, so validate.sh refuses those
+ * anywhere here, comments too, as it refuses any address. The reef comes
+ * from the brand's flow background, which Authentik hands the page as a
+ * custom property, and the library's from the brand's own setting, so
+ * nothing here asks the browser for more.
  *
- * A browser asking for less transparency gets an opaque card. One asking
- * for more contrast gets firmer edges and plain titles, and one asking for
- * less motion a still field.
+ * A browser asking for less transparency gets opaque cards. One asking for
+ * more contrast gets firmer edges and plain titles, and one asking for less
+ * motion a still reef.
  */
 
-/* The palette and the material, light first. */
+/* The palette, from the logo, and the material, light first. */
 :root {
-  --lg-violet: 139 92 246;
-  --lg-orchid: 217 70 239;
-  --lg-coral: 255 107 91;
-  --lg-amber: 255 184 107;
-  --lg-aqua: 56 189 248;
-  --lg-violet-deep: 124 58 237;
-  --lg-orchid-deep: 180 40 205;
-  --lg-coral-deep: 214 61 70;
+  --lg-violet: 124 77 214;
+  --lg-violet-deep: 78 30 147;
+  --lg-plum: 126 67 151;
+  --lg-plum-deep: 138 63 143;
+  --lg-coral: 250 112 107;
+  --lg-coral-deep: 201 72 90;
+  --lg-peach: 247 140 110;
+  --lg-lavender: 227 222 251;
   --lg-radius: 1.75rem;
   --lg-radius-inner: 0.875rem;
   --lg-blur: 26px;
@@ -38,56 +45,68 @@
   --lg-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --lg-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --lg-field: #f4f1ff;
-  --lg-orb: 0.38;
-  --lg-text: rgb(28 22 52);
-  --lg-text-dim: rgb(62 54 96 / 0.82);
-  --lg-link: rgb(var(--lg-violet-deep));
-  --lg-link-hover: rgb(var(--lg-orchid-deep));
-  --lg-ink: linear-gradient(100deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-orchid-deep)) 55%, rgb(var(--lg-coral-deep)));
+  --lg-field: #f6f3fc;
+  --lg-glow:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / 0.3), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / 0.26), transparent 60%),
+    radial-gradient(64rem 46rem at 50% 112%, rgb(var(--lg-plum) / 0.16), transparent 60%);
+  --lg-reef: 0.85;
+  --lg-orb: 0.32;
+  --lg-text: rgb(42 32 73);
+  --lg-text-dim: rgb(74 62 112 / 0.86);
+  --lg-link: rgb(91 42 166);
+  --lg-link-hover: rgb(var(--lg-coral-deep));
+  --lg-ink: linear-gradient(100deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-plum-deep)) 52%, rgb(var(--lg-coral-deep)));
+  --lg-focus: rgb(var(--lg-violet-deep));
   --lg-tint: rgb(255 255 255 / 0);
-  --lg-danger: rgb(var(--lg-coral-deep));
+  --lg-danger: rgb(180 52 70);
   --lg-fill-top: rgb(255 255 255 / 0.74);
   --lg-fill-bottom: rgb(255 255 255 / 0.42);
   --lg-fill-hover: rgb(255 255 255 / 0.88);
-  --lg-solid: rgb(250 249 255 / 0.97);
-  --lg-edge: rgb(46 32 104 / 0.1);
+  --lg-solid: rgb(250 248 255 / 0.97);
+  --lg-edge: rgb(42 32 104 / 0.1);
   --lg-rim: rgb(255 255 255 / 0.95);
   --lg-rim-low: rgb(255 255 255 / 0.3);
   --lg-sheen: rgb(255 255 255 / 0.6);
   --lg-well: rgb(255 255 255 / 0.55);
   --lg-well-solid: #faf8ff;
-  --lg-well-edge: rgb(46 32 104 / 0.12);
+  --lg-well-edge: rgb(42 32 104 / 0.12);
   --lg-iris: 0.5;
-  --lg-shadow: 0 1px 1px rgb(46 32 104 / 0.05), 0 30px 60px -28px rgb(76 50 150 / 0.55);
-  --lg-shadow-soft: 0 1px 1px rgb(46 32 104 / 0.05), 0 8px 18px -10px rgb(76 50 150 / 0.4);
+  --lg-shadow: 0 1px 1px rgb(42 32 104 / 0.05), 0 30px 60px -28px rgb(78 30 147 / 0.5);
+  --lg-shadow-soft: 0 1px 1px rgb(42 32 104 / 0.05), 0 8px 18px -10px rgb(78 30 147 / 0.38);
 }
 
-/* Dark, as Authentik marks the root. */
+/* Dark, as Authentik marks the root, on the brand's navy. */
 html[data-theme="dark"] {
-  --lg-field: #0b0918;
-  --lg-orb: 0.6;
-  --lg-text: rgb(246 244 255);
-  --lg-text-dim: rgb(218 213 244 / 0.76);
-  --lg-link: rgb(196 181 253);
-  --lg-link-hover: rgb(240 171 252);
-  --lg-ink: linear-gradient(100deg, rgb(196 181 253), rgb(240 171 252) 55%, rgb(255 170 160));
-  --lg-tint: rgb(14 10 32 / 0.4);
-  --lg-danger: rgb(255 138 128);
+  --lg-field: #191d28;
+  --lg-glow:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / 0.42), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / 0.26), transparent 60%),
+    radial-gradient(64rem 46rem at 50% 112%, rgb(var(--lg-plum) / 0.3), transparent 60%);
+  --lg-reef: 1;
+  --lg-orb: 0.5;
+  --lg-text: rgb(244 241 255);
+  --lg-text-dim: rgb(227 222 251 / 0.78);
+  --lg-link: rgb(205 188 249);
+  --lg-link-hover: rgb(255 168 158);
+  --lg-ink: linear-gradient(100deg, rgb(var(--lg-lavender)), rgb(244 184 208) 52%, rgb(var(--lg-coral)));
+  --lg-focus: rgb(var(--lg-lavender));
+  --lg-tint: rgb(16 18 28 / 0.42);
+  --lg-danger: rgb(255 150 140);
   --lg-fill-top: rgb(255 255 255 / 0.14);
   --lg-fill-bottom: rgb(255 255 255 / 0.05);
   --lg-fill-hover: rgb(255 255 255 / 0.2);
-  --lg-solid: rgb(24 20 44 / 0.97);
+  --lg-solid: rgb(30 33 46 / 0.97);
   --lg-edge: rgb(255 255 255 / 0.12);
   --lg-rim: rgb(255 255 255 / 0.5);
   --lg-rim-low: rgb(255 255 255 / 0.07);
   --lg-sheen: rgb(255 255 255 / 0.17);
-  --lg-well: rgb(8 6 22 / 0.36);
-  --lg-well-solid: #1c1832;
+  --lg-well: rgb(8 10 20 / 0.36);
+  --lg-well-solid: #20232f;
   --lg-well-edge: rgb(255 255 255 / 0.09);
   --lg-iris: 0.7;
-  --lg-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 34px 70px -24px rgb(4 2 16 / 0.85);
-  --lg-shadow-soft: 0 1px 1px rgb(0 0 0 / 0.25), 0 10px 22px -12px rgb(4 2 16 / 0.8);
+  --lg-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 34px 70px -24px rgb(6 6 16 / 0.85);
+  --lg-shadow-soft: 0 1px 1px rgb(0 0 0 / 0.25), 0 10px 22px -12px rgb(6 6 16 / 0.8);
 }
 
 /* The angle the iris turns by, registered so it can be animated. Its
@@ -98,14 +117,12 @@ html[data-theme="dark"] {
   initial-value: 0deg;
 }
 
-/* The field and two slow orbs over it, on a flow's page alone. */
+/* The field, the reef swaying over it and a slow glow, on a flow's page
+ * alone. The reef is the brand's flow background, which the page sets as
+ * Authentik's custom property on its root and again on the body. */
 html:has(ak-flow-executor) {
   background-color: var(--lg-field);
-  background-image:
-    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / calc(var(--lg-orb) * 0.9)), transparent 62%),
-    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / calc(var(--lg-orb) * 0.72)), transparent 60%),
-    radial-gradient(64rem 46rem at 14% 106%, rgb(var(--lg-aqua) / calc(var(--lg-orb) * 0.5)), transparent 60%),
-    radial-gradient(56rem 40rem at 94% 98%, rgb(var(--lg-orchid) / calc(var(--lg-orb) * 0.55)), transparent 60%);
+  background-image: var(--lg-glow);
   background-attachment: fixed;
 }
 
@@ -113,44 +130,44 @@ html:has(ak-flow-executor) body {
   background: transparent;
 }
 
-html:has(ak-flow-executor) body::before,
+html:has(ak-flow-executor) body::before {
+  content: "";
+  position: fixed;
+  inset: -2vh -3vw 0;
+  z-index: -1;
+  background: var(--ak-global--background-image, none) center bottom / cover no-repeat;
+  opacity: var(--lg-reef);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  animation: lg-sway 22s var(--lg-ease) infinite alternate;
+}
+
 html:has(ak-flow-executor) body::after {
   content: "";
   position: fixed;
-  inset: auto;
+  right: 6vw;
+  bottom: -20vmax;
   z-index: -1;
-  width: 42vmax;
-  height: 42vmax;
+  width: 44vmax;
+  height: 44vmax;
   border-radius: 50%;
+  background: radial-gradient(circle at 60% 40%, rgb(var(--lg-peach)), rgb(var(--lg-coral) / 0) 70%);
   filter: blur(64px);
   opacity: var(--lg-orb);
   pointer-events: none;
   will-change: transform;
+  animation: lg-drift 48s var(--lg-ease) infinite alternate;
 }
 
-html:has(ak-flow-executor) body::before {
-  top: -14vmax;
-  left: 14vw;
-  background: radial-gradient(circle at 32% 30%, rgb(var(--lg-orchid)), rgb(var(--lg-violet) / 0) 70%);
-  animation: lg-drift-a 40s var(--lg-ease) infinite alternate;
-}
-
-html:has(ak-flow-executor) body::after {
-  right: 8vw;
-  bottom: -18vmax;
-  background: radial-gradient(circle at 62% 38%, rgb(var(--lg-amber)), rgb(var(--lg-coral) / 0) 70%);
-  animation: lg-drift-b 52s var(--lg-ease) infinite alternate;
-}
-
-@keyframes lg-drift-a {
+@keyframes lg-sway {
   to {
-    transform: translate3d(22vw, 16vh, 0) scale(1.15);
+    transform: translate3d(1.5vw, 0, 0) rotate(0.6deg) scale(1.015);
   }
 }
 
-@keyframes lg-drift-b {
+@keyframes lg-drift {
   to {
-    transform: translate3d(-24vw, -14vh, 0) scale(0.88);
+    transform: translate3d(-26vw, -16vh, 0) scale(0.86);
   }
 }
 
@@ -165,6 +182,11 @@ html:has(ak-flow-executor) body::after {
     opacity: 0;
     transform: translateY(14px) scale(0.985);
   }
+}
+
+/* Authentik's credit, which it adds after the brand's own links. */
+ak-flow-executor ak-brand-links [part="list-item"]:last-child {
+  display: none;
 }
 
 /* The flow executor: its type, text and links. */
@@ -226,8 +248,8 @@ html:has(ak-flow-executor) body::after {
 :host(ak-flow-executor) .pf-c-login__main::after {
   padding: 1.5px;
   background: conic-gradient(from var(--lg-spin, 0deg),
-    rgb(var(--lg-violet)), rgb(var(--lg-aqua)), rgb(var(--lg-orchid)),
-    rgb(var(--lg-amber)), rgb(var(--lg-coral)), rgb(var(--lg-violet)));
+    rgb(var(--lg-violet-deep)), rgb(var(--lg-violet)), rgb(var(--lg-lavender)),
+    rgb(var(--lg-plum)), rgb(var(--lg-peach)), rgb(var(--lg-coral)), rgb(var(--lg-violet-deep)));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -236,7 +258,7 @@ html:has(ak-flow-executor) body::after {
 }
 
 :host(ak-flow-executor) .branding-logo {
-  filter: drop-shadow(0 8px 22px rgb(var(--lg-coral) / 0.45));
+  filter: drop-shadow(0 6px 18px rgb(var(--lg-violet) / 0.3));
 }
 
 :host(ak-flow-executor) .pf-c-login__footer {
@@ -251,7 +273,7 @@ html:has(ak-flow-executor) body::after {
   backdrop-filter: blur(6px);
 }
 
-/* The stage: its title inked in the palette, fields in wells, buttons as
+/* The stage: its title inked as the wordmark is, fields in wells, buttons as
  * glass pills and each second factor offered on a tile of its own. */
 :host([part~="challenge"]) ak-flow-card {
   --lg-title-ink: var(--lg-ink);
@@ -322,7 +344,7 @@ html:has(ak-flow-executor) body::after {
   box-shadow:
     inset 0 0 0 1.5px rgb(var(--lg-violet)),
     0 0 0 4px rgb(var(--lg-violet) / 0.22),
-    0 6px 20px -8px rgb(var(--lg-orchid) / 0.6);
+    0 6px 20px -8px rgb(var(--lg-plum) / 0.6);
 }
 
 :host([part~="challenge"]) .pf-c-form-control[aria-invalid="true"] {
@@ -359,14 +381,14 @@ html:has(ak-flow-executor) body::after {
   isolation: isolate;
   padding-inline: 1.25rem;
   color: #fff;
-  text-shadow: 0 1px 1px rgb(40 10 60 / 0.3);
-  background: linear-gradient(110deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-orchid-deep)) 50%, rgb(var(--lg-coral-deep)) 100%);
+  text-shadow: 0 1px 1px rgb(30 10 50 / 0.3);
+  background: linear-gradient(110deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-plum-deep)) 50%, rgb(var(--lg-coral-deep)) 100%);
   background-size: 180% 100%;
   background-position: 0% 50%;
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.45),
-    inset 0 -1px 0 rgb(40 10 60 / 0.2),
-    0 14px 30px -14px rgb(var(--lg-orchid) / 0.8);
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 -1px 0 rgb(30 10 50 / 0.2),
+    0 14px 30px -14px rgb(var(--lg-plum) / 0.8);
 }
 
 :host([part~="challenge"]) .pf-c-button.pf-m-primary::before {
@@ -375,7 +397,7 @@ html:has(ak-flow-executor) body::after {
   inset: 1px 1px 50% 1px;
   z-index: -1;
   border-radius: 999px 999px 1rem 1rem;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0));
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.3), rgb(255 255 255 / 0));
   pointer-events: none;
 }
 
@@ -383,9 +405,9 @@ html:has(ak-flow-executor) body::after {
   background-position: 100% 50%;
   transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.5),
-    inset 0 -1px 0 rgb(40 10 60 / 0.2),
-    0 18px 34px -14px rgb(var(--lg-coral) / 0.9);
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(30 10 50 / 0.2),
+    0 18px 34px -14px rgb(var(--lg-coral) / 0.85);
 }
 
 :host([part~="challenge"]) .pf-c-button:active {
@@ -398,7 +420,7 @@ html:has(ak-flow-executor) body::after {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.45),
     0 0 0 2px var(--lg-field),
-    0 0 0 4.5px rgb(var(--lg-aqua));
+    0 0 0 4.5px var(--lg-focus);
 }
 
 :host([part~="challenge"]) .pf-c-button.pf-m-secondary,
@@ -486,15 +508,15 @@ html:has(ak-flow-executor) body::after {
   border-radius: 50%;
   background:
     radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0) 42%),
-    linear-gradient(135deg, rgb(var(--lg-violet)), rgb(var(--lg-orchid)) 55%, rgb(var(--lg-coral)));
-  box-shadow: 0 6px 16px -6px rgb(var(--lg-orchid) / 0.8), inset 0 -2px 4px rgb(40 10 60 / 0.25);
+    linear-gradient(135deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-plum)) 55%, rgb(var(--lg-coral)));
+  box-shadow: 0 6px 16px -6px rgb(var(--lg-plum) / 0.8), inset 0 -2px 4px rgb(30 10 50 / 0.25);
 }
 
 :host([part~="challenge"]) .authenticator-button + .authenticator-button:not(:has(i))::before {
   background:
     radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0) 42%),
-    linear-gradient(135deg, rgb(var(--lg-aqua)), rgb(var(--lg-violet)));
-  box-shadow: 0 6px 16px -6px rgb(var(--lg-aqua) / 0.8), inset 0 -2px 4px rgb(10 20 60 / 0.25);
+    linear-gradient(135deg, rgb(var(--lg-coral)), rgb(var(--lg-peach)));
+  box-shadow: 0 6px 16px -6px rgb(var(--lg-coral) / 0.8), inset 0 -2px 4px rgb(60 20 20 / 0.25);
 }
 
 :host([part~="challenge"]) .authenticator-button i {
@@ -541,6 +563,193 @@ html:has(ak-flow-executor) body::after {
   font-weight: 500;
 }
 
+/* The user interface's library: its heading inked, each group's name set
+ * small above its applications, and each application a glass tile, its
+ * icon in the mark's violet to coral. */
+:host(ak-library-impl) {
+  --ak-accent: rgb(var(--lg-violet));
+  color: var(--lg-text);
+}
+
+:host(ak-library-impl) .pf-c-page__title {
+  width: fit-content;
+  background-image: var(--lg-ink);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-family: var(--lg-font-display);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+:host(ak-library-impl) [part="app-group-header"] h2 {
+  color: var(--lg-text-dim);
+  font-family: var(--lg-font);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:host(ak-library-impl) input[name="application-search"] {
+  color: var(--lg-text);
+  font-family: var(--lg-font);
+}
+
+:host(ak-library-impl) [part="card"] {
+  --pf-c-card--BackgroundColor: transparent;
+  border: 0;
+  border-radius: 1.25rem;
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-soft);
+  transition:
+    transform 0.5s var(--lg-spring),
+    box-shadow 0.35s var(--lg-ease),
+    background 0.35s var(--lg-ease);
+}
+
+:host(ak-library-impl) [part="card"]:hover,
+:host(ak-library-impl) [part="card"]:focus-within {
+  transform: translateY(-2px);
+  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom)) var(--lg-tint);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px rgb(var(--lg-violet) / 0.35),
+    0 18px 34px -16px rgb(var(--lg-violet) / 0.6);
+}
+
+:host(ak-library-impl) [part="card-title"] {
+  color: var(--lg-text);
+  font-family: var(--lg-font);
+  font-weight: 600;
+}
+
+/* The icon by its own part's name: the library's shadow root holds the
+ * icon itself, and the name it exports the part under serves only a page
+ * outside that root. */
+:host(ak-library-impl) ak-app-icon::part(icon) {
+  background-image: var(--lg-ink);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* As a list, on a phone or when its toggle asks for one, the icons stand in
+ * a column as wide as each group's widest, so a group of narrow icons sets
+ * its names further left. One width for every group lines them up. */
+:host(ak-library-impl) [part="app-list"][data-view-mode="list"] [part~="row-icon-host"] {
+  display: inline-flex;
+  justify-content: center;
+  width: 2.75rem;
+}
+
+/* The rest of the user interface. PatternFly takes its blue from colours the
+ * page's root declares and every component inherits, so the user
+ * interface's own root element declares the palette's in their place, the
+ * dark theme's lighter accents too. The header's way to the admin interface
+ * is a glass pill, and the settings sit on glass cards, their buttons pills
+ * in the mark's colours. Their tables keep Authentik's solid ground, which
+ * reads best under rows of figures. */
+ak-interface-user {
+  --pf-global--primary-color--100: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--200: rgb(var(--lg-plum-deep));
+  --pf-global--primary-color--300: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--light-100: rgb(var(--lg-violet));
+  --pf-global--primary-color--dark-100: rgb(var(--lg-violet-deep));
+  --pf-global--active-color--100: rgb(var(--lg-violet));
+  --pf-global--link--Color: var(--lg-link);
+  --pf-global--link--Color--hover: var(--lg-link-hover);
+}
+
+html[data-theme="dark"] ak-interface-user {
+  --pf-global--primary-color--100: rgb(var(--lg-violet));
+  --pf-global--primary-color--200: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--300: rgb(var(--lg-violet));
+  --pf-global--primary-color--light-100: var(--lg-link);
+  --pf-global--primary-color--dark-100: var(--lg-link);
+  --pf-global--active-color--100: rgb(var(--lg-lavender));
+}
+
+:host(ak-interface-user) .pf-c-button.pf-m-secondary {
+  --pf-c-button--after--BorderColor: transparent;
+  --pf-c-button--after--BorderRadius: 999px;
+  border-radius: 999px;
+  color: var(--lg-text);
+  font-weight: 600;
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-soft);
+  transition:
+    transform 0.5s var(--lg-spring),
+    box-shadow 0.35s var(--lg-ease),
+    background 0.35s var(--lg-ease);
+}
+
+:host(ak-interface-user) .pf-c-button.pf-m-secondary:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom)) var(--lg-tint);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px rgb(var(--lg-violet) / 0.3),
+    0 14px 26px -14px rgb(var(--lg-violet) / 0.55);
+}
+
+:host(ak-user-settings) .pf-c-card,
+:host(ak-user-settings-flow-executor) .pf-c-card,
+:host(ak-user-settings-password) .pf-c-card {
+  --pf-c-card--BackgroundColor: transparent;
+  border-radius: 1.25rem;
+  color: var(--lg-text);
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-soft);
+}
+
+:host(ak-user-stage-prompt) .pf-c-button.pf-m-primary,
+:host(ak-user-settings-password) .pf-c-button.pf-m-primary {
+  --pf-c-button--after--BorderColor: transparent;
+  border-radius: 999px;
+  padding-inline: 1.25rem;
+  color: #fff;
+  font-weight: 600;
+  text-shadow: 0 1px 1px rgb(30 10 50 / 0.3);
+  background: linear-gradient(110deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-plum-deep)) 50%, rgb(var(--lg-coral-deep)) 100%);
+  background-size: 180% 100%;
+  background-position: 0% 50%;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    inset 0 -1px 0 rgb(30 10 50 / 0.2),
+    0 14px 30px -14px rgb(var(--lg-plum) / 0.8);
+  transition:
+    transform 0.5s var(--lg-spring),
+    box-shadow 0.35s var(--lg-ease),
+    background-position 0.8s var(--lg-ease);
+}
+
+:host(ak-user-stage-prompt) .pf-c-button.pf-m-primary:hover,
+:host(ak-user-settings-password) .pf-c-button.pf-m-primary:hover {
+  background-position: 100% 50%;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(30 10 50 / 0.2),
+    0 18px 34px -14px rgb(var(--lg-coral) / 0.85);
+}
+
 /* Phones first, then what each preference asks for. */
 @media (max-width: 35rem) {
   :root {
@@ -554,7 +763,12 @@ html:has(ak-flow-executor) body::after {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :host(ak-flow-executor) .pf-c-login__main {
+  :host(ak-flow-executor) .pf-c-login__main,
+  :host(ak-library-impl) [part="card"],
+  :host(ak-interface-user) .pf-c-button.pf-m-secondary,
+  :host(ak-user-settings) .pf-c-card,
+  :host(ak-user-settings-flow-executor) .pf-c-card,
+  :host(ak-user-settings-password) .pf-c-card {
     background: var(--lg-solid);
   }
 }
@@ -563,13 +777,17 @@ html:has(ak-flow-executor) body::after {
   :host(ak-flow-executor) .pf-c-login__main,
   :host([part~="challenge"]) .pf-c-button.pf-m-secondary,
   :host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary),
-  :host([part~="challenge"]) .pf-c-button.authenticator-button {
+  :host([part~="challenge"]) .pf-c-button.authenticator-button,
+  :host(ak-library-impl) [part="card"],
+  :host(ak-interface-user) .pf-c-button.pf-m-secondary,
+  :host(ak-user-settings) .pf-c-card,
+  :host(ak-user-settings-flow-executor) .pf-c-card,
+  :host(ak-user-settings-password) .pf-c-card {
     background: var(--lg-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
-  html:has(ak-flow-executor) body::before,
   html:has(ak-flow-executor) body::after {
     display: none;
   }
@@ -577,20 +795,27 @@ html:has(ak-flow-executor) body::after {
 
 @media (prefers-contrast: more) {
   :root {
-    --lg-edge: rgb(28 22 52 / 0.55);
-    --lg-well-edge: rgb(28 22 52 / 0.55);
-    --lg-text-dim: rgb(28 22 52);
+    --lg-edge: rgb(42 32 73 / 0.55);
+    --lg-well-edge: rgb(42 32 73 / 0.55);
+    --lg-text-dim: rgb(42 32 73);
   }
 
   html[data-theme="dark"] {
     --lg-edge: rgb(255 255 255 / 0.55);
     --lg-well-edge: rgb(255 255 255 / 0.55);
-    --lg-text-dim: rgb(246 244 255);
+    --lg-text-dim: rgb(244 241 255);
   }
 
   :host([part~="challenge"]) ak-flow-card {
     --lg-title-ink: none;
     --lg-title-fill: currentcolor;
+  }
+
+  :host(ak-library-impl) .pf-c-page__title,
+  :host(ak-library-impl) ak-app-icon::part(icon) {
+    background-image: none;
+    -webkit-text-fill-color: currentcolor;
+    color: var(--lg-text);
   }
 }
 
@@ -603,6 +828,13 @@ html:has(ak-flow-executor) body::after {
   :host(ak-flow-executor) .pf-c-login__main::after {
     display: none;
   }
+
+  :host(ak-library-impl) .pf-c-page__title,
+  :host(ak-library-impl) ak-app-icon::part(icon) {
+    background-image: none;
+    -webkit-text-fill-color: currentcolor;
+    color: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -614,12 +846,21 @@ html:has(ak-flow-executor) body::after {
   }
 
   :host([part~="challenge"]) .pf-c-button,
-  :host([part~="challenge"]) .pf-c-form-control {
+  :host([part~="challenge"]) .pf-c-form-control,
+  :host(ak-library-impl) [part="card"],
+  :host(ak-interface-user) .pf-c-button.pf-m-secondary,
+  :host(ak-user-stage-prompt) .pf-c-button.pf-m-primary,
+  :host(ak-user-settings-password) .pf-c-button.pf-m-primary {
     transition: none;
   }
 
   :host([part~="challenge"]) .pf-c-button:hover,
-  :host([part~="challenge"]) .pf-c-button:active {
+  :host([part~="challenge"]) .pf-c-button:active,
+  :host(ak-library-impl) [part="card"]:hover,
+  :host(ak-library-impl) [part="card"]:focus-within,
+  :host(ak-interface-user) .pf-c-button.pf-m-secondary:hover,
+  :host(ak-user-stage-prompt) .pf-c-button.pf-m-primary:hover,
+  :host(ak-user-settings-password) .pf-c-button.pf-m-primary:hover {
     transform: none;
   }
 }

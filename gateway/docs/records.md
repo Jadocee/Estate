@@ -4950,9 +4950,12 @@ box has no internet:
   were drawn with the brand's styles, then with them cleared. Seven of the eight
   pairs matched byte for byte. The eighth, the applications page in light,
   differed in eleven pixels of anti-aliasing in the header's "API" label, the
-  same to the eye at four times the size. With the styles cleared, the check
-  named the brand that answers for `auth.<domain>` as not drawing the pages in
-  `look.css`, and the converge put the file's 20,029 bytes back.
+  same to the eye at four times the size. Those pages were drawn in sessions
+  opened by a recovery link, which Authentik draws without the brand's styles,
+  so the pairs showed nothing of them, and §7bi made the comparison again signed
+  in. With the styles cleared, the check named the brand that answers for
+  `auth.<domain>` as not drawing the pages in `look.css`, and the converge put
+  the file's 20,029 bytes back.
 - Not run: against GitHub itself, so neither an OAuth App's real set-up nor what
   GitHub really sends back, and no sign-in in a browser on the LAN through the
   Pi's certificate (gaps.md, 50).
@@ -5077,3 +5080,110 @@ through a Traefik of the run's own, and in network namespaces on this machine:
   through CrowdSec's plugin. On the Pi, netavark's own rules forward the
   published ports, and `validate.sh` walks the same rendered rules at every
   change.
+
+## 7bi. PurpleCoral in Authentik's place: what was run, 2026-12-03
+
+The request was to "improve on the design and appearance of Authentik" by its
+own pages on customising the user interface, branding and the flow interface,
+and to "integrate the PurpleCoral branding and logo in place of Authentik's".
+03-security.md, under Authentik's look, says what was taken and why, and
+decisions.md row 37 records the choice. Run in a new box of the sandbox
+(`../docs/sandbox.md`) at Authentik 2026.8.7, with §7bf's stand-ins and a test
+Traefik as in §7bh, the pages drawn in Playwright's Chromium for pat, a member
+with a second factor and in the administrators' groups, signed in through the
+sign-in page:
+
+- **From empty.** `setup.sh --only authentik` against an empty database took
+  4 minutes 37 seconds, and the check then named only akadmin's missing second
+  factor, as on any new install. The default brand held the title PurpleCoral,
+  the logo named by `%(theme)s`, the icon and the reef. The sign-in flow held
+  the heading "Sign in", stacked.
+- **Served by Authentik.** Through the test Traefik, the light logo came back
+  200 as `image/svg+xml` with `nosniff`, and `make smoke`'s check of the brand,
+  run in the box, found all four files served as `config/static/authentik/brand`
+  holds them.
+- **Put back.** With the brand's logo, title and interface settings set back to
+  Authentik's own and the heading to "Welcome to authentik!", the check named
+  all four and the converge put them back. It did the same for `look.css` taken
+  off the brand, the library set to a row and each flow layout tried below.
+- **The flow pages.** The sign-in, join and second-factor pages, light and
+  dark, wide and phone-sized, each drew the logo of its theme over the reef,
+  with "PurpleCoral" after the flow's heading in the tab's title and "Powered
+  by authentik" hidden. Nothing was refused on any of them. The sign-in page
+  logged that conditional sign-in by passkey was not supported, this headless
+  Chromium holding no authenticator.
+- **Layouts.** The sign-in page was drawn stacked, `content_left`,
+  `content_right` and `sidebar_right`, light and dark. The three others put the
+  card to one side, the two content layouts beside an empty half of the page
+  and `sidebar_right` in a panel the page's height, its card cut off at the
+  page's edge. Stacked was kept, the card centred over the reef.
+- **The user interface.** The library and the settings, light and dark, wide
+  and phone-sized, drew in the glass with nothing refused, each application's
+  icon inked in the palette. The library in a row, which `look.yaml` does not
+  give it, drew as well, and the converge put the two columns back.
+- **The admin interface.** Signed in, with the styles and with them cleared from
+  the brand, its flows, applications, brands and system settings drew the same
+  pixel for pixel, light and dark. Its list of users differed only in the times
+  of the last sign-ins and the overview only in its live events. A user's own
+  page differed only in its times and in its chart of sign-ins, which counted
+  one more by then. Opened on the page's Credentials / Tokens tab, the user's
+  consents drew the same pixel for pixel, light and dark, and the user's
+  sessions differed only in their times, whose widths moved the columns holding
+  them by less than a pixel. Every admin page carried the logo of its theme and
+  "PurpleCoral" in its title.
+- **The refused script.** As in §7bh, the applications page's documentation
+  panel was refused script built from a string, styled and cleared alike, and
+  the pages after it in the same document listed that refusal and no other.
+- **Plants.** `validate.sh`'s checks of the look, run on copies of the files,
+  refused each of 28 plants. They passed the files as they stand and a rule
+  setting one of PatternFly's colours on the user interface's root. Planted:
+  - rules outside the scopes it allows: on the admin interface's root element,
+    in its shadow roots, under its dark scheme, on a component both interfaces
+    draw and on one whose name only begins as a user interface's does
+  - the credit's scope written with a child combinator
+  - a background named by `%(theme)s`, from another site or as an image set
+  - a file in the brand's folder that `look.yaml` does not name, a logo
+    missing, the folder mounted elsewhere and a status page icon that no
+    longer matches the brand's
+  - a script, an `onload`, a link to another site, a `style` attribute and an
+    entity in an SVG
+  - a setting misspelt, a layout Authentik lacks and a feature given as a
+    string
+  - an application without an icon and an icon from another site
+  - the sign-in flow without its condition, with a field more and with a layout
+    Authentik lacks
+  - a field more in the brand and the brand without its title
+- **The heading kept.** The worker applies a blueprint as soon as its file is
+  written, and looks over them all again when one is made anew, as a sync makes
+  every file. A sync set a dozen applies and looks going, two at a time over
+  about two minutes, in no set order. An apply of `require-mfa.yaml` or
+  `sources.yaml` that ended after `look.yaml`'s put "Welcome to authentik!"
+  back, and once `look.yaml`'s own apply failed on a deadlock in Postgres, run
+  beside `sources.yaml`'s (`deadlock detected` in the worker's log of the task).
+  The converge's first wait counted only the applies queued or taken, not those
+  running, so it stopped while some still ran and said Authentik matched, and
+  the next to end put the old heading back. Counting each apply until it ends,
+  it waited from 10 left to none, named the failed apply and the heading,
+  applied `look.yaml` and matched, and four minutes on the heading still read
+  "Sign in". Given a sign-in button `sources.yaml` does not offer, the check
+  named it and the converge applied `sources.yaml`, then `look.yaml`, and the
+  heading held. With the wait cut to 20 seconds, the converge said the worker
+  was still applying and to `make reload` again once it was done. Through one
+  more sync it waited from 8 left to none while the old heading stood for nearly
+  two minutes, until the worker's own apply of `look.yaml` ended last, and found
+  Authentik matching. Six minutes on the heading still read "Sign in", and the
+  check named only akadmin's missing second factor.
+- **Found and fixed on the way.** `look.css` inked the library's icons through
+  the part `card-header-icon`, which nothing carries at 2026.8.7, and now inks
+  `ak-app-icon`'s own part, `icon`. In the dark scheme the user interface's
+  secondary buttons kept PatternFly's blue, drawn from
+  `--pf-global--primary-color--light-100` and `--dark-100`, which the palette
+  now sets as well. And the converge's wait, which now lasts until each apply
+  ends, and its apply of `look.yaml` after `sources.yaml` too, above.
+- **§7bg corrected.** Its pairs of admin pages, said there to draw the same
+  with the styles and without, were of sessions a recovery link opened, which
+  Authentik draws without the brand's styles (`recovery/views.py`), so they
+  showed nothing either way. §7bg now says so.
+- Not run: in Firefox, Safari or a phone's own browser, with a screen reader,
+  or with a system's settings for more contrast, less motion or less
+  transparency. Gap 51 holds them.

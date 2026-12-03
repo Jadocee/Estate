@@ -146,9 +146,12 @@ the LAN. §7bf records the first change tested in it end to end, Sign in with
 Apple and with Google, on the pinned Authentik with stand-ins for both
 providers. §7bg and §7bh record the second: sign-in by GitHub, groups given
 by invitation, the sign-in pages' look and Authentik hardened by its own
-guide, on the same image, with a stand-in for GitHub, Chromium through the
-estate's own Traefik, and the gateway's firewall loaded into network
-namespaces that stand in for the Pi and its neighbours.
+guide, on the same image. They ran with a stand-in for GitHub and Chromium
+through the estate's own Traefik, with the gateway's firewall loaded into
+network namespaces that stand in for the Pi and its neighbours. §7bi records
+the third, PurpleCoral in Authentik's place: Authentik set up from an empty
+database in a new box, then its flow pages, user interface and admin
+interface drawn in Chromium for a member signed in through the sign-in page.
 
 It has not yet run a whole install of any host, the VMs' rootless stacks or,
 from a box on the LAN, the services that need the internet. Nor has it run on

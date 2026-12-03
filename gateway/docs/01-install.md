@@ -1584,10 +1584,13 @@ ahead of the code.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).
-   - the household's look on every page a flow draws, the sign-in and join
-     pages among them: the liquid glass of the dashboards, light or dark as
-     each visitor's system asks (docs/03-security.md, The sign-in pages'
-     look). The admin and user interfaces stay as Authentik draws them.
+   - PurpleCoral in Authentik's place: its name, logo and icon, a reef of its
+     corals behind every page a flow draws, the sign-in and join pages among
+     them, in the liquid glass of the dashboards, light or dark as each
+     visitor's system asks, and the user interface's library and settings in the
+     same glass, each application with its icon (docs/03-security.md,
+     Authentik's look). The admin interface stays as Authentik draws it, but for
+     the logo and the name.
    - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
      `linkding` and, while its secret is set, `nametag`, each bound to
      `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its

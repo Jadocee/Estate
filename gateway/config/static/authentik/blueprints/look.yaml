@@ -1,22 +1,42 @@
-# The household's look on Authentik's own pages: the sign-in page, the join
-# page, the second factor and every other page a flow draws, in the liquid
-# glass of the dashboards and the status page (docs/04-services.md). The
-# styles are look.css beside this file, which the worker reads as it applies
-# this (the !File tag, blueprints/v1/common.py at 2026.8.7). Its hourly pass
-# applies this again only when this file changes, so authentik-blueprints.sh
-# compares the styles Authentik holds with look.css by hash, and applies this
-# when they differ: a change to look.css alone reaches the pages at the next
-# make reload. A look.css the worker cannot read makes the apply fail, which
-# that script reports, rather than leave the pages unstyled.
+# The household's look on Authentik's own pages: PurpleCoral's name, logo,
+# icon and reef in Authentik's place, the liquid glass of the dashboards and
+# the status page (docs/04-services.md) on the sign-in page, the join page,
+# the second factor and every other page a flow draws, and the user
+# interface's library of applications and its settings in the same glass.
+#
+# The styles are look.css beside this file, which the worker reads as it
+# applies this (the !File tag, blueprints/v1/common.py at 2026.8.7). Its
+# hourly pass applies this again only when this file changes, so
+# authentik-blueprints.sh compares what Authentik holds with this file and
+# look.css, and applies this when they differ: a change to look.css alone
+# reaches the pages at the next make reload. A look.css the worker cannot read
+# makes the apply fail, which that script reports, rather than leave the pages
+# unstyled.
+#
+# The logo, icon and reef are files in config/static/authentik/brand, which
+# stacks/identity.yaml mounts into the server at web/dist/assets/purplecoral,
+# so each is named by its path under /static/dist/, served by Authentik itself
+# (the static backend, admin/files/backends/static.py at 2026.8.7). The pages'
+# content security policy takes images from Authentik and data: alone, and
+# the file field takes no data: address. %(theme)s is the theme the page is
+# drawn in, light or dark (THEME_VARIABLE in backends/base.py). Authentik's own
+# flow background, a 1 MB photograph every flow page fetched ahead and
+# look.css never showed, is replaced by the reef, 16 kB of vector.
 #
 # A brand's styles reach every page Authentik draws, the admin and user
 # interfaces too, twice: in the page's head (brands/utils.py and
 # core/templates/base/skeleton.html), and adopted into every component's
 # shadow root (web/src/elements/Base.ts). So every rule in look.css is scoped
-# to a flow's own elements, and the admin and user interfaces draw the same
-# with it as without it. A session opened by a recovery link (ak
-# create_recovery_key) is drawn without it (recovery/views.py), so a broken
+# to a flow's own elements or to the user interface's, and the admin interface
+# draws the same with it as without it. A session opened by a recovery link
+# (ak create_recovery_key) is drawn without it (recovery/views.py), so a broken
 # style cannot keep an administrator from the pages that would mend it.
+#
+# The brand's title names more than the pages: it is the issuer an
+# authenticator app shows beside a code and the name a passkey is saved under
+# (stages/authenticator_totp/stage.py and authenticator_webauthn/stage.py).
+# Each set up before it changed keeps the name it was saved with, and still
+# works.
 #
 # The default brand alone, which answers for auth.<domain>, as in
 # require-mfa.yaml, and only while it exists.
@@ -30,4 +50,46 @@ entries:
     conditions:
       - !Find [authentik_brands.brand, [default, true]]
     attrs:
+      branding_title: PurpleCoral
+      branding_logo: /static/dist/assets/purplecoral/logo-%(theme)s.svg
+      branding_favicon: /static/dist/assets/purplecoral/icon.png
+      branding_default_flow_background: /static/dist/assets/purplecoral/background.svg
       branding_custom_css: !File /blueprints/custom/look.css
+      # The user interface's own settings (web/src/common/ui/config.ts at
+      # 2026.8.7), which the admin interface reads too. Its background is the
+      # reef over the palette's field, as on a flow's page, through the
+      # properties look.css sets. Groups of applications side by side, two
+      # across, where the screen is wide enough. No drawer of API requests,
+      # which is for debugging Authentik, and no editing of an application
+      # from the library, since access.yaml declares every application and an
+      # edit there is put back at the next apply. Notifications stay: the
+      # alerts in alerts.yaml reach gateway-admins there.
+      attributes:
+        settings:
+          theme:
+            background: >-
+              background-color: var(--lg-field, #f6f3fc);
+              background-image: url("/static/dist/assets/purplecoral/background.svg"), var(--lg-glow, none);
+              background-position: center bottom;
+              background-size: cover;
+              background-repeat: no-repeat;
+          layout:
+            type: 2-column
+          enabledFeatures:
+            apiDrawer: false
+            applicationEdit: false
+  # The sign-in page's heading, and the page's title before the brand's,
+  # where upstream's blueprint names Authentik. That blueprint is applied
+  # again whenever an upgrade changes it, and whenever require-mfa.yaml is
+  # applied, as it applies upstream's first, and so with enrollment.yaml and
+  # sources.yaml, which apply require-mfa.yaml. Each time it puts its title
+  # back. So authentik-blueprints.sh compares the title and applies this when
+  # it differs, and after any of those three whenever it applies one.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authentication-flow
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+    attrs:
+      title: Sign in
+      layout: stacked
