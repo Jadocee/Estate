@@ -5474,7 +5474,7 @@ fi
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! look="$(python3 - config/static/authentik/blueprints/look.css config/static/authentik/blueprints/look.yaml \
                  stacks/identity.yaml config/static/authentik/brand config/static/authentik/blueprints/access.yaml \
-                 config/static/uptime-kuma/purplecoral-icon.png 2>&1 <<'LOOKPY'
+                 config/static/uptime-kuma/purplecoral-icon.png config/static/authentik/blueprints 2>&1 <<'LOOKPY'
 import os, re, struct, sys, yaml
 import xml.etree.ElementTree as ET
 
@@ -5488,9 +5488,11 @@ def tagged(loader, suffix, node):
 
 Loader.add_multi_constructor("!", tagged)
 problems = []
-css_path, look_path, stack_path, brand_dir, access_path, icon_path = sys.argv[1:7]
+css_path, look_path, stack_path, brand_dir, access_path, icon_path, blueprint_dir = sys.argv[1:8]
 try:
     text = open(css_path, encoding="utf-8").read()
+    blueprints = {n: yaml.load(open(os.path.join(blueprint_dir, n), encoding="utf-8"), Loader=Loader) or {}
+                  for n in sorted(os.listdir(blueprint_dir)) if n.endswith(".yaml")}
     doc = yaml.load(open(look_path, encoding="utf-8"), Loader=Loader) or {}
     access = yaml.load(open(access_path, encoding="utf-8"), Loader=Loader) or {}
     services = (yaml.safe_load(open(stack_path)) or {}).get("services") or {}
@@ -5745,10 +5747,43 @@ def selectors(prelude):
 
 PALETTE = (":root", 'html[data-theme="dark"]')
 SCOPES = ("html:has(ak-flow-executor)", ":host(ak-flow-executor)", ':host([part~="challenge"])',
-          "ak-flow-executor ak-brand-links", ":host(ak-library-impl)", "ak-interface-user",
-          'html[data-theme="dark"] ak-interface-user', ":host(ak-interface-user)", ":host(ak-user-settings)",
-          ":host(ak-user-settings-flow-executor)", ":host(ak-user-settings-password)",
-          ":host(ak-user-stage-prompt)")
+          "ak-flow-executor", 'html[data-theme="dark"] ak-flow-executor', ":host(ak-library-impl)",
+          "ak-interface-user", 'html[data-theme="dark"] ak-interface-user', ":host(ak-interface-user)",
+          ":host(ak-user-settings)", ":host(ak-user-settings-flow-executor)", ":host(ak-user-settings-password)",
+          ":host(ak-user-stage-prompt)", ":host(ak-stage-authenticator-validate-code)",
+          ":host(ak-stage-authenticator-validate-webauthn)", ":host(ak-stage-authenticator-validate-duo)")
+
+def scoped(sel):
+    # A scope's name whole: ak-interface-user does not admit ak-interface-user-x.
+    return any(sel == s or sel.startswith(s) and not re.match(r"[-\w]", sel[len(s)]) for s in SCOPES)
+
+# The second factor's stage draws the form for the device chosen as an
+# element of its own, which does not carry the stage's part
+# (web/src/flow/stages/authenticator_validate at 2026.8.7). Every factor a
+# blueprint offers needs its form styled as the stage is, but for what only
+# the stage itself draws.
+CHALLENGE = ':host([part~="challenge"])'
+FORM_OF = {"static": "code", "totp": "code", "email": "code", "sms": "code", "webauthn": "webauthn", "duo": "duo"}
+OWN = re.compile(r'\s*(ak-flow-card|fieldset\[name="login-sources"\]|(\.pf-c-button)?\.authenticator-button|qr-code|'
+                 r'\.pf-c-login__main-footer-band|\.pf-c-button\.source-button)')
+VALIDATE = "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+forms = {}
+for name, bp in blueprints.items():
+    found = bp.get("entries") if isinstance(bp, dict) else None
+    if isinstance(found, dict):
+        found = [e for section in found.values() for e in (section or [])]
+    for e in found or []:
+        if isinstance(e, dict) and e.get("model") == VALIDATE:
+            stage = (e.get("identifiers") or {}).get("name")
+            for cls in (e.get("attrs") or {}).get("device_classes") or sorted(FORM_OF):
+                if cls not in FORM_OF:
+                    problems.append("%s's stage %s offers %s, whose form this check does not know"
+                                    % (name, stage, cls))
+                else:
+                    forms.setdefault(FORM_OF[cls], "%s, which %s's stage %s offers" % (cls, name, stage))
+if not forms:
+    problems.append("no blueprint declares a second factor's stage, so this check holds the forms to nothing")
+pf_primary = {}
 
 def check(items):
     for item in items:
@@ -5768,7 +5803,16 @@ def check(items):
         decls = [d for d in body if isinstance(d, str)]
         if len(decls) != len(body):
             problems.append("the rule %s nests another, which this check cannot judge" % prelude[:60])
-        for sel in selectors(prelude):
+        sels = selectors(prelude)
+        for sel in sels:
+            if sel.startswith(CHALLENGE) and not OWN.match(sel[len(CHALLENGE):]):
+                for form, why in sorted(forms.items()):
+                    if ":host(ak-stage-authenticator-validate-%s)%s" % (form, sel[len(CHALLENGE):]) not in sels:
+                        problems.append("look.css styles the stage's %s but not ak-stage-authenticator-validate-%s's, "
+                                        "the form Authentik draws apart from the stage for %s: there it keeps "
+                                        "Authentik's own look" % (sel[len(CHALLENGE):].strip(), form, why))
+            if any(d.split(":")[0].strip() == "--pf-global--primary-color--100" for d in decls):
+                pf_primary.setdefault(sel, prelude)
             if sel in PALETTE:
                 stray = [d for d in decls if not d.startswith("--lg-") or d.startswith("--lg-title-")]
                 if stray:
@@ -5786,7 +5830,7 @@ def check(items):
                 if stray:
                     problems.append("look.css restyles every flow card, the user settings' too, by %s: there each "
                                     "value must be var(--lg-title-..., Authentik's own)" % stray[0].split(":")[0])
-            elif not sel.startswith(SCOPES):
+            elif not scoped(sel):
                 problems.append("look.css styles %s, which is neither a flow's own nor the user interface's: "
                                 "the admin interface would wear it" % sel[:80])
 
@@ -5794,13 +5838,23 @@ try:
     check(block(True))
 except ValueError as exc:
     problems.append("look.css cannot be read as CSS: %s" % exc)
+# PatternFly's blue, which every component inherits from the root, is the
+# palette's on a flow's page and in the user interface, light and dark. A
+# flow's spinner has no other way to it.
+for root in ("ak-flow-executor", "ak-interface-user"):
+    for theme, sel in (("light", root), ("dark", 'html[data-theme="dark"] ' + root)):
+        if sel not in pf_primary:
+            problems.append("look.css gives %s no --pf-global--primary-color--100 for the %s theme, so PatternFly's "
+                            "blue stays on what Authentik draws there in its own colours%s"
+                            % (root, theme, ", as on the spinner a flow's page turns while it loads"
+                               if root == "ak-flow-executor" else ""))
 print("\n".join("FAIL " + p for p in problems) or "OK")
 LOOKPY
 )" || [[ "${look}" != OK && "${look}" != FAIL* ]]; then
     bad "the look check did not run to completion: unverified, not passed:"
     printf '%s\n' "${look}" | sed 's/^/      /' | head -n 20
   elif [[ "${look}" == OK ]]; then
-    pass "Authentik's look styles a flow's pages and the user interface alone, names no address but the logo's own, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
+    pass "Authentik's look styles a flow's pages and the user interface alone, each second factor's form as its stage and PatternFly's blue in the palette's violet, names no address but the logo's own, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "look: ${line#FAIL }"

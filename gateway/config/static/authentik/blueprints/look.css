@@ -14,16 +14,17 @@
  * user interfaces too, in the page's head and again in every component's
  * shadow root (look.yaml). So every rule but those that set the palette's
  * custom properties names a flow's own elements, by the flow executor, its
- * shadow root or the stage it draws as its challenge, or the user
- * interface's own, by its root element or a shadow root no other interface
- * draws, and the admin interface draws the same with it as without it. In
- * the head the text is escaped as a script's JSON is, which breaks a rule
- * that holds an angle bracket or an ampersand, so validate.sh refuses those
- * anywhere here, comments too, as it refuses any address but the logo's own
- * files, which a flow's page has fetched already. A flow's reef is the
- * background look.yaml names for it, which Authentik hands the page as a
- * custom property, and the user interface's are the two its setting names,
- * so nothing here asks the browser for more.
+ * shadow root, the stage it draws as its challenge or the form a second
+ * factor's stage draws inside it, or the user interface's own, by its root
+ * element or a shadow root no other interface draws, and the admin interface
+ * draws the same with it as without it. In the head the text is escaped as a
+ * script's JSON is, which breaks a rule that holds an angle bracket or an
+ * ampersand, so validate.sh refuses those anywhere here, comments too, as it
+ * refuses any address but the logo's own files, which a flow's page has
+ * fetched already. A flow's reef is the background look.yaml names for it,
+ * which Authentik hands the page as a custom property, and the user
+ * interface's are the two its setting names, so nothing here asks the
+ * browser for more.
  *
  * A browser asking for less transparency gets opaque cards. One asking for
  * more contrast gets firmer edges and plain titles, and one asking for less
@@ -211,6 +212,35 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   visibility: hidden;
 }
 
+/* Authentik's blue, in the palette's violet. PatternFly takes its blue from
+ * colours the page's root declares and every component inherits, so the
+ * flow executor and the user interface's root element declare the palette's
+ * in their place, the dark theme's lighter accents too. On a flow's page
+ * that colours the spinner that turns while the page loads, the one its HTML
+ * holds until the scripts arrive and the executor's own, and whatever else
+ * Authentik draws in PatternFly's colours that no rule here restyles. */
+ak-flow-executor,
+ak-interface-user {
+  --pf-global--primary-color--100: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--200: rgb(var(--lg-plum-deep));
+  --pf-global--primary-color--300: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--light-100: rgb(var(--lg-violet));
+  --pf-global--primary-color--dark-100: rgb(var(--lg-violet-deep));
+  --pf-global--active-color--100: rgb(var(--lg-violet));
+  --pf-global--link--Color: var(--lg-link);
+  --pf-global--link--Color--hover: var(--lg-link-hover);
+}
+
+html[data-theme="dark"] ak-flow-executor,
+html[data-theme="dark"] ak-interface-user {
+  --pf-global--primary-color--100: rgb(var(--lg-violet));
+  --pf-global--primary-color--200: rgb(var(--lg-violet-deep));
+  --pf-global--primary-color--300: rgb(var(--lg-violet));
+  --pf-global--primary-color--light-100: var(--lg-link);
+  --pf-global--primary-color--dark-100: var(--lg-link);
+  --pf-global--active-color--100: rgb(var(--lg-lavender));
+}
+
 /* The flow executor: its type, text and links. */
 :host(ak-flow-executor) .pf-c-login {
   --ak-c-login--BackgroundColorOverlay: transparent;
@@ -305,7 +335,12 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
 }
 
 /* The stage: its title inked as the wordmark is, fields in wells, buttons as
- * glass pills and each second factor offered on a tile of its own. */
+ * glass pills and each second factor offered on a tile of its own. The
+ * second factor's stage draws the form for the device chosen, a code or a
+ * passkey, as an element of its own inside the stage, which does not carry
+ * the stage's part. So each rule for a field, label, button, link or form
+ * names those forms too, as validate.sh holds it to for every factor a
+ * blueprint offers. */
 :host([part~="challenge"]) ak-flow-card {
   --lg-title-ink: var(--lg-ink);
   --lg-title-width: fit-content;
@@ -326,17 +361,23 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   width: var(--lg-title-width, auto);
 }
 
-:host([part~="challenge"]) .pf-c-form__label {
+:host([part~="challenge"]) .pf-c-form__label,
+:host(ak-stage-authenticator-validate-code) .pf-c-form__label,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form__label {
   color: var(--lg-text);
   font-weight: 600;
   letter-spacing: 0.005em;
 }
 
-:host([part~="challenge"]) .pf-c-form__label-required {
+:host([part~="challenge"]) .pf-c-form__label-required,
+:host(ak-stage-authenticator-validate-code) .pf-c-form__label-required,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form__label-required {
   color: var(--lg-danger);
 }
 
-:host([part~="challenge"]) .pf-c-form-control {
+:host([part~="challenge"]) .pf-c-form-control,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control {
   min-height: 2.875rem;
   padding: 0.625rem 1rem;
   color: var(--lg-text);
@@ -352,24 +393,36 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
 }
 
 :host([part~="challenge"]) input[type="radio"],
-:host([part~="challenge"]) input[type="checkbox"] {
+:host([part~="challenge"]) input[type="checkbox"],
+:host(ak-stage-authenticator-validate-code) input[type="radio"],
+:host(ak-stage-authenticator-validate-code) input[type="checkbox"],
+:host(ak-stage-authenticator-validate-webauthn) input[type="radio"],
+:host(ak-stage-authenticator-validate-webauthn) input[type="checkbox"] {
   accent-color: rgb(var(--lg-violet));
 }
 
-:host([part~="challenge"]) .pf-c-form-control::placeholder {
+:host([part~="challenge"]) .pf-c-form-control::placeholder,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control::placeholder,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control::placeholder {
   color: var(--lg-text-dim);
   font-style: normal;
   opacity: 0.75;
 }
 
-:host([part~="challenge"]) .pf-c-form-control:hover {
+:host([part~="challenge"]) .pf-c-form-control:hover,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control:hover,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control:hover {
   box-shadow:
     inset 0 1px 2px rgb(0 0 0 / 0.1),
     inset 0 0 0 1px rgb(var(--lg-violet) / 0.35);
 }
 
 :host([part~="challenge"]) .pf-c-form-control:focus,
-:host([part~="challenge"]) .pf-c-form-control:focus-visible {
+:host([part~="challenge"]) .pf-c-form-control:focus-visible,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control:focus,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control:focus-visible,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control:focus,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control:focus-visible {
   outline: none;
   background: var(--lg-fill-hover);
   box-shadow:
@@ -378,13 +431,17 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     0 6px 20px -8px rgb(var(--lg-plum) / 0.6);
 }
 
-:host([part~="challenge"]) .pf-c-form-control[aria-invalid="true"] {
+:host([part~="challenge"]) .pf-c-form-control[aria-invalid="true"],
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control[aria-invalid="true"],
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control[aria-invalid="true"] {
   box-shadow:
     inset 0 0 0 1.5px var(--lg-danger),
     0 0 0 4px rgb(var(--lg-coral) / 0.2);
 }
 
-:host([part~="challenge"]) .pf-c-form-control:-webkit-autofill {
+:host([part~="challenge"]) .pf-c-form-control:-webkit-autofill,
+:host(ak-stage-authenticator-validate-code) .pf-c-form-control:-webkit-autofill,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control:-webkit-autofill {
   -webkit-text-fill-color: var(--lg-text);
   caret-color: var(--lg-text);
   box-shadow:
@@ -392,7 +449,9 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     inset 0 0 0 1px var(--lg-well-edge);
 }
 
-:host([part~="challenge"]) .pf-c-button {
+:host([part~="challenge"]) .pf-c-button,
+:host(ak-stage-authenticator-validate-code) .pf-c-button,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button {
   --pf-c-button--after--BorderColor: transparent;
   --pf-c-button--after--BorderRadius: 999px;
   --pf-c-button--BorderRadius: 999px;
@@ -408,7 +467,9 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     background-color 0.35s var(--lg-ease);
 }
 
-:host([part~="challenge"]) .pf-c-button.pf-m-primary {
+:host([part~="challenge"]) .pf-c-button.pf-m-primary,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-primary,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-primary {
   isolation: isolate;
   padding-inline: 1.25rem;
   color: #fff;
@@ -422,7 +483,9 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     0 14px 30px -14px rgb(var(--lg-plum) / 0.8);
 }
 
-:host([part~="challenge"]) .pf-c-button.pf-m-primary::before {
+:host([part~="challenge"]) .pf-c-button.pf-m-primary::before,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-primary::before,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-primary::before {
   content: "";
   position: absolute;
   inset: 1px 1px 50% 1px;
@@ -432,7 +495,9 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   pointer-events: none;
 }
 
-:host([part~="challenge"]) .pf-c-button.pf-m-primary:hover {
+:host([part~="challenge"]) .pf-c-button.pf-m-primary:hover,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-primary:hover,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-primary:hover {
   background-position: 100% 50%;
   transform: translateY(-1px);
   box-shadow:
@@ -441,12 +506,16 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     0 18px 34px -14px rgb(var(--lg-coral) / 0.85);
 }
 
-:host([part~="challenge"]) .pf-c-button:active {
+:host([part~="challenge"]) .pf-c-button:active,
+:host(ak-stage-authenticator-validate-code) .pf-c-button:active,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button:active {
   transform: translateY(0) scale(0.98);
   transition-duration: 0.12s;
 }
 
-:host([part~="challenge"]) .pf-c-button:focus-visible {
+:host([part~="challenge"]) .pf-c-button:focus-visible,
+:host(ak-stage-authenticator-validate-code) .pf-c-button:focus-visible,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button:focus-visible {
   outline: none;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.45),
@@ -456,7 +525,11 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
 
 :host([part~="challenge"]) .pf-c-button.pf-m-secondary,
 :host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary),
-:host([part~="challenge"]) .pf-c-button.pf-m-tertiary {
+:host([part~="challenge"]) .pf-c-button.pf-m-tertiary,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-secondary,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-tertiary,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-tertiary {
   color: var(--lg-text);
   background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
   -webkit-backdrop-filter: blur(12px) saturate(1.6);
@@ -469,7 +542,11 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
 
 :host([part~="challenge"]) .pf-c-button.pf-m-secondary:hover,
 :host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary):hover,
-:host([part~="challenge"]) .pf-c-button.pf-m-tertiary:hover {
+:host([part~="challenge"]) .pf-c-button.pf-m-tertiary:hover,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-secondary:hover,
+:host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-tertiary:hover,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary:hover,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-tertiary:hover {
   transform: translateY(-1px);
   background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom));
   box-shadow:
@@ -478,12 +555,18 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
     0 14px 26px -14px rgb(var(--lg-violet) / 0.55);
 }
 
-:host([part~="challenge"]) .pf-c-form {
+:host([part~="challenge"]) .pf-c-form,
+:host(ak-stage-authenticator-validate-code) .pf-c-form,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form {
   --pf-c-form__group--m-action--MarginTop: 0.75rem;
 }
 
 :host([part~="challenge"]) .pf-c-form__group.pf-m-action,
-:host([part~="challenge"]) .ak-c-fieldset {
+:host([part~="challenge"]) .ak-c-fieldset,
+:host(ak-stage-authenticator-validate-code) .pf-c-form__group.pf-m-action,
+:host(ak-stage-authenticator-validate-code) .ak-c-fieldset,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form__group.pf-m-action,
+:host(ak-stage-authenticator-validate-webauthn) .ak-c-fieldset {
   overflow: visible;
 }
 
@@ -497,7 +580,9 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   padding-inline: 1.25rem;
 }
 
-:host([part~="challenge"]) ak-form-static {
+:host([part~="challenge"]) ak-form-static,
+:host(ak-stage-authenticator-validate-code) ak-form-static,
+:host(ak-stage-authenticator-validate-webauthn) ak-form-static {
   padding: 0.5rem 0.875rem 0.5rem 0.5rem;
   border-radius: 999px;
   background: var(--lg-well);
@@ -584,12 +669,16 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   border-top: 1px solid var(--lg-edge);
 }
 
-:host([part~="challenge"]) a {
+:host([part~="challenge"]) a,
+:host(ak-stage-authenticator-validate-code) a,
+:host(ak-stage-authenticator-validate-webauthn) a {
   text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
 }
 
-:host([part~="challenge"]) .pf-c-form__helper-text.pf-m-error {
+:host([part~="challenge"]) .pf-c-form__helper-text.pf-m-error,
+:host(ak-stage-authenticator-validate-code) .pf-c-form__helper-text.pf-m-error,
+:host(ak-stage-authenticator-validate-webauthn) .pf-c-form__helper-text.pf-m-error {
   color: var(--lg-danger);
   font-weight: 500;
 }
@@ -695,33 +784,6 @@ html:has(ak-flow-executor) ak-drawer#flow-drawer:not([expanded])::part(drawer-pa
   width: 2.75rem;
 }
 
-/* The rest of the user interface. PatternFly takes its blue from colours the
- * page's root declares and every component inherits, so the user
- * interface's own root element declares the palette's in their place, the
- * dark theme's lighter accents too. The header's way to the admin interface
- * is a glass pill, and the settings sit on glass cards, their buttons pills
- * in the mark's colours. Their tables keep Authentik's solid ground, which
- * reads best under rows of figures. */
-ak-interface-user {
-  --pf-global--primary-color--100: rgb(var(--lg-violet-deep));
-  --pf-global--primary-color--200: rgb(var(--lg-plum-deep));
-  --pf-global--primary-color--300: rgb(var(--lg-violet-deep));
-  --pf-global--primary-color--light-100: rgb(var(--lg-violet));
-  --pf-global--primary-color--dark-100: rgb(var(--lg-violet-deep));
-  --pf-global--active-color--100: rgb(var(--lg-violet));
-  --pf-global--link--Color: var(--lg-link);
-  --pf-global--link--Color--hover: var(--lg-link-hover);
-}
-
-html[data-theme="dark"] ak-interface-user {
-  --pf-global--primary-color--100: rgb(var(--lg-violet));
-  --pf-global--primary-color--200: rgb(var(--lg-violet-deep));
-  --pf-global--primary-color--300: rgb(var(--lg-violet));
-  --pf-global--primary-color--light-100: var(--lg-link);
-  --pf-global--primary-color--dark-100: var(--lg-link);
-  --pf-global--active-color--100: rgb(var(--lg-lavender));
-}
-
 /* The settings page's reef. The brand's setting draws one background for
  * every page the interface shows, naming the library's reef and the
  * settings' as properties (look.yaml), and the page the interface shows sits
@@ -731,6 +793,10 @@ html[data-theme="dark"] ak-interface-user {
   --lg-reef-page: var(--lg-reef-settings);
 }
 
+/* The rest of the user interface. The header's way to the admin interface
+ * is a glass pill, and the settings sit on glass cards, their buttons pills
+ * in the mark's colours. Their tables keep Authentik's solid ground, which
+ * reads best under rows of figures. */
 :host(ak-interface-user) .pf-c-button.pf-m-secondary {
   --pf-c-button--after--BorderColor: transparent;
   --pf-c-button--after--BorderRadius: 999px;
@@ -837,7 +903,9 @@ html[data-theme="dark"] ak-interface-user {
   :host(ak-interface-user) .pf-c-button.pf-m-secondary,
   :host(ak-user-settings) .pf-c-card,
   :host(ak-user-settings-flow-executor) .pf-c-card,
-  :host(ak-user-settings-password) .pf-c-card {
+  :host(ak-user-settings-password) .pf-c-card,
+  :host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-secondary,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary {
     background: var(--lg-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -900,7 +968,9 @@ html[data-theme="dark"] ak-interface-user {
   :host(ak-library-impl) [part="card"],
   :host(ak-user-settings) .pf-c-card,
   :host(ak-user-settings-flow-executor) .pf-c-card,
-  :host(ak-user-settings-password) .pf-c-card {
+  :host(ak-user-settings-password) .pf-c-card,
+  :host(ak-stage-authenticator-validate-code) .pf-c-form-control,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control {
     border: 1px solid CanvasText;
     background: Canvas;
     -webkit-backdrop-filter: none;
@@ -909,7 +979,11 @@ html[data-theme="dark"] ak-interface-user {
 
   /* The focus rings are shadows too, so focus takes the system's outline. */
   :host([part~="challenge"]) .pf-c-form-control:focus,
-  :host([part~="challenge"]) .pf-c-button:focus-visible {
+  :host([part~="challenge"]) .pf-c-button:focus-visible,
+  :host(ak-stage-authenticator-validate-code) .pf-c-form-control:focus,
+  :host(ak-stage-authenticator-validate-code) .pf-c-button:focus-visible,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control:focus,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
@@ -935,7 +1009,11 @@ html[data-theme="dark"] ak-interface-user {
   :host(ak-library-impl) [part="card"],
   :host(ak-interface-user) .pf-c-button.pf-m-secondary,
   :host(ak-user-stage-prompt) .pf-c-button.pf-m-primary,
-  :host(ak-user-settings-password) .pf-c-button.pf-m-primary {
+  :host(ak-user-settings-password) .pf-c-button.pf-m-primary,
+  :host(ak-stage-authenticator-validate-code) .pf-c-button,
+  :host(ak-stage-authenticator-validate-code) .pf-c-form-control,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-form-control {
     transition: none;
   }
 
@@ -945,7 +1023,11 @@ html[data-theme="dark"] ak-interface-user {
   :host(ak-library-impl) [part="card"]:focus-within,
   :host(ak-interface-user) .pf-c-button.pf-m-secondary:hover,
   :host(ak-user-stage-prompt) .pf-c-button.pf-m-primary:hover,
-  :host(ak-user-settings-password) .pf-c-button.pf-m-primary:hover {
+  :host(ak-user-settings-password) .pf-c-button.pf-m-primary:hover,
+  :host(ak-stage-authenticator-validate-code) .pf-c-button:hover,
+  :host(ak-stage-authenticator-validate-code) .pf-c-button:active,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button:hover,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button:active {
     transform: none;
   }
 }

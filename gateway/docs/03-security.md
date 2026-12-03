@@ -705,18 +705,38 @@ put right at `make reload`, and `make smoke` reports it until then.
 **Scoped to a flow's pages and the user interface.** Authentik 2026.8.7 gives a
 brand's styles to every page it draws, the admin interface too: in the page's
 head, and again in every component's shadow root (`web/src/elements/Base.ts`).
-So every rule names a flow's own elements, by the flow executor's shadow root or
-the stage it draws, or the user interface's, by its root element or a shadow
-root no other interface draws, those that set the palette's custom properties
-aside. A flow card's title, which the user settings share, is restyled only
-through properties a flow's stage sets. The user interface takes the palette's
-violet through the colours PatternFly's components inherit from a page's root,
-which its own root element declares. `make validate` fails a rule that does none
-of these. Signed in, with the styles and without them, the admin interface's
-flows, applications, brands, system settings and a user's consents drew the same
-pixel for pixel, light and dark. Its overview, its list of users, a user's own
-page and that user's sessions differed only in live times, events and counts
-(§7bi).
+So every rule names a flow's own elements, by the flow executor's shadow root,
+the stage it draws or the form a second factor's stage draws inside it, or the
+user interface's, by its root element or a shadow root no other interface draws,
+those that set the palette's custom properties aside. A flow card's title, which
+the user settings share, is restyled only through properties a flow's stage
+sets. `make validate` fails a rule that does none of these. Signed in, with the
+styles and without them, the admin interface's flows, applications, brands,
+system settings and a user's consents drew the same pixel for pixel, light and
+dark. Its overview, its list of users, a user's own page and that user's
+sessions differed only in live times, events and counts (§7bi).
+
+**PatternFly's blue, in the palette's violet.** PatternFly takes its blue from
+colours a page's root declares and every component inherits, so the flow
+executor and the user interface's root element declare the palette's in their
+place, the dark theme's lighter accents too. On a flow's page that colours the
+spinner that turns while the page loads, the one its HTML holds until the
+scripts arrive and the executor's own, which no other rule reaches. `make
+validate` fails `look.css` without the flow executor's or the user interface's
+primary colour, light or dark.
+
+**The second factor's forms.** The second factor's stage draws the form for the
+device chosen as an element of its own inside the stage,
+`ak-stage-authenticator-validate-code` for a code from an app or a recovery code
+and `ak-stage-authenticator-validate-webauthn` for a passkey
+(`web/src/flow/stages/authenticator_validate`), and neither carries the stage's
+part. Rules scoped to the stage alone left both in Authentik's own drawing on
+the glass card, white fields and square blue buttons. So each rule for the
+stage's fields, labels, buttons, links and forms names the two forms beside it.
+`make validate` reads every blueprint for the factors a second factor's stage
+offers and fails a rule for the stage that leaves out one's form, and fails a
+factor whose form it does not know. Duo, offered, would fail it until
+`look.css` dressed `ak-stage-authenticator-validate-duo` too (§7bl).
 
 **Nothing more to fetch, nothing to break.** The head's copy is escaped as a
 script's JSON is (`brands/utils.py`), which breaks a rule holding an angle
