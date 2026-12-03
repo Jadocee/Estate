@@ -1827,3 +1827,10 @@ Read, not run:
   Under a key that could delete, `--force` pushed and then failed, exit 1.
   After the newest copy was written over with another key, the read-back
   failed, exit 1. Not run: on this VM, or against B2 or AWS itself.
+
+- **`.env`'s mode, on 2026-12-03**, with the estate's audit
+  (../docs/estate-audit-2026-12-03.md): `validate.sh` now fails a `.env`
+  that any account but its owner can read, as the gateway's, the standby's
+  and Renovate's do. Run through `../tests/validate.sh` on a copy of the
+  tree, the fixture installed at mode 600 passed, and at 644, 640 and 604
+  each failed, naming the mode. Not run: on this VM.

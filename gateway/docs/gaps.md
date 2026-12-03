@@ -1200,3 +1200,23 @@ docs/records.md. The rest are AGENTS.md's.
     tree alike, as `tabindex="-1"` and `aria-hidden` would keep them. The first
     member to sign in on the LAN from a phone and from a computer, light and
     dark, is the proof of the rest.
+52. **GitHub lets an administrator's token past both branches' rules**
+    (2026-12-03). `main` and `dev`, the branch every host deploys, each take
+    changes by pull request alone and refuse a force-push or a deletion, but
+    their rulesets name no check that must pass and let the repository's
+    administrators past them always. A token acts for the account that made
+    it, so `RENOVATE_TOKEN`, made by an administrator, could push to `dev` past
+    its rules, or open a pull request and merge it, which needs no approval
+    (read from the rulesets, not tried). No host takes `dev` but at a person's
+    `git pull`, which is what holds. The settings are GitHub's, not a file
+    here. ../docs/estate-audit-2026-12-03.md, finding 7, weighs naming CI's
+    jobs as checks `main` requires and running Renovate as an account of its
+    own.
+53. **The check of the sources `wg0` takes has run on stand-ins alone**
+    (2026-12-03). `wg-easy-config.sh --check` read a database built from
+    wg-easy 15.5.0's own migrations and a stand-in for `wg show`, in 11 cases,
+    and the drop of IPv6 from `wg0` was loaded in a kernel without IPv6, so its
+    seven IPv6 cases did not run (§7bl). The first `make smoke` on the Pi, with
+    the household's peers, is the proof of the check. The drop stays unproven
+    against a real IPv6 packet, which the Pi, with IPv6 off end to end, should
+    never see.

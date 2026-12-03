@@ -5458,3 +5458,50 @@ image as text, and run as far as this container allows:
   after.
 - Not run: on the Pi, with a real peer and its keys, and any IPv6 at all, for
   want of it in this kernel.
+
+## 7bm. The estate audited, and its workflows, Renovate and the VMs' `.env` held: what was run, 2026-12-03
+
+§7bl holds the spinner, the second factor's forms and WireGuard. This section
+holds the rest of the audit, ../docs/estate-audit-2026-12-03.md, read from the
+files, the stacks' models and GitHub's API, and run on copies of the tree:
+
+- **The workflows.** Before, `ci.yml`'s two checkouts and `images.yml`'s two
+  left the job's token in `.git/config`, and `ci.yml` put `${{ matrix.run }}` in
+  a script. After, every checkout sets `persist-credentials: false` and the
+  value reaches the script through `env:`. `tools/estate.py workflows`, new,
+  reads the three workflows line by line, since the tool reads YAML without a
+  library. On copies of the workflows it refused each of 13 plants, naming the
+  line: a checkout without `persist-credentials`, one told `true`, an action
+  pinned by tag, one pinned by a short SHA, an image without its digest, the top
+  granting `contents: write`, the top granting `write-all`, no `permissions:` at
+  the top, `pull_request_target`, `workflow_run`, `${{ }}` in a block script,
+  `${{ }}` in a one-line script and a checkout step that names itself before its
+  `uses:` and keeps its token. It passed the workflows as they stand, and that
+  last step with `persist-credentials: false`, which a first draft of the check
+  refused, having measured the step from the wrong column.
+- **Renovate.** Renovate's records, item 12: nine plants refused, and the files
+  as they stand and a wait of a week passed.
+- **The VMs' `.env`.** Each VM's records: through
+  `../tests/validate.sh media apps personal`, every fixture passed at mode 600
+  and failed at 644, 640 and 604.
+- **The containers**, from
+  `../tools/quadlet.py config <dir> --format json --profile '*'` for each
+  directory: 79 services, 21 on the Pi, 2 on the standby, 28 on the media VM, 7
+  on the apps VM, 20 on the personal VM and 1 on Renovate's. None is
+  privileged, and all 79 carry `no-new-privileges` and a PID limit. Of them, 76
+  are pinned by digest or built here, and the other three, `inbox-zero-kv`,
+  `inbox-zero-relay` and `up-fetch`, run an image their stack builds.
+  Sixty-two drop every capability and fifteen `NET_RAW`. wg-easy and gluetun
+  drop none. Across all 79, 43 have a read-only root and 56 a health check, and
+  one, the standby's AdGuard, has a memory limit. Podman's API socket is
+  mounted, read-only, by the Pi's three socket proxies and the media VM's one.
+- **Secrets.** Every `Authorization` the scripts send was read: each is set on
+  Python's own request, given to curl on standard input (`-H @-`) or written to
+  a curl configuration file. No secret is on a command line.
+- **GitHub's rulesets**, read through the API: `protect-default` on the default
+  branch, `dev`, and `protect-main` on `main`, both active. Each refuses a
+  deletion and a force-push and asks for a pull request, with no approval and no
+  required check. Each lets the administrator role past always. `protect-main`
+  also refuses the branch's creation. The Actions settings, the secrets' names
+  and the environments could not be read from where the audit ran.
+- Not run: on any host or against GitHub with Renovate's token.

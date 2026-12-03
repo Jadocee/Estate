@@ -227,3 +227,16 @@ references to section 8 read here. New records go at the end.
     14 processes at most, 88 pins read and 5 updates proposed, each a
     Postgres 19 major the estate holds back. Not run: on this VM, or
     against GitHub.
+
+12. **Run on 2026-12-03**, with the estate's audit
+    (../docs/estate-audit-2026-12-03.md): `validate.sh` now holds
+    `renovate.json5` to a wait of three days at least, at its top and in
+    every rule, to both digest presets and to merging nothing, and
+    `compose.yaml` to Renovate's settings and no other. On a copy of the
+    tree, through `../tests/validate.sh renovate`: 17 OK, no FAIL. Then on
+    nine copies, each broken once, and each failed, naming what it broke:
+    the wait taken from the top, a wait of a day, a wait of 71 hours, a
+    rule's wait of `null`, `docker:pinDigests` dropped,
+    `helpers:pinGitHubActionDigests` dropped, `automerge: true` in a rule,
+    the preset `:automergeDigest` and `RENOVATE_EXPOSE_ALL_ENV` in
+    `compose.yaml`. A wait of a week passed. Not run: on this VM.
