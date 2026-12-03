@@ -174,7 +174,7 @@ compares nothing with its directory, so the Pi can be installed first and each
 guest added later by its address and `make reload` (docs/08-proxmox.md §13).
 Each was a repository of its own until 2026-11-06 (the standby's from
 2026-09-26, the media VM's from 2026-10-03, the personal and apps VMs' from
-2026-10-09), when the owner chose one repository for the estate (§5).
+2026-10-09), when one repository was chosen for the estate (§5).
 
 **DNS can have a standby.** It is optional, and off while `DNS_VIP` and
 `STANDBY_LAN_IP` are empty: DHCP then advertises `${PI_LAN_IP}`, and nothing
@@ -859,7 +859,7 @@ The file `STANDBY_ADGUARD_CERT` names is outside the backup, which archives
 standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 
 - **The standby, a Pi Zero 2 W,** runs the separate repository
-  `standby/`, checked out wherever its owner puts it (§5).
+  `standby/`, checked out wherever the operator puts it (§5).
   Its scripts install, as root, and name that checkout by absolute path:
   - `standby-watch.timer`, `standby-smoke.timer`, `standby-health.timer`
     and `standby-alert@.service`, and `standby-heartbeat.timer` when its

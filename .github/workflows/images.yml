@@ -10,8 +10,8 @@
 # there, and no branch writes a reference first that a reviewed change would
 # then find published and every host would pull
 # (docs/security-audit-2026-11-16.md, finding 3). No other push or pull
-# request starts it, since Actions minutes are counted (2026-11-17, the
-# owner's, AGENTS.md §6). A build can be started by hand on any other branch.
+# request starts it, since Actions minutes are counted (2026-11-17,
+# AGENTS.md §6). A build can be started by hand on any other branch.
 # The hosts deploy dev, so a host whose files main has not published since
 # builds that image itself, as before 2026-11-06.
 #

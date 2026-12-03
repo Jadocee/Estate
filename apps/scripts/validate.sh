@@ -223,7 +223,7 @@ if all(env.get(k) for k in secrets) and env["SEARXNG_SECRET"] == env["CONVERTX_J
 
 # --- backups off the VM ---------------------------------------------------------
 # Both optional here (AGENTS.md section 5). Half of the pair is the dangerous
-# state: schedule.sh installs no push without both, so the owner would believe
+# state: schedule.sh installs no push without both, so the operator would believe
 # there is a copy off the VM and there is none. The remote's value is never
 # repeated: an inline connection string carries its key.
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"

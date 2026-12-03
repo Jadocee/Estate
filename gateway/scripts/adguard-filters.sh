@@ -30,7 +30,7 @@
 #
 # The vacuum's rules converge instead: one block of Custom filtering rules,
 # between a BEGIN and an END comment, written whole at each run and removed
-# once IOT_VACUUM_HOST is empty, the rules around it, the owner's own, left as
+# once IOT_VACUUM_HOST is empty, the rules around it, the operator's own, left as
 # they are. The standby sync carries the block to the standby with the rest.
 set -uo pipefail
 
@@ -377,7 +377,7 @@ api() {  # api METHOD PATH [JSON] [SECONDS]: the body goes to ${BODY}, the HTTP 
   local args=(-sS --max-time "${max}" -o "${BODY}" -w '%{http_code}'
               -b "${COOKIES}" -c "${COOKIES}" -X "${method}" "${ADGUARD_URL}${path}")
   # --data-binary, so a body given as @file is read from it whole, newlines
-  # and all: a long list of the owner's rules would pass the limit on an
+  # and all: a long list of the operator's rules would pass the limit on an
   # argument's length.
   [[ -n "${body}" ]] && args+=(-H 'Content-Type: application/json' --data-binary "${body}")
   : >"${BODY}"

@@ -503,7 +503,7 @@ if remote:
              " and backup-push.sh refuses it")
 else:
     note("BACKUP_OFFBOX_REMOTE is empty, so no archive leaves this VM: one failed disk loses the budgets and every"
-         " backup of them. That is the owner's decision to make (docs/05-operations.md, Backups), not a default to forget")
+         " backup of them. That is the operator's decision to make (docs/05-operations.md, Backups), not a default to forget")
 alert = env.get("ALERT_URL", "")
 if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
     fail("ALERT_URL must be an http(s) URL, such as https://ntfy.sh/<topic>")

@@ -732,7 +732,7 @@ step_adguard() {
 # Blocklists need AdGuard's admin account, which the adguard step makes on a
 # new install. This never fails the install: it either applies them or
 # explains when to.
-# A reload leaves the blocklists as the owner keeps them and writes only the
+# A reload leaves the blocklists as the operator keeps them and writes only the
 # vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
 step_filters() {
   local args=() what="blocklists and the vacuum's rules"

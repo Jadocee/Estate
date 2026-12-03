@@ -86,7 +86,7 @@ script moves it to IPv4 alone where it has none (`startup.sh` at 5.13.0).
 
 This VM has one disk, the OS disk above, on the host's SSD. Nothing is passed
 through to it. The host's two HDDs are not this VM's: one is the media VM's
-whole, the other the owner's own (media/docs/01-proxmox.md,
+whole, the other the operator's own (media/docs/01-proxmox.md,
 section 2).
 
 `CONFIG_ROOT`, `/srv/personal/config` by default, and `BACKUP_DEST`,
@@ -107,7 +107,7 @@ what it copies, that archive undoes a mistake made in an app, and gives the
 weekly drill something to prove. It does not survive the disk. What does is
 the copy off the VM: with `BACKUP_OFFBOX_REMOTE` set, `backup-push.sh`
 encrypts each night's archive whole and copies it to an rclone remote, by a
-key it proves cannot delete. Whether to set it is the owner's decision,
+key it proves cannot delete. Whether to set it is a decision,
 recorded with its reasons in AGENTS.md section 5. While it is empty,
 `make validate`, `host-prep.sh` and `make smoke` each say that every archive
 is on the one disk.

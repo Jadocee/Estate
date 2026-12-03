@@ -174,7 +174,7 @@ BOARD = {"pageTitle": None, "metaTitle": None, "logoImageUrl": None, "faviconIma
          "customCss": None, "iconColor": None, "itemRadius": "lg", "disableStatus": False}
 ADVANCED = {"title": None, "customCssClasses": [], "borderColor": ""}
 EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
-# The owner's split: the household views, and the gateway's administrators
+# The split: the household views, and the gateway's administrators
 # alone act through the integrations and see qBittorrent's, SABnzbd's,
 # Prowlarr's, Jellyfin's and Seerr's. Homarr asks the last two with their
 # administrators' keys, so either would show every viewer what everyone

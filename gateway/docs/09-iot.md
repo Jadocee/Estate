@@ -530,16 +530,16 @@ vacuum`, which `./scripts/adguard-filters.sh --print-rules` prints as:
 ...
 ```
 
-The first refuses the robot every name, ahead of any exception the
-household's own rules make, because `important` outranks a rule without it.
-Each of the rest is an important exception, which outranks the first. An
-exception, and not `$denyallow` on the first rule, because AdGuard checks
-every CNAME in an answer against the rules unless an exception allowed the
-question, and Roborock's brokers are CNAMEs for AWS load balancers: written
-with `$denyallow`, the robot's question passes and its answer is refused at
-the CNAME (docs/records.md §7ai). The rules around the block are the
-owner's, which nothing here touches. An edit inside it is undone at the next
-reload, and `make smoke` fails it until then.
+The first refuses the robot every name, ahead of any exception the household's
+own rules make, because `important` outranks a rule without it. Each of the rest
+is an important exception, which outranks the first. An exception, and not
+`$denyallow` on the first rule, because AdGuard checks every CNAME in an answer
+against the rules unless an exception allowed the question, and Roborock's
+brokers are CNAMEs for AWS load balancers: written with `$denyallow`, the
+robot's question passes and its answer is refused at the CNAME (docs/records.md
+§7ai). The rules around the block are the operator's, which nothing here
+touches. An edit inside it is undone at the next reload, and `make smoke` fails
+it until then.
 
 **What they cannot do.** They filter names, so an address the firmware
 carries needs no lookup and meets none. They name the robot's IPv4 address,

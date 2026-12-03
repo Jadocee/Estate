@@ -26,7 +26,7 @@ line its header names.
 
 **What would retire each.** The review's F8 asked for the request upstream
 that would let a patch go. None has been filed: an issue on another
-project's repository is the owner's to open. The wording below is a draft
+project's repository is the operator's to open. The wording below is a draft
 for each.
 
 | Image | What it changes | What would retire it | The request, in one line |

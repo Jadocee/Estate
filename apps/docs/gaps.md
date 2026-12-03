@@ -123,7 +123,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `/login`. Run on the pinned 0.70.4: 200 and a failure on a fresh
     datastore, then a redirect to `/login?redirect=/` and a pass once a
     password was set. That whoever opens either first claims it is accepted
-    by decision, the owner setting each as it comes up (docs/decisions.md,
+    by decision, each set as it comes up (docs/decisions.md,
     the row on ConvertX's first account).
 11. ~~**changedetection.io starts with two watches of its own** on a fresh
     datastore, `news.ycombinator.com` and `changedetection.io`'s
@@ -312,12 +312,12 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     patches are re-read by hand at each release (F8). changedetection.io's
     unchecked certificates (item 26) are F12 there. Its section 5 is the path.
     Each closes as its remedy lands.~~ **Worked on 2026-11-06, but for what is
-    the owner's**: the gateway's docs/architecture-review.md, section 8, gives
-    each finding's resolution. changedetection.io's certificates and default
-    watches, items 11 and 26, are closed (F12). Left: `BACKUP_OFFBOX_REMOTE`
-    (F1), `ADMIN_SSH_KEYS` in `.env` before the next host step (F2), storage
-    off the SSD for the whole-VM backup (F5), and the requests that would
-    retire the four images' patches (F8).
+    the operator's**: the gateway's docs/architecture-review.md, section 8,
+    gives each finding's resolution. changedetection.io's certificates and
+    default watches, items 11 and 26, are closed (F12). Left:
+    `BACKUP_OFFBOX_REMOTE` (F1), `ADMIN_SSH_KEYS` in `.env` before the next
+    host step (F2), storage off the SSD for the whole-VM backup (F5), and the
+    requests that would retire the four images' patches (F8).
 29. ~~**PrivateBin's PHP and IT-Tools' nginx are behind**
     (../docs/security-audit-2026-11-21.md, findings 4 and 5). PrivateBin
     2.1.1's image runs PHP 8.5.12, whose 8.5.13 fixes four CRITICAL

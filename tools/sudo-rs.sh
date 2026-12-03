@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sudo is sudo-rs on every host (2026-11-23, the owner's request). sudo-rs is
+# sudo is sudo-rs on every host (2026-11-23). sudo-rs is
 # a memory-safe sudo, written in Rust, from Debian's own archive. Debian 13
 # installs it beside the original, as sudo-rs, so this script puts it in the
 # original's place and leaves the original unable to run anything as root.

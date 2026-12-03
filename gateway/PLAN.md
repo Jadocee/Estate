@@ -31,7 +31,7 @@ Zero or the media VM.
   - **Agent**: code or documentation that can be done and proved in a
     checkout.
   - **Operator**: needs the Pi, the media VM, the router or other hardware.
-  - **Decision**: needs the owner's answer first. Do not implement one on a
+  - **Decision**: needs an answer first. Do not implement one on a
     guess. Ask, and record the answer in AGENTS.md §5.
 - Take one item, or a few in the same file, per branch and pull request.
 - Prove every change before committing:
@@ -327,7 +327,7 @@ operator through `dmz-setup.sh` on the Pi (section 0), which auto-reverts after
 
 ---
 
-## 6. Decisions for the owner
+## 6. Decisions for the operator
 
 All answered on 2026-10-03 and recorded in AGENTS.md §5.
 

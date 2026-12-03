@@ -487,7 +487,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     `homarr.sh`, `jellyfin-sso.sh` and docs/02-install.md: each is a name
     on `media_apps` or loopback in the namespace, none `VM_MEDIA_HOST`, so
     nothing that works is cut off. Profilarr's and autobrr's, which the
-    docs left to the owner, are now listed in docs/03-services.md. Run in
+    docs left to the operator, are now listed in docs/03-services.md. Run in
     scratch namespaces with Docker's NAT written by hand, and the smoke
     probe on a test host's Docker against a stand-in for the drop (section
     8). Not on the VM. A hairpin, a container opening a port its own
@@ -525,10 +525,10 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     to flush the ruleset is refused only where `validate.sh` runs
     (`make validate`, `setup`, `reload`, `up`, `restart` and `update`).
 34. ~~**`host-prep.sh` replaced `daemon.json` whole**, dropping every key the
-    owner set, a registry mirror among them, at each run.~~ **Closed**: it
-    merges its five keys and refuses a file it cannot read (section 5).
-    Run on twelve files in a scratch `/etc/docker` with Docker stubbed.
-    Never against a running daemon.
+    operator set, a registry mirror among them, at each run.~~ **Closed**: it
+    merges its five keys and refuses a file it cannot read (section 5). Run on
+    twelve files in a scratch `/etc/docker` with Docker stubbed. Never against
+    a running daemon.
 35. ~~**A drill or a restore on a VM rebuilt from nothing failed before it
     began**: it unpacked in `BACKUP_DEST`, which only a backup made.~~
     **Closed**: both make it (section 5).
@@ -677,14 +677,14 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     history (F7), and Homarr's, Tdarr's and Bazarr's patches re-read by
     hand at each release (F8). Its section 5 is the path. Each closes as
     its remedy lands.~~
-    **Worked on 2026-11-06, but for what is the owner's**: the gateway's
+    **Worked on 2026-11-06, but for what is the operator's**: the gateway's
     docs/architecture-review.md, section 8, gives each finding's
     resolution. The copy off the host (F1) waits for
     `BACKUP_OFFBOX_REMOTE` and a scoped key, the whole-VM backup (F5)
     for storage off the SSD, the host's baseline (F2) for `ADMIN_SSH_KEYS` in
     `.env` before the next host step, and the requests that
-    would retire Homarr's, Tdarr's and Bazarr's patches (F8) for the
-    owner to file.
+    would retire Homarr's, Tdarr's and Bazarr's patches (F8) for the operator
+    to file.
 46. **The \*arrs' runtimes are behind** (../docs/security-audit-2026-11-16.md,
     findings 2 and 4). ~~FlareSolverr v3.5.2, its newest release, was built on
     2026-09-12 with Debian 12's Chromium 152, where Debian carries 156, and

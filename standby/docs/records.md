@@ -6,7 +6,7 @@ end, under the next number.
 
 ## 1. Docker and the rest pinned, installed by the packages step — what was run, 2026-11-07
 
-The owner asked for every host's own packages to be pinned to their newest
+The request was for every host's own packages to be pinned to their newest
 releases, required, and installed and updated by the hosts themselves. The
 standby's `setup.sh` now runs `../tools/host-packages.sh` as its first step,
 `packages`: Docker's engine, containerd and plugins at the exact versions
@@ -23,7 +23,7 @@ Not run: on the Zero, on arm64 or on Raspberry Pi OS.
 
 ## 2. Docker's packages moved with every host's — what was run, 2026-11-13
 
-The owner asked for everything at its newest release. The standby's AdGuard
+The request was for everything at its newest release. The standby's AdGuard
 Home v0.107.80 and Unbound 1.26.2 are still current; its packages moved with
 every host's, containerd.io to 2.4.2-4, Buildx to 0.39.0 and Compose to 5.7.1
 (`../tools/host-packages.txt`), and its next `make setup` moves them, before
@@ -57,11 +57,11 @@ Not run: on the Zero itself, or on arm64.
 
 ## 4. Both services given a PID limit — what was run, 2026-11-16
 
-The owner left the security audit's open choices to the session that made
-it (../docs/security-audit-2026-11-16.md, finding 7; the gateway's records,
-§7ac). Both services now have a PID limit of 2048, which `validate.sh`
-holds (docs/decisions.md, its row), and `standby-health.timer` names either
-past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
+The security audit's open choices were settled the same day (finding 7 of
+../docs/security-audit-2026-11-16.md and §7ac of the gateway's records). Both
+services now have a PID limit of 2048, which `validate.sh` holds
+(docs/decisions.md, its row), and `standby-health.timer` names either past
+`HEALTH_PIDS_PCT`, 75 per cent, of its limit.
 
 Run as the gateway's, which are these images at these pins: AdGuard Home
 v0.107.80 ran 8 tasks, threads included, at rest, and Unbound 1.26.2 on the
@@ -72,7 +72,7 @@ Not run: on the Zero itself, or on arm64.
 
 ## 5. Sydney's time the default — what was run, 2026-11-19
 
-The owner asked on 2026-11-19 for Sydney's time in place of Brisbane's as
+On 2026-11-19, the request was for Sydney's time in place of Brisbane's as
 the estate's default (the gateway's records, §7ae). `.env.example` and
 `tests/fixtures/standby.env` now name `Australia/Sydney`. AdGuard Home is the
 one service here that reads `TZ`, Unbound having no zoneinfo, and a Zero
@@ -88,7 +88,7 @@ Not run: on the Zero itself, or on arm64.
 
 ## 6. AdGuard Home v1.0.0, Unbound rebuilt and the renderer's copy — what was run, 2026-11-19 and 2026-11-20
 
-The owner asked for AdGuard Home's update and every other pin's. AdGuard
+The request was for AdGuard Home's update and every other pin's. AdGuard
 Home moved to v1.0.0, a major release, and Unbound 1.26.2 to its rebuild
 under the same tag, here and on the Pi together; `adguard-setup.sh` and the
 pages citing v0.107.80 moved with them (docs/decisions.md, their rows). From
@@ -110,7 +110,7 @@ Not run: on the Zero itself, or on arm64.
 
 ## 7. sudo-rs in sudo's place: what was run, 2026-11-23
 
-The owner asked for sudo to be replaced by sudo-rs on every host. The host
+The request was for sudo to be replaced by sudo-rs on every host. The host
 step's OS baseline does it here as on the Pi, once sudo-rs reads this Pi's
 policy cleanly (`../tools/sudo-rs.sh`), and `make smoke` fails until it
 does. It sets aside raspberrypi-sys-mods' `/etc/sudoers.d/010_global-tty`,
@@ -123,7 +123,7 @@ with Raspberry Pi OS's four drop-ins and a first account granted sudo with
 no password, as `010_pi-nopasswd` grants it. Not run: on the Zero itself,
 or on arm64.
 
-10. **Run on 2026-12-01**, as the owner asked for a clean install option on
+10. **Run on 2026-12-01**, as asked for a clean install option on
     every host: `make purge` and `make reinstall`, by `../tools/reinstall.sh`,
     in the test host of the personal VM's record. An `sb-` container, the
     `sb_` volumes and network, and a schedule unit were planted, and the
@@ -133,7 +133,7 @@ or on arm64.
 
 ## 8. AdGuard Home v1.0.1: what was run, 2026-12-02
 
-The owner asked on 2026-12-02 for everything to be updated. AdGuard Home
+On 2026-12-02, the request was for everything to be updated. AdGuard Home
 moved to v1.0.1, here and on the Pi together, and the citations of v1.0.0 in
 `adguard-setup.sh`, `host-prep.sh`, `compose.yaml` and AGENTS.md moved where
 the code they cite was read again at v1.0.1: `web.go` L485-L498, L835-L839

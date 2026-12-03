@@ -3,14 +3,14 @@
 The records of this directory, in the order they were written; AGENTS.md's
 references to section 8 read here. New records go at the end.
 
-1. **Built and run on 2026-11-19**, the day the owner chose Renovate on a
-   VM of its own (the gateway's docs/records.md, sections 7ae and 7af). Run
-   in Debian 13 under systemd, in a test container booted from an image
-   made with `tools/host-packages.sh renovate`: Docker 29.10.0, containerd
-   2.4.2-4, buildx 0.39.0 and Compose 5.8.0, each held. It sat on a network
-   of its own beside one stand-in for the Pi, the resolvers, the internet
-   at 203.0.113.10, GitHub's API and the alert receiver, and reached
-   nothing beyond it. Removed afterwards.
+1. **Built and run on 2026-11-19**, the day Renovate on a VM of its own was
+   chosen (the gateway's docs/records.md, sections 7ae and 7af). Run in Debian
+   13 under systemd, in a test container booted from an image made with
+   `tools/host-packages.sh renovate`: Docker 29.10.0, containerd 2.4.2-4,
+   buildx 0.39.0 and Compose 5.8.0, each held. It sat on a network of its own
+   beside one stand-in for the Pi, the resolvers, the internet at
+   203.0.113.10, GitHub's API and the alert receiver, and reached nothing
+   beyond it. Removed afterwards.
    - `setup.sh`'s steps as the operator, one at a time. packages: six at
      their pins and held, ten of Debian's at their floors, nothing to
      install. preflight and validate: passed, with notes for the workflow,
@@ -43,14 +43,13 @@ references to section 8 read here. New records go at the end.
    - On the test host's own Docker, the service as `compose.yaml` defines
      it, every capability dropped, `no-new-privileges`, its init, its PID
      limit and its cache volume, with an override for the host's network,
-     the session's proxy and Renovate's local platform in lookup mode over
-     a copy of the tree, no token: exit 0 after 50 seconds, 92 pins read,
+     the test environment's proxy and Renovate's local platform in lookup mode
+     over a copy of the tree, no token: exit 0 after 50 seconds, 92 pins read,
      7.7 MB of cache written. It found three releases of that day, each
      younger than the three days `renovate.json5` waits: Valkey 9.2.0,
-     Renovate 44.253.2 and changedetection.io 0.70.4. Docker's statistics
-     read nothing for that container, so its memory went unmeasured; the
-     688 MiB of the morning's lookup, under `docker run`, stands
-     (section 7, item 2).
+     Renovate 44.253.2 and changedetection.io 0.70.4. Docker's statistics read
+     nothing for that container, so its memory went unmeasured; the 688 MiB of
+     the morning's lookup, under `docker run`, stands (section 7, item 2).
    - `validate.sh --strict --pull` with the contract's fixture, under
      Compose 5.8.0 in Ubuntu 26.04, as CI runs it: exit 0, 13 OK, no FAIL,
      and one note, `systemd-analyze` missing from that container, which
@@ -112,7 +111,7 @@ references to section 8 read here. New records go at the end.
    - `status.sh` as `renovate-status` printed its document before any
      refresh, saying so. `--refresh` as root asked the stand-in for the
      open pull requests and issues, and kept two of four: the two on
-     `renovate/` branches into `dev`, leaving the owner's branch and one
+     `renovate/` branches into `dev`, leaving the operator's branch and one
      into `main`; one with `read-the-notes`; and two approvals waiting,
      the ticked one and another issue's left out. Refused by GitHub, 401,
      it kept the error and exited 0; run as another account, it refused.
@@ -148,7 +147,7 @@ references to section 8 read here. New records go at the end.
    --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0, 13 OK, no FAIL. Not
    run: on this VM, or against GitHub.
 6. **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
-   VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+   VM, on 2026-11-23**, with the round of the gateway's
    docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
    sudo's place once it reads this VM's policy cleanly
    (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
@@ -187,7 +186,7 @@ references to section 8 read here. New records go at the end.
    the Postgres 19 majors the estate holds. Not run: on this VM, or against
    GitHub.
 
-9. **Run on 2026-11-30**, as the owner asked that every gap fixable here be
+9. **Run on 2026-11-30**, as asked that every gap fixable here be
    fixed: `validate.sh` walks the firewall rather than reading its text and
    order (docs/gaps.md, item 5). The table as nft lists it, loaded in a
    scratch namespace beside a stand-in for another tool's, is walked by the

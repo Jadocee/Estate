@@ -646,7 +646,7 @@ Re-run once both siblings had had two rounds of fixes (linkding naming
 `OIDC_RP_SCOPES`, Monica's mail on 465, ConvertX one conversion at a time),
 on scratch copies of this tree, the three siblings and the standby, with
 `.env` files made to agree: this one's by `./scripts/setup.sh --only env`
-and the values it leaves to the owner, with `APPS_PROFILES=paste,watch`;
+and the values it leaves to the operator, with `APPS_PROFILES=paste,watch`;
 each sibling's from its `.env.example`, holding this one's `DOMAIN`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and its address, its `COMPOSE_PROFILES` equal
 to the copy here, the client secrets equal to these, and its own secrets in
@@ -688,7 +688,7 @@ the list, with what was only read.
 
 Run:
 
-- **The image.** The owner's file, 70,784 bytes, with its APP1 (EXIF, 1,666
+- **The image.** The supplied file, 70,784 bytes, with its APP1 (EXIF, 1,666
   bytes) and APP11 (13,803 bytes) segments dropped and nothing else: 55,311
   bytes, sha256 `3a17116c…82299`, every decoded pixel the same as the
   original's.
@@ -782,18 +782,17 @@ Read, not run:
 
 ## 7e. The verification's fixes — what was run, 2026-10-16 and 17
 
-The verification of 2026-10-16 confirmed twenty-one findings here, two of
-them one defect, and left two contested; the owner asked for the confirmed
-ones fixed in one round. Each fix was proved on scratch copies of this tree
-and its siblings, never the repositories, with §7b's contract `.env` set.
-Docker's daemon was not running on the host this round ran on, and starting
-it was not permitted, so on 2026-10-16 nothing here ran in a container. On
-2026-10-17, with Docker running, Authentik, Homepage and Traefik were run
-from this tree, which closed §7.38 too: *Run in containers, 2026-10-17*
-below. *Read, not run* keeps what still was not. The decisions are in §5's
-rows, dated; the gap left is §7.39. A review of the fixes, the same day,
-found three of the new checks wrong and some of this record missing; its
-corrections are below with the rest.
+The verification of 2026-10-16 confirmed twenty-one findings here, two of them
+one defect, and left two contested. The confirmed ones were to be fixed in one
+round. Each fix was proved on scratch copies of this tree and its siblings,
+never the repositories, with §7b's contract `.env` set. Docker's daemon was not
+running on the host this round ran on, and starting it was not permitted, so on
+2026-10-16 nothing here ran in a container. On 2026-10-17, with Docker running,
+Authentik, Homepage and Traefik were run from this tree, which closed §7.38 too:
+*Run in containers, 2026-10-17* below. *Read, not run* keeps what still was not.
+The decisions are in §5's rows, dated; the gap left is §7.39. A review of the
+fixes, the same day, found three of the new checks wrong and some of this record
+missing; its corrections are below with the rest.
 
 Run:
 
@@ -1111,7 +1110,7 @@ Read, not run:
 
 ## 7g. Dozzle's agent, Dozzle v11.3.2, and Grafana and Loki weighed — what was run, 2026-10-17
 
-The owner asked for a Dozzle agent on the media VM, for a judgement on
+The request was for a Dozzle agent on the media VM, for a judgement on
 Grafana and Loki, and for every pin at its newest release. Run on the test
 host, with this checkout's and selfhost-media's own files:
 
@@ -1218,7 +1217,7 @@ host, with this checkout's and selfhost-media's own files:
 
 ## 7h. Dozzle kept apart — what was run, 2026-10-17
 
-The owner chose to isolate Dozzle over recording its exposure (§7.41). Each
+Isolating Dozzle was chosen over recording its exposure (§7.41). Each
 part below was run on the test host from this tree's own files, Docker
 29.8.2, Dozzle v11.3.2, docker-socket-proxy v0.5.0's HAProxy 3.4.2, Traefik
 v3.7.15 and Vector 0.59.0.
@@ -1340,7 +1339,7 @@ v3.7.15 and Vector 0.59.0.
 
 ## 7i. The Pi's first install — what it showed, 2026-10-18
 
-The owner's `make setup` on the Pi, arm64 with Docker on the iptables backend
+The `make setup` on the Pi, arm64 with Docker on the iptables backend
 over nf_tables 1.8.9, from an earlier install's volumes and ruleset: every
 step through `schedule` passed, and `make smoke` failed on what the
 post-install steps settle, on the router and on public DNS.
@@ -1371,7 +1370,7 @@ post-install steps settle, on the router and on public DNS.
   printed above it, and docs/01-install.md says how to set a forgotten
   password anew in AdGuard's own file: v0.107.79 keeps each account under
   `users` as a name and a bcrypt hash (`internal/home/auth.go`).
-- **Left to the owner, as `make smoke` said:** AdGuard's account in `.env`;
+- **Left to the operator, as `make smoke` said:** AdGuard's account in `.env`;
   wg-easy's TOTP and password; `akadmin`'s second factor; the router's
   management narrowed to `ADMIN_SUBNET`; `WG_HOST`'s public A record; and
   the VMs, Proxmox and the DMZ hosts, which no container reached. Their
@@ -1545,7 +1544,7 @@ the header to arrive, and the echo shows that it no longer does.
 Three pins had a newer stable release on 2026-10-23, each publishing
 linux/arm64: Homepage v2.7.0, favonia/cloudflare-ddns 1.18.0 and Uptime Kuma
 2.5.7; §5's rows say what was read in each. All three were under a day old by
-their registries' dates when moved, on the owner's request of that day for
+their registries' dates when moved, on the request of that day for
 every service's newest release; the Updates group added with them would have
 listed each from 2026-10-26. They were run on the host of §7e, Docker 29.8.2
 and Compose 5.6.0, from a scratch copy of the working tree with the contract
@@ -1641,7 +1640,7 @@ asked without this host's proxy.
 
 ## 7m. The complete stop and the reinstall — what was run, 2026-10-24
 
-Asked for by the owner on 2026-10-24: a way to stop everything on the
+Asked for on 2026-10-24: a way to stop everything on the
 gateway, and to reinstall all of it. `scripts/gateway-ctl.sh` holds the four
 actions, behind `make stop`, `make start`, `make purge` and `make reinstall`
 (§5, docs/01-install.md, Stopping everything and Reinstalling). Run on the
@@ -1691,7 +1690,7 @@ RESTORE=1`, are the proof of those.
 
 ## 7n. The IoT network and the VLANs checked, and work devices weighed — what was run, 2026-10-24
 
-Asked for by the owner on 2026-10-24: verify the IoT router and VLAN setup,
+Asked for on 2026-10-24: verify the IoT router and VLAN setup,
 and consider how work-issued devices should be handled. No ER7206 was at
 hand, and this host's proxy refuses TP-Link's sites, so its FAQs and guides
 were read through search results, a secondary source; what each step must
@@ -1742,7 +1741,7 @@ step 8 on the router itself.
 
 ## 7o. The pages set to the house's cabling — what was found, 2026-10-24
 
-The owner described the cabling on 2026-10-24: the Pi and the Proxmox host
+The cabling, as described on 2026-10-24: the Pi and the Proxmox host
 on two of the ER7206's ports, and on the other two the house's two wall
 ports, whose cables run straight back to it. Each wall port feeds an
 unmanaged switch, one of which feeds a third, and personal and work
@@ -1784,14 +1783,14 @@ description.
 
 ## 7p. The access points chosen — what was decided, 2026-10-26
 
-The owner bought the Omada EAP723 recommended on 2026-10-24, decided on
-2026-10-25 against an Omada controller and for one 802.1Q switch for now,
-its model still open, and on 2026-10-26 to run the IoT network on an old
-TP-Link dual-band router in access-point mode. Asked which networks each
-access point carries, the owner chose the EAP723 for the household's SSID
-and the work network's, and the old router for the IoT network alone. The
-aim for later is switches that are reliable, preferably open source, and
-from vendors without national-security concerns.
+The Omada EAP723 recommended on 2026-10-24 was bought. Decided on 2026-10-25:
+against an Omada controller and for one 802.1Q switch for now, its model still
+open, and on 2026-10-26 to run the IoT network on an old TP-Link dual-band
+router in access-point mode. As to which networks each access point carries, the
+EAP723 was chosen for the household's SSID and the work network's, and the old
+router for the IoT network alone. The aim for later is switches that are
+reliable, preferably open source, and from vendors without national-security
+concerns.
 
 - **docs/10-work-devices.md**: decisions 1 to 3 taken; §5 is now the
   EAP723's settings, standalone, its address on the LAN, Layer-3
@@ -1817,20 +1816,19 @@ from vendors without national-security concerns.
 
 ## 7q. Four pins moved — what was run, 2026-10-27
 
-The owner asked for every service at its newest release on 2026-10-27. Four
-of this repository's pins had one, each publishing linux/arm64: wg-easy
-15.5.0, adguardhome-sync v0.9.5, Dozzle v11.3.5 and Uptime Kuma 2.5.8; §5's
-rows say what was read in each. All four were under four days old by their
-registries' dates, so the Updates group would not have listed them yet; the
-owner's request moved them. Everything else here was current or deliberately
-held (`HELD` in `check-tags.sh`). Two changes ride with the pins: Dozzle's
-clean-up schedule is locked by `DOZZLE_AUTO_CLEANUP: "off"`, and
-adguardhome-sync, whose image is now Alpine with Go's toolchain, runs
-read-only with no capability; `validate.sh` requires both, refuses a
-`DOZZLE_AUTO_CLEANUP` that would stop Dozzle at start, and refuses a
-`WG_INTERFACE` other than wg0. Runs were on a test host with Docker 29.8.2
-and Compose 5.6.0, removed afterwards; GHCR's and quay.io's blob hosts
-refused it, so wg-easy and adguardhome-sync could not be pulled.
+The request was for every service at its newest release on 2026-10-27. Four of
+this repository's pins had one, each publishing linux/arm64: wg-easy 15.5.0,
+adguardhome-sync v0.9.5, Dozzle v11.3.5 and Uptime Kuma 2.5.8; §5's rows say
+what was read in each. All four were under four days old by their registries'
+dates, so the Updates group would not have listed them yet; the request moved
+them. Everything else here was current or deliberately held (`HELD` in
+`check-tags.sh`). Two changes ride with the pins: Dozzle's clean-up schedule is
+locked by `DOZZLE_AUTO_CLEANUP: "off"`, and adguardhome-sync, whose image is now
+Alpine with Go's toolchain, runs read-only with no capability; `validate.sh`
+requires both, refuses a `DOZZLE_AUTO_CLEANUP` that would stop Dozzle at start,
+and refuses a `WG_INTERFACE` other than wg0. Runs were on a test host with
+Docker 29.8.2 and Compose 5.6.0, removed afterwards; GHCR's and quay.io's blob
+hosts refused it, so wg-easy and adguardhome-sync could not be pulled.
 
 Run:
 
@@ -1913,7 +1911,7 @@ Kuma's monitors against real targets; Dozzle on the Pi's Docker.
 
 ## 7r. qui on the media VM — what was run, 2026-10-27
 
-The owner asked for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
+The request was for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
 selfhost-media runs it under the `qui` profile, its account made before it
 serves anyone and its External Programs shut (its AGENTS.md, sections 5 and 8);
 here it gains what every admin route has:
@@ -1934,7 +1932,7 @@ among them. Each failed alone: the monitor asking `/healthz`, the service sent
 to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
 `gateway-admins` removed, "anyone who can sign in reaches it".
 
-On 2026-10-30, as the owner asked, the route ran: Traefik v3.7.16 with this
+On 2026-10-30, the route ran: Traefik v3.7.16 with this
 repository's own rendering of qui's router, service, `chain-admin` and TLS
 options, a test CA's certificate in place of Let's Encrypt, and a stand-in
 answering as Authentik's outpost, in front of qui on its published port. Without
@@ -1945,7 +1943,7 @@ AGENTS.md, section 8). Not run: the real outpost and Let's Encrypt.
 
 ## 7s. openGym on the personal VM — what was run, 2026-10-27
 
-The owner asked for openGym, a workout and body-weight tracker, on 2026-10-27.
+The request was for openGym, a workout and body-weight tracker, on 2026-10-27.
 selfhost-personal runs it under the `gym` profile, its nginx on
 `personal_ingress` and its server on an internal network of its own, signing
 each partner in by passkey, its sign-up closed once both profiles exist (its
@@ -1974,12 +1972,12 @@ to it.
 
 ## 7t. Three pins moved — what was run, 2026-10-30
 
-The owner asked for every service at its newest release on 2026-10-30. Three of
+The request was for every service at its newest release on 2026-10-30. Three of
 this repository's pins had one, each publishing linux/arm64: Dozzle v11.4.0 and
 Vector 0.61.0, both of 2026-10-29, and CrowdSec v1.8.2 of 2026-10-26; §5's rows
 say what was read in Dozzle and CrowdSec. All three were under four days old by
 their registries' dates, so the Updates group would not have listed them yet;
-the owner's request moved them. Everything else here was current or held (`HELD`
+the request moved them. Everything else here was current or held (`HELD`
 in `check-tags.sh`), and the host bouncer's newest release is v0.0.38, which
 `smoke.sh` already lists as audited. Runs were on a test host with Docker 29.8.2
 and Compose 5.6.0, removed afterwards.
@@ -2037,7 +2035,7 @@ start. Nor were Dozzle and Vector run on the Pi's Docker.
 
 ## 7u. Three pins moved — what was run, 2026-11-03
 
-The owner asked again for every service at its newest release on 2026-11-03.
+On 2026-11-03, the request was again for every service at its newest release.
 Three of this repository's pins had one, each publishing linux/arm64: Traefik
 v3.7.17, tagged on 2026-10-29 and pushed to Docker Hub on 2026-11-03; Uptime
 Kuma 2.5.9 of 2026-10-31; and adguardhome-sync v0.9.6 of 2026-11-01. §5's rows
@@ -2114,7 +2112,7 @@ published image, which GHCR alone serves and would not let the test host pull.
 
 ## 7v. jsDelivr off the gateway's pages — what was run, 2026-11-03
 
-The owner asked on 2026-11-03 that nothing here use jsDelivr, then that what
+On 2026-11-03, the request was that nothing here use jsDelivr, then that what
 remained of it go. The test: no page, script or server of the house asks
 `cdn.jsdelivr.net` for anything; an address in a file nothing runs — a README,
 a default the application overrides, a route nothing serves — is not a use.
@@ -2160,7 +2158,7 @@ service built here, and a `gw-` image nothing builds — failed each.
 
 ## 7w. Two pins moved, the standby's with them, and the architecture reviewed — what was run, 2026-11-06
 
-The owner asked on 2026-11-06 for everything at its newest release, and for
+On 2026-11-06, the request was for everything at its newest release, and for
 the architecture to be audited and its improvements and ideal recorded. Two
 of this repository's pins had a release, each publishing linux/arm64:
 AdGuard Home v0.107.80 of 2026-11-03 and Dozzle v11.4.1 of 2026-11-05. The
@@ -2210,7 +2208,7 @@ Not run: either release on the Pi's or the Zero's own Docker, and
 
 ## 7x. The Proxmox pages checked against Proxmox VE 9.2 — what was run, 2026-11-07
 
-The owner asked on 2026-11-07 for the outstanding issues to be found and
+On 2026-11-07, the request was for the outstanding issues to be found and
 resolved, and the Proxmox VMs' setup verified. Proxmox's own hosts answered
 this time (`pve.proxmox.com`, `git.proxmox.com`), so docs/08-proxmox.md was
 read against the release and the code it relies on: Proxmox VE 9.2 of
@@ -2257,7 +2255,7 @@ Not run: any of it on a Proxmox host.
 
 ## 7y. Every host's own packages pinned, required and installed by setup — what was run, 2026-11-07
 
-The owner asked on 2026-11-07 for the dependencies that run on each machine,
+On 2026-11-07, the request was for the dependencies that run on each machine,
 the Pi's first, to be pinned to their latest versions, required, and
 installed and updated by the hosts themselves. Until then Docker's engine was
 whatever its guide installed the day each host was built, the bouncer
@@ -2362,7 +2360,7 @@ section 3, leaves to a person.
 
 ## 7z. Every pin at its newest release — what was run, 2026-11-13
 
-The owner asked on 2026-11-13 for everything to be updated to its latest
+On 2026-11-13, the request was for everything to be updated to its latest
 version, and every pin in the estate was surveyed against its newest release.
 This repository's moved: Traefik to v3.7.18 of 2026-11-09, Dozzle to v11.4.2
 of 2026-11-08, Homepage to v2.8.0 of 2026-11-11 and Uptime Kuma to 2.5.11 of
@@ -2378,7 +2376,7 @@ runner from Ubuntu 24.04 to 26.04, generally available since 2026-09-17; and
 Renovate to 44.237.3, built on 2026-11-13. Eight of these are younger than
 the three days Renovate waits — Homepage, Kuma, PostgreSQL 18.7, Squid's
 build, containerd.io, Buildx, Compose and Renovate itself — and moved now
-because the owner asked for every pin now. The VMs' moves are in their own
+because every pin was asked for now. The VMs' moves are in their own
 records.
 
 Read:
@@ -2485,7 +2483,7 @@ through the UI's own socket events, and `heartbeat.sh`.
 
 ## 7aa. Every pin at its newest release again — what was run, 2026-11-16
 
-The owner asked on 2026-11-16, once §7z's round had merged, for everything to
+On 2026-11-16, once §7z's round had merged, the request was for everything to
 be updated again and the estate's security then audited (§7ab). This
 repository's moved: Traefik to v3.7.19 of 2026-11-12, Dozzle to v11.4.3 of
 2026-11-13, and the CrowdSec plugin to v1.8.2 of 2026-11-14; two tags named
@@ -2494,7 +2492,7 @@ newer builds, `postgres:18-alpine`'s index, of 2026-11-12, and
 built 2026-11-16. The standby's AdGuard Home and Unbound, and every host
 package in `../tools/host-packages.txt`, are still current. Three are younger
 than the three days Renovate waits — the plugin, Squid's build and Renovate
-itself — and moved now because the owner asked for every pin now. The VMs'
+itself — and moved now because every pin was asked for now. The VMs'
 moves, the media VM's Dozzle agent among them, are in their own records.
 
 Read:
@@ -2552,7 +2550,7 @@ Run, on a test host with Docker 29.9.2, removed afterwards:
   entries, and eleven by this repository's own managers.
 
 - **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
-  workflow installs, apt through the session's proxy over HTTPS alone:
+  workflow installs, apt through the test environment's proxy over HTTPS alone:
   ShellCheck over every script, clean; `tools/estate.py check`, every check
   OK; and `tests/validate.sh --strict --pull` for all six runs under Compose
   5.7.1, each exit 0 with no FAIL, this one 110 OK and with failover 113.
@@ -2566,7 +2564,7 @@ Traefik.
 
 ## 7ab. The estate's security audited — what was run, 2026-11-16
 
-The owner asked on 2026-11-16 for the estate's security to be audited once
+On 2026-11-16, the request was for the estate's security to be audited once
 §7aa's round was made. The findings, their evidence and their options are
 `../docs/security-audit-2026-11-16.md`; this records what was run for it. One
 finding was this tree's own and is closed: eleven services here kept Docker's
@@ -2626,8 +2624,7 @@ capability dropped.
 
 ## 7ac. The audit's open choices decided — what was run, 2026-11-16
 
-The owner left the security audit's open choices to this session on
-2026-11-16, asking it to decide. Decided, on
+The security audit's open choices were settled on 2026-11-16. Decided, on
 `../docs/security-audit-2026-11-16.md` and in gap 44: FlareSolverr rebuilt
 over Debian's current Chromium, its browser checking certificates (finding
 2, the media VM's records); images published from `dev` and `main` alone,
@@ -2691,19 +2688,19 @@ GitHub; a service under its peak load.
 
 ## 7ad. CI, publishing and Renovate within the month's Actions minutes — what was run, 2026-11-17
 
-The owner merged §7ac's round and, with the account's Actions minutes for
-the month spent, asked for CI to run only on a pull request into `main`
-(the root AGENTS.md §6, its row). `.github/workflows/ci.yml` now starts on a
-pull request into `main`, and by hand; the Images workflow builds on a pull
-request into `main`, publishes on a push to `dev` or `main` as §7ac left it,
-and starts on no other push. Every push to every branch had run CI's seven
-jobs, and the minutes were spent by 15 November: from 22:07 UTC that day no
-job started, Renovate's nightly run among them. A pull request into `dev`,
-Renovate's included, is now proved by `tests/validate.sh --strict` and
-`python3 tools/estate.py check` run locally, and the pages that said CI ran
-on every push say so: the root README, AGENTS.md §4, the registry and
-upstream pages, `renovate.json5`, `renovate.yml`'s token note, whose reason
-is now that `GITHUB_TOKEN` may not change a workflow, and `tools/images.sh`.
+§7ac's round merged and, with the account's Actions minutes for the month spent,
+CI was to run only on a pull request into `main` (the root AGENTS.md §6, its
+row). `.github/workflows/ci.yml` now starts on a pull request into `main`, and
+by hand; the Images workflow builds on a pull request into `main`, publishes on
+a push to `dev` or `main` as §7ac left it, and starts on no other push. Every
+push to every branch had run CI's seven jobs, and the minutes were spent by 15
+November: from 22:07 UTC that day no job started, Renovate's nightly run among
+them. A pull request into `dev`, Renovate's included, is now proved by
+`tests/validate.sh --strict` and `python3 tools/estate.py check` run locally,
+and the pages that said CI ran on every push say so: the root README, AGENTS.md
+§4, the registry and upstream pages, `renovate.json5`, `renovate.yml`'s token
+note, whose reason is now that `GITHUB_TOKEN` may not change a workflow, and
+`tools/images.sh`.
 
 Run: both workflows parsed, and actionlint 1.7.12 found nothing in their
 triggers, conditions or permissions, naming only the `ubuntu-26.04` label,
@@ -2713,7 +2710,7 @@ true; on a push to `dev` or `main` the reverse; by hand on another branch,
 `build` alone. `tests/validate.sh --strict` and `tools/estate.py check` as
 §7ac ran them.
 
-Then, the same day, the owner asked for Renovate weekly and publishing
+Then, the same day, the request was for Renovate weekly and publishing
 from `main` alone. `renovate.yml` runs on Mondays at 03:47 in Brisbane,
 Sunday 17:47 UTC, inside the hours `renovate.json5` gives the week's digest
 refresh, Monday's first six; a run outside them would never propose it. The
@@ -2735,7 +2732,7 @@ the minutes reset or the limit is raised.
 
 ## 7ae. Every pin a third time, Sydney's time, and Renovate on a host weighed — what was run, 2026-11-19
 
-The owner asked on 2026-11-19, once §7ad's changes had merged, for another
+On 2026-11-19, once §7ad's changes had merged, the request was for another
 update of everything, for Sydney's time in place of Brisbane's as the
 default, and for whether Renovate could be moved onto the estate's own
 hosts. This repository's moved: Uptime Kuma to 2.5.12 of 2026-11-17, Vector
@@ -2819,7 +2816,7 @@ UTC+10. What follows from it:
   own zone: the example is what a new host starts from, and docs/08-proxmox.md
   names Sydney for the Proxmox installer.
 
-**Renovate on a host**, weighed for the owner in the architecture review's
+**Renovate on a host**, weighed in the architecture review's
 §6. Renovate has not yet run here: the workflow's nine runs from 2026-11-06
 to 2026-11-14 each stopped at its check that `RENOVATE_TOKEN` is set, and
 the tenth, on 2026-11-15, found no runner, the month's minutes spent. Run
@@ -2904,7 +2901,7 @@ token, on GitHub or on a host.
 
 ## 7af. Renovate on a VM of its own — what was run, 2026-11-19
 
-The owner answered §7ae's assessment the same day: Renovate on a VM of its
+§7ae's assessment was answered the same day: Renovate on a VM of its
 own, and the workflow kept for runs by hand. The VM is a sixth directory,
 `renovate/`, built as the other VMs are, and its own records hold what was
 run on it (renovate/docs/records.md, item 1). What changed across the
@@ -2942,12 +2939,12 @@ loop and matrix: ShellCheck clean; `tools/estate.py check`, every check OK,
 FAIL, `renovate/`'s 13 OK. The VM itself, in Debian 13 under systemd beside
 stand-ins: renovate/docs/records.md, item 1.
 
-Not run: Renovate against GitHub, for want of the owner's token, here or
+Not run: Renovate against GitHub, for want of the operator's token, here or
 on GitHub's runner.
 
 ## 7ag. The standby made optional, the installers' progress bar and Conventional Commits — what was run, 2026-11-19
 
-The owner asked the same evening for the DNS fallback, the Zero, to be
+The same evening, the request was for the DNS fallback, the Zero, to be
 optional, for a progress bar in the installer, for commits in Conventional
 Commits' form, and for the items left open to be followed up. What changed:
 
@@ -3017,11 +3014,11 @@ Run, on a test host:
   clone's tmpfs and its mode among them.
 
 Not run: either change on a host; Renovate against GitHub, for want of the
-owner's token.
+operator's token.
 
 ## 7ah. AdGuard Home v1.0.0, every pin again, the Proxmox host made optional and Renovate on the dashboard — what was run, 2026-11-19 and 2026-11-20
 
-The owner asked for AdGuard Home's update and every other pin's, for the
+The request was for AdGuard Home's update and every other pin's, for the
 Proxmox PC to be optional at setup and added later, for Renovate on the
 admin dashboard, and for whatever was still open to be followed up. Each
 release below is younger than the three days `make check-tags` waits, and
@@ -3045,10 +3042,10 @@ default now say Cloudflare's. Run, on a test host, both AdGuards beside each
 other with this tree's scripts, the standby's `sb_dns` on a subnet of its
 own joined to `gw_dns` without the service's alias, as two hosts are:
 
-- **v0.107.80 on both, from nothing**: the gateway's wizard as the owner
-  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice
-  and the first push, which found the standby matching this Pi in every
-  mirrored section; both healthy, schema 34.
+- **v0.107.80 on both, from nothing**: the gateway's wizard as the operator
+  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice and
+  the first push, which found the standby matching this Pi in every mirrored
+  section; both healthy, schema 34.
 - **The standby moved first**, as docs/07-standby.md orders: the sync held,
   `dns_info.upstream_mode` read as `"load_balance"` there against the `""`
   the last push recorded, the guard's own message. **Then this Pi**: ready in
@@ -3143,11 +3140,11 @@ the standby's 19, the media VM's 17, the apps and personal VMs' 16 each and
 
 Not run: on the Pi or the Zero, on arm64; AdGuard v1.0.0's lists through a
 night of real queries; the Renovate VM against GitHub, for want of the
-owner's token; the tiles against a real Renovate VM.
+operator's token; the tiles against a real Renovate VM.
 
 ## 7ai. The robot vacuum's names in AdGuard, and the hosts' floors kept moving — what was run, 2026-11-20
 
-The owner asked for a blocklist for the Roborock Qrevo in AdGuard, and for
+The request was for a blocklist for the Roborock Qrevo in AdGuard, and for
 the hosts' other machine-level dependencies, ufw named, to be required up to
 date. Asked how, they chose to allow the robot's cloud and block the rest,
 for the robot alone, and to have the floors raised to Debian's newest
@@ -3184,25 +3181,25 @@ robot at `.20` and a phone at `.21`, each asking from its own address, and
 
 - **Before the rules**, `make vacuum-report`'s run listed the robot's five
   names, its two outside `vacuum.txt` among them, and wrote nothing.
-- **`--rules`** added the block after the owner's three rules, which stayed
+- **`--rules`** added the block after the operator's three rules, which stayed
   as they were, a blank line included, and proved it: a name outside the
   list refused the robot, each name in it allowed, nobody else touched.
 - **Asked again**: the robot's `euiot.roborock.com` and
   `mqtt-eu-3.roborock.com` answered with their CNAMEs and addresses,
   `0.pool.ntp.org` and `time.google.com` answered, and
   `telemetry.example.net` and `www.google.com` answered `0.0.0.0` — the
-  second although the owner's rules hold `@@||google.com^`. The phone had
+  second although the operator's rules hold `@@||google.com^`. The phone had
   all of them answered.
 - **The `$denyallow` way**, for the record: the robot's
   `euiot.roborock.com` answered `0.0.0.0`, logged as refused by that rule at
   its CNAME, and `0.pool.ntp.org`, which has none, answered.
 - **Run again**, `present`. An exception deleted inside the block, as in
   AdGuard's UI: `--check` failed it, and `--rules` replaced the block. Two
-  BEGIN marks: refused, the owner's rules untouched. A persistent client for
+  BEGIN marks: refused, the operator's rules untouched. A persistent client for
   the robot with settings of its own and filtering off: the proof failed and
   named the client; filtering on, it passed. A `vacuum.txt` with a name in
   capitals, one listed twice and one under another: each refused by line.
-- **`IOT_VACUUM_HOST` emptied**: the block removed and the owner's rules
+- **`IOT_VACUUM_HOST` emptied**: the block removed and the operator's rules
   kept; the robot's `telemetry.example.net` answered again.
 
 **The floors, against the archive.** `tools/estate.py floors` reads trixie,
@@ -3241,7 +3238,7 @@ gateway's beside it; the three new floors installed on a host.
 
 ## 7aj. Every pin a fifth time, Authentik's forward auth run again, and the estate audited — what was run, 2026-11-21
 
-The owner asked for everything to be updated and shown to work, for the
+The request was for everything to be updated and shown to work, for the
 estate's security to be audited, and for confirmation that it is safe to
 run. A survey that day — every directory's `check-tags.sh`, Renovate's own
 lookup at its pin, and `tools/estate.py floors` — found eight releases newer
@@ -3307,10 +3304,9 @@ buildx package on a host.
 
 ## 7ak. The Omada switch in the docs, every pin a sixth time, and two blind spots in the tag checks: what was run, 2026-11-23
 
-The owner reported a new cabling on 2026-11-23 and asked for every service
-and dependency to be updated and for the docs and diagrams to follow, with
-no em dash or semicolon in user-facing text and no link to a Claude session
-anywhere.
+A new cabling was reported on 2026-11-23, with a request for every service and
+dependency to be updated and for the docs and diagrams to follow, with no em
+dash or semicolon in user-facing text and no link to a chat session anywhere.
 
 **The cabling.** An Omada managed switch now carries the spare Wi-Fi router,
 which is the IoT network's access point, the docks of work laptops 1 and 2,
@@ -3324,7 +3320,7 @@ redrawn. The port tables, the IoT and work networks' placement
 (docs/09-iot.md §6, docs/10-work-devices.md §6), the controller notes, the
 standby's port, the re-checks and the console trap follow it. Nothing in the
 configuration names these devices, so nothing else changed. The switch's
-VLANs are the owner's to set, and until they are, every port on it is on
+VLANs are the operator's to set, and until they are, every port on it is on
 VLAN 1.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
@@ -3354,10 +3350,10 @@ media and personal VMs, so Postgres 18's rebuild went unreported. A hold
 keeps the version, not the bytes, so each check now reports such a tag as
 rebuilt, and all three did for their Postgres pins before the move.
 
-**The owner's two rules.** The estate's AGENTS.md §5 records them: no em
-dash and no semicolon in any sentence a person reads, and no link to a
-Claude session anywhere. Text written before keeps its punctuation until it
-is next rewritten, and this round's commits and pages follow both.
+**The two rules.** The estate's AGENTS.md §5 records them: no em dash and no
+semicolon in any sentence a person reads, and no link to a chat session
+anywhere. Text written before keeps its punctuation until it is next rewritten,
+and this round's commits and pages follow both.
 
 **CI on Ubuntu 26.04**, as §7aj ran it. ShellCheck was clean,
 `tools/estate.py check` passed every check, and `tests/validate.sh --strict
@@ -3373,7 +3369,7 @@ and the router, which nothing here can reach.
 
 ## 7al. sudo-rs in sudo's place on every host, and Debian 13 decided for the VMs: what was run, 2026-11-23
 
-The owner asked for sudo to be replaced by sudo-rs on every host, and for a
+The request was for sudo to be replaced by sudo-rs on every host, and for a
 decision on the system the VMs run. The estate's AGENTS.md §6 records both,
 as **Debian 13, trixie, on every host**, with the alternatives weighed, and
 **sudo is sudo-rs on every host**. `tools/sudo-rs.sh` makes the switch, and
@@ -3458,7 +3454,7 @@ or on arm64 (docs/gaps.md, item 45).
 
 ## 7am. Every pin a seventh time, a check for the pages' typography, and the estate cleaned up: what was run, 2026-11-27
 
-The owner asked on 2026-11-27 for everything to be updated, and for
+On 2026-11-27, the request was for everything to be updated, and for
 everything to be cleaned up and optimised.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
@@ -3507,7 +3503,7 @@ label, and passed a planted code span, range, URL, shell block and record.
 It passes the 68 pages as they stand.
 
 **The scripts' comments and messages.** Every comment and printed message in
-the estate's scripts and configuration now follows the owner's rule, as its
+the estate's scripts and configuration now follows the rule, as its
 pages have since §7ak. A rewriter read each file's comments and the strings
 given to a message call, and nothing else, and kept every file's line count,
 so a citation by line still holds. It changed 1,384 em dashes and spaced
@@ -3536,14 +3532,11 @@ they took 16, 15 and 13, with the same checks passing. The rest was measured
 and left: the VMs' runs already render each variant once, CI already cancels
 a run its pull request has superseded, and the images build only on a merge
 into `main`. ShellCheck over every script took 34 seconds, and the apt step
-74 through this session's proxy.
+74 through the test environment's proxy.
 
-**Left to the owner.** Five branches that `dev` holds in full,
-`ccr-057796fc-nmlgbw`, `ccr-62698136-0x3sli`,
-`claude/dependency-version-updates-1g4i8h`, `claude/proxmox-media-stack-f96a3w`
-and `claude/self-hosted-gateway-rpi-le0g6y`, can be deleted. `main` is 498
-commits behind `dev` and none ahead. And the four repositories the estate
-came from can be archived once nothing reads them.
+**Left to the operator.** Five old branches that `dev` holds in full can be
+deleted. `main` is 498 commits behind `dev` and none ahead. And the four
+repositories the estate came from can be archived once nothing reads them.
 
 **CI on Ubuntu 26.04**, as §7aj ran it, with Compose installed inside the
 container from its release and checked against its checksum, as the
@@ -3558,7 +3551,7 @@ Not run: on the Pi, the Zero or the VMs, or on arm64.
 
 ## 7an. Every pin an eighth time, and the Pi's holds matched again: what was run, 2026-11-29
 
-The owner asked on 2026-11-29 for everything to be updated.
+On 2026-11-29, the request was for everything to be updated.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
 `tools/estate.py floors` and a look at the pins neither reads, found six
@@ -3586,11 +3579,10 @@ read, moved and run as each directory's records say. Here:
 
 ## 7ao. The open gaps fixed where they can be here: what was run, 2026-11-30
 
-The owner asked on 2026-11-30 for every problem to be fixed: the two
-reported that day, and each open gap that can be fixed here, in code,
-without hardware, a service only the house has, or a decision of the
-owner's. Each was run as its directory's records say, on test hosts
-removed afterwards.
+On 2026-11-30, the request was for every problem to be fixed: the two reported
+that day, and each open gap that can be fixed here, in code, without hardware, a
+service only the house has, or a decision of the operator's. Each was run as its
+directory's records say, on test hosts removed afterwards.
 
 **Reported.** The apps and personal VMs' backups skipped the night the
 clocks go forward, their 02:40 and 02:00 not existing then: each timer
@@ -3638,16 +3630,15 @@ items 47 and 48 closed and items 27 and 30 narrowed:
   namespace, the set in 0.06 seconds and again over itself in 0.09:
   8.8.8.8 refused, and 1.1.1.1 and Telstra's 139.130.4.5 admitted.
 
-**Decided and carried out, later that day.** The owner then asked for the
-rest to be fixed where it can be, and for every decision left to the
-owner to be taken and carried out. By directory: the apps VM's items 1
-and 10 closed by change and 3 to 6, 15, 20, 21 and 24 by decision. The
-personal VM's 19 by change, 15 narrowed by change and closed by decision,
-and 10, 14, 16 to 18, 20, 21, 25, 29 and 36 by decision. The media VM's
-12 by change and 1, 3, 9, 10, 19 to 24, 26 and 41 by decision. The
-standby's 6, and Renovate's 4 and 6, by decision. Here, items 34 and 36
-closed by change, 14 by change and decision, and 5, 11, 19, 25, 26, 28,
-32, 33, 37 and 40 by decision, each with its §5 row:
+**Decided and carried out, later that day.** The request then was for the rest
+to be fixed where it can be, and for every decision left to the operator to be
+taken and carried out. By directory: the apps VM's items 1 and 10 closed by
+change and 3 to 6, 15, 20, 21 and 24 by decision. The personal VM's 19 by
+change, 15 narrowed by change and closed by decision, and 10, 14, 16 to 18, 20,
+21, 25, 29 and 36 by decision. The media VM's 12 by change and 1, 3, 9, 10, 19
+to 24, 26 and 41 by decision. The standby's 6, and Renovate's 4 and 6, by
+decision. Here, items 34 and 36 closed by change, 14 by change and decision, and
+5, 11, 19, 25, 26, 28, 32, 33, 37 and 40 by decision, each with its §5 row:
 - **Ghostfolio's token sign-in refused** (personal/docs/gaps.md, item
   19). Traefik v3.8.0 with the routes and middlewares rendered from the
   fixture, as for item 48, under the estate's static `accessLog`
@@ -3687,7 +3678,7 @@ service only the house has, or upstream, as each item says.
 
 ## 7ap. Valkey in Redis's place, and the dashboards in liquid glass: what was run, 2026-11-30
 
-The owner asked on 2026-11-30 for Valkey instead of Redis, and for the
+On 2026-11-30, the request was for Valkey instead of Redis, and for the
 dashboards' look and use reworked in a liquid glass design. Redis was left
 in two images, both the media VM's, and each now carries Valkey 9.2.1 in
 its place (media/docs/records.md, its record of that day). Authentik has
@@ -3722,13 +3713,12 @@ needs its prefix, written beside each.
 
 ## 7aq. The status page in liquid glass, declared: what was run, 2026-11-30
 
-The owner took up the offer, made with §7ap, of the dashboards' liquid glass
-for Uptime Kuma's status page too. Its look had been the UI's, Kuma's own
-greens on white or near black. It is now the file's (§5, the row on the
-status page): `config/templates/uptime-kuma/status-page.css`, in the admin
-dashboard's palette and material, and the theme `auto`, both declared beside
-the monitors and set and compared by `uptime-kuma.sh` as the title and the
-monitors are.
+Uptime Kuma's status page took the dashboards' liquid glass too, as offered with
+§7ap. Its look had been the UI's, Kuma's own greens on white or near black. It
+is now the file's (§5, the row on the status page):
+`config/templates/uptime-kuma/status-page.css`, in the admin dashboard's palette
+and material, and the theme `auto`, both declared beside the monitors and set
+and compared by `uptime-kuma.sh` as the title and the monitors are.
 
 - **Read first.** Kuma 2.5.12's page, from the image built here. It renders
   `customCSS` as a text node in a style element after the app's own
@@ -3777,7 +3767,7 @@ written beside each.
 
 ## 7ar. The status page's logo, the household's mark: what was run, 2026-11-30
 
-The owner said yes to the household's mark as the status page's logo, which
+The household's mark was approved as the status page's logo, which
 had been Kuma's own. It is the file's now (§5, the row on the status page):
 `config/static/uptime-kuma/purplecoral-icon.png`, named by `status_page`'s
 `logo`, which `uptime-kuma.sh` sends and holds.
@@ -3815,7 +3805,7 @@ Not run: on the Pi, or in Safari.
 
 ## 7as. Passkeys, qui's sign-in and qBittorrent's frontend: what was run, 2026-12-01
 
-The owner asked for qui configured automatically and made qBittorrent's
+The request was for qui configured automatically and made qBittorrent's
 default frontend, for Authentik to be checked as set up automatically and
 integrated with services such as Jellyfin, and whether Authentik could have
 passkey support. qbit.<domain> now serves qui, failing over to qBittorrent's
@@ -3880,7 +3870,7 @@ gateway's TLS and forward auth.
 
 ## 7at. Passkeys offered, AdGuard set up and styled, and the job's name kept: what was run, 2026-12-01
 
-The owner asked whether passkeys could be offered by default without anyone
+The question was whether passkeys could be offered by default without anyone
 opening their settings, for AdGuard to be set up automatically with more
 reputable lists and styled with CSS if possible, and for Actual to be set up
 automatically. Passkeys are now offered at enrolment and after a sign-in by
@@ -3967,7 +3957,7 @@ blueprints on the Pi itself.
 
 ## 7au. Post-quantum WireGuard and TLS, and the media VM's new routes: what was run, 2026-12-01
 
-The owner asked for a review of WireGuard's security and for quantum
+The request was for a review of WireGuard's security and for quantum
 security added to it, with preshared keys among the means. wg-easy 15.5.0
 already gives each peer a key of its own, and the gateway's TLS already
 agrees a post-quantum exchange, so the work was to prove both and keep them
@@ -4008,7 +3998,7 @@ agrees a post-quantum exchange, so the work was to prove both and keep them
 
 ## 7av. Inbox Zero's route: what was run, 2026-12-01
 
-The owner asked for Inbox Zero, which runs on the personal VM under the
+The request was for Inbox Zero, which runs on the personal VM under the
 profile `inbox` (personal/docs/records.md has its runs). Here it gained a
 route, `inbox-zero` at `inbox.${DOMAIN}` on `chain-personal`, a
 forward-auth application, `Inbox Zero`, bound to `personal` and on the
@@ -4031,7 +4021,7 @@ front of the routes only its relay calls (§5, the rows on each).
 
 ## 7aw. CrowdSec kept automatically, and Inbox Zero's switched-off features: what was run, 2026-12-02
 
-The owner asked for CrowdSec's setup to be checked and then configured, set up
+The request was for CrowdSec's setup to be checked and then configured, set up
 and integrated automatically, and for the Inbox Zero features the household does
 not use to be off. Here that is `scripts/crowdsec-setup.sh`, the install's
 `crowdsec` step, `gateway-crowdsec-hub.timer`, `make crowdsec` and `make
@@ -4091,7 +4081,7 @@ the rows on each).
 
 ## 7ax. Nametag's route, client and monitor: what was run, 2026-12-02
 
-The owner asked for Nametag, which runs on the personal VM under the profile
+The request was for Nametag, which runs on the personal VM under the profile
 `circle` (personal/docs/records.md has its runs). Here it gained a route,
 `nametag` at `circle.${DOMAIN}` on `chain-personal`, `nametag-refused` in front
 of the paths its timer calls and the sign-ins it does not use, the OpenID client
@@ -4137,7 +4127,7 @@ monitor under the profile, and `make nametag` (§5, the rows on each).
 
 ## 7ay. SSH hardened on every host, and set up where there is none: what was run, 2026-12-02
 
-The owner asked for SSH secured and set up automatically.
+The request was for SSH secured and set up automatically.
 `tools/host-baseline.sh` now installs the server where there is none and holds
 every host to the policy in the estate's AGENTS.md, section 6 (the row on SSH
 hardened on every host). `tests/ssh.sh` runs it in a Debian 13 container,
@@ -4156,8 +4146,9 @@ source.
 - **Keys from `ADMIN_SSH_KEYS`.** RSA of 2048 bits was refused with its size
   named, and a line `ssh-keygen` could not read was refused as such, each with
   nothing added. Ed25519, ECDSA and RSA of 3072 bits, the last with spaces
-  around it, were added at 600 and owner's, and on a second run none twice.
-- **Logins admitted**: owner by each of the three keys, over
+  around it, were added at 600 and owned by `owner`, and on a second run none
+  twice.
+- **Logins admitted**: `owner` by each of the three keys, over
   `mlkem768x25519-sha256` with AES-GCM, and over
   `sntrup761x25519-sha512@openssh.com`, as OpenSSH 9.0 to 9.8 offer it. The
   log named each login's key.
@@ -4187,7 +4178,8 @@ source.
   policy, saying why. With an Ed25519 key back, it wrote the new one.
 - **A key pasted on a terminal**, through `expect`: a line that is no key and
   an RSA key of 2048 bits were refused, each saying why, and an Ed25519 key was
-  added to owner's `authorized_keys`, never to `.env`. A login by it worked.
+  added to the `authorized_keys` of `owner`, never to `.env`. A login by it
+  worked.
 - **From an SSH session, through sudo, on a terminal**, from the earlier
   three-line policy: answered `n`, the step exited 1 with the earlier policy
   back. Hung up at the question, the earlier policy was back within the wait.
@@ -4226,7 +4218,7 @@ source.
 
 ## 7az. Podman and its dependencies at Debian 13's newest: what was run, 2026-12-02
 
-The owner asked for the latest Podman and its dependencies, and chose Debian
+The request was for the latest Podman and its dependencies, and chose Debian
 13's newest builds, held there, over Podman 6 from upstream (the estate's
 AGENTS.md, section 6, the row on Podman from Debian 13).
 
@@ -4272,7 +4264,7 @@ AGENTS.md, section 6, the row on Podman from Debian 13).
 
 ## 7ba. Five pins moved, and Uptime Kuma's long waits: what was run, 2026-12-02
 
-The owner asked to update everything. Five of the gateway's pins had a newer
+The request was to update everything. Five of the gateway's pins had a newer
 release: Dozzle v11.6.0, the hub here and the media VM's agent with it,
 Vector 0.63.0, Uptime Kuma 2.5.13, built here, adguardhome-sync v0.10.2, and
 a rebuild of Squid's 26.04 rock. Each was read in its notes and source, its
@@ -4351,7 +4343,7 @@ in place of each service's limit (§5, the rows on each).
 
 ## 7bb. Every pin a ninth time: what was run, 2026-12-02
 
-The owner asked on 2026-12-02, once the pull request of §7ba had merged, for
+On 2026-12-02, once the pull request of §7ba had merged, the request was for
 every open gap fixable here to be fixed and everything to be updated.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`, a
@@ -4656,7 +4648,7 @@ where Unbound stands behind AdGuard. The standby's network was
 
 ## 7be. The sandbox, each host a box of root's Podman: what was run, 2026-12-02
 
-The owner asked for "the tools, etc., for iterative testing as a reusable
+The request was for "the tools, etc., for iterative testing as a reusable
 sandbox using Podman". They are `tests/sandbox.sh` and `tests/sandbox/`, and
 docs/sandbox.md is their page. A box takes the place of the test host each
 round built by hand, a Docker container made afresh each time. Run on Ubuntu
@@ -4746,7 +4738,7 @@ with systemd 257.13-1~deb13u1 and Podman 5.4.2, the hosts' own.
 
 ## 7bf. Sign in with Apple and with Google: what was run, 2026-12-02
 
-The owner asked to "add support for apple id and google sign in to authentik
+The request was to "add support for apple id and google sign in to authentik
 to streamline media signup". `sources.yaml` declares both, each on while
 `.env` holds all of its values, and an invitation's page offers a button for
 each. docs/01-install.md says how to set them up, under Sign in with Apple or

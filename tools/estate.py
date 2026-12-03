@@ -468,7 +468,7 @@ def cmd_links():
 LOCKSTEP = {"personal-household": "docker.io/actualbudget/actual-server"}
 
 
-# The owner's rule (AGENTS.md section 5): no em dash and no semicolon in a
+# The rule (AGENTS.md section 5): no em dash and no semicolon in a
 # sentence a person reads, and no spaced hyphen or en dash standing for a dash.
 # Pages only: a record keeps its words. Code is not prose, so a fenced block is
 # read only for a diagram's quoted labels, and inline code, link targets, URLs,
@@ -518,7 +518,7 @@ def cmd_typography():
                 m = rx.search(line)
                 if m:
                     found += 1
-                    report("error", page, n, "%s in %s, which the owner's rule keeps out (AGENTS.md "
+                    report("error", page, n, "%s in %s, which the rule keeps out (AGENTS.md "
                            "section 5): ...%s..." % (what, where, line[max(0, m.start() - 40):m.end() + 40].strip()))
     if not found:
         print("OK    %d pages' prose and diagram labels hold no em dash, semicolon or spaced dash" % len(pages))
@@ -548,7 +548,7 @@ def code_typography():
         for n, line in enumerate(lines, 1):
             if "\u2014" in line:
                 found += 1
-                report("error", f, n, "an em dash, which the owner's rule keeps out of comments and "
+                report("error", f, n, "an em dash, which the rule keeps out of comments and "
                        "messages as well (AGENTS.md section 5): %s" % line.strip()[:100])
                 continue
             m = TYPOGRAPHY_COMMENT.match(line)
@@ -560,13 +560,13 @@ def code_typography():
                 if not ini and any(w.strip(";,.") in TYPOGRAPHY_SHELL for w in near):
                     continue
                 found += 1
-                report("error", f, n, "a semicolon in a comment, which the owner's rule keeps out "
+                report("error", f, n, "a semicolon in a comment, which the rule keeps out "
                        "(AGENTS.md section 5): ...%s..." % text[max(0, s.start() - 40):s.end() + 30].strip())
                 break
             d = None if re.match(r"\s*-{1,2}\s", text) else TYPOGRAPHY_CODE_DASH.search(text)
             if d:
                 found += 1
-                report("error", f, n, "a spaced hyphen standing for a dash in a comment, which the owner's "
+                report("error", f, n, "a spaced hyphen standing for a dash in a comment, which the "
                        "rule keeps out (AGENTS.md section 5): ...%s..." % text[max(0, d.start() - 40):d.end() + 30].strip())
     if not found:
         print("OK    %d other files hold no em dash, and their comments no semicolon between words and no "

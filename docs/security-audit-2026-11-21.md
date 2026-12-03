@@ -1,6 +1,6 @@
 # Security audit: the estate on 2026-11-21
 
-The owner asked on 2026-11-21 for everything to be updated and shown to
+On 2026-11-21, the request was for everything to be updated and shown to
 work, for the estate's security to be audited, and for confirmation that it
 is safe to run. This page is the audit and that answer. It covers all six
 directories as they stand in this repository after that day's moves (the
@@ -229,9 +229,9 @@ rebuilt tag.
   protobufjs 7.2.6 and node-tar 6.2.1. Its JSON-query monitors are this
   repository's alone, behind `chain-admin`, each expression in a sandbox of
   its own.
-- **Finding 8, wg-easy's capabilities**, and **finding 9, credentials in
-  URLs**: as they were, the first waiting for a run on the Pi, the second
-  the owner's.
+- **Finding 8, wg-easy's capabilities**, and **finding 9, credentials in URLs**:
+  as they were, the first waiting for a run on the Pi, the second the
+  operator's.
 
 ## What was checked and held
 

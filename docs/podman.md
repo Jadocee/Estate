@@ -1,13 +1,13 @@
 # Podman
 
 Since 2026-11-27 every host runs its stacks under Podman, from Debian 13's
-own packages, in place of Docker's engine and Compose (the owner's choice:
-Podman, with Quadlet as the runner, every host in one change, and the VMs
-that need no root rootless). Each directory's `compose.yaml` and `stacks/`
-are read as Compose read them, by [tools/quadlet.py](../tools/quadlet.py),
-which renders one Quadlet unit for each service. Quadlet makes a systemd
-service of each, and systemd starts, restarts and orders them. Docker's
-engine, its repository, its key and its pins are gone from every host.
+own packages, in place of Docker's engine and Compose (decided that day: Podman,
+with Quadlet as the runner, every host in one change, and the VMs that need no
+root rootless). Each directory's `compose.yaml` and `stacks/` are read as
+Compose read them, by [tools/quadlet.py](../tools/quadlet.py), which renders one
+Quadlet unit for each service. Quadlet makes a systemd service of each, and
+systemd starts, restarts and orders them. Docker's engine, its repository, its
+key and its pins are gone from every host.
 
 ## Where each host's stacks run
 

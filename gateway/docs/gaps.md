@@ -88,8 +88,8 @@ docs/records.md. The rest are AGENTS.md's.
    log prune deliberately does not alert: a failed prune costs disk slowly and
    shows in the archive. Unset `ALERT_URL` is a valid state and `make validate`
    says so rather than staying quiet about it.~~ **Closed by decision**: see §5,
-   the row on alerts and the heartbeat. `ALERT_URL` stays optional, the owner's
-   to set, and `make validate` notes it while it is unset.
+   the row on alerts and the heartbeat. `ALERT_URL` stays optional, the
+   operator's to set, and `make validate` notes it while it is unset.
 6. **Closed: two accepted by decision, two answered and fixed.** (a)
    ~~the Authentik container log has no CrowdSec parser in the official hub,
    so IdP brute force produces no decisions (a third-party hub author would
@@ -464,7 +464,7 @@ docs/records.md. The rest are AGENTS.md's.
     for its AdGuard, its Unbound and keepalived, to a check of its own. With
     each check at a 5-minute period and a 10-minute grace:~~ **Closed by
     decision**: see §5, the row on alerts and the heartbeat. `HEARTBEAT_URL`
-    stays optional, the owner's to set.
+    stays optional, the operator's to set.
     - a WAN outage pages within 15 minutes, from both checks, through
       healthchecks' own channels.
     - so does a power cut that takes both boxes, or either one.
@@ -794,7 +794,7 @@ docs/records.md. The rest are AGENTS.md's.
     (docs/03-security.md) was not examined.
 31. **security.txt reaches no outside reader** (§5). It is served where every
     route here is, to the LAN and the peers, and RFC 9116's audience is
-    outside. Publishing it is the owner's: copied to a public site of the
+    outside. Publishing it is the operator's: copied to a public site of the
     domain's, or served by Cloudflare at the public zone's edge, which needs a
     proxied hostname that is not `WG_HOST` and was not verified, its
     documentation being out of reach from here (docs/03-security.md). A copy
@@ -814,7 +814,7 @@ docs/records.md. The rest are AGENTS.md's.
     Jellyfin's API for the same reason: every exempted prefix is trusted to the
     application and drifts between its releases, and `validate.sh` fails a
     provider's `skip_path_regex`. Choosing one, for linkding's extension or
-    Monica's phone sync, is the owner's decision and a §5 row. The jobs
+    Monica's phone sync, is a decision and a §5 row. The jobs
     selfhost- personal runs itself, its household mirror among them, talk to
     Actual on the VM, not through this Pi, and are unaffected.~~ **Closed by
     decision**: see §5, the row on clients that are not browsers. None is carved
@@ -982,7 +982,7 @@ docs/records.md. The rest are AGENTS.md's.
     account whose tools read every host's logs through Dozzle
     (`cloudLinkOwner` in `internal/web/cloud_link_state.go`,
     `internal/cloud/tools_logs.go` at v11.3.2).~~ **Done** on 2026-10-17,
-    at the owner's word: see §5, the row on Dozzle's networks. Dozzle is
+    by decision: see §5, the row on Dozzle's networks. Dozzle is
     on `gw_logs`, internal, with Traefik and Uptime Kuma alone, and on
     `gw_dozzle`, alone, which reaches the VMs on 7007 and 2375 and nothing
     else, so no Cloud either. It reads Docker through a proxy of its own.
@@ -1016,19 +1016,19 @@ docs/records.md. The rest are AGENTS.md's.
     (F7). Dozzle's and the standby's versions are held equal by reading sibling
     directories (F9). Status is up or down only (F10), and secrets reach
     containers through the environment (F11). §5 of that page is the path, §6
-    what is the owner's to decide. Each closes as its remedy lands, as the gaps
-    above do.~~ **Worked on 2026-11-06, but for what is the owner's**: the
-    review's §8 gives each finding's resolution and its commit. What is left on
-    this Pi: `ADMIN_SSH_KEYS` in its `.env` before the next host step, and its
-    `HOST_REBOOT_TIME` (F2). It needs `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and a
-    `read:packages` token (F4), the cold spare, with its rehearsal timed (F6),
+    what is the operator's to decide. Each closes as its remedy lands, as the
+    gaps above do.~~ **Worked on 2026-11-06, but for what is the operator's**:
+    the review's §8 gives each finding's resolution and its commit. What is left
+    on this Pi: `ADMIN_SSH_KEYS` in its `.env` before the next host step, and
+    its `HOST_REBOOT_TIME` (F2). It needs `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and
+    a `read:packages` token (F4), the cold spare, with its rehearsal timed (F6),
     and `BACKUP_OFFBOX_REMOTE` set (F1). `AUTHENTIK_BOOTSTRAP_PASSWORD` and
     `WG_ADMIN_PASSWORD` are still to be replaced after setup with values that
     open nothing (F11, docs/secrets.md).
 44. **The security audit's open findings reach the estate**
     (../docs/security-audit-2026-11-16.md). Those this Pi holds: a branch that
     edits the images workflow to ask for `packages: write` can still publish
-    under a reference a reviewed change will compute, which only the owner's
+    under a reference a reviewed change will compute, which only the operator's
     settings close (finding 3). Since 2026-11-17 only `main` publishes, and a
     branch's own `images.sh` cannot (§7ac and §7ad). No service but the
     standby's AdGuard has a memory limit (finding 7, decided against until each
