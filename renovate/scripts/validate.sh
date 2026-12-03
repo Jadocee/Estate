@@ -476,7 +476,13 @@ for k, v in want.items():
         out.append("FAIL Renovate'"'"'s %s is %r, not %r" % (k, env.get(k), v))
 if "RENOVATE_TOKEN" not in env:
     out.append("FAIL Renovate is not given RENOVATE_TOKEN")
-print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on pasta, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings")
+# Any other setting could undo one of these, RENOVATE_EXPOSE_ALL_ENV among
+# them, which hands the token to every command a move runs.
+extra = sorted(set(env) - set(want) - {"RENOVATE_TOKEN", "RENOVATE_REPOSITORIES", "LOG_LEVEL", "TZ"})
+if extra:
+    out.append("FAIL Renovate is given %s, beyond the settings held here: name each here with its reason, or drop it"
+               % ", ".join(extra))
+print("\n".join(out) if out else "OK compose.yaml runs Renovate alone, pinned, as a job, on pasta, with no capability, port, socket or host file, its clone in memory, and with the workflow'"'"'s settings and no other")
 ' <<<"${config}" 2>&1)" || composecheck="FAIL the check of compose.yaml stopped: ${composecheck}"
   report "the check of compose.yaml" "${composecheck}"
   if args="$(python3 -I "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" renovate --env-file /dev/null --rootless 2>&1 | tr '\0' ' ')" &&
@@ -571,8 +577,26 @@ if os.path.isfile(sys.argv[2]):
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
         if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
+    # What makes a move safe to take: a release three days old at least, so
+    # one its publisher pulls back is never proposed, images and Actions
+    # pinned by digest, and a person merging each one.
+    body = re.sub(r"^\s*//.*$", "", j, flags=re.M)
+    hours = {"minute": 1 / 60, "hour": 1, "day": 24, "week": 168, "month": 720}
+    if not re.search(r"^  minimumReleaseAge\s*:", body, re.M):
+        out.append("FAIL renovate.json5 sets no minimumReleaseAge at its top, so a release is proposed as it appears")
+    for age in re.findall(r"""["']?minimumReleaseAge["']?\s*:\s*([^,\n}]*)""", body):
+        m = re.fullmatch(r"""\s*["'](\d+)\s*(minute|hour|day|week|month)s?["']\s*""", age)
+        if not m or int(m.group(1)) * hours[m.group(2)] < 72:
+            out.append(f"FAIL renovate.json5 waits {age.strip()} for a release, under the three days every pin waits")
+    ext = re.search(r"^\s*extends\s*:\s*\[([^\]]*)\]", body, re.M)
+    for preset in ("docker:pinDigests", "helpers:pinGitHubActionDigests"):
+        if not ext or f'"{preset}"' not in ext.group(1):
+            out.append(f"FAIL renovate.json5 does not extend {preset}, so a pin it proposes may name a tag alone")
+    if re.search(r"""["']?automerge["']?\s*:\s*true|:automerge""", body, re.I):
+        out.append("FAIL renovate.json5 merges a move by itself, where a person merges each one")
 print("\n".join(out) if out else "OK the workflow runs by hand alone, through run.sh and compose.yaml, and "
-      "renovate.json5 moves compose.yaml's pin and runs only the commands the run allows")
+      "renovate.json5 moves compose.yaml's pin, runs only the commands the run allows, waits three days for a "
+      "release, pins by digest and merges nothing")
 WF
 )" || wf="FAIL the check of the workflow stopped on the error above"
   report "the check of the workflow" "${wf}"

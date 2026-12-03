@@ -184,7 +184,7 @@ matches the resolved address.
    512 MB cannot hold the Pi's. One advertised address rather than two keeps
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
-4. **Seven middleware chains, one per router, none open to the internet.**
+4. **Ten middleware chains, one per router, none open to the internet.**
    `chain-internal` (the LAN and VPN), `chain-recovery` (the LAN alone, the VMs
    refused, for the tools that must work while Authentik is down and so ask for
    no second factor), `chain-authenticated` (the LAN and VPN, plus forward auth
@@ -192,15 +192,20 @@ matches the resolved address.
    a single-page app's first load exceeds: Homarr and the apps VM's utilities,
    open to anyone who can sign in), `chain-personal` (the same again, its
    applications bound to the group `personal` alone, the couple, which is given
-   by hand and never by invitation), `chain-identity` (Authentik's own routes)
-   and `chain-admin` (a narrower admin range, plus forward auth). A television
-   on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle and the
-   \*arr UIs refuse it, and of the peers only those in `WG_ADMIN_SUBNET` are. A
-   direct connection to `${PROXMOX_HOST}:8006` is switched LAN traffic, which
-   only the host's own firewall can refuse (docs/08-proxmox.md §8). Every router
-   picks exactly one, and validation fails if any router has none, or has one
-   that would answer a caller from outside the LAN and WireGuard, so a forward
-   put back on the router would publish nothing.
+   by hand and never by invitation), `chain-household-sameorigin`
+   (`chain-household`'s, with the frame IT-Tools' own page needs),
+   `chain-identity` (Authentik's own routes), `chain-identity-admin` (the same,
+   for the admin interface's page, whose help panels build their script from
+   their text), `chain-admin` (a narrower admin range, plus forward auth) and
+   `chain-status` (the same, for Uptime Kuma, its fonts from Kuma alone). A
+   television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
+   and the \*arr UIs refuse it, and of the peers only those in
+   `WG_ADMIN_SUBNET` are. A direct connection to `${PROXMOX_HOST}:8006` is
+   switched LAN traffic, which only the host's own firewall can refuse
+   (docs/08-proxmox.md §8). Every router picks exactly one, and validation
+   fails if any router has none, or has one that would answer a caller from
+   outside the LAN and WireGuard, so a forward put back on the router would
+   publish nothing.
 5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
    inside Traefik rather than as a separate container, which removes a network
    hop on every request: material on a Pi 4. With nothing published it screens
@@ -277,7 +282,7 @@ matches the resolved address.
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
-│   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor
+│   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor, sign-in by Apple, Google and GitHub, and look.yaml and look.css, PurpleCoral's look, with brand/, its logo, icon and a reef for each kind of page, which Authentik serves itself
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1, and the dashboard's and Dozzle's policies
 │   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
 │   │   ├── dozzle/           dozzle.yml, empty on purpose, so Dozzle never opens its setup wizard
@@ -398,7 +403,8 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
-make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr, and api.<domain>
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr and api.<domain>
+                  # GROUPS=a,b names other groups marked for invitations in jellyfin-users' place
 make monitors     # Uptime Kuma made to hold exactly its declared monitors (CHECK=1 compares only)
 make restart      # recreate everything. With failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start

@@ -1,0 +1,203 @@
+# The household's look on Authentik's own pages: PurpleCoral's name, logo,
+# icon and reefs in Authentik's place, the liquid glass of the dashboards and
+# the status page (docs/04-services.md) on the sign-in page, the join page,
+# the second factor and every other page a flow draws, and the user
+# interface's library of applications and its settings in the same glass.
+#
+# The styles are look.css beside this file, which the worker reads as it
+# applies this (the !File tag, blueprints/v1/common.py at 2026.8.7). Its
+# hourly pass applies this again only when this file changes, so
+# authentik-blueprints.sh compares what Authentik holds with this file and
+# look.css, and applies this when they differ: a change to look.css alone
+# reaches the pages at the next make reload. A look.css the worker cannot read
+# makes the apply fail, which that script reports, rather than leave the pages
+# unstyled.
+#
+# The logo, icon and reefs are files in config/static/authentik/brand, which
+# stacks/identity.yaml mounts into the server at web/dist/assets/purplecoral,
+# so each is named by its path under /static/dist/, served by Authentik itself
+# (the static backend, admin/files/backends/static.py at 2026.8.7). The pages'
+# content security policy takes images from Authentik and data: alone, and
+# the file field takes no data: address. %(theme)s is the theme the page is
+# drawn in, light or dark (THEME_VARIABLE in backends/base.py). Authentik's own
+# flow background, a 1 MB photograph every flow page fetched ahead and
+# look.css never showed, is replaced by a reef of 16 to 19 kB of vector.
+#
+# Each page wears a reef of its own, every one drawn from the mark. The
+# sign-in keeps the brand's swaying reef, the default for any flow not named
+# here. A member joining sees a young coral with bubbles rising from it, and
+# one returning by Apple, Google or GitHub a low sun across a ridge of corals.
+# Setting a second factor or a password, two tall corals stand guard over six
+# lights, as the six figures of a code. Opening an application, currents run
+# onward past leaning corals, and signing out, the reef lies small and far
+# below. The user interface's library has a reef garden, its corals kept to
+# the corners under the tiles, and its settings a tide pool.
+#
+# Each flow the household meets names its reef itself, the sign-in too, though
+# a flow that names none is drawn with the brand's. The challenge a flow's
+# page fetches names Authentik's photograph for such a flow
+# (Flow.background_url, flows/models.py at 2026.8.7, asked without a request),
+# and the page puts that in the reef's place whenever its theme changes while
+# it is open, as when the system turns dark at dusk (FlowExecutor.ts). Named,
+# the challenge and the page agree. look.css draws the reef from the page's
+# own root in any case, so a flow added later without one keeps the brand's.
+#
+# A brand's styles reach every page Authentik draws, the admin and user
+# interfaces too, twice: in the page's head (brands/utils.py and
+# core/templates/base/skeleton.html), and adopted into every component's
+# shadow root (web/src/elements/Base.ts). So every rule in look.css is scoped
+# to a flow's own elements or to the user interface's, and the admin interface
+# draws the same with it as without it. A session opened by a recovery link
+# (ak create_recovery_key) is drawn without it (recovery/views.py), so a broken
+# style cannot keep an administrator from the pages that would mend it.
+#
+# The brand's title names more than the pages: it is the issuer an
+# authenticator app shows beside a code and the name a passkey is saved under
+# (stages/authenticator_totp/stage.py and authenticator_webauthn/stage.py).
+# Each set up before it changed keeps the name it was saved with, and still
+# works.
+#
+# The default brand alone, which answers for auth.<domain>, as in
+# require-mfa.yaml, and only while it exists.
+version: 1
+metadata:
+  name: Gateway - The household's look
+entries:
+  - model: authentik_brands.brand
+    identifiers:
+      default: true
+    conditions:
+      - !Find [authentik_brands.brand, [default, true]]
+    attrs:
+      branding_title: PurpleCoral
+      branding_logo: /static/dist/assets/purplecoral/logo-%(theme)s.svg
+      branding_favicon: /static/dist/assets/purplecoral/icon.png
+      branding_default_flow_background: /static/dist/assets/purplecoral/background.svg
+      branding_custom_css: !File /blueprints/custom/look.css
+      # The user interface's own settings (web/src/common/ui/config.ts at
+      # 2026.8.7), which the admin interface reads too. Its background is a
+      # reef over the palette's field, as on a flow's page, through the
+      # properties look.css sets. The setting is one background for every
+      # page the interface shows, so it names both reefs, and look.css
+      # chooses the settings' on the settings page, the library's elsewhere.
+      # Groups of applications side by side, two
+      # across, where the screen is wide enough. No drawer of API requests,
+      # which is for debugging Authentik, and no editing of an application
+      # from the library, since access.yaml declares every application and an
+      # edit there is put back at the next apply. Notifications stay: the
+      # alerts in alerts.yaml reach gateway-admins there.
+      attributes:
+        settings:
+          theme:
+            background: >-
+              --lg-reef-library: url("/static/dist/assets/purplecoral/library.svg");
+              --lg-reef-settings: url("/static/dist/assets/purplecoral/settings.svg");
+              background-color: var(--lg-field, #f6f3fc);
+              background-image: var(--lg-reef-page, var(--lg-reef-library)), var(--lg-glow, none);
+              background-position: center bottom;
+              background-size: cover;
+              background-repeat: no-repeat;
+          layout:
+            type: 2-column
+          enabledFeatures:
+            apiDrawer: false
+            applicationEdit: false
+  # The sign-in page's heading, and the page's title before the brand's,
+  # where upstream's blueprint names Authentik. That blueprint is applied
+  # again whenever an upgrade changes it, and whenever require-mfa.yaml is
+  # applied, as it applies upstream's first, and so with enrollment.yaml and
+  # sources.yaml, which apply require-mfa.yaml. Each time it puts its title
+  # back. So authentik-blueprints.sh compares the title and applies this when
+  # it differs, and after any of those three whenever it applies one. No
+  # blueprint but this one sets a flow's background, upstream's included.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authentication-flow
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+    attrs:
+      title: Sign in
+      layout: stacked
+      background: /static/dist/assets/purplecoral/background.svg
+  # A member joining, by invitation or by Apple, Google or GitHub
+  # (enrollment.yaml).
+  - model: authentik_flows.flow
+    identifiers:
+      slug: household-enrollment
+    conditions:
+      - !Find [authentik_flows.flow, [slug, household-enrollment]]
+    attrs:
+      background: /static/dist/assets/purplecoral/join.svg
+  # A member returning by Apple, Google or GitHub (sources.yaml).
+  - model: authentik_flows.flow
+    identifiers:
+      slug: household-source-authentication
+    conditions:
+      - !Find [authentik_flows.flow, [slug, household-source-authentication]]
+    attrs:
+      background: /static/dist/assets/purplecoral/welcome-back.svg
+  # A second factor or a password set from the user interface's settings.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authenticator-static-setup
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-authenticator-static-setup]]
+    attrs:
+      background: /static/dist/assets/purplecoral/security.svg
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authenticator-totp-setup
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-authenticator-totp-setup]]
+    attrs:
+      background: /static/dist/assets/purplecoral/security.svg
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-authenticator-webauthn-setup
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-authenticator-webauthn-setup]]
+    attrs:
+      background: /static/dist/assets/purplecoral/security.svg
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-password-change
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-password-change]]
+    attrs:
+      background: /static/dist/assets/purplecoral/security.svg
+  # An application opening, with or without asking first (access.yaml uses the
+  # first).
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-provider-authorization-implicit-consent
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+    attrs:
+      background: /static/dist/assets/purplecoral/onward.svg
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-provider-authorization-explicit-consent
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+    attrs:
+      background: /static/dist/assets/purplecoral/onward.svg
+  # Signing out of Authentik, or of one application. Upstream's blueprint
+  # titles the first "Default Invalidation Flow", which the page wore, and
+  # puts that back whenever an upgrade changes it, so authentik-blueprints.sh
+  # compares this title as it does the sign-in's. The second keeps upstream's,
+  # which names the application.
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-invalidation-flow
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+    attrs:
+      title: Signing out
+      background: /static/dist/assets/purplecoral/signed-out.svg
+  - model: authentik_flows.flow
+    identifiers:
+      slug: default-provider-invalidation-flow
+    conditions:
+      - !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+    attrs:
+      background: /static/dist/assets/purplecoral/signed-out.svg

@@ -193,7 +193,7 @@ def floors(work):
 
 
 def when(raw):
-    """A time the VM gave, in this host's zone, short for a tile; a dash for
+    """A time the VM gave, in this host's zone, short for a tile. A dash for
     none or for anything that is not one."""
     try:
         t = datetime.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
@@ -308,7 +308,7 @@ else:
                 "unchecked": "{:,}".format(unchecked)})
     fields, rows = renovate(work) if watched else ({k: DASH for k in RENOVATE_FIELDS}, [row("No VM yet", "not set")])
     doc.update(fields, renovate=rows)
-    print("%d update(s), %d of them major; %d newer release(s) under %d days, not shown; %d not checked"
+    print("%d update(s), %d of them major. Not shown: %d newer release(s) under %d days. Not checked: %d"
           % (available, major, waiting, min_age, unchecked))
 
 tmp = os.path.join(os.path.dirname(path), ".updates.json.tmp")

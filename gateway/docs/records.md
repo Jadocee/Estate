@@ -646,7 +646,7 @@ Re-run once both siblings had had two rounds of fixes (linkding naming
 `OIDC_RP_SCOPES`, Monica's mail on 465, ConvertX one conversion at a time),
 on scratch copies of this tree, the three siblings and the standby, with
 `.env` files made to agree: this one's by `./scripts/setup.sh --only env`
-and the values it leaves to the owner, with `APPS_PROFILES=paste,watch`;
+and the values it leaves to the operator, with `APPS_PROFILES=paste,watch`;
 each sibling's from its `.env.example`, holding this one's `DOMAIN`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and its address, its `COMPOSE_PROFILES` equal
 to the copy here, the client secrets equal to these, and its own secrets in
@@ -688,7 +688,7 @@ the list, with what was only read.
 
 Run:
 
-- **The image.** The owner's file, 70,784 bytes, with its APP1 (EXIF, 1,666
+- **The image.** The supplied file, 70,784 bytes, with its APP1 (EXIF, 1,666
   bytes) and APP11 (13,803 bytes) segments dropped and nothing else: 55,311
   bytes, sha256 `3a17116c…82299`, every decoded pixel the same as the
   original's.
@@ -782,18 +782,17 @@ Read, not run:
 
 ## 7e. The verification's fixes — what was run, 2026-10-16 and 17
 
-The verification of 2026-10-16 confirmed twenty-one findings here, two of
-them one defect, and left two contested; the owner asked for the confirmed
-ones fixed in one round. Each fix was proved on scratch copies of this tree
-and its siblings, never the repositories, with §7b's contract `.env` set.
-Docker's daemon was not running on the host this round ran on, and starting
-it was not permitted, so on 2026-10-16 nothing here ran in a container. On
-2026-10-17, with Docker running, Authentik, Homepage and Traefik were run
-from this tree, which closed §7.38 too: *Run in containers, 2026-10-17*
-below. *Read, not run* keeps what still was not. The decisions are in §5's
-rows, dated; the gap left is §7.39. A review of the fixes, the same day,
-found three of the new checks wrong and some of this record missing; its
-corrections are below with the rest.
+The verification of 2026-10-16 confirmed twenty-one findings here, two of them
+one defect, and left two contested. The confirmed ones were to be fixed in one
+round. Each fix was proved on scratch copies of this tree and its siblings,
+never the repositories, with §7b's contract `.env` set. Docker's daemon was not
+running on the host this round ran on, and starting it was not permitted, so on
+2026-10-16 nothing here ran in a container. On 2026-10-17, with Docker running,
+Authentik, Homepage and Traefik were run from this tree, which closed §7.38 too:
+*Run in containers, 2026-10-17* below. *Read, not run* keeps what still was not.
+The decisions are in §5's rows, dated; the gap left is §7.39. A review of the
+fixes, the same day, found three of the new checks wrong and some of this record
+missing; its corrections are below with the rest.
 
 Run:
 
@@ -1111,7 +1110,7 @@ Read, not run:
 
 ## 7g. Dozzle's agent, Dozzle v11.3.2, and Grafana and Loki weighed — what was run, 2026-10-17
 
-The owner asked for a Dozzle agent on the media VM, for a judgement on
+The request was for a Dozzle agent on the media VM, for a judgement on
 Grafana and Loki, and for every pin at its newest release. Run on the test
 host, with this checkout's and selfhost-media's own files:
 
@@ -1218,7 +1217,7 @@ host, with this checkout's and selfhost-media's own files:
 
 ## 7h. Dozzle kept apart — what was run, 2026-10-17
 
-The owner chose to isolate Dozzle over recording its exposure (§7.41). Each
+Isolating Dozzle was chosen over recording its exposure (§7.41). Each
 part below was run on the test host from this tree's own files, Docker
 29.8.2, Dozzle v11.3.2, docker-socket-proxy v0.5.0's HAProxy 3.4.2, Traefik
 v3.7.15 and Vector 0.59.0.
@@ -1340,7 +1339,7 @@ v3.7.15 and Vector 0.59.0.
 
 ## 7i. The Pi's first install — what it showed, 2026-10-18
 
-The owner's `make setup` on the Pi, arm64 with Docker on the iptables backend
+The `make setup` on the Pi, arm64 with Docker on the iptables backend
 over nf_tables 1.8.9, from an earlier install's volumes and ruleset: every
 step through `schedule` passed, and `make smoke` failed on what the
 post-install steps settle, on the router and on public DNS.
@@ -1371,7 +1370,7 @@ post-install steps settle, on the router and on public DNS.
   printed above it, and docs/01-install.md says how to set a forgotten
   password anew in AdGuard's own file: v0.107.79 keeps each account under
   `users` as a name and a bcrypt hash (`internal/home/auth.go`).
-- **Left to the owner, as `make smoke` said:** AdGuard's account in `.env`;
+- **Left to the operator, as `make smoke` said:** AdGuard's account in `.env`;
   wg-easy's TOTP and password; `akadmin`'s second factor; the router's
   management narrowed to `ADMIN_SUBNET`; `WG_HOST`'s public A record; and
   the VMs, Proxmox and the DMZ hosts, which no container reached. Their
@@ -1545,7 +1544,7 @@ the header to arrive, and the echo shows that it no longer does.
 Three pins had a newer stable release on 2026-10-23, each publishing
 linux/arm64: Homepage v2.7.0, favonia/cloudflare-ddns 1.18.0 and Uptime Kuma
 2.5.7; §5's rows say what was read in each. All three were under a day old by
-their registries' dates when moved, on the owner's request of that day for
+their registries' dates when moved, on the request of that day for
 every service's newest release; the Updates group added with them would have
 listed each from 2026-10-26. They were run on the host of §7e, Docker 29.8.2
 and Compose 5.6.0, from a scratch copy of the working tree with the contract
@@ -1641,7 +1640,7 @@ asked without this host's proxy.
 
 ## 7m. The complete stop and the reinstall — what was run, 2026-10-24
 
-Asked for by the owner on 2026-10-24: a way to stop everything on the
+Asked for on 2026-10-24: a way to stop everything on the
 gateway, and to reinstall all of it. `scripts/gateway-ctl.sh` holds the four
 actions, behind `make stop`, `make start`, `make purge` and `make reinstall`
 (§5, docs/01-install.md, Stopping everything and Reinstalling). Run on the
@@ -1691,7 +1690,7 @@ RESTORE=1`, are the proof of those.
 
 ## 7n. The IoT network and the VLANs checked, and work devices weighed — what was run, 2026-10-24
 
-Asked for by the owner on 2026-10-24: verify the IoT router and VLAN setup,
+Asked for on 2026-10-24: verify the IoT router and VLAN setup,
 and consider how work-issued devices should be handled. No ER7206 was at
 hand, and this host's proxy refuses TP-Link's sites, so its FAQs and guides
 were read through search results, a secondary source; what each step must
@@ -1742,7 +1741,7 @@ step 8 on the router itself.
 
 ## 7o. The pages set to the house's cabling — what was found, 2026-10-24
 
-The owner described the cabling on 2026-10-24: the Pi and the Proxmox host
+The cabling, as described on 2026-10-24: the Pi and the Proxmox host
 on two of the ER7206's ports, and on the other two the house's two wall
 ports, whose cables run straight back to it. Each wall port feeds an
 unmanaged switch, one of which feeds a third, and personal and work
@@ -1784,14 +1783,14 @@ description.
 
 ## 7p. The access points chosen — what was decided, 2026-10-26
 
-The owner bought the Omada EAP723 recommended on 2026-10-24, decided on
-2026-10-25 against an Omada controller and for one 802.1Q switch for now,
-its model still open, and on 2026-10-26 to run the IoT network on an old
-TP-Link dual-band router in access-point mode. Asked which networks each
-access point carries, the owner chose the EAP723 for the household's SSID
-and the work network's, and the old router for the IoT network alone. The
-aim for later is switches that are reliable, preferably open source, and
-from vendors without national-security concerns.
+The Omada EAP723 recommended on 2026-10-24 was bought. Decided on 2026-10-25:
+against an Omada controller and for one 802.1Q switch for now, its model still
+open, and on 2026-10-26 to run the IoT network on an old TP-Link dual-band
+router in access-point mode. As to which networks each access point carries, the
+EAP723 was chosen for the household's SSID and the work network's, and the old
+router for the IoT network alone. The aim for later is switches that are
+reliable, preferably open source, and from vendors without national-security
+concerns.
 
 - **docs/10-work-devices.md**: decisions 1 to 3 taken; §5 is now the
   EAP723's settings, standalone, its address on the LAN, Layer-3
@@ -1817,20 +1816,19 @@ from vendors without national-security concerns.
 
 ## 7q. Four pins moved — what was run, 2026-10-27
 
-The owner asked for every service at its newest release on 2026-10-27. Four
-of this repository's pins had one, each publishing linux/arm64: wg-easy
-15.5.0, adguardhome-sync v0.9.5, Dozzle v11.3.5 and Uptime Kuma 2.5.8; §5's
-rows say what was read in each. All four were under four days old by their
-registries' dates, so the Updates group would not have listed them yet; the
-owner's request moved them. Everything else here was current or deliberately
-held (`HELD` in `check-tags.sh`). Two changes ride with the pins: Dozzle's
-clean-up schedule is locked by `DOZZLE_AUTO_CLEANUP: "off"`, and
-adguardhome-sync, whose image is now Alpine with Go's toolchain, runs
-read-only with no capability; `validate.sh` requires both, refuses a
-`DOZZLE_AUTO_CLEANUP` that would stop Dozzle at start, and refuses a
-`WG_INTERFACE` other than wg0. Runs were on a test host with Docker 29.8.2
-and Compose 5.6.0, removed afterwards; GHCR's and quay.io's blob hosts
-refused it, so wg-easy and adguardhome-sync could not be pulled.
+The request was for every service at its newest release on 2026-10-27. Four of
+this repository's pins had one, each publishing linux/arm64: wg-easy 15.5.0,
+adguardhome-sync v0.9.5, Dozzle v11.3.5 and Uptime Kuma 2.5.8; §5's rows say
+what was read in each. All four were under four days old by their registries'
+dates, so the Updates group would not have listed them yet; the request moved
+them. Everything else here was current or deliberately held (`HELD` in
+`check-tags.sh`). Two changes ride with the pins: Dozzle's clean-up schedule is
+locked by `DOZZLE_AUTO_CLEANUP: "off"`, and adguardhome-sync, whose image is now
+Alpine with Go's toolchain, runs read-only with no capability; `validate.sh`
+requires both, refuses a `DOZZLE_AUTO_CLEANUP` that would stop Dozzle at start,
+and refuses a `WG_INTERFACE` other than wg0. Runs were on a test host with
+Docker 29.8.2 and Compose 5.6.0, removed afterwards; GHCR's and quay.io's blob
+hosts refused it, so wg-easy and adguardhome-sync could not be pulled.
 
 Run:
 
@@ -1913,7 +1911,7 @@ Kuma's monitors against real targets; Dozzle on the Pi's Docker.
 
 ## 7r. qui on the media VM — what was run, 2026-10-27
 
-The owner asked for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
+The request was for qui, autobrr's web interface for qBittorrent, on 2026-10-27.
 selfhost-media runs it under the `qui` profile, its account made before it
 serves anyone and its External Programs shut (its AGENTS.md, sections 5 and 8);
 here it gains what every admin route has:
@@ -1934,7 +1932,7 @@ among them. Each failed alone: the monitor asking `/healthz`, the service sent
 to 7477, `qui` missing from `MEDIA_PROFILES`, and the application's binding to
 `gateway-admins` removed, "anyone who can sign in reaches it".
 
-On 2026-10-30, as the owner asked, the route ran: Traefik v3.7.16 with this
+On 2026-10-30, the route ran: Traefik v3.7.16 with this
 repository's own rendering of qui's router, service, `chain-admin` and TLS
 options, a test CA's certificate in place of Let's Encrypt, and a stand-in
 answering as Authentik's outpost, in front of qui on its published port. Without
@@ -1945,7 +1943,7 @@ AGENTS.md, section 8). Not run: the real outpost and Let's Encrypt.
 
 ## 7s. openGym on the personal VM — what was run, 2026-10-27
 
-The owner asked for openGym, a workout and body-weight tracker, on 2026-10-27.
+The request was for openGym, a workout and body-weight tracker, on 2026-10-27.
 selfhost-personal runs it under the `gym` profile, its nginx on
 `personal_ingress` and its server on an internal network of its own, signing
 each partner in by passkey, its sign-up closed once both profiles exist (its
@@ -1974,12 +1972,12 @@ to it.
 
 ## 7t. Three pins moved — what was run, 2026-10-30
 
-The owner asked for every service at its newest release on 2026-10-30. Three of
+The request was for every service at its newest release on 2026-10-30. Three of
 this repository's pins had one, each publishing linux/arm64: Dozzle v11.4.0 and
 Vector 0.61.0, both of 2026-10-29, and CrowdSec v1.8.2 of 2026-10-26; §5's rows
 say what was read in Dozzle and CrowdSec. All three were under four days old by
 their registries' dates, so the Updates group would not have listed them yet;
-the owner's request moved them. Everything else here was current or held (`HELD`
+the request moved them. Everything else here was current or held (`HELD`
 in `check-tags.sh`), and the host bouncer's newest release is v0.0.38, which
 `smoke.sh` already lists as audited. Runs were on a test host with Docker 29.8.2
 and Compose 5.6.0, removed afterwards.
@@ -2037,7 +2035,7 @@ start. Nor were Dozzle and Vector run on the Pi's Docker.
 
 ## 7u. Three pins moved — what was run, 2026-11-03
 
-The owner asked again for every service at its newest release on 2026-11-03.
+On 2026-11-03, the request was again for every service at its newest release.
 Three of this repository's pins had one, each publishing linux/arm64: Traefik
 v3.7.17, tagged on 2026-10-29 and pushed to Docker Hub on 2026-11-03; Uptime
 Kuma 2.5.9 of 2026-10-31; and adguardhome-sync v0.9.6 of 2026-11-01. §5's rows
@@ -2114,7 +2112,7 @@ published image, which GHCR alone serves and would not let the test host pull.
 
 ## 7v. jsDelivr off the gateway's pages — what was run, 2026-11-03
 
-The owner asked on 2026-11-03 that nothing here use jsDelivr, then that what
+On 2026-11-03, the request was that nothing here use jsDelivr, then that what
 remained of it go. The test: no page, script or server of the house asks
 `cdn.jsdelivr.net` for anything; an address in a file nothing runs — a README,
 a default the application overrides, a route nothing serves — is not a use.
@@ -2160,7 +2158,7 @@ service built here, and a `gw-` image nothing builds — failed each.
 
 ## 7w. Two pins moved, the standby's with them, and the architecture reviewed — what was run, 2026-11-06
 
-The owner asked on 2026-11-06 for everything at its newest release, and for
+On 2026-11-06, the request was for everything at its newest release, and for
 the architecture to be audited and its improvements and ideal recorded. Two
 of this repository's pins had a release, each publishing linux/arm64:
 AdGuard Home v0.107.80 of 2026-11-03 and Dozzle v11.4.1 of 2026-11-05. The
@@ -2210,7 +2208,7 @@ Not run: either release on the Pi's or the Zero's own Docker, and
 
 ## 7x. The Proxmox pages checked against Proxmox VE 9.2 — what was run, 2026-11-07
 
-The owner asked on 2026-11-07 for the outstanding issues to be found and
+On 2026-11-07, the request was for the outstanding issues to be found and
 resolved, and the Proxmox VMs' setup verified. Proxmox's own hosts answered
 this time (`pve.proxmox.com`, `git.proxmox.com`), so docs/08-proxmox.md was
 read against the release and the code it relies on: Proxmox VE 9.2 of
@@ -2257,7 +2255,7 @@ Not run: any of it on a Proxmox host.
 
 ## 7y. Every host's own packages pinned, required and installed by setup — what was run, 2026-11-07
 
-The owner asked on 2026-11-07 for the dependencies that run on each machine,
+On 2026-11-07, the request was for the dependencies that run on each machine,
 the Pi's first, to be pinned to their latest versions, required, and
 installed and updated by the hosts themselves. Until then Docker's engine was
 whatever its guide installed the day each host was built, the bouncer
@@ -2362,7 +2360,7 @@ section 3, leaves to a person.
 
 ## 7z. Every pin at its newest release — what was run, 2026-11-13
 
-The owner asked on 2026-11-13 for everything to be updated to its latest
+On 2026-11-13, the request was for everything to be updated to its latest
 version, and every pin in the estate was surveyed against its newest release.
 This repository's moved: Traefik to v3.7.18 of 2026-11-09, Dozzle to v11.4.2
 of 2026-11-08, Homepage to v2.8.0 of 2026-11-11 and Uptime Kuma to 2.5.11 of
@@ -2378,7 +2376,7 @@ runner from Ubuntu 24.04 to 26.04, generally available since 2026-09-17; and
 Renovate to 44.237.3, built on 2026-11-13. Eight of these are younger than
 the three days Renovate waits — Homepage, Kuma, PostgreSQL 18.7, Squid's
 build, containerd.io, Buildx, Compose and Renovate itself — and moved now
-because the owner asked for every pin now. The VMs' moves are in their own
+because every pin was asked for now. The VMs' moves are in their own
 records.
 
 Read:
@@ -2485,7 +2483,7 @@ through the UI's own socket events, and `heartbeat.sh`.
 
 ## 7aa. Every pin at its newest release again — what was run, 2026-11-16
 
-The owner asked on 2026-11-16, once §7z's round had merged, for everything to
+On 2026-11-16, once §7z's round had merged, the request was for everything to
 be updated again and the estate's security then audited (§7ab). This
 repository's moved: Traefik to v3.7.19 of 2026-11-12, Dozzle to v11.4.3 of
 2026-11-13, and the CrowdSec plugin to v1.8.2 of 2026-11-14; two tags named
@@ -2494,7 +2492,7 @@ newer builds, `postgres:18-alpine`'s index, of 2026-11-12, and
 built 2026-11-16. The standby's AdGuard Home and Unbound, and every host
 package in `../tools/host-packages.txt`, are still current. Three are younger
 than the three days Renovate waits — the plugin, Squid's build and Renovate
-itself — and moved now because the owner asked for every pin now. The VMs'
+itself — and moved now because every pin was asked for now. The VMs'
 moves, the media VM's Dozzle agent among them, are in their own records.
 
 Read:
@@ -2552,7 +2550,7 @@ Run, on a test host with Docker 29.9.2, removed afterwards:
   entries, and eleven by this repository's own managers.
 
 - **CI on Ubuntu 26.04**, in an `ubuntu:26.04` container with the tools its
-  workflow installs, apt through the session's proxy over HTTPS alone:
+  workflow installs, apt through the test environment's proxy over HTTPS alone:
   ShellCheck over every script, clean; `tools/estate.py check`, every check
   OK; and `tests/validate.sh --strict --pull` for all six runs under Compose
   5.7.1, each exit 0 with no FAIL, this one 110 OK and with failover 113.
@@ -2566,7 +2564,7 @@ Traefik.
 
 ## 7ab. The estate's security audited — what was run, 2026-11-16
 
-The owner asked on 2026-11-16 for the estate's security to be audited once
+On 2026-11-16, the request was for the estate's security to be audited once
 §7aa's round was made. The findings, their evidence and their options are
 `../docs/security-audit-2026-11-16.md`; this records what was run for it. One
 finding was this tree's own and is closed: eleven services here kept Docker's
@@ -2626,8 +2624,7 @@ capability dropped.
 
 ## 7ac. The audit's open choices decided — what was run, 2026-11-16
 
-The owner left the security audit's open choices to this session on
-2026-11-16, asking it to decide. Decided, on
+The security audit's open choices were settled on 2026-11-16. Decided, on
 `../docs/security-audit-2026-11-16.md` and in gap 44: FlareSolverr rebuilt
 over Debian's current Chromium, its browser checking certificates (finding
 2, the media VM's records); images published from `dev` and `main` alone,
@@ -2691,19 +2688,19 @@ GitHub; a service under its peak load.
 
 ## 7ad. CI, publishing and Renovate within the month's Actions minutes — what was run, 2026-11-17
 
-The owner merged §7ac's round and, with the account's Actions minutes for
-the month spent, asked for CI to run only on a pull request into `main`
-(the root AGENTS.md §6, its row). `.github/workflows/ci.yml` now starts on a
-pull request into `main`, and by hand; the Images workflow builds on a pull
-request into `main`, publishes on a push to `dev` or `main` as §7ac left it,
-and starts on no other push. Every push to every branch had run CI's seven
-jobs, and the minutes were spent by 15 November: from 22:07 UTC that day no
-job started, Renovate's nightly run among them. A pull request into `dev`,
-Renovate's included, is now proved by `tests/validate.sh --strict` and
-`python3 tools/estate.py check` run locally, and the pages that said CI ran
-on every push say so: the root README, AGENTS.md §4, the registry and
-upstream pages, `renovate.json5`, `renovate.yml`'s token note, whose reason
-is now that `GITHUB_TOKEN` may not change a workflow, and `tools/images.sh`.
+§7ac's round merged and, with the account's Actions minutes for the month spent,
+CI was to run only on a pull request into `main` (the root AGENTS.md §6, its
+row). `.github/workflows/ci.yml` now starts on a pull request into `main`, and
+by hand; the Images workflow builds on a pull request into `main`, publishes on
+a push to `dev` or `main` as §7ac left it, and starts on no other push. Every
+push to every branch had run CI's seven jobs, and the minutes were spent by 15
+November: from 22:07 UTC that day no job started, Renovate's nightly run among
+them. A pull request into `dev`, Renovate's included, is now proved by
+`tests/validate.sh --strict` and `python3 tools/estate.py check` run locally,
+and the pages that said CI ran on every push say so: the root README, AGENTS.md
+§4, the registry and upstream pages, `renovate.json5`, `renovate.yml`'s token
+note, whose reason is now that `GITHUB_TOKEN` may not change a workflow, and
+`tools/images.sh`.
 
 Run: both workflows parsed, and actionlint 1.7.12 found nothing in their
 triggers, conditions or permissions, naming only the `ubuntu-26.04` label,
@@ -2713,7 +2710,7 @@ true; on a push to `dev` or `main` the reverse; by hand on another branch,
 `build` alone. `tests/validate.sh --strict` and `tools/estate.py check` as
 §7ac ran them.
 
-Then, the same day, the owner asked for Renovate weekly and publishing
+Then, the same day, the request was for Renovate weekly and publishing
 from `main` alone. `renovate.yml` runs on Mondays at 03:47 in Brisbane,
 Sunday 17:47 UTC, inside the hours `renovate.json5` gives the week's digest
 refresh, Monday's first six; a run outside them would never propose it. The
@@ -2735,7 +2732,7 @@ the minutes reset or the limit is raised.
 
 ## 7ae. Every pin a third time, Sydney's time, and Renovate on a host weighed — what was run, 2026-11-19
 
-The owner asked on 2026-11-19, once §7ad's changes had merged, for another
+On 2026-11-19, once §7ad's changes had merged, the request was for another
 update of everything, for Sydney's time in place of Brisbane's as the
 default, and for whether Renovate could be moved onto the estate's own
 hosts. This repository's moved: Uptime Kuma to 2.5.12 of 2026-11-17, Vector
@@ -2819,7 +2816,7 @@ UTC+10. What follows from it:
   own zone: the example is what a new host starts from, and docs/08-proxmox.md
   names Sydney for the Proxmox installer.
 
-**Renovate on a host**, weighed for the owner in the architecture review's
+**Renovate on a host**, weighed in the architecture review's
 §6. Renovate has not yet run here: the workflow's nine runs from 2026-11-06
 to 2026-11-14 each stopped at its check that `RENOVATE_TOKEN` is set, and
 the tenth, on 2026-11-15, found no runner, the month's minutes spent. Run
@@ -2904,7 +2901,7 @@ token, on GitHub or on a host.
 
 ## 7af. Renovate on a VM of its own — what was run, 2026-11-19
 
-The owner answered §7ae's assessment the same day: Renovate on a VM of its
+§7ae's assessment was answered the same day: Renovate on a VM of its
 own, and the workflow kept for runs by hand. The VM is a sixth directory,
 `renovate/`, built as the other VMs are, and its own records hold what was
 run on it (renovate/docs/records.md, item 1). What changed across the
@@ -2942,12 +2939,12 @@ loop and matrix: ShellCheck clean; `tools/estate.py check`, every check OK,
 FAIL, `renovate/`'s 13 OK. The VM itself, in Debian 13 under systemd beside
 stand-ins: renovate/docs/records.md, item 1.
 
-Not run: Renovate against GitHub, for want of the owner's token, here or
+Not run: Renovate against GitHub, for want of the operator's token, here or
 on GitHub's runner.
 
 ## 7ag. The standby made optional, the installers' progress bar and Conventional Commits — what was run, 2026-11-19
 
-The owner asked the same evening for the DNS fallback, the Zero, to be
+The same evening, the request was for the DNS fallback, the Zero, to be
 optional, for a progress bar in the installer, for commits in Conventional
 Commits' form, and for the items left open to be followed up. What changed:
 
@@ -3017,11 +3014,11 @@ Run, on a test host:
   clone's tmpfs and its mode among them.
 
 Not run: either change on a host; Renovate against GitHub, for want of the
-owner's token.
+operator's token.
 
 ## 7ah. AdGuard Home v1.0.0, every pin again, the Proxmox host made optional and Renovate on the dashboard — what was run, 2026-11-19 and 2026-11-20
 
-The owner asked for AdGuard Home's update and every other pin's, for the
+The request was for AdGuard Home's update and every other pin's, for the
 Proxmox PC to be optional at setup and added later, for Renovate on the
 admin dashboard, and for whatever was still open to be followed up. Each
 release below is younger than the three days `make check-tags` waits, and
@@ -3045,10 +3042,10 @@ default now say Cloudflare's. Run, on a test host, both AdGuards beside each
 other with this tree's scripts, the standby's `sb_dns` on a subnet of its
 own joined to `gw_dns` without the service's alias, as two hosts are:
 
-- **v0.107.80 on both, from nothing**: the gateway's wizard as the owner
-  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice
-  and the first push, which found the standby matching this Pi in every
-  mirrored section; both healthy, schema 34.
+- **v0.107.80 on both, from nothing**: the gateway's wizard as the operator
+  completes it, `adguard-filters.sh`, the standby's `adguard-setup.sh` twice and
+  the first push, which found the standby matching this Pi in every mirrored
+  section; both healthy, schema 34.
 - **The standby moved first**, as docs/07-standby.md orders: the sync held,
   `dns_info.upstream_mode` read as `"load_balance"` there against the `""`
   the last push recorded, the guard's own message. **Then this Pi**: ready in
@@ -3143,11 +3140,11 @@ the standby's 19, the media VM's 17, the apps and personal VMs' 16 each and
 
 Not run: on the Pi or the Zero, on arm64; AdGuard v1.0.0's lists through a
 night of real queries; the Renovate VM against GitHub, for want of the
-owner's token; the tiles against a real Renovate VM.
+operator's token; the tiles against a real Renovate VM.
 
 ## 7ai. The robot vacuum's names in AdGuard, and the hosts' floors kept moving — what was run, 2026-11-20
 
-The owner asked for a blocklist for the Roborock Qrevo in AdGuard, and for
+The request was for a blocklist for the Roborock Qrevo in AdGuard, and for
 the hosts' other machine-level dependencies, ufw named, to be required up to
 date. Asked how, they chose to allow the robot's cloud and block the rest,
 for the robot alone, and to have the floors raised to Debian's newest
@@ -3184,25 +3181,25 @@ robot at `.20` and a phone at `.21`, each asking from its own address, and
 
 - **Before the rules**, `make vacuum-report`'s run listed the robot's five
   names, its two outside `vacuum.txt` among them, and wrote nothing.
-- **`--rules`** added the block after the owner's three rules, which stayed
+- **`--rules`** added the block after the operator's three rules, which stayed
   as they were, a blank line included, and proved it: a name outside the
   list refused the robot, each name in it allowed, nobody else touched.
 - **Asked again**: the robot's `euiot.roborock.com` and
   `mqtt-eu-3.roborock.com` answered with their CNAMEs and addresses,
   `0.pool.ntp.org` and `time.google.com` answered, and
   `telemetry.example.net` and `www.google.com` answered `0.0.0.0` — the
-  second although the owner's rules hold `@@||google.com^`. The phone had
+  second although the operator's rules hold `@@||google.com^`. The phone had
   all of them answered.
 - **The `$denyallow` way**, for the record: the robot's
   `euiot.roborock.com` answered `0.0.0.0`, logged as refused by that rule at
   its CNAME, and `0.pool.ntp.org`, which has none, answered.
 - **Run again**, `present`. An exception deleted inside the block, as in
   AdGuard's UI: `--check` failed it, and `--rules` replaced the block. Two
-  BEGIN marks: refused, the owner's rules untouched. A persistent client for
+  BEGIN marks: refused, the operator's rules untouched. A persistent client for
   the robot with settings of its own and filtering off: the proof failed and
   named the client; filtering on, it passed. A `vacuum.txt` with a name in
   capitals, one listed twice and one under another: each refused by line.
-- **`IOT_VACUUM_HOST` emptied**: the block removed and the owner's rules
+- **`IOT_VACUUM_HOST` emptied**: the block removed and the operator's rules
   kept; the robot's `telemetry.example.net` answered again.
 
 **The floors, against the archive.** `tools/estate.py floors` reads trixie,
@@ -3241,7 +3238,7 @@ gateway's beside it; the three new floors installed on a host.
 
 ## 7aj. Every pin a fifth time, Authentik's forward auth run again, and the estate audited — what was run, 2026-11-21
 
-The owner asked for everything to be updated and shown to work, for the
+The request was for everything to be updated and shown to work, for the
 estate's security to be audited, and for confirmation that it is safe to
 run. A survey that day — every directory's `check-tags.sh`, Renovate's own
 lookup at its pin, and `tools/estate.py floors` — found eight releases newer
@@ -3307,10 +3304,9 @@ buildx package on a host.
 
 ## 7ak. The Omada switch in the docs, every pin a sixth time, and two blind spots in the tag checks: what was run, 2026-11-23
 
-The owner reported a new cabling on 2026-11-23 and asked for every service
-and dependency to be updated and for the docs and diagrams to follow, with
-no em dash or semicolon in user-facing text and no link to a Claude session
-anywhere.
+A new cabling was reported on 2026-11-23, with a request for every service and
+dependency to be updated and for the docs and diagrams to follow, with no em
+dash or semicolon in user-facing text and no link to a chat session anywhere.
 
 **The cabling.** An Omada managed switch now carries the spare Wi-Fi router,
 which is the IoT network's access point, the docks of work laptops 1 and 2,
@@ -3324,7 +3320,7 @@ redrawn. The port tables, the IoT and work networks' placement
 (docs/09-iot.md §6, docs/10-work-devices.md §6), the controller notes, the
 standby's port, the re-checks and the console trap follow it. Nothing in the
 configuration names these devices, so nothing else changed. The switch's
-VLANs are the owner's to set, and until they are, every port on it is on
+VLANs are the operator's to set, and until they are, every port on it is on
 VLAN 1.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
@@ -3354,10 +3350,10 @@ media and personal VMs, so Postgres 18's rebuild went unreported. A hold
 keeps the version, not the bytes, so each check now reports such a tag as
 rebuilt, and all three did for their Postgres pins before the move.
 
-**The owner's two rules.** The estate's AGENTS.md §5 records them: no em
-dash and no semicolon in any sentence a person reads, and no link to a
-Claude session anywhere. Text written before keeps its punctuation until it
-is next rewritten, and this round's commits and pages follow both.
+**The two rules.** The estate's AGENTS.md §5 records them: no em dash and no
+semicolon in any sentence a person reads, and no link to a chat session
+anywhere. Text written before keeps its punctuation until it is next rewritten,
+and this round's commits and pages follow both.
 
 **CI on Ubuntu 26.04**, as §7aj ran it. ShellCheck was clean,
 `tools/estate.py check` passed every check, and `tests/validate.sh --strict
@@ -3373,7 +3369,7 @@ and the router, which nothing here can reach.
 
 ## 7al. sudo-rs in sudo's place on every host, and Debian 13 decided for the VMs: what was run, 2026-11-23
 
-The owner asked for sudo to be replaced by sudo-rs on every host, and for a
+The request was for sudo to be replaced by sudo-rs on every host, and for a
 decision on the system the VMs run. The estate's AGENTS.md §6 records both,
 as **Debian 13, trixie, on every host**, with the alternatives weighed, and
 **sudo is sudo-rs on every host**. `tools/sudo-rs.sh` makes the switch, and
@@ -3458,7 +3454,7 @@ or on arm64 (docs/gaps.md, item 45).
 
 ## 7am. Every pin a seventh time, a check for the pages' typography, and the estate cleaned up: what was run, 2026-11-27
 
-The owner asked on 2026-11-27 for everything to be updated, and for
+On 2026-11-27, the request was for everything to be updated, and for
 everything to be cleaned up and optimised.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
@@ -3507,7 +3503,7 @@ label, and passed a planted code span, range, URL, shell block and record.
 It passes the 68 pages as they stand.
 
 **The scripts' comments and messages.** Every comment and printed message in
-the estate's scripts and configuration now follows the owner's rule, as its
+the estate's scripts and configuration now follows the rule, as its
 pages have since §7ak. A rewriter read each file's comments and the strings
 given to a message call, and nothing else, and kept every file's line count,
 so a citation by line still holds. It changed 1,384 em dashes and spaced
@@ -3536,14 +3532,11 @@ they took 16, 15 and 13, with the same checks passing. The rest was measured
 and left: the VMs' runs already render each variant once, CI already cancels
 a run its pull request has superseded, and the images build only on a merge
 into `main`. ShellCheck over every script took 34 seconds, and the apt step
-74 through this session's proxy.
+74 through the test environment's proxy.
 
-**Left to the owner.** Five branches that `dev` holds in full,
-`ccr-057796fc-nmlgbw`, `ccr-62698136-0x3sli`,
-`claude/dependency-version-updates-1g4i8h`, `claude/proxmox-media-stack-f96a3w`
-and `claude/self-hosted-gateway-rpi-le0g6y`, can be deleted. `main` is 498
-commits behind `dev` and none ahead. And the four repositories the estate
-came from can be archived once nothing reads them.
+**Left to the operator.** Five old branches that `dev` holds in full can be
+deleted. `main` is 498 commits behind `dev` and none ahead. And the four
+repositories the estate came from can be archived once nothing reads them.
 
 **CI on Ubuntu 26.04**, as §7aj ran it, with Compose installed inside the
 container from its release and checked against its checksum, as the
@@ -3558,7 +3551,7 @@ Not run: on the Pi, the Zero or the VMs, or on arm64.
 
 ## 7an. Every pin an eighth time, and the Pi's holds matched again: what was run, 2026-11-29
 
-The owner asked on 2026-11-29 for everything to be updated.
+On 2026-11-29, the request was for everything to be updated.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`,
 `tools/estate.py floors` and a look at the pins neither reads, found six
@@ -3586,11 +3579,10 @@ read, moved and run as each directory's records say. Here:
 
 ## 7ao. The open gaps fixed where they can be here: what was run, 2026-11-30
 
-The owner asked on 2026-11-30 for every problem to be fixed: the two
-reported that day, and each open gap that can be fixed here, in code,
-without hardware, a service only the house has, or a decision of the
-owner's. Each was run as its directory's records say, on test hosts
-removed afterwards.
+On 2026-11-30, the request was for every problem to be fixed: the two reported
+that day, and each open gap that can be fixed here, in code, without hardware, a
+service only the house has, or a decision of the operator's. Each was run as its
+directory's records say, on test hosts removed afterwards.
 
 **Reported.** The apps and personal VMs' backups skipped the night the
 clocks go forward, their 02:40 and 02:00 not existing then: each timer
@@ -3638,16 +3630,15 @@ items 47 and 48 closed and items 27 and 30 narrowed:
   namespace, the set in 0.06 seconds and again over itself in 0.09:
   8.8.8.8 refused, and 1.1.1.1 and Telstra's 139.130.4.5 admitted.
 
-**Decided and carried out, later that day.** The owner then asked for the
-rest to be fixed where it can be, and for every decision left to the
-owner to be taken and carried out. By directory: the apps VM's items 1
-and 10 closed by change and 3 to 6, 15, 20, 21 and 24 by decision. The
-personal VM's 19 by change, 15 narrowed by change and closed by decision,
-and 10, 14, 16 to 18, 20, 21, 25, 29 and 36 by decision. The media VM's
-12 by change and 1, 3, 9, 10, 19 to 24, 26 and 41 by decision. The
-standby's 6, and Renovate's 4 and 6, by decision. Here, items 34 and 36
-closed by change, 14 by change and decision, and 5, 11, 19, 25, 26, 28,
-32, 33, 37 and 40 by decision, each with its §5 row:
+**Decided and carried out, later that day.** The request then was for the rest
+to be fixed where it can be, and for every decision left to the operator to be
+taken and carried out. By directory: the apps VM's items 1 and 10 closed by
+change and 3 to 6, 15, 20, 21 and 24 by decision. The personal VM's 19 by
+change, 15 narrowed by change and closed by decision, and 10, 14, 16 to 18, 20,
+21, 25, 29 and 36 by decision. The media VM's 12 by change and 1, 3, 9, 10, 19
+to 24, 26 and 41 by decision. The standby's 6, and Renovate's 4 and 6, by
+decision. Here, items 34 and 36 closed by change, 14 by change and decision, and
+5, 11, 19, 25, 26, 28, 32, 33, 37 and 40 by decision, each with its §5 row:
 - **Ghostfolio's token sign-in refused** (personal/docs/gaps.md, item
   19). Traefik v3.8.0 with the routes and middlewares rendered from the
   fixture, as for item 48, under the estate's static `accessLog`
@@ -3687,7 +3678,7 @@ service only the house has, or upstream, as each item says.
 
 ## 7ap. Valkey in Redis's place, and the dashboards in liquid glass: what was run, 2026-11-30
 
-The owner asked on 2026-11-30 for Valkey instead of Redis, and for the
+On 2026-11-30, the request was for Valkey instead of Redis, and for the
 dashboards' look and use reworked in a liquid glass design. Redis was left
 in two images, both the media VM's, and each now carries Valkey 9.2.1 in
 its place (media/docs/records.md, its record of that day). Authentik has
@@ -3722,13 +3713,12 @@ needs its prefix, written beside each.
 
 ## 7aq. The status page in liquid glass, declared: what was run, 2026-11-30
 
-The owner took up the offer, made with §7ap, of the dashboards' liquid glass
-for Uptime Kuma's status page too. Its look had been the UI's, Kuma's own
-greens on white or near black. It is now the file's (§5, the row on the
-status page): `config/templates/uptime-kuma/status-page.css`, in the admin
-dashboard's palette and material, and the theme `auto`, both declared beside
-the monitors and set and compared by `uptime-kuma.sh` as the title and the
-monitors are.
+Uptime Kuma's status page took the dashboards' liquid glass too, as offered with
+§7ap. Its look had been the UI's, Kuma's own greens on white or near black. It
+is now the file's (§5, the row on the status page):
+`config/templates/uptime-kuma/status-page.css`, in the admin dashboard's palette
+and material, and the theme `auto`, both declared beside the monitors and set
+and compared by `uptime-kuma.sh` as the title and the monitors are.
 
 - **Read first.** Kuma 2.5.12's page, from the image built here. It renders
   `customCSS` as a text node in a style element after the app's own
@@ -3777,7 +3767,7 @@ written beside each.
 
 ## 7ar. The status page's logo, the household's mark: what was run, 2026-11-30
 
-The owner said yes to the household's mark as the status page's logo, which
+The household's mark was approved as the status page's logo, which
 had been Kuma's own. It is the file's now (§5, the row on the status page):
 `config/static/uptime-kuma/purplecoral-icon.png`, named by `status_page`'s
 `logo`, which `uptime-kuma.sh` sends and holds.
@@ -3815,7 +3805,7 @@ Not run: on the Pi, or in Safari.
 
 ## 7as. Passkeys, qui's sign-in and qBittorrent's frontend: what was run, 2026-12-01
 
-The owner asked for qui configured automatically and made qBittorrent's
+The request was for qui configured automatically and made qBittorrent's
 default frontend, for Authentik to be checked as set up automatically and
 integrated with services such as Jellyfin, and whether Authentik could have
 passkey support. qbit.<domain> now serves qui, failing over to qBittorrent's
@@ -3880,7 +3870,7 @@ gateway's TLS and forward auth.
 
 ## 7at. Passkeys offered, AdGuard set up and styled, and the job's name kept: what was run, 2026-12-01
 
-The owner asked whether passkeys could be offered by default without anyone
+The question was whether passkeys could be offered by default without anyone
 opening their settings, for AdGuard to be set up automatically with more
 reputable lists and styled with CSS if possible, and for Actual to be set up
 automatically. Passkeys are now offered at enrolment and after a sign-in by
@@ -3967,7 +3957,7 @@ blueprints on the Pi itself.
 
 ## 7au. Post-quantum WireGuard and TLS, and the media VM's new routes: what was run, 2026-12-01
 
-The owner asked for a review of WireGuard's security and for quantum
+The request was for a review of WireGuard's security and for quantum
 security added to it, with preshared keys among the means. wg-easy 15.5.0
 already gives each peer a key of its own, and the gateway's TLS already
 agrees a post-quantum exchange, so the work was to prove both and keep them
@@ -4008,7 +3998,7 @@ agrees a post-quantum exchange, so the work was to prove both and keep them
 
 ## 7av. Inbox Zero's route: what was run, 2026-12-01
 
-The owner asked for Inbox Zero, which runs on the personal VM under the
+The request was for Inbox Zero, which runs on the personal VM under the
 profile `inbox` (personal/docs/records.md has its runs). Here it gained a
 route, `inbox-zero` at `inbox.${DOMAIN}` on `chain-personal`, a
 forward-auth application, `Inbox Zero`, bound to `personal` and on the
@@ -4031,7 +4021,7 @@ front of the routes only its relay calls (§5, the rows on each).
 
 ## 7aw. CrowdSec kept automatically, and Inbox Zero's switched-off features: what was run, 2026-12-02
 
-The owner asked for CrowdSec's setup to be checked and then configured, set up
+The request was for CrowdSec's setup to be checked and then configured, set up
 and integrated automatically, and for the Inbox Zero features the household does
 not use to be off. Here that is `scripts/crowdsec-setup.sh`, the install's
 `crowdsec` step, `gateway-crowdsec-hub.timer`, `make crowdsec` and `make
@@ -4091,7 +4081,7 @@ the rows on each).
 
 ## 7ax. Nametag's route, client and monitor: what was run, 2026-12-02
 
-The owner asked for Nametag, which runs on the personal VM under the profile
+The request was for Nametag, which runs on the personal VM under the profile
 `circle` (personal/docs/records.md has its runs). Here it gained a route,
 `nametag` at `circle.${DOMAIN}` on `chain-personal`, `nametag-refused` in front
 of the paths its timer calls and the sign-ins it does not use, the OpenID client
@@ -4137,7 +4127,7 @@ monitor under the profile, and `make nametag` (§5, the rows on each).
 
 ## 7ay. SSH hardened on every host, and set up where there is none: what was run, 2026-12-02
 
-The owner asked for SSH secured and set up automatically.
+The request was for SSH secured and set up automatically.
 `tools/host-baseline.sh` now installs the server where there is none and holds
 every host to the policy in the estate's AGENTS.md, section 6 (the row on SSH
 hardened on every host). `tests/ssh.sh` runs it in a Debian 13 container,
@@ -4156,8 +4146,9 @@ source.
 - **Keys from `ADMIN_SSH_KEYS`.** RSA of 2048 bits was refused with its size
   named, and a line `ssh-keygen` could not read was refused as such, each with
   nothing added. Ed25519, ECDSA and RSA of 3072 bits, the last with spaces
-  around it, were added at 600 and owner's, and on a second run none twice.
-- **Logins admitted**: owner by each of the three keys, over
+  around it, were added at 600 and owned by `owner`, and on a second run none
+  twice.
+- **Logins admitted**: `owner` by each of the three keys, over
   `mlkem768x25519-sha256` with AES-GCM, and over
   `sntrup761x25519-sha512@openssh.com`, as OpenSSH 9.0 to 9.8 offer it. The
   log named each login's key.
@@ -4187,7 +4178,8 @@ source.
   policy, saying why. With an Ed25519 key back, it wrote the new one.
 - **A key pasted on a terminal**, through `expect`: a line that is no key and
   an RSA key of 2048 bits were refused, each saying why, and an Ed25519 key was
-  added to owner's `authorized_keys`, never to `.env`. A login by it worked.
+  added to the `authorized_keys` of `owner`, never to `.env`. A login by it
+  worked.
 - **From an SSH session, through sudo, on a terminal**, from the earlier
   three-line policy: answered `n`, the step exited 1 with the earlier policy
   back. Hung up at the question, the earlier policy was back within the wait.
@@ -4226,7 +4218,7 @@ source.
 
 ## 7az. Podman and its dependencies at Debian 13's newest: what was run, 2026-12-02
 
-The owner asked for the latest Podman and its dependencies, and chose Debian
+The request was for the latest Podman and its dependencies, and chose Debian
 13's newest builds, held there, over Podman 6 from upstream (the estate's
 AGENTS.md, section 6, the row on Podman from Debian 13).
 
@@ -4272,7 +4264,7 @@ AGENTS.md, section 6, the row on Podman from Debian 13).
 
 ## 7ba. Five pins moved, and Uptime Kuma's long waits: what was run, 2026-12-02
 
-The owner asked to update everything. Five of the gateway's pins had a newer
+The request was to update everything. Five of the gateway's pins had a newer
 release: Dozzle v11.6.0, the hub here and the media VM's agent with it,
 Vector 0.63.0, Uptime Kuma 2.5.13, built here, adguardhome-sync v0.10.2, and
 a rebuild of Squid's 26.04 rock. Each was read in its notes and source, its
@@ -4351,7 +4343,7 @@ in place of each service's limit (§5, the rows on each).
 
 ## 7bb. Every pin a ninth time: what was run, 2026-12-02
 
-The owner asked on 2026-12-02, once the pull request of §7ba had merged, for
+On 2026-12-02, once the pull request of §7ba had merged, the request was for
 every open gap fixable here to be fixed and everything to be updated.
 
 **The pins.** A survey that day, with each directory's `check-tags.sh`, a
@@ -4656,7 +4648,7 @@ where Unbound stands behind AdGuard. The standby's network was
 
 ## 7be. The sandbox, each host a box of root's Podman: what was run, 2026-12-02
 
-The owner asked for "the tools, etc., for iterative testing as a reusable
+The request was for "the tools, etc., for iterative testing as a reusable
 sandbox using Podman". They are `tests/sandbox.sh` and `tests/sandbox/`, and
 docs/sandbox.md is their page. A box takes the place of the test host each
 round built by hand, a Docker container made afresh each time. Run on Ubuntu
@@ -4746,7 +4738,7 @@ with systemd 257.13-1~deb13u1 and Podman 5.4.2, the hosts' own.
 
 ## 7bf. Sign in with Apple and with Google: what was run, 2026-12-02
 
-The owner asked to "add support for apple id and google sign in to authentik
+The request was to "add support for apple id and google sign in to authentik
 to streamline media signup". `sources.yaml` declares both, each on while
 `.env` holds all of its values, and an invitation's page offers a button for
 each. docs/01-install.md says how to set them up, under Sign in with Apple or
@@ -4849,3 +4841,667 @@ the box has no internet and the providers no accounts for a test:
   button runs a script it loads from Apple, so robin's return went through
   Authentik's link for Apple, the one the join page offers. A browser's
   handling of Apple's cross-site POST back to Authentik was not tried either.
+
+## 7bg. Sign in with GitHub, groups by invitation and the sign-in pages' look: what was run, 2026-12-03
+
+The request was to "add GitHub sign in support", to "style Authentik with an
+expressive liquid glass design" and to "verify Authentik blueprints and setup
+automatic group assignment based on invite". `sources.yaml` declares GitHub
+beside Apple and Google, `enrollment.yaml` gives an account the groups its
+invitation names, judged by `household-enrollment-invited`, and `look.yaml`
+gives the default brand `look.css`. docs/01-install.md says how to set up each,
+03-security.md describes the look, and §5 has the rows. Run in §7be's box on
+Authentik 2026.8.7, the tree's blueprints applied by
+`scripts/authentik-blueprints.sh`, with a stand-in server as in §7bf, since the
+box has no internet:
+
+- **Every blueprint from empty.** The box removed with its volumes and made
+  again from the fixtures, then the host step, the stand-in's drop-ins and
+  Authentik's containers, and the database volume removed and made again by the
+  host step. The `authentik` step then converged an empty database: Authentik
+  migrated and made its embedded outpost and signing key, the worker's own first
+  pass over 36 blueprints was waited out, the script disabled the bootstrap
+  blueprint and set impersonation, and Authentik matched, in 4 minutes 24
+  seconds. The check named akadmin's missing second factor alone, as on any
+  first install, and a second converge, as `make reload` runs it, found
+  Authentik already matching. That state was kept as the snapshot
+  `gateway/r16-converged`, which every later run started from.
+- **The stand-in.** One HTTPS server at 172.28.0.250 on `gw_edge`, with a
+  certificate from a CA made for the run, answered as `github.com`,
+  `api.github.com`, `token.actions.githubusercontent.com` and
+  `api.pwnedpasswords.com`, beside Google's and Apple's names. Drop-ins for
+  Authentik's containers, for the test alone, gave those names its address and
+  its requests the CA. As GitHub it held an OAuth App's client ID and secret
+  made for the run, checked both and the PKCE verifier at the exchange of a
+  code, and served four accounts: alex (number 1001, login `Alex-Hub`), alex
+  renamed (1001, `alex-renamed`), another account holding `Alex-Hub` (2002) and
+  sam (3003, `SamCodes`). As Have I Been Pwned it answered each range with
+  twelve made-up suffixes, and with the suffix of two passwords made breached
+  for the run, one on 3861493 lists and one on 412, or on demand with 503 or not
+  at all.
+- **Groups by invitation.** Groups made for the run: `household-music`, marked
+  `gateway_invitable`, `household-unmarked`, not marked, and three marked that
+  the policy refuses, `household-sneaky` beneath `gateway-admins`,
+  `household-super` a superuser group and `personal`. Then:
+  - `authentik-blueprints.sh --check`, which `make smoke` runs, named
+    `household-sneaky`'s parent and the three marks the policy refuses, each
+    with where to remove it.
+  - `make invite` refused eight lists, each with why and what a link may name,
+    and left no link: `gateway-admins`, `household-unmarked`,
+    `household-sneaky`, `household-super`, `personal`, `no-such-group`,
+    `jellyfin-admins` and `jellyfin-users,gateway-admins`.
+  - pat joined by `make invite FOR=pat GROUPS=jellyfin-users,household-music`,
+    whose link named both groups. A breached password was refused, "Password
+    exists on 3861493 online lists.", then pat chose another, enrolled an
+    authenticator app and was signed in, in both groups. The spent link again:
+    "This invitation has been used or has expired. Ask for a new one."
+  - quinn joined by a link that named no group, and riley by one made in
+    Authentik's admin interface, which names none: each in `jellyfin-users`
+    alone.
+  - Two links forged in Authentik, one naming `gateway-admins` and one
+    `jellyfin-users` with `household-sneaky`, were refused as they were opened:
+    "This invitation names a group nobody joins by invitation. Ask for a new
+    one."
+  - `household-music` unmarked while sam was at the prompt: the join stopped and
+    nothing was written, but the page said "Unknown error". Found and fixed: a
+    write whose policy fails is skipped, and the stage after it, finding no
+    account, ends the flow so (`flows/markers.py` at 2026.8.7). A deny stage,
+    `household-enrollment-not-joined` at 35, judged as it is reached, now stands
+    where no account was written. With it, the same change under sam2's join
+    ended "This invitation no longer lets anyone join. Ask for a new one.", and
+    taylor's, by an unchanged link, went past it into `household-music` and
+    `jellyfin-users`.
+  - The run's groups were removed after, and `personal`'s mark with them.
+- **GitHub.** With the stand-in's values in `.env` through `up --env` and the
+  worker restarted, the script found GitHub set in `.env` and absent from
+  Authentik, applied `sources.yaml` and matched, in 28 seconds. The source took
+  PKCE `S256`, the invitation's mapping and the username's, matching by GitHub's
+  number, and one key of GitHub Actions', fetched from
+  `token.actions.githubusercontent.com` as it was saved. The sign-in page
+  offered GitHub, and `make invite` said so. Then:
+  - alex joined by GitHub from an invitation's page: sent to `github.com` with
+    `read:user user:email`, an `S256` challenge and Authentik's callback. The
+    stand-in verified the client and a 128-character verifier, and Authentik
+    read `/user` and `/user/emails` with the token. `household-enrollment` asked
+    only for a username and a name, offering `alex-hub` and "Alex Hub". With an
+    authenticator app enrolled, alex was signed in, in `household-music` and
+    `jellyfin-users`, linked to GitHub's 1001, with no password set.
+  - alex signed in again by GitHub, through `household-source-authentication`
+    and the code, and again once the stand-in had renamed the account
+    `alex-renamed` under the same number.
+  - The other account holding `Alex-Hub` was refused without an invitation, with
+    "Joining the household takes an invitation link." and "Already a member?
+    Sign in as usual, then connect GitHub from your account's settings.", and
+    with alex's spent link, "This invitation has been used or has expired. Ask
+    for a new one." It was given no session.
+  - sam joined by GitHub while the range API failed, as `samcodes` in
+    `jellyfin-users`, since a join by a provider sets no password.
+  - A provider planted with the GitHub source in `jwt_federation_sources`: the
+    check named it twice, as declared by no blueprint and as admitting any
+    GitHub Actions workflow's token. It was removed.
+  - With Google's values beside GitHub's, the page offered both. With neither,
+    both sources were switched off with their links kept, the page offered none,
+    GitHub's start and callback answered 404 and nobody was signed in. With
+    GitHub's values back, alex signed in by the link kept.
+- **The look.** In Playwright's Chromium on the box's network, through §7bh's
+  Traefik: the sign-in and join pages, light and dark, wide and phone-sized,
+  drew with nothing refused in the console. The admin interface's flows and
+  applications and the user interface's library and settings, light and dark,
+  were drawn with the brand's styles, then with them cleared. Seven of the eight
+  pairs matched byte for byte. The eighth, the applications page in light,
+  differed in eleven pixels of anti-aliasing in the header's "API" label, the
+  same to the eye at four times the size. Those pages were drawn in sessions
+  opened by a recovery link, which Authentik draws without the brand's styles,
+  so the pairs showed nothing of them, and §7bi made the comparison again signed
+  in. With the styles cleared, the check named the brand that answers for
+  `auth.<domain>` as not drawing the pages in `look.css`, and the converge put
+  the file's 20,029 bytes back.
+- Not run: against GitHub itself, so neither an OAuth App's real set-up nor what
+  GitHub really sends back, and no sign-in in a browser on the LAN through the
+  Pi's certificate (gaps.md, 50).
+
+## 7bh. Authentik hardened by its own guide, and the gateway and DMZ audited: what was run, 2026-12-03
+
+The request was to "harden Authentik by following this guide", Authentik's
+security hardening guide, and to "audit the security of the gateway and DMZ".
+03-security.md, under Hardening, by Authentik's own guide, says what was taken
+and why the rest was not, and the audit is
+`../docs/security-audit-2026-12-03.md`. Run in §7bg's box after its runs,
+through a Traefik of the run's own, and in network namespaces on this machine:
+
+- **The test Traefik.** The estate's own was masked for the run, and the same
+  image, v3.8.0, started at Traefik's address on `gw_edge` with the gateway's
+  rendered static and dynamic configuration, published on the box's LAN address.
+  Two changes: CrowdSec's plugin, which Traefik fetches at each start, was left
+  out, with a headers middleware of its name standing in, and a certificate from
+  the run's CA served the domain. Requests came from the box's own LAN address,
+  through the routes' chains as a LAN device's would.
+- **Headers.** Every Authentik page through it carried `authentik-csp`, HSTS and
+  `X-Frame-Options: DENY`. An upload came back under Authentik's own policy,
+  `default-src 'none'; style-src 'unsafe-inline'; sandbox`, through Traefik and
+  straight from the server alike, and 404 without its token.
+- **Writes refused.** Through Traefik with a superuser's token, POST, PUT, PATCH
+  and DELETE to expression policies, property mappings, OAuth sources' mappings,
+  prompts, blueprints, the blueprint import and CAPTCHA stages came back 418, 57
+  requests in all: among them a slash encoded as `%2F` or `%2f`, every slash
+  encoded, a letter encoded (`%65xpression`), the path in capitals or without
+  its last slash and the method in lower case. A read came back 200.
+- **The client's address.** A failed sign-in naming 203.0.113.9 in
+  `X-Forwarded-For` was logged and scored as 192.168.0.2, the box, through
+  Traefik, and as 172.28.0.1, the bridge, sent straight to the server.
+- **Turning away.** pat signed in through Traefik, answering the passkey offer
+  "later", which scored the box's address +1. Five failures from it followed,
+  three wrong passwords, a wrong code and a wrong password for `nobody-at-all`,
+  whose password page showed what was typed and an avatar of its initials. They
+  brought the address's scores to -6, the name that matches no one scoring at
+  the name and again at the password. Its sixth visit was turned away before a
+  name was asked, "Too many sign-ins from this device have failed. It can try
+  again within the hour.", while pat, straight to the server from another
+  address, signed in. With the box's scores deleted through the API, pat signed
+  in from it again. Each score was due to expire an hour after it was made.
+- **Alerts.** Six failed sign-ins from the runs above, and one each of a
+  suspicious request, a configuration error, a configuration warning, a policy
+  exception and a property mapping exception raised by hand, put eleven notices
+  in akadmin's bell, akadmin being in `gateway-admins`. A `model_updated` raised
+  beside them put none.
+- **Have I Been Pwned.** pat's breached password at joining, in §7bg, and at a
+  change: "Password exists on 412 online lists." With the stand-in answering
+  503, the change failed with "not enough values to unpack (expected 2, got 1)",
+  and with it stopped, after 47 seconds, with a message naming
+  `api.pwnedpasswords.com` and a connection that timed out. pat's own then went
+  through. The stand-in saw only the first five hex digits of each SHA-1, one
+  range for each password tried. The test's client first sent the change without
+  the Referer a browser sends, and the flow answered 500, so the change was run
+  again with it.
+- **Impersonation and avatars.** Before the converge Authentik drew avatars by
+  `gravatar,initials`, and the check said so. The converge set initials alone,
+  and pat's avatar came back as a `data:` image. akadmin's impersonation of pat
+  was answered 401. With impersonation turned on, no reason asked and Gravatar
+  put back by hand, the check named all three and the converge set them back.
+- **The initial-setup flow.** Authentik held itself set up, akadmin with a
+  usable password and the out-of-box blueprint `default/flow-oobe.yaml` enabled.
+  `/` sent the browser to the sign-in page and so did `/setup`, which answered
+  HEAD with 503, and the flow itself, opened directly, admitted no one: "Access
+  the authentik setup by navigating to https://auth.home.fixture.test/".
+- **An app password at the outpost.** An app password of akadmin's, a superuser
+  in `gateway-admins`, was made for the run. Through Traefik to `api.<domain>`
+  on `chain-authenticated`, a request with none, with it as Basic and with it as
+  Bearer was each sent to sign in. Straight to the outpost from Traefik's
+  address, run in Traefik's network namespace, none and Bearer were sent to sign
+  in, and Basic came back 200 as akadmin,
+  `X-authentik-groups: authentik Admins|gateway-admins`. From the box's own
+  address, which is no trusted proxy, the outpost answered 404. The app password
+  was then deleted. A first try through Homepage's route answered 403 to every
+  request, the box being outside `ADMIN_SUBNET`, so it tested nothing of the
+  outpost.
+- **Tokens.** Authentik then held two: the embedded outpost's, which Authentik
+  manages, and the run's own administrator token, with an expiry.
+- **The pages in Chromium.** With `img-src 'self' data:` in the test Traefik,
+  Playwright's Chromium drew the sign-in and join pages, a recovery link's
+  landing for akadmin and for pat, the admin interface's overview, flows,
+  applications, policies, reputation scores, event log, brands and settings, and
+  the user interface's library and settings. No image, connection or frame was
+  refused on any of them. On the applications page, the documentation panel was
+  refused script built from a string, `script-src` naming `eval`, and raised a
+  page error, the panel left blank. The admin pages after it, in the same
+  document, listed that refusal and no other. A sign-in drawn by the page, from
+  the name to the password and the code, with the passkey offer answered
+  "later", landed on the library with nothing refused. Its first try timed out
+  at the code, as the identification page holds hidden fields of the same names
+  for password managers, and the test's driver now fills each stage's own field.
+- **The firewall.** `gateway.nft`, rendered from the fixtures, was loaded into
+  network namespaces on this machine standing in for the Pi, a LAN device, a VM,
+  an internet address arriving on the LAN interface as a forward on the router
+  would bring it, a DMZ host, a WireGuard peer and the containers, with rules of
+  the run's own standing in for netavark's port forwarding and masquerade. Of 57
+  connections, each wanted open or refused, 56 went as wanted, and the
+  internet's reached Squid on 3128. With the new drop in `forward`, all 57 did.
+  The audit's finding 7 tabulates them.
+- **Plants.** `validate.sh` on the tree without the Squid drop failed once, at
+  the walk for a caller from outside the LAN to 3128, and with `authentik-csp`'s
+  images back at the guide's `https: data:`, once, at the images' sources. Each
+  exited 1.
+- **Found and fixed on the way**, beside the audit's three findings, each above:
+  `access.yaml` cited the 2026.8.4 outpost for taking an app password whatever
+  `intercept_header_auth` says, and now cites 2026.8.7 and this run.
+- **Typography.** `tools/estate.py typography` now also reads docstrings,
+  messages a script prints from a here-document, quoted sentences and C-style
+  comment lines. It found 76 semicolons and spaced dashes standing for a dash
+  across every host's scripts and the tools, in comments, docstrings, messages
+  and quoted sentences, and each was rewritten. It had passed over a quoted
+  sentence that names a variable, and one that opens on its semicolon to carry
+  on the string before it. Read as words, those held 31 more. Looser scans and
+  searches, read line by line, found 15 that the check's patterns still miss,
+  among them a semicolon after a bracket, after a name in capitals or before
+  one. Each was rewritten. Every host's alert now joins the thresholds crossed
+  with full stops, and each VM's the units not active, where semicolons joined
+  them.
+- Not run: on the Pi, with the router, a real DMZ host or a household peer, or
+  through CrowdSec's plugin. On the Pi, netavark's own rules forward the
+  published ports, and `validate.sh` walks the same rendered rules at every
+  change.
+
+## 7bi. PurpleCoral in Authentik's place: what was run, 2026-12-03
+
+The request was to "improve on the design and appearance of Authentik" by its
+own pages on customising the user interface, branding and the flow interface,
+and to "integrate the PurpleCoral branding and logo in place of Authentik's".
+03-security.md, under Authentik's look, says what was taken and why, and
+decisions.md row 37 records the choice. Run in a new box of the sandbox
+(`../docs/sandbox.md`) at Authentik 2026.8.7, with §7bf's stand-ins and a test
+Traefik as in §7bh, the pages drawn in Playwright's Chromium for pat, a member
+with a second factor and in the administrators' groups, signed in through the
+sign-in page:
+
+- **From empty.** `setup.sh --only authentik` against an empty database took
+  4 minutes 37 seconds, and the check then named only akadmin's missing second
+  factor, as on any new install. The default brand held the title PurpleCoral,
+  the logo named by `%(theme)s`, the icon and the reef. The sign-in flow held
+  the heading "Sign in", stacked.
+- **Served by Authentik.** Through the test Traefik, the light logo came back
+  200 as `image/svg+xml` with `nosniff`, and `make smoke`'s check of the brand,
+  run in the box, found all four files served as `config/static/authentik/brand`
+  holds them.
+- **Put back.** With the brand's logo, title and interface settings set back to
+  Authentik's own and the heading to "Welcome to authentik!", the check named
+  all four and the converge put them back. It did the same for `look.css` taken
+  off the brand, the library set to a row and each flow layout tried below.
+- **The flow pages.** The sign-in, join and second-factor pages, light and
+  dark, wide and phone-sized, each drew the logo of its theme over the reef,
+  with "PurpleCoral" after the flow's heading in the tab's title and "Powered
+  by authentik" hidden. Nothing was refused on any of them. The sign-in page
+  logged that conditional sign-in by passkey was not supported, this headless
+  Chromium holding no authenticator.
+- **Layouts.** The sign-in page was drawn stacked, `content_left`,
+  `content_right` and `sidebar_right`, light and dark. The three others put the
+  card to one side, the two content layouts beside an empty half of the page
+  and `sidebar_right` in a panel the page's height, its card cut off at the
+  page's edge. Stacked was kept, the card centred over the reef.
+- **The user interface.** The library and the settings, light and dark, wide
+  and phone-sized, drew in the glass with nothing refused, each application's
+  icon inked in the palette. The library in a row, which `look.yaml` does not
+  give it, drew as well, and the converge put the two columns back.
+- **The admin interface.** Signed in, with the styles and with them cleared from
+  the brand, its flows, applications, brands and system settings drew the same
+  pixel for pixel, light and dark. Its list of users differed only in the times
+  of the last sign-ins and the overview only in its live events. A user's own
+  page differed only in its times and in its chart of sign-ins, which counted
+  one more by then. Opened on the page's Credentials / Tokens tab, the user's
+  consents drew the same pixel for pixel, light and dark, and the user's
+  sessions differed only in their times, whose widths moved the columns holding
+  them by less than a pixel. Every admin page carried the logo of its theme and
+  "PurpleCoral" in its title.
+- **The refused script.** As in §7bh, the applications page's documentation
+  panel was refused script built from a string, styled and cleared alike, and
+  the pages after it in the same document listed that refusal and no other.
+- **Plants.** `validate.sh`'s checks of the look, run on copies of the files,
+  refused each of 28 plants. They passed the files as they stand and a rule
+  setting one of PatternFly's colours on the user interface's root. Planted:
+  - rules outside the scopes it allows: on the admin interface's root element,
+    in its shadow roots, under its dark scheme, on a component both interfaces
+    draw and on one whose name only begins as a user interface's does
+  - the credit's scope written with a child combinator
+  - a background named by `%(theme)s`, from another site or as an image set
+  - a file in the brand's folder that `look.yaml` does not name, a logo
+    missing, the folder mounted elsewhere and a status page icon that no
+    longer matches the brand's
+  - a script, an `onload`, a link to another site, a `style` attribute and an
+    entity in an SVG
+  - a setting misspelt, a layout Authentik lacks and a feature given as a
+    string
+  - an application without an icon and an icon from another site
+  - the sign-in flow without its condition, with a field more and with a layout
+    Authentik lacks
+  - a field more in the brand and the brand without its title
+- **The heading kept.** The worker applies a blueprint as soon as its file is
+  written, and looks over them all again when one is made anew, as a sync makes
+  every file. A sync set a dozen applies and looks going, two at a time over
+  about two minutes, in no set order. An apply of `require-mfa.yaml` or
+  `sources.yaml` that ended after `look.yaml`'s put "Welcome to authentik!"
+  back, and once `look.yaml`'s own apply failed on a deadlock in Postgres, run
+  beside `sources.yaml`'s (`deadlock detected` in the worker's log of the task).
+  The converge's first wait counted only the applies queued or taken, not those
+  running, so it stopped while some still ran and said Authentik matched, and
+  the next to end put the old heading back. Counting each apply until it ends,
+  it waited from 10 left to none, named the failed apply and the heading,
+  applied `look.yaml` and matched, and four minutes on the heading still read
+  "Sign in". Given a sign-in button `sources.yaml` does not offer, the check
+  named it and the converge applied `sources.yaml`, then `look.yaml`, and the
+  heading held. With the wait cut to 20 seconds, the converge said the worker
+  was still applying and to `make reload` again once it was done. Through one
+  more sync it waited from 8 left to none while the old heading stood for nearly
+  two minutes, until the worker's own apply of `look.yaml` ended last, and found
+  Authentik matching. Six minutes on the heading still read "Sign in", and the
+  check named only akadmin's missing second factor.
+- **Found and fixed on the way.** `look.css` inked the library's icons through
+  the part `card-header-icon`, which nothing carries at 2026.8.7, and now inks
+  `ak-app-icon`'s own part, `icon`. In the dark scheme the user interface's
+  secondary buttons kept PatternFly's blue, drawn from
+  `--pf-global--primary-color--light-100` and `--dark-100`, which the palette
+  now sets as well. And the converge's wait, which now lasts until each apply
+  ends, and its apply of `look.yaml` after `sources.yaml` too, above.
+- **§7bg corrected.** Its pairs of admin pages, said there to draw the same
+  with the styles and without, were of sessions a recovery link opened, which
+  Authentik draws without the brand's styles (`recovery/views.py`), so they
+  showed nothing either way. §7bg now says so.
+- Not run: in Firefox, Safari or a phone's own browser, with a screen reader,
+  or with a system's settings for more contrast, less motion or less
+  transparency. Gap 51 holds them.
+
+## 7bj. The admin interface's help panels, a reef for each page and the display settings: what was run, 2026-12-03
+
+The request was to "fix the issues" §7bi and its report left, among them the
+admin interface's documentation panels, blank under `authentik-csp`, a long
+name in the library broken within the word and the settings gap 51 names,
+and to "add different backgrounds per page". 03-security.md, under
+Authentik's look and the policy on Authentik's pages, says what was taken
+and why, and decisions.md rows 37 and 45 record the choices. Run in §7bi's
+box at Authentik 2026.8.7, with its stand-ins and test Traefik, the pages
+drawn in Playwright's Chromium for pat, as there:
+
+- **The admin interface's own policy.** Through the test Traefik,
+  `/if/admin/` came back under `authentik-csp-admin`, and a flow's page,
+  `/if/user/`, the API and the static files under `authentik-csp`. Signed in,
+  the Applications page's guide drew beside the list, 2,391 characters of it,
+  and the overview, flows, brands, users and blueprints pages, light and dark,
+  reported no refusal.
+- **Faults planted.** `make validate` refused each of these by name. On the
+  policy: `authentik-files` put on `chain-identity-admin` or given the admin
+  policy, the admin policy widened and CrowdSec dropped from its chain. On
+  the route: widened to `/if/`, which sent a flow's page and `/if/user/` to
+  it, or removed, which sent `/if/admin/` to Authentik's own router and left a
+  monitor naming a router that was gone. On the reefs: a drawing in the
+  brand's directory that `look.yaml` does not name, a reef it names that is
+  not there, the settings' reef given from another site, the join flow's
+  entry without its condition and a rule for the settings' reef without the
+  user interface's scope.
+- **A reef for each page.** After each of two syncs the converge found the
+  sign-in's heading put back and `enrollment.yaml`'s last apply failed, the
+  first time `look.yaml`'s as well. It applied both and matched. Read back, each
+  flow held the reef `look.yaml` gives it, and the rest none. Signed out, the
+  sign-in, join and welcome-back pages drew their own reefs, light and dark,
+  wide and phone-sized, and the signed-out page its own. Signed in, the four
+  security flows drew theirs, as did the library and the settings, and the
+  explicit consent drew the onward reef. Going back to the library from the
+  settings within the page brought the library's back. The implicit consent and
+  an application's sign-out went on to the library at once, too soon to show
+  theirs. Nothing was refused on any page.
+- **The theme turned while open.** A flow's page puts the background its
+  challenge names in the reef's place whenever the theme changes, and for a
+  flow that names none that is Authentik's photograph, which the reef gave
+  way to. Drawn from the page's root, the reef held: the sign-in and the
+  source enrolment flow, which names none, kept theirs through the turn,
+  light to dark and dark to light.
+- **The library's names.** "changedetection.io" was wider than its tile's
+  title and broke within the word. At 15 px, and given more of its tile's
+  width, each of the 36 names drew on one line, none cut off, at a desktop's
+  and a tablet's widths. At a phone's the library is a list.
+- **Display settings.** Emulated in Chromium: less transparency made the
+  cards and tiles opaque, and more contrast firmed the edges and inked the
+  titles plainly. Less motion stilled the reef, the iris, the card's rise and
+  the tiles. In forced colours the sign-in's card and fields had no edge and
+  focus showed nothing, as the system drops shadows, and the library's names
+  were smeared by their rings. Now the cards, fields, tiles and the settings'
+  cards draw a border in the system's colour on its ground, focus takes the
+  system's outline and the names drop their rings, in the white and the black
+  contrast themes alike. Without these settings the library and the
+  settings drew the same pixel for pixel as before.
+- **A phone and the accessibility tree.** Emulated as a Pixel 7 by name, the
+  sign-in, join, library and settings pages drew their reefs and glass,
+  light and dark. In the tree the sign-in names its heading "Sign in", its
+  field "Email or Username", its button "Log in", its list of languages and
+  its logo, which Authentik names "authentik Logo". The join page names its
+  five fields and its button. The library names a link to skip to its
+  content, PurpleCoral, Settings and the admin interface. It names each group
+  by its heading and each of its 36 applications twice: by a link, "Open" and
+  the name, and by an image, the name and "Icon".
+- **Left as Authentik draws them.** The sign-in carries three fields named
+  only by their `autocomplete`, username, current-password and
+  one-time-code, in a form of their own at the page's root, placed far off
+  the page (`IdentificationStage.ts`). The keyboard stopped once on the flow
+  inspector's closed drawer, a panel of no width at the page's right edge, which
+  Chromium makes focusable as a box that scrolls. Tab went on from there to the
+  first of the fields, which sent focus back to the name field before the key
+  came up, so the probe, which read focus once each key had come up, took the
+  fields for out of the keyboard's reach and Tab for leaving the page. §7bk read
+  them again.
+- Not run: in Firefox, Safari or a phone's own browser, none of which the
+  sandbox holds, or with a screen reader speaking. Gap 51 holds them.
+
+## 7bk. The flow inspector's closed drawer, the logo's name and the signing-out heading: what was run, 2026-12-03
+
+The request was to "fix the issues" §7bj and its report left: the keyboard's
+stop on the flow inspector's closed drawer and the signing-out page's heading,
+"Default Invalidation Flow", and, as far as configuration allows, the flow
+card's logo, named "authentik Logo", and the sign-in's three fields for password
+managers. 03-security.md, under Authentik's look, says what was taken and why,
+and decisions.md row 37 records the choices. Run in §7bi's box at Authentik
+2026.8.7, with its stand-ins and test Traefik, the pages drawn in Playwright's
+Chromium before the change and again after the converge that applied it, for pat
+where signed in:
+
+- **Applied.** After the sync, the converge found `sources.yaml`'s last apply
+  failed, applied it and then `look.yaml`, and matched. The check then named
+  only akadmin's missing second factor, as on any new install.
+- **The closed drawer.** Before, Tab from the top of the sign-in stopped on the
+  name field, "Log in" and the drawer's panel, of no width at the page's right
+  edge, before it came round. After, the panel is hidden while the drawer is
+  closed, and Tab stops on the name field and "Log in" alone. The accessibility
+  tree leaves the hidden panel out as not visible, where with the rule
+  overridden it holds the panel as a generic node. The sign-in drew the same
+  pixel for pixel, light and dark.
+- **The inspector still opens.** Offered by `?inspector=closed` and opened by
+  its button, the panel drew 281 pixels wide with the inspector in it, and Tab
+  reached the inspector's close button. Closed by that button, the panel slid
+  out of sight. Before, Tab still stopped on the close button there. After, it
+  stops on the name field and "Log in" alone. Opened by `?inspector` and by
+  `?inspector=open`, the panel drew at once. One thing differed: the close
+  button, which opens under the pointer where the toggle was, took its hover
+  colour only once the pointer moved, where before it took it at once.
+- **The logo's name.** Before, the tree named the flow card's logo "authentik
+  Logo", from its `alt`. After, it names it PurpleCoral, light and dark, the
+  logo drawn from `logo-light.svg` and `logo-dark.svg`, the very files the
+  page's own image names in each theme. The sign-in drew the same pixel for
+  pixel, light and dark: at 1280 by 900 before and after, and as a Pixel 7 with
+  the rule and with it overridden.
+- **The signing-out heading.** Before, the signing-out flow's title, which its
+  page draws as the card's heading, was "Default Invalidation Flow". After the
+  converge it was "Signing out", and pat, signed in and then signed out, saw the
+  page draw "Signing out" over its reef before the sign-in came back. The tab
+  read "PurpleCoral" alone on that page, before and after.
+- **Put back.** With the title set back to "Default Invalidation Flow" in
+  Authentik, as an upgrade that changed upstream's blueprint would set it, the
+  check named the flow and both titles, and the converge applied `look.yaml` and
+  matched. The check then named only akadmin's missing second factor.
+- **Faults planted.** `validate.sh`'s check of the look, run on copies of the
+  files, refused each of seven plants and passed the files as they stand. In
+  `look.css`: an address on another site, a brand file other than the logo given
+  as the light theme's logo, the dark theme's logo in single quotes, the two
+  themes' logos swapped, the logo drawn under the name "authentik" and the
+  drawer's rule without a flow's scope. In `look.yaml`: the signing-out flow
+  given a blank title.
+- **The helper fields read again.** The sign-in's three fields for password
+  managers, `username`, `password` and `code`, sit in a form of their own at the
+  page's root, each with a tab index of 0. Tab from "Log in" moved focus to the
+  first as the key went down, and the field sent it back to the name field
+  before the key came up. So Tab circles the form, the name field and "Log in",
+  and the list of languages before them is reached by Shift+Tab. §7bj read focus
+  only once each key had come up, so it took the fields for out of the
+  keyboard's reach and Tab for leaving the page after the drawer, and now says
+  so. The fields stay, for the reason gap 51 gives.
+- Not run: in Firefox, Safari or a phone's own browser, none of which the
+  sandbox holds, or with a screen reader speaking, so whether each browser names
+  the logo PurpleCoral is not known. Gap 51 holds them.
+
+## 7bl. The flow pages' spinner, the second factor's forms and the sources WireGuard takes: what was run, 2026-12-03
+
+The request was to "fix the spinner", to "conduct a full audit of everything",
+to "make sure that exposing services via wireguard is secure" and to "harden and
+automate anything". This section holds the spinner, the second factor's forms
+and WireGuard, and the audit is ../docs/estate-audit-2026-12-03.md.
+03-security.md, under Authentik's look, and 02-networking.md, under what a peer
+reaches, say what was taken and why, and decisions.md rows 37, 58, 61 and 110
+record the choices.
+
+The look ran in §7bi's box at Authentik 2026.8.7, with its stand-ins and test
+Traefik, the pages drawn in Playwright's Chromium for pat, light and dark:
+
+- **Applied.** The sync set the worker applying what had changed on disk, which
+  put the sign-in's heading back to "Welcome to authentik!" and failed
+  `look.yaml`'s own apply, as §7bi found applies side by side can. The converge
+  named both and the brand's styles, applied `look.yaml` and matched. The check
+  then named only akadmin's missing second factor, as on any new install.
+- **The spinner.** Before, a flow's page turned its spinner in PatternFly's
+  blue, `#06c`, light and dark: the one its HTML holds until the scripts arrive,
+  and the executor's own while a stage loads. Both take it from
+  `--pf-global--primary-color--100`, which PatternFly declares on the page's
+  root for every component to inherit, and only the user interface's root
+  element declared the palette's in its place. After, the flow executor declares
+  it too, and both spinners turned in the palette's deep violet, rgb(78 30 147),
+  on light and in its violet, rgb(124 77 214), on dark.
+- **The second factor's forms.** Before, a code from an app and a passkey were
+  asked for in Authentik's own drawing on the glass card, white fields and
+  square blue buttons. The stage draws the form for the device chosen as an
+  element of its own, `ak-stage-authenticator-validate-code` or
+  `ak-stage-authenticator-validate-webauthn`, which does not carry the stage's
+  part, so no rule scoped to the stage reached it. After, every selector
+  `look.css` gives the stage's fields, labels, buttons, links and forms names
+  the two forms beside it, 35 for each, and both wear the stage's wells and
+  pills.
+- **Every state, counted.** A probe walked every element of each page, through
+  every shadow root, and counted each colour a visible one drew that matched
+  PatternFly's blues as the page's root declares them, or was as blue, an OKLCH
+  hue from 235 to 268 with a chroma over 0.06. It counted again with each
+  control hovered, focused and pressed. Light and dark, the page before its
+  scripts arrived and while the executor loaded, the name, password and code
+  stages, a refused code, the offer of a passkey and the passkey's form waiting
+  and failed drew none, over 4 to 6 controls each. The library and the settings
+  drew six each, all on the header's logo link and its image, whose colour draws
+  nothing, as before the change, over 62 to 76 controls.
+- **A passkey.** pat enrolled one on Chromium's virtual authenticator and signed
+  in again by name and password. With a passkey enrolled, Authentik 2026.8.7
+  went straight to the passkey's form, with no list of devices to choose from.
+  Waiting, it read "Authenticating...", and once an authenticator holding no key
+  for the site had answered, "Authentication was cancelled or timed out", with a
+  button to retry.
+- **Two traps in the probe.** The reputation policy of §7bh turned the probe's
+  own address away after its deliberate wrong codes, at a score of -5, as it is
+  meant to, so each run cleared that score first. Chromium switches the virtual
+  authenticator off for a page once any other DevTools session on that page
+  detaches, so the probe saved the credential, restored it and shared one
+  session for both.
+- **Faults planted.** `validate.sh`'s check of the look, run on copies of the
+  files, refused each of ten plants and passed the files as they stand: the code
+  form's field dropped from its rule, the passkey form's primary button dropped,
+  the code form dropped from a rule inside a media query, the flow executor's
+  light and its dark colours each dropped, Duo offered in `require-mfa.yaml`, a
+  factor it does not know offered, a longer element's name passed as a scope
+  (`ak-interface-user-x`), a form element outside the scopes
+  (`ak-stage-authenticator-validate-form`) and a near miss on a form's name.
+- Not run: Firefox, Safari or a phone's own browser, which gap 51 holds, and
+  Duo's form, which no blueprint offers.
+
+WireGuard, read from wg-easy 15.5.0's bundle and migrations, taken from its
+image as text, and run as far as this container allows:
+
+- **What tells peers apart.** `input` and `forward` take any source in
+  `${WG_SUBNET}` from `wg0`, so only WireGuard's allowed IPs keep one peer from
+  sending as another. wg-easy writes an enabled peer's as its own /32 and its
+  Server Allowed IPs (`generateServerPeer`), leaves a disabled peer out of
+  `wg0.conf` (`#saveWireguardConfig`) and writes that file from its database as
+  it starts, before `wg-quick up` (`WireGuard.Startup`). Restart Interface runs
+  `wg-quick down` and `up` on the file as it stands (`WireGuard.Restart`), so it
+  keeps a hand edit there, and the remedy the check gives is a restart of the
+  container.
+- **On a kernel.** The rendered ruleset, IPv6 drop included, loaded into network
+  namespaces standing for the Pi and its neighbours, as in §7bh, with `wg0` a
+  veth of that name, so no cryptokey routing: of 68 connections, 61 went as
+  wanted, none did not and 7 did not run. A peer reached Traefik, AdGuard and
+  the internet, and no LAN host, Squid, DMZ host, Authentik's server, the Pi's
+  SSH, wg-easy's API or VM's application, and no peer reached another, either
+  way round. A packet sent as a LAN address was dropped. One sent as another
+  peer's address passed (W13), since nothing but WireGuard refuses it, which is
+  what the new check of `wg0` holds. The ruleset before the change gave the same
+  61, so the drop changes nothing for IPv4.
+- **IPv6, not run.** This container's kernel has no IPv6, so the seven IPv6
+  cases, a peer to a LAN host, the internet, the Pi's SSH, WireGuard's port and
+  another peer, and the LAN to the Pi's SSH and to a peer, could not run. They
+  are counted as not run, not as passed. `validate.sh` holds the drop instead,
+  as written.
+- **Faults planted in the firewall.** On copies of the template, `validate.sh`'s
+  walk refused each of five plants and passed the template as it stands:
+  `input`'s drop removed, `forward`'s moved below
+  `ct state established,related accept`, `input`'s made an accept, `forward`'s
+  on another interface and `input`'s moved below the jump to `standby_vrrp`.
+- **The check of `wg0`, on stand-ins.** `wg-easy-config.sh --check` ran against
+  a database built from 15.5.0's own migrations and a stand-in `podman`
+  answering `wg show`'s three reads, in 11 cases. A peer given another peer's
+  address on `wg0` failed it, named as inside `WG_SUBNET`, and with
+  `WG_ADMIN_SUBNET` over that address, as reaching the administrators' range. A
+  peer given an IPv6 range or a LAN range on `wg0` failed it too. A source given
+  and missing, and an enabled peer `wg0` lacked, were noted with the restart.
+  Peers idle 100 days, and one made in January with no handshake since, were
+  named, and one made that day with none was not. Reads that failed were noted
+  as unverified, never passed. An IPv6 range in Server Allowed IPs, given and
+  held, was noted as carrying nothing, and no peers at all and the clean case
+  passed.
+- **Two reads kept as they are.** wg-easy's per-client firewall, off here, adds
+  rules to iptables' `FORWARD` that drop. A drop in any base chain at a hook is
+  final, so it can narrow what `gateway.nft` grants and never widen it.
+  CrowdSec's engine whitelist holds `${WG_SUBNET}`, so a peer is never banned,
+  which trusts a key as the LAN is trusted. It is kept, since a key is the
+  credential and a ban would cut the household's own devices off while away, and
+  the audit records it as a risk accepted.
+- **Dead code.** `wg-easy-config.sh` exits unless run as root, so its fallbacks
+  to `sudo` never ran, and `sudo` would have dropped the new reads' variables
+  besides. They are gone, and the 11 cases gave the same output before and
+  after.
+- Not run: on the Pi, with a real peer and its keys, and any IPv6 at all, for
+  want of it in this kernel.
+
+## 7bm. The estate audited, and its workflows, Renovate and the VMs' `.env` held: what was run, 2026-12-03
+
+§7bl holds the spinner, the second factor's forms and WireGuard. This section
+holds the rest of the audit, ../docs/estate-audit-2026-12-03.md, read from the
+files, the stacks' models and GitHub's API, and run on copies of the tree:
+
+- **The workflows.** Before, `ci.yml`'s two checkouts and `images.yml`'s two
+  left the job's token in `.git/config`, and `ci.yml` put `${{ matrix.run }}` in
+  a script. After, every checkout sets `persist-credentials: false` and the
+  value reaches the script through `env:`. `tools/estate.py workflows`, new,
+  reads the three workflows line by line, since the tool reads YAML without a
+  library. On copies of the workflows it refused each of 13 plants, naming the
+  line: a checkout without `persist-credentials`, one told `true`, an action
+  pinned by tag, one pinned by a short SHA, an image without its digest, the top
+  granting `contents: write`, the top granting `write-all`, no `permissions:` at
+  the top, `pull_request_target`, `workflow_run`, `${{ }}` in a block script,
+  `${{ }}` in a one-line script and a checkout step that names itself before its
+  `uses:` and keeps its token. It passed the workflows as they stand, and that
+  last step with `persist-credentials: false`, which a first draft of the check
+  refused, having measured the step from the wrong column.
+- **Renovate.** Renovate's records, item 12: nine plants refused, and the files
+  as they stand and a wait of a week passed.
+- **The VMs' `.env`.** Each VM's records: through
+  `../tests/validate.sh media apps personal`, every fixture passed at mode 600
+  and failed at 644, 640 and 604.
+- **The containers**, from
+  `../tools/quadlet.py config <dir> --format json --profile '*'` for each
+  directory: 79 services, 21 on the Pi, 2 on the standby, 28 on the media VM, 7
+  on the apps VM, 20 on the personal VM and 1 on Renovate's. None is
+  privileged, and all 79 carry `no-new-privileges` and a PID limit. Of them, 76
+  are pinned by digest or built here, and the other three, `inbox-zero-kv`,
+  `inbox-zero-relay` and `up-fetch`, run an image their stack builds.
+  Sixty-two drop every capability and fifteen `NET_RAW`. wg-easy and gluetun
+  drop none. Across all 79, 43 have a read-only root and 56 a health check, and
+  one, the standby's AdGuard, has a memory limit. Podman's API socket is
+  mounted, read-only, by the Pi's three socket proxies and the media VM's one.
+- **Secrets.** Every `Authorization` the scripts send was read: each is set on
+  Python's own request, given to curl on standard input (`-H @-`) or written to
+  a curl configuration file. No secret is on a command line.
+- **GitHub's rulesets**, read through the API: `protect-default` on the default
+  branch, `dev`, and `protect-main` on `main`, both active. Each refuses a
+  deletion and a force-push and asks for a pull request, with no approval and no
+  required check. Each lets the administrator role past always. `protect-main`
+  also refuses the branch's creation. The Actions settings, the secrets' names
+  and the environments could not be read from where the audit ran.
+- Not run: on any host or against GitHub with Renovate's token.

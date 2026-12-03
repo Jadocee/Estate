@@ -141,8 +141,56 @@ http:
         middlewares:
           - crowdsec
           - security-headers
+          - authentik-csp
           - lan-only
           - compress
+
+    # The admin interface's page alone: chain-identity's composition, middleware
+    # for middleware, with authentik-csp-admin in authentik-csp's place. Its one
+    # router is authentik-admin (authentik.yaml).
+    chain-identity-admin:
+      chain:
+        middlewares:
+          - crowdsec
+          - security-headers
+          - authentik-csp-admin
+          - lan-only
+          - compress
+
+    # What Authentik's pages may load, which Authentik leaves to the proxy: its
+    # security hardening guide's minimum, narrowed. Frames from nowhere, as
+    # security-headers' DENY already says, and connections to the page's own
+    # host alone, its WebSocket named, since a browser older than CSP Level 3
+    # does not take 'self' to cover it. Images from Authentik and data: alone,
+    # where the guide allows any HTTPS host, since an image's address carries
+    # whatever an injected page puts in it. Avatars are drawn from initials, as
+    # data: (authentik-blueprints.sh), and an icon must be uploaded, not
+    # linked. One script from elsewhere, Apple's, which the sign-in loads
+    # before it sends someone to Apple
+    # (web/src/flow/sources/apple/AppleLoginInit.ts at 2026.8.7), named down to
+    # its path. Inline script and style stay, which Authentik's pages need, so
+    # this bounds what an injected page could load and send, not whether it
+    # runs. Traefik sets the header over any the backend sent (unrolled/secure
+    # v1.0.9 secure.go ModifyResponseHeaders), so the uploads Authentik serves
+    # under its own, stricter policy take a router without it (authentik.yaml).
+    authentik-csp:
+      headers:
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
+    # The admin interface's policy: authentik-csp's, with script built from a
+    # string, which its help panels need, and without Apple's script, which
+    # only the sign-in loads. Each panel compiles its text, Markdown and MDX,
+    # to a function in the page (web/src/elements/ak-mdx/ak-mdx.tsx at
+    # 2026.8.7, through @mdx-js/mdx's run): the Applications page's guide
+    # beside the list, a user's or a group's notes, a blueprint's description
+    # and a provider's instructions. Under authentik-csp each stays blank and
+    # the page reports the refusal. Inline script already runs on these pages,
+    # so an injected one gains little by it, and it reaches no page but the
+    # one an administrator works in: the sign-in, the join page, every other
+    # flow and the user interface keep authentik-csp.
+    authentik-csp-admin:
+      headers:
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
     # The household's apps that sign their users in themselves, Jellyfin for
     # the television among them, so every LAN device and peer reaches them.

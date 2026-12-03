@@ -23,26 +23,46 @@
 # one and to put sso- before preferred_username, and held with --check to
 # upstream's, which it copies but for that line, and that no two usernames
 # differ only in case. The invitation flow and every policy that decides
-# whether one of its stages runs, and the second factor: the stage, that the
-# brand's sign-in flow runs it before it logs anyone in, and that the policies
-# there are upstream's own. Sign in with Apple and with Google: each on
+# whether one of its stages runs, the groups marked for invitations, none of
+# them personal, gateway-admins, jellyfin-admins or a superuser group or
+# beneath one, and the second factor: the stage, that the brand's sign-in
+# flow runs it before it logs anyone in, and that the policies there are
+# upstream's own. Sign in with Apple, with Google and with GitHub: each on
 # exactly while .env holds all of its values, and with those, linking an
 # account by the provider's own identifier alone, joining and signing in by
-# the flows sources.yaml names, and holding the provider's signing keys, and
-# the sign-in page offering exactly the providers that are on. Each name
-# access.yaml keeps by an account no one can sign in as, such as actual-bot:
-# there, and deactivated. That Authentik's last apply of each blueprint
-# succeeded: one that fails stops partway, and can leave its status unknown
-# rather than failed. Besides the blueprints, it holds Authentik to having
-# recorded its setup, which closes the initial-setup flow, and to its
-# bootstrap blueprint being disabled. That stops the worker applying it on its
-# own, not Authentik's events blueprint applying it on an upgrade that changes
-# that file, and then it makes a missing akadmin again. So every account that
-# can sign in as a superuser must be in gateway-admins, and with --check have
-# a second factor too. akadmin is deactivated, never deleted or renamed.
-# Membership of the groups is Authentik's to keep, and is not compared. Their
-# parents are, so one added in the UI is named until it is removed there or
-# declared.
+# the flows sources.yaml names, GitHub's by PKCE, Apple's and Google's
+# holding the provider's signing keys, the sign-in page offering exactly the
+# providers that are on, and no provider admitting a token signed by the
+# keys a source holds, which for GitHub are GitHub Actions'. What the security
+# hardening guide asked of the sign-in: the policy and stage that turn away a
+# device whose sign-ins keep failing, a sign-in page that shows what was typed
+# rather than the account it matched, the password policy's check against
+# breached passwords and alerts.yaml's rules, each to gateway-admins. The
+# household's look: look.css by its hash, the brand's name, logo, icon,
+# background and settings for the user interface, the reef look.yaml gives
+# each flow, the title and layout it gives the sign-in flow and the title it
+# gives the signing-out flow, which upstream's own blueprints put back
+# whenever they are applied: on an upgrade that changes one, and with
+# require-mfa.yaml, which applies the sign-in's first. Each name access.yaml
+# keeps by an account no one can sign in as, such as actual-bot: there, and
+# deactivated. That Authentik's
+# last apply of each blueprint succeeded: one that fails stops partway, and can
+# leave its status unknown rather than failed. Besides the blueprints, it holds
+# Authentik to having recorded its setup, which closes the initial-setup flow,
+# to its bootstrap blueprint being disabled and to three settings no blueprint
+# can reach, Authentik's tenant being internally managed
+# (blueprints/v1/importer.py is_model_allowed at 2026.8.7): impersonation off
+# and a reason asked for it should it be turned back on, both as the guide asks,
+# and avatars drawn from initials. Upstream's default asks Gravatar first, which
+# sends Gravatar a hash of each member's email (lib/avatars.py at 2026.8.7).
+# Those three it sets itself, outside any apply. The bootstrap blueprint
+# disabled stops the worker applying it on its own, not Authentik's events
+# blueprint applying it on an upgrade that changes that file, and then it makes
+# a missing akadmin again. So every account that can sign in as a superuser must
+# be in gateway-admins, and with --check have a second factor too. akadmin is
+# deactivated, never deleted or renamed. Membership of the groups is Authentik's
+# to keep, and is not compared. Their parents are, so one added in the UI is
+# named until it is removed there or declared.
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
 # permissions for all of its providers, and queues the worker a task that
@@ -73,8 +93,10 @@ load_env "${ROOT}/.env"
 require_pyyaml "$(basename "$0")" || exit 2
 
 # Dependency order: enrollment binds the stage require-mfa sets, and the
-# sign-in providers enrol through enrollment's flow.
-BLUEPRINTS=(require-mfa.yaml access.yaml enrollment.yaml sources.yaml)
+# sign-in providers enrol through enrollment's flow. The look needs none, but
+# comes after both, which put upstream's heading back on the sign-in flow. The
+# alerts need only the group access.yaml makes.
+BLUEPRINTS=(require-mfa.yaml access.yaml enrollment.yaml sources.yaml look.yaml alerts.yaml)
 BLUEPRINT_DIR="${ROOT}/config/static/authentik/blueprints"
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
 STALL_TIMEOUT="${STALL_TIMEOUT:-600}"
@@ -111,7 +133,7 @@ ENV = {"GATEWAY_DOMAIN": os.environ.get("DOMAIN", ""),
        "NAMETAG_OIDC_CLIENT_SECRET": os.environ.get("NAMETAG_OIDC_CLIENT_SECRET", "")}
 ENV.update({key: os.environ.get(key, "") for key in (
     "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_SERVICES_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID",
-    "APPLE_PRIVATE_KEY")})
+    "APPLE_PRIVATE_KEY", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET")})
 
 
 class Tag:
@@ -146,6 +168,20 @@ def resolve(value, context):
             return ("ref", value.value)
         if value.kind == "Find":
             return ("find", value.value[0], value.value[1][0], resolve(value.value[1][1], context))
+        # A file beside the blueprints, which the worker reads under
+        # /blueprints/custom and trims (File in blueprints/v1/common.py at
+        # 2026.8.7), or else its default.
+        if value.kind == "File":
+            path, default = (value.value, None) if isinstance(value.value, str) else value.value[:2]
+            if not path.startswith("/blueprints/custom/"):
+                sys.exit("!File %s: only a file beside the blueprints, which the worker reads under "
+                         "/blueprints/custom, can be read here" % path)
+            try:
+                with open(os.path.join(os.environ["BLUEPRINT_DIR"], path[len("/blueprints/custom/"):]),
+                          encoding="utf-8") as f:
+                    return f.read().strip()
+            except OSError:
+                return default
         return ("tag", value.kind)
     if isinstance(value, list):
         return [resolve(v, context) for v in value]
@@ -471,7 +507,8 @@ def declared():
     # instance is looked up by whatever its identifiers say, its path as
     # readily as its name, and Authentik's own events blueprint applies it
     # first. An entry that names an instance any other way may be either.
-    files = {name: load(name) for name in ("access.yaml", "enrollment.yaml", "require-mfa.yaml", "sources.yaml")}
+    files = {name: load(name) for name in ("access.yaml", "alerts.yaml", "enrollment.yaml", "look.yaml",
+                                           "require-mfa.yaml", "sources.yaml")}
     state["blueprints"] = sorted(files)
     state["bootstrap"] = {
         "applied_by": sorted({name for name, entries in files.items() for e in entries
@@ -517,6 +554,17 @@ def declared():
     state["groups"].sort()
     state["kept"].sort()
     state["parents"] = parents()
+    state["superuser_groups"] = sorted({e["identifiers"].get("name") for b in ("access.yaml", "enrollment.yaml",
+                                                                               "require-mfa.yaml")
+                                        for e in others(b) if e["model"] == "authentik_core.group"
+                                        and e["attrs"].get("is_superuser")})
+    # Providers access.yaml lets admit a token another source or provider
+    # signed: none, since GitHub's source holds GitHub Actions' keys.
+    state["federated"] = sorted(e["identifiers"].get("name") for e in access
+                                if e["model"] in ("authentik_providers_oauth2.oauth2provider",
+                                                  "authentik_providers_proxy.proxyprovider")
+                                and (e["attrs"].get("jwt_federation_sources") or
+                                     e["attrs"].get("jwt_federation_providers")))
 
     enrol = load("enrollment.yaml")
     by_id = {e["id"]: e for e in enrol if e["id"]}
@@ -539,6 +587,35 @@ def declared():
         if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) and target[1] in stage_ids:
             gates.setdefault(stage_ids[target[1]], []).append(
                 ("!" if e["attrs"].get("negate") else "") + policy(e["identifiers"].get("policy"), by_id))
+    # The write's binding, and when its policies are judged: as the stage is
+    # reached, after the invitation is taken, and never at the plan, before
+    # any is. Authentik's defaults when a blueprint names neither
+    # (flows/models.py at 2026.8.7).
+    write_binding = next((e for e in bound if label(e["identifiers"]["stage"], by_id)
+                          == write["identifiers"]["name"]), None)
+    # The groups an invitation may name, as the blueprints mark them. An apply
+    # sets a group's attributes whole, so two blueprints that declare them
+    # must declare the same.
+    attributes = {}
+    for blueprint in ("access.yaml", "enrollment.yaml", "require-mfa.yaml"):
+        for e in others(blueprint):
+            if e["model"] == "authentik_core.group" and "attributes" in e["attrs"]:
+                attributes.setdefault(e["identifiers"].get("name"), {})[blueprint] = json.dumps(
+                    e["attrs"]["attributes"] or {}, sort_keys=True)
+    for group, by in sorted(attributes.items()):
+        if len(set(by.values())) > 1:
+            sys.exit("group %s has other attributes in %s, and an apply sets them whole, so each apply undoes "
+                     "the other: declare them identically" % (group, " than in ".join(sorted(by))))
+    invitable = sorted(g for g, by in attributes.items()
+                       if json.loads(next(iter(by.values()))).get("gateway_invitable") is True)
+    # And the groups the invitation policy gives an invitation that names
+    # none, as one made in Authentik's own pages, read from its code.
+    invited = next((e for e in enrol if e["model"] == "authentik_policies_expression.expressionpolicy"
+                    and e["identifiers"].get("name") == "household-enrollment-invited"), None)
+    found = re.search(r'\.get\("household_groups", \[([^\]]*)\]\)', ((invited or {}).get("attrs") or {}).get("expression") or "")
+    if not found:
+        sys.exit("enrollment.yaml's household-enrollment-invited policy has no .get(\"household_groups\", [...]) "
+                 "for this script to read the groups of an invitation that names none from")
     state["enrollment"] = {
         "slug": flow["identifiers"]["slug"], "designation": flow["attrs"].get("designation"),
         "authentication": flow["attrs"].get("authentication"),
@@ -548,6 +625,12 @@ def declared():
         "stages": ["%d %s" % s for s in stages],
         "without_invitation": invitation["attrs"].get("continue_flow_without_invitation", False),
         "group": label(write["attrs"].get("create_users_group"), by_id),
+        "invitable": invitable,
+        "default_groups": re.findall(r'"([^"]*)"', found.group(1)),
+        "refuses": sorted(w for w in ("gateway-admins", "jellyfin-admins", "personal", "is_superuser")
+                          if w in invited["attrs"]["expression"]),
+        "write_flags": [write_binding["attrs"].get("evaluate_on_plan", False),
+                        write_binding["attrs"].get("re_evaluate_policies", True)] if write_binding else None,
         "user_type": write["attrs"].get("user_type"),
         "creation": write["attrs"].get("user_creation_mode"),
         "validation_policies": {e["identifiers"]["name"]: sorted(policy(p, by_id)
@@ -560,7 +643,7 @@ def declared():
     src = load("sources.yaml")
     src_ids = {e["id"]: e for e in src if e["id"]}
     state["sources"] = {}
-    for slug in ("apple", "google"):
+    for slug in ("apple", "github", "google"):
         entry = next((e for e in src if e["model"] == "authentik_sources_oauth.oauthsource"
                       and e["identifiers"].get("slug") == slug and e["attrs"].get("consumer_key") is not None
                       and not e["conditions"]), None)
@@ -569,6 +652,7 @@ def declared():
             "on": bool(entry and attrs.get("enabled", True)),
             "key": sha256(attrs.get("consumer_key")), "secret": sha256(attrs.get("consumer_secret")),
             "matching": attrs.get("user_matching_mode"), "path": attrs.get("user_path_template"),
+            "pkce": attrs.get("pkce"),
             "enrollment": label(attrs.get("enrollment_flow"), src_ids),
             "authentication": label(attrs.get("authentication_flow"), src_ids),
             "mappings": sorted("%s sha256:%s" % (src_ids[m[1]]["identifiers"]["name"],
@@ -623,7 +707,7 @@ def declared():
                 and target[0] == "find" and target[3] == state["login"]["flow"]:
             key = "%d %s" % (e["identifiers"]["order"], label(e["identifiers"]["stage"], ids))
             keys[e["id"]] = key
-            flags[key] = [e["attrs"].get("evaluate_on_plan", True), e["attrs"].get("re_evaluate_policies", False)]
+            flags[key] = [e["attrs"].get("evaluate_on_plan", False), e["attrs"].get("re_evaluate_policies", True)]
     for e in require:
         target = e["identifiers"].get("target")
         if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) \
@@ -631,6 +715,61 @@ def declared():
             own.setdefault(keys[target[1]], []).append(policy(e["identifiers"].get("policy"), ids))
     state["login"]["own_gates"] = {k: sorted(v) for k, v in own.items()}
     state["login"]["own_flags"] = flags
+    # The household's look: look.css by its hash as the worker reads it,
+    # None when it cannot be read, as the worker's apply would then fail. The
+    # brand's other fields as declared, its settings for the user interface
+    # whole, as an apply replaces them whole, and what look.yaml sets on a flow.
+    look = next(e for e in files["look.yaml"] if e["model"] == "authentik_brands.brand")
+    css = look["attrs"].get("branding_custom_css")
+    state["look"] = {
+        "css": sha256(css) if isinstance(css, str) else None,
+        "brand": {k: v for k, v in look["attrs"].items() if k not in ("branding_custom_css", "attributes")},
+        "attributes": look["attrs"].get("attributes") or {},
+        "flows": {e["identifiers"]["slug"]: e["attrs"] for e in files["look.yaml"]
+                  if e["model"] == "authentik_flows.flow"}}
+    # What the security hardening guide asked of the sign-in. The policy
+    # that turns away a device whose sign-ins keep failing, with Authentik's
+    # defaults for what an entry leaves out.
+    rep = next((e for e in require if e["model"] == "authentik_policies_reputation.reputationpolicy"), None)
+    state["reputation"] = dict({"check_ip": True, "check_username": True, "threshold": -5}, **{
+        k: rep["attrs"][k] for k in ("check_ip", "check_username", "threshold") if k in rep["attrs"]},
+        name=rep["identifiers"]["name"]) if rep else None
+    # What the page after the name shows, which both files that declare the
+    # stage set, and must set alike or each apply undoes the other's.
+    pages = {}
+    for name in ("require-mfa.yaml", "sources.yaml"):
+        for e in files[name]:
+            if e["model"] == "authentik_stages_identification.identificationstage" \
+                    and e["identifiers"].get("name") == "default-authentication-identification":
+                pages[name] = {k: e["attrs"].get(k, True) for k in ("show_matched_user", "pretend_user_exists")}
+    if len({json.dumps(v, sort_keys=True) for v in pages.values()}) > 1:
+        sys.exit("require-mfa.yaml and sources.yaml set the sign-in page's show_matched_user or "
+                 "pretend_user_exists differently, so each apply undoes the other's: %s" % pages)
+    state["identification"] = pages.get("require-mfa.yaml")
+    # The password policy's check against breached passwords.
+    pw = next((e for e in files["enrollment.yaml"] if e["model"] == "authentik_policies_password.passwordpolicy"),
+              None)
+    state["password"] = {"name": pw["identifiers"]["name"],
+                         "hibp": pw["attrs"].get("check_have_i_been_pwned", False),
+                         "allowed": pw["attrs"].get("hibp_allowed_count", 0)} if pw else None
+    # Each alert, by what it tells of, to whom and how.
+    alerts = files["alerts.yaml"]
+    aids = {e["id"]: e for e in alerts if e["id"]}
+
+    def transport(t):
+        return "%s %s" % (label(t, aids), aids[t[1]]["attrs"].get("mode") if t[0] == "ref" else "?")
+    rules = {e["id"]: {"severity": e["attrs"].get("severity", "notice"),
+                       "group": label(e["attrs"].get("destination_group"), aids),
+                       "transports": sorted(transport(t) for t in e["attrs"].get("transports") or []),
+                       "actions": [], "name": e["identifiers"]["name"]}
+             for e in alerts if e["model"] == "authentik_events.notificationrule"}
+    for e in alerts:
+        target, matcher = e["identifiers"].get("target"), e["identifiers"].get("policy")
+        if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) and target[1] in rules:
+            rules[target[1]]["actions"].append(aids[matcher[1]]["attrs"]["action"])
+    state["alerts"] = {r["name"]: dict(r, actions=sorted(r["actions"])) for r in rules.values()}
+    # Set outside any apply, since no blueprint can reach the tenant.
+    state["settings"] = {"impersonation": False, "impersonation_require_reason": True, "avatars": "initials"}
     return state
 
 
@@ -656,10 +795,10 @@ def gate_drift(where, want, have, out, label):
 
 def compare(want, have, check=False):
     """Each difference, as (the blueprint that declares it, bootstrap for the
-    one the script puts right itself, or - for one only a person can, and what
-    it means). With check, also what an install leaves until its first sign-in,
-    and upstream code a copy here has fallen behind, which make smoke reports
-    and a converge must not stop at."""
+    one the script puts right itself, or "-" for one only a person can, and
+    what it means). With check, also what an install leaves until its first
+    sign-in, and upstream code a copy here has fallen behind, which make smoke
+    reports and a converge must not stop at."""
     out = []
     auth = (want["outpost"] or {}).get("authentik_host") or "auth.<domain>"
     # Each blueprint as the worker last left it. An apply that failed, or one
@@ -682,7 +821,7 @@ def compare(want, have, check=False):
             out.append(("-", "Authentik has not finished its setup and akadmin has no password, so %s/ offers "
                              "anyone who opens it, any lan-only client, akadmin's password and a superuser's "
                              "session. Set AUTHENTIK_BOOTSTRAP_PASSWORD in .env, then: sudo ../tools/stack.sh . "
-                             "restart authentik-worker, whose start records the setup; then sudo "
+                             "restart authentik-worker, whose start records the setup, and then sudo "
                              "../tools/stack.sh . exec authentik-worker ak create_recovery_key 15 akadmin, to set "
                              "akadmin's password from the link it prints" % auth))
         else:
@@ -709,7 +848,7 @@ def compare(want, have, check=False):
         if not su["gateway_admin"] and "gateway-admins" in have["groups"]:
             out.append(("-", "%s can sign in as a superuser and is not in gateway-admins, as an akadmin Authentik's "
                              "bootstrap blueprint made again would be: if it is not meant, deactivate it under "
-                             "Directory, Users, never delete or rename it; if it is, add it to gateway-admins"
+                             "Directory, Users, never delete or rename it. If it is, add it to gateway-admins"
                         % su["username"]))
         elif check and not su["device"]:
             out.append(("-", "%s can sign in as a superuser and has no second factor enrolled, so whoever signs in "
@@ -775,6 +914,7 @@ def compare(want, have, check=False):
             out.append(("access.yaml", "group %s also inherits from %s, which no blueprint declares: remove that "
                                        "parent in Authentik" % (group, parent)))
     household = {(want["enrollment"] or {}).get("group"), (have["enrollment"] or {}).get("group")}
+    household |= set((want["enrollment"] or {}).get("invitable") or []) | set(have.get("invitable") or {})
     household |= {b.split(":", 1)[1] for o in list(want["oidc"].values()) + list(have["oidc"].values())
                   + list(want["forward_auth"].values()) + list(have["forward_auth"].values())
                   for b in o.get("bindings", []) if b.startswith("group:")}
@@ -844,10 +984,36 @@ def compare(want, have, check=False):
             if he[key] != we[key]:
                 out.append(("enrollment.yaml", "%s's %s is %s, not %s"
                             % (we["slug"], key.replace("_", " "), he[key], we[key])))
+        if he["write_flags"] != we["write_flags"]:
+            out.append(("enrollment.yaml", "%s judges its write's policies %s, not %s, so the account's groups are "
+                                           "not those its invitation names" % (
+                                               we["slug"], judged(he["write_flags"] or [False, False]),
+                                               judged(we["write_flags"] or [False, False]))))
         gate_drift(we["slug"], we["gates"], he["gates"], out, "enrollment.yaml")
+    # The groups an invitation may name: those the blueprints mark, marked,
+    # and any marked by hand judged as the invitation policy judges them.
+    hi = have.get("invitable") or {}
+    for group in sorted(set(we["invitable"]) - set(hi)):
+        out.append(("enrollment.yaml", "group %s is not marked gateway_invitable, so an invitation that names it%s "
+                                       "is refused" % (group, ", or names no group," if group in we["default_groups"]
+                                                       else "")))
+    for group, refused in sorted(hi.items()):
+        if refused:
+            out.append(("-", "group %s is marked gateway_invitable, and is or sits beneath personal, gateway-admins, "
+                             "jellyfin-admins or a superuser group, so every invitation that names it is refused: "
+                             "remove the mark in Authentik, under Directory, Groups" % group))
+    # A token signed by the keys a source holds, GitHub Actions' for GitHub's,
+    # admitted as a sign-in. Nothing here declares one, and an apply never
+    # clears one.
+    for name in want.get("federated") or []:
+        out.append(("access.yaml", "access.yaml lets %s admit a token another source or provider signed" % name))
+    for name in sorted(set(have.get("federated") or []) - set(want.get("federated") or [])):
+        out.append(("-", "%s admits a token another source or provider signed (jwt_federation_sources or "
+                         "jwt_federation_providers), which no blueprint declares: with GitHub's source, any GitHub "
+                         "Actions workflow's token. Clear both in Authentik" % name))
     # Each sign-in provider: on exactly while .env holds its credentials, with
     # those, and joining and signing in by the flows sources.yaml names.
-    names = {"apple": "Apple", "google": "Google"}
+    names = {"apple": "Apple", "github": "GitHub", "google": "Google"}
     for slug, ws in sorted(want["sources"].items()):
         hs = have.get("sources", {}).get(slug)
         if not ws["on"]:
@@ -862,16 +1028,20 @@ def compare(want, have, check=False):
             out.append(("sources.yaml", "Sign in with %s is switched off in Authentik" % names[slug]))
         for key, what in (("key", "client ID"), ("secret", "secret"), ("matching", "way of matching an account"),
                           ("path", "path for the accounts it makes"), ("enrollment", "enrolment flow"),
-                          ("authentication", "sign-in flow"), ("mappings", "property mappings")):
-            if hs[key] != ws[key]:
+                          ("authentication", "sign-in flow"), ("mappings", "property mappings"),
+                          ("pkce", "PKCE method")):
+            if hs[key] != ws[key] and (key != "pkce" or ws[key] is not None):
                 out.append(("sources.yaml", "Sign in with %s has another %s than sources.yaml gives it"
                             % (names[slug], what)))
-        if not hs["keys"]:
+        # GitHub's answers are checked by its API, not by keys: those its
+        # source holds are GitHub Actions'.
+        if slug != "github" and not hs["keys"]:
             out.append(("sources.yaml", "Authentik holds no signing keys of %s's, so it can check no answer of "
                                         "theirs: an apply fetches them" % names[slug]))
     buttons = sorted(slug for slug, ws in want["sources"].items() if ws["on"])
     if have.get("source_buttons", []) != buttons:
-        offered = lambda slugs: " and ".join(names.get(s, s) for s in slugs) or "no provider"
+        offered = lambda slugs: (", ".join(names.get(s, s) for s in slugs[:-1]) + " and " + names.get(slugs[-1], slugs[-1])
+                                 if len(slugs) > 1 else "".join(names.get(s, s) for s in slugs) or "no provider")
         out.append(("sources.yaml", "the sign-in page offers %s, where sources.yaml offers %s"
                     % (offered(have.get("source_buttons") or []), offered(buttons))))
     wm, hm = want["mfa"], have["mfa"]
@@ -907,6 +1077,31 @@ def compare(want, have, check=False):
         out.append(("require-mfa.yaml", "the brand that answers for %s, %s, signs people in through %s, not %s, "
                                         "the flow that asks for the second factor"
                     % (auth, hl.get("brand"), hl.get("flow") or "no flow of its own", wl["flow"])))
+    # The look, so one edited in the UI, or a look.css changed since the
+    # last apply, is put back from the files.
+    wk, hk = want["look"], hl.get("look") or {}
+    if wk["css"] is None:
+        out.append(("look.yaml", "look.css cannot be read, so applying look.yaml fails and the pages keep the "
+                                 "styles they have"))
+    elif hl.get("css") != wk["css"]:
+        out.append(("look.yaml", "the brand that answers for %s, %s, does not draw the pages in look.css"
+                    % (auth, hl.get("brand"))))
+    for key, value in sorted(wk["brand"].items()):
+        if (hk.get("brand") or {}).get(key) != value:
+            out.append(("look.yaml", "the brand that answers for %s, %s, has the %s %r, not %r"
+                        % (auth, hl.get("brand"), key, (hk.get("brand") or {}).get(key), value)))
+    if hk.get("attributes") != wk["attributes"]:
+        out.append(("look.yaml", "the brand that answers for %s, %s, does not hold look.yaml's settings for the "
+                                 "user interface" % (auth, hl.get("brand"))))
+    # A flow look.yaml retitles or gives a reef, compared only while it
+    # exists, as the entry's condition applies it: require-mfa.yaml's
+    # comparison names a missing sign-in flow.
+    flows = have.get("flows") or {}
+    for slug, attrs in sorted(wk["flows"].items()):
+        for key, value in sorted(attrs.items()):
+            if slug in flows and flows[slug].get(key) != value:
+                out.append(("look.yaml", "the flow %s has the %s %r, not %r"
+                            % (slug, key, flows[slug].get(key), value)))
     if "mfa_first" not in hl:
         out.append(("require-mfa.yaml", "there is no %s, the flow that asks for the second factor" % wl["flow"]))
     else:
@@ -982,11 +1177,72 @@ def compare(want, have, check=False):
             if hp["device_classes"] != wp["device_classes"]:
                 out.append(("require-mfa.yaml", "%s takes %s, not %s" % (
                     hp["stage"], ", ".join(hp["device_classes"]) or "nothing", ", ".join(wp["device_classes"]))))
+    # What the security hardening guide asked of the sign-in. The device a
+    # run of failures came from is turned away only while the policy that
+    # gates the stage reads as declared. Its binding is compared above.
+    wr, hr = want.get("reputation"), have.get("reputation")
+    if wr and not hr:
+        out.append(("require-mfa.yaml", "there is no %s, the policy that turns away a device whose sign-ins keep "
+                                        "failing" % wr["name"]))
+    elif wr:
+        for key in ("check_ip", "check_username", "threshold"):
+            if hr[key] != wr[key]:
+                out.append(("require-mfa.yaml", "%s's %s is %r, not %r"
+                            % (wr["name"], key.replace("_", " "), hr[key], wr[key])))
+    wi = want.get("identification") or {}
+    for hi in hl.get("identification") or []:
+        if "show_matched_user" in wi and hi.get("show_matched_user") != wi["show_matched_user"]:
+            out.append(("require-mfa.yaml", "the sign-in page's %s %s" % (hi["name"], (
+                "shows the account a name matched, its own name and avatar, so the page tells which names exist"
+                if hi.get("show_matched_user") else "shows what was typed, which require-mfa.yaml does not ask"))))
+        if "pretend_user_exists" in wi and hi.get("pretend_user_exists") != wi["pretend_user_exists"]:
+            out.append(("require-mfa.yaml", "the sign-in page's %s %s" % (hi["name"], (
+                "stops at a name that matches no one, so the page tells which names exist"
+                if not hi.get("pretend_user_exists") else "leads a name that matches no one on to a password, "
+                                                          "which require-mfa.yaml does not ask"))))
+    wpw, hpw = want.get("password"), have.get("password")
+    if wpw and not hpw:
+        out.append(("enrollment.yaml", "there is no %s, the policy a chosen password is held to" % wpw["name"]))
+    elif wpw and hpw["hibp"] != wpw["hibp"]:
+        out.append(("enrollment.yaml", "%s %s a password found in a breach" % (
+            wpw["name"], "accepts" if wpw["hibp"] else "refuses")))
+    elif wpw and wpw["hibp"] and hpw["allowed"] != wpw["allowed"]:
+        out.append(("enrollment.yaml", "%s accepts a password found in up to %d breaches, not %d"
+                    % (wpw["name"], hpw["allowed"], wpw["allowed"])))
+    for name, wa in sorted((want.get("alerts") or {}).items()):
+        ha = (have.get("alerts") or {}).get(name)
+        if not ha:
+            out.append(("alerts.yaml", "there is no %s, which tells %s of %s"
+                        % (name, wa["group"], " and ".join(wa["actions"]))))
+            continue
+        if ha["group"] != wa["group"]:
+            out.append(("alerts.yaml", "%s tells %s, not %s" % (name, ha["group"] or "nobody", wa["group"])))
+        if ha["actions"] != wa["actions"]:
+            out.append(("alerts.yaml", "%s tells of %s, not %s" % (
+                name, " and ".join(ha["actions"]) or "nothing", " and ".join(wa["actions"]))))
+        if ha["transports"] != wa["transports"]:
+            out.append(("alerts.yaml", "%s sends by %s, not %s" % (
+                name, ", ".join(ha["transports"]) or "nothing", ", ".join(wa["transports"]))))
+        if ha["severity"] != wa["severity"]:
+            out.append(("alerts.yaml", "%s says %s, not %s" % (name, ha["severity"], wa["severity"])))
+    # Three settings of Authentik's own, which this script sets itself.
+    hs = have.get("settings") or {}
+    if hs.get("impersonation") != want["settings"]["impersonation"]:
+        out.append(("settings", "Authentik %s an administrator act as any other account, impersonation under "
+                                "System, Settings" % ("lets" if hs.get("impersonation") else "does not let")))
+    if hs.get("impersonation_require_reason") != want["settings"]["impersonation_require_reason"]:
+        out.append(("settings", "Authentik %s a reason of an administrator who impersonates an account"
+                    % ("asks" if hs.get("impersonation_require_reason") else "does not ask")))
+    if hs.get("avatars") != want["settings"]["avatars"]:
+        out.append(("settings", "Authentik draws avatars by %s, not by %s alone, under System, Settings"
+                    % (hs.get("avatars"), want["settings"]["avatars"])))
     return out
 
 
 if sys.argv[1] == "declared":
     print(json.dumps(declared(), indent=2, sort_keys=True))
+elif sys.argv[1] == "settings":
+    print(json.dumps(declared()["settings"]))
 else:
     drift = compare(declared(), json.loads(open(sys.argv[2]).read()), sys.argv[3:] == ["check"])
     print("\n".join("%s\t%s" % d for d in drift))
@@ -996,19 +1252,26 @@ PY
 # What Authentik holds, in the same shape. Runs in the worker.
 LIVE_PY="$(cat <<'PY'
 import hashlib, json, os
+from datetime import timedelta
 import yaml
+from django.db.models import Q
 from django.test import RequestFactory
+from django.utils import timezone
 from authentik.blueprints.models import BlueprintInstance
 from authentik.brands.utils import get_brand_for_request
 from authentik.core.apps import Setup
 from authentik.core.models import Application, Group, User
 from authentik.stages.authenticator import devices_for_user
 from authentik.crypto.models import CertificateKeyPair
+from authentik.events.models import NotificationRule
 from authentik.flows.models import Flow, FlowStageBinding
 from authentik.lib.config import CONFIG
 from authentik.outposts.models import Outpost
+from authentik.policies.event_matcher.models import EventMatcherPolicy
 from authentik.policies.expression.models import ExpressionPolicy
 from authentik.policies.models import PolicyBinding
+from authentik.policies.password.models import PasswordPolicy
+from authentik.policies.reputation.models import ReputationPolicy
 from authentik.providers.oauth2.models import OAuth2Provider, ScopeMapping
 from authentik.providers.proxy.models import ProxyProvider
 from authentik.sources.oauth.models import OAuthSource
@@ -1020,6 +1283,8 @@ from authentik.stages.invitation.models import InvitationStage
 from authentik.stages.prompt.models import PromptStage
 from authentik.stages.user_login.models import UserLoginStage
 from authentik.stages.user_write.models import UserWriteStage
+from authentik.tasks.models import Task
+from authentik.tenants.utils import get_current_tenant
 
 MFA_STAGE = "default-authentication-mfa-validation"
 LOGIN_FLOW = "default-authentication-flow"
@@ -1094,6 +1359,10 @@ embedded = Outpost.objects.filter(managed="goauthentik.io/outposts/embedded").fi
 state = {
     "ready": bool(embedded) and CertificateKeyPair.objects.filter(name="authentik Self-signed Certificate").exists(),
     "unapplied": BlueprintInstance.objects.filter(enabled=True, status="unknown").count(),
+    "applying": Task.objects.filter(actor_name__in=("authentik.blueprints.v1.tasks.apply_blueprint",
+                                                    "authentik.blueprints.v1.tasks.blueprints_discovery"),
+                                    mtime__gte=timezone.now() - timedelta(minutes=15))
+                            .exclude(state__in=("done", "rejected")).count(),
     "applied": {b.path.split("/", 1)[1]: b.status for b in BlueprintInstance.objects.filter(path__startswith="custom/")},
     "groups": sorted(Group.objects.filter(name__in=["gateway-admins", "jellyfin-users", "jellyfin-admins",
                                                     "personal"]).values_list("name", flat=True)),
@@ -1149,23 +1418,35 @@ if flow:
     pks = [b.stage.pk for b in bound]
     invitation = InvitationStage.objects.filter(pk__in=pks).first()
     write = UserWriteStage.objects.filter(pk__in=pks).first()
+    write_binding = next((b for b in bound if write and b.stage.pk == write.pk), None)
     state["enrollment"] = {
         "designation": flow.designation, "authentication": flow.authentication,
         "stages": ["%d %s" % (b.order, b.stage.name) for b in bound],
         "without_invitation": invitation.continue_flow_without_invitation if invitation else None,
         "group": write.create_users_group.name if write and write.create_users_group else None,
+        "write_flags": [write_binding.evaluate_on_plan, write_binding.re_evaluate_policies] if write_binding else None,
         "user_type": write.user_type if write else None,
         "creation": write.user_creation_mode if write else None,
         "validation_policies": {p.name: sorted(policy(v) for v in p.validation_policies.all())
                                 for p in PromptStage.objects.filter(pk__in=pks)},
         "gates": gates(flow)}
+# Each group marked for invitations, and whether the invitation policy
+# refuses it all the same: it, or a group above it, is personal,
+# gateway-admins, jellyfin-admins or a superuser group.
+refused = set(Group.objects.filter(Q(is_superuser=True) | Q(name__in=["gateway-admins", "jellyfin-admins",
+                                                                      "personal"]))
+              .with_descendants().values_list("pk", flat=True))
+state["invitable"] = {g.name: g.pk in refused for g in Group.objects.filter(attributes__gateway_invitable=True)}
+# Every provider that admits a token another source or provider signed.
+state["federated"] = sorted(p.name for p in OAuth2Provider.objects.all()
+                            if p.jwt_federation_sources.exists() or p.jwt_federation_providers.exists())
 # Each sign-in provider as Authentik holds it, and the sign-in page's buttons.
 state["sources"] = {}
-for source in OAuthSource.objects.filter(slug__in=["apple", "google"]).select_related(
+for source in OAuthSource.objects.filter(slug__in=["apple", "github", "google"]).select_related(
         "enrollment_flow", "authentication_flow"):
     state["sources"][source.slug] = {
         "on": source.enabled, "key": sha256(source.consumer_key), "secret": sha256(source.consumer_secret),
-        "matching": source.user_matching_mode, "path": source.user_path_template,
+        "matching": source.user_matching_mode, "path": source.user_path_template, "pkce": source.pkce,
         "enrollment": source.enrollment_flow.slug if source.enrollment_flow else None,
         "authentication": source.authentication_flow.slug if source.authentication_flow else None,
         "mappings": sorted("%s sha256:%s" % (m.name, sha256(m.expression))
@@ -1184,7 +1465,14 @@ if mfa:
 # request to that host picks it. Then the flow that should be.
 brand = get_brand_for_request(RequestFactory().get("/", HTTP_HOST="auth." + os.environ.get("GATEWAY_DOMAIN", "")))
 state["login"] = {"brand": brand.domain,
-                  "flow": brand.flow_authentication.slug if brand.flow_authentication else None}
+                  "flow": brand.flow_authentication.slug if brand.flow_authentication else None,
+                  "css": sha256(brand.branding_custom_css),
+                  "look": {"brand": {k: getattr(brand, k) for k in (
+                      "branding_title", "branding_logo", "branding_favicon", "branding_default_flow_background")},
+                           "attributes": brand.attributes}}
+# What a flow's pages show of it, for every flow.
+state["flows"] = {f.slug: {"title": f.title, "layout": f.layout, "background": f.background}
+                  for f in Flow.objects.all()}
 login = Flow.objects.filter(slug=LOGIN_FLOW).first()
 if login:
     bound = list(FlowStageBinding.objects.filter(target=login).select_related("stage"))
@@ -1197,6 +1485,7 @@ if login:
         "flags": {"%d %s" % (b.order, b.stage.name): [b.evaluate_on_plan, b.re_evaluate_policies] for b in bound},
         "identification": [
             {"name": i.name, "passwordless_flow": i.passwordless_flow.slug if i.passwordless_flow else None,
+             "show_matched_user": i.show_matched_user, "pretend_user_exists": i.pretend_user_exists,
              "passkey": {"stage": i.webauthn_stage.name,
                          "user_verification": i.webauthn_stage.webauthn_user_verification,
                          "device_classes": sorted(i.webauthn_stage.device_classes)} if i.webauthn_stage else None}
@@ -1207,6 +1496,23 @@ state["passkey_setup"] = {
              "resident_key_requirement": s.resident_key_requirement}
     for s in AuthenticatorWebAuthnStage.objects.all()}
 state["app_setup"] = {s.name: {"friendly_name": s.friendly_name} for s in AuthenticatorTOTPStage.objects.all()}
+rep = ReputationPolicy.objects.filter(name="gateway-sign-in-reputation").first()
+state["reputation"] = {"name": rep.name, "check_ip": rep.check_ip, "check_username": rep.check_username,
+                       "threshold": rep.threshold} if rep else None
+pw = PasswordPolicy.objects.filter(name="default-password-change-password-policy").first()
+state["password"] = {"name": pw.name, "hibp": pw.check_have_i_been_pwned,
+                     "allowed": pw.hibp_allowed_count} if pw else None
+state["alerts"] = {
+    r.name: {"name": r.name, "severity": r.severity,
+             "group": r.destination_group.name if r.destination_group else None,
+             "transports": sorted("%s %s" % (t.name, t.mode) for t in r.transports.all()),
+             "actions": sorted(EventMatcherPolicy.objects.filter(pk__in=PolicyBinding.objects.filter(
+                 target=r, enabled=True).values_list("policy", flat=True)).values_list("action", flat=True))}
+    for r in NotificationRule.objects.filter(name__startswith="gateway-").select_related("destination_group")}
+tenant = get_current_tenant()
+state["settings"] = {"impersonation": tenant.impersonation,
+                     "impersonation_require_reason": tenant.impersonation_require_reason,
+                     "avatars": tenant.avatars}
 print("STATE=" + json.dumps(state))
 PY
 )"
@@ -1293,6 +1599,22 @@ PY
 DISABLE_PY="$(cat <<'PY'
 from authentik.blueprints.models import BlueprintInstance
 print("DISABLED=%d" % BlueprintInstance.objects.filter(path="system/bootstrap.yaml", enabled=True).update(enabled=False))
+PY
+)"
+
+# The three settings no blueprint can reach, as declared() gives them in
+# SETTINGS, saved as Authentik's own settings page saves them.
+SETTINGS_PY="$(cat <<'PY'
+import json, os
+from authentik.tenants.utils import get_current_tenant
+tenant = get_current_tenant()
+want = json.loads(os.environ["SETTINGS"])
+changed = sorted(k for k, v in want.items() if getattr(tenant, k) != v)
+for k in changed:
+    setattr(tenant, k, want[k])
+if changed:
+    tenant.save(update_fields=changed)
+print("SETTINGS=%s" % (",".join(changed) or "none"))
 PY
 )"
 
@@ -1467,20 +1789,35 @@ until live_state "${state}" && grep -q '"ready": true' "${state}"; do
   sleep 10
 done
 
-# A first start queues every blueprint at once. Applying over that pass would
-# race it, so its end is waited for, but not forever, since a queued apply
-# the worker lost waits for the next hourly discovery.
-unapplied() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["unapplied"])' "${state}"; }
+# A first start queues every blueprint at once. After that the worker's watcher
+# applies a blueprint as soon as its file changes, and looks over them all
+# again when one is made anew, as git and tar make them. Applying over either
+# would race it, and comparing before it ends would miss what it undoes:
+# require-mfa.yaml applies upstream's sign-in flow again, which puts back the
+# heading look.yaml gives it (observed in the sandbox, docs/records.md §7bi).
+# So each task is waited for until it ends, running as well as queued, but not
+# forever, since a queued apply the worker lost waits for the next hourly
+# discovery. Only the last quarter hour's tasks count, so one a crashed worker
+# left half done holds nothing up.
+pending() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${state}" "$1"; }
 settling=${SECONDS}
 left=""
-while (( $(unapplied) > 0 && SECONDS - settling < SETTLE_TIMEOUT )); do
-  if [[ "$(unapplied)" != "${left}" ]]; then
-    left="$(unapplied)"
-    echo "    waiting for the worker's own first pass over the blueprints (${left} left)"
+while (( ($(pending unapplied) > 0 || $(pending applying) > 0) && SECONDS - settling < SETTLE_TIMEOUT )); do
+  if [[ "$(pending unapplied) $(pending applying)" != "${left}" ]]; then
+    left="$(pending unapplied) $(pending applying)"
+    if (( $(pending unapplied) > 0 )); then
+      echo "    waiting for the worker's own first pass over the blueprints ($(pending unapplied) left)"
+    else
+      echo "    waiting for the worker to finish applying what changed on disk ($(pending applying) left)"
+    fi
   fi
   sleep 10
-  live_state "${state}" || break
+  live_state "${state}" || { echo "    could not read Authentik while waiting for the worker: $(unread)" >&2; exit 1; }
 done
+if (( $(pending unapplied) > 0 || $(pending applying) > 0 )); then
+  echo "    the worker is still applying after $(minutes "${SETTLE_TIMEOUT}"), so this compares while it works:" \
+    "make reload again once it is done" >&2
+fi
 
 drift="$(declared_py compare "${state}")" || { echo "    could not compare Authentik with the blueprints" >&2; exit 1; }
 if [[ -n "${drift}" ]]; then
@@ -1491,17 +1828,28 @@ elif [[ ${MODE} != force ]]; then
   exit 0
 fi
 
+# require-mfa.yaml applies upstream's sign-in flow again, enrollment.yaml
+# applies require-mfa.yaml and sources.yaml applies both, so each puts back the
+# heading look.yaml gives that flow. Each takes look.yaml with it, which
+# BLUEPRINTS applies after all three.
 paths=()
+heading=0
 for bp in "${BLUEPRINTS[@]}"; do
-  if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx "${bp}"; then
+  if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx "${bp}" ||
+       [[ ${bp} == look.yaml && ${heading} -eq 1 ]]; then
     paths+=("custom/${bp}")
+    [[ ${bp} == require-mfa.yaml || ${bp} == enrollment.yaml || ${bp} == sources.yaml ]] && heading=1
   fi
 done
 disable=0
 if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx bootstrap; then
   disable=1
 fi
-if [[ ${#paths[@]} -eq 0 && ${disable} -eq 0 ]]; then
+settings=0
+if [[ ${MODE} == force ]] || cut -f1 <<<"${drift}" | grep -qx settings; then
+  settings=1
+fi
+if [[ ${#paths[@]} -eq 0 && ${disable} -eq 0 && ${settings} -eq 0 ]]; then
   echo "    no blueprint changes that. It is put right in Authentik, as said above" >&2
   exit 1
 fi
@@ -1513,6 +1861,20 @@ if [[ ${disable} -eq 1 ]]; then
     exit 1
   fi
   [[ "${disabled}" == 0 ]] || echo "      disabled Authentik's bootstrap blueprint"
+fi
+if [[ ${settings} -eq 1 ]]; then
+  if ! want="$(declared_py settings)"; then
+    echo "    could not read the settings Authentik should have" >&2
+    exit 1
+  fi
+  set_now="$( ( timeout -k 10 200 podman exec -e SETTINGS="${want}" gw-authentik-worker timeout -k 5 180 \
+                  ak shell -c "${SETTINGS_PY}" </dev/null 2>"${state}.err" | sed -n 's/^SETTINGS=//p' | tail -n1 ) \
+              2>/dev/null )"
+  if [[ -z "${set_now}" ]]; then
+    echo "    could not change Authentik's settings: $(unread)" >&2
+    exit 1
+  fi
+  [[ "${set_now}" == none ]] || echo "      set Authentik's ${set_now//,/ and }"
 fi
 
 # Refused means rolled back whole. A deadlock with a task the worker happened

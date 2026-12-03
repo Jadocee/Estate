@@ -1,6 +1,6 @@
 # Security review: WireGuard and the media VM on 2026-12-01
 
-The owner asked on 2026-12-01 for SABnzbd, slskd and soularr to be added
+On 2026-12-01, the request was for SABnzbd, slskd and soularr to be added
 beside Lidarr and set up, for WireGuard's security and the media services'
 to be reviewed, and for quantum security to be added to WireGuard with
 preshared keys among the means. This page is the review. It covers the

@@ -38,6 +38,19 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
+# --- .env's mode --------------------------------------------------------------
+# Every secret here is in .env. The env step makes it 600, but a restore
+# decrypted with a redirect, or a copy, leaves it at the umask: readable by
+# every local account until the env step runs again.
+envmode="$(stat -L -c %a .env 2>/dev/null)"
+if [[ -z "${envmode}" ]]; then
+  bad "could not read the mode of .env"
+elif (( 8#${envmode} & 8#077 )); then
+  bad ".env is mode ${envmode}, so other local accounts can read every secret in it: chmod 600 .env"
+else
+  pass ".env is readable by its owner alone (mode ${envmode})"
+fi
+
 # --- .env as the stacks and the scripts both read it --------------------------
 # The stacks read .env as Compose did (tools/quadlet.py), more than KEY=value,
 # and load_env reads nothing else. A quoted value, whitespace around it or
@@ -223,7 +236,7 @@ wep = env.get("WIREGUARD_ENDPOINT_PORT", "")
 if wep and wep != port:
     fail(f"WIREGUARD_ENDPOINT_PORT {wep} differs from VPN_ENDPOINT_PORT {port}: gluetun would dial one port and the firewall admit another")
 if wep and provider in ("fastestvpn", "nordvpn", "protonvpn", "surfshark"):
-    fail(f"gluetun v3.41 refuses WIREGUARD_ENDPOINT_PORT for {provider}; leave it empty")
+    fail(f"gluetun v3.41 refuses WIREGUARD_ENDPOINT_PORT for {provider}, so leave it empty")
 if provider == "custom":
     for k in ("WIREGUARD_ENDPOINT_IP", "WIREGUARD_ENDPOINT_PORT", "WIREGUARD_PUBLIC_KEY"):
         if not env.get(k):
@@ -278,10 +291,10 @@ if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
     fail("BAZARR_API_KEY is not 32 lowercase hex characters, the form Bazarr makes its key in (Settings, General, Security)")
 if env.get("HOMARR_SECRET_ENCRYPTION_KEY") and not re.fullmatch(r"[0-9a-f]{64}", env["HOMARR_SECRET_ENCRYPTION_KEY"]):
-    fail("HOMARR_SECRET_ENCRYPTION_KEY is not 64 lowercase hex characters, the form setup.sh generates;"
+    fail("HOMARR_SECRET_ENCRYPTION_KEY is not 64 lowercase hex characters, the form setup.sh generates."
          " Homarr refuses a key that is not 64 hex characters")
 if env.get("QUI_SESSION_SECRET") and not re.fullmatch(r"[0-9a-f]{64}", env["QUI_SESSION_SECRET"]):
-    fail("QUI_SESSION_SECRET is not 64 lowercase hex characters, the form setup.sh generates;"
+    fail("QUI_SESSION_SECRET is not 64 lowercase hex characters, the form setup.sh generates."
          " qui takes its credential key from it, and warns of one shorter than 32 characters")
 if env.get("HOMARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", env["HOMARR_API_KEY"]):
     fail("HOMARR_API_KEY is not 8 and 48 hex characters joined by a dot, the form Homarr makes its keys in:"
@@ -1590,7 +1603,7 @@ for name, s in sorted(services.items()):
 for net in gluetun.get("networks") or {}:
     gname = model["networks"][net].get("name")
     if gname != "media_vpn" and gname in declared and not declared[gname][2]:
-        fail(f"gluetun joins {gname}; only media_vpn and internal networks may carry its namespace, as the VM firewall's second kill switch filters media-vpn alone")
+        fail(f"gluetun joins {gname}, but only media_vpn and internal networks may carry its namespace, as the VM firewall's second kill switch filters media-vpn alone")
 
 # Images built here rather than pulled: from which directory, with which
 # build arguments, and where each file a Dockerfile adds may come from. Each

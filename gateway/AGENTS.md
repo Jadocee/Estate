@@ -174,7 +174,7 @@ compares nothing with its directory, so the Pi can be installed first and each
 guest added later by its address and `make reload` (docs/08-proxmox.md §13).
 Each was a repository of its own until 2026-11-06 (the standby's from
 2026-09-26, the media VM's from 2026-10-03, the personal and apps VMs' from
-2026-10-09), when the owner chose one repository for the estate (§5).
+2026-10-09), when one repository was chosen for the estate (§5).
 
 **DNS can have a standby.** It is optional, and off while `DNS_VIP` and
 `STANDBY_LAN_IP` are empty: DHCP then advertises `${PI_LAN_IP}`, and nothing
@@ -229,11 +229,12 @@ repositories.
    an `ipAllowList` of `lan-only`'s or `admin-only`'s range, and there is no
    UDP router, which can carry no middleware at all. `gateway.nft` drops such
    callers before Traefik too. `chain-identity` stays confined to Authentik's
-   own two routes, `authentik` and `authentik-outpost`, router by router.
-   `validate.sh` enforces all three. It also holds `lan-only`, `home-only` and
-   `admin-only` to the ranges `.env` gives them, and the CrowdSec plugin's
-   `clientTrustedIPs` to `lan-only`'s, since a range widened behind a name
-   passes every check of names.
+   own two routes, `authentik` and `authentik-outpost`, and
+   `chain-identity-admin` to its admin interface's page, `authentik-admin`,
+   router by router. `validate.sh` enforces all three. It also holds
+   `lan-only`, `home-only` and `admin-only` to the ranges `.env` gives them,
+   and the CrowdSec plugin's `clientTrustedIPs` to `lan-only`'s, since a range
+   widened behind a name passes every check of names.
 4. **`config/templates/` is rendered. `config/static/` is not.** `render.sh`
    holds the single list of substitutable variables, and every consumer (the
    `config-render` container, `dmz-setup.sh`, `bouncer-setup.sh`,
@@ -409,7 +410,8 @@ repositories.
 | `chain-internal` | headers, `lan-only`, compress | the LAN and VPN |
 | `chain-recovery` | headers, `home-only`, compress | **the LAN alone**, the VMs refused: the recovery tools, which ask for no second factor (see below) |
 | `chain-authenticated` | CrowdSec, headers, `lan-only`, rate limit, compress, Authentik forward auth | the LAN and VPN, **and** a session |
-| `chain-identity` | CrowdSec, headers, `lan-only`, compress | **Authentik only**: see below |
+| `chain-identity` | CrowdSec, headers, `authentik-csp`, `lan-only`, compress | **Authentik only**: see below |
+| `chain-identity-admin` | `chain-identity`'s, with `authentik-csp-admin` for `authentik-csp` | **Authentik's admin interface's page only**: `chain-identity`'s callers, with a policy that lets its help panels build their script from their text (see below) |
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or `WG_ADMIN_SUBNET`'s peers, **and** a session |
 | `chain-status` | `chain-admin`'s, and `fonts-self` | **Uptime Kuma only**: `chain-admin`'s callers, with a policy that takes fonts from Kuma alone, its flags among them (see below) |
 | `chain-household` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session, for the household's browser apps, each application unbound: Homarr, and the apps VM's utilities |
@@ -426,6 +428,7 @@ flowchart LR
 
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
+  R -->|"authentik-admin"| CIDA
   R -->|"dmz-web, jellyfin, seerr,<br/>homarr-refused, ghostfolio-refused,<br/>security-txt"| CINT
   R -->|"dashboard, adguard, wireguard,<br/>recovery-refused"| CREC
   R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
@@ -437,7 +440,8 @@ flowchart LR
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB
     CAUTH["chain-authenticated<br/>crowdsec, security-headers, lan-only,<br/>rate-limit, compress, authentik"]
-    CIDT["chain-identity<br/>the same, without rate-limit or authentik"]
+    CIDT["chain-identity<br/>the same, without rate-limit or authentik,<br/>with authentik-csp"]
+    CIDA["chain-identity-admin<br/>chain-identity's, with authentik-csp-admin"]
   end
 
   subgraph POS["position is the credential: no crowdsec, deliberately"]
@@ -453,6 +457,7 @@ flowchart LR
 
   CAUTH --> LAN(["lan-only = ${LAN_SUBNET} + ${WG_SUBNET}"])
   CIDT --> LAN
+  CIDA --> LAN
   CINT --> LAN
   CHH --> LAN
   CHHS --> LAN
@@ -463,7 +468,7 @@ flowchart LR
 ```
 
 The order inside each chain is not presentation. `crowdsec` is the **first**
-middleware on the two chains that carry it, so a source that already has a
+middleware on the three chains that carry it, so a source that already has a
 decision is refused before the rate limiter, the header middleware and the
 compressor have done any work on its behalf. With nothing published it inspects
 only a caller from outside the trusted ranges: its `clientTrustedIPs` are
@@ -611,6 +616,27 @@ of them 429, script chunks among them, in each of three runs, so the form
 never drew and no one could sign in until a reload found the rest cached.
 Without it, 94 requests, none refused, and the form drew each time.
 `validate.sh` fails it with `rate-limit`.
+
+`chain-identity-admin` is the admin interface's page's alone, from
+2026-12-03: `chain-identity`'s middlewares, in order, with
+`authentik-csp-admin` in place of `authentik-csp`. The two policies differ
+in script alone: the admin one lets a page build script from a string, and
+names no script of Apple's, which only the sign-in loads. The interface's
+help panels need the first. Each compiles its text, Markdown and MDX, to a
+function in the page (`web/src/elements/ak-mdx/ak-mdx.tsx` at 2026.8.7): the
+Applications page's guide, a user's or a group's notes, a blueprint's
+description and a provider's instructions. Under `authentik-csp` each stayed
+blank and the page reported the refusal. Its one router, `authentik-admin`,
+takes `/if/admin/` on `auth.${DOMAIN}`, the page alone. A browser holds a
+page to the policy that came with it, whatever the page fetches after, so the
+API and the static files stay on Authentik's own router under
+`authentik-csp`, with the sign-in, every other flow and the user interface.
+`validate.sh` fails the policy unless it is `authentik-csp`'s with
+`script-src 'self' 'unsafe-inline' 'unsafe-eval'` alone, the chain unless it
+is `chain-identity`'s with that policy in its place and any router on it but
+`authentik-admin`. Its route walk sends `/if/admin/`, `/if/user/` and a
+flow's address to the router each must reach (§5, the row on Authentik's
+policy).
 
 ---
 
@@ -859,7 +885,7 @@ The file `STANDBY_ADGUARD_CERT` names is outside the backup, which archives
 standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 
 - **The standby, a Pi Zero 2 W,** runs the separate repository
-  `standby/`, checked out wherever its owner puts it (§5).
+  `standby/`, checked out wherever the operator puts it (§5).
   Its scripts install, as root, and name that checkout by absolute path:
   - `standby-watch.timer`, `standby-smoke.timer`, `standby-health.timer`
     and `standby-alert@.service`, and `standby-heartbeat.timer` when its

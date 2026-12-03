@@ -74,12 +74,12 @@ if [[ "${job}" == dependency || "${job}" == timeout ]] && (( ${ended:-0} > ${cha
   [[ "${job}" == dependency ]] || what+=" after $(systemctl show -p JobTimeoutUSec --value "${unit}" 2>/dev/null)"
   for dep in $(systemctl show -p Requires,Requisite,BindsTo,Wants --value "${unit}" 2>/dev/null | tr ' ' '\n' | sort -u); do
     state="$(state_of "${dep}")"
-    [[ "${state}" == active* ]] || what+="; ${dep} is ${state}"
+    [[ "${state}" == active* ]] || what+=". ${dep} is ${state}"
   done
 fi
 # What it crossed, from the list host-health.sh leaves: sizes and per cents.
 if [[ "${unit}" == renovate-health.service && -s /run/selfhost-health/renovate.breaches ]]; then
-  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/renovate.breaches | sed 's/|/; /g')"
+  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/renovate.breaches | sed 's/|/. /g')"
 fi
 # The stamp renovate-run.service leaves after a run that ended well.
 stamp=/var/lib/selfhost-renovate/last-success

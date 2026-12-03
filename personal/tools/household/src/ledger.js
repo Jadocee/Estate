@@ -26,7 +26,8 @@ export const PREFIX = 'mirror:';
  * Reads an IOU account in the open budget.
  * @param {string} iouId
  * @param {{since?: string|null, recentFrom: string}} window
- *   since: the first day shares are read from; recentFrom: settlements
+ *   since: the first day shares are read from. recentFrom: the same for
+ *   settlements
  * @returns {Promise<{balance: number, shares: Share[], stamps: object[], settlements: {date: string, amount: number}[]}>}
  *   stamps: unstamped lines of the shares' splits, with the imported_id to give each
  */
@@ -78,10 +79,10 @@ export async function readIou(iouId, { since = null, recentFrom }) {
  * bank ID is X becomes X#n, counted as Actual shows the lines.
  *
  * An import matches a new row to an existing one by account, amount and a
- * week either side, among rows with no imported_id - and a split's lines
+ * week either side, among rows with no imported_id, and a split's lines
  * never have one (actualbudget/actual#4805). A later purchase of the same
  * amount as a line then vanishes into it. A line with an imported_id is
- * never a candidate; re-importing the purchase itself still matches its
+ * never a candidate. Re-importing the purchase itself still matches its
  * parent by the bank's own ID.
  * @param {{id: string, imported_id: string|null}} parent
  * @param {{id: string, sort_order: number, imported_id: string|null}[]} lines
@@ -167,8 +168,8 @@ export async function reconcile(iouId, shares, { sourceSyncId, payer, since, dry
 }
 
 /**
- * Whether the two IOU accounts agree. A's balance is what B owes A; B's is
- * what A owes B; so they sum to zero, but for a settlement one partner has
+ * Whether the two IOU accounts agree. A's balance is what B owes A, and B's
+ * is what A owes B, so they sum to zero, but for a settlement one partner has
  * imported and the other not yet. A settlement still unmatched after the
  * grace period, or a difference no settlement explains, is drift. A side is
  * judged until it is graceDays + matchDays old, while the settlements read

@@ -6,7 +6,7 @@
 # pass every negative test and prove nothing. A check that could not run says
 # so and counts as a failure, never as a pass. One line is neither: with
 # BACKUP_OFFBOX_REMOTE empty, a note says that every archive is on this VM's
-# one disk, which is the owner's decision to make, not a fault.
+# one disk, which is the operator's decision to make, not a fault.
 #
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
@@ -948,7 +948,7 @@ else
   fi
 fi
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
-  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk and goes with it. The owner's decision (docs/05-operations.md, Backups)"
+  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk and goes with it. The operator's decision (docs/05-operations.md, Backups)"
 else
   marker="$(find "${BACKUP_DEST}" -maxdepth 1 -type f -name 'personal-*.tar.gz.pushed' -printf '%f\n' 2>/dev/null | sort | tail -n1)"
   if [[ -z "${marker}" ]]; then

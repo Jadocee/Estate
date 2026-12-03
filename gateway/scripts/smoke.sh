@@ -1674,7 +1674,7 @@ print("IDLE" if r == 0 else "OK %d" % r if p and not u else
     OK*) pass "CrowdSec parsed every one of the ${verdict#OK } Traefik log lines it read" ;;
     SOME*)
       read -r _ reads parsed unparsed <<<"${verdict}"
-      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started; ${unparsed} it could not" ;;
+      note "CrowdSec parsed ${parsed} of the ${reads} Traefik log lines it read since it started, and could not parse ${unparsed}" ;;
     BAD*)
       read -r _ reads parsed unparsed <<<"${verdict}"
       bad "CrowdSec read ${reads} lines of Traefik's access log and parsed ${parsed} (${unparsed} not): its type label or the hub's parser no longer matches" ;;
@@ -2204,13 +2204,17 @@ fi
 # the API's Basic authentication answers a TOTP account as it answers a wrong
 # password. So is every peer's Server Allowed IPs, which must claim no other
 # peer's address, and with WG_ADMIN_SUBNET set, who holds an administrator's.
+# So are the sources wg0 itself takes from each peer, as WireGuard reports
+# them, which must be those wg-easy gives it, since the firewall takes any
+# address in WG_SUBNET from wg0. A peer with no handshake in 90 days is named,
+# as its key may be on a device lost or sold.
 # ---------------------------------------------------------------------------
 wgcheck="$("${ROOT}/scripts/wg-easy-config.sh" --check 2>&1)"
 case $? in
-  0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another"
+  0) pass "wg-easy's database agrees with .env, its setup is closed, every enabled admin account with a password has TOTP on, and no peer can send as another, in the database or on wg0"
      while IFS= read -r line; do note "${line#note  }"; done < <(grep '^note  ' <<<"${wgcheck}") ;;
   2) skip "wg-easy's database and its admins' TOTP: ${wgcheck}" ;;
-  *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, or could not be read:"
+  *) bad "wg-easy's database disagrees with .env, has an admin without TOTP or a peer that can send as another, wg0 takes a source wg-easy does not give, or the database could not be read:"
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 # TOTP slows a holder of admin's password without stopping one, and Dozzle and
@@ -2362,6 +2366,51 @@ else
     pass "the embedded outpost sends all ${hosts} forward-auth hosts to sign in at auth.${DOMAIN}, with no session, with its cookie's signature altered, which it replaced, and with its cookie as issued, which it kept"
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# The household's brand, as Authentik serves it. look.yaml names the logo, the
+# icon and the reef by their addresses under /static/dist/, which reach the
+# files only through the server's mount of config/static/authentik/brand
+# (stacks/identity.yaml). Without it every page shows a broken logo and no
+# reef, and the comparison above, which reads the brand's fields, cannot tell.
+# So each file is fetched from the server as a visitor's browser fetches it,
+# and compared with the file here, with the type a browser draws it by.
+# ---------------------------------------------------------------------------
+brand_body="$(mktemp)"
+if ! need curl || ! need sha256sum; then
+  skip "whether Authentik serves the household's brand: curl or sha256sum is not installed"
+elif [[ -z "${ak_ip}" ]]; then
+  skip "whether Authentik serves the household's brand: gw-authentik-server has no gw_edge address"
+else
+  misserved=""; files=0
+  for file in "${ROOT}"/config/static/authentik/brand/*; do
+    [[ -f "${file}" ]] || continue
+    files=$((files + 1))
+    name="${file##*/}"
+    case "${name}" in
+      *.svg) want_type="image/svg+xml" ;;
+      *.png) want_type="image/png" ;;
+      *)     want_type="a type validate.sh refuses" ;;
+    esac
+    got="$(curl -sS --max-time 8 -o "${brand_body}" -w '%{http_code} %{content_type}' \
+             "http://${ak_ip}:9000/static/dist/assets/purplecoral/${name}" 2>/dev/null)"
+    if [[ "${got%% *}" != 200 ]]; then
+      misserved+="${name} (${got%% *}) "
+    elif [[ "${got#* }" != "${want_type}"* ]]; then
+      misserved+="${name} (served as ${got#* }) "
+    elif [[ "$(sha256sum < "${brand_body}")" != "$(sha256sum < "${file}")" ]]; then
+      misserved+="${name} (not the file here) "
+    fi
+  done
+  if (( files == 0 )); then
+    bad "config/static/authentik/brand holds no files, so Authentik's pages show no logo"
+  elif [[ -n "${misserved}" ]]; then
+    bad "Authentik does not serve the household's brand as config/static/authentik/brand holds it: ${misserved% }. Check authentik-server's mount of it in stacks/identity.yaml"
+  else
+    pass "Authentik serves all ${files} files of the household's brand as config/static/authentik/brand holds them"
+  fi
+fi
+rm -f "${brand_body}"
 
 # ---------------------------------------------------------------------------
 # Uptime Kuma, live: the one thing watching between these runs, and so the one

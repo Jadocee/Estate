@@ -269,7 +269,7 @@ elif status in ("NotSupported", "Malfunctioned"):
     print("FAIL  Jellyfin could not load Intro Skipper %s (%s): this build needs Jellyfin %s, or a later"
           " release in the same line" % (version, status, env["ABI"]))
 else:
-    print("FAIL  Jellyfin lists Intro Skipper %s as %s; %s and Active were expected"
+    print("FAIL  Jellyfin lists Intro Skipper %s as %s, where %s and Active were expected"
           % (version, status, env["VERSION"]))
 PY
 )"

@@ -85,13 +85,13 @@ if [[ "${job}" == dependency || "${job}" == timeout ]] && (( ${ended:-0} > ${cha
   # (unit-dependency-atom.c), or its job waited on one that had not started.
   for dep in $(systemctl show -p Requires,Requisite,BindsTo,Wants --value "${unit}" 2>/dev/null | tr ' ' '\n' | sort -u); do
     state="$(state_of "${dep}")"
-    [[ "${state}" == active* ]] || what+="; ${dep} is ${state}"
+    [[ "${state}" == active* ]] || what+=". ${dep} is ${state}"
   done
 fi
 # What it crossed, from the list host-health.sh leaves: sizes and per cents, no
 # name of a file or an app.
 if [[ "${unit}" == personal-health.service && -s /run/selfhost-health/personal.breaches ]]; then
-  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/personal.breaches | sed 's/|/; /g')"
+  what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/personal.breaches | sed 's/|/. /g')"
 fi
 [[ -z "${count:-}" ]] || what+=", failing ${count} runs in a row"
 newest="$(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz' -printf '%T@\n' 2>/dev/null | sort -n | tail -n1)"

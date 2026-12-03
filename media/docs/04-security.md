@@ -36,7 +36,7 @@ it. This VM's firewall does, and this directory declares it.
 | Homarr's Valkey in protected mode | another container reading or writing Homarr's caches and its sessions with the \*arrs | smoke test: `PING` from `media_apps` is not answered `PONG` |
 | Undeclared bridges dropped | a container on a network nobody declared | `validate.sh` compares the three lists, and reads both drops, each naming exactly `LAN_IF` and the five bridges, with nothing ahead that would hand an undeclared bridge the LAN, or hand one or `podman0` anything new but the Pi's |
 | The firewall's file replaces table inet media and nothing else | a second table acting where no check reads it. A `flush ruleset`, which Debian's own `nftables.conf` opens with, or a delete of netavark's table, which takes every published port and every container's way out with it | `validate.sh` reads the rendered file's statements as nft's scanner does, and the tables nft makes of it in a scratch namespace. A jump, a verdict map, a third chain or a named set of interfaces fails as well, since nothing reads them |
-| Published ports translated by rootful Podman's netavark, which keeps the Pi's address, and the estate's Podman settings in a file of their own, `/etc/containers/containers.conf.d/50-selfhost.conf` | a connection arriving from a relay's address instead of the Pi's. The owner's other Podman settings lost | `host-prep.sh` writes that file whole and no other. Smoke test: no `rootlessport` runs, and table inet netavark names the ports at `VM_MEDIA_HOST` |
+| Published ports translated by rootful Podman's netavark, which keeps the Pi's address, and the estate's Podman settings in a file of their own, `/etc/containers/containers.conf.d/50-selfhost.conf` | a connection arriving from a relay's address instead of the Pi's. The operator's other Podman settings lost | `host-prep.sh` writes that file whole and no other. Smoke test: no `rootlessport` runs, and table inet netavark names the ports at `VM_MEDIA_HOST` |
 | Forms auth pinned from `.env` | "disabled for local addresses", which every request here satisfies | `validate.sh`. Smoke test: anonymous API calls get 401 |
 | SABnzbd's login and port seeded before its first start, its key from `.env` | a SABnzbd with no login, which counts every private address as local and shows its key to whoever opens its page, a container on `media_apps` among them, and one on 8080, qBittorrent's port in their namespace | `seed.sh --check`, `make downloads --check`. Smoke test: an anonymous queue is refused, the page asks for the login, the key opens the API |
 | SABnzbd's news servers over TLS, `ssl_verify` 3, no script folder, refused extensions failing a download | the provider account's password over a connection to whoever answers, a category script run on what a stranger posted, a program delivered inside a release | `make downloads --check`: each setting compared, and the server tested with the password it holds |
@@ -59,6 +59,7 @@ it. This VM's firewall does, and this directory declares it.
 | Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes netavark's | `firewall.sh --check`. Smoke test |
 | Firewall values checked where they are applied | a port range, 53, a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
+| `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
 Every "smoke test" row was also run against a stand-in LAN and provider before
 release, and each negative one was made to fail on purpose, but two. The probe
@@ -235,15 +236,14 @@ groups allow and so has to know who they are.
   only for its members, and the same calls were refused. Tested, and recorded
   in AGENTS.md section 7. v2.7.0's middleware, as v2.15.0's, loads only the
   caller's own grants and its groups' (#7243), read in its source and not run
-  here. The stack still grants none, the global permission being all the
-  owner's split needs. It also refuses that permission for any other group,
-  and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board anyone
-  else views: whoever may view a board may query each integration on it
-  through every widget Homarr has for its kind
-  (`integration-query-permissions.ts`), so Jellyfin's would show every
-  media user what everyone watches, and Seerr's everyone's requests. No
-  group may send a request of its own through an integration's key
-  (`integration.request`), which needs full access, held by
+  here. The stack still grants none, the global permission being all the split
+  needs. It also refuses that permission for any other group, and a widget on
+  qBittorrent, Prowlarr, Jellyfin or Seerr on a board anyone else views:
+  whoever may view a board may query each integration on it through every
+  widget Homarr has for its kind (`integration-query-permissions.ts`), so
+  Jellyfin's would show every media user what everyone watches, and Seerr's
+  everyone's requests. No group may send a request of its own through an
+  integration's key (`integration.request`), which needs full access, held by
   `homarr-converge` alone.
 
 ## Dozzle's agent

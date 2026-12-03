@@ -1638,7 +1638,7 @@ every run.
     Traefik's check on `/`, and a published port moved to 8384;
   - not run: either image, so nothing of openGym itself (section 7, item
     39).
-- **openGym off the internet, on 2026-10-30**, as the owner asked: its
+- **openGym off the internet, on 2026-10-30**: its
   server is on `personal_gym` alone, so the pushes it would send fail where
   they are made, each logged, and no subscription is dropped for it
   (`api/server.js`, `sendPush`, read, not run). `validate.sh` with the
@@ -1646,15 +1646,15 @@ every run.
   put back on `personal_direct` failed alone.
 - On 2026-10-30, Ghostfolio moved from 3.93.0 to 3.94.0 and the household
   job's Node from 24.22.1 to 24.22.2, inside its held line (section 5), as
-  the owner asked for every service at its newest release; dockerd 29.8.2
-  and Compose 5.6.0 on the same host.
+  asked for every service at its newest release; dockerd 29.8.2 and Compose
+  5.6.0 on the same host.
   - Read: Ghostfolio's changelog for 3.94.0 and the two tags' source, 19
     commits: no migration; `main.ts`, the auth module, the configuration,
     `schema.prisma`, the Dockerfile and the entrypoint unchanged. Node
     24.22.2's notes, of 2026-10-28: five V8 backports and a stream fix, no
     security release. Node 26 became an LTS line with 26.13.0 that same day;
     `check-tags.sh` still holds the job at 24, as section 5 decided, and a
-    move to 26 waits for the owner. Every other pin was current or held.
+    move to 26 waits for the operator. Every other pin was current or held.
   - Ghostfolio, with `stacks/wealth.yaml` as written but for the test-only
     override of 2026-10-27's run (`b10p-` names this time), from a copy of
     the tree with the contract's `personal.env` and a scratch `CONFIG_ROOT`:
@@ -1686,7 +1686,7 @@ every run.
     three notes, as before the moves.
   - Not run: sign-in through Authentik; the job through Compose against a
     running stack; and Node 26.
-- On 2026-10-30, as the owner asked, the household job moved from Node
+- On 2026-10-30, the household job moved from Node
   24.22.2 to 26.13.0, Node 26's first release as an LTS line, of 2026-10-28
   (section 5), on the same host.
   - Read: nodejs/Release's schedule, by which 26 is an LTS line from
@@ -1730,7 +1730,7 @@ every run.
     `check-tags.sh` reports `node:26.13.0-alpine` current in its held line.
   - Not run: the job through Compose against a running stack, and the image
     built on the VM from npm's registry, as `make household` builds it.
-- On 2026-11-03, as the owner asked for every service at its newest
+- On 2026-11-03, as asked for every service at its newest
   release, Actual moved from 26.10.0 to 26.11.0, with the API, the lock and
   the job's image, Ghostfolio from 3.94.0 to 3.97.0 and Wallos from 5.10.2
   to 5.10.4 (section 5); every other pin was current or held, Node 26.13.0
@@ -1838,7 +1838,7 @@ every run.
   - Not run: sign-in through Authentik; the job through Compose against a
     running stack; the image built on the VM from npm's registry, as `make
     household` builds it.
-- **jsDelivr off Wallos, on 2026-11-03**, as the owner asked that nothing
+- **jsDelivr off Wallos, on 2026-11-03**, as asked that nothing
   use it (section 5):
   - read: every image of this stack, file by file, for jsDelivr's name.
     Actual's, Ghostfolio's and linkding's are in code their pages do not
@@ -1864,7 +1864,7 @@ every run.
     here. Then on a fresh copy of the tree: exit 0, 16 OK, no FAIL and its
     three notes.
   - Not run: a search from a browser behind the gateway, signed in.
-- On 2026-11-06, as the owner asked for every service at its newest
+- On 2026-11-06, as asked for every service at its newest
   release, with the architecture reviewed (section 7, item 40), Ghostfolio
   moved from 3.97.0 to 3.98.0 and openGym from 1.4.3 to 1.4.4, both images
   (section 5), and the probe image to Alpine 3.24.4; every other pin was
@@ -1904,7 +1904,7 @@ every run.
     in front; its `recover.js`, backup and restore; Ghostfolio's sign-in
     through Authentik.
 
-- **The Proxmox VM's page checked, on 2026-11-07**, as the owner asked,
+- **The Proxmox VM's page checked, on 2026-11-07**,
   beside the media VM's, whose docs/records.md has the run: every package
   docs/01-proxmox.md installs exists at Debian 13.7's version, and
   `qemu-guest-agent`'s unit is static, started by udev, so the page now
@@ -1916,19 +1916,18 @@ every run.
   docs/02-install.md names `ADMIN_SSH_KEYS`. Not run: a Proxmox host.
 
 - **The VM's own packages pinned and installed by setup, on 2026-11-07**, as
-  the owner asked for every host: `setup.sh`'s first step, `packages`, and
-  each `make reload` run `../tools/host-packages.sh`, which installs Docker's
-  engine, containerd and plugins at the exact versions
-  `../tools/host-packages.txt` names, held there, and Debian's packages at
-  their floors; `make smoke` fails one not at its version. docs/02-install.md
-  and docs/01-proxmox.md install nothing by hand but what cloning needs.
-  Run as the gateway's docs/records.md, section 7y, records, on Debian 13.7
-  as the media VM: a fresh install, a second run with nothing to move, the
-  engine moved within a minor release and across one under running
-  containers, each refusal, and Debian's `docker.io` replaced on request.
-  Not run: on this VM.
+  asked for every host: `setup.sh`'s first step, `packages`, and each `make
+  reload` run `../tools/host-packages.sh`, which installs Docker's engine,
+  containerd and plugins at the exact versions `../tools/host-packages.txt`
+  names, held there, and Debian's packages at their floors; `make smoke` fails
+  one not at its version. docs/02-install.md and docs/01-proxmox.md install
+  nothing by hand but what cloning needs. Run as the gateway's
+  docs/records.md, section 7y, records, on Debian 13.7 as the media VM: a
+  fresh install, a second run with nothing to move, the engine moved within a
+  minor release and across one under running containers, each refusal, and
+  Debian's `docker.io` replaced on request. Not run: on this VM.
 
-- **Every pin at its newest release, on 2026-11-13**, as the owner asked:
+- **Every pin at its newest release, on 2026-11-13**:
   Ghostfolio to 3.99.0 of 2026-11-07 and its Postgres to 18.7 of
   2026-11-12; Wallos to 5.11.1 of 2026-11-07, rebuilt here; the household
   job's Node to 26.13.1 of 2026-11-11, a security release, and its lock file
@@ -1958,20 +1957,20 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     now runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM.
-- **Every pin at its newest release again, on 2026-11-16**, as the owner
-  asked once the round of 2026-11-13 had merged: Ghostfolio to 3.100.0 of
-  2026-11-15; openGym's two images to 1.4.5 of 2026-11-14; the household
-  job's lock file to better-sqlite3 13.2.0 of 2026-11-14; and to the newest
-  indexes under their tags, Postgres 18.7 and Monica 4.1.2, each naming the
-  amd64 and arm64 images it named before. Actual, linkding, Wallos, MariaDB,
-  Valkey and Node are current. All three moves are younger than the three
-  days `make check-tags` waits, and moved now as asked. openGym 1.4.5 turns
-  on, unless told otherwise, scoped API tokens that outlive the session and
-  the passkey that made them; the stack now sets `API_TOKENS`, `MCP`,
-  `TRAINERS` and `ADMIN_DATA_VIEW` off, and `validate.sh` holds each
-  (docs/decisions.md, its row). Read: each release's commits, and every
-  citation here moved. Run, on a test host with Docker 29.9.2, removed
-  afterwards, each with the stack's flags:
+- **Every pin at its newest release again, on 2026-11-16**, as asked once the
+  round of 2026-11-13 had merged: Ghostfolio to 3.100.0 of 2026-11-15;
+  openGym's two images to 1.4.5 of 2026-11-14; the household job's lock file
+  to better-sqlite3 13.2.0 of 2026-11-14; and to the newest indexes under
+  their tags, Postgres 18.7 and Monica 4.1.2, each naming the amd64 and arm64
+  images it named before. Actual, linkding, Wallos, MariaDB, Valkey and Node
+  are current. All three moves are younger than the three days `make
+  check-tags` waits, and moved now as asked. openGym 1.4.5 turns on, unless
+  told otherwise, scoped API tokens that outlive the session and the passkey
+  that made them; the stack now sets `API_TOKENS`, `MCP`, `TRAINERS` and
+  `ADMIN_DATA_VIEW` off, and `validate.sh` holds each (docs/decisions.md, its
+  row). Read: each release's commits, and every citation here moved. Run, on a
+  test host with Docker 29.9.2, removed afterwards, each with the stack's
+  flags:
   - Ghostfolio 3.99.0 from empty on Postgres 18.7 as its tag stood on
     2026-11-13, then 3.100.0 over the same data on the tag's new index:
     healthy in 11 seconds, 133 migrations at both,
@@ -1995,36 +1994,33 @@ every run.
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; openGym with a passkey.
-- **Every service given a PID limit, on 2026-11-16**, the security
-  audit's finding 7 (../docs/security-audit-2026-11-16.md), as the owner
-  left it to the session that made it: 2048 on all 13, from each stack
-  file's `x-hardening` and on the household job's two services, held by
-  `validate.sh` (docs/decisions.md, its row), with `personal-health.timer`
-  naming any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
-  Measured first on a test host with 4 vCPUs, each image started with
-  Docker's defaults and the least each needs, its tasks, threads included,
-  read six times over about half a minute (the gateway's docs/records.md,
-  section 7ac, gives the estate's): Ghostfolio 11 at rest, its Postgres 9
-  and its Valkey 8, Monica's MariaDB 13, and Monica 6, Apache's parent and
-  five children. `validate.sh` failed with the limit taken out of
+- **Every service given a PID limit, on 2026-11-16**, the security audit's
+  finding 7 (../docs/security-audit-2026-11-16.md), decided the same day: 2048
+  on all 13, from each stack file's `x-hardening` and on the household job's
+  two services, held by `validate.sh` (docs/decisions.md, its row), with
+  `personal-health.timer` naming any container past `HEALTH_PIDS_PCT`, 75 per
+  cent, of its limit. Measured first on a test host with 4 vCPUs, each image
+  started with Docker's defaults and the least each needs, its tasks, threads
+  included, read six times over about half a minute (the gateway's
+  docs/records.md, section 7ac, gives the estate's): Ghostfolio 11 at rest,
+  its Postgres 9 and its Valkey 8, Monica's MariaDB 13, and Monica 6, Apache's
+  parent and five children. `validate.sh` failed with the limit taken out of
   `wealth.yaml`'s `x-hardening`, naming Ghostfolio, its Postgres and its
-  Valkey.
-  Not run: on this VM, or under load.
-- **Every pin at its newest release a third time, on 2026-11-19**, as the
-  owner asked once the round of 2026-11-16 had merged. Moved: Wallos to
-  5.11.2 of 2026-11-18, rebuilt here; Valkey to 9.1.4 of 2026-11-18, a
-  security release; and to the newest builds under their tags,
-  Ghostfolio's Postgres 18.7, rebuilt on 2026-11-18 with the same
-  packages, and Monica's MariaDB 12.3.3, rebuilt on 2026-11-11. Docker
-  Engine 29.10.0 and Compose 5.8.0 come with the VM's next `make reload`
-  (the gateway's docs/records.md, section 7ae). Wallos 5.11.2 and Valkey
-  9.1.4 are younger than the three days `make check-tags` waits, and moved
-  now as asked. Read: Wallos 5.11.2's one fix and Valkey 9.1.4's notes
-  (docs/decisions.md, their rows). Every citation here moved. The estate's
-  default zone is now Sydney's, as this VM's already was, and the
-  household job's Up harness, written for Brisbane's fixed offset, now
-  gives each time the offset Sydney had on its day. Run, on a test host
-  with Docker 29.9.2, removed afterwards, each with the stack's flags:
+  Valkey. Not run: on this VM, or under load.
+- **Every pin at its newest release a third time, on 2026-11-19**, as asked
+  once the round of 2026-11-16 had merged. Moved: Wallos to 5.11.2 of
+  2026-11-18, rebuilt here; Valkey to 9.1.4 of 2026-11-18, a security release;
+  and to the newest builds under their tags, Ghostfolio's Postgres 18.7,
+  rebuilt on 2026-11-18 with the same packages, and Monica's MariaDB 12.3.3,
+  rebuilt on 2026-11-11. Docker Engine 29.10.0 and Compose 5.8.0 come with the
+  VM's next `make reload` (the gateway's docs/records.md, section 7ae). Wallos
+  5.11.2 and Valkey 9.1.4 are younger than the three days `make check-tags`
+  waits, and moved now as asked. Read: Wallos 5.11.2's one fix and Valkey
+  9.1.4's notes (docs/decisions.md, their rows). Every citation here moved.
+  The estate's default zone is now Sydney's, as this VM's already was, and the
+  household job's Up harness, written for Brisbane's fixed offset, now gives
+  each time the offset Sydney had on its day. Run, on a test host with Docker
+  29.9.2, removed afterwards, each with the stack's flags:
   - Wallos 5.11.1 built here from empty, waited out to its migration
     000068, then 5.11.2 over its database: migration 000069 ran, 68
     recorded, `health.php` 200 and `login.php` 302; from empty, its sign-in
@@ -2062,7 +2058,7 @@ every run.
   Not run: on this VM; Wallos's renewals over a year of real payments;
   Monica itself over the rebuilt MariaDB.
 - **Every pin at its newest release a fourth time, on 2026-11-19 and
-  2026-11-20**, as the owner asked: Ghostfolio's Valkey to 9.2.0, and
+  2026-11-20**: Ghostfolio's Valkey to 9.2.0, and
   Monica 4.1.2 to its rebuild of 2026-11-19 under the same tag, PHP 8.2.36
   and Apache 2.4.71 in it; a survey on 2026-11-20 found the rest current or
   held. Valkey 9.2.0 is younger than the three days `make check-tags`
@@ -2094,13 +2090,13 @@ every run.
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; Monica's mail, or a reset through it.
 
-- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7aj:
-  Wallos to 5.11.3, a security release younger than the three days
-  `make check-tags` waits, moved now as asked, and MariaDB 12.3.3 rebuilt
-  under its tag. Read: Wallos's changes against the files cited here, which
-  hold (docs/decisions.md, its row), every citation here moved. Run, on a
-  test host's Docker, removed afterwards:
+- **Every pin at its newest release a fifth time, on 2026-11-21**, with the
+  round of the gateway's docs/records.md, section 7aj: Wallos to 5.11.3, a
+  security release younger than the three days `make check-tags` waits, moved
+  now as asked, and MariaDB 12.3.3 rebuilt under its tag. Read: Wallos's
+  changes against the files cited here, which hold (docs/decisions.md, its
+  row), every citation here moved. Run, on a test host's Docker, removed
+  afterwards:
   - Wallos 5.11.3 as built here: its logo search asking GitHub alone; the
     sign-in page 200; the logo and payment searches answered 401, "Session
     expired.", to a caller signed out, the release's fix and the day's
@@ -2123,7 +2119,7 @@ every run.
   `validate.sh --strict --pull` under Compose 5.8.0 in Ubuntu 26.04: exit 0,
   16 OK, no FAIL. Not run: on this VM, or with Ghostfolio's data.
 - **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
-  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  VM, on 2026-11-23**, with the round of the gateway's
   docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
   sudo's place once it reads this VM's policy cleanly
   (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
@@ -2159,9 +2155,9 @@ every run.
   the steps in the built image, `HOUSEHOLD_TEST_IMAGE`, or on this VM.
 
 - **Wallos 5.13.0, Ghostfolio 3.101.0 and MariaDB 12.3.4, on 2026-11-29**,
-  as the owner asked, with the round of the gateway's docs/records.md,
-  section 7an. Wallos 5.12.0 and 5.13.0 were published that day, and
-  Ghostfolio 3.101.0 the day before. Read:
+  with the round of the gateway's docs/records.md, section 7an. Wallos 5.12.0
+  and 5.13.0 were published that day, and Ghostfolio 3.101.0 the day before.
+  Read:
   - Wallos's six commits from 5.11.3. Its start now finishes its schema
     changes before it serves, and installs `/etc/cron.d/cronjobs` where
     5.11.3's deleted root's crontab, so from 5.12.0 its scheduled jobs run
@@ -2194,10 +2190,10 @@ every run.
     directory: healthy in 3 seconds, "MariaDB upgrade not required", the row
     kept and in the dump.
 
-- **The open gaps fixed where they can be here, on 2026-11-30**, as the
-  owner asked, with the round of the gateway's docs/records.md, section
-  7ao. Each change was run as follows, on a test host's Docker unless named
-  otherwise, and removed afterwards:
+- **The open gaps fixed where they can be here, on 2026-11-30**, with the
+  round of the gateway's docs/records.md, section 7ao. Each change was run as
+  follows, on a test host's Docker unless named otherwise, and removed
+  afterwards:
   - The backup on the night the clocks go forward (docs/decisions.md, the
     row on `TZ`'s time). In a Debian 13 test host with systemd 257 as PID
     1, its own zone UTC: on 2027-10-03 the timer's 02:00 falls on the
@@ -2262,7 +2258,7 @@ every run.
     smoke does not know, against real containers on Docker. Each failed
     naming its fault, and each control passed.
   Not run: on this VM.
-- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+- **Decided and carried out, on 2026-11-30**, with the
   round of the gateway's docs/records.md, section 7ao. Items 10, 14, 16 to
   18, 20, 21, 25, 29 and 36 closed by decision, each with its section 5 row
   or the gateway's, 15 narrowed by change and closed by decision, and 19
@@ -2271,9 +2267,9 @@ every run.
     Actual's and Ghostfolio's routers writing no access log (item 15),
     through the gateway's Traefik as its record says.
   Not run: on this VM.
-- **Actual set up by `make household`, and 2Up fed, on 2026-12-01**, as
-  the owner asked ("Auto setup actual; finish integrating Up bank and add
-  2Up support"), against actual-server 26.11.0 on Docker in this container:
+- **Actual set up by `make household`, and 2Up fed, on 2026-12-01**, as asked
+  ("Auto setup actual; finish integrating Up bank and add 2Up support"),
+  against actual-server 26.11.0 on Docker in this container:
   - Read in the 26.11.0 source: a token is checked against `sessions` and
     `users` alone, `expires_at` in seconds and -1 never
     (`validate-user.ts`). The multiuser migration makes the hidden `''`
@@ -2316,11 +2312,11 @@ every run.
     2026.8.7 as the gateway's record says.
   Not run: on this VM, and against Up itself (section 7, items 38 and 42).
 - **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
-  the owner asked ("Add a clean install option to completely reinstall
-  everything"), in a test host: the Debian 13.8 image this VM's runs used,
-  under systemd, with Podman 5.4.2, tmpfs under the stores, since rootless
-  overlay storage refuses an overlayfs below it, and `modprobe` stood in
-  for, the kernel there having no module files.
+  asked ("Add a clean install option to completely reinstall everything"), in
+  a test host: the Debian 13.8 image this VM's runs used, under systemd, with
+  Podman 5.4.2, tmpfs under the stores, since rootless overlay storage refuses
+  an overlayfs below it, and `modprobe` stood in for, the kernel there having
+  no module files.
   - This VM's own `host-prep.sh` made the account and its six networks, and
     `tools/stack.sh install` its units. Planted on them: a running
     container, a one-off run's, a volume, a timer and its service, the
@@ -2353,7 +2349,7 @@ every run.
     same host, as their records say.
   Not run: a host's own `setup.sh` after a purge, and a real backup and
   restore, on any VM.
-- **Inbox Zero, on 2026-12-01**, as the owner asked, run in this container
+- **Inbox Zero, on 2026-12-01**, run in this container
   under Docker on its pinned images, the stack's settings and the fixtures'
   domain, as uid 2000 on read-only roots with no capability (section 5).
   - The image: `personal-inbox-zero:2.30.0` built from upstream's 2.30.0 in
@@ -2422,7 +2418,7 @@ every run.
   refusal through a running Traefik, which its validate reads from the
   routers alone.
 - **Inbox Zero an install of its own, and its unused features off, on
-  2026-12-02**, as the owner asked, run in this container against the pinned
+  2026-12-02**, run in this container against the pinned
   2.30.0 (docs/decisions.md, the rows on each):
   - The image built with all eleven page settings decided in the Dockerfile.
     A copy whose list left one out failed the build, naming
@@ -2457,7 +2453,7 @@ every run.
   - `make validate --strict` in the Podman test host: 19 checks here, and
     the gateway's 112.
   Not run: `make inbox` on the VM, and Google itself (section 7, item 45).
-- **Nametag, on 2026-12-02**, as the owner asked, run in this container
+- **Nametag, on 2026-12-02**, run in this container
   against the pinned 0.68.0 and Postgres 18.7, as `stacks/circle.yaml` sets
   them, under Docker in place of the account's Podman (docs/decisions.md,
   the rows on Nametag):
@@ -2636,3 +2632,10 @@ every run.
   decrypted, was the archive byte for byte. Under a key that could delete,
   `--force` pushed and then failed, exit 1, naming docs/05-operations.md. Not
   run: on this VM, or against B2 or AWS itself.
+
+- **`.env`'s mode, on 2026-12-03**, with the estate's audit
+  (../docs/estate-audit-2026-12-03.md): `validate.sh` now fails a `.env`
+  that any account but its owner can read, as the gateway's, the standby's
+  and Renovate's do. Run through `../tests/validate.sh` on a copy of the
+  tree, the fixture installed at mode 600 passed, and at 644, 640 and 604
+  each failed, naming the mode. Not run: on this VM.

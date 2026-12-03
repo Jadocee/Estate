@@ -1,0 +1,145 @@
+# What Authentik tells gateway-admins, in its own notifications, the bell on
+# its pages: a failed sign-in and a suspicious request, as the security
+# hardening guide asks, a revoked token used again among the second
+# (providers/oauth2/ at 2026.8.7), and the configuration errors and exceptions
+# upstream's own rules mean to report. Those name their group by group, a
+# field Authentik renamed destination_group (events migration 0010), so on an
+# install made since they tell nobody (observed at 2026.8.7). These are the
+# gateway's own, which an upgrade's apply of upstream's leaves alone. Shown
+# in Authentik alone: it has no mail server here, and ALERT_URL's service is
+# no place for the names and addresses these carry (scripts/alert.sh).
+#
+# The group is access.yaml's, found rather than declared, as that file owns
+# its attributes. Where the worker's own first pass applies this file first,
+# make reload's comparison finds the rules with no group and applies it again.
+version: 1
+metadata:
+  name: Gateway - Alerts to the administrators
+entries:
+  # A transport of its own, never upstream's: the blueprint that makes those
+  # applies Authentik's bootstrap blueprint first, which makes a missing
+  # akadmin again (authentik-blueprints.sh's BOOTSTRAPS).
+  - model: authentik_events.notificationtransport
+    id: local
+    identifiers:
+      name: gateway-local-transport
+    attrs:
+      mode: local
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: login-failed
+    identifiers:
+      name: gateway-match-login-failed
+    attrs:
+      action: login_failed
+  - model: authentik_events.notificationrule
+    id: notify-login-failed
+    identifiers:
+      name: gateway-notify-login-failed
+    attrs:
+      severity: warning
+      destination_group: !Find [authentik_core.group, [name, gateway-admins]]
+      transports:
+        - !KeyOf local
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-login-failed
+      policy: !KeyOf login-failed
+      order: 0
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: suspicious-request
+    identifiers:
+      name: gateway-match-suspicious-request
+    attrs:
+      action: suspicious_request
+  - model: authentik_events.notificationrule
+    id: notify-suspicious-request
+    identifiers:
+      name: gateway-notify-suspicious-request
+    attrs:
+      severity: alert
+      destination_group: !Find [authentik_core.group, [name, gateway-admins]]
+      transports:
+        - !KeyOf local
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-suspicious-request
+      policy: !KeyOf suspicious-request
+      order: 0
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: configuration-error
+    identifiers:
+      name: gateway-match-configuration-error
+    attrs:
+      action: configuration_error
+  - model: authentik_events.notificationrule
+    id: notify-configuration-error
+    identifiers:
+      name: gateway-notify-configuration-error
+    attrs:
+      severity: alert
+      destination_group: !Find [authentik_core.group, [name, gateway-admins]]
+      transports:
+        - !KeyOf local
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-configuration-error
+      policy: !KeyOf configuration-error
+      order: 0
+
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: configuration-warning
+    identifiers:
+      name: gateway-match-configuration-warning
+    attrs:
+      action: configuration_warning
+  - model: authentik_events.notificationrule
+    id: notify-configuration-warning
+    identifiers:
+      name: gateway-notify-configuration-warning
+    attrs:
+      severity: warning
+      destination_group: !Find [authentik_core.group, [name, gateway-admins]]
+      transports:
+        - !KeyOf local
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-configuration-warning
+      policy: !KeyOf configuration-warning
+      order: 0
+
+  # An expression that raised, in a policy or in a property mapping, so that
+  # its error decided what its code was meant to.
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: policy-exception
+    identifiers:
+      name: gateway-match-policy-exception
+    attrs:
+      action: policy_exception
+  - model: authentik_policies_event_matcher.eventmatcherpolicy
+    id: mapping-exception
+    identifiers:
+      name: gateway-match-property-mapping-exception
+    attrs:
+      action: property_mapping_exception
+  - model: authentik_events.notificationrule
+    id: notify-exception
+    identifiers:
+      name: gateway-notify-exception
+    attrs:
+      severity: alert
+      destination_group: !Find [authentik_core.group, [name, gateway-admins]]
+      transports:
+        - !KeyOf local
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-exception
+      policy: !KeyOf policy-exception
+      order: 0
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf notify-exception
+      policy: !KeyOf mapping-exception
+      order: 1

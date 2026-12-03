@@ -81,7 +81,7 @@ else
   pass "Authentik's server and worker run one pin, ${authentik_pins}, which backup.sh records and restore.sh holds a dump to"
 fi
 if grep -qE '^AUTHENTIK_TAG=' .env; then
-  note "AUTHENTIK_TAG in .env is read by nothing: stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}; remove the line"
+  note "AUTHENTIK_TAG in .env is read by nothing, as stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}. Remove the line"
 fi
 
 # Every image pulled is pinned by its tag and by the digest of the index that
@@ -368,9 +368,9 @@ if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*circle[[:space:]]*, && -z "${NA
 elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
   note "NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik holds no client for the personal VM's Nametag: make nametag, when it is to run there"
 fi
-# Sign in with Google and with Apple, each applied only while all of its
-# values are set (sources.yaml), so a value left out switches its provider
-# off without a word from Authentik. Each value crosses the worker's
+# Sign in with Google, with Apple and with GitHub, each applied only while
+# all of its values are set (sources.yaml), so a value left out switches its
+# provider off without a word from Authentik. Each value crosses the worker's
 # environment and a blueprint into Authentik, and each is held to the form
 # its provider gives it: Apple's three IDs are joined by ';' into one field.
 given=0
@@ -412,6 +412,24 @@ elif [[ ${given} -eq 4 ]]; then
     apple_bad=1
   fi
   [[ ${apple_bad} -eq 0 ]] && pass "Sign in with Apple is configured: its Services ID, team ID, key ID and P-256 key are all set and well formed"
+fi
+# An OAuth App's client ID is 20 letters and digits, 20 hex digits for an
+# older app. A GitHub App's begins Iv, and asks for permissions where
+# Authentik asks for scopes, so it is refused rather than half working.
+given=0
+for var in GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET; do [[ -n "${!var:-}" ]] && given=$((given + 1)); done
+if [[ ${given} -eq 1 ]]; then
+  bad "Sign in with GitHub takes GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET together, and one is empty, so Authentik does not offer it: set the other, or empty both"
+elif [[ ${given} -eq 2 ]]; then
+  if [[ "${GITHUB_CLIENT_ID}" == Iv* ]]; then
+    bad "GITHUB_CLIENT_ID is a GitHub App's, which begins Iv, and Sign in with GitHub takes an OAuth App's (docs/01-install.md, Sign in with Apple, Google or GitHub)"
+  elif [[ ! "${GITHUB_CLIENT_ID}" =~ ^[A-Za-z0-9]{20}$ ]]; then
+    bad "GITHUB_CLIENT_ID is not an OAuth App's client ID, which is 20 letters and digits"
+  elif [[ ! "${GITHUB_CLIENT_SECRET}" =~ ^[A-Za-z0-9_]+$ ]]; then
+    bad "GITHUB_CLIENT_SECRET holds a character other than A-Z a-z 0-9 _, which no GitHub client secret does: copy it again, or generate another on the OAuth App's page"
+  else
+    pass "Sign in with GitHub is configured: its client ID and secret are both set and well formed"
+  fi
 fi
 # The same split for AdGuard: the standby sync receives these through the stacks,
 # while adguard-filters.sh, standby-sync.sh and smoke.sh read them literally.
@@ -626,7 +644,7 @@ else
       note "the standby's certificate expired on ${sb_end}, so every sync fails until make adguard on the"
       printf '      standby makes a new one and its tls/adguard.crt is copied to %s (docs/07-standby.md §9.6)\n' "${sb_cert}"
     else
-      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}; SHA-256 ${sb_fp}"
+      pass "STANDBY_ADGUARD_CERT is one certificate, for ${STANDBY_LAN_IP} alone, with no key, until ${sb_end}. SHA-256: ${sb_fp}"
       if ! openssl x509 -in "${sb_cert}" -noout -checkend $((30 * 86400)) >/dev/null 2>&1; then
         note "the standby's certificate expires within 30 days: make adguard on the standby renews it, then copy tls/adguard.crt here"
       fi
@@ -2229,8 +2247,8 @@ lines = [l.decode("utf-8", "replace") for l in raw_lines]
 begins = [i for i, l in enumerate(lines) if l.strip().startswith("# BEGIN selfhost-gateway")]
 ends = [i for i, l in enumerate(lines) if l.strip() == "# END selfhost-gateway"]
 if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
-    problems.append("%s must hold one '# BEGIN selfhost-gateway' ... '# END selfhost-gateway' block; "
-                    "it holds %d BEGIN and %d END" % (template, len(begins), len(ends)))
+    problems.append("%s must hold one '# BEGIN selfhost-gateway' ... '# END selfhost-gateway' block, "
+                    "but it holds %d BEGIN and %d END" % (template, len(begins), len(ends)))
 else:
     b, e = begins[0], ends[0]
     got = hashlib.sha256(b"".join(raw_lines[:b] + raw_lines[e + 1:])).hexdigest()
@@ -3707,9 +3725,9 @@ def walk(rules, pkt, grant=False, raw=False, whole=False):
     """What decides first: ('drop', i), ('accept', i), ('maybe', i) for a
     rule that might admit it, or ('policy', None) when the chain's policy
     drops it. Asking whether a drop stops the traffic, only a drop that
-    surely matches counts; asking whether a grant admits it, one that may
+    surely matches counts. Asking whether a grant admits it, one that may
     match decides too, as 'maybe'. In a raw chain, where the question is
-    where its standby, IoT and geo jumps sit, those jumps are passed over; in a chain()
+    where its standby, IoT and geo jumps sit, those jumps are passed over. In a chain()
     every one has been read in place, and one left is judged like any rule.
     Asking whether all of it is admitted (whole), an accept that may match
     admits no more than part of it and passes the rest on."""
@@ -3986,6 +4004,12 @@ must_drop(public, "forward", fwd, packets([(env["LAN_IF"], outside)], docker, "t
           packets([(env["LAN_IF"], outside)], docker, "udp", [443], "gw-edge"),
           lambda p: "callers from outside the LAN to Traefik's %s" % to(p).split(" ", 1)[1])
 print("\n".join("PUBLIC %s, so a forward put back on the router publishes every route" % m for m in public))
+# Nor Squid's 3128, whose own rules are then the only refusal.
+proxy = []
+must_drop(proxy, "forward", fwd, packets([(env["LAN_IF"], outside)], docker, "tcp", [3128], "gw-edge"),
+          lambda p: "callers from outside the LAN to Squid's %s" % to(p).split(" ", 1)[1])
+print("\n".join("PUBLIC %s, so a forward of 3128 on the router leaves Squid's own rules alone in the way" % m
+                 for m in proxy))
 # Nor a DMZ host: the router reaches the DMZ through its static route via this
 # Pi and keeps the source, so a port forward to a DMZ address arrives on LAN_IF
 # from outside the LAN, a DMZ address worn from that side included, and only
@@ -4274,6 +4298,26 @@ must_drop(direct, "forward", fwd,
           packets(forged_wg, docker, "udp", [53], "gw-dns", dnat=True, orig=published_on) +
           by_any(forged_wg, [lan], env["LAN_IF"]) + by_any(forged_wg, public, env["LAN_IF"]),
           lambda p: "wg0 sending from outside WG_SUBNET, to %s" % to(p))
+# The walks above send IPv4 alone, so the drop of IPv6 on wg0 is read as
+# written: its two matches, in either order, and the verdict, in input and
+# forward alike and above every accept and jump. wg-easy gives no peer an IPv6
+# address, so one there came by a range given in Server Allowed IPs or by hand.
+# Below an accept it meets rules written for IPv4: the forward chain's accept
+# to the internet names no family, and the private ranges it is denied are
+# IPv4's, so wherever the Pi routes IPv6 a peer reaches the LAN by it.
+WG6 = re.compile(r'(?:(?:meta )?iifname "?wg0"? meta nfproto ipv6|meta nfproto ipv6 (?:meta )?iifname "?wg0"?) drop')
+WHY6 = {"input": "WireGuard's own port among them, whose accept names no family",
+        "forward": "and wherever the Pi routes IPv6, the accept to the internet, which names no family, "
+                   "takes it to the LAN"}
+for name, rules in (("input", body("input")), ("forward", body("forward"))):
+    plain = [re.sub(r" ?\bcounter\b", "", r).strip() for r in rules]
+    at = next((i for i, t in enumerate(plain) if WG6.fullmatch(t)), None)
+    first = next((i for i, r in enumerate(rules) if re.search(r"\b(?:accept|jump|goto)\b", r)), None)
+    if at is None:
+        direct.append("%s does not hold 'iifname \"wg0\" meta nfproto ipv6 drop', so IPv6 a peer sends meets rules "
+                      "written for IPv4, %s" % (name, WHY6[name]))
+    elif first is not None and first < at:
+        direct.append("%s drops IPv6 from wg0 only below '%s', which may admit it first" % (name, rules[first]))
 print("\n".join("DIRECT " + m for m in direct))
 
 # The DMZ's DNS and Traefik are containers with published ports, DNAT'd before
@@ -4474,7 +4518,7 @@ ORDERPY
     bad "the firewall rule-order check did not run to completion: unverified, not passed:"
     printf '%s\n' "${order%DONE}" | sed '/^$/d;s/^/      /' | head -n 20
     order=$'DMZ the DMZ\'s grants are unverified\nMEDIA what WireGuard peers reach on the VMs is unverified'
-    order+=$'\nPUBLIC the drop of outside callers to Traefik, AdGuard and the DMZ is unverified'
+    order+=$'\nPUBLIC the drop of outside callers to Traefik, AdGuard, Squid and the DMZ is unverified'
     order+=$'\nHOST who reaches sshd and wg-easy\'s API is unverified'
     order+=$'\nADMIN trusted_admin and who it admits are unverified'
     order+=$'\nDIRECT who reaches a container at its own address or through loopback, and where peers reach, is unverified'
@@ -4542,7 +4586,7 @@ ORDERPY
       [[ -n "${line}" ]] && bad "${line}"
     done <<<"${public}"
   else
-    pass "callers from outside the LAN stop in forward before Traefik and the DMZ, and from outside every private range before AdGuard, whatever the router forwards"
+    pass "callers from outside the LAN stop in forward before Traefik, Squid and the DMZ, and from outside every private range before AdGuard, whatever the router forwards"
   fi
 
   # wg-easy's admin account is root on the host network namespace, and sshd is
@@ -4584,7 +4628,7 @@ ORDERPY
     done <<<"${direct}"
   else
     pass "the LAN, WireGuard peers and the DMZ reach the containers through published ports alone, never at a container's own address or through loopback. Peers reach AdGuard, Traefik and the internet, and no other published port, Squid's among them, no LAN or DMZ host, other peer or private address"
-    pass "nothing at home opens a connection to a WireGuard peer, and nothing on wg0 sends as an address outside WG_SUBNET"
+    pass "nothing at home opens a connection to a WireGuard peer, nothing on wg0 sends as an address outside WG_SUBNET, and no IPv6 passes wg0"
   fi
 
   # The IoT network reaches AdGuard and nothing else here (docs/09-iot.md).
@@ -4755,9 +4799,9 @@ CLOSE = {"'": "'", "$'": "'", '"': '"', "${": "}"}
 
 def shell(text):
     """The script with comments, quotes, escapes and continuations gone but
-    for a quote inside another, a newline that ends a command a `;`, each
-    heredoc body as it stands but for its quotes, and a [[ ]] test's pattern
-    left out; and the line each character came from."""
+    for a quote inside another, a newline that ends a command made a `;`,
+    each heredoc body as it stands but for its quotes, and a [[ ]] test's
+    pattern left out, with the line each character came from."""
     kept, at, heredocs, inword, line, i = [], [], [], set(), 1, 0
     # What is open, innermost last: a quote, a `${`, or a command. The script,
     # a `$(` or arithmetic, with its depth of `(`, whether a [[ ]] test is open
@@ -5230,8 +5274,9 @@ fi
 # home-only or admin-only. A route without one would be public the day a
 # forward came back.
 #
-# chain-identity is Authentik's alone, by router: on anything else it serves
-# every lan-only source with no session.
+# chain-identity is Authentik's alone, by router, and chain-identity-admin
+# its admin interface's page's: on anything else either serves every lan-only
+# source with no session.
 # ---------------------------------------------------------------------------
 if [[ -s "${TRAEFIK_MODEL}" ]]; then
   if ! routes="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'ROUTESPY'
@@ -5240,7 +5285,8 @@ import ipaddress, json, re, sys
 model = json.load(open(sys.argv[1]))
 http, tcp = model["http"], model["tcp"]
 GUARDS = {"lan-only@file", "home-only@file", "admin-only@file"}
-IDENTITY = {"authentik@docker", "authentik-outpost@file"}
+IDENTITY = {"chain-identity@file": ("authentik@docker", "authentik-outpost@file"),
+            "chain-identity-admin@file": ("authentik-admin@file",)}
 out = []
 
 
@@ -5290,9 +5336,10 @@ for key, r in sorted(http["routers"].items()):
         out.append("3 %s would answer the internet: %s" % (where, "%s, chains expanded, holds none of lan-only, "
                                                             "home-only and admin-only" % carries
                                                             if mws else "it has no middleware"))
-    if "chain-identity@file" in held and key not in IDENTITY:
-        out.append("I %s is on chain-identity, which only Authentik's own two routes may use: it serves "
-                   "every lan-only source without a session" % where)
+    for reserved, owners in sorted(IDENTITY.items()):
+        if reserved in held and key not in owners:
+            out.append("I %s is on %s, which only %s may use: it serves every lan-only source without a session"
+                       % (where, reserved.split("@")[0], " and ".join(o.split("@")[0] for o in owners)))
 
 # A TCP router has no chains and a UDP router no middlewares at all: one on
 # the same entry points as everything else answers the LAN, wg0 and the DMZ
@@ -5335,7 +5382,7 @@ ROUTESPY
       pass "all $((http_routers + stream_routers)) routers carry lan-only, home-only or admin-only, chains expanded"
     fi
     if [[ -n "${strayid}" ]]; then
-      bad "chain-identity is reserved for Authentik's own routes:"
+      bad "chain-identity and chain-identity-admin are reserved for Authentik's own routes:"
       printf '%s\n' "${strayid}"
     fi
   fi
@@ -5416,6 +5463,425 @@ MFAPY
   fi
 else
   note "PyYAML absent: the second-factor blueprint NOT verified"
+fi
+
+# ---------------------------------------------------------------------------
+# The household's look on Authentik's pages. look.yaml gives the default brand
+# PurpleCoral's name, logo, icon and reef, the user interface's settings and
+# look.css, and retitles the sign-in and signing-out flows. Authentik puts a
+# brand's styles in the head of every page it draws, escaped as a script's JSON
+# is, which breaks a rule holding an angle bracket or an ampersand, and adopts
+# them into every component's shadow root, the admin interface's too. So every
+# rule must name a flow's own elements or the user interface's, by its root
+# element or a shadow root only it draws, those that set the palette's custom
+# properties aside, and a flow card's title is restyled only through properties
+# a flow's stage sets. Every visitor's browser would fetch an address the styles
+# named, so they name none but the logo's own files, as look.yaml names them,
+# which a flow's page has fetched already: look.css draws the logo again from
+# them under the brand's title, the name a screen reader reads. CSS decodes a
+# backslash escape anywhere outside a string, where it could spell url(, so one
+# is refused there. The files look.yaml names are config/static/authentik/brand,
+# which the server serves to anyone at /static/dist/assets/purplecoral/. So each
+# there must be one look.yaml names, and an SVG of shapes alone, since a script
+# in one opened at its own address would run as Authentik, or a PNG. Authentik
+# leaves %(theme)s as it stands in the address a flow's page names in its head
+# (flows/views/interface.py at 2026.8.7), so the reef is one file for both
+# themes. The icon is the one the status page wears. The settings are those the
+# user interface reads (web/src/common/ui/config.ts at 2026.8.7), where a typo
+# is ignored without a word, and each application access.yaml lets the library
+# show wears a Font Awesome icon in place of its initial.
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  if ! look="$(python3 - config/static/authentik/blueprints/look.css config/static/authentik/blueprints/look.yaml \
+                 stacks/identity.yaml config/static/authentik/brand config/static/authentik/blueprints/access.yaml \
+                 config/static/uptime-kuma/purplecoral-icon.png config/static/authentik/blueprints 2>&1 <<'LOOKPY'
+import os, re, struct, sys, yaml
+import xml.etree.ElementTree as ET
+
+class Loader(yaml.SafeLoader):
+    pass
+
+def tagged(loader, suffix, node):
+    if isinstance(node, yaml.SequenceNode):
+        return (suffix, loader.construct_sequence(node, deep=True))
+    return (suffix, loader.construct_scalar(node))
+
+Loader.add_multi_constructor("!", tagged)
+problems = []
+css_path, look_path, stack_path, brand_dir, access_path, icon_path, blueprint_dir = sys.argv[1:8]
+try:
+    text = open(css_path, encoding="utf-8").read()
+    blueprints = {n: yaml.load(open(os.path.join(blueprint_dir, n), encoding="utf-8"), Loader=Loader) or {}
+                  for n in sorted(os.listdir(blueprint_dir)) if n.endswith(".yaml")}
+    doc = yaml.load(open(look_path, encoding="utf-8"), Loader=Loader) or {}
+    access = yaml.load(open(access_path, encoding="utf-8"), Loader=Loader) or {}
+    services = (yaml.safe_load(open(stack_path)) or {}).get("services") or {}
+    held = {n: open(os.path.join(brand_dir, n), "rb").read() for n in sorted(os.listdir(brand_dir))}
+    icon = open(icon_path, "rb").read()
+except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+    sys.exit(print("FAIL the look cannot be read: %s" % exc))
+
+# What look.yaml declares, and the files it names.
+PREFIX = "/static/dist/assets/purplecoral/"
+FIELDS = ("branding_title", "branding_logo", "branding_favicon", "branding_default_flow_background",
+          "branding_custom_css", "attributes")
+named = {}
+
+def brand_file(what, value, themed=False):
+    if not isinstance(value, str) or not value.startswith(PREFIX):
+        problems.append("look.yaml's %s is %r, not a file in config/static/authentik/brand by its address under "
+                        "%s" % (what, value, PREFIX))
+        return
+    name = value[len(PREFIX):]
+    if "%(theme)s" in name and not themed:
+        problems.append("look.yaml's %s names %s, one file for each theme, but Authentik names it as it stands "
+                        "in the head of a flow's page, which would ask for that name itself" % (what, name))
+        return
+    for one in sorted({name.replace("%(theme)s", t) for t in ("light", "dark")}):
+        if one not in held:
+            problems.append("look.yaml's %s names %s, which config/static/authentik/brand does not hold" % (what, one))
+        named.setdefault(one, what)
+
+def addresses(what, value):
+    if not isinstance(value, str):
+        problems.append("look.yaml's %s is %r, not a list of CSS declarations" % (what, value))
+        return
+    bare = re.sub(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", '""', value)
+    if "\\" in bare or re.search(r"(?i)src\(|image\(|image-set\(|@import", bare):
+        problems.append("look.yaml's %s names an address otherwise than by url(\"%s...\")" % (what, PREFIX))
+    for found in re.findall(r"""(?i)url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)""", value):
+        brand_file(what, "".join(found))
+    if len(re.findall(r"(?i)url\(", value)) != len(re.findall(r"""(?i)url\(\s*(?:"[^"]*"|'[^']*'|[^)'"\s]*)\s*\)""",
+                                                              value)):
+        problems.append("look.yaml's %s holds a url( this check cannot read" % what)
+
+entries = doc.get("entries") or []
+brand = [e for e in entries if isinstance(e, dict) and e.get("model") == "authentik_brands.brand"]
+flows = [e for e in entries if isinstance(e, dict) and e.get("model") == "authentik_flows.flow"]
+attrs = (brand[0].get("attrs") or {}) if len(brand) == 1 else {}
+if len(brand) != 1 or brand[0].get("identifiers") != {"default": True} \
+        or attrs.get("branding_custom_css") != ("File", "/blueprints/custom/look.css"):
+    problems.append("look.yaml does not give the default brand look.css alone, by !File /blueprints/custom/look.css")
+if len(brand) + len(flows) != len(entries):
+    problems.append("look.yaml declares what is neither the brand nor a flow's title, layout or background")
+for key in sorted(set(attrs) - set(FIELDS)):
+    problems.append("look.yaml gives the brand its %s, which is not its look" % key)
+if not isinstance(attrs.get("branding_title"), str) or not attrs["branding_title"].strip():
+    problems.append("look.yaml gives the brand no title, so the pages and authenticator apps say authentik")
+brand_file("branding_logo", attrs.get("branding_logo"), themed=True)
+brand_file("branding_favicon", attrs.get("branding_favicon"), themed=True)
+brand_file("branding_default_flow_background", attrs.get("branding_default_flow_background"))
+
+# The user interface's settings, as it reads them.
+SETTINGS = {"enabledFeatures": ("apiDrawer", "notificationDrawer", "settings", "applicationEdit", "search",
+                                "requests", "agents"),
+            "navbar": ("userDisplay",), "theme": ("base", "background", "cardBackground"),
+            "pagination": ("perPage",), "layout": ("type",), "locale": None, "defaults": ("userPath",)}
+CHOICES = {("navbar", "userDisplay"): ("username", "name", "email", "none"),
+           ("theme", "base"): ("automatic", "light", "dark"), ("layout", "type"): ("row", "2-column", "3-column")}
+extra = attrs.get("attributes") or {}
+settings = extra.get("settings") if isinstance(extra, dict) else None
+if not isinstance(extra, dict) or set(extra) - {"settings"} or not isinstance(settings, dict):
+    problems.append("look.yaml gives the brand attributes other than the user interface's settings")
+    settings = {}
+for group, value in sorted(settings.items()):
+    if group not in SETTINGS:
+        problems.append("look.yaml's settings name %s, which the user interface does not read" % group)
+    elif SETTINGS[group] is None:
+        if not isinstance(value, str):
+            problems.append("look.yaml's settings give %s as %r, not a string" % (group, value))
+    elif not isinstance(value, dict):
+        problems.append("look.yaml's settings give %s as %r, not a map" % (group, value))
+    else:
+        for key, setting in sorted(value.items()):
+            what = "%s.%s" % (group, key)
+            if key not in SETTINGS[group]:
+                problems.append("look.yaml's settings name %s, which the user interface does not read" % what)
+            elif group == "enabledFeatures" and not isinstance(setting, bool):
+                problems.append("look.yaml's settings give %s as %r, not true or false" % (what, setting))
+            elif (group, key) in CHOICES and setting not in CHOICES[(group, key)]:
+                problems.append("look.yaml's settings give %s as %r, not one of %s"
+                                % (what, setting, ", ".join(CHOICES[(group, key)])))
+            elif group == "theme" and key in ("background", "cardBackground"):
+                addresses("settings' %s" % what, setting)
+
+# What it sets on a flow: only on one that exists, which upstream's blueprint
+# makes, or an apply before that one makes a flow with nothing else in it.
+LAYOUTS = ("stacked", "content_left", "content_right", "sidebar_left", "sidebar_right")
+for e in flows:
+    ident, flow = e.get("identifiers") or {}, e.get("attrs") or {}
+    slug = ident.get("slug")
+    if set(ident) != {"slug"} or e.get("conditions") != [("Find", ["authentik_flows.flow", ["slug", slug]])]:
+        problems.append("look.yaml's entry for the flow %s does not name it by its slug alone, on the condition "
+                        "that it exists" % slug)
+    for key in sorted(set(flow) - {"title", "layout", "background"}):
+        problems.append("look.yaml sets the %s of the flow %s, which is not its look" % (key, slug))
+    if "title" in flow and (not isinstance(flow["title"], str) or not flow["title"].strip()):
+        problems.append("look.yaml gives the flow %s no title" % slug)
+    if "layout" in flow and flow["layout"] not in LAYOUTS:
+        problems.append("look.yaml gives the flow %s the layout %r, not one of %s"
+                        % (slug, flow["layout"], ", ".join(LAYOUTS)))
+    if "background" in flow:
+        brand_file("background of the flow %s" % slug, flow["background"])
+
+# The mounts: look.css where the worker reads it, the brand where the server
+# serves it.
+worker = services.get("authentik-worker") or {}
+if not any(str(v).split(":")[:2] == ["../config/static/authentik/blueprints", "/blueprints/custom"]
+           for v in worker.get("volumes") or []):
+    problems.append("authentik-worker does not mount config/static/authentik/blueprints at /blueprints/custom, "
+                    "where look.yaml reads look.css")
+server = services.get("authentik-server") or {}
+if "../config/static/authentik/brand:/web/dist/assets/purplecoral:ro" not in [str(v) for v in
+                                                                             server.get("volumes") or []]:
+    problems.append("authentik-server does not mount config/static/authentik/brand read-only at "
+                    "/web/dist/assets/purplecoral, where it serves the files look.yaml names")
+
+# The files, served to anyone who asks.
+SVG = "{http://www.w3.org/2000/svg}"
+ELEMENTS = {"svg", "title", "desc", "defs", "g", "path", "use", "rect", "circle", "ellipse", "linearGradient",
+            "radialGradient", "stop", "filter", "feGaussianBlur"}
+ATTRIBUTES = {"viewBox", "preserveAspectRatio", "role", "aria-labelledby", "aria-hidden", "id", "d", "fill",
+              "fill-rule", "fill-opacity", "opacity", "transform", "filter", "href", "x", "y", "width", "height", "cx",
+              "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "gradientUnits", "gradientTransform", "offset",
+              "stop-color", "stop-opacity", "stdDeviation", "stroke", "stroke-width", "stroke-opacity"}
+for name, data in held.items():
+    where = "config/static/authentik/brand/" + name
+    if name not in named:
+        problems.append("%s is served to anyone who asks, and look.yaml does not name it" % where)
+    if name.endswith(".svg"):
+        if re.search(rb"(?i)<!DOCTYPE|<!ENTITY|<\?xml-stylesheet", data):
+            problems.append("%s declares a document type, an entity or a stylesheet" % where)
+            continue
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError as exc:
+            problems.append("%s cannot be read as SVG: %s" % (where, exc))
+            continue
+        if root.tag != SVG + "svg":
+            problems.append("%s is not an SVG" % where)
+        for el in root.iter():
+            tag = el.tag[len(SVG):] if el.tag.startswith(SVG) else el.tag
+            if not el.tag.startswith(SVG) or tag not in ELEMENTS:
+                problems.append("%s holds %s, which is not a shape, a gradient or a blur" % (where, tag))
+            for key, value in el.attrib.items():
+                if key not in ATTRIBUTES:
+                    problems.append("%s gives %s the attribute %s, which is not drawing alone" % (where, tag, key))
+                elif key == "href" and not re.fullmatch(r"#[A-Za-z][\w.-]*", value):
+                    problems.append("%s links %s to %s, outside the file" % (where, tag, value))
+                elif "url(" in value.lower() and not re.fullmatch(r"url\(#[A-Za-z][\w.-]*\)", value.strip()):
+                    problems.append("%s gives %s the address %s, outside the file" % (where, tag, value))
+    elif name.endswith(".png"):
+        if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+            problems.append("%s is not a PNG" % where)
+        elif named.get(name) == "branding_favicon":
+            width, height = struct.unpack(">II", data[16:24])
+            if width != height or width < 32:
+                problems.append("%s, the brand's icon, is %dx%d, where a tab draws it square" % (where, width, height))
+            if data != icon:
+                problems.append("%s, the brand's icon, is not config/static/uptime-kuma/purplecoral-icon.png, the "
+                                "one the status page wears" % where)
+    else:
+        problems.append("%s is neither an SVG nor a PNG" % where)
+
+# The library's icons.
+raw = access.get("entries") or []
+if isinstance(raw, dict):
+    raw = [e for section in raw.values() for e in (section or [])]
+for e in raw:
+    if not isinstance(e, dict) or e.get("model") != "authentik_core.application" or e.get("state") == "absent":
+        continue
+    app = e.get("attrs") or {}
+    if app.get("meta_hide") is not True and not re.fullmatch(r"fa://fa-[a-z0-9]+(-[a-z0-9]+)*",
+                                                             str(app.get("meta_icon"))):
+        problems.append("access.yaml's application %s shows in the library without a Font Awesome icon, "
+                        "meta_icon: fa://fa-..., so it wears its initial" % (e.get("identifiers") or {}).get("slug"))
+
+for n, line in enumerate(text.split("\n"), 1):
+    if re.search(r"[<>&]", line):
+        problems.append("look.css line %d holds %s, which Authentik escapes in every page's head, breaking the "
+                        "rule: write it as a CSS escape in a string, or reword the comment"
+                        % (n, " and ".join(sorted(set(re.findall(r"[<>&]", line))))))
+if "*/" not in text.split("/*")[-1] and "/*" in text:
+    problems.append("look.css leaves a comment open")
+css = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+logo = attrs.get("branding_logo") if isinstance(attrs.get("branding_logo"), str) else ""
+LOGOS = {t: 'url("%s")' % logo.replace("%(theme)s", t) for t in ("light", "dark")} if logo.startswith(PREFIX) else {}
+scan = css
+for ref in set(LOGOS.values()):
+    scan = scan.replace(ref, "")
+bare = re.sub(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", '""', scan)
+if "\\" in bare:
+    problems.append("look.css carries a backslash escape outside a string, which can spell url( or an address "
+                    "this check cannot read: write it out")
+for name in sorted(set(m.lower() for m in re.findall(r"(?i)(url\(|src\(|image\(|image-set\(|@import)", bare))):
+    problems.append("look.css names an address by %s, which every visitor's browser would fetch: the logo's own "
+                    "files alone may be named, by url(\"%s\") as look.yaml names the logo" % (name, logo))
+for alt in re.findall(r'content\s*:\s*var\(\s*--lg-logo\s*\)\s*/\s*"([^"]*)"', css):
+    if alt != attrs.get("branding_title"):
+        problems.append("look.css draws the logo under the name %r, not the brand's title, %r, which the user "
+                        "interface's logo carries" % (alt, attrs.get("branding_title")))
+
+# Rules as a tree: (prelude, items) for a block, a string for a declaration.
+pos = 0
+
+def block(top):
+    global pos
+    items, buf = [], ""
+    while pos < len(css):
+        c = css[pos]
+        if c in "\"'":
+            end = pos + 1
+            while end < len(css) and css[end] != c:
+                end += 2 if css[end] == "\\" else 1
+            buf, pos = buf + css[pos:end + 1], end + 1
+            continue
+        pos += 1
+        if c == "{":
+            items.append((buf.strip(), block(False)))
+            buf = ""
+        elif c == "}":
+            if top:
+                raise ValueError("a closing brace closes nothing")
+            return items + ([buf.strip()] if buf.strip() else [])
+        elif c == ";":
+            items += [buf.strip()] if buf.strip() else []
+            buf = ""
+        else:
+            buf += c
+    if not top:
+        raise ValueError("a brace is left open")
+    if buf.strip():
+        raise ValueError("text follows the last rule: %r" % buf.strip()[:60])
+    return items
+
+def selectors(prelude):
+    out, depth, cur = [], 0, ""
+    for ch in prelude:
+        depth += {"(": 1, ")": -1, "[": 1, "]": -1}.get(ch, 0)
+        if ch == "," and depth == 0:
+            out, cur = out + [cur.strip()], ""
+        else:
+            cur += ch
+    return out + [cur.strip()]
+
+PALETTE = (":root", 'html[data-theme="dark"]')
+SCOPES = ("html:has(ak-flow-executor)", ":host(ak-flow-executor)", ':host([part~="challenge"])',
+          "ak-flow-executor", 'html[data-theme="dark"] ak-flow-executor', ":host(ak-library-impl)",
+          "ak-interface-user", 'html[data-theme="dark"] ak-interface-user', ":host(ak-interface-user)",
+          ":host(ak-user-settings)", ":host(ak-user-settings-flow-executor)", ":host(ak-user-settings-password)",
+          ":host(ak-user-stage-prompt)", ":host(ak-stage-authenticator-validate-code)",
+          ":host(ak-stage-authenticator-validate-webauthn)", ":host(ak-stage-authenticator-validate-duo)")
+
+def scoped(sel):
+    # A scope's name whole: ak-interface-user does not admit ak-interface-user-x.
+    return any(sel == s or sel.startswith(s) and not re.match(r"[-\w]", sel[len(s)]) for s in SCOPES)
+
+# The second factor's stage draws the form for the device chosen as an
+# element of its own, which does not carry the stage's part
+# (web/src/flow/stages/authenticator_validate at 2026.8.7). Every factor a
+# blueprint offers needs its form styled as the stage is, but for what only
+# the stage itself draws.
+CHALLENGE = ':host([part~="challenge"])'
+FORM_OF = {"static": "code", "totp": "code", "email": "code", "sms": "code", "webauthn": "webauthn", "duo": "duo"}
+OWN = re.compile(r'\s*(ak-flow-card|fieldset\[name="login-sources"\]|(\.pf-c-button)?\.authenticator-button|qr-code|'
+                 r'\.pf-c-login__main-footer-band|\.pf-c-button\.source-button)')
+VALIDATE = "authentik_stages_authenticator_validate.authenticatorvalidatestage"
+forms = {}
+for name, bp in blueprints.items():
+    found = bp.get("entries") if isinstance(bp, dict) else None
+    if isinstance(found, dict):
+        found = [e for section in found.values() for e in (section or [])]
+    for e in found or []:
+        if isinstance(e, dict) and e.get("model") == VALIDATE:
+            stage = (e.get("identifiers") or {}).get("name")
+            for cls in (e.get("attrs") or {}).get("device_classes") or sorted(FORM_OF):
+                if cls not in FORM_OF:
+                    problems.append("%s's stage %s offers %s, whose form this check does not know"
+                                    % (name, stage, cls))
+                else:
+                    forms.setdefault(FORM_OF[cls], "%s, which %s's stage %s offers" % (cls, name, stage))
+if not forms:
+    problems.append("no blueprint declares a second factor's stage, so this check holds the forms to nothing")
+pf_primary = {}
+
+def check(items):
+    for item in items:
+        if isinstance(item, str):
+            problems.append("look.css declares %r outside any rule" % item[:60])
+            continue
+        prelude, body = item
+        words = prelude.split()
+        if prelude.startswith("@"):
+            if words[0].lower() in ("@media", "@supports"):
+                check(body)
+            elif not (words[0].lower() == "@keyframes" and len(words) == 2 and words[1].startswith("lg-")
+                      or words[0].lower() == "@property" and len(words) == 2 and words[1].startswith("--lg-")):
+                problems.append("look.css holds %s, which this check cannot judge: only @media, @supports, and "
+                                "@keyframes and @property named lg-" % prelude[:60])
+            continue
+        decls = [d for d in body if isinstance(d, str)]
+        if len(decls) != len(body):
+            problems.append("the rule %s nests another, which this check cannot judge" % prelude[:60])
+        sels = selectors(prelude)
+        for sel in sels:
+            if sel.startswith(CHALLENGE) and not OWN.match(sel[len(CHALLENGE):]):
+                for form, why in sorted(forms.items()):
+                    if ":host(ak-stage-authenticator-validate-%s)%s" % (form, sel[len(CHALLENGE):]) not in sels:
+                        problems.append("look.css styles the stage's %s but not ak-stage-authenticator-validate-%s's, "
+                                        "the form Authentik draws apart from the stage for %s: there it keeps "
+                                        "Authentik's own look" % (sel[len(CHALLENGE):].strip(), form, why))
+            if any(d.split(":")[0].strip() == "--pf-global--primary-color--100" for d in decls):
+                pf_primary.setdefault(sel, prelude)
+            if sel in PALETTE:
+                stray = [d for d in decls if not d.startswith("--lg-") or d.startswith("--lg-title-")]
+                if stray:
+                    problems.append("look.css's %s sets %s, which reaches every page Authentik draws: there it may "
+                                    "set the palette's --lg- properties alone, not a flow card's --lg-title-"
+                                    % (sel, stray[0].split(":")[0]))
+                theme = "light" if sel == ":root" else "dark"
+                for d in decls:
+                    prop, _, value = d.partition(":")
+                    if prop.strip() == "--lg-logo" and value.strip() != LOGOS.get(theme):
+                        problems.append("look.css's %s gives --lg-logo %s, not the %s theme's logo, %s, as look.yaml "
+                                        "names it" % (sel, value.strip(), theme, LOGOS.get(theme)))
+            elif sel.startswith(":host(ak-flow-card)"):
+                stray = [d for d in decls if not re.fullmatch(r"[-a-z]+\s*:\s*var\(--lg-title-[a-z-]+\s*,.+\)", d)]
+                if stray:
+                    problems.append("look.css restyles every flow card, the user settings' too, by %s: there each "
+                                    "value must be var(--lg-title-..., Authentik's own)" % stray[0].split(":")[0])
+            elif not scoped(sel):
+                problems.append("look.css styles %s, which is neither a flow's own nor the user interface's: "
+                                "the admin interface would wear it" % sel[:80])
+
+try:
+    check(block(True))
+except ValueError as exc:
+    problems.append("look.css cannot be read as CSS: %s" % exc)
+# PatternFly's blue, which every component inherits from the root, is the
+# palette's on a flow's page and in the user interface, light and dark. A
+# flow's spinner has no other way to it.
+for root in ("ak-flow-executor", "ak-interface-user"):
+    for theme, sel in (("light", root), ("dark", 'html[data-theme="dark"] ' + root)):
+        if sel not in pf_primary:
+            problems.append("look.css gives %s no --pf-global--primary-color--100 for the %s theme, so PatternFly's "
+                            "blue stays on what Authentik draws there in its own colours%s"
+                            % (root, theme, ", as on the spinner a flow's page turns while it loads"
+                               if root == "ak-flow-executor" else ""))
+print("\n".join("FAIL " + p for p in problems) or "OK")
+LOOKPY
+)" || [[ "${look}" != OK && "${look}" != FAIL* ]]; then
+    bad "the look check did not run to completion: unverified, not passed:"
+    printf '%s\n' "${look}" | sed 's/^/      /' | head -n 20
+  elif [[ "${look}" == OK ]]; then
+    pass "Authentik's look styles a flow's pages and the user interface alone, each second factor's form as its stage and PatternFly's blue in the palette's violet, names no address but the logo's own, survives the head's escaping and serves only its own drawings, and every application the library shows wears an icon"
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "look: ${line#FAIL }"
+    done <<<"${look}"
+  fi
+else
+  note "PyYAML absent: Authentik's look NOT verified"
 fi
 
 # ---------------------------------------------------------------------------
@@ -5863,8 +6329,16 @@ if oidc.get("redirect_uris") != ["strict https://media.%s/sso/OID/redirect/authe
                     % (oidc.get("redirect_uris"), domain))
 if "media.%s" % domain not in waiting and not any("Host(`media.%s`)" % domain in rule for rule, _ in routers.values()):
     problems.append("no router answers for media.%s, where Jellyfin's sign-in returns" % domain)
-if "group:%s" % enrol["group"] not in oidc.get("bindings", []):
-    problems.append("an invitation puts people in %s, which Jellyfin's application does not admit" % enrol["group"])
+# An invitation that names no group, as one made in Authentik's own pages,
+# gets the invitation policy's default: groups Jellyfin admits, and the
+# blueprints mark, or the policy refuses every such invitation.
+for group in enrol["default_groups"]:
+    if "group:%s" % group not in oidc.get("bindings", []):
+        problems.append("an invitation that names no group puts people in %s, which Jellyfin's application does "
+                        "not admit" % group)
+    if group not in enrol["invitable"]:
+        problems.append("an invitation that names no group puts people in %s, which no blueprint marks "
+                        "gateway_invitable, so the invitation policy refuses every such invitation" % group)
 
 # Homarr builds its redirect URI from the host it is asked on, and gives an
 # account a board by the groups its client admits, by name: only a group
@@ -6023,6 +6497,59 @@ for method, path, refused in (
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
                         % (what, winner[0]))
+
+# Authentik's API for what runs code inside it, or names a script for its
+# pages, as its security hardening guide lists it: a write to any of it must
+# be taken on auth.${DOMAIN} by a router on noop@internal, in any case and
+# however a slash is written. Traefik v3.8.0 routes a path with every escape
+# decoded but a reserved character's written in capitals, %2F among them
+# (pkg/muxer/http/mux.go), and Authentik hands the path on for Django to
+# decode the rest. Reads of the same, the rest of the API, the sign-in and
+# the pages must reach Authentik, its uploads authentik-files and the admin
+# interface's page alone authentik-admin.
+RESERVED = {"%3A", "%2F", "%3F", "%23", "%5B", "%5D", "%40", "%21", "%24", "%26", "%27", "%28", "%29", "%2A",
+            "%2B", "%2C", "%3B", "%3D", "%25"}
+
+
+def routed(path):
+    return re.sub(r"%[0-9A-Fa-f]{2}",
+                  lambda m: m.group(0) if m.group(0) in RESERVED else chr(int(m.group(0)[1:], 16)), path)
+
+
+auth_host = "auth.%s" % domain
+for method, path, want in (
+        ("POST", "/api/v3/policies/expression/", None), ("PUT", "/api/v3/policies/expression/0/", None),
+        ("PATCH", "/api/v3/propertymappings/provider/scope/0/", None),
+        ("DELETE", "/api/v3/propertymappings/all/0/", None), ("POST", "/api/v3/propertymappings/all/0/test/", None),
+        ("POST", "/api/v3/stages/prompt/prompts/", None), ("POST", "/api/v3/managed/blueprints/", None),
+        ("POST", "/api/v3/managed/blueprints/import/", None), ("POST", "/api/v3/managed/blueprints/0/apply/", None),
+        ("POST", "/api/v3/stages/captcha/", None), ("POST", "/API/V3/Policies/Expression/", None),
+        ("POST", "/api/v3/policies%2Fexpression/", None), ("POST", "/api%2fv3%2fmanaged%2fblueprints/", None),
+        ("POST", "/api/v3/%70olicies/expression/", None), ("post", "/api/v3/stages/captcha/", None),
+        ("GET", "/api/v3/policies/expression/", "authentik"), ("HEAD", "/api/v3/managed/blueprints/", "authentik"),
+        ("OPTIONS", "/api/v3/propertymappings/all/", "authentik"),
+        ("POST", "/api/v3/stages/prompt/stages/", "authentik"), ("POST", "/api/v3/policies/all/0/test/", "authentik"),
+        ("POST", "/api/v3/flows/executor/default-authentication-flow/", "authentik"),
+        ("GET", "/if/flow/default-authentication-flow/", "authentik"), ("GET", "/if/user/", "authentik"),
+        ("GET", "/if/admin/", "authentik-admin"),
+        ("GET", "/files/media/public/household.png", "authentik-files")):
+    what = "%s %s on %s" % (method, path, auth_host)
+    winner, why = taken({"host": auth_host, "path": routed(path), "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if want is None else "taken by " + want, why))
+    elif want is None and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: a write there changes what runs "
+                        "inside Authentik, which a blueprint on disk alone may" % (what, winner[0]))
+    elif want is not None and winner[0] != want:
+        problems.append("%s reaches router %s, not %s: %s" % (what, winner[0], want, (
+            "Authentik's uploads would be answered under authentik-csp, which lets inline script run, in place of "
+            "Authentik's own sandbox" if want == "authentik-files" else
+            "the admin interface's help panels would be refused the script they build from their text, and stay "
+            "blank" if want == "authentik-admin" else
+            "it would be answered under authentik-csp-admin, which lets script be built from a string, beyond the "
+            "admin interface's page" if winner[0] == "authentik-admin" else
+            "Authentik's own pages, sign-in and reads are refused with it")))
 
 # Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
 # the stack's own network, and Traefik answers each itself, in any case, as
@@ -6384,11 +6911,38 @@ def ancestors(group, seen=()):
 
 
 # Binding gateway-admins itself to Jellyfin, so administrators can use it, is
-# no harm. An invitation that lands a stranger in it is.
-if enrol["group"] == "gateway-admins":
-    problems.append("an invitation puts people in gateway-admins itself, so each of them passes every chain-admin "
-                    "binding")
-household = {enrol["group"]} | {b.split(":", 1)[1] for b in oidc.get("bindings", []) if b.startswith("group:")}
+# no harm. An invitation that lands a stranger in it is. The groups an
+# invitation lands in are those it names, judged as it is opened and again as
+# the account is written by one policy, which refuses the administrators',
+# the couple's and superuser groups and any beneath them, whatever the marks
+# say (enrollment.yaml). So the write gives no group of its own, the policy
+# keeps those words, and no blueprint marks or defaults to such a group.
+landing = set(enrol["invitable"]) | set(enrol["default_groups"]) | ({enrol["group"]} - {None})
+if enrol["group"] is not None:
+    problems.append("household-enrollment's write puts every new account in %s, whatever its invitation names"
+                    % enrol["group"])
+for word in ("gateway-admins", "jellyfin-admins", "personal", "is_superuser"):
+    if word not in enrol["refuses"]:
+        problems.append("household-enrollment-invited's code no longer names %s among what it refuses, so a link "
+                        "could name it" % word)
+write_gate = next((v for k, v in enrol["gates"].items() if k != "flow" and k.split(" ", 1)[1] == enrol["write_stage"]),
+                  [])
+if not any(p.split(" sha256:")[0] == "household-enrollment-invited" for p in enrol["gates"].get("flow", [])) or \
+        not any(p.split(" sha256:")[0] == "household-enrollment-invited" for p in write_gate) or \
+        enrol["write_flags"] != [False, True]:
+    problems.append("household-enrollment-invited is not bound both to the flow and to its write, judged as the write "
+                    "is reached, so an account's groups are not the ones its invitation names and was judged by")
+for group in sorted(landing & {"gateway-admins", "jellyfin-admins", "personal"}):
+    problems.append("an invitation may put people in %s itself: the blueprints mark it, default to it or write "
+                    "every account into it" % group)
+for group in sorted(landing):
+    above = ancestors(group) | {group}
+    if above & set(declared["superuser_groups"]):
+        problems.append("an invitation may put people in %s, which is or sits beneath a superuser group" % group)
+    if "jellyfin-admins" in above - {group}:
+        problems.append("an invitation may put people in %s, which sits beneath jellyfin-admins: each of its members "
+                        "passes every binding on jellyfin-admins" % group)
+household = landing | {b.split(":", 1)[1] for b in oidc.get("bindings", []) if b.startswith("group:")}
 for group in sorted(household):
     if "gateway-admins" in ancestors(group):
         problems.append("%s, where invitations put people or which Jellyfin admits, inherits gateway-admins: each "
@@ -6401,8 +6955,6 @@ for group in sorted(household):
 # would pass every chain-personal binding and each of the couple's clients.
 if "personal" not in declared["groups"]:
     problems.append("access.yaml declares no group personal, which every chain-personal application admits alone")
-if enrol["group"] == "personal":
-    problems.append("an invitation puts people in personal, so each of them passes every chain-personal binding")
 for parent in sorted(ancestors("personal")):
     problems.append("personal sits under %s, so each of the couple passes every binding on %s" % (parent, parent))
 for group in sorted(g for g in declared["parents"] if g != "personal" and "personal" in ancestors(g)):
@@ -6485,9 +7037,9 @@ server = services.get("authentik-server", {}).get("environment") or {}
 secrets = sorted({"JELLYFIN_OIDC_CLIENT_SECRET", "HOMARR_OIDC_CLIENT_SECRET"} |
                  {c["secret_env"] for c in list(declared["oidc"].values()) +
                   list((declared.get("unapplied") or {}).values()) if c.get("secret_env")})
-# Sign in with Google's and with Apple's values, which sources.yaml reads.
+# Sign in with Google's, Apple's and GitHub's values, which sources.yaml reads.
 providers = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "APPLE_SERVICES_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID",
-             "APPLE_PRIVATE_KEY"]
+             "APPLE_PRIVATE_KEY", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]
 for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secrets + providers]:
     if not str(worker.get(key, "")).startswith("${%s" % source):
         problems.append("authentik-worker's %s is not ${%s}, which is what the blueprints are checked against here"
@@ -6495,6 +7047,62 @@ for key, source in [("GATEWAY_DOMAIN", "DOMAIN")] + [(key, key) for key in secre
 for key in secrets + providers + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
     if key in server:
         problems.append("authentik-server is given %s, which only the worker reads" % key)
+
+# What Authentik's security hardening guide asked of the sign-in, as the
+# blueprints declare it. A device whose sign-ins keep failing is turned away
+# by a stage the reputation policy alone gates, ahead of upstream's
+# identification stage at 10 (flow-default-authentication-flow.yaml at
+# 2026.8.7), and judged as the device reaches it: Authentik keeps one plan
+# for every visitor not yet signed in (authentik/flows/planner.py), so a
+# stage judged in the plan would turn away all of them or none.
+rep = declared.get("reputation")
+gated = sorted(k for k, v in declared["login"]["own_gates"].items() if rep and v == [rep["name"]])
+if not rep or not rep["check_ip"] or rep["threshold"] >= 0:
+    problems.append("no reputation policy scores the address a sign-in fails from, so a device that keeps guessing "
+                    "is never turned away (require-mfa.yaml)")
+elif not gated:
+    problems.append("no stage of the sign-in flow is gated by %s alone, so a device that keeps guessing is never "
+                    "turned away (require-mfa.yaml)" % rep["name"])
+for key in gated:
+    order, stage = key.split(" ", 1)
+    if int(order) >= 10:
+        problems.append("%s is bound at %s, not ahead of the identification stage at 10, so a device it turns away "
+                        "may still try passwords" % (stage, order))
+    if declared["login"]["own_flags"].get(key) != [False, True]:
+        problems.append("%s is not judged as each device reaches it: Authentik keeps one plan for every visitor not "
+                        "yet signed in, so it would turn away all of them or none" % stage)
+if declared.get("identification") != {"show_matched_user": False, "pretend_user_exists": True}:
+    problems.append("the sign-in page shows the account a name matched, or stops at a name that matches no one, so "
+                    "it tells anyone who reaches auth.%s which names have accounts (require-mfa.yaml)" % domain)
+pw = declared.get("password")
+if not pw or not pw["hibp"] or pw["allowed"]:
+    problems.append("the policy a chosen password is held to accepts one found in a breach (enrollment.yaml)")
+told = {}
+for rule in (declared.get("alerts") or {}).values():
+    if rule["group"] == "gateway-admins":
+        for action in rule["actions"]:
+            told.setdefault(action, []).extend(rule["transports"])
+for action in ("login_failed", "suspicious_request", "configuration_error", "configuration_warning",
+               "policy_exception", "property_mapping_exception"):
+    if not told.get(action):
+        problems.append("no alert tells gateway-admins of %s (alerts.yaml)" % action)
+for name, rule in sorted((declared.get("alerts") or {}).items()):
+    for transport in rule["transports"]:
+        if not transport.endswith(" local"):
+            problems.append("%s sends by %s, outside Authentik, where the names and addresses its events carry are "
+                            "not meant to go (alerts.yaml)" % (name, transport))
+# How long a failure counts against its device, which require-mfa.yaml's
+# message tells a device it turns away: within the hour.
+for name, env in (("authentik-server", server), ("authentik-worker", worker)):
+    if str(env.get("AUTHENTIK_REPUTATION__EXPIRY", "")) != "3600":
+        problems.append("%s keeps a failed sign-in against its device for %s seconds, not 3600, and require-mfa.yaml "
+                        "tells a device it turns away that it can try again within the hour"
+                        % (name, env.get("AUTHENTIK_REPUTATION__EXPIRY") or "Authentik's default of 86400"))
+hardening_said = ("Authentik turns away a device after %d failed sign-ins in an hour, its sign-in page tells no one "
+                  "which names have accounts, a chosen password found in a breach is refused, and gateway-admins are "
+                  "told of failed sign-ins and suspicious requests. At auth.%s Traefik refuses every write to what "
+                  "runs code inside Authentik, however its path is written, and answers Authentik's uploads under "
+                  "Authentik's own policy" % (-rep["threshold"] if rep else 0, domain))
 
 if homarr_host in waiting:
     homarr_said = "Homarr's client admits by group alone, its route waiting for the media VM"
@@ -6513,13 +7121,15 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "%d on chain-admin admit gateway-admins alone and share no host with a looser route but Authentik's outpost "
       "prefix. The %d on chain-personal admit the personal group alone, as the %d OpenID clients returning there do, "
       "and nothing else forwards to the personal VM but chain-admin. The personal group is no invitation's, sits under "
-      "no group and holds none. Invitations lead to Jellyfin, outside gateway-admins, through a second factor. "
-      "%s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
+      "no group and holds none. Invitations name only marked groups, %s by default, which Jellyfin admits, outside "
+      "gateway-admins, jellyfin-admins and personal, through a second factor. "
+      "%s. %s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
       "links each reaching a route from %s, and each status asking what that route's monitor asks, or with none "
       "its backend%s"
-      % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients, homarr_said,
-         recovery_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
-         "; %d providers wait for the routes of a VM or Proxmox host whose address is not set yet"
+      % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients,
+         " and ".join(enrol["default_groups"]) or "none", homarr_said,
+         recovery_said, hardening_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
+         ". Providers waiting for the routes of a VM or Proxmox host whose address is not set yet: %d"
          % waiting_providers if waiting_providers else ""))
 ACCESSPY
 )" || access_rc=$?
@@ -7282,13 +7892,13 @@ else
   for want in error:1 nodone:1 version:1 good:0; do
     timeout 30 "./${SYNCSH}" --check-log "${logs}/${want%%:*}.log" </dev/null >/dev/null 2>&1
     got=$?
-    [[ "${got}" == "${want##*:}" ]] || verdicts+="${want%%:*} log exited ${got}, expected ${want##*:}; "
+    [[ "${got}" == "${want##*:}" ]] || verdicts+="${want%%:*} log exited ${got}, expected ${want##*:}. "
   done
   if [[ -z "${verdicts}" ]]; then
     pass "standby-sync.sh fails an ERROR line, a missing 'Sync done' and a version mismatch, and passes a clean run"
   else
     bad "standby-sync.sh --check-log misjudges a sync log, so its unit cannot be trusted to fail:"
-    printf '      %s\n' "${verdicts%; }"
+    printf '      %s\n' "${verdicts% }"
   fi
 fi
 
@@ -7522,7 +8132,7 @@ fi
 # Traefik parses them, not the way Python is willing to.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
-  if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" \
+  if ! chains="$(LAN_SUBNET="${LAN_SUBNET}" PROXMOX_HOST="${PROXMOX_HOST}" DOMAIN="${DOMAIN}" \
                  WG_SUBNET="${WG_SUBNET:-}" WG_ADMIN_SUBNET="${WG_ADMIN_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
                  env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${TRAEFIK_MODEL}" <<'CHAINPY'
 import ipaddress, json, os, re, sys
@@ -7660,6 +8270,84 @@ if fonts.get("contentsecuritypolicy") != "font-src 'self' data:":
 if "rate-limit" in chain("chain-identity"):
     out.append("FAIL chain-identity carries rate-limit, which answers part of Authentik's sign-in page's first load "
                "429, so the page never draws")
+
+# authentik-csp is the policy Authentik's pages are answered under, which
+# Authentik leaves to the proxy (its security hardening guide). It holds what
+# bounds a page something was injected into: frames from nowhere, since a
+# browser that reads frame-ancestors ignores security-headers' DENY, no
+# plugin, no base but the page's own, connections to Authentik alone,
+# images from Authentik and data: alone, since an image's address carries
+# whatever an injected page puts in it, and script from Authentik and one
+# file of one host, never a host by wildcard or scheme, or a path ending in a
+# slash, which names every file below it.
+# Authentik's uploads keep the stricter policy Authentik gives them, which
+# Traefik would set this one over, so authentik-files carries none.
+def policy_of(name):
+    headers = {str(k).lower(): v for k, v in ((mw.get(name) or {}).get("headers") or {}).items()}
+    return str(headers.get("contentsecuritypolicy") or "")
+
+
+csp = {}
+for part in policy_of("authentik-csp").split(";"):
+    if part.split():
+        csp.setdefault(part.split()[0].lower(), part.split()[1:])
+if "authentik-csp" not in chain("chain-identity"):
+    out.append("FAIL chain-identity does not carry authentik-csp, so Authentik's pages are answered under no content "
+               "security policy")
+for directive, want, why in (
+        ("default-src", "'self'", "what no other directive names would load from elsewhere"),
+        ("object-src", "'none'", "a plugin could load"),
+        ("base-uri", "'self'", "an injected base could send the page's relative links elsewhere"),
+        ("frame-ancestors", "'none'", "a browser that reads it ignores security-headers' DENY")):
+    if csp.get(directive) != [want]:
+        out.append("FAIL authentik-csp's %s is %s, not %s, and %s"
+                   % (directive, " ".join(csp.get(directive) or ["unset"]), want, why))
+for source in csp.get("script-src", []):
+    if source not in ("'self'", "'unsafe-inline'") and not re.fullmatch(r"https://[a-z0-9.-]+/[^*\s]*[^/*\s]", source):
+        out.append("FAIL authentik-csp's script-src allows %s, beyond Authentik itself and one file of one host"
+                   % source)
+for source in csp.get("connect-src", []):
+    if source not in ("'self'", "wss://auth.%s" % os.environ.get("DOMAIN", "")):
+        out.append("FAIL authentik-csp lets Authentik's pages connect to %s, beyond Authentik itself" % source)
+for source in csp.get("img-src", []):
+    if source not in ("'self'", "data:"):
+        out.append("FAIL authentik-csp lets Authentik's pages load images from %s, beyond Authentik itself and data:, "
+                   "and an image's address carries whatever an injected page puts in it" % source)
+
+# authentik-csp-admin is the admin interface's page's: authentik-csp's,
+# directive for directive, with script built from a string, which its help
+# panels need (ak-mdx), and without Apple's script, which no admin page loads.
+# chain-identity-admin is chain-identity's composition with it in
+# authentik-csp's place, so the page answers whom the sign-in answers, and
+# under no looser policy than this. Which paths it takes is the route walk's.
+admin_csp = {}
+for part in policy_of("authentik-csp-admin").split(";"):
+    if part.split():
+        admin_csp.setdefault(part.split()[0].lower(), part.split()[1:])
+if admin_csp != dict(csp, **{"script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"]}):
+    out.append("FAIL authentik-csp-admin is not authentik-csp with script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+               "alone, so the admin interface's page is answered under a policy no check here bounds")
+identity_admin, want_admin = chain("chain-identity-admin"), ["authentik-csp-admin" if m == "authentik-csp" else m
+                                                             for m in chain("chain-identity")]
+if identity_admin != want_admin:
+    out.append("FAIL chain-identity-admin is %s, not chain-identity's composition with authentik-csp-admin in "
+               "authentik-csp's place (%s): the admin interface's page would answer callers, or under rules, the "
+               "sign-in does not" % (", ".join(identity_admin) or "missing", ", ".join(want_admin)))
+files = (model.get("routers") or {}).get("authentik-files@file")
+held, todo = [], [str(m).split("@")[0] for m in (files or {}).get("middlewares") or []]
+while todo:
+    name = todo.pop(0)
+    held.append(name)
+    todo[:0] = chain(name)
+if not files:
+    out.append("FAIL no authentik-files router answers Authentik's uploads, so authentik-csp, which lets inline "
+               "script run, replaces the sandbox Authentik gives them")
+elif [m for m in held if policy_of(m)]:
+    out.append("FAIL authentik-files carries %s, whose policy Traefik sets over the stricter one Authentik gives its "
+               "uploads" % " and ".join(m for m in held if policy_of(m)))
+elif "lan-only" not in held:
+    out.append("FAIL authentik-files does not carry lan-only, so Authentik's uploads answer callers no other route "
+               "of Authentik's does")
 
 lan = ipaddress.ip_network(os.environ["LAN_SUBNET"])
 
@@ -7803,6 +8491,7 @@ CHAINPY
     pass "chain-admin is narrower than chain-internal, and not vacuously so. chain-household admits lan-only's range through forward auth, with no rate limit, and chain-personal is its composition"
     pass "the recovery tools are on chain-recovery, the LAN alone. Peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
     pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
+    pass "authentik-csp bounds Authentik's pages: no frame, plugin or other base, connections to Authentik alone, images from Authentik and data: alone, and script from Authentik and Apple's one file. The admin interface's page alone may build script from a string, for its help panels, and loads no script but Authentik's. Authentik's uploads keep Authentik's own sandbox, through a route on lan-only"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue
@@ -7850,7 +8539,7 @@ out, seen = [], 0
 
 
 def asked(tls):
-    """The (main, sans) pairs a router orders, in its order; None when the
+    """The (main, sans) pairs a router orders, in its order. None when the
     block has a shape this does not read, which counts as a failure."""
     domains = tls.get("domains")
     if domains in (None, "", [], {}):
@@ -8058,6 +8747,19 @@ for name, s in sorted(services.items()):
             problems.append("%s's extra_hosts give %s %s, not the address %s fixes on a network the two share (%s)"
                             % (name, host, ip, host, ", ".join(sorted(filter(None, (fixed(host, k) for k in shared))))
                                or "it fixes none"))
+# Authentik believes X-Forwarded-For from these peers alone, by its leftmost
+# address, which it then logs, scores for reputation and judges policies by.
+# So the list is loopback and Traefik's fixed address on each network the two
+# share: a range would let any container in it name the client.
+if "authentik-server" in services and "traefik" in services:
+    raw = str((services["authentik-server"].get("environment") or {}).get("AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS") or "")
+    both = [k for k in (services["authentik-server"].get("networks") or {})
+            if k in (services["traefik"].get("networks") or {})]
+    want = {"127.0.0.0/8", "::1/128"} | {"%s/32" % fixed("traefik", k) for k in both if fixed("traefik", k)}
+    if {c.strip() for c in raw.split(",") if c.strip()} != want:
+        problems.append("authentik-server's AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS is %s, not %s: wider, any container "
+                        "in it names the client Authentik logs and judges, and without Traefik every sign-in is "
+                        "Traefik's" % (raw or "unset", ",".join(sorted(want))))
 # What each service dials by a service's name: in the trees config-render
 # writes for it, and in its own environment.
 TREES = {"traefik": "traefik", "homepage": "homepage", "uptime-kuma": "uptime-kuma", "vector": "vector"}
@@ -9510,9 +10212,10 @@ fi
 # ./<service>/, and each file STATIC_READS gives it. A file a service mounts
 # from config/static that the list omits reaches the running container only
 # at its next restart, as acquis.yaml, unbound.conf and both socket proxies'
-# configurations once did. A directory shows each file as it now is: the one
-# mounted, Authentik's blueprints, the worker applies as they change, and the
-# authentik step converges.
+# configurations once did. A directory shows each file as it now is: Authentik's
+# blueprints, which the worker applies as they change and the authentik step
+# converges, and the household's brand, whose files the server serves as they
+# are on disk.
 if command -v python3 >/dev/null; then
   static_missing="$(STATIC_DIR="${ROOT}/config/static" \
                     python3 - "${RENDERED}/.compose-all.json" scripts/setup.sh 2>&1 <<'STATICPY'
@@ -9526,7 +10229,7 @@ listed = set(re.findall(r'"([^"|]+)\|([^"]+)"', block.group(1))) if block else s
 if not listed:
     sys.exit(print("UNREADABLE"))
 static = os.path.realpath(os.environ["STATIC_DIR"]) + os.sep
-followed = {("authentik-worker", "authentik/blueprints")}
+followed = {("authentik-worker", "authentik/blueprints"), ("authentik-server", "authentik/brand")}
 mounted, missing = set(), []
 for name, svc in sorted(services.items()):
     for vol in svc.get("volumes") or []:

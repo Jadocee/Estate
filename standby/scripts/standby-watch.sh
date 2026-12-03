@@ -9,7 +9,7 @@
 #   - this host holds DNS_VIP: the Pi 4 is down, unhealthy or handed over.
 #     While the Pi still answers the rewrite probe at PI_LAN_IP, the line says
 #     which: a split-brain confirmed by a second ARP reply for DNS_VIP, the
-#     Pi's Unbound failing, or else its clock, a handover or VRRP not arriving;
+#     Pi's Unbound failing, or else its clock, a handover or VRRP not arriving.
 #   - keepalived is not active, is in FAULT, or has dropped a track script,
 #     so this standby could not take DNS_VIP when it had to.
 # It exits 0, and forgets when the takeover began, otherwise.

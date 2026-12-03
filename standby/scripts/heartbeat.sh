@@ -16,7 +16,7 @@
 # probe bounded and none needing the WAN:
 #   - its AdGuard answers the *.DOMAIN rewrite on STANDBY_LAN_IP:53, and its
 #     Unbound alive.gw-health behind it, asked with keepalived's probe script
-#     and names, which adguard-setup.sh keeps out of the query log;
+#     and names, which adguard-setup.sh keeps out of the query log.
 #   - keepalived is active.
 # Holding DNS_VIP is not a fault here: it is this host doing its job, and
 # standby-watch reports it. Otherwise the reasons go to HEARTBEAT_URL/fail,

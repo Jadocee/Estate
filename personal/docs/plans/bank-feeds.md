@@ -5,9 +5,9 @@ into their own budget in Actual (docs/06-household.md) with as little
 downloading as each bank allows: Up through its own API, CommBank and ANZ
 through open banking if you choose to pay for it, and otherwise by file, as now.
 Actual stays the one ledger. Firefly III was weighed on 2026-10-10 and left out
-(AGENTS.md section 5), and on 2026-10-26 you asked for the service already
-running. Section 10 lists what the two of you decide before anything is built.
-Section 11 gives the sources, read on 2026-10-26.
+(AGENTS.md section 5), and on 2026-10-26 the service already running was
+chosen. Section 10 lists what the two of you decide before anything is
+built. Section 11 gives the sources, read on 2026-10-26.
 
 **Built on 2026-10-27: the Up feed, phases 0 and 1**, with decisions 1 to 3 as
 proposed and the open ones left to `.env`. docs/06-household.md, section 11,
@@ -309,7 +309,7 @@ categories. Save the reports you use in each budget.
    and with them the splits. As tags, they choose nothing.
 4. **2Up and savers:** which accounts each of you maps, and whether 2Up, a joint
    account, stays out as docs/06-household.md, section 4, advises for a joint
-   account. **Decided on 2026-12-01, as the owner asked:** 2Up is fed once,
+   account. **Decided on 2026-12-01:** 2Up is fed once,
    into a joint budget of its own, and the money each of you moves into it
    is spending in your own budget (docs/06-household.md, section 12,
    docs/decisions.md).

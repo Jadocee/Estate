@@ -19,7 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const HEARTBEAT = 15_000;
 const STALE = 120_000;
 
-/** Raised when the lock stays held for the whole wait; main.js exits 75. */
+/** Raised when the lock stays held for the whole wait, and main.js then exits 75. */
 export class LockBusy extends Error {}
 
 /**
@@ -27,7 +27,7 @@ export class LockBusy extends Error {}
  * it until the process exits.
  * @param {string} dir the data directory
  * @param {{waitMs?: number, staleMs?: number, onWait?: (since: Date) => void}} [options]
- * @returns {Promise<() => void>} releases the lock; also run at exit
+ * @returns {Promise<() => void>} releases the lock, and is also run at exit
  * @throws {LockBusy}
  */
 export async function acquireLock(dir, { waitMs = 300_000, staleMs = STALE, onWait } = {}) {

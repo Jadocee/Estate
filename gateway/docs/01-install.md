@@ -30,7 +30,7 @@ root, and every later command as you could not read it.
 | `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy ([03-security.md](03-security.md#ssh-on-every-host)), keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for. Without one, password logins stay on and `make smoke` fails |
 | `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
 | `adguard` | yes | completes AdGuard's setup wizard from the host, with `ADGUARD_USER` and the `ADGUARD_PASSWORD` the `env` step generates, at AdGuard's own address, where nothing else reaches it, then holds the settings the gateway depends on: the upstream, the rate limit, the cache, the `*.${DOMAIN}` rewrite, filtering and rewrites on, and the household's look (`adguard-setup.sh`, and `make adguard` alone) |
-| `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients and the invitation flow (`authentik-blueprints.sh`) |
+| `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients, the invitation flow and the sign-in pages' look (`authentik-blueprints.sh`) |
 | `monitors` | yes | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
@@ -1584,6 +1584,13 @@ ahead of the code.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).
+   - PurpleCoral in Authentik's place: its name, logo and icon, a reef of its
+     corals behind every page a flow draws, the sign-in and join pages among
+     them, in the liquid glass of the dashboards, light or dark as each
+     visitor's system asks, and the user interface's library and settings in the
+     same glass, each application with its icon (docs/03-security.md,
+     Authentik's look). The admin interface stays as Authentik draws it, but for
+     the logo and the name.
    - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
      `linkding` and, while its secret is set, `nametag`, each bound to
      `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its
@@ -1594,10 +1601,13 @@ ahead of the code.
      once and expires after `DAYS`, seven unless given. Whoever opens it
      chooses a username, of lower-case letters, digits, `.`, `_` and `-` and
      unlike any existing one ignoring case, and a password, which Authentik's
-     password policy checks, or Apple or Google where `.env` sets them up
-     ([Sign in with Apple or Google](#sign-in-with-apple-or-google)), enrols
-     a second factor, and joins `jellyfin-users`. Jellyfin knows the account
-     as `sso-<username>`, so no chosen name can land on a local Jellyfin
+     password policy checks, or Apple, Google or GitHub where `.env` sets
+     them up ([Sign in with Apple, Google or
+     GitHub](#sign-in-with-apple-google-or-github)), enrols a second factor,
+     and joins the groups the link names: `jellyfin-users`, unless `GROUPS`
+     names others ([Groups by invitation](#groups-by-invitation)). Jellyfin
+     knows the account as `sso-<username>`, so no chosen name can land on a
+     local Jellyfin
      account. Name none of those `sso-` anything. Opening the link spends
      nothing: it is spent when the person sends their details, just before
      the account is written, so whoever finishes first gets the account.
@@ -1640,6 +1650,12 @@ ahead of the code.
    later needs its provider in `access.yaml` too, and `make validate` fails
    until it has one. An OpenID client made in the UI is named too, until it
    is deleted there or declared in `access.yaml`.
+   Expression policies, property mappings, prompts, blueprints and CAPTCHA
+   stages cannot be changed in the admin interface at all: Traefik refuses each
+   write, so they change in the blueprints alone (docs/03-security.md,
+   Hardening). A device whose sign-ins keep failing is turned away for up to an
+   hour, and an administrator lets it in sooner under **Customization**,
+   **Reputation scores**.
 
    An install from before the blueprints keeps `akadmin` as it is: set
    `AUTHENTIK_BOOTSTRAP_PASSWORD` to a generated value, which a database
@@ -1795,17 +1811,44 @@ ahead of the code.
    tool's own figures but that summary, which the host writes for it
    (docs/03-security.md).
 
-### Sign in with Apple or Google
+### Groups by invitation
 
-Either, both or neither. With one set up, the invitation's page offers
-**Continue with Apple** or **Continue with Google** above the username and
-password, and whoever joins that way signs in with it from then on, from the
-sign-in page's button. The invitation still decides: without one the page
-refuses, and an Apple or Google account alone admits nobody. Every sign-in
-still ends at the second factor. An account is found by the provider's own
-identifier for the person and never by a matching e-mail address, which
-would hand a member's account to whoever held that address at Apple or
-Google. `config/static/authentik/blueprints/sources.yaml` declares both from
+An invitation names the groups its account joins:
+`make invite FOR=<name> GROUPS=jellyfin-users,<another>`. Without `GROUPS`
+it is `jellyfin-users` alone, which Jellyfin and Homarr admit. A link may
+name only a group marked for it: in Authentik, under Directory, Groups, the
+group's Attributes hold `gateway_invitable: true`. The blueprints mark
+`jellyfin-users`, and a group made in Authentik is marked there by hand.
+
+Never `personal`, `gateway-admins` or `jellyfin-admins`, a group beneath one
+of them, or a group whose members are superusers, whatever its mark says.
+One policy of the flow's, `household-enrollment-invited`, refuses a link
+that names any of these, or a group that is not marked or does not exist,
+as the link is opened, and again as the account is written, when it hands
+the write the groups. `make invite` runs that same policy on the link as it
+makes it and takes the link back if refused, saying which group and why. A
+group that stops being one a link may name while someone is joining stops
+the join before the account is written: make them another link.
+
+An invitation made in Authentik's own pages, under Directory, Invitations,
+names no groups and gives `jellyfin-users`, as every link did before
+2026-12-03, unless its fixed data names them as `make invite` does:
+`{"household_groups": ["jellyfin-users"]}`. Every account still enrols a
+second factor before its first session, whatever its groups.
+
+### Sign in with Apple, Google or GitHub
+
+Any of the three, or none. With one set up, the invitation's page offers
+**Continue with Apple**, **Continue with GitHub** or **Continue with Google**
+above the username and password, and whoever joins that way signs in with it
+from then on, from the sign-in page's button. The invitation still decides:
+without one the page refuses, and an Apple, Google or GitHub account alone
+admits nobody. Every sign-in still ends at the second factor. An account is
+found by the provider's own identifier for the person, GitHub's number for
+the account rather than its login, which its holder can change, and never by
+a matching e-mail address, which would hand a member's account to whoever
+held that address at the provider.
+`config/static/authentik/blueprints/sources.yaml` declares all three from
 `.env`, and applies each only while all of its values are set.
 
 **Google**, in Google Cloud's console, in a project of the household's own,
@@ -1839,6 +1882,23 @@ Identifiers and Profiles:
    lines joined into one, as `.env` holds one line a value:
    `grep -v -- ----- AuthKey_<key ID>.p8 | tr -d '\n'` prints it.
 
+**GitHub**, under the account's Settings, or an organisation's, then
+Developer settings, OAuth Apps, New OAuth App:
+
+1. The application's name, as the household knows it, and its homepage,
+   `https://auth.<domain>/`, which GitHub only shows. Its one authorization
+   callback URL is `https://auth.<domain>/source/oauth/callback/github/`.
+   Leave Enable Device Flow off.
+2. Register it, then Generate a new client secret, which GitHub shows once.
+3. Its Client ID goes in `GITHUB_CLIENT_ID` and the secret in
+   `GITHUB_CLIENT_SECRET`.
+
+An OAuth App, not a GitHub App: a GitHub App asks for permissions where
+Authentik asks for scopes, and `make validate` refuses its client ID, which
+begins `Iv`. GitHub asks the person once to let the app read their profile
+and e-mail addresses (`read:user` and `user:email`), and Authentik proves to
+GitHub that the answer is to the sign-in it started, by PKCE.
+
 Then `make reload`. `make validate` holds each value to the form its provider
 gives it, Apple's key to a P-256 private key as every key for Sign in with
 Apple is, and refuses a provider with some of its values set and not all,
@@ -1846,27 +1906,35 @@ which Authentik would otherwise leave off without a word. The reload restarts
 the worker with the values and applies `sources.yaml`. Authentik fetches a
 provider's published configuration and signing keys as it saves the source,
 from the worker, which is on `gw_edge` for that, so the apply needs Apple's
-and Google's sites to answer. While one does not, that apply fails, says so,
-and is made again by the next reload or `./scripts/authentik-blueprints.sh`.
-`make invite` then says the page offers them, and `make smoke` names a
-provider on in Authentik and not in `.env`, or the reverse, each day.
+and Google's sites to answer, and for GitHub
+`token.actions.githubusercontent.com`, whose keys, GitHub Actions',
+Authentik's GitHub type names. Those keys would let a provider that names the
+source for federation admit any workflow's token as a sign-in, and none does:
+`make smoke` names one that does. While a site does not answer, that apply
+fails and says so, and the next reload or `./scripts/authentik-blueprints.sh`
+makes it again. `make invite` then says the page offers them, and
+`make smoke` names a provider on in Authentik and not in `.env`, or the
+reverse, each day.
 
-Neither provider needs to reach the gateway, so `auth.<domain>` stays on the
-LAN and WireGuard. The person's browser carries the answer back: Google's in
-the address it returns to, Apple's in a form it posts there. Authentik then
-exchanges it for the person's identity itself, from the server, which is on
-`gw_edge` as before.
+No provider needs to reach the gateway, so `auth.<domain>` stays on the LAN
+and WireGuard. The person's browser carries the answer back: Google's and
+GitHub's in the address it returns to, Apple's in a form it posts there.
+Authentik then exchanges it for the person's identity itself, from the
+server, which is on `gw_edge` as before.
 
 Apple gives no name: it sends one only at the person's first sign-in to the
 Services ID, in a part of its answer Authentik 2026.8.7 does not read. The
 e-mail address it gives may be a relay at `privaterelay.appleid.com`, if the
-person chose to hide theirs. So the page asks every new member for a username
-and a name, whichever way they joined.
+person chose to hide theirs. GitHub gives its login, the profile's name where
+one is set, and the account's primary e-mail address, which `user:email`
+reads even where the profile hides it. So the page asks every new member for
+a username and a name, whichever way they joined, and suggests GitHub's login
+in lower case, or else the start of the address.
 
-A member who joined by password can link either provider later, from their
-own settings under Connected services, and then sign in either way. One who
-joined by Apple or Google has no password: their account's is empty, which
-matches nothing. To stop offering a provider, empty its values and
+A member who joined by password can link any provider later, from their own
+settings under Connected services, and then sign in either way. One who
+joined by Apple, Google or GitHub has no password: their account's is empty,
+which matches nothing. To stop offering a provider, empty its values and
 `make reload`: the reload switches it off and never deletes it, so each
 member's link to it survives, and switching it on again restores their
 sign-in, as the sandbox showed (docs/records.md, §7bf). While it is off, a
@@ -1876,5 +1944,5 @@ or to set a password under their settings' Change password, or give them one
 under Directory, Users, Set password.
 
 Each provider's sign-in has run only against a stand-in, in the sandbox. What
-Apple's and Google's own sites have still to show is a known gap
+Apple's, Google's and GitHub's own sites have still to show is a known gap
 (AGENTS.md §7.50).

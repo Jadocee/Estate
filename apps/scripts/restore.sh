@@ -98,7 +98,7 @@ for row in "${APPS_DATABASES[@]}"; do
     exit 1
   fi
 done
-echo "profiles when archived: ${archived:-none}; every database they need is there"
+echo "profiles when archived: ${archived:-none}, and every database they need is there"
 
 # The restore below gives every file to PUID:PGID, which is right only while
 # every file belonged to that account: one that did not is something a

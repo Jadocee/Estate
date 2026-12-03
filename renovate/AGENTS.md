@@ -14,8 +14,8 @@ Renovate for the whole estate, on a VM of its own on the Proxmox host: once
 a week, on Monday morning in Sydney, it reads the repository's
 `renovate.json5` and opens or refreshes a pull request into `dev` for each
 pin with a release at least three days old. It merges nothing. It replaced
-the scheduled GitHub workflow on 2026-11-19, at the owner's choice, which
-stays as a fallback started by hand (`../.github/workflows/renovate.yml`).
+the scheduled GitHub workflow on 2026-11-19, and the workflow stays as a
+fallback started by hand (`../.github/workflows/renovate.yml`).
 
 What makes the VM worth its memory is what it holds: a token that pushes to
 the branch every host deploys. So nothing else runs here, nothing reaches
@@ -42,7 +42,7 @@ reaches the resolvers and HTTPS on the internet, and nothing at home.
 - [x] A daily smoke test of four things: the token (accepted, allowed to push
       and not about to expire), both firewalls against controls, the timers,
       and the last run
-- [ ] A run against GitHub with the owner's token (section 7, item 1)
+- [ ] A run against GitHub with the operator's token (section 7, item 1)
 - [ ] Its memory measured on such a run (section 7, item 2)
 
 ---
@@ -129,6 +129,13 @@ after a changed `.env` or checkout.
    `tools/host-baseline.sh`, setup's first step `tools/host-packages.sh`,
    and `renovate-health.timer` `tools/host-health.sh`. `smoke.sh` reads all
    three.
+9. **A move waits three days, names a digest and waits for a person**:
+   `renovate.json5` sets `minimumReleaseAge` at its top, no rule waits less
+   than three days, it extends `docker:pinDigests` and
+   `helpers:pinGitHubActionDigests`, and nothing in it merges by itself.
+   `validate.sh` fails each, and any setting of Renovate's in
+   `compose.yaml` beyond those it holds, as `RENOVATE_EXPOSE_ALL_ENV` would
+   hand the token to the commands a move runs.
 
 ---
 
@@ -141,7 +148,7 @@ after a changed `.env` or checkout.
   files, as every VM's is.
 - **The workflow.** `../.github/workflows/renovate.yml` runs the same
   `run.sh` on GitHub's runner, by hand, with `RENOVATE_TOKEN` from the
-  repository's secrets, which the owner sets there too if they want the
+  repository's secrets, which the operator sets there too if they want the
   fallback to work.
 - **The gateway** routes nothing here: this VM serves nothing. It is in the
   gateway's lists of VMs all the same, by `VM_RENOVATE_HOST`, the same in

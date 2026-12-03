@@ -251,7 +251,7 @@ def lead_str(t):
 
 
 def lead(t):
-    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    """The leading dotted version of a tag, v-prefix ignored. None for a bare
     integer or a date stamp, which cannot be told apart from a build number."""
     m = lead_str(t)
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None
@@ -308,7 +308,7 @@ def settle(cands, date):
     """With --min-age, the newest of cands, which run newest first, published
     MIN_AGE days ago or more: ("update", it, its date). When none of the first
     ten is, ("waiting", the newest, its date). date(c) gives the publication
-    date, or None for a candidate that is no release; one that cannot be read
+    date, or None for a candidate that is no release. One that cannot be read
     ends the walk, as the pin cannot then be judged."""
     first = None
     for c in cands[:10]:

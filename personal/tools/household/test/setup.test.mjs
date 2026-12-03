@@ -210,7 +210,7 @@ async function identity(mode, extra = {}) {
 const contained = ['--user', `${process.getuid()}:${process.getgid()}`, '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL',
   '--security-opt', 'no-new-privileges:true', '--init'];
 
-/** Runs the job; resolves to its exit code and everything it printed. */
+/** Runs the job and resolves to its exit code and everything it printed. */
 function job(args, extra = {}) {
   const vars = { ...env, ...extra };
   if (!IMAGE) return run(process.execPath, [MAIN, ...args], { ...process.env, ...vars });

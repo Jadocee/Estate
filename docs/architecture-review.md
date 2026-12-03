@@ -1,6 +1,6 @@
 # Architecture review: the five repositories, and the design to grow into
 
-The owner asked on 2026-11-06 for the architecture to be audited, and for how
+On 2026-11-06, the request was for the architecture to be audited, and for how
 it can be improved and what the ideal architecture is to be recorded. This
 page is that record. It covers all five repositories as they stood on
 2026-11-06, after that day's pin moves: this one, the standby
@@ -8,11 +8,11 @@ page is that record. It covers all five repositories as they stood on
 personal/). It was written from their Compose stacks, scripts,
 READMEs, AGENTS.md files and the runs of 2026-11-06 (§7w), not from memory,
 and it changes nothing by itself: each improvement below is a proposal, and
-§6 lists what is the owner's to decide.
+§6 lists what is the operator's to decide.
 
-**Resolved the same day.** The owner decided §6's questions on 2026-11-06,
+**Resolved the same day.** §6's questions were decided on 2026-11-06,
 and every finding was then worked: §8 records what each became, the commit
-that did it, and what is left that only the owner can do. The page above it
+that did it, and what is left that only the operator can do. The page above it
 stands as the review was written.
 
 The short answers:
@@ -285,7 +285,7 @@ it, how the hosts themselves are kept, and how recovery is proved.
 ```mermaid
 flowchart LR
   R["Renovate:<br/>one PR per pin,<br/>digest and notes"] --> CI
-  O["Owner or agent:<br/>changes"] --> CI
+  O["Operator or agent:<br/>changes"] --> CI
   subgraph CI["CI on every pull request"]
     L["ShellCheck,<br/>validate.sh<br/>against fixtures"] --> B["build<br/>local images"]
     B --> T["tests/: converge<br/>from empty and<br/>over the last release"]
@@ -330,7 +330,7 @@ Its properties, beyond today's:
 **One repository or five.** Five mirror the hosts and keep each checkout
 small, which suits per-host deploys. One would make F9's changes atomic and
 need one CI. The contract file and shared library of F9 give most of the
-benefit without moving any history, so keep five unless the owner prefers
+benefit without moving any history, so keep five unless the operator prefers
 fewer pull requests.
 
 ## 5. The path
@@ -340,9 +340,9 @@ fewer pull requests.
 | 1. Close the largest risks | F1: `backup-push.sh` for media. F2: the host baseline in each `host-prep.sh` and its check in `smoke.sh`. The Proxmox page. F3, first step: a workflow per repository running ShellCheck and `validate.sh` against committed fixtures | an off-site media archive restored in a drill. `make smoke` showing key-only SSH and security updates on every host. CI green on a pull request and red on a planted error | days |
 | 2. Make moves cheap | F4: digest pins, held by `validate.sh` and watched by `check-tags.sh`. Renovate, grouped per repository. F3, second step: this round's runs kept as `tests/` and run in CI. F7: the citation check | a Renovate pull request proved by CI without hands | weeks |
 | 3. Build once | F4: images built, signed and pushed by CI. `build:` gone from the stacks. F7: briefings split from records. F9: the contract file and shared library. F10: thresholds | a host updated with no outbound access but the registry | a month or two |
-| 4. Recover faster | F5: vzdump to the NAS and a quarterly VM restore. F6: a cold spare Pi and a timed restore | the times written into docs/01-install.md and media/ docs/01-proxmox.md | when the owner chooses |
+| 4. Recover faster | F5: vzdump to the NAS and a quarterly VM restore. F6: a cold spare Pi and a timed restore | the times written into docs/01-install.md and media/ docs/01-proxmox.md | when the operator chooses |
 
-## 6. For the owner to decide
+## 6. For the operator to decide
 
 - Renovate as GitHub's hosted app, or run from a scheduled workflow.
   **Decided: a scheduled workflow**, from Renovate's own image, pinned by
@@ -361,8 +361,8 @@ fewer pull requests.
   workflow, with the token set. On a host, a small VM of its own. **Decided: a
   VM of its own** (`renovate/`), its run a systemd timer at Monday 04:47 in
   Sydney, the token in its `.env`, and the workflow **kept, by hand alone**, as
-  its fallback (the owner's, the same day, renovate/docs/decisions.md). The
-  token is still the owner's to make, for either.
+  its fallback (the same day, renovate/docs/decisions.md). The
+  token is still the operator's to make, for either.
 - A private registry, or public images (they hold no secrets, but show what
   the household runs). **Decided: private**, this repository's packages on
   GHCR (§8, F4).
@@ -383,11 +383,11 @@ host's disks were not read. Its counts are the repositories' on 2026-11-06.
 
 ## 8. What each finding became, 2026-11-06
 
-Each row names the commit that did the work on the branch
-`ccr-0a55d086-0foxzm`, and what it ran. The last column is what only the
-owner can do. A finding is closed when that column is empty.
+Each row names the commit that did the work on the branch `ccr-0a55d086-0foxzm`,
+and what it ran. The last column is what only the operator can do. A finding is
+closed when that column is empty.
 
-| | Resolution | Commits | Left to the owner |
+| | Resolution | Commits | Left to the operator |
 |---|---|---|---|
 | F1 | The media VM's `backup-push.sh`, ported unchanged in design: each new archive encrypted and copied off with `rclone copyto`, a key that can delete refused, at 04:15 after the personal VM's push. On all four hosts that push, the newest copy read back twice a month, every byte, against the size and SHA-256 its marker recorded (`tools/offbox-verify.sh`). Twice a month, not monthly: Uptime Kuma 2.5.9 holds a monitor's wait in one `setTimeout`, which Node runs at once past 24.8 days, and the gateway's `validate.sh` now refuses such a monitor. That reason proved wrong on 2026-12-02: Kuma has waited with `unlimited-timeout`'s `setTimeout` since 2.5.0, so the schedule stays, for a copy gone bad to show within a fortnight, and `validate.sh` no longer refuses such a monitor (the gateway's records §7ba). The smoke tests fail an archive or a copy too old | `13e1a0c`, `2cc6dcc` | Set `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` on each host, with the scoped keys each page gives. Decrypt and drill one copy, with the private key, where it is kept |
 | F2 | `tools/host-baseline.sh` from each `host-prep.sh`: unattended-upgrades on Debian's security suite and point updates, and the Raspberry Pi archive on the Pi and the Zero, with a reboot at `HOST_REBOOT_TIME`. Its sshd drop-in allows no passwords, no keyboard-interactive logins and no root, and is written only while an account that can sudo holds a key sshd would accept. Each `smoke.sh` reads `--check`: `sshd -T`, the upgrades' last run, a reboot left waiting. The Proxmox host's own steps are in gateway/docs/08-proxmox.md, section 6 | `35d71bc`, `213f6e6`, `bcf2854` | Put your public key in `ADMIN_SSH_KEYS` in each host's `.env` before its next host step, which installs it. Choose the Pi's `HOST_REBOOT_TIME`, and follow the Proxmox steps |

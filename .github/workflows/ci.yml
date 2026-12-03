@@ -1,7 +1,7 @@
 # Each pull request into main: ShellCheck over every script, the estate's own
 # checks, and each directory's validate.sh against tests/fixtures, on the
 # merge of the request into main. Nothing else starts it, since Actions
-# minutes are counted (2026-11-17, the owner's, AGENTS.md §6): a pull request
+# minutes are counted (2026-11-17, AGENTS.md §6): a pull request
 # into dev, Renovate's included, is checked by the same commands run locally,
 # tests/validate.sh --strict and python3 tools/estate.py check, and a run can
 # be started by hand on any branch. There are no forks to run for.
@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: ShellCheck 0.11.0, the version the scripts were last checked with
         run: |
@@ -59,6 +61,8 @@ jobs:
         run: [standby, media, apps, personal, renovate, gateway, gateway-failover, gateway-pi]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Podman for Quadlet, which reads every unit the stacks render, and for
       # the socket proxy's image, whose template the gateway's copy is held to.
@@ -84,4 +88,6 @@ jobs:
             sudo useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script
 
       - name: validate.sh against the fixtures, failing any check that did not run
-        run: tests/validate.sh --strict --pull ${{ matrix.run }}
+        env:
+          RUN: ${{ matrix.run }}
+        run: tests/validate.sh --strict --pull "${RUN}"

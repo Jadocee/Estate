@@ -50,9 +50,9 @@ rendered enumerations key on LAN membership:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace, unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
-| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route: Jellyfin among them. `chain-household`, `chain-personal` and `chain-authenticated` only after Authentik, and `chain-personal` only for the group `personal` |
+| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them. `chain-household`, `chain-household-sameorigin`, `chain-personal` and `chain-authenticated` only after Authentik, and `chain-personal` only for the group `personal` |
 | `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route: Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor, and which no WireGuard peer reaches, nor `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `recovery-refused` answers 418 |
-| `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` route, but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
+| `admin-only` (`middlewares.yaml.tmpl`) | every `chain-admin` and `chain-status` route, but keyed on `${ADMIN_SUBNET}`, and `WG_ADMIN_SUBNET`'s peers where set, so LAN membership alone no longer buys it |
 | CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely: the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |
@@ -266,16 +266,17 @@ None of them is hypothetical.
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
    `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`.
    **Do not fix this by adding the segment to `lan-only`**: that one line
-   hands the TV every `chain-internal`, `chain-household`, `chain-personal`,
-   `chain-identity` and `chain-authenticated` route. The recovery tools moved
-   to `home-only`, and since §2.1's split Dozzle, Proxmox and the \*arr UIs
-   are no longer among them either, which narrows the blast radius without
-   removing the objection. The
-   correct fix is a separate `ipAllowList` and a separate chain applied to the
-   `jellyfin` router alone. `chain-identity` is the precedent for adding a
-   chain rather than widening a shared one. Note what that drags with it:
-   README's "Seven middleware chains", AGENTS.md §4's table and
-   docs/02-networking.md's chain tables all become wrong together.
+   hands the TV every `chain-internal`, `chain-household`,
+   `chain-household-sameorigin`, `chain-personal`, `chain-identity`,
+   `chain-identity-admin` and `chain-authenticated` route. The recovery tools
+   moved to `home-only`, and since §2.1's split Dozzle, Proxmox and the \*arr
+   UIs are no longer among them either, which narrows the blast radius
+   without removing the objection. The correct fix is a separate
+   `ipAllowList` and a separate chain applied to the `jellyfin` router alone.
+   `chain-identity` is the precedent for adding a chain rather than widening
+   a shared one. Note what that drags with it: README's "Ten middleware
+   chains", AGENTS.md §4's table and docs/02-networking.md's chain tables all
+   become wrong together.
 2. **The TV becomes bannable, and the ban takes its DNS with it.** The new
    subnet is outside `whitelists.yaml.tmpl` and outside `clientTrustedIPs`. A
    TV app hammering a 404 can earn a CrowdSec decision. The host bouncer drops

@@ -30,6 +30,76 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Authentik's uploads, under the policy Authentik sets on them itself: a
+    # sandbox, no script and no style but inline (src/server/static.rs at
+    # 2026.8.7). chain-identity's authentik-csp, which lets inline script run,
+    # would replace it. chain-internal is chain-identity without that policy
+    # and without CrowdSec, which judges only callers lan-only refuses next.
+    # Above Authentik's own router, whose priority is its rule's length, and
+    # below the outpost's 1000.
+    authentik-files:
+      rule: 'Host(`auth.${DOMAIN}`) && PathPrefix(`/files/media/`)'
+      entryPoints:
+        - websecure
+      service: authentik-embedded
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # The admin interface's page, under chain-identity-admin, whose policy lets
+    # its help panels build their script from their text (middlewares.yaml).
+    # The page alone: a browser reads no policy on what the page asks for
+    # after, the API and the static files, and the user interface and every
+    # flow stay on Authentik's own router under authentik-csp. The admin
+    # interface routes by the address's fragment, which no request carries,
+    # so its every view is this one page. Placed as authentik-files is.
+    authentik-admin:
+      rule: 'Host(`auth.${DOMAIN}`) && PathPrefix(`/if/admin/`)'
+      entryPoints:
+        - websecure
+      service: authentik-embedded
+      middlewares:
+        - chain-identity-admin
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # A write to what runs code inside Authentik, or names a script for its
+    # pages, refused to everyone, superusers too, as Authentik's security
+    # hardening guide asks: expression policies, property mappings, prompts,
+    # whose values can be expressions, blueprints, whose apply can make any
+    # of these, and CAPTCHA stages. Each is changed by a blueprint on disk
+    # instead, as the gateway's own are. Reads stay, for the admin
+    # interface's lists. Traefik matches a path with every character decoded
+    # but the reserved ones (pkg/muxer/http/mux.go at v3.8.0), and Authentik
+    # passes an encoded slash on for Django to decode, so the pattern takes
+    # one wherever a slash can stand. Traefik answers 418 itself
+    # (noop@internal). Placed as authentik-files is.
+    authentik-refused:
+      rule: 'Host(`auth.${DOMAIN}`) && PathRegexp(`(?i)^/api(/|%2f)v3(/|%2f)(policies(/|%2f)expression|propertymappings|stages(/|%2f)prompt(/|%2f)prompts|managed(/|%2f)blueprints|stages(/|%2f)captcha)`) && !Method(`GET`) && !Method(`HEAD`) && !Method(`OPTIONS`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
   services:
     authentik-embedded:
       loadBalancer:

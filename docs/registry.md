@@ -64,6 +64,6 @@ on `main` writes to the packages, and a reference names its inputs. A token that
 can write packages, CI's or another, could still replace an image under its
 reference, and a branch whose own copy of the workflow asked for
 `packages: write` would get it, since a push runs the workflow file it carries.
-Who may push a change to a workflow, the owner, Renovate's token and agent
+Who may push a change to a workflow, the operator, Renovate's token and agent
 sessions, and the packages' access, the repository's, are what guard that
 ([security-audit-2026-11-16.md](security-audit-2026-11-16.md), finding 3).

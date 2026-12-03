@@ -296,7 +296,7 @@ def lead_str(t):
 
 
 def lead(t):
-    """The leading dotted version of a tag, v-prefix ignored; None for a bare
+    """The leading dotted version of a tag, v-prefix ignored. None for a bare
     integer or a date stamp, which cannot be told apart from a build number."""
     m = lead_str(t)
     return tuple(int(n) for n in m.lstrip("v").split(".")) if m else None

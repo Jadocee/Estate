@@ -11,6 +11,12 @@
 # router without its provider, a provider without its router, and an admin
 # application without its binding.
 #
+# Each application the user interface's library shows wears an icon from the
+# Font Awesome set Authentik's pages already carry (fa://, elements/AppIcon.ts
+# at 2026.8.7), in place of its initial, so the library fetches no image from
+# another site, which the pages' content security policy would refuse anyway.
+# make validate fails on a shown application without one.
+#
 # The worker applies this when it first finds it and whenever the file
 # changes. DOMAIN and the clients' secrets arrive through the worker's
 # environment, which the file's hash does not see, so setup.sh applies it again
@@ -31,10 +37,12 @@ context:
     mode: forward_single
     # Off, as upstream advises where the application reads Authorization
     # itself, as the *arrs and Proxmox do. It does not stop an app password
-    # signing in without the second factor: the 2026.8.4 outpost takes the
+    # signing in without the second factor: the 2026.8.7 outpost takes the
     # header either way, and this picks only a 401 over the sign-in redirect.
     # What stops it is Traefik sending the outpost no Authorization at all
-    # (authRequestHeaders, and the outpost router leaving out /auth/).
+    # (authRequestHeaders, and the outpost router leaving out /auth/). On
+    # 2026-12-03 an app password sent to the outpost as Basic came back 200 as
+    # akadmin, and the same through Traefik a 302 to sign in (§7bh).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
     # through with no session at all. A cookie domain hands this host's
@@ -84,11 +92,16 @@ entries:
         users: !If [!Find [authentik_core.user, [username, akadmin]], [!Find [authentik_core.user, [username, akadmin]]], []]
     # Jellyfin's SSO plugin admits both and makes jellyfin-admins
     # administrators. The media repository's JELLYFIN_SSO_*_GROUP must name
-    # them. make validate compares the two when it can see both.
+    # them. make validate compares the two when it can see both. The mark on
+    # jellyfin-users lets an invitation name it, and enrollment.yaml declares
+    # the group identically, since an apply sets its attributes whole.
     - model: authentik_core.group
       id: jellyfin-users
       identifiers:
         name: jellyfin-users
+      attrs:
+        attributes:
+          gateway_invitable: true
     - model: authentik_core.group
       id: jellyfin-admins
       identifiers:
@@ -96,8 +109,9 @@ entries:
     # The couple. Every application on chain-personal, and each of the
     # personal VM's OpenID clients, admits this group alone, so a household
     # account reaches none of the couple's finances. Membership is given by
-    # hand in Authentik, never by an invitation, whose group is
-    # jellyfin-users: a leaked link then opens the household's apps at most.
+    # hand in Authentik, never by an invitation, which refuses this group
+    # whatever its mark: a leaked link then opens the household's apps at
+    # most.
     # akadmin is not put in it, since administering the network is no reason
     # to read the budget. An administrator who is one of the couple is added
     # by hand like the other. No users here, so an apply never changes who is
@@ -120,7 +134,7 @@ entries:
     - model: authentik_core.application
       id: app-pve
       identifiers: {slug: pve}
-      attrs: {name: Proxmox VE, group: Proxmox, provider: !KeyOf provider-pve}
+      attrs: {name: Proxmox VE, group: Proxmox, provider: !KeyOf provider-pve, meta_icon: fa://fa-server}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-pve, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -135,7 +149,7 @@ entries:
     - model: authentik_core.application
       id: app-logs
       identifiers: {slug: logs}
-      attrs: {name: Dozzle, group: Gateway, provider: !KeyOf provider-logs}
+      attrs: {name: Dozzle, group: Gateway, provider: !KeyOf provider-logs, meta_icon: fa://fa-stream}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-logs, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -149,7 +163,7 @@ entries:
     - model: authentik_core.application
       id: app-status
       identifiers: {slug: status}
-      attrs: {name: Uptime Kuma, group: Gateway, provider: !KeyOf provider-status}
+      attrs: {name: Uptime Kuma, group: Gateway, provider: !KeyOf provider-status, meta_icon: fa://fa-heartbeat}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-status, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -163,7 +177,7 @@ entries:
     - model: authentik_core.application
       id: app-admin
       identifiers: {slug: admin}
-      attrs: {name: Homepage, group: Gateway, provider: !KeyOf provider-admin}
+      attrs: {name: Homepage, group: Gateway, provider: !KeyOf provider-admin, meta_icon: fa://fa-tachometer-alt}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-admin, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -178,7 +192,7 @@ entries:
     - model: authentik_core.application
       id: app-qbit
       identifiers: {slug: qbit}
-      attrs: {name: qBittorrent, group: Media, provider: !KeyOf provider-qbit}
+      attrs: {name: qBittorrent, group: Media, provider: !KeyOf provider-qbit, meta_icon: fa://fa-magnet}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-qbit, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -192,7 +206,7 @@ entries:
     - model: authentik_core.application
       id: app-prowlarr
       identifiers: {slug: prowlarr}
-      attrs: {name: Prowlarr, group: Media, provider: !KeyOf provider-prowlarr}
+      attrs: {name: Prowlarr, group: Media, provider: !KeyOf provider-prowlarr, meta_icon: fa://fa-binoculars}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-prowlarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -206,7 +220,7 @@ entries:
     - model: authentik_core.application
       id: app-sonarr
       identifiers: {slug: sonarr}
-      attrs: {name: Sonarr, group: Media, provider: !KeyOf provider-sonarr}
+      attrs: {name: Sonarr, group: Media, provider: !KeyOf provider-sonarr, meta_icon: fa://fa-tv}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-sonarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -220,7 +234,7 @@ entries:
     - model: authentik_core.application
       id: app-radarr
       identifiers: {slug: radarr}
-      attrs: {name: Radarr, group: Media, provider: !KeyOf provider-radarr}
+      attrs: {name: Radarr, group: Media, provider: !KeyOf provider-radarr, meta_icon: fa://fa-film}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-radarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -234,7 +248,7 @@ entries:
     - model: authentik_core.application
       id: app-bazarr
       identifiers: {slug: bazarr}
-      attrs: {name: Bazarr, group: Media, provider: !KeyOf provider-bazarr}
+      attrs: {name: Bazarr, group: Media, provider: !KeyOf provider-bazarr, meta_icon: fa://fa-closed-captioning}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-bazarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -248,7 +262,7 @@ entries:
     - model: authentik_core.application
       id: app-lidarr
       identifiers: {slug: lidarr}
-      attrs: {name: Lidarr, group: Media, provider: !KeyOf provider-lidarr}
+      attrs: {name: Lidarr, group: Media, provider: !KeyOf provider-lidarr, meta_icon: fa://fa-music}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-lidarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -262,7 +276,7 @@ entries:
     - model: authentik_core.application
       id: app-bookshelf
       identifiers: {slug: bookshelf}
-      attrs: {name: Bookshelf, group: Media, provider: !KeyOf provider-bookshelf}
+      attrs: {name: Bookshelf, group: Media, provider: !KeyOf provider-bookshelf, meta_icon: fa://fa-book}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-bookshelf, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -276,7 +290,7 @@ entries:
     - model: authentik_core.application
       id: app-sabnzbd
       identifiers: {slug: sabnzbd}
-      attrs: {name: SABnzbd, group: Media, provider: !KeyOf provider-sabnzbd}
+      attrs: {name: SABnzbd, group: Media, provider: !KeyOf provider-sabnzbd, meta_icon: fa://fa-cloud-download-alt}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-sabnzbd, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -290,7 +304,7 @@ entries:
     - model: authentik_core.application
       id: app-slskd
       identifiers: {slug: slskd}
-      attrs: {name: slskd, group: Media, provider: !KeyOf provider-slskd}
+      attrs: {name: slskd, group: Media, provider: !KeyOf provider-slskd, meta_icon: fa://fa-compact-disc}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-slskd, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -304,7 +318,7 @@ entries:
     - model: authentik_core.application
       id: app-autobrr
       identifiers: {slug: autobrr}
-      attrs: {name: autobrr, group: Media, provider: !KeyOf provider-autobrr}
+      attrs: {name: autobrr, group: Media, provider: !KeyOf provider-autobrr, meta_icon: fa://fa-bolt}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-autobrr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -318,7 +332,7 @@ entries:
     - model: authentik_core.application
       id: app-iptv
       identifiers: {slug: iptv}
-      attrs: {name: Dispatcharr, group: Media, provider: !KeyOf provider-iptv}
+      attrs: {name: Dispatcharr, group: Media, provider: !KeyOf provider-iptv, meta_icon: fa://fa-broadcast-tower}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-iptv, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -332,7 +346,7 @@ entries:
     - model: authentik_core.application
       id: app-stats
       identifiers: {slug: stats}
-      attrs: {name: Jellystat, group: Media, provider: !KeyOf provider-stats}
+      attrs: {name: Jellystat, group: Media, provider: !KeyOf provider-stats, meta_icon: fa://fa-chart-bar}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-stats, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -346,7 +360,7 @@ entries:
     - model: authentik_core.application
       id: app-tdarr
       identifiers: {slug: tdarr}
-      attrs: {name: Tdarr, group: Media, provider: !KeyOf provider-tdarr}
+      attrs: {name: Tdarr, group: Media, provider: !KeyOf provider-tdarr, meta_icon: fa://fa-cogs}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-tdarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -360,7 +374,7 @@ entries:
     - model: authentik_core.application
       id: app-profilarr
       identifiers: {slug: profilarr}
-      attrs: {name: Profilarr, group: Media, provider: !KeyOf provider-profilarr}
+      attrs: {name: Profilarr, group: Media, provider: !KeyOf provider-profilarr, meta_icon: fa://fa-sliders-h}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-profilarr, group: !KeyOf gateway-admins}
       attrs: {order: 0}
@@ -376,7 +390,7 @@ entries:
     - model: authentik_core.application
       id: app-api
       identifiers: {slug: api}
-      attrs: {name: DMZ API, group: DMZ, provider: !KeyOf provider-api}
+      attrs: {name: DMZ API, group: DMZ, provider: !KeyOf provider-api, meta_icon: fa://fa-plug}
 
   jellyfin:
     # Upstream's profile scope, but preferred_username is sso-<username>. The
@@ -432,7 +446,7 @@ entries:
     - model: authentik_core.application
       id: app-jellyfin
       identifiers: {slug: jellyfin}
-      attrs: {name: Jellyfin, group: Media, provider: !KeyOf provider-jellyfin}
+      attrs: {name: Jellyfin, group: Media, provider: !KeyOf provider-jellyfin, meta_icon: fa://fa-play-circle}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-jellyfin, group: !KeyOf jellyfin-users}
       attrs: {order: 0}
@@ -488,7 +502,7 @@ entries:
     - model: authentik_core.application
       id: app-homarr
       identifiers: {slug: homarr}
-      attrs: {name: Homarr, group: Media, provider: !KeyOf provider-homarr}
+      attrs: {name: Homarr, group: Media, provider: !KeyOf provider-homarr, meta_icon: fa://fa-home}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-homarr, group: !KeyOf jellyfin-users}
       attrs: {order: 0}
@@ -562,7 +576,7 @@ entries:
     - model: authentik_core.application
       id: app-search
       identifiers: {slug: search}
-      attrs: {name: SearXNG, group: Apps, provider: !KeyOf provider-search}
+      attrs: {name: SearXNG, group: Apps, provider: !KeyOf provider-search, meta_icon: fa://fa-search}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-pdf
@@ -573,7 +587,7 @@ entries:
     - model: authentik_core.application
       id: app-pdf
       identifiers: {slug: pdf}
-      attrs: {name: BentoPDF, group: Apps, provider: !KeyOf provider-pdf}
+      attrs: {name: BentoPDF, group: Apps, provider: !KeyOf provider-pdf, meta_icon: fa://fa-file-pdf}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-tools
@@ -584,7 +598,7 @@ entries:
     - model: authentik_core.application
       id: app-tools
       identifiers: {slug: tools}
-      attrs: {name: IT-Tools, group: Apps, provider: !KeyOf provider-tools}
+      attrs: {name: IT-Tools, group: Apps, provider: !KeyOf provider-tools, meta_icon: fa://fa-toolbox}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-chef
@@ -595,7 +609,7 @@ entries:
     - model: authentik_core.application
       id: app-chef
       identifiers: {slug: chef}
-      attrs: {name: CyberChef, group: Apps, provider: !KeyOf provider-chef}
+      attrs: {name: CyberChef, group: Apps, provider: !KeyOf provider-chef, meta_icon: fa://fa-utensils}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-paste
@@ -606,7 +620,7 @@ entries:
     - model: authentik_core.application
       id: app-paste
       identifiers: {slug: paste}
-      attrs: {name: PrivateBin, group: Apps, provider: !KeyOf provider-paste}
+      attrs: {name: PrivateBin, group: Apps, provider: !KeyOf provider-paste, meta_icon: fa://fa-paste}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-convert
@@ -617,7 +631,7 @@ entries:
     - model: authentik_core.application
       id: app-convert
       identifiers: {slug: convert}
-      attrs: {name: ConvertX, group: Apps, provider: !KeyOf provider-convert}
+      attrs: {name: ConvertX, group: Apps, provider: !KeyOf provider-convert, meta_icon: fa://fa-exchange-alt}
 
     - model: authentik_providers_proxy.proxyprovider
       id: provider-watch
@@ -628,7 +642,7 @@ entries:
     - model: authentik_core.application
       id: app-watch
       identifiers: {slug: watch}
-      attrs: {name: changedetection.io, group: Apps, provider: !KeyOf provider-watch}
+      attrs: {name: changedetection.io, group: Apps, provider: !KeyOf provider-watch, meta_icon: fa://fa-eye}
 
   personal:
     # The e-mail scope the personal VM's clients share, in place of
@@ -715,7 +729,7 @@ entries:
     - model: authentik_core.application
       id: app-actual
       identifiers: {slug: actual}
-      attrs: {name: Actual Budget, group: Personal, provider: !KeyOf provider-actual}
+      attrs: {name: Actual Budget, group: Personal, provider: !KeyOf provider-actual, meta_icon: fa://fa-wallet}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-actual, group: !KeyOf personal}
       attrs: {order: 0}
@@ -766,7 +780,7 @@ entries:
     - model: authentik_core.application
       id: app-ghostfolio
       identifiers: {slug: ghostfolio}
-      attrs: {name: Ghostfolio, group: Personal, provider: !KeyOf provider-ghostfolio}
+      attrs: {name: Ghostfolio, group: Personal, provider: !KeyOf provider-ghostfolio, meta_icon: fa://fa-chart-line}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-ghostfolio, group: !KeyOf personal}
       attrs: {order: 0}
@@ -808,7 +822,7 @@ entries:
     - model: authentik_core.application
       id: app-wallos
       identifiers: {slug: wallos}
-      attrs: {name: Wallos, group: Personal, provider: !KeyOf provider-wallos}
+      attrs: {name: Wallos, group: Personal, provider: !KeyOf provider-wallos, meta_icon: fa://fa-receipt}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-wallos, group: !KeyOf personal}
       attrs: {order: 0}
@@ -849,7 +863,7 @@ entries:
     - model: authentik_core.application
       id: app-linkding
       identifiers: {slug: linkding}
-      attrs: {name: linkding, group: Personal, provider: !KeyOf provider-linkding}
+      attrs: {name: linkding, group: Personal, provider: !KeyOf provider-linkding, meta_icon: fa://fa-bookmark}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-linkding, group: !KeyOf personal}
       attrs: {order: 0}
@@ -865,7 +879,7 @@ entries:
     - model: authentik_core.application
       id: app-people
       identifiers: {slug: people}
-      attrs: {name: Monica, group: Personal, provider: !KeyOf provider-people}
+      attrs: {name: Monica, group: Personal, provider: !KeyOf provider-people, meta_icon: fa://fa-address-book}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-people, group: !KeyOf personal}
       attrs: {order: 0}
@@ -881,7 +895,7 @@ entries:
     - model: authentik_core.application
       id: app-gym
       identifiers: {slug: gym}
-      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-gym}
+      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-gym, meta_icon: fa://fa-dumbbell}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
       attrs: {order: 0}
@@ -898,7 +912,7 @@ entries:
     - model: authentik_core.application
       id: app-inbox
       identifiers: {slug: inbox}
-      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox}
+      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox, meta_icon: fa://fa-inbox}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
       attrs: {order: 0}
@@ -949,7 +963,7 @@ entries:
       identifiers: {slug: nametag}
       conditions:
         - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
-      attrs: {name: Nametag, group: Personal, provider: !KeyOf provider-nametag}
+      attrs: {name: Nametag, group: Personal, provider: !KeyOf provider-nametag, meta_icon: fa://fa-user-friends}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
       conditions:

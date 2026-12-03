@@ -172,7 +172,7 @@ async function looseLines(accountId, first) {
 }
 
 /**
- * Imports every fed partner's waiting files; one partner's failure is
+ * Imports every fed partner's waiting files. One partner's failure is
  * reported and the other's import goes on.
  * @param {{feedsDir: string, upTags: boolean, partners: import('./config.js').Partner[]}} config
  * @param {{dryRun: boolean}} options

@@ -9,7 +9,7 @@ The rest are AGENTS.md's.
 1. **No run against GitHub has been made.** The VM was built and run in a
    test of Debian 13 under systemd, its run reaching a stand-in for GitHub,
    and Renovate's container ran a whole lookup of the repository with no
-   token (section 8). The token is the owner's to make, and until it is
+   token (section 8). The token is the operator's to make, and until it is
    set, here or in the workflow, Renovate has not opened a pull request.
    The first run with it is worth reading whole: `make run`, then
    `make logs`.

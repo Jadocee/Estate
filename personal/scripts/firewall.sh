@@ -96,7 +96,7 @@ at_boot=false
 [[ "${unit}" == enabled && "$(cat "${dropin}" 2>/dev/null)" == "${dropin_text}" ]] && at_boot=true
 
 if ${in_force} && ${on_disk} && ${at_boot} && ${ns_on_disk} && ${ns_in_force}; then
-  echo "table inet personal is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot;"
+  echo "table inet personal is loaded as .env renders it, /etc/nftables.conf matches, and nftables.service loads it at boot."
   echo "${STACK_NETNS_NFT} matches, and $(${ns_up} && echo "the stack's namespace holds it" || echo "each container start applies it"): nothing to do."
   exit 0
 fi

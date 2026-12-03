@@ -279,7 +279,7 @@ except sqlite3.Error as exc:
     # buries the six other checks around it.
     sys.exit(f"{type(exc).__name__}: {exc}")
 
-print("%d tables; %d decisions, %d machines, %d bouncers" % (
+print("%d tables, with %d decisions, %d machines and %d bouncers" % (
     len(present), counts["decisions"], counts["machines"], counts["bouncers"]))
 VERIFY
 )"; then
@@ -528,7 +528,7 @@ if [[ -f "${RESTORE_STATE}" ]]; then
   db_plan="An earlier restore did not finish ($(sed -n 's/^started=//p' "${RESTORE_STATE}")). What it left in
 gw_authentik_db is discarded"
   if volume_exists "${PRERESTORE}"; then
-    db_plan+="; the database from before it stays in ${PRERESTORE}."
+    db_plan+=", and the database from before it stays in ${PRERESTORE}."
   else
     db_plan+=", and no copy of the database from before it exists."
   fi
@@ -576,7 +576,7 @@ dump_tag="$(manifest authentik_tag)"
 authentik_pin="$(sed -nE 's#^[[:space:]]+image:[[:space:]]+ghcr\.io/goauthentik/server:([^@[:space:]]+).*#\1#p' "${ROOT}/stacks/identity.yaml" | head -n1)"
 if [[ -n "${dump_tag}" && "${dump_tag}" != "${authentik_pin}" ]]; then
   if [[ "$(printf '%s\n%s\n' "${dump_tag}" "${authentik_pin}" | sort -V | tail -n1)" == "${dump_tag}" ]]; then
-    echo "This backup's Authentik dump is from ${dump_tag}; stacks/identity.yaml pins ${authentik_pin}, which is older." >&2
+    echo "This backup's Authentik dump is from ${dump_tag}, but stacks/identity.yaml pins the older ${authentik_pin}." >&2
     echo "Authentik does not support downgrading. Move its pin there to ${dump_tag} (or newer) first." >&2
     exit 1
   fi
@@ -594,7 +594,7 @@ if [[ -f "${FROM}/wg-easy.db" && -z "${wg_pin}" ]]; then
 fi
 if [[ -n "${wg_dump}" && -n "${wg_pin}" && "${wg_dump}" != "${wg_pin}" &&
       "$(printf '%s\n%s\n' "${wg_dump}" "${wg_pin}" | sort -V | tail -n1)" == "${wg_dump}" ]]; then
-  echo "This backup's wg-easy database is from ${wg_dump}; the stack pins ${wg_pin}, which is older." >&2
+  echo "This backup's wg-easy database is from ${wg_dump}, but the stack pins the older ${wg_pin}." >&2
   echo "Its schema does not migrate backwards. Pin ${wg_dump} or newer first." >&2
   exit 1
 fi
@@ -606,7 +606,7 @@ fi
 # failed it otherwise.
 image_pg="$(sed -n 's/^postgres:\([0-9][0-9]*\).*/\1/p' <<<"${PG_IMAGE}")"
 if [[ -n "${dump_pg}" && -n "${image_pg}" ]] && (( dump_pg > image_pg )); then
-  echo "This backup's dump was written by PostgreSQL ${dump_pg}; the stack runs ${PG_IMAGE}." >&2
+  echo "This backup's dump was written by PostgreSQL ${dump_pg}, but the stack runs ${PG_IMAGE}." >&2
   echo "A dump does not replay into an older major. Set the image to postgres:${dump_pg} or newer first." >&2
   exit 1
 fi
@@ -789,7 +789,7 @@ cat <<'DONE'
 Restored. Three things are not in the backup and may need attention:
 
   - .env, unless BACKUP_AGE_RECIPIENT was set when the backup was taken
-    (decrypt with: (umask 077; age -d -i <key> -o .env env.age), which
+    (decrypt with: (umask 077 && age -d -i <key> -o .env env.age), which
     creates it readable by its owner alone)
   - the router's configuration, which lives on the router: router.age, when
     MANIFEST records one, is its last export (age -d -i <key> router.age >
@@ -812,7 +812,7 @@ if pm volume inspect "${PRERESTORE}" >/dev/null 2>&1; then
   cat <<KEPT
 
 The database this restore replaced is in ${PRERESTORE}. Remove it once
-Authentik works on the restored one; the next restore refuses while it exists:
+Authentik works on the restored one, as the next restore refuses while it exists:
 
   sudo podman volume rm ${PRERESTORE}
 KEPT

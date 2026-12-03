@@ -12,11 +12,11 @@ deploys, so the VM runs nothing else. Nothing reaches it but SSH from the Pi
 and the admin range, and Renovate's container reaches the resolvers and
 HTTPS on the internet, and nothing at home.
 
-It replaced the scheduled GitHub workflow on 2026-11-19, at the owner's
-choice. The workflow stays as its fallback, started by hand
-([../.github/workflows/renovate.yml](../.github/workflows/renovate.yml)),
-and runs this directory's `compose.yaml` through the same script, so the two
-runs cannot differ.
+It replaced the scheduled GitHub workflow on 2026-11-19. The workflow stays as
+its fallback, started by hand
+([../.github/workflows/renovate.yml](../.github/workflows/renovate.yml)), and
+runs this directory's `compose.yaml` through the same script, so the two runs
+cannot differ.
 
 ## What runs
 

@@ -1,14 +1,13 @@
 # Security audit: the estate on 2026-11-16
 
-The owner asked on 2026-11-16, once the second round of pin moves was made,
-for the estate's security to be audited. This page is that audit. It covers
-all five directories as they stand in this repository after that round
-(commit `f2e5f26`), read from their Compose models with every profile on,
-their scripts, workflows and Dockerfiles, and run on a test host: each
-pinned image scanned, and each capability change below started against the
-stack's own images and configuration (the gateway's records, §7ab). No host
-was reached. What the Pi, the Zero, the VMs, Proxmox and the router run is
-outside it.
+On 2026-11-16, once the second round of pin moves was made, the request was for
+the estate's security to be audited. This page is that audit. It covers all five
+directories as they stand in this repository after that round (commit
+`f2e5f26`), read from their Compose models with every profile on, their scripts,
+workflows and Dockerfiles, and run on a test host: each pinned image scanned,
+and each capability change below started against the stack's own images and
+configuration (the gateway's records, §7ab). No host was reached. What the Pi,
+the Zero, the VMs, Proxmox and the router run is outside it.
 
 The short answers:
 
@@ -23,14 +22,14 @@ The short answers:
   `NET_RAW` among them, which the VMs had dropped since 2026-10-08. Now every
   service drops it but wg-easy, three drop every capability, and both
   `validate.sh` files hold the rule (finding 1).
-- **The rest was upstream's, or the owner's to choose**, and the owner left the
-  choices to this session the same day (each finding's section below says what
-  was decided). FlareSolverr is rebuilt over Debian's current Chromium, its
-  browser checking certificates (finding 2, fixed). Only `dev` and `main`
-  publish images, a branch building them to check its patches (finding 3,
-  narrowed). Every service has a PID limit (finding 7, PIDs fixed, memory
-  decided against for now). A handful of upstream images still ship stale
-  runtimes or packages (findings 4 to 6).
+- **The rest was upstream's, or the operator's to choose**, and the choices were
+  settled the same day (each finding's section below says what was decided).
+  FlareSolverr is rebuilt over Debian's current Chromium, its browser checking
+  certificates (finding 2, fixed). Only `dev` and `main` publish images, a
+  branch building them to check its patches (finding 3, narrowed). Every service
+  has a PID limit (finding 7, PIDs fixed, memory decided against for now). A
+  handful of upstream images still ship stale runtimes or packages (findings 4
+  to 6).
 
 ## Findings
 
@@ -128,8 +127,8 @@ urllib3 to ChromeDriver on loopback, setuptools' vendored copies, and
 selenium-manager's zip crate). The media VM's `check-tags.sh` names a newer
 Chromium in the archive, which Renovate cannot read. Moving the floor rebuilds
 the image (media/'s docs/decisions.md and docs/records.md). The profile stays
-the owner's to switch off where no indexer needs it, which removes the browser
-altogether.
+the operator's to switch off where no indexer needs it, which removes the
+browser altogether.
 
 ### 3. The images workflow publishes from any branch: narrowed
 
@@ -140,8 +139,8 @@ own files give with no other check (the root AGENTS.md §6, the registry
 row). So a branch whose `images.sh` writes the reference that a pending,
 reviewed change will compute, but builds something else, wins: when the
 reviewed change merges, CI finds the reference published and skips it, and
-every host pulls the branch's bytes. It needs push access, which the owner,
-`RENOVATE_TOKEN` and agent sessions such as this one hold.
+every host pulls the branch's bytes. It needs push access, which the operator,
+`RENOVATE_TOKEN` and agent sessions hold.
 
 The options:
 
@@ -161,22 +160,21 @@ changes the workflow: a push runs the workflow file it carries,
 workflow's token.
 
 **Decided on 2026-11-16**: two jobs. On `dev` and `main`, `publish`, with
-`packages: write`, runs `tools/images.sh --push`. On any other branch,
-`build`, with `packages: read`, runs the new `--build`, which builds what
-`--push` would and publishes nothing. A branch's own `images.sh` can no
-longer write a reference, and its build still checks its patches. What
-remains is a branch that also edits the workflow to ask for
-`packages: write`: it needs a token that may push workflows, which the
-owner's, Renovate's and agent sessions' tokens are, and the edit is in the
-branch's history. Closing that is the owner's, outside the tree: protect
-`dev` and `main`, then give this repository read access alone in each
-package's Actions settings and publish with a token that only an
-environment restricted to those two branches holds, so the workflow's own
-token can write no package (for a private repository, protected branches
-and environments need a paid plan), or have the hosts build every image,
-as before 2026-11-06.
+`packages: write`, runs `tools/images.sh --push`. On any other branch, `build`,
+with `packages: read`, runs the new `--build`, which builds what `--push` would
+and publishes nothing. A branch's own `images.sh` can no longer write a
+reference, and its build still checks its patches. What remains is a branch that
+also edits the workflow to ask for `packages: write`: it needs a token that may
+push workflows, which the operator's, Renovate's and agent sessions' tokens are,
+and the edit is in the branch's history. Closing that is the operator's, outside
+the tree: protect `dev` and `main`, then give this repository read access alone
+in each package's Actions settings and publish with a token that only an
+environment restricted to those two branches holds, so the workflow's own token
+can write no package (for a private repository, protected branches and
+environments need a paid plan), or have the hosts build every image, as before
+2026-11-06.
 
-On 2026-11-17, the month's Actions minutes spent, the owner had CI run on a
+On 2026-11-17, the month's Actions minutes spent, CI was set to run on a
 pull request into `main` alone, and this build with it, and publishing on a
 push to `main` alone: no other branch's push starts the workflow, `dev`'s
 included (the gateway's records, §7ad).
@@ -265,7 +263,7 @@ Gap 34 of the gateway's docs/gaps.md stands: Jellyfin's `?api_key=`,
 Actual's `/openid-cb?token=`, Ghostfolio's `/auth/<JWT>` and Authentik's
 `?itoken=` stay in the Pi's access log and its archive, and the off-box copy
 blanks them. Its option, `observability.accessLogs: false` on the routes
-concerned, remains the owner's.
+concerned, remains the operator's.
 
 ## What was checked and held
 

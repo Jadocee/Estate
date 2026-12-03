@@ -1919,13 +1919,12 @@ model `COMPOSE_FILE` starts.
     each left on `home`. The URL written with `${DOMAIN:?...}` passed.
   - Against Authentik 2026.8.3 (`authentik/server:2026.8.3` from Google's
     mirror of Docker Hub, the same index digest as GHCR's, whose blob host
-    refused this session), with the gateway's blueprints applied by its own
-    `authentik-blueprints.sh`: from the old declaration's state, the new
-    one without its `absent` entry was refused whole, and Authentik kept
-    what it had; with it, the forward-auth application became `mediahub`,
-    its host and the client's redirect URI moved, and a forced re-apply
-    changed nothing. The old declaration applied over that was refused the
-    same way.
+    refused the test environment), with the gateway's blueprints applied by
+    its own `authentik-blueprints.sh`: from the old declaration's state, the
+    new one without its `absent` entry was refused whole, and Authentik kept
+    what it had; with it, the forward-auth application became `mediahub`, its
+    host and the client's redirect URI moved, and a forced re-apply changed
+    nothing. The old declaration applied over that was refused the same way.
   - `validate.sh` passed with the `homarr` profile off and on.
 - Homarr v2.3.0 (section 5), on a stand-in for its image built as v2.1.2's was
   (section 7, item 17): the tag's builder steps on `node:24.18.0`, with Bun
@@ -2256,15 +2255,14 @@ model `COMPOSE_FILE` starts.
     else; `media_direct`'s DNS and internet, Jellyfin's and Homarr's 443 to
     the Pi and the tunnel's UDP were unchanged, and each other way out
     still timed out.
-  - Before the drop was added, every address one service is given for
-    another was read: the stack files' environments, the rendered
-    templates, `dashboard.yaml`'s pings and integrations, `homarr.sh`,
-    `jellyfin-sso.sh`, `seed.sh` and docs/02-install.md's wiring. Each is a
-    name on `media_apps`, loopback in the namespace, or Authentik through
-    the Pi; `VM_MEDIA_HOST` is used only by scripts on the VM itself, whose
-    connections are never forwarded. docs/03-services.md had no row for
-    Profilarr's \*arrs or autobrr's clients, which the owner types in; it
-    has now, by name.
+  - Before the drop was added, every address one service is given for another
+    was read: the stack files' environments, the rendered templates,
+    `dashboard.yaml`'s pings and integrations, `homarr.sh`, `jellyfin-sso.sh`,
+    `seed.sh` and docs/02-install.md's wiring. Each is a name on `media_apps`,
+    loopback in the namespace, or Authentik through the Pi; `VM_MEDIA_HOST` is
+    used only by scripts on the VM itself, whose connections are never
+    forwarded. docs/03-services.md had no row for Profilarr's \*arrs or
+    autobrr's clients, which the operator types in. It has one now, by name.
   - `firewall.sh` in a scratch network namespace with the stand-in's values,
     answering "no" at its prompt, as every case did: it applied the
     template and reverted on the answer, and refused, "lacks the drop of a
@@ -2350,12 +2348,12 @@ model `COMPOSE_FILE` starts.
   - `host-prep.sh`'s `daemon.json` section, cut from the script, in a mount
     namespace whose `/etc/docker` was a tmpfs, `systemctl` and `docker`
     stubbed, on twelve files. Before, every one was rewritten with the five
-    keys alone and Docker restarted, the owner's mirror dropped, a file
+    keys alone and Docker restarted, the operator's mirror dropped, a file
     already right and the same in another layout included, and a trailing
     comma, an array and a key named twice overwritten. Now: none or empty
     written with the five; the mirror, a UTF-8 mark, and UTF-16 either way
     round with its mark each kept the mirror, named it, and were written as
-    UTF-8; an owner's `dns` replaced and `data-root` kept; the file already
+    UTF-8; an operator's `dns` replaced and `data-root` kept; the file already
     right, and the same in another layout, left alone with no restart; a
     trailing comma, an array and a key named twice refused, exit 1, the
     file unchanged. `dockerd --validate` of Docker 29.8.2 passed every file
@@ -2539,7 +2537,7 @@ model `COMPOSE_FILE` starts.
     three notes as before the change; `bash -n` passed on both scripts.
   - docs/01-proxmox.md's host, read and not run: no Proxmox host was used.
     Its firmware settings, the GRUB line and its recovery, the card's
-    address and the memory table follow the owner's description of the
+    address and the memory table follow the description of the
     host and the gateway's docs/08-proxmox.md; the 6 GiB is reckoned
     (section 7, item 38).
 - The verification's fixes of 2026-10-16 (section 5's rows for the SVG
@@ -3429,15 +3427,15 @@ model `COMPOSE_FILE` starts.
     trees: this one, HEAD's, and HEAD's with Dozzle, Alpine, Profilarr,
     Postgres and Seerr pinned back, 1,849, 2,123 and 2,308 bytes.
   - Against the live registries, `--min-age 3` and `--min-age 100000`, each
-    with and without `--json`: Dozzle v11.3.2's v11.3.4, last pushed 3.2
-    days before, was an update at 3 and waiting at 100000; Alpine 3.24.2's
-    3.24.3 waited at both, Docker Hub dating its last push, 0.8 days before,
-    where the release was 2026-10-21; Profilarr v1.1.4 stayed held, its
-    v1.1.5 dated; Postgres's missing `18.5-alpine` stayed unverified; every
-    GHCR pin with a candidate stayed unverified, as the blob host refuses
-    this session; Intro Skipper 12.0.5.0's 12.0.6.0 was an update at 0 and
-    unverified at 3, as GitHub's API refuses this session too. Each of the
-    twelve documents passed `python3 -m json.tool`, exited 0 and wrote
+    with and without `--json`: Dozzle v11.3.2's v11.3.4, last pushed 3.2 days
+    before, was an update at 3 and waiting at 100000; Alpine 3.24.2's 3.24.3
+    waited at both, Docker Hub dating its last push, 0.8 days before, where
+    the release was 2026-10-21; Profilarr v1.1.4 stayed held, its v1.1.5
+    dated; Postgres's missing `18.5-alpine` stayed unverified; every GHCR pin
+    with a candidate stayed unverified, as the blob host refuses the test
+    environment. Intro Skipper 12.0.5.0's 12.0.6.0 was an update at 0 and
+    unverified at 3, as GitHub's API refuses the test environment too. Each of
+    the twelve documents passed `python3 -m json.tool`, exited 0 and wrote
     nothing to stderr.
   - The script's own Python, its HTTP calls answered from canned registry
     and GitHub replies: an annotation on the index outweighed the config's
@@ -3570,7 +3568,7 @@ model `COMPOSE_FILE` starts.
     no LAN address and names no agent, which is the gateway's to correct.
   - `validate.sh` with the contract's `media.env`, before and after the
     change: 17 OK and no FAIL, its output the same.
-- The pin moves of 2026-10-27, on the owner's request for every service at
+- The pin moves of 2026-10-27, on the request for every service at
   its newest release: Jellyfin 12.4, Homarr v2.9.1, Lidarr 3.1.6, Tdarr
   3.03.00, Unpackerr 1.0.0 and the Dozzle agent at v11.3.5 (section 5's rows
   for each). `check-tags.sh` dates GHCR images from their configurations,
@@ -3794,9 +3792,9 @@ model `COMPOSE_FILE` starts.
     `QUI_PASSWORD` holding a space;
   - not run: the published image (section 7, item 44), qui behind Traefik
     and Authentik, and its automations, cross-seed and backups.
-- **qui's secret file, its downloads and the gateway, on 2026-10-30**, as
-  the owner asked, with the same rebuilt image and qBittorrent 5.3.0 as
-  before, over the database the first run made:
+- **qui's secret file, its downloads and the gateway, on 2026-10-30**, with
+  the same rebuilt image and qBittorrent 5.3.0 as before, over the database
+  the first run made:
   - `host-prep.sh`'s section, run on its own, wrote the file root's, group
     2000 and 0440, holding `.env`'s secret and a newline. A second run
     changed nothing; with its mode and group changed it put both back and
@@ -3836,7 +3834,7 @@ model `COMPOSE_FILE` starts.
     `qui` on;
   - not run: the published image, the real outpost and Let's Encrypt
     (section 7, item 44).
-- The pin moves of 2026-10-30, on the owner's request for every service at
+- The pin moves of 2026-10-30, on the request for every service at
   its newest release: the Dozzle agent at v11.4.0, Tdarr 3.04.00, Homarr
   v2.10.0, Prowlarr 2.7.0, Unpackerr 1.0.1 and qui v1.34.0 (section 5's rows
   for each); qBittorrent 5.3.0 and every other pin were current.
@@ -3903,7 +3901,7 @@ model `COMPOSE_FILE` starts.
     first frame in 11 ms; qui logged no warning.
   - not run: qui's published image, which GHCR alone serves (section 7, item
     44); the others ran from Docker Hub's copies, at GHCR's digests.
-- The pin moves of 2026-11-03, on the owner's request for every service at
+- The pin moves of 2026-11-03, on the request for every service at
   its newest release, and the architecture checked: autobrr v1.90.0, qui
   v1.35.0, Tdarr 3.05.00 and Homarr v2.10.1 (section 5's rows for each);
   qBittorrent 5.3.0 and every other pin were current. `check-tags.sh`
@@ -3964,7 +3962,7 @@ model `COMPOSE_FILE` starts.
     notes, as before the moves.
   - not run: qui's and autobrr's published images, which GHCR alone serves
     (section 7, item 44); a VM.
-- On 2026-11-03, as the owner asked, Homarr stopped sending browsers to
+- On 2026-11-03, Homarr stopped sending browsers to
   jsDelivr: the stack builds `media-homarr:v2.10.1` from `images/homarr`
   over upstream's image (section 5).
   - Read: where Homarr v2.10.1 names jsDelivr: 84 of Next's chunk files,
@@ -4009,7 +4007,7 @@ model `COMPOSE_FILE` starts.
     notes, as before.
   - Not run: Homarr behind the gateway, its admin pages, and a browser that
     had cached the old scripts (section 7, item 24).
-- Later on 2026-11-03, as the owner asked, the rest of jsDelivr went: Tdarr's
+- Later on 2026-11-03, the rest of jsDelivr went: Tdarr's
   editor and Bazarr's announcements no longer use it, and a browser that
   cached Homarr's scripts before the change empties its cache once
   (section 5, section 7 item 24).
@@ -4052,7 +4050,7 @@ model `COMPOSE_FILE` starts.
   - Not run: Tdarr's own editor, opened from its plugin or flow pages
     behind the gateway; Bazarr fetching its announcements, with no route
     out here; a VM.
-- The pin moves of 2026-11-06, on the owner's request for every service at
+- The pin moves of 2026-11-06, on the request for every service at
   its newest release, with the architecture reviewed (section 7, item 45):
   the Dozzle agent v11.4.1, Alpine 3.24.4, Tdarr 3.06.00 and Homarr v2.11.1
   (section 5's rows for each); every other pin was current. Run with Docker
@@ -4111,7 +4109,7 @@ model `COMPOSE_FILE` starts.
   - Not run: a VM; Tdarr's editor behind the gateway; Homarr's sign-in
     through a real Authentik.
 
-- The Proxmox VM's page checked on 2026-11-07, on the owner's request that
+- The Proxmox VM's page checked on 2026-11-07, on the request that
   the Proxmox VM setup be verified, in a Debian 13.7 container with
   trixie's own archive:
   - Every package docs/01-proxmox.md and docs/02-install.md install exists
@@ -4149,21 +4147,20 @@ model `COMPOSE_FILE` starts.
   - Not run: a Proxmox host, the card and the HDD.
 
 - **The VM's own packages pinned and installed by setup, on 2026-11-07**, as
-  the owner asked for every host: `setup.sh`'s first step, `packages`, and
-  each `make reload` run `../tools/host-packages.sh`, which installs Docker's
-  engine, containerd and plugins at the exact versions
-  `../tools/host-packages.txt` names, held there, and Debian's packages at
-  their floors; `make smoke` fails one not at its version. docs/02-install.md
-  and docs/01-proxmox.md install nothing by hand but what cloning needs.
-  Run as the gateway's docs/records.md, section 7y, records, on Debian 13.7
-  as the media VM: a fresh install, a second run with nothing to move, the
-  engine moved within a minor release and across one under running
-  containers, each refusal, and Debian's `docker.io` replaced on request.
-  Not run: on this VM. NVIDIA's packages stay out of the list: they need
-  the card, Secure Boot's enrolment and a reboot (docs/01-proxmox.md,
-  section 3).
+  asked for every host: `setup.sh`'s first step, `packages`, and each `make
+  reload` run `../tools/host-packages.sh`, which installs Docker's engine,
+  containerd and plugins at the exact versions `../tools/host-packages.txt`
+  names, held there, and Debian's packages at their floors; `make smoke` fails
+  one not at its version. docs/02-install.md and docs/01-proxmox.md install
+  nothing by hand but what cloning needs. Run as the gateway's
+  docs/records.md, section 7y, records, on Debian 13.7 as the media VM: a
+  fresh install, a second run with nothing to move, the engine moved within a
+  minor release and across one under running containers, each refusal, and
+  Debian's `docker.io` replaced on request. Not run: on this VM. NVIDIA's
+  packages stay out of the list: they need the card, Secure Boot's enrolment
+  and a reboot (docs/01-proxmox.md, section 3).
 
-- **Every pin at its newest release, on 2026-11-13**, as the owner asked
+- **Every pin at its newest release, on 2026-11-13**, as asked
   for everything at its latest version. Moved: Tdarr to 3.08.00, built
   upstream on 2026-11-13; Homarr to v2.12.0 of 2026-11-06; Seerr to v3.5.2
   of 2026-11-12; Dozzle's agent to v11.4.2 with the gateway's hub;
@@ -4208,25 +4205,24 @@ model `COMPOSE_FILE` starts.
     now runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM, its card or its disks; `homarr.sh` against v2.12.0,
   the stand-in house and Jellyfin's plugins.
-- **Every pin at its newest release again, on 2026-11-16**, as the owner
-  asked once the round of 2026-11-13 had merged. Moved: Homarr to v2.13.1
-  of 2026-11-14, with v2.13.0 of 2026-11-13 between; Radarr to 7.0.3,
-  linuxserver's build of 7.0.3.10918 of 2026-11-16, its first major since
-  6; Dozzle's agent to v11.4.3 with the gateway's hub, now set to refuse a
-  hub's actions and shell itself; and to the newest builds under their
-  tags, Sonarr 4.0.20, linuxserver's ls5 of 2026-11-14, and Jellystat's
-  Postgres 18.7, whose new index names the images the old one named.
-  Homarr v2.13.1, Radarr's build and Sonarr's are younger than the three
-  days `make check-tags` waits, and moved now as asked. Read: Homarr's 65
-  commits and Radarr's 109 from 6.4.4.10685 (docs/decisions.md, the rows
-  for Homarr, its look, the agent and the \*arrs' authentication). Radarr 7
-  runs on .NET 10, adds `DisabledForLocalhost` and OIDC sign-in, keeps API
-  v3, and its migration 243 rewrites every file's media info into lists of
-  audio and subtitle streams, keeping the old fields in the API, and marks
-  every movie's metadata stale, so the first hours after the upgrade
-  refresh the whole library through the tunnel. Every citation here moved.
-  Run, on a test host with Docker 29.9.2, removed afterwards, each with the
-  stack's flags:
+- **Every pin at its newest release again, on 2026-11-16**, as asked once the
+  round of 2026-11-13 had merged. Moved: Homarr to v2.13.1 of 2026-11-14, with
+  v2.13.0 of 2026-11-13 between; Radarr to 7.0.3, linuxserver's build of
+  7.0.3.10918 of 2026-11-16, its first major since 6; Dozzle's agent to
+  v11.4.3 with the gateway's hub, now set to refuse a hub's actions and shell
+  itself; and to the newest builds under their tags, Sonarr 4.0.20,
+  linuxserver's ls5 of 2026-11-14, and Jellystat's Postgres 18.7, whose new
+  index names the images the old one named. Homarr v2.13.1, Radarr's build and
+  Sonarr's are younger than the three days `make check-tags` waits, and moved
+  now as asked. Read: Homarr's 65 commits and Radarr's 109 from 6.4.4.10685
+  (docs/decisions.md, the rows for Homarr, its look, the agent and the \*arrs'
+  authentication). Radarr 7 runs on .NET 10, adds `DisabledForLocalhost` and
+  OIDC sign-in, keeps API v3, and its migration 243 rewrites every file's
+  media info into lists of audio and subtitle streams, keeping the old fields
+  in the API, and marks every movie's metadata stale, so the first hours after
+  the upgrade refresh the whole library through the tunnel. Every citation
+  here moved. Run, on a test host with Docker 29.9.2, removed afterwards, each
+  with the stack's flags:
   - Homarr: from scratch copies of HEAD's tree and this one with the
     fixture's `.env`, the service alone under Compose, a stand-in on
     `media_apps` answering as Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr,
@@ -4277,19 +4273,19 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM, its card or its disks; Radarr 7 against a real
   library, its metadata refresh or its indexers through the tunnel; and
   the views of members in each of Homarr's groups.
-- **FlareSolverr rebuilt over Debian's current packages, on 2026-11-16**,
-  the owner having left the security audit's open choices to this round
-  (../docs/security-audit-2026-11-16.md, finding 2). `images/flaresolverr`
-  is upstream's v3.5.2 with `apt-get upgrade` from Debian's archive,
-  Chromium and ChromeDriver installed at Debian's newest, and the two
-  switches by which upstream's browser takes any certificate removed
-  (docs/decisions.md, the FlareSolverr row). Debian's security archive
-  carried 156.0.8078.79-1~deb12u1, written there on 2026-11-03; the
-  audit's 156.0.8078.73-1~deb12u1 was the release Trivy names as the first
-  to fix some of the findings, not the archive's newest, and the audit's
-  page now says so. Run on the test host, Docker started for each run and
-  stopped after it, with the stack's flags, `cap_drop: ALL` and
-  `no-new-privileges`, gluetun's namespace aside:
+- **FlareSolverr rebuilt over Debian's current packages, on 2026-11-16**, as
+  the security audit's open choices were settled
+  (../docs/security-audit-2026-11-16.md, finding 2). `images/flaresolverr` is
+  upstream's v3.5.2 with `apt-get upgrade` from Debian's archive, Chromium and
+  ChromeDriver installed at Debian's newest, and the two switches by which
+  upstream's browser takes any certificate removed (docs/decisions.md, the
+  FlareSolverr row). Debian's security archive carried
+  156.0.8078.79-1~deb12u1, written there on 2026-11-03; the audit's
+  156.0.8078.73-1~deb12u1 was the release Trivy names as the first to fix some
+  of the findings, not the archive's newest, and the audit's page now says so.
+  Run on the test host, Docker started for each run and stopped after it, with
+  the stack's flags, `cap_drop: ALL` and `no-new-privileges`, gluetun's
+  namespace aside:
   - The build: 17 packages moved, Chromium, chromium-common and
     ChromeDriver from 152.0.7977.82-1~deb12u1 to 156.0.8078.79-1~deb12u1,
     and with them OpenSSL 3.0.22, libexpat, libpng, libbrotli, liblzma,
@@ -4319,7 +4315,7 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM, in gluetun's namespace, or against a Cloudflare
   challenge through the tunnel.
 - **Every service given a PID limit, on 2026-11-16**, the audit's finding
-  7, as the owner left it to this round: 2048 on all 25, from each stack
+  7, decided the same day: 2048 on all 25, from each stack
   file's `x-hardening` and on `config-render`, held by `validate.sh`
   (docs/decisions.md, its row), with `media-health.timer` naming any
   container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured
@@ -4333,22 +4329,22 @@ model `COMPOSE_FILE` starts.
   `x-hardening`, naming Jellyfin, and `host-health.sh` named a container
   at 9 tasks of its 10 and passed one at 1 of 2048.
   Not run: on this VM, or under a transcode, a scan or an import.
-- **Every pin at its newest release a third time, on 2026-11-19**, as the
-  owner asked once the round of 2026-11-16 and the changes after it had
-  merged. Moved: Dispatcharr to 0.34.1 of 2026-11-17, by way of 0.34.0;
-  Prowlarr to 3.0.2, linuxserver's build of 3.0.2.5780 of 2026-11-16, its
-  first major since 2; and to the newest builds under their tags, Lidarr
-  3.1.6's ls49 and Bazarr 1.6.2's ls373, under the image built here, both
-  of 2026-11-18, Jellyfin's ls60 of 2026-11-17, and Jellystat's Postgres
-  18.7, rebuilt on 2026-11-18 with the same packages. Docker Engine
-  29.10.0 and Compose 5.8.0 come with the VM's next `make reload`, which
-  stops and starts its containers once (the gateway's docs/records.md,
-  section 7ae). Dispatcharr 0.34.1 is younger than the three days
-  `make check-tags` waits, and moved now as asked. Read: Dispatcharr's 78
-  commits and Prowlarr 3's notes and authentication (docs/decisions.md,
-  their rows), and FlareSolverr's part in Prowlarr's requests, the same at
-  3.0.2.5780 as at 2.7.0.5723. Every citation here moved. Run, on a test
-  host with Docker 29.9.2, removed afterwards, each with the stack's flags:
+- **Every pin at its newest release a third time, on 2026-11-19**, as asked
+  once the round of 2026-11-16 and the changes after it had merged. Moved:
+  Dispatcharr to 0.34.1 of 2026-11-17, by way of 0.34.0; Prowlarr to 3.0.2,
+  linuxserver's build of 3.0.2.5780 of 2026-11-16, its first major since 2;
+  and to the newest builds under their tags, Lidarr 3.1.6's ls49 and Bazarr
+  1.6.2's ls373, under the image built here, both of 2026-11-18, Jellyfin's
+  ls60 of 2026-11-17, and Jellystat's Postgres 18.7, rebuilt on 2026-11-18
+  with the same packages. Docker Engine 29.10.0 and Compose 5.8.0 come with
+  the VM's next `make reload`, which stops and starts its containers once (the
+  gateway's docs/records.md, section 7ae). Dispatcharr 0.34.1 is younger than
+  the three days `make check-tags` waits, and moved now as asked. Read:
+  Dispatcharr's 78 commits and Prowlarr 3's notes and authentication
+  (docs/decisions.md, their rows), and FlareSolverr's part in Prowlarr's
+  requests, the same at 3.0.2.5780 as at 2.7.0.5723. Every citation here
+  moved. Run, on a test host with Docker 29.9.2, removed afterwards, each with
+  the stack's flags:
   - Dispatcharr 0.33.0 from empty as the stack runs it, `PUID` 2000 and the
     Pi as its trusted proxy, then 0.34.1 over its `/data`, then 0.34.1 from
     empty. 0.33.0 recorded 184 migrations, 0.34.1 over it 189, the five of
@@ -4379,7 +4375,7 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM, its card or its disks; Prowlarr 3 against its
   indexers or through FlareSolverr; Dispatcharr's streams.
 - **Every pin at its newest release a fourth time, on 2026-11-19 and
-  2026-11-20**, as the owner asked: autobrr to v1.91.0 and Dozzle's agent to
+  2026-11-20**: autobrr to v1.91.0 and Dozzle's agent to
   v11.5.0, each of 2026-11-19 and younger than the three days
   `make check-tags` waits, moved now as asked; a survey on 2026-11-20 found
   the rest current or held. Read: autobrr's scoped keys and its migration
@@ -4405,16 +4401,16 @@ model `COMPOSE_FILE` starts.
     runs it: exit 0, 17 OK, no FAIL.
   Not run: on this VM; autobrr against its trackers.
 
-- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7aj:
-  autobrr to v1.91.1, qui to v1.36.0 and Homarr to v2.14.0, each younger
-  than the three days `make check-tags` waits and moved now as asked, and
-  Sonarr 4.0.20 rebuilt under its tag; Postgres stays at 18, a pg_upgrade
-  once there is data. Read: each release's changes against the files cited
-  here, which hold (docs/decisions.md, their rows), every citation here
-  moved. qui now runs with `QUI__PROBLEM_REPORTS=false`, which `validate.sh`
-  holds: v1.36.0 sends a Problem report, logs among it, to bin.getqui.com at
-  a click once an experimental switch is on (the day's audit,
+- **Every pin at its newest release a fifth time, on 2026-11-21**, with the
+  round of the gateway's docs/records.md, section 7aj: autobrr to v1.91.1, qui
+  to v1.36.0 and Homarr to v2.14.0, each younger than the three days `make
+  check-tags` waits and moved now as asked, and Sonarr 4.0.20 rebuilt under
+  its tag; Postgres stays at 18, a pg_upgrade once there is data. Read: each
+  release's changes against the files cited here, which hold
+  (docs/decisions.md, their rows), every citation here moved. qui now runs
+  with `QUI__PROBLEM_REPORTS=false`, which `validate.sh` holds: v1.36.0 sends
+  a Problem report, logs among it, to bin.getqui.com at a click once an
+  experimental switch is on (the day's audit,
   ../docs/security-audit-2026-11-21.md, finding 2). Run, on a test host's
   Docker, removed afterwards:
   - autobrr v1.91.1 over v1.91.0's `/config`: a key made on v1.91.0 with
@@ -4448,13 +4444,13 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM; Homarr against Authentik or the \*arrs; autobrr
   against its trackers.
 
-- **Every pin at its newest release a sixth time, on 2026-11-23**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7ak:
-  qui to v1.36.1, a security release, Tdarr to 3.09.00, Intro Skipper to
-  12.0.8.0, and qBittorrent 5.3.0 and Postgres 18.7 each rebuilt under its
-  tag. Read: each release's changes against the files cited here, which
-  hold (docs/decisions.md, their rows), and every citation here moved. Run,
-  on a test host's Docker, removed afterwards:
+- **Every pin at its newest release a sixth time, on 2026-11-23**, with the
+  round of the gateway's docs/records.md, section 7ak: qui to v1.36.1, a
+  security release, Tdarr to 3.09.00, Intro Skipper to 12.0.8.0, and
+  qBittorrent 5.3.0 and Postgres 18.7 each rebuilt under its tag. Read: each
+  release's changes against the files cited here, which hold
+  (docs/decisions.md, their rows), and every citation here moved. Run, on a
+  test host's Docker, removed afterwards:
   - qui v1.36.1 with this stack's file and environment: healthy in 2
     seconds, `create-user` as `qui-account.sh` runs it, the setup page then
     requiring none, sign-in 200 and another Host 400. With its experimental
@@ -4482,7 +4478,7 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM. Intro Skipper's analysis of an episode, and Tdarr's
   transcodes.
 - **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
-  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  VM, on 2026-11-23**, with the round of the gateway's
   docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
   sudo's place once it reads this VM's policy cleanly
   (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
@@ -4493,19 +4489,18 @@ model `COMPOSE_FILE` starts.
   but the SSH server and the standard utilities. Run in a Debian 13
   container, as that section records. Not run: on this VM.
 
-- **Every pin at its newest release a seventh time, on 2026-11-27**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7am:
-  qui to v1.37.0, a security fix among its 166 commits, qBittorrent to
-  5.3.1, Prowlarr to 3.1.0, Tdarr to 3.10.00, FlareSolverr's Chromium floor
-  to 156.0.8078.108-1~deb12u1, and Jellyfin, Lidarr 3.1.6 and Bazarr 1.6.2
-  each rebuilt under its tag. Docker Engine 29.10.1 and Compose 5.8.1 come
-  with the VM's next `make reload`, which stops and starts its containers
-  once. Read: each release's changes against the files cited here, which
-  hold (docs/decisions.md, their rows), and every citation here moved.
-  Prowlarr's three at v3.0.2.5780 were found by hand, as `tools/estate.py
-  citations` reads no version of four parts, and Compose's two at v5.3.1
-  were read again at v5.8.1. Run, on a test host's Docker, removed
-  afterwards, each with the stack's flags:
+- **Every pin at its newest release a seventh time, on 2026-11-27**, with the
+  round of the gateway's docs/records.md, section 7am: qui to v1.37.0, a
+  security fix among its 166 commits, qBittorrent to 5.3.1, Prowlarr to 3.1.0,
+  Tdarr to 3.10.00, FlareSolverr's Chromium floor to 156.0.8078.108-1~deb12u1,
+  and Jellyfin, Lidarr 3.1.6 and Bazarr 1.6.2 each rebuilt under its tag.
+  Docker Engine 29.10.1 and Compose 5.8.1 come with the VM's next `make
+  reload`, which stops and starts its containers once. Read: each release's
+  changes against the files cited here, which hold (docs/decisions.md, their
+  rows), and every citation here moved. Prowlarr's three at v3.0.2.5780 were
+  found by hand, as `tools/estate.py citations` reads no version of four
+  parts, and Compose's two at v5.3.1 were read again at v5.8.1. Run, on a test
+  host's Docker, removed afterwards, each with the stack's flags:
   - qui v1.37.0 with this stack's file and environment: healthy in 2
     seconds, `create-user` as `qui-account.sh` runs it, the setup page then
     requiring none, sign-in 200, another Host 400, and the problem report
@@ -4543,22 +4538,22 @@ model `COMPOSE_FILE` starts.
   Not run: on this VM, its card or its disks. Prowlarr against its indexers
   or through FlareSolverr, and Tdarr's transcodes.
 
-- **Every pin at its newest release an eighth time, on 2026-11-29**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7an:
-  Homarr to v2.15.0, of 2026-11-28, qBittorrent 5.3.1 and Sonarr 4.0.20
-  rebuilt under their tags as linuxserver's builds ls491 and ls7, and
-  FlareSolverr's Chromium floor to 156.0.8078.114-1~deb12u1. Read: v2.15.0's
-  47 commits, and each file cited here at both tags. Homarr's nginx template
-  gains a fifth placeholder, `${NGINX_PROXY_TEMP_DIRECTIVE}`, which its
-  `scripts/run.sh` fills at each start, so `images/homarr`'s own `nginx -t`
-  now empties it with the other four, where the build would have failed on
-  it. `packages/validation/src/app.ts` gains an optional link from an app to
-  a Docker container, which `homarr.sh` neither sends nor compares, and the
-  `openIn` rewriting cited here moved to `app-model.ts` unchanged. The
-  pfSense and Youtarr integrations arrive, neither used here, their icons
-  sent to Homarr's own origin with the rest. Every other file cited here is
-  byte for byte the same, and every citation moved. Run, on a test host's
-  Docker, removed afterwards:
+- **Every pin at its newest release an eighth time, on 2026-11-29**, with the
+  round of the gateway's docs/records.md, section 7an: Homarr to v2.15.0, of
+  2026-11-28, qBittorrent 5.3.1 and Sonarr 4.0.20 rebuilt under their tags as
+  linuxserver's builds ls491 and ls7, and FlareSolverr's Chromium floor to
+  156.0.8078.114-1~deb12u1. Read: v2.15.0's 47 commits, and each file cited
+  here at both tags. Homarr's nginx template gains a fifth placeholder,
+  `${NGINX_PROXY_TEMP_DIRECTIVE}`, which its `scripts/run.sh` fills at each
+  start, so `images/homarr`'s own `nginx -t` now empties it with the other
+  four, where the build would have failed on it.
+  `packages/validation/src/app.ts` gains an optional link from an app to a
+  Docker container, which `homarr.sh` neither sends nor compares, and the
+  `openIn` rewriting cited here moved to `app-model.ts` unchanged. The pfSense
+  and Youtarr integrations arrive, neither used here, their icons sent to
+  Homarr's own origin with the rest. Every other file cited here is byte for
+  byte the same, and every citation moved. Run, on a test host's Docker,
+  removed afterwards:
   - Homarr v2.15.0 as built here: the build's checks passed, and it was
     healthy in 2 seconds as the stack's check asks, its rendered
     `nginx.conf` holding `proxy_temp_path` and the cache clearing with no
@@ -4572,11 +4567,11 @@ model `COMPOSE_FILE` starts.
     trusted one loaded, a forged certificate was refused with
     `ERR_CERT_AUTHORITY_INVALID`, and solving took 25 tasks at most.
 
-- **The open gaps fixed where they can be here, on 2026-11-30**, as the
-  owner asked, with the round of the gateway's docs/records.md, section
-  7ao. GHCR's blobs reached this test host at last, so images it had
-  refused before ran from their registries, each with the stack's flags,
-  on a test host's Docker, removed afterwards:
+- **The open gaps fixed where they can be here, on 2026-11-30**, with the
+  round of the gateway's docs/records.md, section 7ao. GHCR's blobs reached
+  this test host at last, so images it had refused before ran from their
+  registries, each with the stack's flags, on a test host's Docker, removed
+  afterwards:
   - A failed push held to its second night. `alert.sh` against a stand-in
     for `ALERT_URL`: nothing on the push's first failure, an alert on its
     second, and a drill's failure alerted at once.
@@ -4640,7 +4635,7 @@ model `COMPOSE_FILE` starts.
     and the stand-in received her one stop, and with no session the list
     was refused 403 and the pause 401.
   Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.
-- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+- **Decided and carried out, on 2026-11-30**, with the
   round of the gateway's docs/records.md, section 7ao. Items 1, 3, 9, 10,
   19 to 24, 26 and 41 closed by decision, each with its section 5 row or
   the gateway's, and item 12 by change:
@@ -4655,9 +4650,9 @@ model `COMPOSE_FILE` starts.
     either order with the same result. `make validate` failed Dispatcharr
     without the mount and with `DATA_ROOT/media` beside it, each named.
   Not run: on this VM, or a real recording.
-- **Valkey in Redis's place, and Homarr in liquid glass, on 2026-11-30**,
-  as the owner asked, with the round of the gateway's docs/records.md,
-  section 7ap. On a test host's Docker, removed afterwards:
+- **Valkey in Redis's place, and Homarr in liquid glass, on 2026-11-30**, with
+  the round of the gateway's docs/records.md, section 7ap. On a test host's
+  Docker, removed afterwards:
   - Redis 8.8.4, the version Homarr's image copied in, wrote a dump of RDB
     format 14, and Valkey 9.2.1 refused it: "Can't handle RDB format
     version 14", then exited. So Homarr's Valkey writes `valkey.rdb`.
@@ -4680,12 +4675,12 @@ model `COMPOSE_FILE` starts.
     at most with the banner's rule.
   Not run: on this VM, or a recording through Valkey's Celery queue.
 
-- **The download side declared and converged, on 2026-11-30**, as the
-  owner asked for downloading ready to go. On a test host's Docker,
-  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
-  Lidarr and Bookshelf, and FlareSolverr's upstream image, in one holder's
-  network namespace as gluetun holds them, every name on its loopback, one
-  `/data`, and qBittorrent seeded as `seed.sh` seeds it, `wg0` aside.
+- **The download side declared and converged, on 2026-11-30**, as asked for
+  downloading ready to go. On a test host's Docker, removed afterwards: the
+  pinned qBittorrent, Prowlarr, Sonarr, Radarr, Lidarr and Bookshelf, and
+  FlareSolverr's upstream image, in one holder's network namespace as gluetun
+  holds them, every name on its loopback, one `/data`, and qBittorrent seeded
+  as `seed.sh` seeds it, `wg0` aside.
   - With Forms required and no account, each app's `/` sent a browser to
     its login, `/initialize.json` too, and a sign-in with any name failed,
     so the first visit the install page described could not happen. Each
@@ -4737,7 +4732,7 @@ model `COMPOSE_FILE` starts.
   "blocked till" a time "due to failures", for a minute at first and
   longer after each failure, and a search came back empty meanwhile.
 - **The Internet Archive's releases named with their quality, its trailers
-  refused, and Jellyfin and Seerr wired, on 2026-11-30**, as the owner asked
+  refused, and Jellyfin and Seerr wired, on 2026-11-30**, as asked
   to extend the downloads source to improve the quality profile, and whether
   the next steps could be automatic. On a test host's Docker, removed
   afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr, Lidarr,
@@ -4795,15 +4790,15 @@ model `COMPOSE_FILE` starts.
   reaching Jellyfin. After a while each of Prowlarr's requests through the
   test host's proxy timed out, until a restart of Prowlarr, as after a
   pooled connection gone stale.
-- **Indexers by reputation, nothing seeding, Profilarr's quality, Bazarr
-  wired and qBittorrent's excluded names, on 2026-12-01**, as the owner asked
-  to configure qBittorrent as the download client, configure Cleanuparr, add
-  indexers to Prowlarr by their reputation, integrate every *arr, manage
-  quality with Prowlarr, and not seed. Asked, the owner chose Profilarr for
-  quality and left the cleaner to the estate. On a test host's Docker,
-  removed afterwards: the pinned qBittorrent, Prowlarr, Sonarr, Radarr,
-  Lidarr, Bookshelf, Profilarr and Bazarr, in one holder's network namespace
-  as gluetun's, and the internet through the test host's proxy.
+- **Indexers by reputation, nothing seeding, Profilarr's quality, Bazarr wired
+  and qBittorrent's excluded names, on 2026-12-01**, as asked to configure
+  qBittorrent as the download client, configure Cleanuparr, add indexers to
+  Prowlarr by their reputation, integrate every *arr, manage quality with
+  Prowlarr, and not seed. Profilarr was chosen for quality, and the cleaner
+  left to the estate. On a test host's Docker, removed afterwards: the pinned
+  qBittorrent, Prowlarr, Sonarr, Radarr, Lidarr, Bookshelf, Profilarr and
+  Bazarr, in one holder's network namespace as gluetun's, and the internet
+  through the test host's proxy.
   - Candidates, each made from its definition, tested, searched for a film
     and a series on Prowlarr 3.1.0, then removed: The Pirate Bay, Nyaa,
     LimeTorrents, YTS and Knaben passed. EZTV and 1337x answered "blocked by
@@ -4860,7 +4855,7 @@ model `COMPOSE_FILE` starts.
   torrent whose excluded file qBittorrent skipped, a subtitle Bazarr
   fetched, and Profilarr's daily sync firing on its own.
 - **qui made qBittorrent's frontend, configured by `make downloads`, and
-  signing in through Authentik, on 2026-12-01**, as the owner asked for qui
+  signing in through Authentik, on 2026-12-01**, as asked for qui
   configured automatically and made qBittorrent's default frontend. On a
   test host's Docker, removed afterwards: the pinned qBittorrent and qui,
   qui given this stack's environment with the test host's names, and the
@@ -4892,17 +4887,17 @@ model `COMPOSE_FILE` starts.
   Not run: on the VM, qui reaching Authentik through this firewall's
   exception, and its sign-in through the gateway's TLS and forward auth in
   a real browser.
-- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
-  the owner asked, by `../tools/reinstall.sh`, in the test host of the
-  personal VM's record. `tools/stack.sh install` rendered this VM's units
-  on root's Podman, and a container, a volume, a network, a timer, data in
-  `CONFIG_ROOT`, a film in `DATA_ROOT` and the VPN's key were planted. The
-  purge removed the first five and the units, and kept the film and the
-  key. `CONFIG_ROOT` set to `/srv` was refused as too near the root, and
-  set to `/srv/media`, which holds `DATA_ROOT`, refused naming it. Not run:
-  on the VM, and its `setup.sh` after a purge.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, by
+  `../tools/reinstall.sh`, in the test host of the personal VM's record.
+  `tools/stack.sh install` rendered this VM's units on root's Podman, and a
+  container, a volume, a network, a timer, data in `CONFIG_ROOT`, a film in
+  `DATA_ROOT` and the VPN's key were planted. The purge removed the first five
+  and the units, and kept the film and the key. `CONFIG_ROOT` set to `/srv`
+  was refused as too near the root, and set to `/srv/media`, which holds
+  `DATA_ROOT`, refused naming it. Not run: on the VM, and its `setup.sh` after
+  a purge.
 - **SABnzbd, slskd and soularr, and the tunnel's preshared key, on
-  2026-12-01**, as the owner asked, in Docker in the sandbox: SABnzbd
+  2026-12-01**, in Docker in the sandbox: SABnzbd
   5.1.3, slskd 0.26.2, soularr v1.2.3, Lidarr 3.1.6, Prowlarr 3.1.0, Sonarr
   4.0.20, Radarr 7.0.3 and qBittorrent 5.3.1, each on its pin, the
   namespace members joined to a stand-in for gluetun's at `172.30.3.10` on
@@ -4961,15 +4956,15 @@ model `COMPOSE_FILE` starts.
   album through soularr into Lidarr, a real provider and indexer, and
   Homarr's SABnzbd integration.
 
-- **Every pin at its newest release a ninth time, on 2026-12-02**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7bb:
-  Tdarr to 3.11.00, built that day, Unpackerr to 1.1.0, and Radarr 7.0.3
-  and Jellyfin 12.4 each rebuilt under its tag, as linuxserver's builds
-  ls329 and ls62. Read: Unpackerr's 163 commits, Tdarr's image against
-  3.10.00's, the rebuilds' packages, and each file cited here at both tags,
-  which hold (docs/decisions.md, rows 30, 31, 92 and 93), and every
-  citation here moved. Run, on a test host's Docker, removed afterwards,
-  each with the stack's flags:
+- **Every pin at its newest release a ninth time, on 2026-12-02**, with the
+  round of the gateway's docs/records.md, section 7bb: Tdarr to 3.11.00, built
+  that day, Unpackerr to 1.1.0, and Radarr 7.0.3 and Jellyfin 12.4 each
+  rebuilt under its tag, as linuxserver's builds ls329 and ls62. Read:
+  Unpackerr's 163 commits, Tdarr's image against 3.10.00's, the rebuilds'
+  packages, and each file cited here at both tags, which hold
+  (docs/decisions.md, rows 30, 31, 92 and 93), and every citation here moved.
+  Run, on a test host's Docker, removed afterwards, each with the stack's
+  flags:
   - Tdarr 3.11.00 as built here, in 89 seconds: the build's own checks
     passed, and its page asks `/monaco/vs` and no jsDelivr. Its first nine
     of 16 layers are 3.10.00's, a base built on 2026-11-12 and under every
@@ -5031,3 +5026,10 @@ model `COMPOSE_FILE` starts.
   passed, and the copy, fetched with the key and decrypted, was the archive
   byte for byte. Under a key that could delete, `--force` pushed and then
   failed, exit 1. Not run: on this VM, or against B2 or AWS itself.
+
+- **`.env`'s mode, on 2026-12-03**, with the estate's audit
+  (../docs/estate-audit-2026-12-03.md): `validate.sh` now fails a `.env`
+  that any account but its owner can read, as the gateway's, the standby's
+  and Renovate's do. Run through `../tests/validate.sh` on a copy of the
+  tree, the fixture installed at mode 600 passed, and at 644, 640 and 604
+  each failed, naming the mode. Not run: on this VM.

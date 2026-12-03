@@ -243,7 +243,7 @@ step_stack() {
 }
 # The mirror copies each partner's shares through rules and accounts the
 # converge made. On budgets without them it has nothing right to copy. The
-# check changes nothing, and make household, which does, is the owner's to
+# check changes nothing, and make household, which does, is the operator's to
 # run: it writes into both partners' budgets.
 step_household() {
   load_env .env

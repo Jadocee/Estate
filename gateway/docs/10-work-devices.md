@@ -432,7 +432,7 @@ the probe and prove nothing about the router. Disable rules 1 to 3 for a
 minute and run the failures again to see which still fail on the Pi's own
 rules (§2's table), then enable them and run everything once more.
 
-## 11. Decisions for the owner
+## 11. Decisions for the operator
 
 1. **Where work devices go**: decided on 2026-10-25, a network of their
    own. The alternatives were the IoT network as an interim, and the LAN

@@ -114,7 +114,7 @@ after(async () => {
   }
 });
 
-/** Runs the job; resolves to its exit code and everything it printed. */
+/** Runs the job and resolves to its exit code and everything it printed. */
 function job(args, extra = {}) {
   const vars = { ...env, ...extra };
   let command = process.execPath;
@@ -266,7 +266,7 @@ test('converge is idempotent, and --check then passes', async () => {
   assert.equal(r.code, 0, r.out);
 });
 
-test('converge --check names drift; converge puts it back in place', async () => {
+test('converge --check names drift, and converge puts it back in place', async () => {
   let b = await open(A);
   const S = (await api.getRules()).find((x) => x.stage === 'post' && x.conditions.some((c) => c.field === 'category_group'));
   await api.updateRule({ ...S, actions: S.actions.map((x) => (x.options?.method === 'fixed-percent' ? { ...x, value: 50 } : x)) });

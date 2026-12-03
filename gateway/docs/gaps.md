@@ -22,13 +22,14 @@ docs/records.md. The rest are AGENTS.md's.
    networks, pins their bridge names the same way, and drops every other bridge
    in `forward`.
 2. **IPv6 stays off end to end, by decision**: see §5's IPv6 row. It is
-   disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables,
-   `ipv6.enabled: false` in the bouncer), and no IPv6 ruleset is written. A
-   v4-only policy on a dual-stack host is an open door, so turning it on is
-   the project that row describes, not a setting. What remains is accepted:
-   off is a router setting no file here renders, and a firmware update or an
-   ISP change can turn it on. The Pi cannot see that happen, because it
-   ignores the router's advertisements and its input chain drops them.
+   disabled everywhere (`do-ip6: no` in Unbound, no IPv6 rules in nftables but
+   a drop of all IPv6 from `wg0`, `ipv6.enabled: false` in the bouncer), and no
+   IPv6 ruleset is written (§7bl). A v4-only policy on a dual-stack host is an
+   open door, so turning it on is the project that row describes, not a
+   setting. What remains is accepted: off is a router setting no file here
+   renders, and a firmware update or an ISP change can turn it on. The Pi
+   cannot see that happen, because it ignores the router's advertisements and
+   its input chain drops them.
    `client-check.sh` fails an IPv6 resolver on a client (§7.18), and between
    its runs devices hold a path nothing here polices. The Pi itself used to
    forward IPv6, by a `host-prep.sh` sysctl that nothing needed. It no longer
@@ -88,8 +89,8 @@ docs/records.md. The rest are AGENTS.md's.
    log prune deliberately does not alert: a failed prune costs disk slowly and
    shows in the archive. Unset `ALERT_URL` is a valid state and `make validate`
    says so rather than staying quiet about it.~~ **Closed by decision**: see §5,
-   the row on alerts and the heartbeat. `ALERT_URL` stays optional, the owner's
-   to set, and `make validate` notes it while it is unset.
+   the row on alerts and the heartbeat. `ALERT_URL` stays optional, the
+   operator's to set, and `make validate` notes it while it is unset.
 6. **Closed: two accepted by decision, two answered and fixed.** (a)
    ~~the Authentik container log has no CrowdSec parser in the official hub,
    so IdP brute force produces no decisions (a third-party hub author would
@@ -464,7 +465,7 @@ docs/records.md. The rest are AGENTS.md's.
     for its AdGuard, its Unbound and keepalived, to a check of its own. With
     each check at a 5-minute period and a 10-minute grace:~~ **Closed by
     decision**: see §5, the row on alerts and the heartbeat. `HEARTBEAT_URL`
-    stays optional, the owner's to set.
+    stays optional, the operator's to set.
     - a WAN outage pages within 15 minutes, from both checks, through
       healthchecks' own channels.
     - so does a power cut that takes both boxes, or either one.
@@ -794,7 +795,7 @@ docs/records.md. The rest are AGENTS.md's.
     (docs/03-security.md) was not examined.
 31. **security.txt reaches no outside reader** (§5). It is served where every
     route here is, to the LAN and the peers, and RFC 9116's audience is
-    outside. Publishing it is the owner's: copied to a public site of the
+    outside. Publishing it is the operator's: copied to a public site of the
     domain's, or served by Cloudflare at the public zone's edge, which needs a
     proxied hostname that is not `WG_HOST` and was not verified, its
     documentation being out of reach from here (docs/03-security.md). A copy
@@ -814,7 +815,7 @@ docs/records.md. The rest are AGENTS.md's.
     Jellyfin's API for the same reason: every exempted prefix is trusted to the
     application and drifts between its releases, and `validate.sh` fails a
     provider's `skip_path_regex`. Choosing one, for linkding's extension or
-    Monica's phone sync, is the owner's decision and a §5 row. The jobs
+    Monica's phone sync, is a decision and a §5 row. The jobs
     selfhost- personal runs itself, its household mirror among them, talk to
     Actual on the VM, not through this Pi, and are unaffected.~~ **Closed by
     decision**: see §5, the row on clients that are not browsers. None is carved
@@ -982,7 +983,7 @@ docs/records.md. The rest are AGENTS.md's.
     account whose tools read every host's logs through Dozzle
     (`cloudLinkOwner` in `internal/web/cloud_link_state.go`,
     `internal/cloud/tools_logs.go` at v11.3.2).~~ **Done** on 2026-10-17,
-    at the owner's word: see §5, the row on Dozzle's networks. Dozzle is
+    by decision: see §5, the row on Dozzle's networks. Dozzle is
     on `gw_logs`, internal, with Traefik and Uptime Kuma alone, and on
     `gw_dozzle`, alone, which reaches the VMs on 7007 and 2375 and nothing
     else, so no Cloud either. It reads Docker through a proxy of its own.
@@ -1016,19 +1017,19 @@ docs/records.md. The rest are AGENTS.md's.
     (F7). Dozzle's and the standby's versions are held equal by reading sibling
     directories (F9). Status is up or down only (F10), and secrets reach
     containers through the environment (F11). §5 of that page is the path, §6
-    what is the owner's to decide. Each closes as its remedy lands, as the gaps
-    above do.~~ **Worked on 2026-11-06, but for what is the owner's**: the
-    review's §8 gives each finding's resolution and its commit. What is left on
-    this Pi: `ADMIN_SSH_KEYS` in its `.env` before the next host step, and its
-    `HOST_REBOOT_TIME` (F2). It needs `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and a
-    `read:packages` token (F4), the cold spare, with its rehearsal timed (F6),
+    what is the operator's to decide. Each closes as its remedy lands, as the
+    gaps above do.~~ **Worked on 2026-11-06, but for what is the operator's**:
+    the review's §8 gives each finding's resolution and its commit. What is left
+    on this Pi: `ADMIN_SSH_KEYS` in its `.env` before the next host step, and
+    its `HOST_REBOOT_TIME` (F2). It needs `RENOVATE_TOKEN`, `ESTATE_DOMAIN` and
+    a `read:packages` token (F4), the cold spare, with its rehearsal timed (F6),
     and `BACKUP_OFFBOX_REMOTE` set (F1). `AUTHENTIK_BOOTSTRAP_PASSWORD` and
     `WG_ADMIN_PASSWORD` are still to be replaced after setup with values that
     open nothing (F11, docs/secrets.md).
 44. **The security audit's open findings reach the estate**
     (../docs/security-audit-2026-11-16.md). Those this Pi holds: a branch that
     edits the images workflow to ask for `packages: write` can still publish
-    under a reference a reviewed change will compute, which only the owner's
+    under a reference a reviewed change will compute, which only the operator's
     settings close (finding 3). Since 2026-11-17 only `main` publishes, and a
     branch's own `images.sh` cannot (§7ac and §7ad). No service but the
     standby's AdGuard has a memory limit (finding 7, decided against until each
@@ -1152,19 +1153,70 @@ docs/records.md. The rest are AGENTS.md's.
     from the LAN through the Pi's certificate and the outpost. Signing in by
     a passkey once on the Pi is the proof of the first, and opening
     qbit.<domain> after it of the second.
-50. **Sign-in by Apple and by Google has not run against either provider**
-    (2026-12-02). It ran on Authentik 2026.8.7 in the sandbox (the estate's
-    docs/sandbox.md), with one stand-in server for both providers, which
-    Authentik's containers reached at the providers' own host names: a join
-    by each from an invitation's page, the refusals without an invitation
-    and with a spent one, each member's return with the second factor, then
-    both switched off and on again (docs/records.md, §7bf). Not run: Apple
-    and Google themselves, so neither the set-up at each that
+50. **Sign-in by Apple, by Google and by GitHub has not run against any of the
+    three** (2026-12-02, GitHub from 2026-12-03). Apple's and Google's ran on
+    Authentik 2026.8.7 in the sandbox (the estate's docs/sandbox.md), with one
+    stand-in server for both providers, which Authentik's containers reached
+    at the providers' own host names: a join by each from an invitation's
+    page, the refusals without an invitation and with a spent one, each
+    member's return with the second factor, then both switched off and on
+    again (docs/records.md, §7bf). GitHub's ran there on 2026-12-03, against a
+    stand-in at github.com and api.github.com: a join from an invitation's
+    page with the login suggested, a return, the same account kept through a
+    rename, the refusals of another account holding the old login and the
+    source switched off and on again (docs/records.md, §7bg). Not run: Apple,
+    Google and GitHub themselves, so neither the set-up at each that
     docs/01-install.md gives nor what each really sends back. The sign-in
     page's Apple button runs a script it loads from Apple, which has not run
     either. Nor has a browser posted Apple's answer back to Authentik: Apple
-    sends it as a form from its own site, and that request carries
-    Authentik's session only as the browser's rules for cross-site cookies
-    allow. The first member to join by each provider in a browser on the
-    LAN, then sign in by it from the sign-in page, is the proof of all
-    three.
+    sends it as a form from its own site, and that request carries Authentik's
+    session only as the browser's rules for cross-site cookies allow. The
+    first member to join by each provider in a browser on the LAN, then sign
+    in by it from the sign-in page, is the proof of all three.
+51. **PurpleCoral's look has been seen only in the sandbox's Chromium**
+    (2026-12-03). It ran on Authentik 2026.8.7 in the sandbox (the estate's
+    docs/sandbox.md), through a test Traefik with the gateway's own
+    configuration: the sign-in, join and second-factor pages and every flow
+    given a reef of its own, the library and the settings, light and dark, wide
+    and phone-sized, and the admin interface with the styles and without them
+    (docs/records.md, §7bi and §7bj). Chromium also drew it as a Pixel 7 and
+    asked for less transparency, more contrast, forced colours or less motion,
+    and gave its accessibility tree. In forced colours the fields and cards had
+    no edge and focus showed nothing, which `look.css` now draws in the system's
+    colours (§7bj). The tree named the flow card's logo "authentik Logo", text
+    Authentik fixes in `web/src/flow/FlowExecutor.ts` at 2026.8.7, and the
+    keyboard stopped, unseen, on the flow inspector's closed drawer. `look.css`
+    now draws the logo again under the brand's title and hides the closed drawer
+    (§7bk). Not seen: Firefox, Safari or a phone's own browser, none of which
+    the sandbox holds, or a screen reader speaking, so whether each browser
+    reads the logo by its new name is not known either. One thing stays as
+    Authentik draws it. The sign-in carries three fields named only by their
+    `autocomplete`, for a password manager to fill, in a form of their own
+    placed far off the page (`IdentificationStage.ts`). Tab from "Log in"
+    reaches the first, which sends focus back to the name field, so Tab circles
+    the form and the list of languages is reached by Shift+Tab. Hidden from the
+    keyboard, the fields would be hidden from the password managers too, so the
+    mend is upstream's: the fields kept from the keyboard and the accessibility
+    tree alike, as `tabindex="-1"` and `aria-hidden` would keep them. The first
+    member to sign in on the LAN from a phone and from a computer, light and
+    dark, is the proof of the rest.
+52. **GitHub lets an administrator's token past both branches' rules**
+    (2026-12-03). `main` and `dev`, the branch every host deploys, each take
+    changes by pull request alone and refuse a force-push or a deletion, but
+    their rulesets name no check that must pass and let the repository's
+    administrators past them always. A token acts for the account that made
+    it, so `RENOVATE_TOKEN`, made by an administrator, could push to `dev` past
+    its rules, or open a pull request and merge it, which needs no approval
+    (read from the rulesets, not tried). No host takes `dev` but at a person's
+    `git pull`, which is what holds. The settings are GitHub's, not a file
+    here. ../docs/estate-audit-2026-12-03.md, finding 7, weighs naming CI's
+    jobs as checks `main` requires and running Renovate as an account of its
+    own.
+53. **The check of the sources `wg0` takes has run on stand-ins alone**
+    (2026-12-03). `wg-easy-config.sh --check` read a database built from
+    wg-easy 15.5.0's own migrations and a stand-in for `wg show`, in 11 cases,
+    and the drop of IPv6 from `wg0` was loaded in a kernel without IPv6, so its
+    seven IPv6 cases did not run (§7bl). The first `make smoke` on the Pi, with
+    the household's peers, is the proof of the check. The drop stays unproven
+    against a real IPv6 packet, which the Pi, with IPv6 off end to end, should
+    never see.

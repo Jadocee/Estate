@@ -246,16 +246,15 @@ VM's forward chain.
 
 ## 4. Relationship to the gateway
 
-This VM is new. Until 2026-10-09 the gateway carried a placeholder
-for this VM, a route `apps.${DOMAIN}` on `chain-admin` to
-`${VM_APPS_HOST}:8080`. That route, its monitor, its tile and its Authentik
-application are gone, replaced by a route per service here. The gateway
-points at this directory, as it does at media/, and compares what it
-must agree with from its own `validate.sh` whenever this directory sits
-beside it, as in a full clone (`APPS_REPO`, default `../apps`). An absent
-directory or `.env` is a note there, naming what was not compared. This
-was a repository of its own from 2026-10-09 to 2026-11-06, when the owner
-chose one repository for the estate.
+This VM is new. Until 2026-10-09 the gateway carried a placeholder for this
+VM, a route `apps.${DOMAIN}` on `chain-admin` to `${VM_APPS_HOST}:8080`. That
+route, its monitor, its tile and its Authentik application are gone, replaced
+by a route per service here. The gateway points at this directory, as it does
+at media/, and compares what it must agree with from its own `validate.sh`
+whenever this directory sits beside it, as in a full clone (`APPS_REPO`,
+default `../apps`). An absent directory or `.env` is a note there, naming what
+was not compared. This was a repository of its own from 2026-10-09 to
+2026-11-06, when one repository was chosen for the estate.
 
 The contract, all of it:
 

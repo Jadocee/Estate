@@ -1166,7 +1166,7 @@ of the stack's own names ran but in the host scripts' test, under project
   - `validate.sh` on a fresh copy of the tree with the contract's
     `apps.env`, ShellCheck on the path: exit 0, 16 OK, no FAIL and its one
     note, as before the moves.
-- **jsDelivr removed, 2026-11-03**, as the owner asked: BentoPDF built here
+- **jsDelivr removed, 2026-11-03**: BentoPDF built here
   with every file its tools loaded from there, and IT-Tools' sources set in
   two files of this repository (section 5's rows):
   - read before: BentoPDF 2.8.11's WebAssembly provider, Tesseract runtime,
@@ -1214,7 +1214,7 @@ of the stack's own names ran but in the host scripts' test, under project
     `apps.env`, ShellCheck on the path: exit 0, 16 OK, no FAIL and its one
     note, as before.
 
-- **The rest of jsDelivr removed, 2026-11-03**, as the owner asked:
+- **The rest of jsDelivr removed, 2026-11-03**:
   SearXNG's tracker rules and its icon engines, changedetection.io's diff
   page, and BentoPDF's service worker (section 5's rows):
   - read: every image of this stack, file by file, for jsDelivr's name.
@@ -1253,7 +1253,7 @@ of the stack's own names ran but in the host scripts' test, under project
     in. Then on a fresh copy of the tree: exit 0, 16 OK, no FAIL and its
     one note.
 
-- **What remained, resolved, 2026-11-03**, as the owner asked: SearXNG's
+- **What remained, resolved, 2026-11-03**: SearXNG's
   rules asked of GitHub first, My IP back in IT-Tools with its data from
   its own image, and BentoPDF's Noto fonts from its image, not githack
   (section 5's rows):
@@ -1296,7 +1296,7 @@ of the stack's own names ran but in the host scripts' test, under project
     16 OK, no FAIL and its one note.
 
 - **No outside host for BentoPDF, and no public proxy for IT-Tools,
-  2026-11-05**, as the owner chose (section 5's rows):
+  2026-11-05**, as chosen (section 5's rows):
   - read: Google's font hosts are named in one file of BentoPDF's, its PDF
     editor's bundle, in an `@import` placed after other rules; in Chromium
     the editor drew with it in its stylesheet and asked Google for nothing.
@@ -1318,7 +1318,7 @@ of the stack's own names ran but in the host scripts' test, under project
     hiding nothing, one hiding My IP too, and the file unmounted. Then on a
     fresh copy of the tree: exit 0, 16 OK, no FAIL and its one note.
 
-- **The pin moves of 2026-11-06**, on the owner's request for every service
+- **The pin moves of 2026-11-06**, on the request for every service
   at its newest release, with the architecture reviewed (section 7, item
   28): changedetection.io 0.70.2, PrivateBin 2.1.1, SearXNG
   2026.11.5-3e95f6cd2 and Alpine 3.24.4 (section 5's rows for each); every
@@ -1450,7 +1450,7 @@ Read, not run:
   in each script, and its service worker, whose script the test's routing
   did not reach; and any of it in Safari.
 
-- **The Proxmox VM's page checked, on 2026-11-07**, as the owner asked,
+- **The Proxmox VM's page checked, on 2026-11-07**,
   beside the media VM's, whose docs/records.md has the run: every package
   docs/01-proxmox.md installs exists at Debian 13.7's version, and
   `qemu-guest-agent`'s unit is static, started by udev, so the page now
@@ -1460,19 +1460,18 @@ Read, not run:
   `ADMIN_SSH_KEYS`. Not run: a Proxmox host.
 
 - **The VM's own packages pinned and installed by setup, on 2026-11-07**, as
-  the owner asked for every host: `setup.sh`'s first step, `packages`, and
-  each `make reload` run `../tools/host-packages.sh`, which installs Docker's
-  engine, containerd and plugins at the exact versions
-  `../tools/host-packages.txt` names, held there, and Debian's packages at
-  their floors; `make smoke` fails one not at its version. docs/02-install.md
-  and docs/01-proxmox.md install nothing by hand but what cloning needs.
-  Run as the gateway's docs/records.md, section 7y, records, on Debian 13.7
-  as the media VM: a fresh install, a second run with nothing to move, the
-  engine moved within a minor release and across one under running
-  containers, each refusal, and Debian's `docker.io` replaced on request.
-  Not run: on this VM.
+  asked for every host: `setup.sh`'s first step, `packages`, and each `make
+  reload` run `../tools/host-packages.sh`, which installs Docker's engine,
+  containerd and plugins at the exact versions `../tools/host-packages.txt`
+  names, held there, and Debian's packages at their floors; `make smoke` fails
+  one not at its version. docs/02-install.md and docs/01-proxmox.md install
+  nothing by hand but what cloning needs. Run as the gateway's
+  docs/records.md, section 7y, records, on Debian 13.7 as the media VM: a
+  fresh install, a second run with nothing to move, the engine moved within a
+  minor release and across one under running containers, each refusal, and
+  Debian's `docker.io` replaced on request. Not run: on this VM.
 
-- **Every pin at its newest release, on 2026-11-13**, as the owner asked:
+- **Every pin at its newest release, on 2026-11-13**:
   SearXNG to 2026.11.12-de722ab1b of 2026-11-12 and changedetection.io to
   0.70.3 of 2026-11-09, each rebuilt here. Docker's packages moved with
   every host's (the gateway's docs/records.md, section 7z); PrivateBin,
@@ -1481,7 +1480,7 @@ Read, not run:
   2026.11.12 its Wikipedia, Wikidata and OpenStreetMap engines need
   `general.contact_url`: `SEARXNG_CONTACT_URL` in `.env`, required, with
   `outgoing.useragent_suffix` a single space so that Wikimedia alone is sent
-  it, as the owner chose (docs/decisions.md). Two statements that
+  it, as chosen (docs/decisions.md). Two statements that
   changedetection.io takes any certificate, in `stacks/extras.yaml` and
   docs/04-security.md, had been wrong since the image built here began
   checking them on 2026-11-06, and now say what it does. Run, on a test host
@@ -1503,14 +1502,13 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     now runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia.
-- **Every pin at its newest release again, on 2026-11-16**, as the owner
-  asked once the round of 2026-11-13 had merged: SearXNG to
-  2026.11.15-2d500cb6b of 2026-11-15, rebuilt here; the rest is current.
-  It is younger than the three days `make check-tags` waits, and moved now
-  as asked. Read: its 8 commits (docs/decisions.md, its row), none touching
-  the contact, the User-Agent or the tracker list, and every citation here
-  moved. Run, on a test host with Docker 29.9.2, removed afterwards, with
-  the stack's flags:
+- **Every pin at its newest release again, on 2026-11-16**, as asked once the
+  round of 2026-11-13 had merged: SearXNG to 2026.11.15-2d500cb6b of
+  2026-11-15, rebuilt here; the rest is current. It is younger than the three
+  days `make check-tags` waits, and moved now as asked. Read: its 8 commits
+  (docs/decisions.md, its row), none touching the contact, the User-Agent or
+  the tracker list, and every citation here moved. Run, on a test host with
+  Docker 29.9.2, removed afterwards, with the stack's flags:
   - SearXNG as built here, with `mailto:household@example.org`: healthy in
     3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
     Wikidata's User-Agent `SearXNG/2026.11.15+2d500cb6b
@@ -1522,31 +1520,29 @@ Read, not run:
   - `validate.sh --strict --pull` under Compose 5.7.1 in Ubuntu 26.04, as CI
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia or DuckDuckGo.
-- **Every service given a PID limit, on 2026-11-16**, the security
-  audit's finding 7 (../docs/security-audit-2026-11-16.md), as the owner
-  left it to the session that made it: 2048 on all seven, from each stack
-  file's `x-hardening`, held by `validate.sh` (docs/decisions.md, its
-  row), with `apps-health.timer` naming any container past
-  `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured first on a test
-  host with 4 vCPUs, each image started with Docker's defaults and the
-  least each needs, its tasks, threads included, read six to eight times
-  over about half a minute (the gateway's docs/records.md, section 7ac, gives
-  the estate's): ConvertX 8 at rest, and SearXNG 8 once its server was
-  bound to IPv4. `validate.sh` failed with the limit taken out of
-  `tools.yaml`'s `x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
-  Not run: on this VM, or ConvertX converting.
-- **Every pin at its newest release a third time, on 2026-11-19**, as the
-  owner asked: SearXNG to 2026.11.19-368baa340 of that day, rebuilt here,
-  and PrivateBin 2.1.1 to its rebuild of 2026-11-19, new images for amd64
-  and arm64 under the same tag. Docker Engine 29.10.0 and Compose 5.8.0
-  come with the VM's next `make reload` (the gateway's docs/records.md,
-  section 7ae). SearXNG's build is younger than the three days
-  `make check-tags` waits, and moved now as asked; Renovate, which could
-  never have proposed one, now orders its builds by their date (the same
-  record). Read: SearXNG's 7 commits (docs/decisions.md, its rows), none
-  touching the contact, the User-Agent, the limiter or the tracker list,
-  and every citation here moved. Run, on a test host with Docker 29.9.2,
-  removed afterwards, with the stack's flags:
+- **Every service given a PID limit, on 2026-11-16**, the security audit's
+  finding 7 (../docs/security-audit-2026-11-16.md), decided the same day: 2048
+  on all seven, from each stack file's `x-hardening`, held by `validate.sh`
+  (docs/decisions.md, its row), with `apps-health.timer` naming any container
+  past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Measured first on a test
+  host with 4 vCPUs, each image started with Docker's defaults and the least
+  each needs, its tasks, threads included, read six to eight times over about
+  half a minute (the gateway's docs/records.md, section 7ac, gives the
+  estate's): ConvertX 8 at rest, and SearXNG 8 once its server was bound to
+  IPv4. `validate.sh` failed with the limit taken out of `tools.yaml`'s
+  `x-hardening`, naming BentoPDF, CyberChef and IT-Tools. Not run: on this VM,
+  or ConvertX converting.
+- **Every pin at its newest release a third time, on 2026-11-19**: SearXNG to
+  2026.11.19-368baa340 of that day, rebuilt here, and PrivateBin 2.1.1 to its
+  rebuild of 2026-11-19, new images for amd64 and arm64 under the same tag.
+  Docker Engine 29.10.0 and Compose 5.8.0 come with the VM's next `make
+  reload` (the gateway's docs/records.md, section 7ae). SearXNG's build is
+  younger than the three days `make check-tags` waits, and moved now as asked;
+  Renovate, which could never have proposed one, now orders its builds by
+  their date (the same record). Read: SearXNG's 7 commits (docs/decisions.md,
+  its rows), none touching the contact, the User-Agent, the limiter or the
+  tracker list, and every citation here moved. Run, on a test host with Docker
+  29.9.2, removed afterwards, with the stack's flags:
   - SearXNG as built here, with `mailto:household@example.org`: healthy in
     3 seconds, 81 of 257 engines enabled as before; Wikipedia's and
     Wikidata's User-Agent `SearXNG/2026.11.19+368baa340
@@ -1571,7 +1567,7 @@ Read, not run:
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search through Wikipedia or DuckDuckGo.
 - **Every pin at its newest release a fourth time, on 2026-11-19 and
-  2026-11-20**, as the owner asked: changedetection.io to 0.70.4 and
+  2026-11-20**: changedetection.io to 0.70.4 and
   BentoPDF to 2.8.12, each of 2026-11-19, each rebuilt here, and younger
   than the three days `make check-tags` waits, moved now as asked; a survey
   on 2026-11-20 found the rest current. Read: changedetection.io in the
@@ -1597,14 +1593,13 @@ Read, not run:
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; BentoPDF's tools in a browser.
 
-- **Every pin at its newest release a fifth time, on 2026-11-21**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7aj:
-  SearXNG to 2026.11.20-cd6d28091, the newest of that day's eight builds,
-  and CyberChef to 11.6.0, a security release whose nginx moved to 1.30.7,
-  each younger than the three days `make check-tags` waits and moved now as
-  asked. Read: each against the files cited here, which hold
-  (docs/decisions.md, their rows), every citation here moved. Run, on a
-  test host's Docker, removed afterwards:
+- **Every pin at its newest release a fifth time, on 2026-11-21**, with the
+  round of the gateway's docs/records.md, section 7aj: SearXNG to
+  2026.11.20-cd6d28091, the newest of that day's eight builds, and CyberChef
+  to 11.6.0, a security release whose nginx moved to 1.30.7, each younger than
+  the three days `make check-tags` waits and moved now as asked. Read: each
+  against the files cited here, which hold (docs/decisions.md, their rows),
+  every citation here moved. Run, on a test host's Docker, removed afterwards:
   - SearXNG as built here, under the stack's flags: healthy in 3 seconds,
     the healthcheck as the stack runs it passing; its tracker rules asked of
     GitHub first, then of ClearURLs' two hosts, all refused by this test
@@ -1620,12 +1615,12 @@ Read, not run:
     runs it: exit 0, 16 OK, no FAIL.
   Not run: on this VM; a search answered by an engine.
 
-- **Every pin at its newest release a sixth time, on 2026-11-23**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7ak:
-  SearXNG to 2026.11.21-c6ee3e9fd, and IT-Tools to 2026.11.22, whose nginx
-  1.31.9 closes gaps item 29 for IT-Tools. Read: each against the files
-  cited here, which hold (docs/decisions.md, their rows), and every citation
-  here moved. Run, on a test host's Docker, removed afterwards:
+- **Every pin at its newest release a sixth time, on 2026-11-23**, with the
+  round of the gateway's docs/records.md, section 7ak: SearXNG to
+  2026.11.21-c6ee3e9fd, and IT-Tools to 2026.11.22, whose nginx 1.31.9 closes
+  gaps item 29 for IT-Tools. Read: each against the files cited here, which
+  hold (docs/decisions.md, their rows), and every citation here moved. Run, on
+  a test host's Docker, removed afterwards:
   - SearXNG as built here, under the stack's flags: healthy in 3 seconds,
     the healthcheck as the stack runs it passing, and its tracker rules
     asked of GitHub first, then of ClearURLs' two hosts.
@@ -1644,7 +1639,7 @@ Read, not run:
   Not run: on this VM. A search answered by an engine, and IT-Tools' new
   tools in a browser.
 - **sudo-rs in sudo's place, and Debian 13 the estate's choice for this
-  VM, on 2026-11-23**, as the owner asked, with the round of the gateway's
+  VM, on 2026-11-23**, with the round of the gateway's
   docs/records.md, section 7al. The host step's OS baseline puts sudo-rs in
   sudo's place once it reads this VM's policy cleanly
   (`../tools/sudo-rs.sh`), and `make smoke` fails until it does. A command
@@ -1655,13 +1650,12 @@ Read, not run:
   but the SSH server and the standard utilities. Run in a Debian 13
   container, as that section records. Not run: on this VM.
 
-- **Every pin at its newest release a seventh time, on 2026-11-27**, as the
-  owner asked, with the round of the gateway's docs/records.md, section 7am:
-  SearXNG to 2026.11.26-b5605b8f2, and PrivateBin's `2.1.1` rebuilt by
-  upstream on PHP 8.5.13, which closes section 7, item 29. Read: each
-  against the files cited here, which hold (docs/decisions.md, their rows),
-  and every citation here moved. Run, on a test host's Docker, removed
-  afterwards:
+- **Every pin at its newest release a seventh time, on 2026-11-27**, with the
+  round of the gateway's docs/records.md, section 7am: SearXNG to
+  2026.11.26-b5605b8f2, and PrivateBin's `2.1.1` rebuilt by upstream on PHP
+  8.5.13, which closes section 7, item 29. Read: each against the files cited
+  here, which hold (docs/decisions.md, their rows), and every citation here
+  moved. Run, on a test host's Docker, removed afterwards:
   - SearXNG as built here, under the stack's flags: healthy within 10
     seconds, the healthcheck as the stack runs it passing, and its tracker
     rules asked of GitHub first, then of ClearURLs' two hosts. Its warnings
@@ -1683,22 +1677,21 @@ Read, not run:
   Not run: on this VM. A search answered by an engine, and a paste read
   back in a browser.
 
-- **SearXNG at 2026.11.29-254cb8159, on 2026-11-29**, published that day, as
-  the owner asked, with the round of the gateway's docs/records.md, section
-  7an. Read: its nine commits, data refreshes, translations, the web
-  client's build, and certifi 2026.11.20, PyYAML 6.0.4 and granian 2.8.9.
-  `searx/settings.yml`, `utils.py`, `webapp.py`, the Wikipedia engine and the
-  tracker list are byte for byte the same, and every citation moved. Run,
-  built here, with this stack's flags and `settings.yml`, on a test host's
-  Docker: healthy in 2 seconds, the healthcheck as the stack runs it
-  passing, 80 engines on, the contact in Wikipedia's and Wikidata's
-  User-Agent alone, and without a contact those engines and OpenStreetMap
-  refusing to load, as before.
+- **SearXNG at 2026.11.29-254cb8159, on 2026-11-29**, published that day, with
+  the round of the gateway's docs/records.md, section 7an. Read: its nine
+  commits, data refreshes, translations, the web client's build, and certifi
+  2026.11.20, PyYAML 6.0.4 and granian 2.8.9. `searx/settings.yml`,
+  `utils.py`, `webapp.py`, the Wikipedia engine and the tracker list are byte
+  for byte the same, and every citation moved. Run, built here, with this
+  stack's flags and `settings.yml`, on a test host's Docker: healthy in 2
+  seconds, the healthcheck as the stack runs it passing, 80 engines on, the
+  contact in Wikipedia's and Wikidata's User-Agent alone, and without a
+  contact those engines and OpenStreetMap refusing to load, as before.
 
-- **The open gaps fixed where they can be here, on 2026-11-30**, as the
-  owner asked, with the round of the gateway's docs/records.md, section
-  7ao. Each change was run as follows, on a test host's Docker unless
-  named otherwise, and removed afterwards:
+- **The open gaps fixed where they can be here, on 2026-11-30**, with the
+  round of the gateway's docs/records.md, section 7ao. Each change was run as
+  follows, on a test host's Docker unless named otherwise, and removed
+  afterwards:
   - The backup on the night the clocks go forward (docs/decisions.md, the
     row on `TZ`'s time). In a Debian 13 test host with systemd 257 as PID 1, its
     own zone UTC: on 2027-10-03 the timer's 02:40 falls on the Monday, and
@@ -1736,7 +1729,7 @@ Read, not run:
     account's, named ten and the count of the rest, and a tree of root's
     each failed.
   Not run: on this VM.
-- **Decided and carried out, on 2026-11-30**, as the owner asked, with the
+- **Decided and carried out, on 2026-11-30**, with the
   round of the gateway's docs/records.md, section 7ao. Items 3 to 6, 15,
   20, 21 and 24 closed by decision, each with its section 5 row or the
   gateway's, and items 1 and 10 by change:
@@ -1750,22 +1743,21 @@ Read, not run:
   - IT-Tools' frames (item 1), through the gateway's Traefik as its record
     says.
   Not run: on this VM, or in a browser.
-- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, as
-  the owner asked, by `../tools/reinstall.sh`, which the personal VM's
-  record says was run in a test host for that VM, rootless as this one is.
-  The same run found that `restore.sh` set the directory holding the
-  account's home to 0700 as it wrote the marker of an unfinished restore,
-  which locked the personal VM's account out of its Podman: here it now
-  keeps that directory 0755, as `host-prep.sh` makes it. Not run: on this
-  VM's stack.
+- **A clean install, `make purge` and `make reinstall`, on 2026-12-01**, by
+  `../tools/reinstall.sh`, which the personal VM's record says was run in a
+  test host for that VM, rootless as this one is. The same run found that
+  `restore.sh` set the directory holding the account's home to 0700 as it
+  wrote the marker of an unfinished restore, which locked the personal VM's
+  account out of its Podman: here it now keeps that directory 0755, as
+  `host-prep.sh` makes it. Not run: on this VM's stack.
 
 - **changedetection.io 0.71.1, on 2026-12-02**, of 2026-11-30, younger
-  than the three days `make check-tags` waits and moved now as the owner
-  asked, with the round of the gateway's docs/records.md, section 7bb. Read:
-  its 85 commits from 0.70.4 at the tag, and the code both images run,
-  copied out of each (docs/decisions.md, its rows). Every citation here
-  moved. Run in this container on Docker 29.9.2, removed afterwards, each
-  start with the stack's flags as 2000:2000:
+  than the three days `make check-tags` waits and moved now, with the round of
+  the gateway's docs/records.md, section 7bb. Read: its 85 commits from 0.70.4
+  at the tag, and the code both images run, copied out of each
+  (docs/decisions.md, its rows). Every citation here moved. Run in this
+  container on Docker 29.9.2, removed afterwards, each start with the stack's
+  flags as 2000:2000:
   - Both images built from their Dockerfiles, 0.70.4's from the last
     commit's: Debian 12, Python 3.11.18, requests 2.34.2 and urllib3
     2.8.0 in each, apprise 2.2.0 then 2.3.0, `verify=True` twice and
@@ -1802,7 +1794,7 @@ Read, not run:
 
 - **SearXNG at 2026.12.1-21ec6283b, on 2026-12-02**, of 2026-12-01, the
   newest of three builds since and younger than the three days
-  `make check-tags` waits, moved now as the owner asked, with the round of
+  `make check-tags` waits, moved now, with the round of
   the gateway's docs/records.md, section 7bb. Read: its 11 commits.
   OpenStreetMap's labels now load into SearXNG's data cache in `/tmp` when
   the first is asked for, not into each process's memory. Wikidata's queries
@@ -1835,3 +1827,10 @@ Read, not run:
   Under a key that could delete, `--force` pushed and then failed, exit 1.
   After the newest copy was written over with another key, the read-back
   failed, exit 1. Not run: on this VM, or against B2 or AWS itself.
+
+- **`.env`'s mode, on 2026-12-03**, with the estate's audit
+  (../docs/estate-audit-2026-12-03.md): `validate.sh` now fails a `.env`
+  that any account but its owner can read, as the gateway's, the standby's
+  and Renovate's do. Run through `../tests/validate.sh` on a copy of the
+  tree, the fixture installed at mode 600 passed, and at 644, 640 and 604
+  each failed, naming the mode. Not run: on this VM.

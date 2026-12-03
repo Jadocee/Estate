@@ -232,12 +232,12 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 
 ## 4. Relationship to the gateway
 
-This directory was `vms/media/` inside the gateway until it outgrew it,
-then a repository of its own from 2026-10-03 to 2026-11-06, when the owner
-chose one repository for the estate. The gateway points here, as it does to
-`standby/`, and compares what it must agree with from its own `validate.sh`
-whenever this directory sits beside it, as in a full clone (`MEDIA_REPO`,
-default `../media`).
+This directory was `vms/media/` inside the gateway until it outgrew it, then a
+repository of its own from 2026-10-03 to 2026-11-06, when one repository was
+chosen for the estate. The gateway points here, as it does to `standby/`, and
+compares what it must agree with from its own `validate.sh` whenever this
+directory sits beside it, as in a full clone (`MEDIA_REPO`, default
+`../media`).
 
 The contract, all of it:
 

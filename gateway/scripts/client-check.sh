@@ -248,7 +248,7 @@ elif [[ "${OS}" == Darwin && -n "${IFACE}" ]]; then
     link="wired"
   fi
 fi
-note "this client is ${link}; a wireless run tests the access point's bridging, a wired run the router alone"
+note "this client is ${link}: a wireless run tests the access point's bridging, a wired run the router alone"
 
 on_lan=0
 [[ -n "${MYIP}" ]] && in_cidr "${MYIP}" "${LAN_SUBNET}" && on_lan=1

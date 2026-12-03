@@ -98,7 +98,7 @@ while its profile `circle` is on. On the Pi, as the gateway's PLAN.md, section
 - **The couple are added to `personal` by hand.** Invite each partner with
   the gateway's `make invite FOR=<name>`, as anyone else: the link makes an
   Authentik account with a password and a second factor, in
-  `jellyfin-users` alone, which reaches none of this. A partner who
+  `jellyfin-users`, which reaches none of this. A partner who
   administers the gateway invites themselves the same way, an everyday
   account for these apps, and their account in `gateway-admins` stays out
   of `personal`: the account that opens the finances every day then cannot

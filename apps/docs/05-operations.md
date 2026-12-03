@@ -211,7 +211,7 @@ fails unless it is the size and SHA-256 its marker recorded: an object
 expired, replaced or truncated, or a key that can no longer read, shows
 then and not on the day it is needed. `make backup-verify` runs it now. It
 streams the copy and writes nothing. It cannot show that the copy decrypts,
-since the private key is never on the VM: that is the owner's drill, with
+since the private key is never on the VM: that is the operator's drill, with
 the key, as docs/01-proxmox.md, section 4, gives it.
 
 ## Alerts

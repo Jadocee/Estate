@@ -80,6 +80,21 @@ services:
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
       AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
+      # Who may name the client by X-Forwarded-For, whose leftmost address
+      # Authentik then logs, scores for reputation and matches policies
+      # against: loopback, and Traefik at its fixed address on gw_edge
+      # (core.yaml). The default trusts 10/8, 172.16/12 and 192.168/16, every
+      # container here among them, Homepage and Uptime Kuma included, which
+      # dial this server directly. The list replaces the default rather than
+      # adding to it, so loopback is named too.
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 127.0.0.0/8,::1/128,172.28.0.10/32
+      # How long a failed sign-in counts against the device that made it: an
+      # hour from the first, where Authentik keeps a day
+      # (authentik/lib/default.yml at 2026.8.7). Five from one address and
+      # require-mfa.yaml turns the device away until then, so a mistyped
+      # password costs a member an hour at most, and a guesser has five tries
+      # an hour.
+      AUTHENTIK_REPUTATION__EXPIRY: "3600"
     # The image links /data/media to /media, outside this volume, and keeps
     # uploads below /data/media. Copied onto a fresh volume, that link would
     # leave every upload in the container's own layer, lost at a recreate and
@@ -92,6 +107,11 @@ services:
         volume:
           nocopy: true
       - authentik-templates:/templates
+      # The household's brand, the logo, icon and background look.yaml names
+      # under /static/dist/assets/purplecoral/: the server serves web/dist at
+      # /static/dist/ from its working directory, /, so the pages fetch them
+      # from Authentik itself, as its content security policy allows.
+      - ../config/static/authentik/brand:/web/dist/assets/purplecoral:ro
       # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/authentik
@@ -148,10 +168,14 @@ services:
       AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/pg_pass
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_LOG_LEVEL: info
       # IPv4 listeners, as for the server: the worker binds them too.
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
       AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
+      # The server's, which writes the scores, kept alike should the worker
+      # ever write one.
+      AUTHENTIK_REPUTATION__EXPIRY: "3600"
       # Read by the blueprints, which only the worker applies, so the server
       # is never given them. The bootstrap pair is Authentik's own: the worker
       # makes akadmin with them as it starts on a database Authentik has not
@@ -169,14 +193,16 @@ services:
       # Nametag's alone may be empty: its client applies only while it is set
       # (access.yaml), so an .env from before Nametag starts as it did.
       NAMETAG_OIDC_CLIENT_SECRET: ${NAMETAG_OIDC_CLIENT_SECRET:-}
-      # Sign in with Google and with Apple, each applied only while all of its
-      # values are set (sources.yaml), so these may all be empty.
+      # Sign in with Google, Apple and GitHub, each applied only while all of
+      # its values are set (sources.yaml), so these may all be empty.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       APPLE_SERVICES_ID: ${APPLE_SERVICES_ID:-}
       APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD must be set in .env}
       AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
     # nocopy, as for the server.
@@ -197,12 +223,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    # On gw_edge, as the server is, for the internet: Authentik checks Apple's
-    # and Google's published configuration and keys as it saves a source, and
-    # the worker saves them and fetches the keys again every three hours
-    # (sources.yaml). The same image, key and database as the server, so it
-    # reaches nothing there that the server does not. No fixed address: no
-    # one dials it.
+    # On gw_edge, as the server is, for the internet: Authentik fetches the
+    # published configuration and keys of Apple, of Google and, for GitHub's
+    # source, of GitHub Actions as it saves a source, and the worker saves
+    # them and fetches the keys again every three hours (sources.yaml). The
+    # same image, key and database as the server, so it reaches nothing there
+    # that the server does not. No fixed address: no one dials it.
     networks:
       - edge
       - identity

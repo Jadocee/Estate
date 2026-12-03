@@ -44,6 +44,7 @@ repository does.
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes the whole ruleset. A file that loads a table beside this one, or flushes or deletes netavark's | `firewall.sh --check` and the smoke test. `validate.sh` reads the file's statements, and lists the tables nft makes of it |
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address or inside the containers' range, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` and `proxmox-firewall.sh` refuse them before they render (`firewall_values` in `scripts/lib.sh`) |
 | `.env` and the archives encrypted, the copy off the VM by a key that cannot delete | the sign-in secrets and the finances in the clear on the disk or a provider's. Root on a compromised VM deleting the copies | `validate.sh` requires `BACKUP_AGE_RECIPIENT` and checks its checksum. `backup.sh` fails a night it could not encrypt `.env`, writing the archive with the variable names alone. `backup-push.sh` fails a key that deletes its probe |
+| `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
 Every check `validate.sh` and `smoke.sh` make in this table was made to fail
 on purpose, but the smoke branches AGENTS.md section 7, item 31, lists,
@@ -74,14 +75,15 @@ included, so peers reach the stack through Traefik and nothing else.
 - **The couple alone.** Every route's forward-auth application, and each of
   the five OpenID clients, admits the gateway's group `personal` and no
   other. An account joins it by hand in Authentik, never through an
-  invitation, whose accounts land in `jellyfin-users`, so a household
-  member, or whoever holds a leaked invitation, reaches none of this. The
-  gateway's administrators are not in it unless they are one of the couple,
-  and then by an everyday account, never their `gateway-admins` one
-  (docs/02-install.md, section 2). The household job's `actual-bot` has no
-  Authentik account to put in it: `make household` makes it in Actual
-  alone, and the gateway keeps its name by an account no one can sign in
-  as (docs/06-household.md, section 3).
+  invitation, whose accounts land in `jellyfin-users` or another group
+  marked for invitations, and which refuses `personal` whatever its mark, so
+  a household member, or whoever holds a leaked invitation, reaches none of
+  this. The gateway's administrators are not in it unless they are one of
+  the couple, and then by an everyday account, never their `gateway-admins`
+  one (docs/02-install.md, section 2). The household job's `actual-bot` has
+  no Authentik account to put in it: `make household` makes it in Actual
+  alone, and the gateway keeps its name by an account no one can sign in as
+  (docs/06-household.md, section 3).
 - **A second factor at every sign-in**, which the gateway's Authentik
   requires of every login. This VM relies on it and does not repeat
   it, but for Monica, whose own second factor each partner turns on.

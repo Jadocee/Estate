@@ -309,7 +309,7 @@ p.write_text(s)
       WG_HOST
 
     Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
-    each runs; set them then, and make reload (docs/08-proxmox.md §13).
+    each runs. Set them then, and make reload (docs/08-proxmox.md §13).
 
     Then re-run: ./scripts/setup.sh --from preflight
 NEXT
@@ -732,7 +732,7 @@ step_adguard() {
 # Blocklists need AdGuard's admin account, which the adguard step makes on a
 # new install. This never fails the install: it either applies them or
 # explains when to.
-# A reload leaves the blocklists as the owner keeps them and writes only the
+# A reload leaves the blocklists as the operator keeps them and writes only the
 # vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
 step_filters() {
   local args=() what="blocklists and the vacuum's rules"
@@ -821,7 +821,7 @@ Reload complete. What .env also names, and no script here can change:
               advertised DNS and the static route to the DMZ. WG_PORT: the
               one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
   Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
-              gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set; its
+              gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set. Its
               proxy status stays as you leave it. DOMAIN: no address records
               at all, publicly
   AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
@@ -841,13 +841,13 @@ Reload complete. What .env also names, and no script here can change:
               the secret, then its make reload
   VMs         DOMAIN, PI_LAN_IP, ADMIN_SUBNET or a VM's address
               (VM_APPS_HOST, VM_MEDIA_HOST, VM_PERSONAL_HOST): the same value
-              in each VM's .env, then its make reload; a VM's address also
+              in each VM's .env, then its make reload. A VM's address also
               needs the router's reservation, outside its DHCP pool
   Uptime Kuma UPTIME_KUMA_PASSWORD: the admin account's password, changed
               in Kuma's settings too, or the monitors step is refused
-  Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP; WireGuard peers
+  Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP. WireGuard peers
               after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
-              vpn step lists above; an administrator's own device, given an
+              vpn step lists above. An administrator's own device, given an
               address inside a changed WG_ADMIN_SUBNET in wg-easy
 RELOADED
 elif [[ ${status} -eq 0 ]]; then
@@ -864,20 +864,20 @@ a router:
                Change the DNS once make smoke's DNS lines pass
   2. wg-easy   https://vpn.<domain>: log in as admin, open Account,
                Enable Two Factor Authentication, then change the password
-               there and leave WG_ADMIN_PASSWORD in .env as it is; sudo make
+               there and leave WG_ADMIN_PASSWORD in .env as it is. sudo make
                smoke and the daily run fail until both are done. After that no
                script can write to it: make reload names any value to set by
                hand (docs/01-install.md)
   3. Authentik https://auth.<domain>: sign in as akadmin with
-               AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor; the
+               AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor. The
                routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
   4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
-               To turn it on: set both, then make reload; then build
+               To turn it on: set both and make reload. Then build
                standby/ on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and
-               STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here and
-               name it as STANDBY_ADGUARD_CERT, and make reload again.
+               STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here,
+               naming it in STANDBY_ADGUARD_CERT, and make reload again.
                docs/07-standby.md §8
 
 Then confirm the parts that fail silently:

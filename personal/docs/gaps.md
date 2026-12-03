@@ -175,7 +175,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     and 465 through their exception, and a server there offering no STARTTLS
     on 587 received an invitation and a password reset with the mail
     account's password, all in clear. So `.env.example` ships 465 with
-    `ssl`, and `make validate` notes 587 (section 5). An owner who sets 587
+    `ssl`, and `make validate` notes 587 (section 5). An operator who sets 587
     takes that risk. Not run: STARTTLS on 587 against a server that offers
     it, and 465 against any server. In the image, the transport Monica
     builds is implicit TLS for 465 and not for 587 (section 8). No real mail
@@ -394,7 +394,7 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
 30. ~~**Five pins were behind on the day they were set.** `make check-tags`
     on 2026-10-09 reported actual-server 26.10.0 (with the lockstep), Wallos
     5.8.3, Ghostfolio 3.81.0, MariaDB 12.3.3 and Valkey 9.2 in another tag
-    shape. None was moved that day: each is the owner's to read and decide.
+    shape. None was moved that day: each is the operator's to read and decide.
     Whether this VM's timers clash with the apps VM's on the same disk was
     not checked either.~~ **Closed**: actual-server moved to 26.10.0, with
     the lockstep, on 2026-10-10, and Ghostfolio to 3.82.0, Wallos to 5.8.3
@@ -545,13 +545,13 @@ briefing's: section 5 docs/decisions.md, section 7 docs/gaps.md and section
     its history (F7). Wallos's patch is re-read by hand at each release (F8),
     and the bank feeds' tokens, like every secret here, reach their containers
     through the environment (F11). Its section 5 is the path. Each closes as
-    its remedy lands.~~ **Worked on 2026-11-06, but for what is the owner's**:
-    the gateway's docs/architecture-review.md, section 8, gives each finding's
-    resolution. Left: `BACKUP_OFFBOX_REMOTE` (F1), `ADMIN_SSH_KEYS` in `.env`
-    before the next host step (F2), storage off the SSD for the whole-VM
-    backup (F5), and Wallos's request upstream (F8). The bank feeds' tokens
-    stay in the environment, as Actual and the household job read them nowhere
-    else (docs/secrets.md, F11).
+    its remedy lands.~~ **Worked on 2026-11-06, but for what is the
+    operator's**: the gateway's docs/architecture-review.md, section 8, gives
+    each finding's resolution. Left: `BACKUP_OFFBOX_REMOTE` (F1),
+    `ADMIN_SSH_KEYS` in `.env` before the next host step (F2), storage off the
+    SSD for the whole-VM backup (F5), and Wallos's request upstream (F8). The
+    bank feeds' tokens stay in the environment, as Actual and the household
+    job read them nowhere else (docs/secrets.md, F11).
 41. **The stack has not run whole under Podman** (2026-11-27). What it
     rests on was run on Podman 5.4.2 in a Debian 13 test host, rootless as
     here (the estate's docs/podman.md): Quadlet's units in the account's

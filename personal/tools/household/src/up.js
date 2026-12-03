@@ -15,7 +15,7 @@ const TRIES = 3;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 
-/** A request Up refused or never answered; transient when a later run may succeed. */
+/** A request Up refused or never answered, transient when a later run may succeed. */
 export class UpError extends Error {
   /**
    * @param {string} message

@@ -48,6 +48,19 @@ source "${ROOT}/scripts/lib.sh"
 load_env "${ROOT}/.env"
 command -v python3 >/dev/null || { bad "python3 is required for the checks below"; exit 1; }
 
+# --- .env's mode --------------------------------------------------------------
+# Every secret here is in .env. The env step makes it 600, but a restore
+# decrypted with a redirect, or a copy, leaves it at the umask: readable by
+# every local account until the env step runs again.
+envmode="$(stat -L -c %a .env 2>/dev/null)"
+if [[ -z "${envmode}" ]]; then
+  bad "could not read the mode of .env"
+elif (( 8#${envmode} & 8#077 )); then
+  bad ".env is mode ${envmode}, so other local accounts can read every secret in it: chmod 600 .env"
+else
+  pass ".env is readable by its owner alone (mode ${envmode})"
+fi
+
 # --- .env as the stacks and the scripts both read it --------------------------
 # The stacks read .env as Compose did (tools/quadlet.py), more than KEY=value,
 # and load_env reads nothing else. A quoted value, whitespace around it or
@@ -223,7 +236,7 @@ if all(env.get(k) for k in secrets) and env["SEARXNG_SECRET"] == env["CONVERTX_J
 
 # --- backups off the VM ---------------------------------------------------------
 # Both optional here (AGENTS.md section 5). Half of the pair is the dangerous
-# state: schedule.sh installs no push without both, so the owner would believe
+# state: schedule.sh installs no push without both, so the operator would believe
 # there is a copy off the VM and there is none. The remote's value is never
 # repeated: an inline connection string carries its key.
 CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"

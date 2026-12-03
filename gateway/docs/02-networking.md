@@ -79,7 +79,7 @@ and port from `wg0` and fails a rule that admits one (AGENTS.md §5).
 
 | Target | Works | Why |
 |---|---|---|
-| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` admit it, `chain-admin` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
+| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
 | AdGuard at `${PI_LAN_IP}:53` | yes | a published port, so the split-horizon rewrite and the blocklists follow the device |
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
@@ -96,6 +96,26 @@ otherwise pose as `${ADMIN_SUBNET}` to sshd and to `admin-only`. Inside
 `${WG_SUBNET}` the same range would pose as another peer, so `make smoke` reads
 every peer's Server Allowed IPs from wg-easy's database and fails one that
 reaches into it.
+
+Only WireGuard tells one peer from another. The firewall takes any address in
+`${WG_SUBNET}` from `wg0`, so a peer can send as another exactly when WireGuard
+takes that address from it, which is when the peer's allowed IPs on `wg0` name
+it. wg-easy writes them from its database, its own address and its Server
+Allowed IPs, but a hook or a `wg set` run by hand widens them past it. So `make
+smoke` also asks `wg0` itself (`wg show wg0 allowed-ips`) and fails any source
+wg-easy does not give the peer. The remedy is to remove what added it and
+restart wg-easy, `sudo ../tools/stack.sh . restart wg-easy`, which writes `wg0`
+from its database as it starts. Its Restart Interface button runs `wg-quick`
+again on the file as it stands, a hand edit included.
+
+IPv6 on `wg0` is dropped whole, in `input` and `forward`, ahead of every grant.
+wg-easy runs with `DISABLE_IPV6` and gives no peer an IPv6 address, and the
+rules above hold a source to account for IPv4 alone: the accept to the internet
+names no family, and the private ranges dropped before it are IPv4's. Were the
+Pi ever to route IPv6, as netavark would for a network with IPv6, a peer given
+an IPv6 range by hand would otherwise pass that accept to the LAN. `make
+validate` reads the drop as written in both chains, above every accept and
+jump, since its walk sends IPv4 alone.
 
 ### Administering from away
 
@@ -137,6 +157,11 @@ VM, behind Authentik and Proxmox's own login.
   `${WG_SUBNET}`'s own addresses, so Server Allowed IPs outside it carry
   nothing, which `make smoke` notes, and inside it they are a disguise, which it
   fails.
+- A key a device no longer uses still opens the tunnel for whoever holds the
+  device, lost, sold or forgotten in a drawer. `make smoke` names every enabled
+  peer with no handshake in 90 days, and one made 90 days ago that has never
+  completed one, for disabling in wg-easy. It is a note, not a failure, since a
+  device kept for travel may sit unused that long.
 
 ## Exposure model
 
@@ -154,8 +179,11 @@ its way to Traefik.
 | `chain-internal` | LAN and WireGuard (`lan-only`) | the household's media, the DMZ website |
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
+| `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, whose help panels build their script from their text |
 | `chain-admin` | `${ADMIN_SUBNET}` and the peers in `WG_ADMIN_SUBNET`, after Authentik | every administrative surface |
+| `chain-status` | as `chain-admin` | Uptime Kuma, its fonts from Kuma alone |
 | `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, and the apps VM's utilities. Anyone who can sign in |
+| `chain-household-sameorigin` | as `chain-household` | IT-Tools, whose page frames itself |
 | `chain-personal` | LAN and WireGuard (`lan-only`), after Authentik, and only for the group `personal` | the personal VM's apps, the couple's finances, bookmarks and contacts |
 
 Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
@@ -165,9 +193,12 @@ one public record is `${WG_HOST}`, in a zone of its own.
 
 `chain-identity` applies to exactly two routes, `auth.${DOMAIN}` and the
 `/outpost.goauthentik.io/` prefix on every protected host, where the sign-in
-callback and sign-out land. Using it anywhere else fails validation. Naming the
-exception is the point: those two routers once carried no chain at all, which
-is how a rule gets broken without anyone deciding to break it.
+callback and sign-out land. `chain-identity-admin`, the same with a policy
+that lets the admin interface's help panels build their script from their
+text, applies to one, that interface's page, `/if/admin/` on `auth.${DOMAIN}`.
+Using either anywhere else fails validation. Naming the exception is the
+point: those two routers once carried no chain at all, which is how a rule
+gets broken without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:
@@ -214,9 +245,9 @@ and eight rendered enumerations treat that as a credential:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821: `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `input` drops above it |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
-| `lan-only` | every `chain-internal`, `chain-household`, `chain-personal`, `chain-identity` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
+| `lan-only` | every `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor: to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
-| `admin-only` | every `chain-admin` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
+| `admin-only` | every `chain-admin` and `chain-status` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
 | CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |
 | `clientTrustedIPs` | the CrowdSec plugin skips the source entirely: the IP bouncer **and** the AppSec WAF |
 | Squid `http_access allow lan` | the forward proxy is offered |

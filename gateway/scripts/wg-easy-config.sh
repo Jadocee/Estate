@@ -26,7 +26,8 @@
 #
 #   --check     compare only, and change nothing. What make smoke runs. It
 #               also fails while an admin account that has a password has no
-#               TOTP (AGENTS.md §5)
+#               TOTP (AGENTS.md §5), and while wg0 takes from a peer a source
+#               wg-easy does not give it
 #   --check-password
 #               ask wg-easy's password login, changing nothing, whether a
 #               password Dozzle and Vector can read still opens admin's
@@ -63,40 +64,34 @@ KEEPALIVE=25
 # Compares wg-easy's database with .env, read-only: one line per value that
 # disagrees, or CLEAN. Returns 0 when it agrees, 1 when it does not, 3 when it
 # does not and admin has TOTP on, so a login would be refused, 4 when it cannot
-# be read, and 2 when it cannot be looked at from here: the volume is root's
-# Podman's, so reading it needs root, or a sudo that does not ask. Converging
-# from a terminal, sudo may ask: with TOTP on, this read is the only way a run
-# can succeed. Two of the lines are worse than drift: a setup_step other than 0
-# means the wizard that creates the administrator for any anonymous caller is
-# open, and eth0 as the device on a Pi whose LAN is not eth0 means peers reach
-# nothing. Under --check, an admin account with a password and no TOTP is a line
-# too.
+# be read, and 2 when it cannot be looked at from here, without python3. The
+# volume is root's Podman's, which require_root above answers. With TOTP on,
+# this read is the only way a converge can succeed. Two of the lines are worse
+# than drift: a setup_step other than 0 means the wizard that creates the
+# administrator for any anonymous caller is open, and eth0 as the device on a Pi
+# whose LAN is not eth0 means peers reach nothing. Under --check, an admin
+# account with a password and no TOTP is a line too.
 #
 # TOTP is read here, never inferred from the API: 15.5.0 answers a TOTP
 # account's Basic login with the same 401 "Session failed" as a wrong password
 # (server/utils/session.ts L102-108), so a refusal cannot tell the two apart.
 db_check() {
-  local db py live=""
+  local db live="" allowed="" shakes=""
   # Under --check, the peers wg0 holds, as WireGuard reports them: each
-  # public key, and whether a preshared key is set, never the key itself.
+  # public key, and whether a preshared key is set, never the key itself, the
+  # sources wg0 takes from it and when it last completed a handshake. A read
+  # that fails is "unread". One that succeeds with no peers is empty.
   if [[ "${MODE}" == check ]]; then
     live="$(podman exec gw-wg-easy wg show wg0 preshared-keys 2>/dev/null |
-            awk 'NF == 2 {print $1, ($2 == "(none)" ? "none" : "set")}')" || live=""
-    [[ -n "${live}" ]] || live="unread"
+            awk 'NF == 2 {print $1, ($2 == "(none)" ? "none" : "set")}'; exit "${PIPESTATUS[0]}")" || live="unread"
+    allowed="$(podman exec gw-wg-easy wg show wg0 allowed-ips 2>/dev/null)" || allowed="unread"
+    shakes="$(podman exec gw-wg-easy wg show wg0 latest-handshakes 2>/dev/null)" || shakes="unread"
   fi
   if ! command -v python3 >/dev/null; then echo "python3 is not installed"; return 2; fi
-  if [[ ${EUID} -eq 0 ]]; then py=(python3)
-  elif sudo -n true 2>/dev/null; then py=(sudo -n python3)
-  elif [[ "${MODE}" == converge && -t 0 ]] && command -v sudo >/dev/null; then
-    echo "Reading wg-easy's database needs root. If it already agrees with .env, no login is needed." >&2
-    sudo -v || { echo "sudo refused, so the volume was not read"; return 2; }
-    py=(sudo -n python3)
-  else echo "reading the volume needs root. Re-run with sudo to check it"; return 2
-  fi
   db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
-  WG_LIVE="${live}" "${py[@]}" - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
+  WG_LIVE="${live}" WG_ALLOWED="${allowed}" WG_SHAKES="${shakes}" python3 - "${db}" "${MODE}" "${LAN_IF}" "${WG_SUBNET}" "${WG_PORT}" "${WG_HOST}" "${PI_LAN_IP}" "${KEEPALIVE}" \
       "${DOMAIN:-<DOMAIN>}" "${WG_ADMIN_SUBNET:-}" <<'WGPY'
-import base64, binascii, ipaddress, json, os, sqlite3, sys
+import base64, binascii, datetime, ipaddress, json, os, sqlite3, sys, time
 db, mode, lan_if, subnet, port, host, dns, keepalive, domain, admin_subnet = sys.argv[1:11]
 try:
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -113,6 +108,8 @@ try:
     totp = con.execute("select totp_verified from users_table where username = 'admin'").fetchone()
     clients = con.execute("select name, ipv4_address, server_allowed_ips, enabled from clients_table").fetchall()
     keys = con.execute("select name, public_key, pre_shared_key, enabled from clients_table").fetchall()
+    peers = con.execute("select name, public_key, ipv4_address, server_allowed_ips, created_at from clients_table"
+                        " where enabled").fetchall()
 except (sqlite3.Error, TypeError) as exc:
     print(f"could not read {db}: {exc}")
     sys.exit(4)
@@ -171,10 +168,11 @@ if mode == "check":
             out.append(f"peer {name}'s Server Allowed IPs, {extra}, cannot be read, so whose addresses it may send as is unknown")
             continue
         claims = [str(r) for r in ranges if r.version == 4 and r.overlaps(wg_net)]
-        dead = [str(r) for r in ranges if r.version == 4 and not r.overlaps(wg_net)]
+        dead = [str(r) for r in ranges if not (r.version == 4 and r.overlaps(wg_net))]
         if dead:
             notes.append(f"note  peer {name}'s Server Allowed IPs {', '.join(dead)} lie outside WG_SUBNET {wg_net}, and the "
-                         f"firewall takes nothing else from wg0, so the site-to-site route they ask for carries nothing")
+                         f"firewall takes nothing else from wg0, IPv6 included, so the site-to-site route they ask for "
+                         f"carries nothing")
         if claims:
             admins = ", WG_ADMIN_SUBNET's among them" if admin_net and any(
                 ipaddress.ip_network(c).overlaps(admin_net) for c in claims) else ""
@@ -222,6 +220,86 @@ if mode == "check":
             if public not in listed:
                 out.append(f"wg0 holds peer {public[:8]}..., which wg-easy lists as no enabled peer: one added by hand,"
                            " through Hooks or wg set, which nothing here manages")
+    # The sources wg0 takes from each peer, as WireGuard holds them: its own
+    # address and its Server Allowed IPs, which generateServerPeer writes for
+    # an enabled peer with DISABLE_IPV6, and nothing else. The firewall takes
+    # any address in WG_SUBNET from wg0, so these alone tell one peer from
+    # another, and one added since, through Hooks or wg set, outlives every
+    # read of the database above. wg-easy writes wg0.conf from its database as
+    # it starts, then runs wg-quick, but Restart Interface runs wg-quick again
+    # on the file as it stands, a hand edit included (WireGuard.Startup and
+    # Restart at 15.5.0), so the remedy is a restart of the container.
+    restart = "restart wg-easy, which writes wg0 from its database as it starts: sudo ../tools/stack.sh . restart wg-easy"
+    given = {}
+    for name, public, addr, extra, created in peers:
+        try:
+            want = {ipaddress.ip_network(f"{addr}/32")} | {
+                ipaddress.ip_network(r, strict=False) for r in json.loads(extra or "[]")}
+        except (TypeError, ValueError):
+            want = None
+        given[public] = (name, want, created)
+    allowed = os.environ.get("WG_ALLOWED", "")
+    if allowed == "unread":
+        notes.append("note  the sources wg0 takes from each peer were NOT read from WireGuard (podman exec gw-wg-easy wg"
+                     " show wg0 allowed-ips failed), so one added by hand is unverified")
+    else:
+        held = set()
+        for line in allowed.splitlines():
+            public, _, nets = line.partition("\t")
+            held.add(public)
+            if public not in given or given[public][1] is None:
+                continue
+            name, want, _ = given[public]
+            try:
+                have = {ipaddress.ip_network(n, strict=False) for n in nets.split() if n != "(none)"}
+            except ValueError:
+                out.append(f"wg0's sources for peer {name}, {nets}, cannot be read, so whose addresses it may send as"
+                           " is unknown")
+                continue
+            for r in sorted(have - want, key=str):
+                inside = r.version == 4 and r.overlaps(wg_net)
+                admins = ", WG_ADMIN_SUBNET's among them" if inside and admin_net and r.overlaps(admin_net) else ""
+                harm = (f": an address inside WG_SUBNET {wg_net}, so {name} can send as another peer{admins}"
+                        if inside else "")
+                out.append(f"wg0 takes {r} from peer {name}, which wg-easy does not give it{harm}. Remove the hook or"
+                           f" command that added it, in Admin > Hooks at https://vpn.{domain}, then {restart}")
+            if want - have:
+                notes.append(f"note  wg0 does not take {', '.join(sorted(map(str, want - have)))} from peer {name},"
+                             f" which wg-easy gives it: {restart}")
+        absent = sorted(name for public, (name, _, _) in given.items() if public not in held)
+        if absent:
+            notes.append(f"note  wg0 does not hold {len(absent)} enabled peer(s): {', '.join(absent)}. R{restart[1:]}")
+    # A key a device no longer uses is one whoever holds that device, lost or
+    # sold, still holds. A peer whose last handshake is older than this, or
+    # that has had none since it was made this long ago, is named, for
+    # disabling at https://vpn.<DOMAIN>. A note, not a failure.
+    stale_days = 90
+    shakes = os.environ.get("WG_SHAKES", "")
+    if shakes == "unread":
+        notes.append("note  the peers' last handshakes were NOT read from WireGuard (podman exec gw-wg-easy wg show wg0"
+                     " latest-handshakes failed), so a peer gone unused is unverified")
+    else:
+        now = time.time()
+        idle = []
+        for line in shakes.splitlines():
+            public, _, stamp = line.partition("\t")
+            if public not in given or not stamp.strip().isdigit():
+                continue
+            name, _, created = given[public]
+            if int(stamp) == 0:
+                try:
+                    made = datetime.datetime.strptime(str(created)[:19], "%Y-%m-%d %H:%M:%S")
+                    age = now - made.replace(tzinfo=datetime.timezone.utc).timestamp()
+                except ValueError:
+                    age = None
+                if age is None or age >= stale_days * 86400:
+                    idle.append(f"{name} (none since it was made)")
+            elif now - int(stamp) >= stale_days * 86400:
+                idle.append(f"{name} ({int((now - int(stamp)) // 86400)} days ago)")
+        if idle:
+            notes.append(f"note  {len(idle)} enabled peer(s) have completed no handshake in {stale_days} days:"
+                         f" {', '.join(sorted(idle))}. A key a device no longer uses still opens the tunnel for"
+                         f" whoever holds that device: disable it at https://vpn.{domain}")
 print("\n".join(notes + (out if out else ["CLEAN"])))
 sys.exit(0 if not out else 3 if totp else 1)
 WGPY
@@ -313,8 +391,8 @@ fi
 if [[ ${db_rc} -eq 3 ]]; then
   cat >&2 <<TOTP
 wg-easy's database differs from .env, and admin has TOTP on, so wg-easy refuses
-this script's login whatever the password. Fix each line by hand, as it says;
-the UI is at https://vpn.${DOMAIN:-<DOMAIN>}:
+this script's login whatever the password. Fix each line by hand, as it says.
+The UI is at https://vpn.${DOMAIN:-<DOMAIN>}:
 
 $(sed 's/^/  /' <<<"${db_said}")
 
@@ -479,7 +557,7 @@ elif [[ ${RENUMBER} -eq 1 ]]; then
   python3 -c 'import json, sys; d = json.load(sys.stdin); print(json.dumps({"ipv4Cidr": sys.argv[1], "ipv6Cidr": d["ipv6Cidr"]}))' \
       "${WG_SUBNET}" <<<"${iface}" | api POST admin/interface/cidr --data-binary @- >/dev/null ||
     { echo "could not move the tunnel to ${WG_SUBNET}" >&2; exit 1; }
-  echo "tunnel moved to ${WG_SUBNET}, was ${was_cidr}; every peer has a new address"
+  echo "tunnel moved to ${WG_SUBNET} from ${was_cidr}, so every peer has a new address"
   restart=1 renumbered=1
 else
   cidr_off=1

@@ -80,7 +80,9 @@ box that had run the host step alone.
 **Volumes.** Podman's storage cannot sit on a box's own overlay, so each box
 keeps root's containers, every login's home and, on a rootless host, the
 account's home in volumes named for the box. A snapshot copies them beside
-the box's committed image. `rm` deletes them and leaves the snapshots.
+the box's committed image, stopping a running box for the copy and starting
+it again, so a container started by hand in it, outside the box's systemd,
+is gone afterwards. `rm` deletes the volumes and leaves the snapshots.
 
 **Commands in a box.** `run` and `shell` start their command as a unit of the
 box's own systemd, through `systemd-run`, rather than beside it, as `podman
@@ -138,11 +140,18 @@ store first, so the box needs no network.
 
 ## What it has run
 
-The gateway's records, §7be, record the sandbox's own proof: each command,
-a host step in an isolated box, a snapshot broken and restored, two boxes on
+The gateway's records, §7be, record the sandbox's own proof: each command, a
+host step in an isolated box, a snapshot broken and restored, two boxes on
 the LAN. §7bf records the first change tested in it end to end, Sign in with
 Apple and with Google, on the pinned Authentik with stand-ins for both
-providers.
+providers. §7bg and §7bh record the second: sign-in by GitHub, groups given
+by invitation, the sign-in pages' look and Authentik hardened by its own
+guide, on the same image. They ran with a stand-in for GitHub and Chromium
+through the estate's own Traefik, with the gateway's firewall loaded into
+network namespaces that stand in for the Pi and its neighbours. §7bi records
+the third, PurpleCoral in Authentik's place: Authentik set up from an empty
+database in a new box, then its flow pages, user interface and admin
+interface drawn in Chromium for a member signed in through the sign-in page.
 
 It has not yet run a whole install of any host, the VMs' rootless stacks or,
 from a box on the LAN, the services that need the internet. Nor has it run on

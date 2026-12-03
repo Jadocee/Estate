@@ -29,7 +29,7 @@ STATE_DIR=/var/lib/standby-alert
 
 if [[ -z "${ALERT_URL:-}" ]]; then
   logger -t standby-alert "unit ${UNIT} failed but ALERT_URL is unset: nothing sent"
-  echo "ALERT_URL is unset; ${UNIT} failed and nobody was told." >&2
+  echo "ALERT_URL is unset, so nobody was told that ${UNIT} failed." >&2
   exit 1
 fi
 
@@ -75,7 +75,7 @@ case "${UNIT}" in
   standby-health.service)
     threshold=2
     repeat_secs=3600
-    meaning="crossed a threshold: $(paste -sd '|' /run/selfhost-health/standby.breaches 2>/dev/null | sed 's/|/; /g')"
+    meaning="crossed a threshold: $(paste -sd '|' /run/selfhost-health/standby.breaches 2>/dev/null | sed 's/|/. /g')"
     ;;
   standby-smoke.service)
     threshold=2
@@ -141,6 +141,6 @@ else
   # state, so `systemctl list-units --failed 'standby-*'` shows the alert path
   # broke rather than showing nothing at all.
   logger -t standby-alert "FAILED to report ${UNIT} failure: check ALERT_URL"
-  echo "could not reach ALERT_URL; ${UNIT} failed and the alert did not send." >&2
+  echo "could not reach ALERT_URL, so the alert that ${UNIT} failed was not sent." >&2
   exit 1
 fi

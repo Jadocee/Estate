@@ -287,7 +287,7 @@ async function main() {
     const login = await call("login", { username: input.user, password: input.password, token: "" });
     if (!login.ok) {
         say("REFUSED", login.tokenRequired
-            ? "the admin account has Kuma's own 2FA on, which this cannot answer; Authentik already asks for a second factor"
+            ? "the admin account has Kuma's own 2FA on, which this cannot answer, and Authentik already asks for a second factor"
             : "UPTIME_KUMA_PASSWORD is not the admin account's password");
         return 2;
     }

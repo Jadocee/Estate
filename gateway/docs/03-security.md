@@ -38,25 +38,25 @@ holding a session token, Actual's `/openid-cb?token=` and Ghostfolio's
 archive keep them, as they keep every credential in a URL (AGENTS.md §7.34).
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
-loaded via `experimental.plugins` and mounted into `chain-authenticated` and
-`chain-identity` as the **first** middleware, so a banned address is dropped
-before Authentik, rate limiting or any backend is touched. Nothing is
-published, so every household caller sits in `clientTrustedIPs` and passes
-uninspected. The plugin inspects only callers from outside the trusted ranges.
-There are two kinds: a DMZ host, which `gateway.nft` lets reach Traefik, and
-the Pi's own containers, whose connections arrive from a `${DOCKER_SUBNET}`
-bridge address (Uptime Kuma's certificate monitor asks `auth.${DOMAIN}` every
-minute, and the engine's whitelist spares it). A caller from the internet
-through a forward put back on the router is dropped by `gateway.nft` before it
-reaches Traefik. CrowdSec can ban a DMZ host, and `lan-only` refuses both kinds
-in any case, so AppSec protects no backend here: it yields alerts and
-decisions.
+loaded via `experimental.plugins` and mounted into `chain-authenticated`,
+`chain-identity` and `chain-identity-admin` as the **first** middleware, so a
+banned address is dropped before Authentik, rate limiting or any backend is
+touched. Nothing is published, so every household caller sits in
+`clientTrustedIPs` and passes uninspected. The plugin inspects only callers
+from outside the trusted ranges. There are two kinds: a DMZ host, which
+`gateway.nft` lets reach Traefik, and the Pi's own containers, whose
+connections arrive from a `${DOCKER_SUBNET}` bridge address (Uptime Kuma's
+certificate monitor asks `auth.${DOMAIN}` every minute, and the engine's
+whitelist spares it). A caller from the internet through a forward put back
+on the router is dropped by `gateway.nft` before it reaches Traefik. CrowdSec
+can ban a DMZ host, and `lan-only` refuses both kinds in any case, so AppSec
+protects no backend here: it yields alerts and decisions.
 
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-household<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on chain-admin,<br/>chain-household and<br/>chain-personal"])
-  CH -->|"chain-authenticated<br/>or chain-identity"| TRUST
+  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-status,<br/>chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal and<br/>chain-recovery"])
+  CH -->|"chain-authenticated,<br/>chain-identity or<br/>chain-identity-admin"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
   TRUST -->|"yes: ServeHTTP returns at isTrusted,<br/>ahead of the AppSec branch:<br/>not exempted, never inspected"| BACK(["the rest of the chain decides:<br/>lan-only, and on<br/>chain-authenticated,<br/>rate-limit and authentik"])
@@ -626,6 +626,324 @@ retired: Jellyfin signs in through its SSO plugin, and devices by Quick
 Connect. What an install made for it in Authentik is deleted by hand
 (docs/01-install.md, Post-install, step 4).
 
+### Authentik's look
+
+Authentik wears PurpleCoral in its own brand's place. `look.yaml` gives the
+default brand, the one that answers for `auth.<domain>`, the household's name,
+logo, icon and reef, the user interface's settings and `look.css`. It gives the
+sign-in flow the heading "Sign in" where upstream's blueprint names Authentik,
+and the signing-out flow "Signing out" where upstream's reads "Default
+Invalidation Flow". It also gives each flow the household meets a reef of its
+own. The logo is drawn in the page's theme, ink on light and lavender on dark,
+and the icon is the one the status page wears. Every page a flow draws, the
+sign-in and join pages, the second factor and the rest, sets a translucent,
+blurred card over its reef, PurpleCoral's corals at several depths on a field of
+navy or lavender, ringed by a turning iris, its fields in wells, its buttons
+glass pills and its title inked in the palette, light or dark as each visitor's
+system asks. Authentik's credit under the card is hidden. The user interface's
+library sets each application on a glass tile over a reef of its own, its icon
+inked in the mark's colours, two groups across where the screen allows, and its
+settings sit on glass cards, with the palette's violet where Authentik's blue
+would be. The drawer of API requests and editing an application from the library
+are switched off, since `access.yaml` declares every application.
+
+**A reef for each page.** Every reef is drawn from the mark, in 16 to 19 kB of
+vector. The sign-in keeps the brand's swaying reef, which a flow `look.yaml`
+does not name wears too. A member joining sees a young coral with bubbles
+rising from it, and one returning by Apple, Google or GitHub a low sun across a
+ridge of corals. Setting a second factor or a password, two tall corals stand
+guard over six lights, as the six figures of a code. Opening an application,
+currents run onward past leaning corals, and signing out, the reef lies small
+and far below. The library has a reef garden, its corals kept to the corners
+under the tiles, and the settings a tide pool. Each flow the household meets
+names its reef in `look.yaml`, the sign-in too, rather than leaving it to the
+brand. The challenge a flow's page fetches names Authentik's photograph of
+1 MB for a flow that names none (`Flow.background_url`, `flows/models.py` at
+2026.8.7, asked without a request), and the page puts that in the reef's place
+whenever its theme changes while it is open, as when the system turns dark at
+dusk (`FlowExecutor.ts`). `look.css` draws the reef from the page's root, which
+the page's head sets and that change leaves alone, so a flow added later
+without one keeps the brand's. The user interface takes one background for
+every page it shows, so its setting names both of its reefs, and `look.css`
+gives the settings page the tide pool.
+
+**Served by Authentik itself.** The logo, icon and reefs are files in
+`config/static/authentik/brand`, which `stacks/identity.yaml` mounts read-only
+into the server at `web/dist/assets/purplecoral`, so `look.yaml` names each by
+its address under `/static/dist/`. The pages' content security policy takes
+images from Authentik and `data:` alone (Hardening, below), and Authentik's file
+fields take no `data:` address, so the files must be Authentik's own. Authentik
+serves them with no stated lifetime and with a validator, so a browser asks
+again once its own estimate of their freshness runs out, and a changed file
+needs neither a new name nor a restart. A flow's page names its background in
+its head as the address stands, unlike the logo, so each reef is one file for
+both themes. `make validate` refuses a file there that `look.yaml` does not
+name, a reef it names that the directory does not hold, an SVG holding anything
+but shapes, gradients and blurs, since a script in one opened at its own
+address would run as Authentik, and an icon other than the status page's.
+`make smoke` fetches each file from the server as a browser would and compares
+it with the tree, since without the mount every page shows a broken logo and
+no reef while the brand's fields read as declared.
+
+**Held to the files.** The worker applies `look.yaml` again only when it
+changes, and upstream's blueprints give the two flows their old headings back
+whenever they are applied. The signing-out flow's comes back on an upgrade that
+changes its blueprint. The sign-in flow's comes back on such an upgrade and each
+time `require-mfa.yaml` is applied, since that applies upstream's first, and so
+each time `enrollment.yaml` or `sources.yaml` is, as both apply
+`require-mfa.yaml`. So `authentik-blueprints.sh` compares the brand's name,
+files, settings and styles, the styles by SHA-256, the sign-in flow's heading
+and layout, the signing-out flow's heading and each flow's reef with the files.
+It applies `look.yaml` when any differ, and after any of those three whenever it
+applies one. It first waits until every apply the worker began itself has ended,
+as the worker begins one for each blueprint changed on disk. Run beside each
+other, those can put the sign-in's heading back after `look.yaml`, or fail
+`look.yaml` on a deadlock in Postgres, and a comparison made sooner misses both
+(§7bi). A change made in Authentik's admin interface, or to `look.css` alone, is
+put right at `make reload`, and `make smoke` reports it until then.
+
+**Scoped to a flow's pages and the user interface.** Authentik 2026.8.7 gives a
+brand's styles to every page it draws, the admin interface too: in the page's
+head, and again in every component's shadow root (`web/src/elements/Base.ts`).
+So every rule names a flow's own elements, by the flow executor's shadow root,
+the stage it draws or the form a second factor's stage draws inside it, or the
+user interface's, by its root element or a shadow root no other interface draws,
+those that set the palette's custom properties aside. A flow card's title, which
+the user settings share, is restyled only through properties a flow's stage
+sets. `make validate` fails a rule that does none of these. Signed in, with the
+styles and without them, the admin interface's flows, applications, brands,
+system settings and a user's consents drew the same pixel for pixel, light and
+dark. Its overview, its list of users, a user's own page and that user's
+sessions differed only in live times, events and counts (§7bi).
+
+**PatternFly's blue, in the palette's violet.** PatternFly takes its blue from
+colours a page's root declares and every component inherits, so the flow
+executor and the user interface's root element declare the palette's in their
+place, the dark theme's lighter accents too. On a flow's page that colours the
+spinner that turns while the page loads, the one its HTML holds until the
+scripts arrive and the executor's own, which no other rule reaches. `make
+validate` fails `look.css` without the flow executor's or the user interface's
+primary colour, light or dark.
+
+**The second factor's forms.** The second factor's stage draws the form for the
+device chosen as an element of its own inside the stage,
+`ak-stage-authenticator-validate-code` for a code from an app or a recovery code
+and `ak-stage-authenticator-validate-webauthn` for a passkey
+(`web/src/flow/stages/authenticator_validate`), and neither carries the stage's
+part. Rules scoped to the stage alone left both in Authentik's own drawing on
+the glass card, white fields and square blue buttons. So each rule for the
+stage's fields, labels, buttons, links and forms names the two forms beside it.
+`make validate` reads every blueprint for the factors a second factor's stage
+offers and fails a rule for the stage that leaves out one's form, and fails a
+factor whose form it does not know. Duo, offered, would fail it until
+`look.css` dressed `ak-stage-authenticator-validate-duo` too (§7bl).
+
+**Nothing more to fetch, nothing to break.** The head's copy is escaped as a
+script's JSON is (`brands/utils.py`), which breaks a rule holding an angle
+bracket or an ampersand, so `make validate` fails one anywhere in the file,
+comments too. It also fails an address, by `url()`, `image()`, `image-set()`,
+`src()` or `@import` in any case, and a backslash escape outside a string, which
+could spell one. Only the logo's own two files may be named, by `url()` exactly
+as `look.yaml` names the logo, and each theme's `--lg-logo` must name that
+theme's, which its pages fetch already. So the styles ask the browser for
+nothing beyond the brand's own files. A session opened by a recovery link is
+drawn without the styles (`recovery/views.py`), so a broken rule cannot keep an
+administrator from the page that would mend it. A `look.css` the worker cannot
+read fails the apply, which the `authentik` step reports, and the pages keep the
+styles they had.
+
+**The name beyond the pages.** The brand's title is also the issuer an
+authenticator app shows beside a code and the name a passkey is saved under.
+Each set up before the brand was named PurpleCoral keeps the name it was saved
+with, and still works. Authentik's mail would carry its own logo, which its
+template names by path (`stages/email/utils.py`), but no flow here sends mail.
+
+A browser asking for less transparency gets opaque cards. One asking for more
+contrast gets firmer edges and plain titles and icons, and one asking for less
+motion a still reef. In forced colours, as Windows's contrast themes draw, the
+system drops every shadow, and every edge here is one. So the cards, fields,
+tiles and the settings' cards take a border in the system's colour on its
+ground, without the glass. Focus takes the system's outline, and the library's
+names lose the ring Authentik draws in each tile's colour, which the system
+would paint in the name's own and smear. Each was drawn in Chromium, forced
+colours in its white and its black contrast themes (§7bj). Firefox before 128
+cannot animate the iris, which stands still there, and a browser without
+`:has()` keeps Authentik's own drawing of the reef behind the card, still and
+without the glow.
+
+**What a screen reader and the keyboard meet.** Authentik names the flow card's
+logo "authentik Logo" for a screen reader, in text no brand setting reaches
+(`FlowExecutor.ts`). `look.css` draws the logo again from its theme's file,
+which the page has fetched already, and gives it the brand's title as its
+alternative text, as CSS's `content` can for an image it replaces. It draws the
+same, pixel for pixel, light and dark, wide and phone-sized, and a screen reader
+reads PurpleCoral, as it does the user interface's logo. A browser that cannot
+replace an image so keeps Authentik's name. The flow inspector's drawer stays in
+the page while closed, with no width until the inspector first opens and slid
+out of sight once it closes. Chromium stopped the keyboard there, unseen and
+unnamed: on the empty panel, which it treats as a box that scrolls, and later on
+the inspector's close button. `look.css` hides the panel while the drawer is
+closed, so the keyboard passes it and the accessibility tree leaves it out, and
+the inspector opens as before. Three fields Authentik adds to the sign-in for
+password managers, in a form of their own far off the page, stay as it builds
+them. Tab reaches the first, which sends focus back to the name field, and
+hidden from the keyboard they would be hidden from the managers that fill them
+(gap 51, §7bk).
+
+### Hardening, by Authentik's own guide
+
+Authentik's security hardening guide, as of 2026.8.7, lists what an install
+should change from its defaults. The gateway takes what fits a household that
+signs in from its own devices, and `make validate` fails a change that undoes
+any of it. Each was run from empty on the pinned image (§7bh).
+
+**A device whose sign-ins keep failing is turned away.** Each failed sign-in
+scores its address -1, or -2 for a name that matches no one, and a sign-in that
+succeeds scores +1. At -5, five failures within the hour, the sign-in page
+answers that device **Too many sign-ins from this device have failed. It can try
+again within the hour.** before it asks for a name: its first stage,
+`gateway-sign-in-turned-away`, runs only where the reputation policy
+`gateway-sign-in-reputation` passes (`require-mfa.yaml`). The policy scores the
+address alone, since a guesser who typed a member's name would otherwise turn
+that member away on every device. Authentik keeps one plan of the sign-in for
+every visitor not yet signed in (`flows/planner.py`), so the stage is judged as
+each device reaches it, never in the plan, where it would turn away all of them
+or none. A failure counts for an hour, where Authentik keeps it a day
+(`AUTHENTIK_REPUTATION__EXPIRY` in `stacks/identity.yaml`), so a member's own
+mistyping costs an hour at most. Each LAN device and WireGuard peer keeps an
+address of its own as far as Authentik is concerned, since only Traefik may name
+the client (`AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS`). An administrator lets a
+device back in sooner by deleting its address's scores, under **Customization**,
+**Reputation scores** in Authentik's admin interface.
+
+**The sign-in page tells no one which names have accounts.** Upstream's page
+shows the account a name matched, its username and avatar, beside the password,
+and repeats what was typed for a name it did not match. Here it repeats what was
+typed for every name, never an account's own, and a name that matches no one
+goes on to a password like any other, which then fails as a wrong one does.
+`require-mfa.yaml` and `sources.yaml` both declare the stage, so both say so,
+and `authentik-blueprints.sh` refuses to run while the two differ. The page
+still takes an email address or a username, as members have signed in by both,
+and the turning away above bounds how many guesses either lets a device make.
+
+**A password found in a breach is refused.** Every password a member chooses, at
+joining or at a change, is held to `default-password-change-password-policy`,
+which now also asks Have I Been Pwned (`enrollment.yaml`). Authentik sends the
+first five hex digits of the password's SHA-1 to `api.pwnedpasswords.com` and
+compares the rest itself, so the password never leaves the Pi. One found there
+is refused with **Password exists on N online lists.** When the service cannot
+be reached, the check fails, and so does the password. A join through Apple,
+Google or GitHub sets no password and is unaffected. The guide asks fifteen
+characters where the second factor is optional, and eight where it is not, which
+it never is here, so upstream's eight stand, with its strength check.
+
+**gateway-admins hear of trouble.** `alerts.yaml` puts in front of every member
+of `gateway-admins`, in the bell on Authentik's pages, a failed sign-in, a
+suspicious request such as a revoked token used again, a configuration error or
+warning and an expression that raised in a policy or a property mapping.
+Upstream's own rules for errors name their group by `group`, a field Authentik
+has since renamed `destination_group`, so they tell no one (observed at
+2026.8.7). Nothing is mailed: the gateway has no mail server, and the names and
+addresses these carry are no business of `ALERT_URL`'s service.
+
+**No administrator acts as another member.** Impersonation is off, and would ask
+a reason were it turned back on. These are Authentik's own settings, under
+**System**, **Settings**, which no blueprint can reach, so
+`authentik-blueprints.sh` sets them itself, and `make smoke` reports a change.
+
+**Avatars are drawn from initials.** Upstream asks Gravatar first: the server
+sends Gravatar a SHA-256 of each member's address and points the browser at
+Gravatar's picture where one exists (`lib/avatars.py`), so Gravatar learns which
+addresses the household's Authentik holds. Here each avatar is the member's
+initials, an image made on the Pi. It is another of Authentik's own settings,
+which `authentik-blueprints.sh` sets beside impersonation, and `make smoke`
+reports a change (§7bh).
+
+**What runs code inside Authentik is changed on disk alone.** That is expression
+policies, property mappings, prompts (whose values can be expressions),
+blueprints (whose apply can make any of these) and CAPTCHA stages (which name a
+script for the sign-in page). Traefik answers every write to their part of
+Authentik's API with 418 before Authentik sees it, from a superuser too
+(`authentik-refused` in `config/templates/traefik/dynamic/authentik.yaml.tmpl`).
+It reads the path as Authentik will: Traefik routes an encoded slash still
+encoded, and Django decodes it into a slash, so the rule takes one wherever a
+slash can stand (§7bh). Reads stay, so the admin interface lists them as before,
+but its forms for them fail, and so do its **Apply** and **Import** for
+blueprints. Change the file under `config/static/authentik/blueprints` and run
+`make reload`, which applies through `ak shell` in the worker, never the API. A
+stolen administrator's session can no longer make Authentik run code of its own,
+or put a script on the sign-in page.
+
+**A content security policy on Authentik's pages.** Authentik sets none on its
+own pages and leaves one to the proxy. `authentik-csp`, on `chain-identity`, is
+the guide's minimum, narrowed. Frames come from nowhere, where the guide allows
+the page's own, since `security-headers` has always sent `X-Frame-Options: DENY`
+there and nothing here frames them. Connections go to Authentik alone, its
+WebSocket named. Images come from Authentik and `data:` alone, where the guide
+allows any HTTPS host, since an image's address carries whatever an injected
+page puts in it, so an application's icon must be uploaded, not linked
+(../docs/security-audit-2026-12-03.md, finding 3). Script comes from Authentik
+and from the one file of Apple's that its sign-in loads. Inline script stays,
+which Authentik's pages need, so the policy bounds what an injected page could
+load and send, not whether it runs. Script built from a string stays out, as in
+the guide, but for the admin interface's page. Its documentation panels, which
+Authentik draws by running MDX in the page (`ak-mdx`), need it: the
+Applications page's guide beside the list, a user's or a group's notes, a
+blueprint's description and a provider's instructions. So that page alone,
+`/if/admin/`, has a route of its own, `authentik-admin` on
+`chain-identity-admin`, and a policy of its own, `authentik-csp-admin`:
+`authentik-csp` with script built from a string and without Apple's file,
+which no admin page loads. A browser holds a page to the policy its own
+response carried, whatever its later requests bring back, so the page's route
+alone needs it, and the API, the static files, the sign-in, every other flow
+and the user interface keep `authentik-csp`. Inline script already runs on
+the admin page, so an injected one gains little there, and the allowance
+reaches no page but the one an administrator works in. Authentik's uploads
+keep the stricter policy Authentik gives them, a sandbox with no script at
+all, through a route of their own (`authentik-files`), since Traefik sets its
+header over any Authentik sent. In Chromium a member signed in from name to
+library, and every page drew with nothing refused, the admin and user
+interfaces included, the Applications page's guide among them (§7bh, §7bj).
+
+**Not taken, and why.**
+
+- A CAPTCHA, alone or on reputation: it would put Google's or Cloudflare's
+  script on the sign-in page and send them every visitor. The turning away does
+  reputation's work without one.
+- A GeoIP policy, or a session bound to its network or place: nothing outside
+  the LAN and WireGuard reaches the page. Authentik has no GeoIP or ASN database
+  here, and a phone moving between Wi-Fi and WireGuard changes address
+  mid-session.
+- The second factor narrowed to WebAuthn, or to WebAuthn that verifies its user:
+  the authenticator app stays for members without a passkey, which every sign-in
+  by password offers them, and a security key without a PIN still serves after a
+  password. A passkey that signs in alone must verify its user (Passkeys,
+  above).
+- Device type restrictions: the household's phones and computers are of many
+  makes.
+- **Terminate other sessions**: a member signing in on the television would sign
+  out their phone.
+- **Remember device**, a cookie the login stage sets for 30 days: it signs no
+  one in, and Authentik reads it only to mark a sign-in from a known device in
+  its log (`stages/user_login/stage.py`).
+- Roles in place of superuser membership: each administrator runs the whole
+  gateway. `make smoke` names any account that can sign in as a superuser
+  outside `gateway-admins` (docs/01-install.md).
+- Rules on `model_created`, `model_updated` and `model_deleted`: every apply of
+  the blueprints writes models, and their alerts would bury the rest.
+- Event retention and GDPR deletion keep Authentik's defaults: events are kept a
+  year, and a member's go with the member.
+- TLS to PostgreSQL: the database is on `gw_identity`, an internal bridge that
+  Authentik's containers alone share, so its traffic never leaves the Pi.
+- The embedded outpost stays on: forward auth runs on it.
+- Tokens and app passwords, which skip the second factor, are reviewed by hand
+  (../docs/security-audit-2026-12-03.md, finding 5): no blueprint makes one, and
+  forward auth never sends the outpost an `Authorization` header.
+
+In place before the guide was read: the secret key from a file, the trusted
+proxies narrowed to Traefik, the log at `info` and error reporting off.
+`security-headers` already sent HSTS, a referrer policy and `nosniff`.
+
 ## Who reaches what
 
 Forward auth answers two questions, and Authentik holds both answers. Which
@@ -651,7 +969,7 @@ flowchart LR
   B -->|"gateway-admins or personal,<br/>and not a member"| NO(["access denied"])
   B -->|"none: api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's seven hosts"| ANY(["anyone who signed in"])
 
-  INV(["make invite"]) --> FLOW["household-enrollment:<br/>a password, or Apple or Google,<br/>then the invitation taken,<br/>the account, a second factor"] --> JU["jellyfin-users"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
+  INV(["make invite"]) --> FLOW["household-enrollment:<br/>a password, or Apple, Google or GitHub,<br/>then the invitation taken,<br/>the account, a second factor"] --> JU["the groups the link names:<br/>jellyfin-users by default"] --> JF(["Jellyfin, api.${DOMAIN}, mediahub.${DOMAIN}<br/>and the apps VM's hosts"])
   HAND(["an administrator, by hand:<br/>Directory, Groups"]) --> PER["personal"] --> PERA(["the personal VM's hosts<br/>and its OpenID clients"])
 ```
 
@@ -685,8 +1003,10 @@ issues is used only through the host's own route, behind `admin-only`.
 a group binding admits the members of every group below the
 bound one, and with `jellyfin-users` under `gateway-admins` a `jellyfin-users`
 member was admitted to Proxmox, Sonarr and Dozzle (observed at 2026.8.3). For
-the same reason it fails `personal` under any group, any group under
-`personal`, and an invitation that puts people in it.
+the same reason it fails `personal` under any group and any group under
+`personal`. It also fails a group an invitation may put people in that is
+`gateway-admins`, `jellyfin-admins` or `personal`, or sits beneath one of them
+or beneath a superuser group, which the flow refuses as well (below).
 `make smoke` compares Authentik's live bindings and group parents with the
 files, so a binding or a parent added in the UI is named. An apply adds them
 and never removes one, so such a binding or parent is removed by hand.
@@ -735,13 +1055,23 @@ against 2026.8.6 and 2026.8.7 all thirty-two the blueprints now declare.
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without
 one: a new account chooses its password under Authentik's password policy, or
-joins by Apple or Google where `.env` sets them up (below), enrols a second
-factor, and joins `jellyfin-users`, which Jellyfin and Homarr admit. Like
+joins by Apple, Google or GitHub where `.env` sets them up (below), enrols a
+second factor, and joins the groups the link names. That is `jellyfin-users`,
+which Jellyfin and Homarr admit, unless `make invite` was given others. Like
 every account, it also passes forward auth on `api.${DOMAIN}`,
 `mediahub.${DOMAIN}` and the apps VM's seven hosts, which are bound to no
-group, and `make invite` names them. It never joins `personal`, which the
-couple's apps admit alone and an administrator gives by hand, so no link,
-leaked or forwarded, reaches the finances. Its username is lower-case
+group, and `make invite` names them. A link names only groups the blueprints
+or an administrator mark `gateway_invitable`, and never `gateway-admins`,
+`jellyfin-admins`, `personal`, a superuser group or a group beneath any of
+them, whatever its mark. One policy judges that, `household-enrollment-invited`
+in `enrollment.yaml`: as the link is opened, again as the account is about to
+be written, and when `make invite` makes the link, which it deletes again if
+refused. A group unmarked or moved in between stops the join before anything
+is written. So the account never joins `personal`, which the couple's apps
+admit alone and an administrator gives by hand, and no link, leaked or
+forwarded, reaches the finances or an administrator's rights. An invitation
+made in Authentik's own pages names no group and gets `jellyfin-users`, as
+every link did before. Its username is lower-case
 and unlike any other ignoring case, and Jellyfin knows it as `sso-<username>`:
 the SSO plugin signs a name in as whichever Jellyfin account bears it, ignoring
 case, so a bare name could land on another member's account or on Jellyfin's
@@ -755,23 +1085,31 @@ the page's script, would leave it whole. A provider's round trip leaves the
 flow and starts it again, and an invitation taken at the start would be gone
 by its return. No one outside the house can resolve the link's name anyway.
 
-**Sign in with Apple or Google** is optional, each provider on while `.env`
-holds all of its values (docs/01-install.md, Sign in with Apple or Google).
-It opens no other door. Joining by either still takes an invitation: the
+**Sign in with Apple, Google or GitHub** is optional, each provider on while
+`.env` holds all of its values (docs/01-install.md, Sign in with Apple, Google
+or GitHub). It opens no other door. Joining by any of them still takes an
+invitation: the
 provider's sign-in arrives as a new start of `household-enrollment`, which
 the policy on the flow refuses without a valid invitation, before anything is
 shown or written, and `sources.yaml`'s mapping carries the invitation through
 the round trip from the page the person left. Once joined, an account is
 linked to the provider by the provider's own identifier for the person
 (`user_matching_mode: identifier`), never by e-mail address: matching by
-address would let whoever holds a member's address at Apple or Google, a
-recycled one among them, sign in as that member. A returning member's
+address would let whoever holds a member's address at the provider, a
+recycled one among them, sign in as that member. GitHub's identifier is the
+account's number, which never changes, not its login, which its holder can
+change and another account can then take. A returning member's
 provider sign-in runs `household-source-authentication`: the same second
 factor as every sign-in, then the session. Opened directly, without a
 provider's sign-in behind it, that flow refuses. Authentik checks Google's
-answer by exchanging its code for the person's profile, and Apple's by the
-signature on its identity token, against the keys it fetched from Apple when
-it saved the source. Tested on 2026.8.7 with stand-ins for both providers:
+and GitHub's answers by exchanging their code for the person's profile, with
+GitHub's code bound by PKCE to the sign-in that asked for it, and Apple's by
+the signature on its identity token, against the keys it fetched from Apple
+when it saved the source. GitHub's source also fetches GitHub Actions'
+published keys, which would let a workflow's token stand for a member at any
+provider that names the source for federation. None does, and
+`scripts/authentik-blueprints.sh`, which `make smoke` runs, fails one that
+does. Tested on 2026.8.7 with stand-ins for Apple and Google:
 someone holding a member's address at the provider, with no invitation and
 then with a spent one, was refused and given no session.
 

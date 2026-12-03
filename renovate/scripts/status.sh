@@ -44,7 +44,7 @@ if [[ "${MODE}" == print ]]; then
 import datetime, json, os, sys
 
 def iso(raw):
-    """A Unix time, as systemctl's '@' form or seconds, in UTC; None without one."""
+    """A Unix time, as systemctl's '@' form or seconds, in UTC, or None without one."""
     raw = (raw or "").strip().lstrip("@")
     try:
         t = int(raw.split(".")[0])

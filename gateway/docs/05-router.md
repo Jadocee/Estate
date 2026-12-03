@@ -225,7 +225,7 @@ managed switch the design requires, in standalone mode, and only as a **layer
 server on that VLAN. Under an Omada controller it cannot confine the VLAN to
 two ports, and a managed switch has to carry it (step 1 below).
 
-**This house's cabling**, as the owner reported it on 2026-11-23. The modem
+**This house's cabling**, as reported on 2026-11-23. The modem
 is on the router's WAN port. The router's four LAN-capable ports hold the Pi,
 the Proxmox host, the main Wi-Fi router and the uplink of an Omada managed
 switch. Every other wired device hangs off that switch: the IoT network's
@@ -643,7 +643,7 @@ kind of decision AGENTS.md §5 exists to record. The alternative is a scoped
 static forward to that console's reserved address, priced against §3's
 "nothing else, ever". Since 2026-11-23 the house has two consoles, the Steam
 Machine and the PlayStation 5, on the LAN behind the Omada switch. Neither
-has a forward, so both report a strict or moderate NAT type until the owner
+has a forward, so both report a strict or moderate NAT type until the operator
 decides otherwise.
 
 Consumer devices (the television, a downstream Wi-Fi router, IoT) are worked

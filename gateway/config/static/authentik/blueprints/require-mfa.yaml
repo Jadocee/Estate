@@ -2,7 +2,8 @@
 # flow's MFA stage waves through anyone who has none. This makes them enrol a
 # passkey or an authenticator app at their next login instead, offers a
 # passkey to anyone who then signs in without one, and lets a passkey, which
-# proves its device's PIN or biometric, sign in alone, as both. The worker
+# proves its device's PIN or biometric, sign in alone, as both. A device
+# whose sign-ins keep failing is turned away for up to an hour. The worker
 # applies it when it first finds it and whenever this file changes, not
 # otherwise, so an edit in Authentik's UI stands until then. make smoke reads
 # back the live stages, the flow that runs them, the policies that decide
@@ -184,6 +185,44 @@ entries:
       target: !KeyOf offer-setup-binding
       policy: !KeyOf offer-accepted
       order: 0
+  # Five failed sign-ins from one address, whatever names they gave, and the
+  # next sign-in from it is turned away at its first page, until the oldest
+  # of them is an hour old (AUTHENTIK_REPUTATION__EXPIRY in identity.yaml, a
+  # day by default). A wrong password, a wrong second factor and a name that
+  # matches no one each score the address -1 and a sign-in +1, and the policy
+  # passes at -5 or below (policies/reputation/ at 2026.8.7). The address
+  # alone: judged before anyone is named, a username matches nothing. A stage
+  # rather than the flow's own binding, so the page says why. Every device
+  # keeps an address of its own as far as Authentik, a WireGuard peer
+  # included, so this turns one device away, never the household.
+  - model: authentik_policies_reputation.reputationpolicy
+    id: reputation
+    identifiers:
+      name: gateway-sign-in-reputation
+    attrs:
+      check_ip: true
+      check_username: false
+      threshold: -5
+  - model: authentik_stages_deny.denystage
+    id: turned-away
+    identifiers:
+      name: gateway-sign-in-turned-away
+    attrs:
+      deny_message: Too many sign-ins from this device have failed. It can try again within the hour.
+  - model: authentik_flows.flowstagebinding
+    id: turned-away-binding
+    identifiers:
+      target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      stage: !KeyOf turned-away
+      order: 5
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf turned-away-binding
+      policy: !KeyOf reputation
+      order: 0
   # Passkeys as a first factor: the sign-in page offers the browser's saved
   # passkeys in its username field's autofill, and one that signs in skips
   # the password and the second factor, as upstream's own policies on the
@@ -212,6 +251,13 @@ entries:
       user_fields:
         - email
         - username
+      # The page after this one shows what was typed, never the account's own
+      # name and avatar, so a name that matches someone looks like one that
+      # matches no one. And that one is led on to a password as well, upstream's
+      # default, stated so that an apply puts it back. sources.yaml states both
+      # as this does.
+      show_matched_user: false
+      pretend_user_exists: true
       webauthn_stage: !KeyOf passkey
       # No separate passwordless flow: the autofill above is the way in.
       passwordless_flow: null
