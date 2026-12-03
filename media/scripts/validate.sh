@@ -347,7 +347,7 @@ if "janitorr" in profiles:
     if env.get("JANITORR_DRY_RUN") == "false":
         note("Janitorr is live: it deletes media on the schedule in config/templates/janitorr")
 if env.get("AUTHENTIK_LDAP_TOKEN"):
-    note("AUTHENTIK_LDAP_TOKEN is set, and nothing reads it: delete it, and the LDAP outpost in Authentik (docs/05-operations.md)")
+    note("AUTHENTIK_LDAP_TOKEN is set, and nothing reads it: delete it, and the LDAP outpost in Authentik")
 
 # --- single sign-on -----------------------------------------------------------------
 # The secret is the switch: the client ID is fixed by the gateway's blueprint
@@ -874,9 +874,9 @@ fi
 #               media_vpn the tunnel's UDP to a public address on
 #               VPN_ENDPOINT_PORT. From media_direct DNS to DNS_SERVERS, the
 #               internet and Jellyfin's Pi 443. From media_ingress Homarr's
-#               Pi 443. From podman0 DNS and the internet. An exception to
-#               the Pi's 443 names the fixed addresses it is for, which the
-#               invariants below tie to their services
+#               and qui's Pi 443. From podman0 DNS and the internet. An
+#               exception to the Pi's 443 names the fixed addresses it is
+#               for, which the invariants below tie to their services
 #   between     what a declared bridge sends to another dropped, with
 #               nothing that could take it accepted ahead of the drop:
 #               netavark isolates no network from another, as Docker did.

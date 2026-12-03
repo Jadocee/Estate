@@ -1,18 +1,19 @@
 # media/
 
-The media stack for the Proxmox VM behind
-[gateway/](../gateway): Jellyfin, the
-\*arr apps and their helpers, with every indexer, tracker and subtitle lookup
-leaving through a commercial WireGuard tunnel, and nothing reachable except
-through the gateway on the Pi. The gateway publishes nothing to the internet:
-from outside the house, the stack is reached over WireGuard, under the private
-`${DOMAIN}`. Jellyfin signs its users in through the gateway's Authentik, with
-a second factor, and a television or phone app by Quick Connect.
+The media stack for the Proxmox VM behind [gateway/](../gateway): Jellyfin,
+the \*arr apps and their helpers, with every indexer, tracker and subtitle
+lookup leaving through a commercial WireGuard tunnel, and nothing reachable
+except through the gateway on the Pi. The gateway publishes nothing to the
+internet: from outside the house, the stack is reached over WireGuard, under
+the private `${DOMAIN}`. Jellyfin signs its users in through the gateway's
+Authentik with a second factor, and a television or phone app by Quick
+Connect.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
-what it routes to, and enforces on the VM the two things the gateway's design
-assumes but cannot enforce from the Pi: that the VM answers the Pi alone, and
-that the download side has no path to the internet but the tunnel.
+what it routes to, and enforces on the VM the two things the gateway's
+design assumes but cannot enforce from the Pi: that the VM answers the Pi
+alone, and that the download side has no path to the internet but the
+tunnel.
 
 ## What runs
 
@@ -60,7 +61,7 @@ flowchart LR
     subgraph NS["gluetun's namespace"]
       direction TB
       GLU["gluetun"]
-      MEMBERS["qbittorrent, prowlarr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr, flaresolverr<br/>- no interface of their own"]
+      MEMBERS["qbittorrent, sabnzbd, slskd,<br/>prowlarr, flaresolverr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr:<br/>no interface of their own"]
       MEMBERS -->|"share its interfaces"| GLU
     end
 
@@ -81,7 +82,7 @@ flowchart LR
   GLU ==>|"media_vpn:<br/>UDP VPN_ENDPOINT_PORT only"| PROV(["commercial<br/>VPN provider"])
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
   DIRECT -.->|"Jellyfin alone:<br/>the Pi's 443, for Authentik"| PI
-  INGRESS -.->|"Homarr alone:<br/>the Pi's 443, for Authentik"| PI
+  INGRESS -.->|"Homarr and qui alone:<br/>the Pi's 443, for Authentik"| PI
 ```
 
 Three properties carry the design, each enforced twice:
@@ -91,10 +92,10 @@ Three properties carry the design, each enforced twice:
   kill switch by construction. Outside gluetun, the VM's forward chain lets
   the `media-vpn` bridge send the tunnel's UDP and nothing else, so even a
   gluetun with its firewall flushed cannot leak.
-- **Only the Pi reaches the stack.** Every port binds to `VM_MEDIA_HOST`, and
-  the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`, and
-  drops one from any container: the services reach each other by name. There
-  is no port list to maintain. Everything else on the Pi arrives as
+- **Only the Pi reaches the stack.** Every port binds to `VM_MEDIA_HOST`,
+  and the forward chain accepts a DNAT'd connection only from `PI_LAN_IP`,
+  and drops one from any container: the services reach each other by name.
+  There is no port list to maintain. Everything else on the Pi arrives as
   `PI_LAN_IP` too, so the admin apps keep their own logins behind Authentik:
   the \*arrs take Forms authentication from `.env` and cannot be switched to
   "disabled for local addresses".
@@ -112,36 +113,38 @@ Three more carry what the household meets:
 
 - **One identity for Jellyfin.** `make sso` installs the SSO plugin at a
   pinned release, refused unless its SHA-256 matches, and points it at
-  Authentik: members of one group may sign in, of another are administrators,
-  and anyone else is refused. Every login presents a second factor, because
-  the gateway's Authentik requires one. The client and both groups are the
-  gateway's blueprints, and people join by its `make invite`: a one-use link
-  whose account reaches Jellyfin and nothing else.
+  Authentik: members of one group may sign in, of another are
+  administrators, and anyone else is refused. Every login presents a second
+  factor, because the gateway's Authentik requires one. The client and both
+  groups are the gateway's blueprints, and people join by its `make invite`:
+  a one-use link whose account reaches Jellyfin and nothing else.
 - **Transcoding on the GPU, proven first.** With an NVIDIA card passed
   through, a GTX 1070 Ti in docs/01-proxmox.md, `make transcode` runs
   Jellyfin's own FFmpeg on the card for every codec `.env` names, HDR tone
-  mapping included, and only then sets Jellyfin to exactly those. A codec the
-  card cannot do is named, never enabled, and `make smoke` repeats the proof
-  daily.
+  mapping included, and only then sets Jellyfin to exactly those. A codec
+  the card cannot do is named, never enabled, and `make smoke` repeats the
+  proof daily.
 - **One page for the household.** Homarr, with the `homarr` profile, is the
   dashboard at `mediahub.${DOMAIN}`, each board under the household's
-  purplecoral banner. It signs in through Authentik alone: the
-  household's group lands on a media board it may only view, with Seerr one
-  click away for requests, Jellystat's count of recent plays and a table of
-  what the server costs to run, and administrators on a board for the
-  \*arrs, qBittorrent and the indexers, who is watching what in Jellyfin,
-  everyone's requests in Seerr, Bazarr and autobrr.
-  `make dashboard` declares every board, group, permission and integration
-  from `config/static/homarr/dashboard.yaml`, and `make smoke` names anything
+  purplecoral banner. It signs in through Authentik alone. The household's
+  group lands on a media board it may only view: Seerr one click away for
+  requests, a calendar of what is coming, Jellystat's count of recent plays
+  and a table of what the server costs to run. Administrators have a board
+  of their own: the downloads in qBittorrent and SABnzbd, Prowlarr's
+  indexers, who is watching what in Jellyfin, everyone's requests in Seerr,
+  Bazarr's subtitles and autobrr's figures. `make dashboard` declares every
+  board, group, permission and integration from
+  `config/static/homarr/dashboard.yaml`, and `make smoke` names anything
   changed in Homarr's own UI.
 
-docs/04-security.md tabulates every layer, what it stops and how to prove it.
+docs/04-security.md tabulates every layer, what it stops and how to prove
+it.
 
 ## Quick start
 
-On a Debian 13 VM prepared as docs/01-proxmox.md describes, as an operator who
-can sudo: the packages step installs Podman, and the stacks run as root's
-systemd units ([docs/podman.md](../docs/podman.md)):
+On a Debian 13 VM prepared as docs/01-proxmox.md describes, as an operator
+who can sudo: the packages step installs Podman, and the stacks run as
+root's systemd units ([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -152,21 +155,23 @@ cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup
 ```
 
-`make setup` runs `scripts/setup.sh`: preflight, secrets, validation, host
-preparation, the firewall (which reverts after 120 seconds unless you type
-`keep`), seeds, the stack, qBittorrent's seeding, Jellyfin's plugins and sign-in,
-Homarr's dashboard, transcoding, the timers and the smoke test, in that order.
-`./scripts/setup.sh --list` shows the steps and `--from STEP` resumes. Then
-follow docs/02-install.md for each app's first-run settings and the wiring
-between them.
+`make setup` runs `scripts/setup.sh`, whose steps run in this order:
+Debian's packages, preflight, secrets, validation, host preparation, the
+firewall, seeds, the stack, the download side's wiring, qBittorrent's
+seeding, Jellyfin's sign-in and plugins, Homarr's dashboard, transcoding,
+the timers and the smoke test. The firewall reverts after 120 seconds unless
+you type `keep`. `./scripts/setup.sh --list` shows the steps, and
+`--from STEP` resumes. docs/02-install.md covers what each app still needs
+at its first run.
 
 ## Day to day
 
 ```bash
 make validate     # the gate: .env, rendering, firewall, the stacks, invariants
 make up           # start what COMPOSE_PROFILES enables
-make reload       # apply a changed .env: host, firewall, seeds, containers
+make reload       # apply a changed .env: every step but preflight and smoke
 make update       # pull the pinned images and recreate what changed
+make downloads    # the download side as config/static/downloads/downloads.yaml declares it
 make seeding      # qBittorrent's share limit: by default, nothing is seeded
 make plugins      # Jellyfin's pinned plugins: Intro Skipper
 make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
@@ -186,17 +191,22 @@ compose.yaml              includes stacks/*.yaml
 compose.gpu-intel.yaml    /dev/dri for Jellyfin, Tdarr, Dispatcharr
 compose.gpu-nvidia.yaml   the NVIDIA Container Toolkit equivalent
 stacks/
-  vpn.yaml                gluetun and its namespace
+  vpn.yaml                gluetun and the download side in its namespace
   library.yaml            Jellyfin
   requests.yaml           Seerr
-  automation.yaml         config-render, Unpackerr, Decluttarr, Profilarr, qui, Janitorr, Tdarr
+  automation.yaml         config-render, Unpackerr, Decluttarr, soularr, Profilarr, qui, Janitorr, Tdarr
   stats.yaml              Jellystat and its Postgres
   dashboard.yaml          Homarr
+  logs.yaml               Dozzle's agent and its socket proxy
 config/
+  static/downloads/       the download side's wiring, which scripts/downloads.sh converges
   static/gluetun/         control-server roles, post-rules, port-forward hook
   static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
+  static/prowlarr/        the Internet Archive definition with quality words
   static/qui/             qui's configuration file, read-only
+  static/socket-proxy/    what Dozzle's agent may ask of Podman
   templates/              rendered by scripts/render.sh from .env
+images/                   the images built here: Bazarr, Dispatcharr, FlareSolverr, Homarr, Tdarr
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
   01-proxmox.md           the VM: disks, storage, GPU passthrough, backups
@@ -209,18 +219,12 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 ## Relationship to the gateway
 
-The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md).
-Those that reach this VM are AGENTS.md section 7, item 45.
-
-The gateway's routes and their chains are in the gateway's
-`config/templates/traefik/dynamic/media.yaml.tmpl`, and its DNS rewrite,
-`*.${DOMAIN}` to the Pi, in its AdGuard. Its
-`make validate` compares the ports those routes use with the ones this stack
-publishes with this directory beside it, in the same repository, and its
-monitors' health paths and profiles with this stack's services. The two share
-four values, spelled identically in both `.env` files: `VM_MEDIA_HOST`,
-`PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
-which Jellyfin and Authentik are found, and the gateway's `MEDIA_PROFILES` is
-this `.env`'s `COMPOSE_PROFILES`.
+The gateway's routes and their chains are in its
+`config/templates/traefik/dynamic/media.yaml.tmpl`, and its AdGuard rewrites
+`*.${DOMAIN}` to the Pi. Its `make validate` reads this directory, its
+neighbour in the same repository: the ports its routes use must be the ones
+this stack publishes, and its monitors' health paths and profiles must match
+this stack's services. The two `.env` files spell four values identically:
+`VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's
+private zone, under which Jellyfin and Authentik are found. The gateway's
+`MEDIA_PROFILES` is this `.env`'s `COMPOSE_PROFILES`.
