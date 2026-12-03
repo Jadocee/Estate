@@ -1,0 +1,33 @@
+# The household's look on Authentik's own pages: the sign-in page, the join
+# page, the second factor and every other page a flow draws, in the liquid
+# glass of the dashboards and the status page (docs/04-services.md). The
+# styles are look.css beside this file, which the worker reads as it applies
+# this (the !File tag, blueprints/v1/common.py at 2026.8.7). Its hourly pass
+# applies this again only when this file changes, so authentik-blueprints.sh
+# compares the styles Authentik holds with look.css by hash, and applies this
+# when they differ: a change to look.css alone reaches the pages at the next
+# make reload. A look.css the worker cannot read makes the apply fail, which
+# that script reports, rather than leave the pages unstyled.
+#
+# A brand's styles reach every page Authentik draws, the admin and user
+# interfaces too, twice: in the page's head (brands/utils.py and
+# core/templates/base/skeleton.html), and adopted into every component's
+# shadow root (web/src/elements/Base.ts). So every rule in look.css is scoped
+# to a flow's own elements, and the admin and user interfaces draw the same
+# with it as without it. A session opened by a recovery link (ak
+# create_recovery_key) is drawn without it (recovery/views.py), so a broken
+# style cannot keep an administrator from the pages that would mend it.
+#
+# The default brand alone, which answers for auth.<domain>, as in
+# require-mfa.yaml, and only while it exists.
+version: 1
+metadata:
+  name: Gateway - The household's look
+entries:
+  - model: authentik_brands.brand
+    identifiers:
+      default: true
+    conditions:
+      - !Find [authentik_brands.brand, [default, true]]
+    attrs:
+      branding_custom_css: !File /blueprints/custom/look.css

@@ -363,7 +363,8 @@ The contract, all of it:
 - Every route is on `chain-personal`, chain-household's composition
   (security-headers, lan-only, compress, authentik), and every application
   on it admits the group `personal` alone. Membership is given by hand in
-  Authentik, never by an invitation, whose group is `jellyfin-users`.
+  Authentik, never by an invitation, which lands in `jellyfin-users` or
+  another group marked for invitations, and refuses `personal`.
   `personal` has no parent and no child. Administrators are not in it unless
   added like a partner. The gateway's `validate.sh` holds all of that (its
   invariant 14). A partner who administers the gateway is added by an

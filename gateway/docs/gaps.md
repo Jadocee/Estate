@@ -1152,19 +1152,23 @@ docs/records.md. The rest are AGENTS.md's.
     from the LAN through the Pi's certificate and the outpost. Signing in by
     a passkey once on the Pi is the proof of the first, and opening
     qbit.<domain> after it of the second.
-50. **Sign-in by Apple and by Google has not run against either provider**
-    (2026-12-02). It ran on Authentik 2026.8.7 in the sandbox (the estate's
-    docs/sandbox.md), with one stand-in server for both providers, which
-    Authentik's containers reached at the providers' own host names: a join
-    by each from an invitation's page, the refusals without an invitation
-    and with a spent one, each member's return with the second factor, then
-    both switched off and on again (docs/records.md, §7bf). Not run: Apple
-    and Google themselves, so neither the set-up at each that
+50. **Sign-in by Apple, by Google and by GitHub has not run against any of the
+    three** (2026-12-02, GitHub from 2026-12-03). Apple's and Google's ran on
+    Authentik 2026.8.7 in the sandbox (the estate's docs/sandbox.md), with one
+    stand-in server for both providers, which Authentik's containers reached
+    at the providers' own host names: a join by each from an invitation's
+    page, the refusals without an invitation and with a spent one, each
+    member's return with the second factor, then both switched off and on
+    again (docs/records.md, §7bf). GitHub's ran there on 2026-12-03, against a
+    stand-in at github.com and api.github.com: a join from an invitation's
+    page with the login suggested, a return, the same account kept through a
+    rename, the refusals of another account holding the old login and the
+    source switched off and on again (docs/records.md, §7bg). Not run: Apple,
+    Google and GitHub themselves, so neither the set-up at each that
     docs/01-install.md gives nor what each really sends back. The sign-in
     page's Apple button runs a script it loads from Apple, which has not run
     either. Nor has a browser posted Apple's answer back to Authentik: Apple
-    sends it as a form from its own site, and that request carries
-    Authentik's session only as the browser's rules for cross-site cookies
-    allow. The first member to join by each provider in a browser on the
-    LAN, then sign in by it from the sign-in page, is the proof of all
-    three.
+    sends it as a form from its own site, and that request carries Authentik's
+    session only as the browser's rules for cross-site cookies allow. The
+    first member to join by each provider in a browser on the LAN, then sign
+    in by it from the sign-in page, is the proof of all three.

@@ -146,7 +146,7 @@ flowchart TB
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_MEDIA_HOST}` and SSH included | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel, and `media_direct` through `DNS_SERVERS`, the Pi's AdGuard by default. `media_ingress` and the internal networks resolve container names alone, so Homarr and qui pin `auth.${DOMAIN}` to `${PI_LAN_IP}` |
 | Sign-in | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_MEDIA_HOST}` as a LAN address. Every login presents a second factor | Jellyfin's SSO plugin exchanges its code from Jellyfin's pinned `172.30.1.96`, Homarr from its pinned `172.30.2.75` and qui from its pinned `172.30.2.76`, the three addresses the VM's firewall lets reach the Pi's 443 |
-| Jellyfin's client | `access.yaml` declares it (client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins`) with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret. `make invite` adds people to `jellyfin-users` | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
+| Jellyfin's client | `access.yaml` declares it (client ID `jellyfin`, the redirect to `media.${DOMAIN}`, `jellyfin-users` and `jellyfin-admins`) with `JELLYFIN_OIDC_CLIENT_SECRET` as its secret. `make invite` adds people to `jellyfin-users`, unless given other groups marked for invitations | `JELLYFIN_SSO_CLIENT_SECRET` holds the same value, and the gateway's `make validate` compares the two |
 | Homarr's client | `access.yaml` declares it (client ID `homarr`, the redirect to `mediahub.${DOMAIN}/api/auth/callback/oidc`, upstream's `openid` and `profile` scopes and no e-mail, `jellyfin-users` and `gateway-admins`) with `HOMARR_OIDC_CLIENT_SECRET` as its secret | `HOMARR_SSO_CLIENT_SECRET` holds the same value, `config/static/homarr/dashboard.yaml` names the same two groups, and `AUTH_OIDC_ISSUER` the application `homarr`. The gateway's `make validate` compares all three |
 | qui's client | `access.yaml` declares it (client ID `qui`, the redirect to `qbit.${DOMAIN}/api/auth/oidc/callback`, upstream's `openid` and `profile` scopes and no e-mail, `gateway-admins` alone) with `QUI_OIDC_CLIENT_SECRET` as its secret. `qbit.${DOMAIN}` forwards to qui while it answers its health check, and to qBittorrent's own page otherwise | `QUI_SSO_CLIENT_SECRET` holds the same value, qui's issuer is the client's application, and its return address the one the client allows, which the gateway's `make validate` compares |
 | Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks. An optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies, and the monitors are keyed by its service names |
@@ -282,8 +282,9 @@ Every route is on `chain-personal`, which admits the same range as
 `chain-household` in the same way, and every application on it is bound to the
 group `personal` alone (AGENTS.md §4 and invariant 14). Being in the household
 does not open the couple's finances: an invitation puts an account in
-`jellyfin-users`, never in `personal`, which is given by hand, and holds no
-administrator unless one is added by hand like the other partner. Five of the
+`jellyfin-users`, or in other groups marked for invitations, and never in
+`personal`, which is given by hand, and holds no administrator unless one is
+added by hand like the other partner. Five of the
 apps also sign each partner in through Authentik themselves, by an OpenID client
 of their own bound the same way, so each has an identity of their own inside the
 app. Forward auth stays in front all the same, because what each leaves open to

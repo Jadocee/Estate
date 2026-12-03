@@ -14,7 +14,7 @@ so it is never stale.
 | gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.2` | `sha256:825786a2ff8f` | standby-sync | gateway/stacks/dns.yaml:159 |
 | gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:0115267ab5a5` | always | gateway/stacks/identity.yaml:6 |
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:50 |
-| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:127 |
+| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:142 |
 | gateway | cloudflare-ddns | `docker.io/favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:115 |
 | gateway | config-render | `docker.io/library/alpine` | `3.24` | `sha256:f59abe656b69` | always | gateway/stacks/core.yaml:3 |
 | gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.2` | `sha256:65b74942f7e7` | always | gateway/stacks/security.yaml:3 |

@@ -1,26 +1,31 @@
 # How someone joins the household: by an invitation, and no other way.
 # make invite creates a link that works once and expires. This flow refuses
-# anyone who arrives without one. The account lands in jellyfin-users, which
-# Jellyfin's sign-in and Homarr's admit, and, like any account, it passes
-# forward auth on every route bound to no group: the DMZ API's, Homarr's and
-# the apps VM's, which make invite names, and it enrols a second factor
-# before its first session begins, through the same stage every login runs
-# (require-mfa.yaml). Never personal: the couple's apps admit that group
-# alone, and it is given by hand in Authentik, so no link reaches them.
+# anyone who arrives without one. The account lands in the groups the link
+# names: jellyfin-users, which Jellyfin's sign-in and Homarr's admit, unless
+# make invite was given others. Like any account, it passes forward auth on
+# every route bound to no group: the DMZ API's, Homarr's and the apps VM's,
+# which make invite names. It enrols a second factor before its first session
+# begins, through the same stage every login runs (require-mfa.yaml).
+#
+# A link names only groups marked gateway_invitable, and never personal,
+# gateway-admins or jellyfin-admins, a group beneath one of them or a group
+# that makes its members superusers, whatever its mark says (the invited
+# policy below). The couple's apps admit personal alone, and it is given by
+# hand in Authentik, so no link reaches them.
 #
 # The link is https://auth.<domain>/if/flow/household-enrollment/?itoken=<id>,
 # so it opens from the LAN or over WireGuard only, like everything else here.
 #
 # Two ways through it. By password: the page asks for a username, a name and
-# a password. By Apple or Google, where sources.yaml declares them from .env:
-# the same page offers a button for each, the provider proves who it is, and
-# the flow comes back here as that source's enrolment, asking only for a
-# username and a name. Either way the invitation is checked as the flow
-# starts, taken as the last step before the account is written, and the
-# second factor follows. Checked first and taken last, because a provider's
-# round trip leaves this flow and starts it again: taken at the start, as it
-# was before 2026-12-02, it would be gone by the time the provider sent the
-# person back.
+# a password. By Apple, Google or GitHub, where sources.yaml declares them
+# from .env: the same page offers a button for each, the provider proves who
+# the person is, and the flow comes back here as that source's enrolment,
+# asking only for a username and a name. Either way the invitation is checked
+# as the flow starts, taken as the last step before the account is written,
+# and the second factor follows. Checked first and taken last, because a
+# provider's round trip leaves this flow and starts it again: taken at the
+# start, as it was before 2026-12-02, it would be gone by the time the
+# provider sent the person back.
 version: 1
 metadata:
   name: Gateway - Household enrollment
@@ -36,13 +41,31 @@ entries:
       identifiers:
         name: Default - Password change flow
       required: true
+  # And it refuses a password found in a breach, besides upstream's eight
+  # characters and strength. Authentik sends the first five hex digits of the
+  # password's SHA-1 to api.pwnedpasswords.com and matches the rest itself,
+  # so the password never leaves (policies/password/models.py at 2026.8.7).
+  # Unreachable, the check fails, and so does the password, the error given
+  # as the reason. A join by Apple, Google or GitHub sets no password and goes
+  # on. Upstream's blueprint states neither field, so it never sets them back.
+  - model: authentik_policies_password.passwordpolicy
+    identifiers:
+      name: default-password-change-password-policy
+    attrs:
+      check_have_i_been_pwned: true
+      hibp_allowed_count: 0
 
   # Declared in access.yaml too, identically, so this blueprint needs nothing
-  # from that one: applying it would rewrite every forward-auth provider.
+  # from that one: applying it would rewrite every forward-auth provider. The
+  # mark lets a link name it. An apply sets the group's attributes whole, so
+  # these two blueprints own them.
   - model: authentik_core.group
     id: jellyfin-users
     identifiers:
       name: jellyfin-users
+    attrs:
+      attributes:
+        gateway_invitable: true
 
   - model: authentik_flows.flow
     id: flow
@@ -63,8 +86,8 @@ entries:
 
   # Above the password path's fields: a button for each provider Authentik
   # has enabled, and nothing while it has none. Each is a plain link to
-  # Authentik's own sign-in for that source, which Apple's and Google's
-  # sign-in pages answer, with no script of theirs on this page. The session
+  # Authentik's own sign-in for that source, which the provider's sign-in
+  # page answers, with no script of theirs on this page. The session
   # still holds the link's query when the provider sends the person back, so
   # sources.yaml's mapping carries the invitation into the enrolment.
   - model: authentik_stages_prompt.prompt
@@ -82,7 +105,7 @@ entries:
       initial_value: |
         from authentik.sources.oauth.models import OAuthSource
 
-        names = {"apple": "Apple", "google": "Google"}
+        names = {"apple": "Apple", "github": "GitHub", "google": "Google"}
         links = "".join(
             '<a class="pf-c-button pf-m-secondary pf-m-block" style="margin-bottom: 0.5rem" '
             'href="/source/oauth/login/%s/">Continue with %s</a>'
@@ -190,10 +213,12 @@ entries:
         - !KeyOf username-policy
         - !Find [authentik_policies_password.passwordpolicy, [name, default-password-change-password-policy]]
 
-  # The provider's way: a username, suggested from the address the provider
-  # gave unless Apple relayed it, and the name it gave, which Apple never
-  # does. No password: the provider and the second factor sign this account
-  # in, and its owner can add a password from their settings.
+  # The provider's way: a username and the name the provider gave, which
+  # Apple never does. The username is GitHub's login where sources.yaml's
+  # mapping has put it here, which keeps the expression from running, or else
+  # one suggested from the address the provider gave, unless Apple relayed
+  # it. No password: the provider and the second factor sign this account in,
+  # and the person can add a password from their account's settings.
   - model: authentik_stages_prompt.prompt
     id: field-sso-username
     identifiers:
@@ -234,10 +259,18 @@ entries:
       expression: |
         return ak_is_sso_flow
 
-  # Bound to the flow, so judged as it starts, on either way through: the
-  # link's own query, or the invitation sources.yaml's mapping carried back
-  # from the provider. Never cached: Authentik caches no policy for someone
-  # not signed in (policies/types.py at 2026.8.7), and nobody here is.
+  # The invitation and the groups it names. Bound to the flow, so judged as it
+  # starts, on either way through: the link's own query, or the invitation
+  # sources.yaml's mapping carried back from the provider. Bound again to the
+  # write, where it reads the invitation the stage took and hands the write
+  # its groups. A group a link may name has gateway_invitable true in its
+  # attributes, and neither it nor any group above it is personal,
+  # gateway-admins, jellyfin-admins or a superuser group, whoever set the
+  # mark. An invitation with no household_groups in its fixed data, as one
+  # made in Authentik's own pages has, gives jellyfin-users, as every link
+  # did before 2026-12-03. make invite runs this same policy on each link it
+  # makes. Never cached: Authentik caches no policy for someone not signed in
+  # (policies/types.py at 2026.8.7), and nobody here is.
   - model: authentik_policies_expression.expressionpolicy
     id: invited
     identifiers:
@@ -246,34 +279,62 @@ entries:
       expression: |
         from django.core.exceptions import ValidationError
         from django.utils.timezone import now
+        from authentik.core.models import Group
         from authentik.sources.oauth.models import OAuthSource
         from authentik.stages.invitation.models import Invitation
 
-        query = {}
-        if request.http_request is not None:
-            query = request.http_request.session.get("authentik/flows/get") or {}
-        token = query.get("itoken") or query.get("token") or (request.context.get("prompt_data") or {}).get("token")
-        if not token:
-            providers = sorted(OAuthSource.objects.filter(enabled=True, slug__in=["apple", "google"]).values_list("name", flat=True))
-            ak_message("Joining the household takes an invitation link.")
-            if providers:
-                ak_message("Already a member? Sign in as usual, then connect %s from your account's settings." % " or ".join(providers))
-            return False
-        try:
-            invitation = Invitation.objects.filter(pk=token).first()
-        except ValidationError:
-            invitation = None
-        if invitation is None or (invitation.expiring and invitation.expires and invitation.expires < now()):
-            ak_message("This invitation has been used or has expired. Ask for a new one.")
-            return False
-        if invitation.flow is not None and invitation.flow.slug != "household-enrollment":
-            ak_message("This invitation is for something else.")
-            return False
+        plan = request.context.get("flow_plan")
+        if plan is not None:
+            invitation = plan.context.get("invitation")
+            if invitation is None:
+                return False
+        else:
+            query = {}
+            if request.http_request is not None:
+                query = request.http_request.session.get("authentik/flows/get") or {}
+            token = query.get("itoken") or query.get("token") or (request.context.get("prompt_data") or {}).get("token")
+            if not token:
+                providers = sorted(OAuthSource.objects.filter(enabled=True, slug__in=["apple", "github", "google"]).values_list("name", flat=True))
+                ak_message("Joining the household takes an invitation link.")
+                if providers:
+                    listed = providers[-1] if len(providers) == 1 else ", ".join(providers[:-1]) + " or " + providers[-1]
+                    ak_message("Already a member? Sign in as usual, then connect %s from your account's settings." % listed)
+                return False
+            try:
+                invitation = Invitation.objects.filter(pk=token).first()
+            except ValidationError:
+                invitation = None
+            if invitation is None or (invitation.expiring and invitation.expires and invitation.expires < now()):
+                ak_message("This invitation has been used or has expired. Ask for a new one.")
+                return False
+            if invitation.flow is not None and invitation.flow.slug != "household-enrollment":
+                ak_message("This invitation is for something else.")
+                return False
+
+        fixed = invitation.fixed_data if isinstance(invitation.fixed_data, dict) else {}
+        names = fixed.get("household_groups", ["jellyfin-users"])
+        groups = []
+        for name in names if isinstance(names, list) else [None]:
+            group = Group.objects.filter(name=name).first() if isinstance(name, str) else None
+            above = Group.objects.filter(pk=group.pk).with_ancestors() if group is not None else Group.objects.none()
+            if (
+                group is None
+                or group.attributes.get("gateway_invitable") is not True
+                or above.filter(is_superuser=True).exists()
+                or above.filter(name__in=["gateway-admins", "jellyfin-admins", "personal"]).exists()
+            ):
+                ak_message("This invitation names a group nobody joins by invitation. Ask for a new one.")
+                return False
+            groups.append(group)
+        if plan is not None:
+            plan.context["groups"] = groups
         return True
   - model: authentik_policies.policybinding
     identifiers: {target: !KeyOf flow, policy: !KeyOf invited}
     attrs: {order: 0}
 
+  # No group of its own: the account joins the groups its invitation names,
+  # which the invited policy hands it.
   - model: authentik_stages_user_write.userwritestage
     id: write
     identifiers:
@@ -282,7 +343,7 @@ entries:
       user_creation_mode: always_create
       user_type: internal
       user_path_template: users/household
-      create_users_group: !KeyOf jellyfin-users
+      create_users_group: null
 
   - model: authentik_stages_user_login.userloginstage
     id: login
@@ -316,8 +377,40 @@ entries:
   # single-use invitation is deleted as this stage passes.
   - model: authentik_flows.flowstagebinding
     identifiers: {target: !KeyOf flow, stage: !KeyOf invitation, order: 25}
+  # Its policy is judged as the write is reached, never as the flow is
+  # planned, before any invitation is taken. A group that stopped being one a
+  # link may name in the meantime skips the write, so no account is made, and
+  # the deny stage at 35 says why.
   - model: authentik_flows.flowstagebinding
+    id: write-binding
     identifiers: {target: !KeyOf flow, stage: !KeyOf write, order: 30}
+    attrs: {evaluate_on_plan: false, re_evaluate_policies: true}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf write-binding, policy: !KeyOf invited}
+    attrs: {order: 0}
+  # A skipped write leaves nothing to say why: the next stage finds no account
+  # and Authentik answers "Unknown error" (flows/markers.py at 2026.8.7). This
+  # stage stands only where no account was written, judged as it is reached.
+  - model: authentik_policies_expression.expressionpolicy
+    id: not-written
+    identifiers:
+      name: household-enrollment-not-written
+    attrs:
+      expression: |
+        return not request.context.get("pending_user")
+  - model: authentik_stages_deny.denystage
+    id: not-joined
+    identifiers:
+      name: household-enrollment-not-joined
+    attrs:
+      deny_message: This invitation no longer lets anyone join. Ask for a new one.
+  - model: authentik_flows.flowstagebinding
+    id: not-joined-binding
+    identifiers: {target: !KeyOf flow, stage: !KeyOf not-joined, order: 35}
+    attrs: {evaluate_on_plan: false, re_evaluate_policies: true}
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf not-joined-binding, policy: !KeyOf not-written}
+    attrs: {order: 0}
   # After the write, because a device needs an account to belong to. Before
   # the login, so no session exists without one. An abandoned enrolment leaves
   # an account whose next login is made to enrol all the same.

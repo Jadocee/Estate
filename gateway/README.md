@@ -277,7 +277,7 @@ matches the resolved address.
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
 │   │   ├── adguard/          default DNS blocklists, one per line, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
-│   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor
+│   │   ├── authentik/        blueprints: every route's access, Jellyfin's, Homarr's and the personal VM's clients, invitations, the second factor, sign-in by Apple, Google and GitHub, and look.css, the flow pages' liquid glass
 │   │   ├── socket-proxy/     docker-socket-proxy's own template, plus the block that confines CONTAINERS=1, and the dashboard's and Dozzle's policies
 │   │   ├── homepage/         the household's banner, which the admin dashboard serves itself
 │   │   ├── dozzle/           dozzle.yml, empty on purpose, so Dozzle never opens its setup wizard
@@ -398,7 +398,8 @@ make client-env   # then run scripts/client-check.sh on a laptop: is it using Ad
 make inventory    # who is on the LAN, what membership grants them, what is new
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
-make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr, and api.<domain>
+make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr and api.<domain>
+                  # GROUPS=a,b names other groups marked for invitations in jellyfin-users' place
 make monitors     # Uptime Kuma made to hold exactly its declared monitors (CHECK=1 compares only)
 make restart      # recreate everything. With failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start

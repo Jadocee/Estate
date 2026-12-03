@@ -57,6 +57,7 @@ groups:
 unmonitored:
   status: Uptime Kuma itself, which cannot report its own outage
   adguard-install-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  authentik-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   adguard-theme: AdGuard's two stylesheets, which fall back to AdGuard itself whenever the theme does not answer, so its outage costs only the look. make smoke checks the theme is current
   # block requires: VM_MEDIA_HOST
   homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
@@ -98,7 +99,7 @@ monitors:
     name: Authentik
     group: gateway
     url: http://authentik-server:9000/-/health/live/
-    routers: [authentik, authentik-outpost]
+    routers: [authentik, authentik-outpost, authentik-files]
   certificate:
     name: Certificate for ${DOMAIN}
     group: gateway

@@ -169,7 +169,7 @@ neither of you (Privacy, below).
 
 1. **Authentik, on the gateway.** Invite each partner with the gateway's
    `make invite FOR=<name>`, as anyone else, which gives the account
-   `jellyfin-users` alone, then add both to the group `personal` by hand, as
+   `jellyfin-users`, then add both to the group `personal` by hand, as
    docs/02-install.md, section 2, describes: an invitation never grants
    `personal`. The job needs no account there. The gateway keeps its name,
    `actual-bot`, by an account no one can sign in as, so that no guest can

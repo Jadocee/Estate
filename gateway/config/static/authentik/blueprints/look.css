@@ -1,0 +1,625 @@
+/*
+ * Authentik's flow pages in liquid glass: sign-in, the join page, the second
+ * factor and every other page a flow draws. The card is translucent, blurred
+ * and saturated over a slow field of the household's colours, purplecoral's
+ * violet and coral with orchid, amber and aqua, lit along its upper edge and
+ * ringed by a turning iris. Its fields sit in wells, its buttons are glass
+ * pills and its title is inked in the palette, as on the dashboards.
+ *
+ * Authentik gives a brand's styles to every page it draws, the admin and
+ * user interfaces too, in the page's head and again in every component's
+ * shadow root (look.yaml). So every rule but those that set the palette's
+ * custom properties names a flow's own elements, by the flow executor's
+ * shadow root or the stage it draws as its challenge, and nothing else
+ * draws differently. In the head the text is escaped as a script's JSON is,
+ * which breaks a rule that holds an angle bracket or an ampersand, so
+ * validate.sh refuses those anywhere here, comments too, as it refuses any
+ * address: the pages ask the browser for nothing more.
+ *
+ * A browser asking for less transparency gets an opaque card. One asking
+ * for more contrast gets firmer edges and plain titles, and one asking for
+ * less motion a still field.
+ */
+
+/* The palette and the material, light first. */
+:root {
+  --lg-violet: 139 92 246;
+  --lg-orchid: 217 70 239;
+  --lg-coral: 255 107 91;
+  --lg-amber: 255 184 107;
+  --lg-aqua: 56 189 248;
+  --lg-violet-deep: 124 58 237;
+  --lg-orchid-deep: 180 40 205;
+  --lg-coral-deep: 214 61 70;
+  --lg-radius: 1.75rem;
+  --lg-radius-inner: 0.875rem;
+  --lg-blur: 26px;
+  --lg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --lg-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --lg-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --lg-field: #f4f1ff;
+  --lg-orb: 0.38;
+  --lg-text: rgb(28 22 52);
+  --lg-text-dim: rgb(62 54 96 / 0.82);
+  --lg-link: rgb(var(--lg-violet-deep));
+  --lg-link-hover: rgb(var(--lg-orchid-deep));
+  --lg-ink: linear-gradient(100deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-orchid-deep)) 55%, rgb(var(--lg-coral-deep)));
+  --lg-tint: rgb(255 255 255 / 0);
+  --lg-danger: rgb(var(--lg-coral-deep));
+  --lg-fill-top: rgb(255 255 255 / 0.74);
+  --lg-fill-bottom: rgb(255 255 255 / 0.42);
+  --lg-fill-hover: rgb(255 255 255 / 0.88);
+  --lg-solid: rgb(250 249 255 / 0.97);
+  --lg-edge: rgb(46 32 104 / 0.1);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-rim-low: rgb(255 255 255 / 0.3);
+  --lg-sheen: rgb(255 255 255 / 0.6);
+  --lg-well: rgb(255 255 255 / 0.55);
+  --lg-well-solid: #faf8ff;
+  --lg-well-edge: rgb(46 32 104 / 0.12);
+  --lg-iris: 0.5;
+  --lg-shadow: 0 1px 1px rgb(46 32 104 / 0.05), 0 30px 60px -28px rgb(76 50 150 / 0.55);
+  --lg-shadow-soft: 0 1px 1px rgb(46 32 104 / 0.05), 0 8px 18px -10px rgb(76 50 150 / 0.4);
+}
+
+/* Dark, as Authentik marks the root. */
+html[data-theme="dark"] {
+  --lg-field: #0b0918;
+  --lg-orb: 0.6;
+  --lg-text: rgb(246 244 255);
+  --lg-text-dim: rgb(218 213 244 / 0.76);
+  --lg-link: rgb(196 181 253);
+  --lg-link-hover: rgb(240 171 252);
+  --lg-ink: linear-gradient(100deg, rgb(196 181 253), rgb(240 171 252) 55%, rgb(255 170 160));
+  --lg-tint: rgb(14 10 32 / 0.4);
+  --lg-danger: rgb(255 138 128);
+  --lg-fill-top: rgb(255 255 255 / 0.14);
+  --lg-fill-bottom: rgb(255 255 255 / 0.05);
+  --lg-fill-hover: rgb(255 255 255 / 0.2);
+  --lg-solid: rgb(24 20 44 / 0.97);
+  --lg-edge: rgb(255 255 255 / 0.12);
+  --lg-rim: rgb(255 255 255 / 0.5);
+  --lg-rim-low: rgb(255 255 255 / 0.07);
+  --lg-sheen: rgb(255 255 255 / 0.17);
+  --lg-well: rgb(8 6 22 / 0.36);
+  --lg-well-solid: #1c1832;
+  --lg-well-edge: rgb(255 255 255 / 0.09);
+  --lg-iris: 0.7;
+  --lg-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 34px 70px -24px rgb(4 2 16 / 0.85);
+  --lg-shadow-soft: 0 1px 1px rgb(0 0 0 / 0.25), 0 10px 22px -12px rgb(4 2 16 / 0.8);
+}
+
+/* The angle the iris turns by, registered so it can be animated. Its
+ * syntax names a type in angle brackets, written here as escapes. */
+@property --lg-spin {
+  syntax: "\3C angle\3E";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* The field and two slow orbs over it, on a flow's page alone. */
+html:has(ak-flow-executor) {
+  background-color: var(--lg-field);
+  background-image:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / calc(var(--lg-orb) * 0.9)), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / calc(var(--lg-orb) * 0.72)), transparent 60%),
+    radial-gradient(64rem 46rem at 14% 106%, rgb(var(--lg-aqua) / calc(var(--lg-orb) * 0.5)), transparent 60%),
+    radial-gradient(56rem 40rem at 94% 98%, rgb(var(--lg-orchid) / calc(var(--lg-orb) * 0.55)), transparent 60%);
+  background-attachment: fixed;
+}
+
+html:has(ak-flow-executor) body {
+  background: transparent;
+}
+
+html:has(ak-flow-executor) body::before,
+html:has(ak-flow-executor) body::after {
+  content: "";
+  position: fixed;
+  inset: auto;
+  z-index: -1;
+  width: 42vmax;
+  height: 42vmax;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: var(--lg-orb);
+  pointer-events: none;
+  will-change: transform;
+}
+
+html:has(ak-flow-executor) body::before {
+  top: -14vmax;
+  left: 14vw;
+  background: radial-gradient(circle at 32% 30%, rgb(var(--lg-orchid)), rgb(var(--lg-violet) / 0) 70%);
+  animation: lg-drift-a 40s var(--lg-ease) infinite alternate;
+}
+
+html:has(ak-flow-executor) body::after {
+  right: 8vw;
+  bottom: -18vmax;
+  background: radial-gradient(circle at 62% 38%, rgb(var(--lg-amber)), rgb(var(--lg-coral) / 0) 70%);
+  animation: lg-drift-b 52s var(--lg-ease) infinite alternate;
+}
+
+@keyframes lg-drift-a {
+  to {
+    transform: translate3d(22vw, 16vh, 0) scale(1.15);
+  }
+}
+
+@keyframes lg-drift-b {
+  to {
+    transform: translate3d(-24vw, -14vh, 0) scale(0.88);
+  }
+}
+
+@keyframes lg-spin {
+  to {
+    --lg-spin: 360deg;
+  }
+}
+
+@keyframes lg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+
+/* The flow executor: its type, text and links. */
+:host(ak-flow-executor) .pf-c-login {
+  --ak-c-login--BackgroundColorOverlay: transparent;
+  --ak-global--BackgroundContrastFilter: none;
+  --ak-c-login__main--Color: var(--lg-text);
+  --ak-c-login__footer--Color: var(--lg-text-dim);
+  --pf-global--Color--100: var(--lg-text);
+  --pf-global--Color--200: var(--lg-text-dim);
+  --pf-global--link--Color: var(--lg-link);
+  --pf-global--link--Color--hover: var(--lg-link-hover);
+  --pf-global--FontFamily--sans-serif: var(--lg-font);
+  --pf-global--FontFamily--heading--sans-serif: var(--lg-font-display);
+  --pf-global--FontFamily--redhat-updated--sans-serif: var(--lg-font);
+  --pf-global--FontFamily--redhat-updated--heading--sans-serif: var(--lg-font-display);
+  color: var(--lg-text);
+  font-family: var(--lg-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+:host(ak-flow-executor) [part~="locale-select"] {
+  --ak-c-flow-executor__locale-select--Color: var(--lg-text-dim);
+  filter: none;
+}
+
+/* The card: glass, a sheen and an iris turning around its edge. */
+:host(ak-flow-executor) .pf-c-login__main {
+  --ak-c-login__main--BoxShadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 -1px 0 var(--lg-rim-low),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow);
+  isolation: isolate;
+  color: var(--lg-text);
+  border-radius: var(--lg-radius);
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  animation: lg-rise 0.9s var(--lg-ease) both;
+}
+
+:host(ak-flow-executor) .pf-c-login__main::before,
+:host(ak-flow-executor) .pf-c-login__main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:host(ak-flow-executor) .pf-c-login__main::before {
+  background:
+    radial-gradient(120% 60% at 10% -10%, var(--lg-sheen), transparent 55%),
+    radial-gradient(80% 50% at 110% 115%, rgb(var(--lg-coral) / 0.12), transparent 60%);
+}
+
+:host(ak-flow-executor) .pf-c-login__main::after {
+  padding: 1.5px;
+  background: conic-gradient(from var(--lg-spin, 0deg),
+    rgb(var(--lg-violet)), rgb(var(--lg-aqua)), rgb(var(--lg-orchid)),
+    rgb(var(--lg-amber)), rgb(var(--lg-coral)), rgb(var(--lg-violet)));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: var(--lg-iris);
+  animation: lg-spin 16s linear infinite;
+}
+
+:host(ak-flow-executor) .branding-logo {
+  filter: drop-shadow(0 8px 22px rgb(var(--lg-coral) / 0.45));
+}
+
+:host(ak-flow-executor) .pf-c-login__footer {
+  color: var(--lg-text-dim);
+  filter: none;
+}
+
+:host(ak-flow-executor) ak-loading-overlay {
+  border-radius: inherit;
+  background: rgb(255 255 255 / 0.08);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* The stage: its title inked in the palette, fields in wells, buttons as
+ * glass pills and each second factor offered on a tile of its own. */
+:host([part~="challenge"]) ak-flow-card {
+  --lg-title-ink: var(--lg-ink);
+  --lg-title-width: fit-content;
+  --lg-title-clip: text;
+  --lg-title-fill: transparent;
+  --lg-title-weight: 700;
+  --lg-title-font: var(--lg-font-display);
+  letter-spacing: -0.015em;
+}
+
+:host(ak-flow-card) .pf-c-title.pf-m-3xl {
+  background-image: var(--lg-title-ink, none);
+  -webkit-background-clip: var(--lg-title-clip, border-box);
+  background-clip: var(--lg-title-clip, border-box);
+  -webkit-text-fill-color: var(--lg-title-fill, currentcolor);
+  font-family: var(--lg-title-font, var(--pf-c-title--FontFamily));
+  font-weight: var(--lg-title-weight, var(--pf-c-title--m-3xl--FontWeight));
+  width: var(--lg-title-width, auto);
+}
+
+:host([part~="challenge"]) .pf-c-form__label {
+  color: var(--lg-text);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+:host([part~="challenge"]) .pf-c-form__label-required {
+  color: var(--lg-danger);
+}
+
+:host([part~="challenge"]) .pf-c-form-control {
+  min-height: 2.875rem;
+  padding: 0.625rem 1rem;
+  color: var(--lg-text);
+  font-style: normal;
+  background: var(--lg-well);
+  border: 0;
+  border-radius: var(--lg-radius-inner);
+  outline: none;
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.1),
+    inset 0 0 0 1px var(--lg-well-edge);
+  transition: box-shadow 0.3s var(--lg-ease), background 0.3s var(--lg-ease);
+}
+
+:host([part~="challenge"]) input[type="radio"],
+:host([part~="challenge"]) input[type="checkbox"] {
+  accent-color: rgb(var(--lg-violet));
+}
+
+:host([part~="challenge"]) .pf-c-form-control::placeholder {
+  color: var(--lg-text-dim);
+  font-style: normal;
+  opacity: 0.75;
+}
+
+:host([part~="challenge"]) .pf-c-form-control:hover {
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.1),
+    inset 0 0 0 1px rgb(var(--lg-violet) / 0.35);
+}
+
+:host([part~="challenge"]) .pf-c-form-control:focus,
+:host([part~="challenge"]) .pf-c-form-control:focus-visible {
+  outline: none;
+  background: var(--lg-fill-hover);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(var(--lg-violet)),
+    0 0 0 4px rgb(var(--lg-violet) / 0.22),
+    0 6px 20px -8px rgb(var(--lg-orchid) / 0.6);
+}
+
+:host([part~="challenge"]) .pf-c-form-control[aria-invalid="true"] {
+  box-shadow:
+    inset 0 0 0 1.5px var(--lg-danger),
+    0 0 0 4px rgb(var(--lg-coral) / 0.2);
+}
+
+:host([part~="challenge"]) .pf-c-form-control:-webkit-autofill {
+  -webkit-text-fill-color: var(--lg-text);
+  caret-color: var(--lg-text);
+  box-shadow:
+    inset 0 0 0 100px var(--lg-well-solid),
+    inset 0 0 0 1px var(--lg-well-edge);
+}
+
+:host([part~="challenge"]) .pf-c-button {
+  --pf-c-button--after--BorderColor: transparent;
+  --pf-c-button--after--BorderRadius: 999px;
+  --pf-c-button--BorderRadius: 999px;
+  min-height: 2.875rem;
+  border-radius: 999px;
+  font-family: var(--lg-font);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    transform 0.5s var(--lg-spring),
+    box-shadow 0.35s var(--lg-ease),
+    background-position 0.8s var(--lg-ease),
+    background-color 0.35s var(--lg-ease);
+}
+
+:host([part~="challenge"]) .pf-c-button.pf-m-primary {
+  isolation: isolate;
+  padding-inline: 1.25rem;
+  color: #fff;
+  text-shadow: 0 1px 1px rgb(40 10 60 / 0.3);
+  background: linear-gradient(110deg, rgb(var(--lg-violet-deep)), rgb(var(--lg-orchid-deep)) 50%, rgb(var(--lg-coral-deep)) 100%);
+  background-size: 180% 100%;
+  background-position: 0% 50%;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -1px 0 rgb(40 10 60 / 0.2),
+    0 14px 30px -14px rgb(var(--lg-orchid) / 0.8);
+}
+
+:host([part~="challenge"]) .pf-c-button.pf-m-primary::before {
+  content: "";
+  position: absolute;
+  inset: 1px 1px 50% 1px;
+  z-index: -1;
+  border-radius: 999px 999px 1rem 1rem;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0));
+  pointer-events: none;
+}
+
+:host([part~="challenge"]) .pf-c-button.pf-m-primary:hover {
+  background-position: 100% 50%;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.5),
+    inset 0 -1px 0 rgb(40 10 60 / 0.2),
+    0 18px 34px -14px rgb(var(--lg-coral) / 0.9);
+}
+
+:host([part~="challenge"]) .pf-c-button:active {
+  transform: translateY(0) scale(0.98);
+  transition-duration: 0.12s;
+}
+
+:host([part~="challenge"]) .pf-c-button:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    0 0 0 2px var(--lg-field),
+    0 0 0 4.5px rgb(var(--lg-aqua));
+}
+
+:host([part~="challenge"]) .pf-c-button.pf-m-secondary,
+:host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary),
+:host([part~="challenge"]) .pf-c-button.pf-m-tertiary {
+  color: var(--lg-text);
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+  backdrop-filter: blur(12px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-soft);
+}
+
+:host([part~="challenge"]) .pf-c-button.pf-m-secondary:hover,
+:host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary):hover,
+:host([part~="challenge"]) .pf-c-button.pf-m-tertiary:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px rgb(var(--lg-violet) / 0.3),
+    0 14px 26px -14px rgb(var(--lg-violet) / 0.55);
+}
+
+:host([part~="challenge"]) .pf-c-form {
+  --pf-c-form__group--m-action--MarginTop: 0.75rem;
+}
+
+:host([part~="challenge"]) .pf-c-form__group.pf-m-action,
+:host([part~="challenge"]) .ak-c-fieldset {
+  overflow: visible;
+}
+
+:host([part~="challenge"]) fieldset[name="login-sources"] {
+  gap: 0.625rem;
+  margin-block-end: 1.25rem;
+}
+
+:host([part~="challenge"]) fieldset[name="login-sources"] .source-button {
+  flex: 1 1 8rem;
+  padding-inline: 1.25rem;
+}
+
+:host([part~="challenge"]) ak-form-static {
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
+  border-radius: 999px;
+  background: var(--lg-well);
+  box-shadow: inset 0 0 0 1px var(--lg-well-edge);
+}
+
+:host([part~="challenge"]) .pf-c-button.authenticator-button {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  min-height: 4.25rem;
+  margin-block-end: 0.625rem;
+  padding: 0.875rem 1.125rem;
+  border-radius: calc(var(--lg-radius-inner) + 0.375rem);
+  color: var(--lg-text);
+  text-align: start;
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px var(--lg-edge),
+    var(--lg-shadow-soft);
+}
+
+:host([part~="challenge"]) .pf-c-button.authenticator-button:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--lg-rim),
+    inset 0 0 0 1px rgb(var(--lg-violet) / 0.35),
+    0 16px 30px -16px rgb(var(--lg-violet) / 0.6);
+}
+
+:host([part~="challenge"]) .authenticator-button:not(:has(i))::before {
+  content: "";
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0) 42%),
+    linear-gradient(135deg, rgb(var(--lg-violet)), rgb(var(--lg-orchid)) 55%, rgb(var(--lg-coral)));
+  box-shadow: 0 6px 16px -6px rgb(var(--lg-orchid) / 0.8), inset 0 -2px 4px rgb(40 10 60 / 0.25);
+}
+
+:host([part~="challenge"]) .authenticator-button + .authenticator-button:not(:has(i))::before {
+  background:
+    radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.85), rgb(255 255 255 / 0) 42%),
+    linear-gradient(135deg, rgb(var(--lg-aqua)), rgb(var(--lg-violet)));
+  box-shadow: 0 6px 16px -6px rgb(var(--lg-aqua) / 0.8), inset 0 -2px 4px rgb(10 20 60 / 0.25);
+}
+
+:host([part~="challenge"]) .authenticator-button i {
+  width: 2.25rem;
+  color: rgb(var(--lg-violet));
+  text-align: center;
+}
+
+:host([part~="challenge"]) .authenticator-button .pf-c-title {
+  color: var(--lg-text);
+  font-family: var(--lg-font);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+:host([part~="challenge"]) .authenticator-button .pf-c-form__helper-text {
+  margin: 0.125rem 0 0;
+  color: var(--lg-text-dim);
+  font-size: 0.8125rem;
+}
+
+:host([part~="challenge"]) qr-code {
+  display: block;
+  padding: 0.75rem;
+  border-radius: 1.125rem;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--lg-edge),
+    0 18px 40px -20px rgb(var(--lg-violet) / 0.7);
+}
+
+:host([part~="challenge"]) .pf-c-login__main-footer-band {
+  color: var(--lg-text-dim);
+  border-top: 1px solid var(--lg-edge);
+}
+
+:host([part~="challenge"]) a {
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+:host([part~="challenge"]) .pf-c-form__helper-text.pf-m-error {
+  color: var(--lg-danger);
+  font-weight: 500;
+}
+
+/* Phones first, then what each preference asks for. */
+@media (max-width: 35rem) {
+  :root {
+    --lg-blur: 18px;
+    --lg-radius: 1.5rem;
+  }
+
+  :host(ak-flow-executor) .pf-c-login__main {
+    margin: 3.25rem 0.75rem 0.75rem;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :host(ak-flow-executor) .pf-c-login__main {
+    background: var(--lg-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :host(ak-flow-executor) .pf-c-login__main,
+  :host([part~="challenge"]) .pf-c-button.pf-m-secondary,
+  :host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary),
+  :host([part~="challenge"]) .pf-c-button.authenticator-button {
+    background: var(--lg-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html:has(ak-flow-executor) body::before,
+  html:has(ak-flow-executor) body::after {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --lg-edge: rgb(28 22 52 / 0.55);
+    --lg-well-edge: rgb(28 22 52 / 0.55);
+    --lg-text-dim: rgb(28 22 52);
+  }
+
+  html[data-theme="dark"] {
+    --lg-edge: rgb(255 255 255 / 0.55);
+    --lg-well-edge: rgb(255 255 255 / 0.55);
+    --lg-text-dim: rgb(246 244 255);
+  }
+
+  :host([part~="challenge"]) ak-flow-card {
+    --lg-title-ink: none;
+    --lg-title-fill: currentcolor;
+  }
+}
+
+@media (forced-colors: active) {
+  :host([part~="challenge"]) ak-flow-card {
+    --lg-title-ink: none;
+    --lg-title-fill: currentcolor;
+  }
+
+  :host(ak-flow-executor) .pf-c-login__main::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(ak-flow-executor) body::before,
+  html:has(ak-flow-executor) body::after,
+  :host(ak-flow-executor) .pf-c-login__main,
+  :host(ak-flow-executor) .pf-c-login__main::after {
+    animation: none;
+  }
+
+  :host([part~="challenge"]) .pf-c-button,
+  :host([part~="challenge"]) .pf-c-form-control {
+    transition: none;
+  }
+
+  :host([part~="challenge"]) .pf-c-button:hover,
+  :host([part~="challenge"]) .pf-c-button:active {
+    transform: none;
+  }
+}

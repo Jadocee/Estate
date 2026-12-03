@@ -31,10 +31,12 @@ context:
     mode: forward_single
     # Off, as upstream advises where the application reads Authorization
     # itself, as the *arrs and Proxmox do. It does not stop an app password
-    # signing in without the second factor: the 2026.8.4 outpost takes the
+    # signing in without the second factor: the 2026.8.7 outpost takes the
     # header either way, and this picks only a 401 over the sign-in redirect.
     # What stops it is Traefik sending the outpost no Authorization at all
-    # (authRequestHeaders, and the outpost router leaving out /auth/).
+    # (authRequestHeaders, and the outpost router leaving out /auth/). On
+    # 2026-12-03 an app password sent to the outpost as Basic came back 200 as
+    # akadmin, and the same through Traefik a 302 to sign in (§7bh).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
     # through with no session at all. A cookie domain hands this host's
@@ -84,11 +86,16 @@ entries:
         users: !If [!Find [authentik_core.user, [username, akadmin]], [!Find [authentik_core.user, [username, akadmin]]], []]
     # Jellyfin's SSO plugin admits both and makes jellyfin-admins
     # administrators. The media repository's JELLYFIN_SSO_*_GROUP must name
-    # them. make validate compares the two when it can see both.
+    # them. make validate compares the two when it can see both. The mark on
+    # jellyfin-users lets an invitation name it, and enrollment.yaml declares
+    # the group identically, since an apply sets its attributes whole.
     - model: authentik_core.group
       id: jellyfin-users
       identifiers:
         name: jellyfin-users
+      attrs:
+        attributes:
+          gateway_invitable: true
     - model: authentik_core.group
       id: jellyfin-admins
       identifiers:
@@ -96,8 +103,9 @@ entries:
     # The couple. Every application on chain-personal, and each of the
     # personal VM's OpenID clients, admits this group alone, so a household
     # account reaches none of the couple's finances. Membership is given by
-    # hand in Authentik, never by an invitation, whose group is
-    # jellyfin-users: a leaked link then opens the household's apps at most.
+    # hand in Authentik, never by an invitation, which refuses this group
+    # whatever its mark: a leaked link then opens the household's apps at
+    # most.
     # akadmin is not put in it, since administering the network is no reason
     # to read the budget. An administrator who is one of the couple is added
     # by hand like the other. No users here, so an apply never changes who is

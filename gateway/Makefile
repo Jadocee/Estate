@@ -97,8 +97,8 @@ cache-report: ## Show who is using Squid and what the cache is actually saving
 smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (not chains: see client-env)
 	@sudo ./scripts/smoke.sh
 
-invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7]
-	@sudo ./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS))
+invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7] [GROUPS=a,b]
+	@sudo ./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS)) $(if $(GROUPS),--groups $(GROUPS))
 
 monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
 	@sudo ./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)

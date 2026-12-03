@@ -74,14 +74,15 @@ included, so peers reach the stack through Traefik and nothing else.
 - **The couple alone.** Every route's forward-auth application, and each of
   the five OpenID clients, admits the gateway's group `personal` and no
   other. An account joins it by hand in Authentik, never through an
-  invitation, whose accounts land in `jellyfin-users`, so a household
-  member, or whoever holds a leaked invitation, reaches none of this. The
-  gateway's administrators are not in it unless they are one of the couple,
-  and then by an everyday account, never their `gateway-admins` one
-  (docs/02-install.md, section 2). The household job's `actual-bot` has no
-  Authentik account to put in it: `make household` makes it in Actual
-  alone, and the gateway keeps its name by an account no one can sign in
-  as (docs/06-household.md, section 3).
+  invitation, whose accounts land in `jellyfin-users` or another group
+  marked for invitations, and which refuses `personal` whatever its mark, so
+  a household member, or whoever holds a leaked invitation, reaches none of
+  this. The gateway's administrators are not in it unless they are one of
+  the couple, and then by an everyday account, never their `gateway-admins`
+  one (docs/02-install.md, section 2). The household job's `actual-bot` has
+  no Authentik account to put in it: `make household` makes it in Actual
+  alone, and the gateway keeps its name by an account no one can sign in as
+  (docs/06-household.md, section 3).
 - **A second factor at every sign-in**, which the gateway's Authentik
   requires of every login. This VM relies on it and does not repeat
   it, but for Monica, whose own second factor each partner turns on.
