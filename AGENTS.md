@@ -19,7 +19,7 @@ host alone.
 | `renovate/` | Renovate's VM: the estate's pins, proposed weekly | renovate/AGENTS.md |
 | `docs/` | the estate's own pages: the architecture review, the security audits, the move to one repository, the move to Podman, the facts generated from the code, the old repositories' commit maps | as needed |
 | `tests/` | `validate.sh`, which runs every directory's checks against `tests/fixtures/` on a scratch copy, `sudo-rs.sh`, which runs `tools/sudo-rs.sh` through 81 checks in a Debian 13 container, `ssh.sh`, which runs `tools/host-baseline.sh`'s SSH part through 102 in another, logins tried against the policy, and `sandbox.sh`, with `sandbox/`, the sandbox: each host a box of Debian 13 under systemd with Podman inside, to install into, snapshot, break and restore (docs/sandbox.md) | `validate.sh` before every push, `sudo-rs.sh` when `tools/sudo-rs.sh` or sudo-rs's floor moves, `ssh.sh` when the baseline's SSH part or openssh-server's floor moves, `sandbox.sh` to run a change on a host's own stacks before a host does, and `sandbox.sh check` for `validate.sh` where this machine's Podman is older than the hosts' |
-| `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, the typography of the pages, comments and messages, the copies kept in several directories, diagrams, and the host packages' list and keys. It also keeps the tags of images built here at their upstream release, and, asking the network, which `check` does not, reads Debian's floors against the archive (`floors`, `--write` to raise them) | before every push. `floors` when the dashboard's Host packages tile names one |
+| `tools/estate.py` | the checks across directories: `docs/facts.md` current, image references at their pins, digests, relative links, the typography of the pages, comments and messages, the copies kept in several directories, diagrams, the host packages' list and keys, the timers' zones and the workflows' grants, pins, triggers, scripts and checkouts. It also keeps the tags of images built here at their upstream release, and, asking the network, which `check` does not, reads Debian's floors against the archive (`floors`, `--write` to raise them) | before every push. `floors` when the dashboard's Host packages tile names one |
 | `tools/quadlet.py` | each directory's `compose.yaml` and `.env` read as Compose read them, and rendered as one Quadlet unit for each service, with its environment in a file of its own. `config` prints the model, as `docker compose config` did, which every `validate.sh` reads | by `tools/stack.sh`, and by every `validate.sh` |
 | `tools/podman.sh`, `tools/stack.sh` | each host's stacks under Podman, as root or as its service account, as the host's `scripts/lib.sh` says: the units installed where Quadlet reads them, started, stopped, listed, logged from the journal, exec'd into and run once, and Podman's settings for the host (docs/podman.md) | each Makefile and `setup.sh` runs `tools/stack.sh`, and every script sources `tools/podman.sh` through its `lib.sh` |
 | `tools/from-docker.sh` | a host's move from Docker's engine to Podman: its containers stopped, Docker's engine, repository, key and tables removed, Podman installed and the host step run, then each volume moved into Podman's storage, its owners translated on a rootless VM | once per host (docs/podman.md) |
@@ -201,6 +201,14 @@ its units from the new one
   a test ran against or a pin that never existed, carries `<!-- not a pin -->`
   on its line. Records, decisions, gaps and failure modes quote old versions
   freely. Better still, name no version in prose: `docs/facts.md` has them.
+- **A workflow reads, and pins what it runs** (2026-12-03). Its top grants
+  `contents: read`, and a job that needs more grants it alone. Each action is
+  pinned by a commit's full SHA and each image by digest. No trigger a fork can
+  start runs it with this repository's secrets, `pull_request_target` and
+  `workflow_run` among them. A value from `${{ }}` reaches a script through
+  `env:`, never inside it, and every checkout sets `persist-credentials: false`,
+  so no later step finds the job's token on the disk. `tools/estate.py check`
+  fails a workflow that breaks any of these.
 
 ## 6. Decided for the estate
 

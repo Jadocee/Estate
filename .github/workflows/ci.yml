@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: ShellCheck 0.11.0, the version the scripts were last checked with
         run: |
@@ -59,6 +61,8 @@ jobs:
         run: [standby, media, apps, personal, renovate, gateway, gateway-failover, gateway-pi]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Podman for Quadlet, which reads every unit the stacks render, and for
       # the socket proxy's image, whose template the gateway's copy is held to.
@@ -84,4 +88,6 @@ jobs:
             sudo useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script
 
       - name: validate.sh against the fixtures, failing any check that did not run
-        run: tests/validate.sh --strict --pull ${{ matrix.run }}
+        env:
+          RUN: ${{ matrix.run }}
+        run: tests/validate.sh --strict --pull "${RUN}"

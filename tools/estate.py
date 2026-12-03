@@ -28,6 +28,13 @@
                                       lib.sh runs, rootful or rootless
     tools/estate.py schedules         fail a timer a host's schedule.sh writes
                                       whose OnCalendar= names no zone
+    tools/estate.py workflows         fail a workflow that pins an action or
+                                      an image short of a commit or a
+                                      digest, grants more than reading at
+                                      its top, runs on a fork's trigger with
+                                      this repository's secrets, puts ${{ }}
+                                      in a script or checks out leaving its
+                                      token behind
     tools/estate.py sync-local-tags   give each image built here the tag of
                                       the release it builds from, as every
                                       validate.sh requires. Renovate runs it
@@ -918,6 +925,105 @@ def cmd_schedules():
         print("OK    %d schedules the hosts' schedule.sh write, each naming its zone" % count)
 
 
+WORKFLOW_FORK_TRIGGERS = ("pull_request_target", "workflow_run")
+
+
+def cmd_workflows():
+    """Each workflow read line by line, as the standard library holds no YAML
+    parser, and the workflows here keep to block style. An action is pinned
+    by its commit's full SHA and an image by its digest, since a tag can be
+    moved under the pin. The top grants reading at most, a job asking for
+    more itself. No trigger runs a fork's code beside this repository's
+    secrets. No ${{ }} stands in a script, where a value becomes shell code,
+    and a checkout leaves no token in .git/config for the steps after it."""
+    files = tracked(".github/workflows/*.yml") + tracked(".github/workflows/*.yaml")
+    before = len(problems)
+    for rel in files:
+        lines = (ROOT / rel).read_text(encoding="utf-8").split("\n")
+        code = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in lines]
+        top = [n for n, line in enumerate(code) if re.match(r"permissions:", line)]
+        if not top:
+            report("error", rel, 1, "no permissions: at the top, so each job holds the token's default grants, "
+                   "which may write: give the top contents: read, and a job that needs more its own")
+        for n in top:
+            value = code[n].split(":", 1)[1].strip()
+            grants = [value] if value else []
+            for line in code[n + 1:]:
+                if line and not line.startswith(" "):
+                    break
+                if line.strip():
+                    grants.append(line.strip())
+            loose = [g for g in grants if g not in ("{}",) and not re.fullmatch(r"[\w-]+:\s*(read|none)", g)]
+            if loose:
+                report("error", rel, n + 1, "the top grants %s, which every job then holds: grant reading here "
+                       "and more only in the job that needs it" % ", ".join(loose))
+        for n, line in enumerate(code):
+            m = re.match(r"^\s*(%s)\s*:" % "|".join(WORKFLOW_FORK_TRIGGERS), line)
+            if m:
+                report("error", rel, n + 1, "%s runs with this repository's secrets for an event a fork can "
+                       "start: use pull_request, which gives a fork's change a token that reads alone" % m.group(1))
+            m = re.match(r"^\s*(?:-\s+)?uses:\s*['\"]?([^\s'\"]+)", line)
+            if m:
+                ref = m.group(1)
+                if ref.startswith("./"):
+                    pass
+                elif ref.startswith("docker://"):
+                    if not re.search(r"@sha256:[0-9a-f]{64}$", ref):
+                        report("error", rel, n + 1, "%s is not pinned by digest" % ref)
+                elif not re.fullmatch(r"[^@]+@[0-9a-f]{40}", ref):
+                    report("error", rel, n + 1, "%s is not pinned by a commit's full SHA, so a tag moved under "
+                           "it runs another action with this job's token" % ref)
+            for ref in re.findall(r"\b(?:docker\.io|ghcr\.io|quay\.io|registry\.k8s\.io)/[\w./-]+:[\w.-]+(?:@\S+)?",
+                                  line):
+                if not re.search(r"@sha256:[0-9a-f]{64}$", ref):
+                    report("error", rel, n + 1, "%s is not pinned by digest" % ref)
+        # Scripts: a run: line's own text, or the block it opens.
+        n = 0
+        while n < len(code):
+            m = re.match(r"^(\s*(?:-\s+)?)run:\s*(.*)$", code[n])
+            if not m:
+                n += 1
+                continue
+            col, value = len(m.group(1)), m.group(2)
+            body = [(n, value)]
+            if re.fullmatch(r"[|>][-+]?\d*", value):
+                body = []
+                k = n + 1
+                while k < len(code) and (not code[k].strip() or len(code[k]) - len(code[k].lstrip()) > col):
+                    body.append((k, lines[k]))
+                    k += 1
+                n = k
+            else:
+                n += 1
+            for k, text in body:
+                if "${{" in text:
+                    report("error", rel, k + 1, "${{ }} in a script becomes shell code before the shell reads it: "
+                           "pass the value through env: and quote it as a variable")
+        # A checkout's step, from its dash to the next step or the step list's
+        # end, must say persist-credentials: false.
+        for n, line in enumerate(code):
+            m = re.match(r"^(\s*)(-\s+)?uses:\s*['\"]?actions/checkout@", line)
+            if not m:
+                continue
+            col = len(m.group(1)) + len(m.group(2) or "")
+            start = n
+            if not m.group(2):
+                while start > 0 and not re.match(r"^\s{%d}-\s" % (col - 2), code[start]):
+                    start -= 1
+            end = start + 1
+            while end < len(code) and not re.match(r"^\s{%d}-\s" % (col - 2), code[end]) and (
+                    not code[end].strip() or len(code[end]) - len(code[end].lstrip()) >= col):
+                end += 1
+            if not any(re.match(r"^\s*persist-credentials:\s*false\s*$", t) for t in code[start:end]):
+                report("error", rel, n + 1, "this checkout leaves the job's token in .git/config, where every "
+                       "later step can read it: give it persist-credentials: false")
+    if not files:
+        report("error", ".github/workflows", 1, "no workflow found: the pattern this check reads has changed")
+    elif len(problems) == before:
+        print("OK    %d workflows: actions pinned by commit and images by digest, reading at the top, no fork's "
+              "trigger, no ${{ }} in a script and no token left by a checkout" % len(files))
+
+
 def _order(c):
     """dpkg's weight of one character of a version: '~' below the end, letters
     below everything else (lib/dpkg/version.c, order())."""
@@ -1105,7 +1211,7 @@ def cmd_floors(write, as_json, cache):
 
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "schedules", "sync-local-tags", "floors", "check"):
+                                   "packages", "schedules", "workflows", "sync-local-tags", "floors", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1127,6 +1233,8 @@ def main(argv):
         cmd_packages()
     if cmd in ("schedules", "check"):
         cmd_schedules()
+    if cmd in ("workflows", "check"):
+        cmd_workflows()
     if cmd == "sync-local-tags":
         cmd_sync_local_tags()
     if cmd == "floors":
