@@ -78,15 +78,14 @@ its files under a name of its own, so a browser that used BentoPDF before
 drops what it kept from upstream's image.
 
 BentoPDF's digital signature tools fetch a certificate's issuers, and its
-timestamp tool sends a PDF's hash to a timestamping authority, through a CORS
-proxy, and the image is built with none: upstream's own,
-`bentopdf-cors-proxy.bentopdf.workers.dev`, is used on bentopdf.com alone,
-since 2.8.9, and before that nowhere. Fetched directly instead, neither an
-issuer's host nor an authority is one the page's own Content-Security-Policy
-allows, so here a signature whose certificate chain must be fetched fails,
-as does every timestamp, and neither request leaves the browser. Read in
-the image's code at 2.8.8, 2.8.10, 2.8.11 and 2.8.12, not tried in a
-browser.
+timestamp tool sends a PDF's hash to a timestamping authority, through a
+CORS proxy, and the image is built with none: upstream's own,
+`bentopdf-cors-proxy.bentopdf.workers.dev`, is used on bentopdf.com alone.
+Fetched directly instead, neither an issuer's host nor an authority is one
+the page's own Content-Security-Policy allows, so here a signature whose
+certificate chain must be fetched fails, as does every timestamp, and
+neither request leaves the browser. Read in the image's code at 2.8.12, not
+tried in a browser.
 
 ## Notes, service by service
 
@@ -155,8 +154,8 @@ update a browser may show the old version until it reloads.
 
 **IT-Tools** is the maintained fork, sharevb's. Its visual subnet calculator
 shows a page of its own in a frame, which the gateway allows on IT-Tools'
-route alone, from 2026-11-30: `X-Frame-Options: SAMEORIGIN` there, where
-every other route sends `DENY`.
+route alone: `X-Frame-Options: SAMEORIGIN` there, where every other route
+sends `DENY`.
 
 **CyberChef** is GCHQ's own image, the only one it publishes.
 
@@ -180,36 +179,36 @@ gateway as well.
 
 **ConvertX** (`convert`) converts files on the server: documents through
 LibreOffice and pandoc, images through ImageMagick, Inkscape and others,
-ebooks through calibre, audio and video through ffmpeg. It has its own sign-in
-behind the gateway's: one account, made by whoever opens it first, and no
-registration after it. Every member signs in with that account
+ebooks through calibre, audio and video through ffmpeg. It has its own
+sign-in behind the gateway's: one account, made by whoever opens it first,
+and no registration after it. Every member signs in with that account
 (docs/02-install.md). One file of a job converts at a time, and every
 LibreOffice conversion, whichever job or member it is for, waits for the one
 before it to finish: all of them share one LibreOffice profile, on which a
 second running at once fails its file. `config/static/convertx/soffice`,
-mounted ahead of the image's own on its `PATH`, takes them in turn
-(AGENTS.md section 5). Uploads and results are deleted after a day, and are
-in no backup. Video is slow on the VM's two cores: a one-minute 1080p clip
-to WebM took over nine minutes in a test. Give the VM 3 GiB, and a
-ballooning minimum of 2 GiB, before turning it on (docs/01-proxmox.md,
-section 2).
+mounted ahead of the image's own on its `PATH`, takes them in turn, and ends
+one still running after 15 minutes (docs/decisions.md). Uploads and results
+are deleted after a day, and are in no backup. Video is slow on the VM's two
+cores: a one-minute 1080p clip to WebM took over nine minutes in a test.
+Give the VM 3 GiB, and a ballooning minimum of 2 GiB, before turning it on
+(docs/01-proxmox.md, section 2).
 
 **changedetection.io** (`watch`) fetches each watched page on its schedule
 and notifies on a change. It fetches plainly, without a browser, so a page
 that builds itself in JavaScript shows nothing. A Playwright browser beside
 it would be a Chromium on the network with a way out, and is not run. It
 reaches only TCP 80 and 443 and UDP 443 on public addresses, so a watch on
-another port, or on anything at home, fails. It refuses a `file://` URL,
-and a private or reserved address, itself as well, at the address a watch
-names and at each redirect, but it looks the name up again to connect, so
-the firewall is what holds whatever a DNS answer says. It does not check an
-HTTPS page's certificate, and no setting turns that on: anyone between the
-VM and a watched site, or anything answering for the site's name, can serve
-a page that it records, and notifies, as the site's (AGENTS.md section 7).
-A change it reports is a prompt to look at the site itself, not proof of
-what the site says. It never reports its version, its install or its watch
-count to changedetection.io, and hides the referrer on links out of it.
-Notification URLs often carry a credential of wherever they notify, and are
-in every archive. Its API takes its key (Settings, API) while the access
-token check there is ticked, as it is on a new datastore. `make smoke` fails
-it unticked.
+another port, or on anything at home, fails. It refuses a `file://` URL, and
+a private or reserved address, itself as well, at the address a watch names
+and at each redirect, but it looks the name up again to connect, so the
+firewall is what holds whatever a DNS answer says. It checks each HTTPS
+page's certificate against the CA bundle its image carries, which upstream's
+image does not, so a page served under a certificate the bundle does not
+trust for the site's name is refused, and the watch says why
+(docs/decisions.md). A change it reports is a prompt to look at the site
+itself, not proof of what the site says. It never reports its version, its
+install or its watch count to changedetection.io, and hides the referrer on
+links out of it. Notification URLs often carry a credential of wherever they
+notify, and are in every archive. Its API takes its key (Settings, API)
+while the access token check there is ticked, as it is on a new datastore.
+`make smoke` fails it unticked.

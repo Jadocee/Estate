@@ -21,44 +21,13 @@ sign-in of their own and forward authentication is then the only lock. No
 container reaches another, since nothing here talks to anything but the Pi,
 the web or nothing. Only the two services that fetch from the web reach
 anything beyond the VM, and then the web alone. Each is enforced by the VM's
-own firewall, in two tables: the VM's own and one inside the network namespace
-of the account the stack runs as, where its bridges are. The first again by
-Proxmox's firewall around the VM, and the third, where it keeps the LAN out,
-by Proxmox's too.
+own firewall, in two tables: the VM's own, and one inside the network
+namespace of the account the stack runs as, where its bridges are. Proxmox's
+firewall around the VM enforces the first again, and the third where it keeps
+the LAN out.
 
-### Definition of done
-
-- [x] SearXNG, BentoPDF, IT-Tools and CyberChef always. PrivateBin,
-      ConvertX and changedetection.io each behind a Compose profile
-- [x] Published ports admitted from the Pi only, in the VM's input chain,
-      where the account's relay listens
-- [x] No container reaches another: the namespace table's drops within each
-      bridge and between the two, and no published port within a
-      container's reach
-- [x] Egress for the two services that fetch from the web, and then TCP 80
-      and 443 and UDP 443 to public addresses, with DNS through
-      `DNS_SERVERS` alone. None for the rest
-- [x] Declared networks with pinned bridge names. Undeclared bridges dropped,
-      and the account's own sockets held to DNS and the web, never home
-- [x] table inet apps and table inet apps_netns walked by `validate.sh`
-      against the model section 3 records
-- [x] Every service read-only, as a numeric account other than root's, with
-      every capability dropped and none added
-- [x] SearXNG's settings in git and its key in `.env`: limiter off, image
-      proxy on, searches by GET, both locked
-- [x] Secrets generated when empty. Neither is bound to stored state
-- [x] Nightly consistent backup, weekly non-destructive restore drill, and an
-      optional age-encrypted copy off the VM by a key that cannot delete
-- [x] Proxmox's firewall around the VM, printed from `.env` and walked by
-      `validate.sh`. Run on no Proxmox host (section 7)
-- [x] `validate.sh` and `smoke.sh`, each check seen to fail but those
-      section 8 names
-- [x] Every route on the gateway's `chain-household`, each with a
-      forward-auth application of its own, and the gateway's
-      `make validate` comparing ports, health paths, monitors, shared values
-      and profiles with this checkout
-- [x] Each service run on its pinned image but CyberChef, whose GHCR image
-      would not pull in the test environment (section 7)
+Still open: nothing has run on a Proxmox host or on the VM itself, and the
+stack has not run whole under Podman (section 7, items 17 and 30).
 
 ---
 
@@ -105,7 +74,7 @@ VM's forward chain.
 
 ## 3. Invariants: do not break these
 
-1. **Every published port binds to `VM_APPS_HOST`**, and only the forward
+1. **Every published port binds to `VM_APPS_HOST`**, and only the input
    chain decides who reaches it. `validate.sh` fails a port on any other
    address or with no single port number, and a `VM_APPS_HOST` that is not a
    private IPv4 address or is unspecified, loopback, link-local or reserved,
@@ -177,7 +146,7 @@ VM's forward chain.
    model `COMPOSE_FILE` starts and on `compose.yaml` alone, both with every
    profile on, along with privileged mode, a host namespace, a device and an
    unconfined profile. An exception is made in its tables alone (`CAP_ADD`,
-   `WRITABLE`, `AS_ROOT`, today all empty) and gets a row in section 5.
+   `WRITABLE`, `AS_ROOT`, today all empty) and is recorded in section 5.
 8. **State lives in `CONFIG_ROOT/<service>` and nowhere else. Configuration
    comes from `config/static/<service>`, read-only.** `validate.sh` fails a
    named volume, Podman's API socket, a mount of another service's tree or of
@@ -210,8 +179,9 @@ VM's forward chain.
     scratch namespace beside a stand-in for another's table, and fails one
     that defines another table or flushes, deletes or adds to theirs.
 12. **A check must be able to fail.** Every check in `validate.sh` and
-    `smoke.sh` was made to fail on purpose, but those section 8 lists as not
-    run. A check that cannot run says so and does not count as a pass.
+    `smoke.sh` was made to fail on purpose, but those docs/records.md lists
+    as not run. A check that cannot run says so and does not count as a
+    pass.
 13. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone.
@@ -227,7 +197,7 @@ VM's forward chain.
     `smoke.sh` fails when a LAN host answers the VM on `ff02::1`, which
     `ping` hears only because the input chain accepts ICMPv6 echo replies on
     `LAN_IF` ahead of its drop of what conntrack calls invalid (section 5).
-    That check has not yet been run (section 8).
+    That check has not yet run on a host with IPv6 (section 7, item 25).
 15. **The input chain drops by default, and admits SSH from `@ssh_from`
     alone, on `LAN_IF`**: the Pi and `ADMIN_SUBNET`. Beyond SSH it accepts
     established connections, loopback, the ICMP types it lists and DHCP's
@@ -238,23 +208,17 @@ VM's forward chain.
     and any flow from `LAN_IF`, over IPv4 or IPv6, or from a bridge, that
     reaches the VM but SSH from those two and the ICMP types the chain
     lists, which the walk holds fixed: another ICMP type, or another
-    protocol, accepted fails. Until 2026-10-09 nothing checked it: an accept
-    of all of `LAN_IF`, and SSH from the whole LAN, each passed
-    `make validate` (section 8).
+    protocol, accepted fails.
 
 ---
 
 ## 4. Relationship to the gateway
 
-This VM is new. Until 2026-10-09 the gateway carried a placeholder for this
-VM, a route `apps.${DOMAIN}` on `chain-admin` to `${VM_APPS_HOST}:8080`. That
-route, its monitor, its tile and its Authentik application are gone, replaced
-by a route per service here. The gateway points at this directory, as it does
-at media/, and compares what it must agree with from its own `validate.sh`
-whenever this directory sits beside it, as in a full clone (`APPS_REPO`,
-default `../apps`). An absent directory or `.env` is a note there, naming what
-was not compared. This was a repository of its own from 2026-10-09 to
-2026-11-06, when one repository was chosen for the estate.
+The gateway routes to each service here, and points at this directory as it
+does at media/. It compares what it must agree with from its own
+`validate.sh` whenever this directory sits beside it, as in a full clone
+(`APPS_REPO`, default `../apps`). An absent directory or `.env` is a note
+there, naming what was not compared.
 
 The contract, all of it:
 
@@ -288,8 +252,8 @@ The contract, all of it:
   so anyone who can sign in passes, with the second factor the gateway's
   Authentik requires on every login. No OpenID client returns to this VM.
 - The `searxng` router writes no access log (`observability.accessLogs:
-  false`), since every search is in its URL (the gateway's AGENTS.md
-  section 5).
+  false`), since every search is in its URL (the gateway's
+  docs/decisions.md).
 - The gateway drops WireGuard peers' traffic to every private address,
   `VM_APPS_HOST` included, because from here a peer is indistinguishable
   from Traefik. A peer reaches the stack through Traefik alone.
@@ -315,11 +279,11 @@ The contract, all of it:
 
 ## 5. Decisions already made: do not silently revert
 
-Each decision, why it stands and what a naive change would break is now
-[docs/decisions.md](docs/decisions.md), one row each, under this number, so
-a reference to section 5 reads there. Before changing a component, search
-that page for its name and read every row that names it: a change to
-behaviour a row describes updates that row in the same commit.
+[docs/decisions.md](docs/decisions.md) holds each decision in force, one
+section each, so a reference to section 5 reads there. Before changing a
+component, search that page for its name and read every section that names
+it. A change to behaviour a section describes updates that section in the
+same commit.
 
 ---
 
@@ -334,24 +298,22 @@ behaviour a row describes updates that row in the same commit.
   reads from `scripts/smoke.sh`'s `PROBE=` line. A tag that names only a
   line counts once that line has a release: the personal VM's Valkey
   `9.2-alpine` was a release candidate's alias. Holds live in `HELD` in <!-- not a pin -->
-  `check-tags.sh`, beside the pin and in section 5. There are none today,
-  SearXNG's over the builds of 2026-10-09 having ended with its move on
-  2026-10-17. A hold names the newest tag it covers, a dated one by its day,
-  so a release after it is reported again. Since 2026-10-23
-  `check-tags.sh --min-age DAYS` counts a release only once it is that
-  old, and `--json` prints one document for the Pi's dashboard, which runs
-  both (section 5).
+  `check-tags.sh`, beside the pin and in section 5. There are none today.
+  A hold names the newest tag it covers, a dated one by its day, so a
+  release after it is reported again. `check-tags.sh --min-age DAYS` counts
+  a release only once it is that old, and `--json` prints one document for
+  the Pi's dashboard, which runs both (section 5).
   `validate.sh` refuses a tag that names less than a whole release, three
   version parts, since a shorter one moves with each release.
 - **Option names** are verified against the pinned release's source, not
-  memory. Each row above names the file it came from.
+  memory. Each section of docs/decisions.md names the file it came from.
 - **Secrets** come from `.env` only, never a stack file, a template or
   `config/static`.
 - **Optional services** are Compose profiles, never commented out. A
   service carries one profile at most, which the gateway's monitor waits
   for.
-- **Exceptions** are made in `validate.sh`'s tables alone, with a row in
-  section 5.
+- **Exceptions** are made in `validate.sh`'s tables alone, with a section
+  in section 5.
 - **Scripts**: `setup.sh` is the install order and the only place it exists.
   A script is either a step, a scheduled unit or listed in `validate.sh`'s
   `outside` array.
@@ -368,16 +330,13 @@ make smoke
 
 ## 7. Known gaps
 
-The known gaps, open and closed, are now [docs/gaps.md](docs/gaps.md),
-numbered as they were, so a reference to an item of section 7 reads there.
-Read the open ones before changing what they name.
+[docs/gaps.md](docs/gaps.md) holds the gaps still open, numbered, so a
+reference to an item of section 7 reads there. Read them before changing
+what they name.
 
 ---
 
 ## 8. What was run, and what it showed
 
-The records of what was run and what it showed, from the first stand-in of
-the house to the pin moves of 2026-11-06, are now
-[docs/records.md](docs/records.md), verbatim and in the order they were
-written, so a reference to section 8 reads there. New records go at its end.
-This file keeps what is true now.
+[docs/records.md](docs/records.md) holds the latest run of each part that no
+automated check repeats, so a reference to section 8 reads there.

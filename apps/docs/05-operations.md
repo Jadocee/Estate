@@ -25,37 +25,36 @@ release made after it. One pin is not in a stack file: the smoke test's probe,
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest. Move it there.
 
-Since 2026-10-23 `scripts/check-tags.sh` takes two options. With
-`--min-age DAYS` a newer release counts only once it was published that
-many days ago, by its registry's date: Docker Hub's last push of the tag,
-or GHCR's created date of the image. A pin whose newer releases are all
-younger is reported as waiting, marked `~`, and not counted. One whose
-release cannot be dated is unverified. With `--json` it prints one JSON
-document instead, each pin's status (`update`, `waiting`, `current`,
-`held`, `rebuilt` or `unverified`), the release it names and that
-release's date, and exits 0 whatever it reports. A pin is its tag and its
-digest. `rebuilt` is a tag that now names another image than that digest,
-which the weekly digest refresh takes. The admin dashboard on the Pi runs
-`scripts/check-tags.sh --json --min-age 3` from a directory beside the
-gateway's, so a release shows there three days after it was published.
-`make check-tags` still reports it at once. A tag pushed again, as a
-rebuild or with another architecture added, is dated by its last push.
+`scripts/check-tags.sh` takes two options. With `--min-age DAYS` a newer
+release counts only once it was published that many days ago, by its
+registry's date: Docker Hub's last push of the tag, or GHCR's created date
+of the image. A pin whose newer releases are all younger is reported as
+waiting, marked `~`, and not counted. One whose release cannot be dated is
+unverified. With `--json` it prints one JSON document instead, each pin's
+status (`update`, `waiting`, `current`, `held`, `rebuilt` or `unverified`),
+the release it names and that release's date, and exits 0 whatever it
+reports. A pin is its tag and its digest. `rebuilt` is a tag that now names
+another image than that digest, which the weekly digest refresh takes. The
+admin dashboard on the Pi runs `scripts/check-tags.sh --json --min-age 3`
+from a directory beside the gateway's, so a release shows there three days
+after it was published. `make check-tags` still reports it at once. A tag
+pushed again, as a rebuild or with another architecture added, is dated by
+its last push.
 
 After a SearXNG move, `make smoke` runs a search and reads its page, and
 `make validate` holds `config/static/searxng/settings.yml` to what the stack
 relies on, but neither reads the new release's defaults: a setting upstream
-renamed is passed over by SearXNG's merge without a word. Its own
-`/config`, from a signed-in browser, shows what it runs with. After a
-BentoPDF move, a browser may show the old version once, from its service
-worker, until it reloads. After a changedetection.io move, send a test
-notification from its Settings, Notifications: a release of apprise, which
-sends them, can refuse a notification URL the one before took, as 2.0 does
-a setting it does not know (AGENTS.md section 5), and changedetection.io
-counts any warning apprise logs as a failed notification. From 0.71.1 a
-sign-in lasts only while the password it was made under is set, so the
-move to it, and any later change of password, signs every member out,
-and a notification that fails is tried again over two hours, then kept
-15 days among its failed notifications for a retry.
+renamed is passed over by SearXNG's merge without a word. Its own `/config`,
+from a signed-in browser, shows what it runs with. After a BentoPDF move, a
+browser may show the old version once, from its service worker, until it
+reloads. After a changedetection.io move, send a test notification from its
+Settings, Notifications: a release of apprise, which sends them, can refuse
+a notification URL the one before took, as 2.0 does a setting it does not
+know (docs/decisions.md), and changedetection.io counts any warning apprise
+logs as a failed notification. A sign-in lasts only while the password it
+was made under is set, so a change of password signs every member out, and a
+notification that fails is tried again over two hours, then kept 15 days
+among its failed notifications for a retry.
 
 An image a pin moved away from stays on the disk, and ConvertX's alone is
 5.6 GB. Once `make smoke` passes, with the stack up,
@@ -261,15 +260,15 @@ not running.
 | A container run by hand on the VM, or a build, cannot reach a LAN host, the Pi or a published port here | By design: what the account starts outside the declared networks leaves as its own sockets, which the VM's output chain holds to `DNS_SERVERS`' 53 and the web on 80 and 443, nothing at home, and root's Podman runs nothing here (docs/04-security.md). Test the LAN from the VM itself |
 | A route answers 502, then 503 | Its service is not running here: its profile is off in `COMPOSE_PROFILES`, or its container is down (`make ps`, `make logs`) |
 | An optional service is down for good in Uptime Kuma, or one that runs is not watched | The gateway's `APPS_PROFILES` differs from `COMPOSE_PROFILES` here: copy it there and `make reload` on the Pi |
-| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin. An engine listed with "SSL error: certificate validation has failed" sent a certificate chain SearXNG does not trust: since 2026.10.23-629368e40 it trusts the roots Mozilla trusts for TLS and no others (AGENTS.md section 5), and only the site can mend its chain |
+| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin. An engine listed with "SSL error: certificate validation has failed" sent a certificate chain SearXNG does not trust: it trusts the roots Mozilla trusts for TLS and no others (docs/decisions.md), and only the site can mend its chain |
 | SearXNG stops at start with `PermissionError` | `config/static/searxng/settings.yml` is unreadable by 977: `chmod 644` it, as git checks it out |
-| `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (AGENTS.md section 5) |
+| `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (docs/decisions.md) |
 | `make smoke` says SearXNG signs with a key other than `.env`'s | `SEARXNG_SECRET` changed and its unit has not restarted since: `make up`, which restarts each unit whose environment changed. A results page already open loses its thumbnails |
 | The browser will not add SearXNG as a search engine, or offers no suggestions | Both are fetched without the page's cookies, and forward auth answers them with its sign-in: add the engine by hand (docs/02-install.md, section 4, step 1) |
 | `make smoke` says PrivateBin cannot read its configuration, or every member is told to wait ten seconds after anyone else's paste | `config/static/privatebin/conf.php` is unreadable by `PUID`, and PrivateBin runs on its defaults, keeping one limit for the whole household on the Pi's address: `chmod 644` it, then `../tools/stack.sh . restart privatebin` |
 | `make smoke` says ConvertX has no account yet | Its first visitor makes the only account there will be: make it now (docs/02-install.md, section 4, step 6) |
 | `make smoke` says ConvertX does not run `/usr/bin/soffice` through `config/static/convertx/soffice`, or documents converted together fail one of each pair, the log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on the one profile they share. The wrapper is not mounted at `/usr/local/bin/soffice`, is not executable (`chmod 755` it, as git checks it out, then `../tools/stack.sh . restart convertx`), or the image's `PATH` no longer puts `/usr/local/bin` ahead of its own `soffice`, or it has no `flock`, as a moved pin can do. `make validate` names the first two. An image with no `/usr/bin/soffice` for the wrapper to run fails every document instead |
-| Document conversions in ConvertX wait and never finish | A LibreOffice conversion that never ended holds the lock the rest wait on (AGENTS.md section 7): `../tools/stack.sh . restart convertx` |
+| Document conversions in ConvertX wait for up to 16 minutes, then run | A LibreOffice conversion that hung holds the lock the rest wait on until the wrapper's time limit, 15 minutes and then a kill a minute on, ends it (docs/decisions.md). `../tools/stack.sh . restart convertx` ends it at once |
 | Every LibreOffice conversion fails, its log saying `User installation could not be completed` | `UserInstallation` is missing from ConvertX's environment in `stacks/extras.yaml`: LibreOffice needs it for an account with no entry in the image |
 | ConvertX signs everyone out | `CONVERTX_JWT_SECRET` changed, as a `make reload` after emptying it does. Sign in again |
 | `make smoke` says changedetection.io's API answers without its key | Its Settings, API, "access token" check was unticked: tick it |

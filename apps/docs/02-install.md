@@ -13,7 +13,7 @@ rest of `.env` has working defaults, or is generated.
 | An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted. Without it, as its variable names alone, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
 | An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk. `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
 | An ntfy topic, or another alert URL, that someone is subscribed to | a failed backup, off-box push, drill or smoke test is reported there. While it is empty, only the VM's journal records one | `ALERT_URL` |
-| A way Wikimedia can reach whoever runs this SearXNG: an email address, as `mailto:`, or a web address | from 2026.11.12 SearXNG loads its Wikipedia, Wikidata and map engines only with one, which goes to Wikipedia and Wikidata alone in their User-Agent (docs/decisions.md). `make validate` fails while it is empty | `SEARXNG_CONTACT_URL` |
+| A way Wikimedia can reach whoever runs this SearXNG: an email address, as `mailto:`, or a web address | SearXNG loads its Wikipedia, Wikidata and map engines only with one, which goes to Wikipedia and Wikidata alone in their User-Agent (docs/decisions.md). `make validate` fails while it is empty | `SEARXNG_CONTACT_URL` |
 | The VM's address, `192.168.0.21` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_APPS_HOST`, the router (the gateway's docs/05-router.md, section 1), and the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
 
 ## 1. The VM
@@ -56,8 +56,8 @@ Pi, set the gateway's `VM_APPS_HOST` to this VM's address and its
 `APPS_PROFILES` to a copy of `COMPOSE_PROFILES` here, then `make reload`
 there: the gateway ships its VMs' addresses empty, and while this one is, it
 routes nothing here and watches none of it (the gateway's
-docs/08-proxmox.md, section 13). With the address set, on a gateway pulled
-since 2026-10-09, the apps VM's side is there:
+docs/08-proxmox.md, section 13). With the address set, the apps VM's side is
+there:
 
 - **Seven routes**, one per service, in its
   `config/templates/traefik/dynamic/apps.yaml.tmpl`: `search`, `pdf`,
@@ -67,9 +67,9 @@ since 2026-10-09, the apps VM's side is there:
 - **Seven forward-auth applications**, one per route, in its
   `config/static/authentik/blueprints/access.yaml`, each bound to no group:
   anyone who can sign in passes, with a second factor. Nothing is created in
-  Authentik by hand. A gateway installed before then still lists the
-  placeholder's provider, `Apps VM`, serving nothing: delete it under
-  Applications, Providers (its PLAN.md, section 0, step 12).
+  Authentik by hand. A gateway that once routed the placeholder,
+  `apps.${DOMAIN}`, still lists its provider, `Apps VM`, serving nothing:
+  delete it under Applications, Providers.
 - **Uptime Kuma's monitors**, one per service, and a SearXNG tile on its
   Homepage. The optional services' monitors wait for their profiles in the
   gateway's `APPS_PROFILES`.
@@ -81,9 +81,9 @@ since 2026-10-09, the apps VM's side is there:
 Check that the shared values agree: `VM_APPS_HOST`, `PI_LAN_IP`,
 `ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
 values, in both directories' `.env`, and `COMPOSE_PROFILES` here must equal
-`APPS_PROFILES` there. With this directory beside the gateway's in the same repository,
-its `make validate` also compares the ports, health paths, monitors and
-profiles.
+`APPS_PROFILES` there. With this directory beside the gateway's in the same
+repository, its `make validate` also compares the ports, health paths,
+monitors and profiles.
 
 ## 3. Configure and install
 
@@ -206,13 +206,14 @@ nc -vz -w3 192.168.0.21 8080     # must time out: only the Pi reaches the stack
 ## 5. Changing things later
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
-install-only steps, applies the firewall only when what it would load differs
-from what is loaded or from what the next boot would load, and restarts each
-unit the change touched. A change to the account's Podman settings, which a
-new `DNS_SERVERS` makes, restarts every unit: a container keeps the DNS
-servers it started with. A profile switched off has its units stopped and
-removed by the stack step of `make reload` or `make setup`, and by `make up`. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
-it changes.
+install-only steps, applies the firewall only when what it would load
+differs from what is loaded or from what the next boot would load, and
+restarts each unit the change touched. A change to the account's Podman
+settings, which a new `DNS_SERVERS` makes, restarts every unit: a container
+keeps the DNS servers it started with. A profile switched off has its units
+stopped and removed by the stack step of `make reload` or `make setup`, and
+by `make up`. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES`
+whenever it changes.
 
 After a `git pull` that raises a floor in `../tools/host-packages.txt`,
 `make reload` moves the package with it in its first step. Podman runs no

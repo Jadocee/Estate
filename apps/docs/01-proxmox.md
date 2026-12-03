@@ -24,7 +24,7 @@ gateway's docs/08-proxmox.md, section 10).
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
-| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in the test, AGENTS.md section 8), and nothing else here is busy for long |
+| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in a test, docs/records.md), and nothing else here is busy for long |
 | Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
@@ -64,7 +64,7 @@ would lapse, and `make smoke` fails one. On Proxmox the virtio NIC is
 ## 2. Memory and disk
 
 Measured on the stack with every profile on, after a minute's idle
-(AGENTS.md section 8):
+(docs/records.md):
 
 | Service | Memory at idle | Under load |
 |---|---|---|
@@ -207,13 +207,15 @@ since the dump. Without a dump:
    it in from `.env.example` and your password manager.
 3. Install the stack with that `.env` (docs/02-install.md, section 3).
 4. Restore the archive over the empty trees:
-   `make restore ARCHIVE=/path/to/apps-<stamp>.tar.gz`, then `sudo make smoke`.
+   `make restore ARCHIVE=/path/to/apps-<stamp>.tar.gz`, then
+   `sudo make smoke`.
 
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
-If you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed
+`keep`. If you did, the Proxmox console (the VM's Console tab) needs no
+network at all:
 
 ```bash
 nft delete table inet apps       # the containers' own rules are untouched
@@ -273,10 +275,11 @@ grant it.
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
-   must print that line, and `pve-firewall compile >/dev/null` must print
-   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone. Its daemon logs nothing of the kind.
+   Then, in the host's Shell,
+   `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw` must print that line,
+   and `pve-firewall compile >/dev/null` must print nothing about
+   `<vmid>.fw`. Proxmox skips a line it cannot parse and names it there
+   alone. Its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
    **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both.
    If Hardware shows the change pending, in orange, shut the VM down and

@@ -17,9 +17,9 @@ does, and this directory declares it.
 |---|---|---|
 | Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC, and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port. Smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
-| Input chain: the published ports from `@pi` only, where the account's relay listens | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port. Under Docker, in the stand-in house, the Pi reached all seven published ports, and a television and an admin machine none (AGENTS.md section 8) |
+| Input chain: the published ports from `@pi` only, where the account's relay listens | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port |
 | Forward chain: nothing forwarded at all | a LAN host routing to container addresses, which are the account's namespace's alone, or through the VM to another LAN host | the same walk |
-| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM (TCP, UDP, ICMP of a type the chain does not list, and other protocols) from the LAN over IPv4 and IPv6. In the stand-in house, the Pi and the admin machine reached the VM's 22 and a television did not. The check below tests it too |
+| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM (TCP, UDP, ICMP of a type the chain does not list, and other protocols) from the LAN over IPv4 and IPv6. The check below tests it too |
 | Table inet apps_netns, inside the account's network namespace: drops within each bridge and both ways between the two, ahead of netavark's own chain | one container reaching another, on its network or the other, which Podman has no option against on one network | `validate.sh` requires each drop with no rule ahead of it that could take the traffic first, and its walk fails any flow from one container to another. Each unit with a network applies the table as its container starts, since the namespace, its rules with it, goes with the last container. Smoke test: a probe on each network opens no container's address |
 | A published port is no way between containers | a container reaching another through a port at `VM_APPS_HOST`, which pasta answers inside the namespace with its own copy of that address, where nothing listens, and which the VM's output chain refuses the account besides | Smoke test: a probe on each network opens no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing the namespace's drops unseen | `host-prep.sh` loads and persists both, and the namespace inherits them. Smoke test reads it in the namespace |
@@ -36,15 +36,11 @@ does, and this directory declares it.
 | Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 | `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
-Every "smoke test" row was also run against stand-ins for the LAN, the Pi and
-the internet before release, piece by piece and then in a stand-in house
-around the whole stack, and each negative one was made to fail on purpose
-but the IPv6 neighbour check, which this test kernel, having no IPv6, could
-not run. `validate.sh`'s walk of the table failed 45 templates made wrong
-on purpose, then 24 more it had let pass, ICMP, other protocols and a second
-table in the file among them, and `smoke.sh`'s classes with one taken out.
-AGENTS.md section 8 records what was run and what it showed, and what the
-walk does not see.
+Each negative "smoke test" row was made to fail on purpose against stand-ins
+for the LAN, the Pi and the internet, but those docs/records.md lists as not
+run, the IPv6 neighbour check among them (docs/gaps.md, item 25).
+docs/decisions.md says what `validate.sh`'s walk of the firewall does not
+see.
 
 ## Why forward authentication is the lock here
 
@@ -117,17 +113,18 @@ LAN from the VM, then, not from a container on it:
   the router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
   docs/05-router.md, section 11).
 - **changedetection.io checks certificates only as built here.** Upstream's
-  fetcher takes any certificate at its pin. The image built here checks
-  each against the CA bundle it carries, so a page whose certificate fails
-  is refused and nothing it served is recorded or sent
-  (images/changedetection, docs/gaps.md, item 26). Upstream's image run
-  instead would take any certificate again. The firewall keeps every fetch
-  off every address at home either way.
+  fetcher takes any certificate at its pin. The image built here checks each
+  against the CA bundle it carries, so a page whose certificate fails is
+  refused and nothing it served is recorded or sent (images/changedetection,
+  docs/decisions.md). Upstream's image run instead would take any
+  certificate again. The firewall keeps every fetch off every address at
+  home either way.
 - **The search engines see the home's address**, and a household is small.
-  SearXNG keeps the devices out of it, not the house (AGENTS.md section 5).
-  A search typed with no Authentik session may be logged once on the
-  gateway's `authentik-outpost` router, on its way to the sign-in, though
-  its `searxng` router logs none (AGENTS.md section 7).
+  SearXNG keeps the devices out of it, not the house (docs/decisions.md). A
+  search typed with no Authentik session is logged once on the gateway's
+  `authentik-outpost` router, on its way to the sign-in, though its
+  `searxng` router logs none, and any copy shipped off the Pi blanks it (the
+  gateway's docs/decisions.md).
 - **ConvertX's one account is everyone's.** Its first account is made by
   whoever opens it first, and every member then signs in with it, so each
   sees the others' jobs of the last day, and can download their results.
@@ -147,5 +144,4 @@ LAN from the VM, then, not from a container on it:
   shows as SSH refused.
 - **Images come from their publishers.** Every tag is exact, and a pin is
   moved by a decision (`make check-tags` reports drift). A publisher that
-  re-pushes a tag is trusted to have pushed what it says. CyberChef's image
-  was not run before release (AGENTS.md section 7).
+  re-pushes a tag is trusted to have pushed what it says.

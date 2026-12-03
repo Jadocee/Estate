@@ -186,11 +186,6 @@ AGENTS.md                 decisions and invariants: read before changing anythin
 
 ## Relationship to the gateway
 
-The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md).
-Those that reach this VM are AGENTS.md section 7, item 28.
-
 The gateway's routes, its health checks and its seven forward-auth providers
 are in the gateway's `config/templates/traefik/dynamic/apps.yaml.tmpl`
 and `config/static/authentik/blueprints/access.yaml`, and its monitors in

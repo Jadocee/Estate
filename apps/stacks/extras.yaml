@@ -104,7 +104,7 @@ services:
       # v0.20.0). Every LibreOffice run shares the one profile
       # UserInstallation names, and two at once fail one of each pair: six
       # documents in one job gave three PDFs at 2, and six at 1, peaking at
-      # 113 MiB against 182 (AGENTS.md section 8). Jobs still run side by
+      # 113 MiB against 182 (docs/records.md). Jobs still run side by
       # side, each with its own count, so soffice itself waits on a lock
       # (config/static/convertx/soffice).
       MAX_CONVERT_PROCESS: "1"
