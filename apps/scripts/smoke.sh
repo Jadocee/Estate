@@ -47,7 +47,7 @@ note() { printf 'note  %s\n' "$1"; }
 # probe joins the stack's own bridges, so it holds no more than the stack's
 # containers do: no capability, NET_RAW included. It is pulled into the
 # account's images at its first run.
-PROBE=docker.io/library/alpine:3.24.4
+PROBE=docker.io/library/alpine:3.25.0
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
 # resolver, answering DNS over UDP and TCP to anyone, which makes it the

@@ -29,7 +29,7 @@ pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
-PROBE=docker.io/library/alpine:3.24.4
+PROBE=docker.io/library/alpine:3.25.0
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.

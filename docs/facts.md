@@ -16,7 +16,7 @@ so it is never stale.
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:50 |
 | gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.8.7` | `sha256:1675a017c46b` | always | gateway/stacks/identity.yaml:147 |
 | gateway | cloudflare-ddns | `docker.io/favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:115 |
-| gateway | config-render | `docker.io/library/alpine` | `3.24` | `sha256:f59abe656b69` | always | gateway/stacks/core.yaml:3 |
+| gateway | config-render | `docker.io/library/alpine` | `3.25` | `sha256:694479177966` | always | gateway/stacks/core.yaml:3 |
 | gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.2` | `sha256:65b74942f7e7` | always | gateway/stacks/security.yaml:3 |
 | gateway | dashboard-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:344 |
 | gateway | docker-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/core.yaml:72 |
@@ -33,7 +33,7 @@ so it is never stale.
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:de8e624f8433` | always | standby/compose.yaml:11 |
 | media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.91.1` | `sha256:8c63fa0ba732` | autobrr | media/stacks/vpn.yaml:430 |
 | media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:383 |
-| media | config-render | `docker.io/library/alpine` | `3.24.4` | `sha256:f59abe656b69` | unpack, declutter, janitorr, soulseek | media/stacks/automation.yaml:49 |
+| media | config-render | `docker.io/library/alpine` | `3.25.0` | `sha256:694479177966` | unpack, declutter, janitorr, soulseek | media/stacks/automation.yaml:49 |
 | media | decluttarr | `ghcr.io/manimatter/decluttarr` | `v2.2.0` | `sha256:fd3dc206c17d` | declutter | media/stacks/automation.yaml:118 |
 | media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.6.0` | `sha256:1c9b6b9f6b02` | logs | media/stacks/logs.yaml:22 |
 | media | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | logs | media/stacks/logs.yaml:97 |

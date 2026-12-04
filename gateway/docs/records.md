@@ -595,6 +595,31 @@ environment:
 
 ## Backups and checks
 
+### Alpine 3.25.0 (2026-12-04)
+
+Its BusyBox moves to 1.38.0, which changes ash's evaluation and tar's
+extraction. Each use here ran on it and on 3.24.4, on Docker 29.9.2, with its
+container's flags:
+
+- `config-render` wrote this tree byte for byte alike, modes and log included,
+  with every optional variable set and with none. A template naming a variable
+  outside `VARS` and a block left open stopped both alike, and a file with no
+  template was pruned on both.
+- A volume shaped like Postgres's data, with owners 70 and 1000, a link, a
+  hard link and dotfiles, went through `backup.sh`'s archive and
+  `restore.sh`'s emptying and extraction, the archive each release made
+  extracted by each. Every copy came back with its modes, owners, links,
+  contents and files' times. A directory that holds files takes the time of
+  the extraction, on both.
+- `restore.sh`'s copy aside, the put-back in docs/01-install.md, Backup and
+  restore, `chmod`, `test -f` on the backup's mount, the snapshot copies and
+  `cache-report.sh`'s `du` answered alike.
+
+Later that day the tag's index was pushed again with riscv64 added, and both
+pins moved to it. Its amd64 and arm64 images are unchanged.
+
+Not run: on the Pi's arm64.
+
 ### The copy off the Pi, against S3 (2026-12-02)
 
 No MinIO image could be pulled, so SeaweedFS 4.56 stood in: its S3 gateway with

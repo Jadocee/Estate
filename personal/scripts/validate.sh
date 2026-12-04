@@ -1377,7 +1377,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} mounts {source}, outside CONFIG_ROOT and the repository: nothing backs it up, and nothing made it")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, whose releases have two parts. A shorter tag
-    # (alpine:3.24, valkey:9) is an alias that moves with each release.
+    # (alpine:3.25, valkey:9) is an alias that moves with each release.
     # A pulled image is pinned by its tag and by the digest of the index that
     # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
     # which release, the digest that every host runs the same bytes of it.

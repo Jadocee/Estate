@@ -1354,7 +1354,7 @@ for name, s in sorted(services.items()):
             fail(f"{where}'s healthcheck asks no port it publishes as http://localhost:PORT/PATH: the gateway's"
                  " Uptime Kuma reads it there, and asks the published port at the same path")
     # An exact release names its version whole, major.minor.patch. A shorter
-    # tag (alpine:3.24, gluetun:v3) is an alias that moves with each release.
+    # tag (alpine:3.25, gluetun:v3) is an alias that moves with each release.
     # A pulled image is pinned by its tag and by the digest of the index that
     # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
     # which release, the digest that every host runs the same bytes of it.

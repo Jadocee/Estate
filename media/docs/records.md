@@ -770,6 +770,19 @@ and a stand-in in place of `dockerd`.
 Not run: the timers around Podman's units, which the personal and apps VMs'
 records have run.
 
+### Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 with the stack's flags (the gateway's
+docs/records.md, under Alpine 3.25.0, for what changed): `config-render`
+wrote this VM's files byte for byte alike, modes and log included, with
+every optional variable set and with none. Each probe `smoke.sh` runs,
+`nc`, `wget`, `nslookup`, `timeout` and Valkey's `PING` through `nc`, alone
+and several at once without a capability, gave the same status in the same
+time on both.
+
+Not run: the probe's HTTPS trace from Cloudflare, which the test host could
+not reach directly.
+
 ### `check-tags.sh` (2026-10-23)
 
 - With no option, and with `--min-age 0`, it printed what it printed before,

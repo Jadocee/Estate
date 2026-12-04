@@ -581,6 +581,17 @@ tree.
 
 Not run: on this VM. Against B2 (docs/gaps.md, item 11) or AWS itself.
 
+### The smoke test's probe on Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 (the gateway's docs/records.md, under
+Alpine 3.25.0, for what changed): checks run at once in one probe, each
+printing its label and status, gave the same statuses on both. `nc` told an
+open, a refused and an unanswered port apart, `wget` a page from a 404, and
+`timeout` stopped a command that ran on.
+
+Not run: the HTTPS trace from Cloudflare, which the test host could not
+reach directly.
+
 ### `check-tags.sh --json` and `--min-age` (2026-10-23)
 
 - With no option, and with `--min-age 0`, each tree's report and exit status

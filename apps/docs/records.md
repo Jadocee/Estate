@@ -287,6 +287,18 @@ ships them, this VM's push and `../tools/offbox-verify.sh`.
 
 Not run: against B2 or AWS itself (docs/gaps.md, item 19). On this VM.
 
+### The smoke test's probe on Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 without a capability (the gateway's
+docs/records.md, under Alpine 3.25.0, for what changed): the probe's
+listener and the checks it runs beside it at once, `nc` to a listening, a
+closed and an unanswering port and `nslookup` with and without a server,
+gave the same status in the same time on both, and `wget` read a page
+whole.
+
+Not run: the HTTPS trace from Cloudflare, which the test host could not
+reach directly.
+
 ### `check-tags.sh --json` and `--min-age` (2026-10-23)
 
 Against the registries, from copies of the tree with current, older and held

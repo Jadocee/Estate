@@ -1035,7 +1035,7 @@ go back first too.
 
 ```bash
 make down
-sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.24 \
+sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.25 \
   sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
 sudo rm -f /var/lib/gateway-restore/unfinished
 make up
