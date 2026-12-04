@@ -3,7 +3,7 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-53.
+55.
 
 ### 5. No GPU has run here
 
@@ -178,3 +178,23 @@ The tunnel forwards it no port, and gluetun's one forwarded port, where a
 provider gives one, is qBittorrent's. slskd reaches peers that accept
 connections, and through Soulseek's server those that ask. A peer behind a
 firewall of its own is out of reach both ways.
+
+### 53. Five first runs are still a person's
+
+Seerr's setup, Jellystat's setup and its key, Tdarr's libraries,
+Dispatcharr's first account and Janitorr's Jellyfin account are made by hand
+(docs/02-install.md, section 4). Seerr's route is on `chain-internal`, so
+until its setup is done, whoever opens it first on the LAN or over WireGuard
+can complete it as its owner. Jellystat's, Tdarr's and Dispatcharr's routes
+are on `chain-admin`. `.env` now holds what Seerr's and Jellystat's setups
+ask for, the password of Jellyfin's administrator, and Janitorr's account is
+one more local Jellyfin account the `jellyfin` step could make.
+
+### 54. The fifteen-minute seal has not run against the plugin
+
+`jellyfin-sso.sh --seal`, which `media-sso.timer` runs, is the converge's
+account code with the rest skipped, and that code's run is recorded
+(docs/records.md). The seal itself, and the timer under systemd, have not
+met Jellyfin with the plugin. A member's first sign-in through Authentik on
+the VM, then `sudo systemctl start media-sso.service` and `make smoke`, is
+the proof.

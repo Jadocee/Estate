@@ -13,6 +13,11 @@
 #
 #   sudo ./scripts/jellyfin-sso.sh           install and converge
 #   sudo ./scripts/jellyfin-sso.sh --check   report drift, change nothing
+#   sudo ./scripts/jellyfin-sso.sh --seal    the accounts alone: each the plugin
+#                                            made since gets its random password.
+#                                            media-sso.timer runs it every 15
+#                                            minutes, so nobody runs make sso
+#                                            after a first sign-in
 #
 # With JELLYFIN_SSO_CLIENT_SECRET empty it does nothing and says so: Jellyfin
 # keeps its own logins.
@@ -25,8 +30,9 @@ source "${ROOT}/scripts/lib.sh"
 mode=converge
 case "${1:-}" in
   --check) mode=check ;;
+  --seal) mode=seal ;;
   '') ;;
-  *) echo "usage: $0 [--check]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--check | --seal]" >&2; exit 2 ;;
 esac
 
 # Root even for --check: the plugin lives under CONFIG_ROOT, which is 0750.
@@ -75,9 +81,11 @@ if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true
 fi
 
 # --- the plugin files -----------------------------------------------------------
+# Left to the converge in --seal, which changes no file and restarts nothing.
 installed=0
-jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
-  "${SSO_URL}" SSO-Auth.dll "${SSO_ASSEMBLIES}" || installed=$?
+[[ "${mode}" == seal ]] ||
+  jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
+    "${SSO_URL}" SSO-Auth.dll "${SSO_ASSEMBLIES}" || installed=$?
 case "${installed}" in
   0) ;;
   10)
@@ -103,6 +111,7 @@ import json, os, re, secrets, sqlite3, stat, sys, threading, time, urllib.error,
 
 env = os.environ
 check = env["MODE"] == "check"
+seal_only = env["MODE"] == "seal"
 failed = False
 said = False
 
@@ -269,7 +278,9 @@ def converge():
         configs = call("GET", "/sso/OID/Get") or {}
         have = lower(configs.get("authentik"))
         wrong = sorted(k for k, v in want.items() if have.get(k.lower()) != v)
-        if not wrong:
+        if seal_only:
+            pass
+        elif not wrong:
             say("OK", "the authentik provider points at %s for %s" % (env["ENDPOINT"], ", ".join(want["roles"])))
         elif drift("the authentik provider differs from .env in: %s" % ", ".join(wrong)):
             body = dict(want, newPath=have.get("newpath", True), canonicalLinks=have.get("canonicallinks") or {})
@@ -284,7 +295,9 @@ def converge():
         # for the second factor.
         others = ["OpenID " + k for k, c in configs.items() if k != "authentik" and lower(c).get("enabled")]
         others += ["SAML " + k for k, c in (call("GET", "/sso/SAML/Get") or {}).items() if lower(c).get("enabled")]
-        if others:
+        if seal_only:
+            pass
+        elif others:
             failed = True
             say("FAIL", "the SSO plugin also signs in through %s, around Authentik: delete %s on the plugin's page"
                 % (", ".join(sorted(others)), "it" if len(others) == 1 else "them"))
@@ -378,6 +391,8 @@ def converge():
                 else "Jellyfin's database did not list %s when it was read, so run this again"
                 % ("it" if len(set(unsure)) == 1 else "them")))
 
+        if seal_only:
+            return
         brand = call("GET", "/System/Configuration/branding") or {}
         button = ('<form action="%s"><button class="raised block emby-button button-submit">'
                   'Sign in with Authentik</button></form>' % env["START"])
@@ -414,7 +429,7 @@ try:
     converge()
 except urllib.error.HTTPError as exc:
     failed = True
-    hint = {401: ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+    hint = {401: ". JELLYFIN_API_KEY is refused: make jellyfin makes another",
             503: ". Jellyfin is still starting: run this again once make ps shows it healthy"}
     say("FAIL", "Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -426,6 +441,7 @@ PY
 )" || { printf '%s\n' "${api_out}"; exit 1; }
 printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 [[ "${api_out}" == *RESULT=ok* ]] || fail=1
+[[ "${mode}" != seal ]] || exit "${fail}"
 
 # --- Authentik, from where Jellyfin sits --------------------------------------------
 # The browser only carries the redirect. The code is exchanged server to server,

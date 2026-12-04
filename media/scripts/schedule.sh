@@ -11,9 +11,11 @@
 #   media-backup-push.timer  nightly, after  scripts/backup-push.sh
 #   media-offbox-verify.timer  1st and 15th  ../tools/offbox-verify.sh
 #   media-health.timer  every 5 minutes  ../tools/host-health.sh
+#   media-sso.timer     every 15 minutes scripts/jellyfin-sso.sh --seal
 #
 # The push and its read-back are installed only with BACKUP_OFFBOX_REMOTE
-# and BACKUP_AGE_RECIPIENT both set, and removed when either is not.
+# and BACKUP_AGE_RECIPIENT both set, and removed when either is not. The
+# seal only with JELLYFIN_SSO_CLIENT_SECRET and JELLYFIN_API_KEY both set.
 #
 # With ALERT_URL set, each service names media-alert@%n.service in OnFailure=,
 # and with it unset, the handler is removed and no unit refers to it.
@@ -141,6 +143,34 @@ else
   rm -f "${units}/media-health.service" "${units}/media-health.timer"
   echo "note: tools/ is not checked out beside this directory, so nothing watches the disks and"
   echo "      memory: git -C ${ROOT}/.. sparse-checkout add tools, then make reload."
+fi
+
+# Each account the SSO plugin makes is given a random password within
+# fifteen minutes, as make sso gives it (jellyfin-sso.sh --seal). A run while
+# make update restarts Jellyfin fails, so alert.sh holds the first failure,
+# and a success clears the count. From the end of the last run, so one that
+# waits on Jellyfin is never overlapped by the next.
+if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" && -n "${JELLYFIN_API_KEY:-}" ]]; then
+  install -T -m 0644 /dev/stdin "${units}/media-sso.service" <<UNIT
+[Unit]
+Description=Give each account Jellyfin's SSO plugin made a random password
+After=${STACK_PROJECT}.target
+JobTimeoutSec=10min 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10min
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/jellyfin-sso.sh --seal
+ExecStartPost=-/bin/rm -f /var/lib/media-alert/%n.failures /var/lib/media-alert/%n.sent
+UNIT
+  timer media-sso "Every fifteen minutes, seal the accounts Jellyfin's SSO plugin made" \
+    "OnBootSec=10min" "OnUnitInactiveSec=15min" "AccuracySec=1min"
+  timers+=(media-sso)
+else
+  systemctl disable --now media-sso.timer >/dev/null 2>&1 || true
+  rm -f "${units}/media-sso.service" "${units}/media-sso.timer"
 fi
 
 # The off-box copy, its own unit rather than a step at the end of backup.sh:

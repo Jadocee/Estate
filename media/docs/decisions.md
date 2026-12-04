@@ -1092,6 +1092,25 @@ Moving the tag without `make backup` leaves no way back. Seerr before v3.5.0
 with Jellyfin 12 leaves the person's device, and its token, in Jellyfin at
 every sign-out from Seerr.
 
+### Each sign-in secret is derived from `SSO_SEED`, the gateway's `MEDIA_SSO_SEED` (2026-12-04)
+
+The `env` step derives `JELLYFIN_SSO_CLIENT_SECRET`,
+`HOMARR_SSO_CLIENT_SECRET` and `QUI_SSO_CLIENT_SECRET`, each where empty,
+from `SSO_SEED` (`../tools/sso-secret.py`), and asks for the seed on a
+terminal while `.env` holds none. A secret already set is kept.
+
+**Why.** The gateway derives its copy of each client's secret from the same
+seed, as its decisions page says, so the seed is the one value copied to
+this VM, once, however many clients it serves. Keeping a secret already set
+lets an install from before the seed go on with the ones copied by hand.
+Without the seed nothing here needs the gateway to start: Jellyfin and qui
+keep their own logins, and Homarr has none until it is set.
+
+**What a naive change would break.** Deriving over a secret already set
+breaks every sign-in through that client wherever the gateway kept one
+copied by hand. Failing the `env` step without the seed fails an install
+made before the gateway's.
+
 ### Jellyfin signs in through Authentik by the SSO plugin, and devices by Quick Connect (2026-10-08)
 
 **Why.** Forward auth reaches browsers only. The plugin takes the Authentik
@@ -1253,16 +1272,21 @@ first. Looking at `sso-` names alone misses a renamed account.
 Without the database read and the converge's password, every account the
 plugin made keeps no password, and a save on its user page lets an empty one
 in. Going back to the API's `HasPassword` does exactly that on Jellyfin 12.
+Without the timer, each new account waits for someone to run `make sso`.
 Reading the database through a link, or waiting on it, lets Jellyfin's
 account answer for it or hang the daily check. An empty-password sign-in as
 the probe would count a failure towards Jellyfin's lockout on every account
 that has a password (`UserManager.cs`).
 
 An account made since the last converge has no password yet, so a save then
-lets an empty password in until `make sso`, its next sign-in through
-Authentik or the daily smoke test's alert. A converge writes two policies
-for each linked account without a password, and during the first, for a
-moment, that account takes an empty one.
+lets an empty password in until it has one. `media-sso.timer` gives it one
+within fifteen minutes of its first sign-in, by `jellyfin-sso.sh --seal`:
+the converge's accounts alone, which change no file and restart nothing, so
+they can run that often. `make sso` gives it one sooner, and its next
+sign-in through Authentik marks it again. The timer is installed while
+`JELLYFIN_SSO_CLIENT_SECRET` and `JELLYFIN_API_KEY` are both set. A converge
+writes two policies for each linked account without a password, and during
+the first, for a moment, that account takes an empty one.
 
 Marking a linked account that has a password would take the administrator's
 fallback. The plugin does so itself at the administrator's next sign-in
@@ -1274,10 +1298,47 @@ through the plugin's own Add. The linking page's call to remove a link
 refuses an API key (`RequestHelpers.AssertCanUpdateUser` reads the session's
 user, which an API key has not), and on 12.x the page cannot make it at all.
 
-### One local Jellyfin administrator, from the first-run wizard, and no other person's account (2026-10-08)
+### Jellyfin's first run is the `jellyfin` step's (2026-12-04)
+
+`jellyfin-setup.sh` completes Jellyfin's wizard straight after the `stack`
+step starts Jellyfin. It names the administrator `JELLYFIN_ADMIN_USER`,
+`admin` where empty, with `JELLYFIN_ADMIN_PASSWORD`, which it generates
+where empty and writes into `.env` before Jellyfin is given it. It sets the
+metadata's country and language from `.env` and adds Movies, Shows and
+Music at `/data/media/movies`, `/data/media/tv` and `/data/media/music`.
+Then it makes `JELLYFIN_API_KEY` as the administrator, named `estate`,
+where `.env` holds none or Jellyfin refuses it, and revokes every older key
+of that name. A Jellyfin whose wizard is complete keeps its account, its
+settings and its libraries.
+
+**Why.** Until the wizard is complete, Jellyfin's startup API answers anyone
+(`StartupController.cs`, `Policies.FirstTimeSetupOrElevated`, at v12.4), so
+the first visitor to `media.${DOMAIN}` would choose the administrator.
+Completing it from the step that starts Jellyfin narrows that to seconds
+and takes a person out of the install. It puts the administrator's password
+in `.env`, which was the reason to leave the wizard to a person. But `.env`
+is root's, mode 600, and already holds `JELLYFIN_API_KEY`, which acts as an
+administrator too. The `downloads`, `sso`, `plugins` and `transcode` steps
+and Homarr's widget all use that key, so the same step makes it, before
+them.
+
+The libraries are added only in the run that completes the wizard. After
+that each is reported and left, so one removed on purpose stays removed.
+Only keys named `estate` are revoked, so a key made by hand under another
+name stays.
+
+**What a naive change would break.** Leaving the wizard to a person leaves
+the administrator to whoever opens Jellyfin first. Adding the libraries on
+every run brings back one removed on purpose. Keeping each key a run
+replaces leaves administrator keys nothing uses. Taking over a wizard begun
+by hand would mean guessing its account's password, so the step fails
+instead, naming the remedy.
+
+### One local Jellyfin administrator, `JELLYFIN_ADMIN_USER`, and no other person's account (2026-12-04)
 
 **Why.** Authentik down means no new sign-in. Devices already signed in keep
-playing, and the local administrator is the way in meanwhile. Janitorr's
+playing, and the local administrator is the way in meanwhile. The `jellyfin`
+step makes it, and `.env` keeps its password (the section above). Janitorr's
 service account, named in `JANITORR_JELLYFIN_USER`, is the one other local
 account, a program's. `jellyfin-sso.sh --check` and a converge both fail a
 second enabled local account, as they do one that is not an administrator or
@@ -2753,11 +2814,11 @@ with the root folders and the quality profile `requests:` names, and its
 local sign-in is off. The `env` step adopts `SEERR_API_KEY` from Seerr's
 settings.
 
-**Why.** Each needs a key that exists only after its app's first run, and
-each first run needs a person: Jellyfin's wizard makes its administrator,
-and Seerr's setup signs that administrator in, with a password the estate
-does not hold. So the converge waits for each and says what it waits for,
-then connects it at the next `make downloads` or `make reload`. Seerr writes
+**Why.** Each needs a key that exists only after its app's first run.
+Jellyfin's is the `jellyfin` step's, which runs before `downloads` (the
+section on Jellyfin's first run). Seerr's setup is still a person's
+(docs/gaps.md, item 53), so the converge waits for it and says so, then
+connects Seerr at the next `make downloads` or `make reload`. Seerr writes
 its key into its settings as it first starts, so the `env` step adopts it,
 as it adopts the \*arrs' from their `config.xml`.
 
@@ -2768,8 +2829,8 @@ only where Seerr's media server is Jellyfin, whose sign-in must then let
 people in. Bookshelf has no Jellyfin connection, and Jellyfin serves no
 books here.
 
-**What a naive change would break.** Running Jellyfin's wizard or Seerr's
-setup from the converge: the administrator's password would sit in `.env`.
+**What a naive change would break.** Failing until Seerr's setup is done
+fails every fresh install's `downloads` step with the `requests` profile on.
 Turning Seerr's local sign-in off while its media server is not Jellyfin: no
 one could sign in.
 
@@ -3057,11 +3118,73 @@ check would pass while they seeded. Failing a semi-private indexer's Seed
 Ratio: its tracker may ask for one, and any of its torrents not marked
 private fails as it seeds.
 
+### autobrr's account is made before it serves anyone, and its key as that account (2026-12-04)
+
+`autobrr-account.sh` makes `AUTOBRR_USER`, `admin` where empty, with
+`AUTOBRR_PASSWORD`, which the `env` step generates, by autobrrctl's
+`create-user` on a one-off that joins no network. `make up`, `make restart`,
+`make update` and the `stack` step run it before any unit starts. Once the
+stack serves, the `stack` step makes `AUTOBRR_API_KEY` through autobrr's own
+API, signed in as that account, with `filters:read`, `indexers:read`,
+`feeds:read` and `releases:read`, named `estate`, and deletes every older
+key of that name. A key that is empty, refused or short of a scope is
+replaced, and one made by hand that is replaced is noted, since it still
+works.
+
+**Why.** autobrr's onboarding makes its one account for whoever opens it
+first while it has none (`internal/http/auth.go` at v1.92.0), as Homarr's
+and qui's would, so the account is made before autobrr first serves. autobrr
+holds one account at most (`internal/user/service.go`), so one that exists
+is left alone, its password with it. `create-user` reads the password from
+its standard input when that is not a terminal (`cmd/autobrrctl/main.go`),
+so it is never an argument. The one-off only writes autobrr's database, and
+autobrr's own namespace is gluetun's, which exists only while gluetun runs,
+so it joins none.
+
+autobrr makes every key itself, replacing one a request supplies
+(`internal/api/service.go`, `Store`), keeps each in its database, hashed and
+scoped, and takes none from its environment (`internal/config/config.go`).
+So only autobrr can make the key, for an account signed in, once it serves.
+The fourth scope is Homarr's: its autobrr widget reads release statistics
+(`packages/integrations/src/stats/providers/autobrr.ts` at Homarr v2.15.0),
+which autobrr refuses a key with the other three alone (403).
+
+**What a naive change would break.** Leaving the account to autobrr's
+onboarding leaves it to whoever opens autobrr first. Replacing an account
+that exists loses a password changed in the UI, and autobrr refuses a second
+account. Seeding a key that `setup.sh` generates through
+`autobrrctl db:seed`, which the image carries and which runs any SQL file
+against autobrr's database (`internal/database/tools/seed.go`), would write
+autobrr's internal `api_key` table from outside, while autobrr holds it
+open, to do what `Store` deliberately refuses. Dropping `releases:read`
+leaves Homarr's widget refused.
+
+### autobrr keeps its own password, behind the admin route (2026-12-04)
+
+autobrr's route is on `chain-admin`, and behind it autobrr asks for its own
+account's password. Its other sign-in modes, OpenID Connect, forward
+authentication and none at all, are off unless configured, and none is.
+
+**Why.** autobrr's OpenID sign-in needs autobrr itself to reach Authentik,
+for discovery as it starts and for each code exchange, server to server.
+autobrr lives in gluetun's namespace, whose one way out but the tunnel is
+`FIREWALL_OUTBOUND_SUBNETS`, every port to each address it names, and the
+Pi is refused there (the section on no outbound exception for the Pi). A
+rule admitting the Pi's 443 alone would still give the namespace,
+qBittorrent included, a path outside the tunnel to everything Traefik
+serves. The password behind forward authentication is the second lock the
+\*arrs keep as well.
+
+**What a naive change would break.** Adding the Pi to
+`FIREWALL_OUTBOUND_SUBNETS` so that autobrr reaches Authentik opens the DNS
+path that section refuses. Turning autobrr's own sign-in off leaves forward
+authentication as the one lock on a service that can push torrents into
+qBittorrent.
+
 ### autobrr's qBittorrent actions are held to the Seed Ratio and Seed Time Prowlarr gives the same tracker (2026-10-08)
 
-`qbittorrent-seeding.sh` reads them through `AUTOBRR_API_KEY`, a key the
-operator makes in autobrr with `filters:read`, `indexers:read` and
-`feeds:read`.
+`qbittorrent-seeding.sh` reads them through `AUTOBRR_API_KEY`, the key the
+`stack` step makes (the section on autobrr's account above).
 
 **Why.** autobrr v1.92.0 sends a torrent's ratio and seeding time only when
 its action's are above 0, the ratio to two decimal places
@@ -3105,15 +3228,10 @@ not judged. A private tracker Prowlarr lacks is held to seeding at all, the
 Prowlarr check's own floor. An action that hands the release to an \*arr is
 noted.
 
-autobrr makes every API key itself, replacing one a request supplies
-(`internal/api/service.go`, `Store`). It keeps each in its database, hashed
-and scoped, and takes none from its environment
-(`internal/config/config.go`), so the key is pasted, like Jellyfin's. A key
-without the three read scopes is refused 403, and the check says so. With
-the key empty the check fails once `GET /api/auth/onboard` answers 503,
-autobrr having an account, and before that, at 204, notes that autobrr can
-have no filters. Its sign-in modes beyond the password, OIDC, forward
-authentication and none at all, are off unless configured, and none is.
+A key autobrr refuses, or that lacks a scope, fails the check, which names
+`make reload` as the remedy. With the key empty the check fails once
+`GET /api/auth/onboard` answers 503, autobrr having an account, and before
+that, at 204, notes that autobrr can have no filters.
 
 **What a naive change would break.** Taking autobrr's "0 is no limit" at its
 word makes every action without a ratio a hit-and-run on a private tracker
@@ -3124,14 +3242,7 @@ the tracker's Pack Seed Time. The conservative rule only over-holds an
 action that takes no packs, whose remedy, clearing its Seed time so it seeds
 to its ratio, is the one already advised.
 
-Seeding a key that `setup.sh` generates through `autobrrctl db:seed`, which
-the image carries and which runs any SQL file against autobrr's database
-(`internal/database/tools/seed.go`), would write autobrr's internal
-`api_key` table from outside, while autobrr holds it open, to do what
-`Store` deliberately refuses. Failing an empty key outright fails
-`setup.sh`'s seeding step on every fresh install, before autobrr has an
-account to make a key in. Skipping it quietly leaves autobrr unread for
-good.
+Skipping an empty key quietly leaves autobrr's actions unjudged for good.
 
 ### Seeding is judged from Prowlarr and qBittorrent, and an autobrr action or an indexer added to an \*arr itself is noted (2026-11-30)
 
@@ -3436,7 +3547,8 @@ unconfirmed, an extract waiting for its import among it.
 ### qui signs in through Authentik (2026-12-01)
 
 The gateway's client `qui` signs people in once `QUI_SSO_CLIENT_SECRET`
-holds its secret, the gateway's `QUI_OIDC_CLIENT_SECRET`.
+holds its secret, the gateway's `QUI_OIDC_CLIENT_SECRET`, which the `env`
+step derives from `SSO_SEED` (the section on the sign-in seed).
 `QUI__OIDC_ENABLED` and `QUI__OIDC_DISABLE_BUILT_IN_LOGIN` follow the
 secret. The issuer is `https://auth.${DOMAIN}/application/o/qui/` and the
 return `https://qbit.${DOMAIN}/api/auth/oidc/callback`. Authentik's name is

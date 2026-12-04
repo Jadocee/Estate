@@ -205,9 +205,9 @@ hardlinked copies.
   Seed Time only to Sonarr, for season packs, and Lidarr, for discographies,
   but nothing in an action says whether it takes packs, so the check holds
   every action to it, a film's too. With the `autobrr` profile on,
-  `make seeding` reads autobrr's enabled filters through `AUTOBRR_API_KEY`
-  (autobrr's **Settings > API keys**: `filters:read`, `indexers:read` and
-  `feeds:read`) and fails an action that would stop a private tracker's
+  `make seeding` reads autobrr's enabled filters through `AUTOBRR_API_KEY`,
+  which the stack step makes in autobrr (docs/02-install.md, section 4,
+  step 11), and fails an action that would stop a private tracker's
   torrent short of that Seed Ratio or Seed Time, by its own limits or its
   category's, or, for a tracker Prowlarr does not have, as it completes. A
   Category holding a template, such as `{{ .Indexer }}`, is judged by the
@@ -247,11 +247,12 @@ Access and the orphan scan's grace and auto-cleanup, which `make smoke` then
 compares. qui keeps the key in its database, encrypted with
 `QUI_SESSION_SECRET`.
 
-With `QUI_SSO_CLIENT_SECRET` set, the gateway's `QUI_OIDC_CLIENT_SECRET`
-copied, qui signs people in through Authentik's client `qui`, which admits
-`gateway-admins` alone, and hides its password form: every way in passes the
-gateway's forward auth first, which needs Authentik anyway. The form only
-hides, so `make downloads` still signs in with the password.
+With `QUI_SSO_CLIENT_SECRET` set, derived from `SSO_SEED` as the gateway's
+`QUI_OIDC_CLIENT_SECRET` is, qui signs people in through Authentik's client
+`qui`, which admits `gateway-admins` alone, and hides its password form:
+every way in passes the gateway's forward auth first, which needs Authentik
+anyway. The form only hides, so `make downloads` still signs in with the
+password.
 
 Its session secret reaches it as a file `host-prep.sh` writes from `.env`,
 `/etc/selfhost-media/qui_session_secret`, root's and readable by the stack's
@@ -394,8 +395,9 @@ test fail such an account by name. Rename or delete it. The accounts the
 plugin makes refuse every password, an empty one included, so they sign in
 through Authentik or Quick Connect only. Saving one on its user page in the
 dashboard, a rename included, undoes that until `make sso` runs, and one made
-since the last `make sso` then takes an empty password: run it after someone
-first signs in, and after a save (docs/04-security.md).
+since its last run then takes an empty password. `media-sso.timer` runs its
+sealing every fifteen minutes, so nobody runs it after a first sign-in: run
+`make sso` after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
@@ -465,15 +467,16 @@ this `.env`'s profiles, and refuses one it could not converge.
   user. Whoever may view a board may read everything Homarr can ask of each
   integration on it, through any widget, so Jellyfin and Seerr stay on the
   admin board: `make validate` refuses either on a board anyone else views.
-- **Keys made in each app.** Jellyfin's, Seerr's, Jellystat's, autobrr's and
-  Bazarr's keys exist only once each has started: `JELLYFIN_API_KEY`,
-  `SEERR_API_KEY`, `JELLYSTAT_API_KEY`, `AUTOBRR_API_KEY` and
-  `BAZARR_API_KEY`. While one is empty, its integration and the widgets on
-  it wait: `make dashboard` leaves them out and says where the app makes or
-  shows its key, and `make validate` and `make smoke` say so too. Put the
-  key in `.env` and run `make dashboard`. Homarr tests Jellyfin with a call
-  it answers to anyone, so `homarr.sh` also puts Jellyfin's stored key to a
-  call that needs one: a key deleted in Jellyfin fails `make smoke`, and
+- **Keys made in each app.** The install makes Jellyfin's and autobrr's,
+  `JELLYFIN_API_KEY` in the `jellyfin` step and `AUTOBRR_API_KEY` in the
+  `stack` step. Seerr's, Jellystat's and Bazarr's exist only once each has
+  started: `SEERR_API_KEY` and `BAZARR_API_KEY`, which `make reload` adopts,
+  and `JELLYSTAT_API_KEY`. While one is empty, its integration and the widgets
+  on it wait: `make dashboard` leaves them out and says where the app makes or
+  shows its key, and `make validate` and `make smoke` say so too. Put the key
+  in `.env` and run `make dashboard`. Homarr tests Jellyfin with a call it
+  answers to anyone, so `homarr.sh` also puts Jellyfin's stored key to a call
+  that needs one: a key deleted in Jellyfin fails `make smoke`, and
   `make dashboard` stores `.env`'s again. Tdarr and gluetun are not read:
   Tdarr is on `media_direct` alone, and gluetun's control server answers on
   its own loopback.

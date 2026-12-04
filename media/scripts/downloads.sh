@@ -1290,15 +1290,16 @@ for name, spec in (decl.get("arrs") or {}).items():
         say("FAIL", "%s's release profiles: %s" % (title, error))
 
     # Jellyfin told of each change to the *arr's files, once its key exists,
-    # which is made in Jellyfin's dashboard after Jellyfin's own setup.
+    # which setup's jellyfin step makes (jellyfin-setup.sh). A key it replaced
+    # fails the connection's test here, which puts the new one in its place.
     if not spec.get("jellyfin"):
         continue
     try:
         mine = [n for n in call(app, "/notification") if n.get("name") == JELLYFIN]
         have = mine[0] if mine else None
         if not env.get("JELLYFIN_API_KEY"):
-            say("note", "%s tells Jellyfin of nothing until JELLYFIN_API_KEY is in .env, and make downloads then"
-                " connects it (docs/02-install.md, section 4, step 4)" % title)
+            say("note", "%s tells Jellyfin of nothing until JELLYFIN_API_KEY is in .env: make jellyfin makes it,"
+                " and make downloads then connects it" % title)
             continue
         schema = [x for x in call(app, "/notification/schema") if x.get("implementation") == "MediaBrowser"][0]
         known = {f["name"] for f in schema.get("fields", [])}

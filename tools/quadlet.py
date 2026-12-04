@@ -24,7 +24,8 @@ systemd services.
         the service's environment file, every profile on
     tools/quadlet.py run-args DIR SERVICE [--env-file PATH] [--rootless] [--name NAME]
         podman run's arguments for one run of it, NUL-separated, as
-        docker compose run --rm ran it, under NAME where one is given
+        docker compose run --rm ran it, under NAME where one is given.
+        A run of a namespace member joins no network
 """
 import json
 import os
@@ -875,6 +876,12 @@ def run_args(name, svc, model, env_path, rootless=False, run_name=None):
         args += ["--network", "pasta" if rootless else "podman"]
     elif mode in ("none", "host") or (mode == "pasta" and rootless):
         args += ["--network", mode]
+    elif mode and mode.startswith("service:"):
+        # A namespace member's run joins no network. Its peer's namespace
+        # would need the peer running, and would put the run on the tunnel,
+        # for a run that only writes the member's own files: autobrr's
+        # account, before autobrr first serves (media/scripts/autobrr-account.sh).
+        args += ["--network", "none"]
     elif mode:
         raise ModelError("%s: network_mode %s in a run" % (where, mode))
     for net, spec in (svc.get("networks") or {}).items():

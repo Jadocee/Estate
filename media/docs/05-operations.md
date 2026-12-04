@@ -360,7 +360,10 @@ stacks hang in their start.
 | `make downloads` or `make smoke` notes that qui keeps its own password, not `QUI_PASSWORD` | qui's password was changed in qui, and `.env` holds the old one, so qui's instance is neither compared nor converged. Put the new one in `.env` as `QUI_PASSWORD`, then `make downloads` |
 | `qbit.${DOMAIN}` shows qBittorrent's own sign-in page, not qui | Intended while qui does not answer: the gateway's Traefik asks qui's `/health` every 10 seconds and sends `qbit.${DOMAIN}` to qBittorrent's WebUI until qui answers again, within seconds. qui's journal says why it stopped. With the `qui` profile off, qBittorrent's page is the one there is |
 | qui's sign-in through Authentik fails before Authentik's page, and qui's journal says `OIDC provider discovery failed` | qui could not read Authentik's discovery document, and tries again at the next sign-in. As for Homarr's above, with qui's `172.30.2.76` as the address the firewall must admit to the Pi's 443. While it fails, qui's password form is hidden: take `QUI_SSO_CLIENT_SECRET` out of `.env` and `make reload` to sign in with the password |
-| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`, or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`: `SSO_SEED` here is not the gateway's `MEDIA_SSO_SEED`, or one of the two secrets was set by hand. Or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| `make reload` says `SSO_SEED` is empty, so no sign-in secret is derived | The gateway's `MEDIA_SSO_SEED` has not been copied here: copy it into `SSO_SEED`, then `make reload`. Until then Jellyfin and qui keep their own logins |
+| `make reload` notes that autobrr refused `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, so no key was made | autobrr's account was made before them, or its password was changed in autobrr: put its own name and password in `.env` and `make reload`, or make a key in autobrr's **Settings > API keys** with the four scopes the note names and put it in `AUTOBRR_API_KEY` |
+| `make reload` says Jellyfin refused `JELLYFIN_ADMIN_USER` with `JELLYFIN_ADMIN_PASSWORD` | `JELLYFIN_API_KEY` is empty or refused, and `.env` holds no administrator Jellyfin accepts: its wizard was completed by hand, or the password was changed in Jellyfin. Put the administrator's own in `.env`, or make a key in Dashboard, API Keys and put it in `JELLYFIN_API_KEY` |
 | Authentik refuses someone who asks for qui | Intended: qui's client admits `gateway-admins` alone, as `qbit.${DOMAIN}`'s forward auth does |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before the units are installed, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
@@ -370,7 +373,7 @@ stacks hang in their start.
 | A change made in Homarr's UI is gone | Intended: `make reload` and `make dashboard` put the declaration back, and `make smoke` names the difference until then. Change `config/static/homarr/dashboard.yaml` instead, or `custom.css` beside it for the look |
 | The boards show no banner | The header image is not in Homarr as `config/static/homarr/dashboard.yaml` names it: removed from Homarr's images, or changed in the repository and not converged yet. `make smoke` names it, and `make dashboard` uploads it again and removes any it replaced. Without `header:`, no banner is drawn, by design |
 | Someone taken out of a group still sees its board in Homarr | Homarr reads the groups at sign-in, so they keep it until their next one, at most 12 hours |
-| Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
+| Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator, `JELLYFIN_ADMIN_USER`, until it is back |
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds by share limits of its own or its category's: its indexer's Seed Ratio, its autobrr action's Ratio limit or what is set in qBittorrent: a limit, an action of Enable super seeding or a time limit matched as all. With the ratio at 0, `make smoke` fails a public torrent that seeds so: stop it and clear the limit, an indexer's in Prowlarr. A private tracker's torrent is noted |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed. `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first. `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one. Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them (**Activity > Queue** says why), or its download client has Remove Completed off |
@@ -391,13 +394,13 @@ stacks hang in their start.
 
 ## Restoring the local administrator
 
-When the administrator from the first-run wizard was linked to Authentik and
-has signed in through it, Jellyfin refuses its password, and it may no longer
-be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY` acts as
-an administrator. From the repository on the VM, list the accounts. The key
-reaches curl in a file only you can read, written by `printf`, a shell
-builtin: as an argument it would show in `/proc/<pid>/cmdline` to every
-account on the VM while curl ran.
+When the local administrator, `JELLYFIN_ADMIN_USER`, was linked to Authentik
+and has signed in through it, Jellyfin refuses its password, and it may no
+longer be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY`
+acts as an administrator. From the repository on the VM, list the accounts.
+The key reaches curl in a file only you can read, written by `printf`, a
+shell builtin: as an argument it would show in `/proc/<pid>/cmdline` to
+every account on the VM while curl ran.
 
 ```bash
 key="$(sudo sed -n 's/^JELLYFIN_API_KEY=//p' .env)"

@@ -96,13 +96,14 @@ it: `downloads.sh` gives it the same login once `make reload` has adopted
 that key, and `make smoke` fails until it is done.
 
 qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Dispatcharr and qui have
-logins of their own, qui's made before it serves anyone. SABnzbd's is seeded
-before its first start, and slskd's comes from its rendered file, both from
-`.env`. Homarr signs its users in through Authentik itself, as qui does once
-its client's secret is copied here. The gateway closes the gap from its side
-as well, by refusing WireGuard peers everything on `VM_MEDIA_HOST`, SSH
-included, as on every other address at home, so they reach the stack through
-Traefik and nothing else.
+logins of their own. autobrr's and qui's are made before either serves
+anyone, and Jellyfin's administrator as Jellyfin first starts. SABnzbd's is
+seeded before its first start, and slskd's comes from its rendered file, all
+from `.env`. Homarr signs its users in through Authentik itself, as qui does
+once its client's secret is derived here. The gateway closes the gap from
+its side as well, by refusing WireGuard peers everything on `VM_MEDIA_HOST`,
+SSH included, as on every other address at home, so they reach the stack
+through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -125,43 +126,44 @@ requires a second factor on every login.
   `JELLYFIN_SSO_ADMIN_GROUP` an administrator's. Anyone else Authentik
   authenticates is refused, and no account is made. The groups come from the
   `groups` claim of Authentik's `profile` scope.
-- **Accounts made this way refuse every password**, an empty one included,
-  so they sign in through Authentik or not at all. Each names the plugin as
-  its authentication provider, which Jellyfin does not have. The plugin
-  means to set that, and a random password, itself, but on 10.11.11 and 12.2
-  both are lost as the account is made, and Jellyfin's own login then
-  accepted it with an empty password. `jellyfin-sso.sh` therefore sets the
-  plugin's default provider to the same name, which the plugin saves at
-  every sign-in, and fails any `sso-` account without it
-  (docs/decisions.md). Saving such an account on its user page in Jellyfin's
-  dashboard, to rename it or change anything else there, writes Jellyfin's
-  default provider back, and Jellyfin then takes the account's stored
-  password until `make sso` or its next sign-in through Authentik.
-  `make smoke` fails it every day meanwhile, under a new name too, because
-  its link to Authentik stays. The plugin makes each account with no
-  password at all, so `make sso` gives every linked account without one a
-  random password, which signs out its devices once, and a save then leaves
-  a password nobody knows. Jellyfin's API does not say which accounts have
-  one, so `make sso` reads that from Jellyfin's database, and `make smoke`
-  fails when it cannot. An account made since the last `make sso` has none
-  yet, and saved, it takes an empty password. Run `make sso` after someone
-  first signs in, and after saving an account. A television or phone app
-  signs in by Quick Connect: it shows a code, which its owner approves from
-  a browser session Authentik opened.
-- **One local administrator stays.** The account made in Jellyfin's
-  first-run wizard keeps its password, for the day Authentik is down:
-  devices already signed in keep playing, but no new sign-in works until it
-  is back. Make no other local accounts: someone new joins through the
-  gateway's `make invite`, as an Authentik account that enrols a second
-  factor first. `make smoke` fails a second local account, one that is not
-  an administrator and one without a password. Janitorr's, named in
-  `JANITORR_JELLYFIN_USER`, may be the second. Add no other provider on the
+- **Accounts made this way refuse every password**, an empty one included, so
+  they sign in through Authentik or not at all. Each names the plugin as its
+  authentication provider, which Jellyfin does not have. The plugin means to
+  set that, and a random password, itself, but on 10.11.11 and 12.2 both are
+  lost as the account is made, and Jellyfin's own login then accepted it with
+  an empty password. `jellyfin-sso.sh` therefore sets the plugin's default
+  provider to the same name, which the plugin saves at every sign-in, and
+  fails any `sso-` account without it (docs/decisions.md). Saving such an
+  account on its user page in Jellyfin's dashboard, to rename it or change
+  anything else there, writes Jellyfin's default provider back, and Jellyfin
+  then takes the account's stored password until `make sso` or its next
+  sign-in through Authentik. `make smoke` fails it every day meanwhile, under
+  a new name too, because its link to Authentik stays. The plugin makes each
+  account with no password at all, so `make sso` gives every linked account
+  without one a random password, which signs out its devices once, and a save
+  then leaves a password nobody knows. Jellyfin's API does not say which
+  accounts have one, so `make sso` reads that from Jellyfin's database, and
+  `make smoke` fails when it cannot. An account made since the last run has
+  none yet, and saved, it takes an empty password, so `media-sso.timer` runs
+  the same sealing every fifteen minutes (`jellyfin-sso.sh --seal`), and an
+  account is without one for fifteen minutes at most. Run `make sso` after
+  saving an account, rather than wait. A television or phone app signs in by
+  Quick Connect: it shows a code, which its owner approves from a browser
+  session Authentik opened.
+- **One local administrator stays.** `JELLYFIN_ADMIN_USER`, which the
+  `jellyfin` step makes in Jellyfin's first-run wizard, keeps its password,
+  for the day Authentik is down: devices already signed in keep playing, but
+  no new sign-in works until it is back. Make no other local accounts: someone
+  new joins through the gateway's `make invite`, as an Authentik account that
+  enrols a second factor first. `make smoke` fails a second local account, one
+  that is not an administrator and one without a password. Janitorr's, named
+  in `JANITORR_JELLYFIN_USER`, may be the second. Add no other provider on the
   plugin's page either: it would sign people in without Authentik, and
   `make smoke` fails it. Never name a local account `sso-` anything: single
   sign-on would sign the Authentik user of that name in as it, and
   `make smoke` fails one. Nor link the administrator to Authentik on the
-  plugin's `/SSOViews/linking` page. Its next sign-in through Authentik
-  marks it as the plugin's, so Jellyfin refuses its password, and sets its
+  plugin's `/SSOViews/linking` page. Its next sign-in through Authentik marks
+  it as the plugin's, so Jellyfin refuses its password, and sets its
   administrator right from that Authentik identity's groups, as at every
   sign-in, so it is no longer an administrator unless the identity is in
   `JELLYFIN_SSO_ADMIN_GROUP`. The API key gives both back

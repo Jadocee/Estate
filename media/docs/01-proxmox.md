@@ -541,20 +541,19 @@ below restores it, for the nights since the dump. Without a dump:
 2. Create this VM again (section 1) and pass the HDD to it: section 2a,
    steps 1 and 2. **Skip step 3**, which would erase the archives and the
    library. Then mount both (step 4).
-3. Install the stack with your `.env` (docs/02-install.md, section 3).
-   Expect it to stop at `seeding`, `plugins` or `sso`: your `.env` holds
-   keys, Jellyfin's and autobrr's among them, that only the apps you are
-   about to restore know. Go on to step 4 from there.
-4. Restore the newest archive:
-   `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`. With
-   Homarr on, step 3 made a new key for the empty database it found: put
-   back the `HOMARR_API_KEY` your saved `.env` holds, or empty it and
-   `make dashboard`.
+3. Install the stack with a copy of your saved `.env`, the archive's
+   `env.age` decrypted or your own (docs/02-install.md, section 3). The
+   empty Jellyfin, autobrr and Homarr refuse the keys it holds, so the
+   install writes new ones into the copy. If it stops at a step that needs
+   what the restore brings back, go on to step 4 from there.
+4. Put the saved `.env` back over the copy, then restore the newest archive:
+   `make restore ARCHIVE=/srv/backup/media/media-<newest>.tar.gz`. The
+   restored apps know every key the saved `.env` holds.
 5. Finish the install against the restored apps:
-   `./scripts/setup.sh --from seeding`. It runs the steps step 3 did not
-   reach, among them `schedule`, which installs the heal, backup, drill and
-   smoke timers that the restore does not, and ends with the smoke test.
-   Then `sudo make smoke` again after anything it fails on is fixed.
+   `./scripts/setup.sh --from stack`. It runs every step from the stack on,
+   among them `schedule`, which installs the heal, backup, drill and smoke
+   timers that the restore does not, and ends with the smoke test. Then
+   `sudo make smoke` again after anything it fails on is fixed.
 
 ## 5. The way back in
 

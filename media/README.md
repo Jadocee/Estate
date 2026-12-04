@@ -174,7 +174,8 @@ make update       # pull the pinned images and recreate what changed
 make downloads    # the download side as config/static/downloads/downloads.yaml declares it
 make seeding      # qBittorrent's share limit: by default, nothing is seeded
 make plugins      # Jellyfin's pinned plugins: Intro Skipper
-make sso          # Jellyfin's sign-in through Authentik, once .env holds the gateway's secret
+make jellyfin     # Jellyfin's first run: its wizard, administrator, libraries and API key
+make sso          # Jellyfin's sign-in through Authentik, once SSO_SEED gives .env its secret
 make dashboard    # Homarr as config/static/homarr/dashboard.yaml declares it
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak

@@ -476,6 +476,34 @@ if profile_on tdarr; then
   fi
 fi
 
+# autobrr's onboarding makes its one account for whoever opens it first
+# (internal/http/auth.go at v1.92.0). autobrr-account.sh makes it first, and
+# then the key, each scope of which a read here proves.
+if profile_on autobrr; then
+  autobrr_onboard="$(curl -s -m 10 -w ' %{http_code}' "http://${VM_MEDIA_HOST}:7474/api/auth/onboard")" || autobrr_onboard=""
+  case "${autobrr_onboard}" in
+    *"already registered"*" 503") pass "autobrr has its account, so its onboarding makes no other" ;;
+    *" 204") bad "autobrr offers its onboarding, which makes the account for whoever opens it first: sudo make up makes AUTOBRR_USER's before it starts autobrr" ;;
+    *) bad "autobrr did not answer /api/auth/onboard at ${VM_MEDIA_HOST}:7474: ${autobrr_onboard:-no answer}" ;;
+  esac
+  if [[ -z "${AUTOBRR_API_KEY:-}" ]]; then
+    bad "AUTOBRR_API_KEY is empty, so make seeding and Homarr cannot read autobrr: make reload makes it as AUTOBRR_USER"
+  else
+    autobrr_reads=""
+    for path in filters indexer feeds release/stats; do
+      # The key on curl's standard input, as a header file, never an argument.
+      autobrr_reads+="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- \
+        "http://${VM_MEDIA_HOST}:7474/api/${path}" <<<"X-API-Token: ${AUTOBRR_API_KEY}") "
+    done
+    case "${autobrr_reads}" in
+      "200 200 200 200 ") pass "AUTOBRR_API_KEY reads autobrr's filters, indexers, feeds and release statistics" ;;
+      *401*) bad "autobrr refuses AUTOBRR_API_KEY: make reload makes another as AUTOBRR_USER" ;;
+      *403*) bad "AUTOBRR_API_KEY lacks a scope of filters:read, indexers:read, feeds:read and releases:read (${autobrr_reads% }): make reload replaces it" ;;
+      *) bad "autobrr answered AUTOBRR_API_KEY's reads with ${autobrr_reads% }" ;;
+    esac
+  fi
+fi
+
 # qui's setup page makes its one account for whoever opens it first
 # (internal/api/handlers/auth.go at v1.37.0). qui-account.sh makes it first.
 if profile_on qui; then

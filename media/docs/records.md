@@ -265,6 +265,27 @@ with its chromaprint muxer.
 
 Not run: on this VM, its card or a library.
 
+### Jellyfin's first run (2026-12-04)
+
+`jellyfin-setup.sh`'s calls to Jellyfin, against Jellyfin 12.4.0 on its
+pinned image from an empty `/config`, on Podman 4.9.3 in a test container.
+
+- Fresh, it generated a 32-character password for `admin`, set the metadata
+  to `en` and `AU`, added Movies, Shows and Music at their three paths,
+  completed the wizard and wrote a 32-character `JELLYFIN_API_KEY`.
+  Jellyfin's configuration then held `MetadataCountryCode` `AU`,
+  `PreferredMetadataLanguage` `en` and `IsStartupWizardCompleted` true.
+- Run again with `.env`'s values, it found the wizard complete, the key
+  accepted and the three libraries held, and changed nothing.
+- With the key refused and the administrator's password right, it made
+  another and revoked the two older keys named `estate`, leaving one. With
+  the password wrong too, it failed, naming the remedy, and exited 1.
+- Once the wizard was complete, `GET` and `POST /Startup/User` answered 401
+  without a session.
+
+Not run: the script's shell half, which finds the container and waits for
+its health, `make jellyfin` under the stack's units, or this VM.
+
 ### Jellyfin's sign-in through Authentik (2026-10-08)
 
 Against Authentik 2026.8.3 with the gateway's MFA blueprint, and Jellyfin
@@ -552,6 +573,30 @@ before v1.91.0 read the filters and was refused the indexers and the feeds,
 403, which is why such a key wants replacing.
 
 Not run: against its trackers.
+
+### autobrr's account and key (2026-12-04)
+
+autobrr v1.92.0 on its pinned image, on Podman 4.9.3 in a test container.
+
+- `autobrrctl create-user` on a one-off with no network, as `PUID`, the
+  password on its standard input, made the account on an empty `/config`:
+  exit 0, with `config.toml` and `autobrr.db` written. autobrr then answered
+  `GET /api/auth/onboard` 503, "user already registered". A second
+  `create-user` failed, "only 1 user account is supported at the moment",
+  which the script takes as done.
+- `--key` with the key empty made `estate` with the four scopes, and a
+  second run accepted it. A key autobrr did not know, with a wrong password,
+  gave a note and exit 0.
+- A key made by hand with the three older scopes was replaced by a new
+  `estate`, the older `estate` was deleted, and the one made by hand was
+  noted as still working.
+- `/api/release/stats` and `/api/release/indexers`, which Homarr's widget
+  reads, answered the four-scope key 200 and a three-scope key 403. The
+  filters, indexers and feeds answered both 200, and `/api/config` and
+  `/api/keys` refused both, 403.
+
+Not run: the script's own one-off through `../tools/stack.sh`, its stop of
+a running autobrr first, or this VM.
 
 ### SABnzbd, slskd and soularr (2026-12-01)
 

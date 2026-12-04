@@ -25,9 +25,12 @@ unit="${1:?usage: alert.sh UNIT}"
 # The off-box push is held the same way, as the gateway's alert.sh holds
 # its own: bounded by the home's upstream, one failed night is most often
 # a blip, two in a row a copy off the VM that stopped, and the next night's
-# push sends what one left (backup-push.sh). Every other unit runs
-# daily or weekly and reports every failure.
-if [[ "${unit}" == media-health.service || "${unit}" == media-backup-push.service ]]; then
+# push sends what one left (backup-push.sh). So is the seal of Jellyfin's
+# accounts, every fifteen minutes, which fails while make update restarts
+# Jellyfin (jellyfin-sso.sh --seal). Every other unit runs daily or weekly
+# and reports every failure.
+if [[ "${unit}" == media-health.service || "${unit}" == media-backup-push.service ||
+      "${unit}" == media-sso.service ]]; then
   held=/var/lib/media-alert
   install -d -m 0700 "${held}" 2>/dev/null || true
   count="$(cat "${held}/${unit}.failures" 2>/dev/null || echo 0)"
