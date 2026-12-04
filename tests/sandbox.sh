@@ -397,9 +397,15 @@ cmd_snapshot() {
     --change "LABEL estate.sandbox.network=$(label "${b}" estate.sandbox.network)" \
     --change "LABEL estate.sandbox.images=$(label "${b}" estate.sandbox.images)" \
     "${b}" "${snap}" >/dev/null || die "Could not commit ${b}."
+  # A copy that fails leaves no snapshot behind: restore would put its empty
+  # or partial volume over the box's.
   while IFS= read -r v; do
     v="${v%%:*}"
-    copy_volume "${v}" "${v}.${name}" || die "Could not copy ${v}."
+    copy_volume "${v}" "${v}.${name}" && continue
+    podman rmi "${snap}" >/dev/null 2>&1
+    while IFS= read -r w; do podman volume rm -f "${w%%:*}.${name}" >/dev/null 2>&1; done < <(volumes "${host}")
+    [[ ${was} -eq 1 ]] && start_box "${host}"
+    die "Could not copy ${v}, so no snapshot ${host}/${name} was kept."
   done < <(volumes "${host}")
   echo "Snapshot ${host}/${name}: ${snap}, with the box's volumes beside it."
   [[ ${was} -eq 1 ]] && { start_box "${host}" || exit 1; }
@@ -413,6 +419,10 @@ cmd_restore() {
   b="$(box "${host}")"
   snap="${SNAPSHOTS}:${host}-${name}"
   podman image exists "${snap}" || die "No snapshot ${host}/${name}: tests/sandbox.sh ls"
+  while IFS= read -r v; do
+    podman volume exists "${v%%:*}.${name}" ||
+      die "Snapshot ${host}/${name} holds no copy of ${v%%:*}, so the box is left as it is: tests/sandbox.sh forget ${host} ${name}"
+  done < <(volumes "${host}")
   podman rm -f -t 120 "${b}" >/dev/null 2>&1
   while IFS= read -r v; do
     v="${v%%:*}"

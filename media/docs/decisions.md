@@ -3063,7 +3063,7 @@ private fails as it seeds.
 operator makes in autobrr with `filters:read`, `indexers:read` and
 `feeds:read`.
 
-**Why.** autobrr v1.91.1 sends a torrent's ratio and seeding time only when
+**Why.** autobrr v1.92.0 sends a torrent's ratio and seeding time only when
 its action's are above 0, the ratio to two decimal places
 (`internal/action/run_qbittorrent.go`, go-qbittorrent's `domain.go`), and
 never an inactive limit. A limit sent none comes from the torrent's

@@ -117,7 +117,7 @@ for vol in "${VOLUMES[@]}"; do
   pm run --rm \
     -v "${vol}:/data:ro" \
     --mount "${OUT_MOUNT}" \
-    docker.io/library/alpine:3.24 \
+    docker.io/library/alpine:3.25 \
     tar czf "/backup/${vol}.tar.gz" -C /data "${exclude[@]}" .
 done
 

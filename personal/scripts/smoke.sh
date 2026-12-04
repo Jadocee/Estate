@@ -29,7 +29,7 @@ pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
-PROBE=docker.io/library/alpine:3.24.4
+PROBE=docker.io/library/alpine:3.25.0
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
@@ -562,7 +562,7 @@ print("; ".join(wrong) or "ok")' 2>/dev/null)"
   # ENABLE_FEATURE_AUTH_TOKEN hides the security-token sign-in, but POST
   # /api/v1/auth/anonymous still takes one from any account that holds one
   # (validateAnonymousLogin, apps/api/src/app/endpoints/auth/auth.service.ts
-  # at 3.101.0). An account made through Authentik holds none until one is
+  # at 3.102.0). An account made through Authentik holds none until one is
   # made in its settings, which docs/02-install.md says never to do.
   tokens="$(pm exec personal-ghostfolio-db psql -U ghostfolio -d ghostfolio -At -c \
     'SELECT count(*) FILTER (WHERE "accessToken" IS NOT NULL) || $$ of $$ || count(*) FROM "User"' 2>/dev/null)"
@@ -671,7 +671,7 @@ fi
 
 # openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
 # is on, and with it on even the first needs a code only an admin makes
-# (api/server.js at 1.4.5), so it goes on once both profiles exist. Its
+# (api/server.js at 1.4.6), so it goes on once both profiles exist. Its
 # health is asked through nginx, which proves the two containers together.
 if profile_on gym; then
   if url="$(app_url personal-opengym 8080)"; then

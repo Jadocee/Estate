@@ -310,7 +310,7 @@ html[data-theme="dark"] ak-interface-user {
 }
 
 /* The logo. Authentik names it "authentik Logo" for a screen reader, in
- * text no brand setting reaches (FlowExecutor.ts at 2026.8.7). Drawn again
+ * text no brand setting reaches (FlowExecutor.ts at 2026.11.0). Drawn again
  * from the theme's own file, the one the page has fetched, with the brand's
  * title as its alternative text, it looks as it did and is read as
  * PurpleCoral. A browser that cannot replace an image so keeps Authentik's. */

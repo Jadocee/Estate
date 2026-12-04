@@ -191,7 +191,7 @@ services:
 
   sabnzbd:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:cc7abeeafa20dfba0637d30c60bc70b79656e427c60681cb411fd7b211a39435
+    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
     container_name: media-sabnzbd
     profiles: [usenet]
     # The image gives SABnzbd a host and no port, so it listens where
@@ -258,7 +258,7 @@ services:
 
   prowlarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48
+    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628
     container_name: media-prowlarr
     environment:
       <<: *lsio-env
@@ -349,7 +349,7 @@ services:
 
   lidarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:c4285344c994b34e1ae7db8d57c1702dcfe88b8e10c98a0cdf0f74aba8b58b9c
+    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
     container_name: media-lidarr
     profiles: [music]
     environment:
@@ -427,7 +427,7 @@ services:
 
   autobrr:
     <<: [*hardening, *namespace]
-    image: ghcr.io/autobrr/autobrr:v1.91.1@sha256:8c63fa0ba732eb33b2e531a84b3de3c99ae88e87c49bf077a6194020667ef92f
+    image: ghcr.io/autobrr/autobrr:v1.92.0@sha256:31e3bddf14c9e9ade98610b3f105626dbc67e99b9574e03f3c3866dac01f5fb4
     container_name: media-autobrr
     profiles: [autobrr]
     user: ${PUID}:${PGID}

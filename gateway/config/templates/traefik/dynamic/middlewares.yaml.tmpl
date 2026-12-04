@@ -92,7 +92,7 @@ http:
         maxResponseBodySize: 65536
         # The outpost is sent the session cookie and, with trustForwardHeader,
         # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
-        # 2026.8.7 outpost signs in an app password with no second factor,
+        # 2026.11.0 outpost signs in an app password with no second factor,
         # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
         # 226-269). Empty, the list sends every header. The application still
         # receives Authorization: Traefik forwards the request, not this list.
@@ -167,7 +167,7 @@ http:
     # data: (authentik-blueprints.sh), and an icon must be uploaded, not
     # linked. One script from elsewhere, Apple's, which the sign-in loads
     # before it sends someone to Apple
-    # (web/src/flow/sources/apple/AppleLoginInit.ts at 2026.8.7), named down to
+    # (web/src/flow/sources/apple/AppleLoginInit.ts at 2026.11.0), named down to
     # its path. Inline script and style stay, which Authentik's pages need, so
     # this bounds what an injected page could load and send, not whether it
     # runs. Traefik sets the header over any the backend sent (unrolled/secure
@@ -177,20 +177,15 @@ http:
       headers:
         contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
-    # The admin interface's policy: authentik-csp's, with script built from a
-    # string, which its help panels need, and without Apple's script, which
-    # only the sign-in loads. Each panel compiles its text, Markdown and MDX,
-    # to a function in the page (web/src/elements/ak-mdx/ak-mdx.tsx at
-    # 2026.8.7, through @mdx-js/mdx's run): the Applications page's guide
-    # beside the list, a user's or a group's notes, a blueprint's description
-    # and a provider's instructions. Under authentik-csp each stays blank and
-    # the page reports the refusal. Inline script already runs on these pages,
-    # so an injected one gains little by it, and it reaches no page but the
-    # one an administrator works in: the sign-in, the join page, every other
-    # flow and the user interface keep authentik-csp.
+    # The admin interface's policy: authentik-csp's without Apple's script,
+    # which only the sign-in loads. Its help panels, the Applications page's
+    # guide beside the list, a user's or a group's notes, a blueprint's
+    # description and a provider's instructions, are rendered by a Markdown
+    # parser that runs no text as script (web/src/elements/ak-mdx/markdown.ts
+    # at 2026.11.0), so no script is built from a string here either.
     authentik-csp-admin:
       headers:
-        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
     # The household's apps that sign their users in themselves, Jellyfin for
     # the television among them, so every LAN device and peer reaches them.

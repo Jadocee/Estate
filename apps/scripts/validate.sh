@@ -143,7 +143,7 @@ for k, v in env.items():
 
 # Wikimedia's policy asks every client for a way to reach its operator, and
 # SearXNG loads its Wikipedia engine only with one (setup() in
-# searx/engines/wikipedia.py at 2026.12.1-21ec6283b), which the smoke test
+# searx/engines/wikipedia.py at 2026.12.3-44427d4a8), which the smoke test
 # searches through. It strips a mailto: before sending it.
 contact = env.get("SEARXNG_CONTACT_URL", "")
 if not contact:
@@ -487,7 +487,7 @@ if readable(SETTINGS, "SearXNG reads it as 977, and stops at start"):
                 fail(f"{SETTINGS} sets {path}: a secret in git. SEARXNG_SECRET in .env is SearXNG's, and wins over"
                      " the file")
         # A space, which searxng_useragent takes before general.contact_url and
-        # then strips (searx/utils.py at 2026.12.1-21ec6283b). Empty, the
+        # then strips (searx/utils.py at 2026.12.3-44427d4a8). Empty, the
         # User-Agent of every engine that names itself carries
         # SEARXNG_CONTACT_URL. Any other value names this instance to them all.
         outgoing = settings.get("outgoing") if isinstance(settings.get("outgoing"), dict) else {}
@@ -1354,7 +1354,7 @@ for name, s in sorted(services.items()):
             fail(f"{where}'s healthcheck asks no port it publishes as http://localhost:PORT/PATH: the gateway's"
                  " Uptime Kuma reads it there, and asks the published port at the same path")
     # An exact release names its version whole, major.minor.patch. A shorter
-    # tag (alpine:3.24, gluetun:v3) is an alias that moves with each release.
+    # tag (alpine:3.25, gluetun:v3) is an alias that moves with each release.
     # A pulled image is pinned by its tag and by the digest of the index that
     # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
     # which release, the digest that every host runs the same bytes of it.

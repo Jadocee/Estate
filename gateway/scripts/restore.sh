@@ -545,7 +545,7 @@ fi
 
 # Podman must be able to bind the backup before anything stops. A path it
 # cannot see used to fail at the first volume, with the stack already down.
-if ! pm run --rm --network none --mount "${FROM_MOUNT}" docker.io/library/alpine:3.24 test -f /backup/MANIFEST; then
+if ! pm run --rm --network none --mount "${FROM_MOUNT}" docker.io/library/alpine:3.25 test -f /backup/MANIFEST; then
   echo "Podman cannot read ${FROM}. Nothing has been stopped." >&2
   exit 1
 fi
@@ -688,7 +688,7 @@ step "Setting the Authentik database aside"
 [[ ${DB_EXISTS} -eq 1 ]] || pm volume create gw_authentik_db >/dev/null
 if [[ ${MOVE_ASIDE} -eq 1 ]]; then
   pm volume create "${PRERESTORE}" >/dev/null
-  if ! pm run --rm -v gw_authentik_db:/from:ro -v "${PRERESTORE}:/to" docker.io/library/alpine:3.24 cp -a /from/. /to/; then
+  if ! pm run --rm -v gw_authentik_db:/from:ro -v "${PRERESTORE}:/to" docker.io/library/alpine:3.25 cp -a /from/. /to/; then
     echo "Could not copy gw_authentik_db aside, so nothing has been changed: make up brings the" >&2
     echo "gateway back. Remove the partial copy before trying again: sudo podman volume rm ${PRERESTORE}" >&2
     exit 1
@@ -699,7 +699,7 @@ elif [[ -f "${RESTORE_STATE}" ]]; then
 fi
 install -d -m 0700 "${RESTORE_STATE%/*}"
 printf 'from=%s\nstarted=%s\n' "${FROM}" "$(date -Is)" > "${RESTORE_STATE}"
-pm run --rm -v gw_authentik_db:/data docker.io/library/alpine:3.24 \
+pm run --rm -v gw_authentik_db:/data docker.io/library/alpine:3.25 \
   sh -c 'rm -rf /data/..?* /data/.[!.]* /data/* && [ -z "$(ls -A /data)" ]'
 ok "gw_authentik_db emptied for the image to initialise"
 
@@ -710,7 +710,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   pm run --rm \
     -v "${vol}:/data" \
     --mount "${FROM_MOUNT}" \
-    docker.io/library/alpine:3.24 \
+    docker.io/library/alpine:3.25 \
     sh -c 'test -f "/backup/$1.tar.gz" && rm -rf /data/..?* /data/.[!.]* /data/* &&
            tar xzf "/backup/$1.tar.gz" -C /data' sh "${vol}"
   ok "${vol}"
@@ -718,14 +718,14 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
   # tar restores the volume root's mode from the archive, and a backup taken
   # before host-prep.sh set 0700 carries 0755, which AdGuard warns about.
   if [[ "${vol}" == gw_adguard_work ]]; then
-    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.24 chmod 0700 /data
+    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.25 chmod 0700 /data
   fi
 
   # Likewise Authentik's. A backup taken before stacks/identity.yaml mounted it
   # nocopy holds the media link copied in from the image, which would put
   # uploads back in the container's own layer. The repair is host-prep.sh's.
   if [[ "${vol}" == gw_authentik_media ]]; then
-    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.24 \
+    pm run --rm -v "${vol}:/data" docker.io/library/alpine:3.25 \
       sh -c 'if [ -L /data/media ]; then rm -f /data/media; fi && chown 1000:1000 /data'
   fi
 
@@ -738,7 +738,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
     pm run --rm \
       -v "${vol}:/data" \
       --mount "${FROM_MOUNT}" \
-      docker.io/library/alpine:3.24 \
+      docker.io/library/alpine:3.25 \
       sh -c 'cp /backup/crowdsec.db /data/crowdsec.db && chmod 600 /data/crowdsec.db'
     ok "${vol}: crowdsec.db restored from the SQLite snapshot"
   fi
@@ -750,7 +750,7 @@ for vol in "${RESTORE_VOLUMES[@]}"; do
     pm run --rm \
       -v "${vol}:/data" \
       --mount "${FROM_MOUNT}" \
-      docker.io/library/alpine:3.24 \
+      docker.io/library/alpine:3.25 \
       sh -c 'cp /backup/wg-easy.db /data/wg-easy.db && chmod 600 /data/wg-easy.db'
     ok "${vol}: wg-easy.db restored from the SQLite snapshot"
   fi

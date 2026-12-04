@@ -1680,7 +1680,7 @@ for name, s in sorted(services.items()):
                  " gluetun's NET_ADMIN, for its firewall, is the one such grant")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, and for Jellyfin from 12, whose releases have
-    # two parts. A shorter tag (alpine:3.24, gluetun:v3) is an alias that moves
+    # two parts. A shorter tag (alpine:3.25, gluetun:v3) is an alias that moves
     # with each release. linuxserver's version- tag names one release and
     # follows only its rebuilds, as its plain release tags do.
     # A pulled image is pinned by its tag and by the digest of the index that

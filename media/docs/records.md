@@ -453,18 +453,25 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-02)
+### The \*arrs and qBittorrent (2026-12-04)
 
 Each from an empty `/config`, on a test host's Docker with the stack's
 capabilities, account and Forms authentication.
 
-- Radarr 7.0.3's new build on .NET 10.0.15: `/ping` answered in 15 seconds.
-  Without the key or with a wrong one it answered 401, and with it 200. A
-  browser's `/` was sent to `/login`, and an XHR without a session was
-  answered 401.
-- Prowlarr 3.1.0 and Lidarr 3.1.6's new build, on 2026-11-27, answered the
-  same. Sonarr 4.0.20's and qBittorrent 5.3.1's new builds, on 2026-11-29,
-  were healthy in 17 and 2 seconds.
+- Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new builds, which
+  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
+  Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the key or with
+  a wrong one they answered 401, and with it 200. A browser's `/` was sent
+  to `/login`, and an XHR without a session was answered 401. SABnzbd gave
+  its version in a second and refused its queue without a key and with a
+  wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
+  read-only plugins directory stayed empty.
+- Bazarr 1.6.2's new build, with the same package changes, under
+  `images/bazarr`'s rewrite: its page answered in 13 seconds, and its status
+  without a key 401.
+- Radarr 7.0.3's new build on .NET 10.0.15, on 2026-12-02, answered as
+  Prowlarr did, in 15 seconds. Sonarr 4.0.20's and qBittorrent 5.3.1's new
+  builds, on 2026-11-29, were healthy in 17 and 2 seconds.
 - On 2026-11-16, Radarr 7.0.3 over 6.4.4's `/config` applied migration 243,
   rewriting a file's media info into streams, and its API still gave the old
   fields. With `DisabledForLocalhost`, `/initialize.json` on loopback
@@ -535,10 +542,12 @@ Not run: Decluttarr acting on a download, or Janitorr deleting anything.
 Not run: qui reaching Authentik through this VM's firewall, or its sign-in
 through the gateway's TLS in a real browser (docs/gaps.md, item 44).
 
-### autobrr v1.91.1 (2026-11-21)
+### autobrr v1.92.0 (2026-12-04)
 
-Over v1.91.0's `/config`, a key made on v1.91.0 with the three scopes read
-the filters, the indexers and the feeds, 200 each. On 2026-11-19, a key made
+Over v1.91.1's `/config`, its schema found up to date, a key made on v1.91.1
+with the three scopes read the filters, the indexers and the feeds, 200
+each. It was refused a filter written and `/api/keys`, 403. Without a key
+autobrr answered 403, and with a wrong one 401. On 2026-11-19, a key made
 before v1.91.0 read the filters and was refused the indexers and the feeds,
 403, which is why such a key wants replacing.
 
@@ -769,6 +778,19 @@ and a stand-in in place of `dockerd`.
 
 Not run: the timers around Podman's units, which the personal and apps VMs'
 records have run.
+
+### Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 with the stack's flags (the gateway's
+docs/records.md, under Alpine 3.25.0, for what changed): `config-render`
+wrote this VM's files byte for byte alike, modes and log included, with
+every optional variable set and with none. Each probe `smoke.sh` runs,
+`nc`, `wget`, `nslookup`, `timeout` and Valkey's `PING` through `nc`, alone
+and several at once without a capability, gave the same status in the same
+time on both.
+
+Not run: the probe's HTTPS trace from Cloudflare, which the test host could
+not reach directly.
 
 ### `check-tags.sh` (2026-10-23)
 

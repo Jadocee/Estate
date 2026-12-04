@@ -523,7 +523,7 @@ if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
 
 # --- openGym ------------------------------------------------------------------
 # openGym reads 1, true, yes or on as on and anything else as off
-# (api/server.js at 1.4.5). 0 and 1 alone here, so the file says which.
+# (api/server.js at 1.4.6). 0 and 1 alone here, so the file says which.
 if env.get("OPENGYM_INVITE_ONLY") and env["OPENGYM_INVITE_ONLY"] not in ("0", "1"):
     fail(f"OPENGYM_INVITE_ONLY is {env['OPENGYM_INVITE_ONLY']!r}, not 0 or 1")
 elif env.get("OPENGYM_INVITE_ONLY") == "0" and "gym" in profiles:
@@ -1377,7 +1377,7 @@ for name, s in sorted(services.items()):
             fail(f"{where} mounts {source}, outside CONFIG_ROOT and the repository: nothing backs it up, and nothing made it")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, whose releases have two parts. A shorter tag
-    # (alpine:3.24, valkey:9) is an alias that moves with each release.
+    # (alpine:3.25, valkey:9) is an alias that moves with each release.
     # A pulled image is pinned by its tag and by the digest of the index that
     # tag named when it was chosen, name:tag@sha256:<64 hex>: the tag says
     # which release, the digest that every host runs the same bytes of it.
@@ -1980,7 +1980,7 @@ for app, pins in PINS.items():
             fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r}: {why}")
 # openGym's first profile is made admin by nothing, nobody signs in by
 # password, and its server answers its web container alone (api/server.js and
-# web/nginx.conf.template at 1.4.5).
+# web/nginx.conf.template at 1.4.6).
 for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be admin, seeing every profile's workouts"),
                ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
                                   " address here is the Pi's")):

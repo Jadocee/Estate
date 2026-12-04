@@ -47,7 +47,7 @@ services:
     # Pinned here, as every other image is, and the worker at the same pin:
     # backup.sh records it in each archive's MANIFEST, and restore.sh reads it
     # from this line to refuse a dump from a newer Authentik.
-    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
     container_name: gw-authentik-server
     restart: unless-stopped
     command: server
@@ -59,12 +59,12 @@ services:
       # Read from the files host-prep.sh writes from .env: Authentik takes a
       # file:// value as the file's content (authentik/lib/config.py).
       AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
-      # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
-      # so it is set now rather than discovered during a later upgrade. From
-      # 2026.8.1 the value is validated and silently discarded (a warning in
-      # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it, so after setup the tenant's value is the truth,
-      # not this line.
+      # Scheme and host only. Authentik set up without a base URL refuses to
+      # start (core/setup/signals.py at 2026.11.0). At each start an empty one
+      # is filled from this line, and an invalid value is discarded with a
+      # warning in the log (admin/apps.py). The initial-setup wizard's own Base
+      # URL prompt overwrites it, so after setup the system settings' value is
+      # the truth, not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -75,7 +75,7 @@ services:
       AUTHENTIK_LOG_LEVEL: info
       # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
       # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
-      # 2026.8.7), which bind nothing on a kernel booted without IPv6: the
+      # 2026.11.0), which bind nothing on a kernel booted without IPv6: the
       # server then answers nothing, and the worker stops as it starts.
       AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
       AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
@@ -90,7 +90,7 @@ services:
       AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 127.0.0.0/8,::1/128,172.28.0.10/32
       # How long a failed sign-in counts against the device that made it: an
       # hour from the first, where Authentik keeps a day
-      # (authentik/lib/default.yml at 2026.8.7). Five from one address and
+      # (authentik/lib/default.yml at 2026.11.0). Five from one address and
       # require-mfa.yaml turns the device away until then, so a mistyped
       # password costs a member an hour at most, and a guesser has five tries
       # an hour.
@@ -144,7 +144,7 @@ services:
       traefik.http.services.authentik.loadbalancer.server.port: "9000"
 
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
     container_name: gw-authentik-worker
     restart: unless-stopped
     command: worker
@@ -155,12 +155,12 @@ services:
       TZ: ${TZ}
       # As the server reads them.
       AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
-      # Scheme and host only. Introduced in 2026.8 and required from 2026.11,
-      # so it is set now rather than discovered during a later upgrade. From
-      # 2026.8.1 the value is validated and silently discarded (a warning in
-      # the log) if it fails, and the initial-setup wizard's own Base URL
-      # prompt overwrites it, so after setup the tenant's value is the truth,
-      # not this line.
+      # Scheme and host only. Authentik set up without a base URL refuses to
+      # start (core/setup/signals.py at 2026.11.0). At each start an empty one
+      # is filled from this line, and an invalid value is discarded with a
+      # warning in the log (admin/apps.py). The initial-setup wizard's own Base
+      # URL prompt overwrites it, so after setup the system settings' value is
+      # the truth, not this line.
       AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
       AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
       AUTHENTIK_POSTGRESQL__NAME: authentik

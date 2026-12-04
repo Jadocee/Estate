@@ -85,8 +85,8 @@ to as well. Root's Podman runs nothing here, and has no way out. Test the
 LAN from the VM, then, not from a container on it:
 
 ```bash
-../tools/stack.sh . podman run --rm docker.io/library/alpine:3.24.4 nc -z -w 5 1.1.1.1 443      # connects: the web
-../tools/stack.sh . podman run --rm docker.io/library/alpine:3.24.4 nc -z -w 5 192.168.0.2 443  # must fail: home, the Pi included
+../tools/stack.sh . podman run --rm docker.io/library/alpine:3.25.0 nc -z -w 5 1.1.1.1 443      # connects: the web
+../tools/stack.sh . podman run --rm docker.io/library/alpine:3.25.0 nc -z -w 5 192.168.0.2 443  # must fail: home, the Pi included
 ```
 
 ## What remains

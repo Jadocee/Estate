@@ -50,11 +50,11 @@
 # leave its status unknown rather than failed. Besides the blueprints, it holds
 # Authentik to having recorded its setup, which closes the initial-setup flow,
 # to its bootstrap blueprint being disabled and to three settings no blueprint
-# can reach, Authentik's tenant being internally managed
-# (blueprints/v1/importer.py is_model_allowed at 2026.8.7): impersonation off
+# can reach, Authentik's system settings being internally managed
+# (blueprints/v1/importer.py is_model_allowed at 2026.11.0): impersonation off
 # and a reason asked for it should it be turned back on, both as the guide asks,
 # and avatars drawn from initials. Upstream's default asks Gravatar first, which
-# sends Gravatar a hash of each member's email (lib/avatars.py at 2026.8.7).
+# sends Gravatar a hash of each member's email (lib/avatars.py at 2026.11.0).
 # Those three it sets itself, outside any apply. The bootstrap blueprint
 # disabled stops the worker applying it on its own, not Authentik's events
 # blueprint applying it on an upgrade that changes that file, and then it makes
@@ -66,12 +66,15 @@
 #
 # Upstream, every save of a provider an outpost serves rebuilds that outpost's
 # permissions for all of its providers, and queues the worker a task that
-# rebuilds them again. Applying access.yaml as it stands saves each provider
-# twice: minutes of rebuilds, and at 2026.8.3 the queued ones deadlocked
-# against the apply's own transaction (observed). So the embedded outpost's
-# providers are detached inside that transaction first and reattached by
-# access.yaml itself: nothing outside it ever sees the outpost empty, and
-# thirty-two rebuilds become one. On a first start this waits for the worker
+# rebuilds them again (outposts/signals.py at 2026.11.0). Applying access.yaml
+# as it stands saves each provider twice: minutes of rebuilds, and at 2026.8.3
+# the queued ones deadlocked against the apply's own transaction (observed).
+# Since 2026.11.0 a rebuild writes only the rows that change, upstream's own
+# answer to such deadlocks, but it still works out every row of every
+# provider (outposts/models.py build_user_permissions). So the embedded
+# outpost's providers are detached inside that transaction first and
+# reattached by access.yaml itself: nothing outside it ever sees the outpost
+# empty, and thirty-two rebuilds become one. On a first start this waits for the worker
 # to finish its own pass over the blueprints before comparing, rather than
 # racing it.
 #
@@ -171,7 +174,7 @@ def resolve(value, context):
             return ("find", value.value[0], value.value[1][0], resolve(value.value[1][1], context))
         # A file beside the blueprints, which the worker reads under
         # /blueprints/custom and trims (File in blueprints/v1/common.py at
-        # 2026.8.7), or else its default.
+        # 2026.11.0), or else its default.
         if value.kind == "File":
             path, default = (value.value, None) if isinstance(value.value, str) else value.value[:2]
             if not path.startswith("/blueprints/custom/"):
@@ -193,7 +196,7 @@ def resolve(value, context):
 
 # Whether an entry's conditions hold, where each reads .env alone: Authentik
 # applies an entry only when every one resolves to something true
-# (check_all_conditions_match in blueprints/v1/common.py at 2026.8.7), and a
+# (check_all_conditions_match in blueprints/v1/common.py at 2026.11.0), and a
 # !Env resolves to the worker's value or else its default. None for any other
 # condition, which only Authentik can judge.
 def conditions_hold(conditions, name):
@@ -240,7 +243,7 @@ def load(name):
     # Authentik resolves a !KeyOf only to an entry it has already applied,
     # walking the file in order, and refuses the whole file otherwise
     # (KeyOf.resolve in blueprints/v1/common.py, _apply_models in importer.py at
-    # 2026.8.7). An entry its conditions skip is never applied.
+    # 2026.11.0). An entry its conditions skip is never applied.
     applied = set()
     for e in entries:
         for ref in sorted(refs([e["identifiers"], e["attrs"]]) - applied):
@@ -288,7 +291,7 @@ def label(value, by_id):
 # negated, and none when disabled or deleted. One whose effect cannot be told
 # from the file is refused, not guessed at. Bindings cannot be made to expire
 # from a blueprint: expiring and expires are read-only in PolicyBindingSerializer
-# at 2026.8.7. An application's bindings are kept in access.yaml beside it, the
+# at 2026.11.0. An application's bindings are kept in access.yaml beside it, the
 # file the comparison applies when one differs. One in another blueprint is
 # refused rather than missed.
 def application(target, ids):
@@ -345,7 +348,7 @@ def others(blueprint):
 
 
 # Each group a blueprint declares, and those it inherits from. A group binding
-# admits the members of every descendant (User.all_groups at 2026.8.7), so a
+# admits the members of every descendant (User.all_groups at 2026.11.0), so a
 # household group under gateway-admins passes every chain-admin binding. The
 # relation is read only as the child's parents, the field Authentik reads back:
 # a group's children are refused, since whether a blueprint can set them was
@@ -420,7 +423,7 @@ def shown(lines):
 # (AGENTS.md §5). Judged as well as compared: an access.yaml that hands Jellyfin
 # the bare username would otherwise apply, and then compare clean. Authentik
 # merges every profile scope a client lists, ordered by scope name alone
-# (2026.8.7 providers/oauth2/views/userinfo.py), so a second one may decide the
+# (2026.11.0 providers/oauth2/views/userinfo.py), so a second one may decide the
 # claim. With check, the copy is held to upstream's too: an upgrade that
 # changes upstream's leaves the copy as it was, still matching what was applied
 # from it.
@@ -465,7 +468,7 @@ def profile_drift(oidc, upstream, check):
 
 
 # Instances that apply Authentik's bootstrap blueprint: itself, and the events
-# blueprint, whose first entry applies it by path (2026.8.7
+# blueprint, whose first entry applies it by path (2026.11.0
 # blueprints/default/events-default.yaml).
 BOOTSTRAPS = {("name", "authentik Bootstrap"), ("path", "system/bootstrap.yaml"),
               ("name", "Default - Events Transport & Rules"), ("path", "default/events-default.yaml")}
@@ -591,7 +594,7 @@ def declared():
     # The write's binding, and when its policies are judged: as the stage is
     # reached, after the invitation is taken, and never at the plan, before
     # any is. Authentik's defaults when a blueprint names neither
-    # (flows/models.py at 2026.8.7).
+    # (flows/models.py at 2026.11.0).
     write_binding = next((e for e in bound if label(e["identifiers"]["stage"], by_id)
                           == write["identifiers"]["name"]), None)
     # The groups an invitation may name, as the blueprints mark them. An apply
@@ -769,7 +772,7 @@ def declared():
         if e["model"] == "authentik_policies.policybinding" and isinstance(target, tuple) and target[1] in rules:
             rules[target[1]]["actions"].append(aids[matcher[1]]["attrs"]["action"])
     state["alerts"] = {r["name"]: dict(r, actions=sorted(r["actions"])) for r in rules.values()}
-    # Set outside any apply, since no blueprint can reach the tenant.
+    # Set outside any apply, since no blueprint can reach the system settings.
     state["settings"] = {"impersonation": False, "impersonation_require_reason": True, "avatars": "initials"}
     return state
 
@@ -806,7 +809,8 @@ def compare(want, have, check=False):
     # it lost, leaves its status otherwise, and what that file declares may
     # be missing however the rest reads: an apply that raised what the
     # importer does not catch leaves the status as it was, unknown for a file
-    # it has only found (observed at 2026.8.7).
+    # it has only found (blueprints/v1/tasks.py apply_blueprint at 2026.11.0,
+    # observed at 2026.8.7).
     said = {None: "has not begun, the worker not having found the file",
             "unknown": "has not finished, or ended in an error Authentik did not record",
             "error": "failed", "warning": "ended in warnings", "orphaned": "finds no file"}
@@ -1058,7 +1062,7 @@ def compare(want, have, check=False):
             out.append(("require-mfa.yaml", "the MFA stage says %r, not %r: a login with no second factor "
                         "gets through" % (hm["not_configured_action"], wm["not_configured_action"])))
         # Judged too: above zero, a browser that presented a factor within the
-        # threshold skips the stage on a cookie (stage.py:368-414 at 2026.8.7).
+        # threshold skips the stage on a cookie (stage.py:373-419 at 2026.11.0).
         if wm["last_auth_threshold"] != "seconds=0":
             out.append(("require-mfa.yaml", "require-mfa.yaml sets the MFA stage's last_auth_threshold to %r, not "
                         "'seconds=0': a browser that presented a second factor within it signs in without one"
@@ -1146,7 +1150,7 @@ def compare(want, have, check=False):
                     out.append(("require-mfa.yaml", "%s's %s is %r, not %r"
                                 % (ws["name"], key.replace("_", " "), hs[key], ws[key])))
     # A passkey the sign-in page takes skips the password and the second
-    # factor alike (upstream's policies on the default flow, at 2026.8.7), so
+    # factor alike (upstream's policies on the default flow, at 2026.11.0), so
     # it counts as both only where it proves the device's PIN or biometric as
     # well: user verification required, whatever a blueprint says. Any
     # passwordless flow the page links signs people in by a flow no blueprint
@@ -1258,6 +1262,7 @@ import yaml
 from django.db.models import Q
 from django.test import RequestFactory
 from django.utils import timezone
+from authentik.admin.models import SystemSettings
 from authentik.blueprints.models import BlueprintInstance
 from authentik.brands.utils import get_brand_for_request
 from authentik.core.apps import Setup
@@ -1285,7 +1290,6 @@ from authentik.stages.prompt.models import PromptStage
 from authentik.stages.user_login.models import UserLoginStage
 from authentik.stages.user_write.models import UserWriteStage
 from authentik.tasks.models import Task
-from authentik.tenants.utils import get_current_tenant
 
 MFA_STAGE = "default-authentication-mfa-validation"
 LOGIN_FLOW = "default-authentication-flow"
@@ -1378,7 +1382,10 @@ state["inactive"] = sorted(User.objects.filter(is_active=False).values_list("use
 state["setup"] = bool(Setup.get())
 state["akadmin"] = "usable" if akadmin and akadmin.has_usable_password() else ("unusable" if akadmin else None)
 state["bootstrap"] = {"enabled": BlueprintInstance.objects.filter(path="system/bootstrap.yaml", enabled=True).exists()}
-# Every account that can sign in as a superuser, through any group it inherits.
+# Every account that can sign in as a superuser, through any group it inherits,
+# and whether it has a second factor. A password is a device since 2026.11.0,
+# but not one devices_for_user yields (stages/authenticator/__init__.py
+# device_classes at 2026.11.0).
 state["superusers"] = sorted(
     ({"username": u.username, "gateway_admin": u.all_groups().filter(name="gateway-admins").exists(),
       "device": next(devices_for_user(u), None) is not None}
@@ -1510,23 +1517,27 @@ state["alerts"] = {
              "actions": sorted(EventMatcherPolicy.objects.filter(pk__in=PolicyBinding.objects.filter(
                  target=r, enabled=True).values_list("policy", flat=True)).values_list("action", flat=True))}
     for r in NotificationRule.objects.filter(name__startswith="gateway-").select_related("destination_group")}
-tenant = get_current_tenant()
-state["settings"] = {"impersonation": tenant.impersonation,
-                     "impersonation_require_reason": tenant.impersonation_require_reason,
-                     "avatars": tenant.avatars}
+system = SystemSettings.objects.get(pk=True)
+state["settings"] = {"impersonation": system.impersonation,
+                     "impersonation_require_reason": system.impersonation_require_reason,
+                     "avatars": system.avatars}
 print("STATE=" + json.dumps(state))
 PY
 )"
 
 # The apply, as the worker's own task does it, so each instance records the
 # hash it applied and the worker's hourly discovery does not apply it again.
+# The hash is Authentik's own, which covers what the file's !Env and !File
+# tags read as well, keyed with the secret key (blueprints/v1/hash.py at
+# 2026.11.0), so it is made here in the worker, which reads them as its
+# discovery does.
 APPLY_PY="$(cat <<'PY'
 import os
 from dataclasses import asdict
-from hashlib import sha512
 from django.db import DatabaseError, transaction
 from django.utils.timezone import now
 from authentik.blueprints.models import BlueprintInstance, BlueprintInstanceStatus
+from authentik.blueprints.v1.hash import blueprint_hash
 from authentik.blueprints.v1.importer import Importer
 from authentik.events.logs import capture_logs
 from authentik.outposts.models import Outpost
@@ -1558,11 +1569,11 @@ for path in os.environ["BLUEPRINTS"].split():
                     raise Refused()
         except Refused:
             pass
-        # The importer catches IntegrityError alone. A deadlock is an
-        # OperationalError, and a delete of what an absent entry did not find
-        # raised RelatedObjectDoesNotExist (observed at 2026.8.7). Either would
-        # otherwise end ak shell with a traceback and leave nothing here to
-        # say why, or to retry on.
+        # The importer catches IntegrityError alone (blueprints/v1/importer.py
+        # at 2026.11.0). A deadlock is an OperationalError, and a delete of what
+        # an absent entry did not find raised RelatedObjectDoesNotExist
+        # (observed at 2026.8.7). Either would otherwise end ak shell with a
+        # traceback and leave nothing here to say why, or to retry on.
         except Exception as exc:
             failed = ("%s: %s" % (type(exc).__name__, " ".join(str(exc).split())))[:300]
     if not applied:
@@ -1579,7 +1590,7 @@ for path in os.environ["BLUEPRINTS"].split():
                 print("REASON=%s %s" % (log.event, log.attributes.get("error", "")))
         break
     instance.status = BlueprintInstanceStatus.SUCCESSFUL
-    instance.last_applied_hash = sha512(content.encode()).hexdigest()
+    instance.last_applied_hash = blueprint_hash(content)
     instance.last_applied = now()
     instance.save()
     print("APPLIED=%s" % path)
@@ -1590,7 +1601,7 @@ PY
 # the worker applies it whenever an upgrade changes it unless it is disabled.
 # Disabled, Authentik's events blueprint still applies it by path whenever an
 # upgrade changes that one: the meta entry never asks whether an instance is
-# enabled (apply_blueprint.py at 2026.8.7, observed at 2026.8.3). The account
+# enabled (apply_blueprint.py at 2026.11.0, observed at 2026.8.3). The account
 # it makes is what compare() then names.
 # A blueprint cannot disable it: an entry for the instance must name its path,
 # and the serializer then waits on a worker task the open transaction hides
@@ -1607,14 +1618,14 @@ PY
 # SETTINGS, saved as Authentik's own settings page saves them.
 SETTINGS_PY="$(cat <<'PY'
 import json, os
-from authentik.tenants.utils import get_current_tenant
-tenant = get_current_tenant()
+from authentik.admin.models import SystemSettings
+system = SystemSettings.objects.get(pk=True)
 want = json.loads(os.environ["SETTINGS"])
-changed = sorted(k for k, v in want.items() if getattr(tenant, k) != v)
+changed = sorted(k for k, v in want.items() if getattr(system, k) != v)
 for k in changed:
-    setattr(tenant, k, want[k])
+    setattr(system, k, want[k])
 if changed:
-    tenant.save(update_fields=changed)
+    system.save(update_fields=changed)
 print("SETTINGS=%s" % (",".join(changed) or "none"))
 PY
 )"
@@ -1796,7 +1807,7 @@ done
 # would race it, and comparing before it ends would miss what it undoes:
 # require-mfa.yaml applies upstream's sign-in flow again, which puts back the
 # heading look.yaml gives it (observed in the sandbox, docs/records.md, under
-# every blueprint from empty). So each task is waited for until it ends,
+# From empty, and upgraded in place). So each task is waited for until it ends,
 # running as well as queued, but not forever, since a queued apply the worker
 # lost waits for the next hourly discovery. Only the last quarter hour's tasks
 # count, so one a crashed worker left half done holds nothing up.
