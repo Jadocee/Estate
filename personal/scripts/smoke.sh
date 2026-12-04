@@ -180,7 +180,6 @@ for row in "${PERSONAL_DATABASES[@]}" "personal-ghostfolio-cache|valkey" "person
   IFS='|' read -r container engine _ <<<"${row}"
   case "${engine}" in
     postgres) port=5432 ;;
-    mariadb) port=3306 ;;
     valkey) port=6379 ;;
     kv) port=8079 ;;
     *) bad "smoke.sh knows no port for ${container}'s engine, ${engine}, so it was not checked"; continue ;;
@@ -414,40 +413,46 @@ else
   esac
 fi
 
-# Monica's two addresses may ask DNS_SERVERS and open SMTP submission on the
-# internet, and nothing else: not the internet's 443, not the Pi's. The
-# lookup is the control. No network here has a name service, so Monica asks
-# DNS_SERVERS itself, from its own address, and its lookup fails without its
-# exception. A network made with one, aardvark-dns, would ask from its own
-# address instead, where the namespace's table cannot tell Monica's lookups
-# from anyone's: every lookup then succeeds, the dynamic probe's on
-# personal_ingress included, which the egress checks above fail. With smtp,
-# the mail server itself is opened too.
-if profile_on people; then
-  for svc in monica monica-scheduler; do
-    got="$(pm exec "personal-${svc}" php -r '
-      $named = gethostbyname("one.one.one.one") !== "one.one.one.one";
-      $out = @fsockopen($argv[1], (int) $argv[2], $errno, $error, 5);
-      $pi = @fsockopen($argv[3], 443, $errno, $error, 5);
-      $mail = getenv("MAIL_MAILER") === "smtp" ? (@fsockopen(getenv("MAIL_HOST"), (int) getenv("MAIL_PORT"), $errno, $error, 10) ? "mail" : "nomail") : "log";
-      echo ($named ? "named" : "unnamed"), " ", ($out ? "out" : "in"), " ", ($pi ? "pi" : "nopi"), " ", $mail, "\n";
-    ' "${trace_host}" "${trace_port}" "${PI_LAN_IP}" 2>/dev/null)"
-    read -r named out pi mail <<<"${got}"
-    opened=()
-    [[ "${out:-}" == out ]] && opened+=("${trace_host}:${trace_port}")
-    [[ "${pi:-}" == pi ]] && opened+=("${PI_LAN_IP}:443")
-    if [[ -z "${got}" ]]; then
-      bad "personal-${svc} ran no probe, so what its address reaches is unverified"
-    elif [[ "${named}" != named ]]; then
-      bad "${svc} cannot resolve one.one.one.one from its fixed address, so its mail server cannot be found by name, and the checks of what it cannot reach lack their control"
-    elif (( ${#opened[@]} )); then
-      bad "${svc} opened ${opened[*]} from its fixed address: its exception is wider than DNS and SMTP submission"
-    elif [[ "${mail}" == nomail ]]; then
-      bad "${svc} cannot open its mail server, MONICA_MAIL_HOST on MONICA_MAIL_PORT, from its fixed address"
-    else
-      pass "${svc}'s address resolves through DNS_SERVERS$([[ "${mail}" == mail ]] && echo " and opens its mail server"), and opens neither ${trace_host}:${trace_port} nor the Pi's 443"
-    fi
-  done
+# Nametag's address may ask DNS_SERVERS and open SMTP submission on the
+# internet, beside the Pi's 443 for its sign-in, and nothing else: not the
+# internet's 443. The lookup is the control. No network here has a name
+# service, so Nametag asks DNS_SERVERS itself, from its own address, and its
+# lookup fails without its exception. A network made with one, aardvark-dns,
+# would ask from its own address instead, where the namespace's table cannot
+# tell Nametag's lookups from anyone's: every lookup then succeeds, the
+# dynamic probe's on personal_ingress included, which the egress checks above
+# fail. With a mail server set, it is opened too. Its image has node and
+# nothing else to make a request with.
+if profile_on circle && running personal-nametag; then
+  got="$(pm exec personal-nametag node -e '
+    const net = require("net"), dns = require("dns").promises;
+    const open = (host, port, ms) => new Promise(done => {
+      const s = net.connect({ host, port: Number(port) });
+      const end = ok => { s.destroy(); done(ok); };
+      s.setTimeout(ms, () => end(false));
+      s.on("connect", () => end(true));
+      s.on("error", () => end(false));
+    });
+    (async () => {
+      const named = await dns.lookup("one.one.one.one").then(() => true, () => false);
+      const out = await open(process.argv[1], process.argv[2], 5000);
+      const host = process.env.SMTP_HOST, port = process.env.SMTP_PORT;
+      const mail = host ? ((await open(host, port, 10000)) ? "mail" : "nomail") : "off";
+      console.log([named ? "named" : "unnamed", out ? "out" : "in", mail].join(" "));
+    })();
+  ' "${trace_host}" "${trace_port}" 2>/dev/null)"
+  read -r named out mail <<<"${got}"
+  if [[ -z "${got}" ]]; then
+    bad "personal-nametag ran no probe, so what its address reaches is unverified"
+  elif [[ "${named}" != named ]]; then
+    bad "Nametag cannot resolve one.one.one.one from its fixed address, so its mail server cannot be found by name, and the check of what it cannot reach lacks its control"
+  elif [[ "${out}" == out ]]; then
+    bad "Nametag opened ${trace_host}:${trace_port} from its fixed address: its exception is wider than DNS, SMTP submission and the Pi's 443"
+  elif [[ "${mail}" == nomail ]]; then
+    bad "Nametag cannot open its mail server, NAMETAG_MAIL_HOST on NAMETAG_MAIL_PORT, from its fixed address"
+  else
+    pass "Nametag's address resolves through DNS_SERVERS$([[ "${mail}" == mail ]] && echo " and opens its mail server"), and does not open ${trace_host}:${trace_port}"
+  fi
 fi
 
 # --- the apps -----------------------------------------------------------------
@@ -543,10 +548,10 @@ if url="$(app_url personal-ghostfolio 3333)"; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 "${url}/api/v1/health")"
   [[ "${code}" == 200 ]] && pass "Ghostfolio answers /api/v1/health: its database and cache answer it" \
     || bad "Ghostfolio's /api/v1/health answered ${code}"
-  # Sign-up stays open until both partners have signed in through Authentik,
-  # whose first sign-in makes each account. After that, it is how anyone past
-  # the forward authentication makes another account without Authentik
-  # (docs/02-install.md).
+  # Sign-up stays on: Ghostfolio's sign-in through Authentik makes a
+  # partner's account only while it is, and the gateway refuses the anonymous
+  # sign-up and the routes that issue a token, so that sign-in is the one way
+  # to an account (scripts/wealth.sh, which turns it back on).
   verdict="$(curl -s -m 15 "${url}/api/v1/info" | python3 -c '
 import json, sys
 try:
@@ -555,9 +560,9 @@ except (ValueError, KeyError, TypeError):
     print("an answer with no permissions in it"); sys.exit()
 wrong = [w for w, bad in (("OpenID Connect is off", "enableAuthOidc" not in p),
                           ("the security-token sign-in is on", "enableAuthToken" in p),
-                          ("sign-up is open: once you both have signed in, switch User Signup off in Admin Control", "createUserAccount" in p)) if bad]
+                          ("sign-up is off, so a first sign-in through Authentik makes no account: sudo ./scripts/wealth.sh turns it on", "createUserAccount" not in p)) if bad]
 print("; ".join(wrong) or "ok")' 2>/dev/null)"
-  [[ "${verdict}" == ok ]] && pass "Ghostfolio signs in through Authentik alone, and its sign-up is closed" \
+  [[ "${verdict}" == ok ]] && pass "Ghostfolio signs in through Authentik alone, its sign-up on for that sign-in" \
     || bad "Ghostfolio's /api/v1/info: ${verdict:-no answer} (docs/02-install.md)"
   # ENABLE_FEATURE_AUTH_TOKEN hides the security-token sign-in, but POST
   # /api/v1/auth/anonymous still takes one from any account that holds one
@@ -592,7 +597,7 @@ if url="$(app_url personal-wallos 80)"; then
   location="$(sed -n 's/^[Ll]ocation: *//p' <<<"${page}" | head -n1)"
   case "$(sed -n '1s/^HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<<"${page}"):${location}" in
     30?:*registration.php*)
-      bad "Wallos has no account yet: whoever reaches it first registers the account you both share. Register it now (docs/02-install.md)" ;;
+      bad "Wallos has no account yet, and whoever reaches it first registers the one you both share: sudo ./scripts/wallos.sh makes it now, as setup's stack step does" ;;
     30?:*) bad "Wallos sent a stranger on to '${location}' rather than asking them to sign in: Disable Login is on in its admin page" ;;
     200:)
       if [[ "${page}" == *'name="password"'* ]]; then
@@ -603,6 +608,20 @@ if url="$(app_url personal-wallos 80)"; then
         pass "Wallos offers Authentik alone: no password field, and from 5.8.2 the setting that drops it refuses a posted password"
       fi ;;
     *) bad "Wallos's sign-in page answered '$(head -n1 <<<"${page}")'" ;;
+  esac
+  # Each partner's sign-in finds the one account by the claim alone
+  # (scripts/wallos.sh), so a second account, or none keyed, is a partner
+  # signed in to the wrong one or to none.
+  keyed="$(pm exec -u www-data personal-wallos php -r '
+$db = new SQLite3("/var/www/html/db/wallos.db", SQLITE3_OPEN_READONLY);
+$q = $db->prepare("SELECT COUNT(*) FROM user WHERE oidc_sub = :claim");
+$q->bindValue(":claim", "household", SQLITE3_TEXT);
+echo $db->querySingle("SELECT COUNT(*) FROM user"), " ", $q->execute()->fetchArray()[0], "\n";' 2>/dev/null)" || keyed=""
+  case "${keyed}" in
+    "1 1") pass "Wallos holds one account, the couple's, keyed to the claim wallos_account: household" ;;
+    "0 0") ;;
+    "") bad "Wallos's database could not be read inside personal-wallos" ;;
+    *) bad "Wallos holds ${keyed%% *} account(s), ${keyed##* } of them keyed to wallos_account: household, not one of each: sudo ./scripts/wallos.sh says what is wrong (docs/03-services.md, Wallos)" ;;
   esac
   [[ "$(host_connect "${VM_PERSONAL_HOST}" 9000)" != 0 ]] \
     && pass "Wallos's php-fpm (9000) is not published" \
@@ -645,34 +664,13 @@ else
   bad "personal-linkding is not running, so linkding's checks did not run"
 fi
 
-# Monica writes every link from APP_URL, never from the Host a request
-# carries, so a password reset cannot be pointed elsewhere (CVE-2026-26747).
-# Its /register serves the first account's form while there is none, and
-# refuses once there is, with APP_DISABLE_SIGNUP on.
-if profile_on people; then
-  if url="$(app_url personal-monica 80)"; then
-    login="$(curl -s -m 20 -w '\n%{http_code}' -H 'Host: smoke.invalid' "${url}/login")"
-    if [[ "${login##*$'\n'}" != 200 ]]; then
-      bad "Monica's /login answered ${login##*$'\n'}"
-    elif [[ "${login}" == *smoke.invalid* || "${login}" != *"https://people.${DOMAIN}/"* ]]; then
-      bad "Monica wrote its links from the request's Host, not https://people.${DOMAIN}: APP_FORCE_URL did not take"
-    else
-      pass "Monica answers, and writes every link to https://people.${DOMAIN} whatever Host it is asked for"
-    fi
-    case "$(curl -s -o /dev/null -w '%{http_code}' -m 20 "${url}/register")" in
-      403) pass "Monica's sign-up is closed: its first account exists, and no other can register" ;;
-      200) bad "Monica's /register is open: it has no account yet, and whoever registers first owns it. Register yours now (docs/02-install.md)" ;;
-      *) bad "Monica's /register answered neither 403 nor 200, so whether sign-up is closed is unverified" ;;
-    esac
-  else
-    bad "personal-monica is not running, so Monica's checks did not run"
-  fi
-fi
-
-# openGym takes a profile from whoever reaches it until OPENGYM_INVITE_ONLY
-# is on, and with it on even the first needs a code only an admin makes
-# (api/server.js at 1.4.6), so it goes on once both profiles exist. Its
-# health is asked through nginx, which proves the two containers together.
+# openGym: its health, asked through nginx, which proves the two containers
+# together, then its sign-in. /api/config is what its sign-in screen reads:
+# Authentik alone, no guest mode, and a code for any other sign-up.
+# /api/oidc/start asks Authentik's discovery from the server's fixed address,
+# then sends the browser to the gateway's client (api/server.js and
+# api/oidc/routes.js at 1.4.6). That reach is the control for the last
+# check: the address opens nothing else.
 if profile_on gym; then
   if url="$(app_url personal-opengym 8080)"; then
     health="$(curl -s -m 10 "${url}/api/health")"
@@ -687,16 +685,45 @@ try:
     config = json.loads(sys.argv[1])
 except ValueError:
     print("unread"); sys.exit()
-print("open" if config.get("invite_only") is not True else "guests" if config.get("allow_guest") is not False else "closed")
+if config.get("allow_guest") is not False:
+    print("guests")
+elif (config.get("oidc") or {}).get("only") is not True:
+    print("passkeys")
+elif config.get("invite_only") is not True:
+    print("open")
+else:
+    print("closed")
 ' "$(curl -s -m 10 "${url}/api/config")")"
     case "${verdict}" in
-      closed) pass "openGym's sign-up is closed: a profile needs an invite code, and there is no guest mode" ;;
-      open) bad "openGym takes a profile from whoever reaches it: set OPENGYM_INVITE_ONLY=1 once both of you have one, and make reload (docs/02-install.md)" ;;
+      closed) pass "openGym offers sign-in through Authentik alone, with no guest mode, and any other sign-up needs a code" ;;
+      passkeys) bad "openGym does not offer Authentik alone: its OpenID settings did not take, or OIDC_ONLY is off" ;;
+      open) bad "openGym takes a profile from whoever reaches it: INVITE_ONLY did not take" ;;
       guests) bad "openGym offers its guest mode, whose workouts stay in one browser: ALLOW_GUEST did not take" ;;
-      *) bad "openGym's /api/config could not be read, so whether its sign-up is closed is unverified" ;;
+      *) bad "openGym's /api/config could not be read, so its sign-in is unverified" ;;
+    esac
+    location="$(curl -s -o /dev/null -m 20 -w '%{redirect_url}' "${url}/api/oidc/start")"
+    case "${location}" in
+      "https://auth.${DOMAIN}/application/o/authorize/?"*"client_id=opengym&"*)
+        gym_reached=1
+        pass "openGym's server reaches Authentik's discovery from its fixed address, and sends each sign-in to the client opengym" ;;
+      *oidc-error=provider*)
+        bad "openGym's server cannot reach Authentik's discovery from its fixed address, so nobody can sign in" ;;
+      *)
+        bad "openGym's /api/oidc/start sent the browser to '${location:0:100}', not Authentik's authorize endpoint for the client opengym" ;;
     esac
   else
     bad "personal-opengym is not running, so openGym's checks did not run"
+  fi
+  if [[ -n "${gym_reached:-}" ]]; then
+    got="$(pm exec personal-opengym-api node -e '
+      fetch(process.argv[1], { signal: AbortSignal.timeout(8000) })
+        .then(() => console.log("reached"), () => console.log("blocked"));
+    ' "${TRACE}" 2>/dev/null)"
+    case "${got}" in
+      blocked) pass "openGym's server reaches the Pi's 443 and not the internet" ;;
+      reached) bad "openGym's server reached ${TRACE} from its fixed address: its exception is wider than the Pi's 443" ;;
+      *) bad "openGym's server ran no request, so whether its address reaches the internet is unverified" ;;
+    esac
   fi
 fi
 

@@ -2,8 +2,8 @@
 # Backs up CONFIG_ROOT to BACKUP_DEST, without stopping anything:
 #   every SQLite database through SQLite's online backup API: Actual's
 #   accounts and budgets, Wallos's and linkding's.
-#   Ghostfolio's Postgres through pg_dump, and Monica's MariaDB through
-#   mariadb-dump, each read in one transaction.
+#   every Postgres database through pg_dump, each read in one transaction
+#   (scripts/lib.sh, PERSONAL_DATABASES).
 #   The rest of the tree as files, each with the owner it had,
 #   .env, encrypted to BACKUP_AGE_RECIPIENT.
 #
@@ -41,7 +41,7 @@ load_env "${ROOT}/.env"
   { echo "BACKUP_KEEP='${BACKUP_KEEP:-}' is not a positive number of archives to keep. Nothing was written." >&2; exit 1; }
 python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is required." >&2; exit 1; }
 # .env goes into every archive encrypted, and only so: it holds the single
-# sign-on secrets and the keys that open Monica's and Ghostfolio's data, and
+# sign-on secrets and the key that opens Ghostfolio's data, and
 # validate.sh fails an empty recipient, or one age would refuse. The timer
 # runs without validate.sh, though, and a night without an archive is worse
 # than one without .env, so a run that cannot encrypt it: no recipient, no
@@ -82,17 +82,16 @@ stage="$(mktemp -d "${BACKUP_DEST}/.staging-XXXXXX")"
 # The .partial too: no prune matches it, and one left by a full disk or a
 # timeout would take the room every later night needs.
 trap 'rm -rf "${stage}" "${archive}.partial"' EXIT
-mkdir -p "${stage}/sqlite" "${stage}/postgres" "${stage}/mariadb"
+mkdir -p "${stage}/sqlite" "${stage}/postgres"
 
 # Directories whose contents are caches, logs or made again on demand:
-# Monica's framework/ holds Laravel's compiled views and file cache, and its
-# logs/ nothing while it logs to stderr. household/budgets is the household
-# job's copy of the two budgets, which it downloads again from Actual, whose
-# own copy is archived. household/feeds holds Up transactions waiting to be
-# imported, which the next fetch reads from Up again. The two database data
-# directories are here because they are dumped instead. A bare name is left
-# out at any depth. One with a / only where it stands under CONFIG_ROOT.
-EXCLUDES=(cache Cache logs log ghostfolio-db monica-db inbox-zero-db nametag-db monica/framework household/budgets household/feeds)
+# household/budgets is the household job's copy of the two budgets, which it
+# downloads again from Actual, whose own copy is archived. household/feeds
+# holds Up transactions waiting to be imported, which the next fetch reads
+# from Up again. The database data directories are here because they are
+# dumped instead. A bare name is left out at any depth. One with a / only
+# where it stands under CONFIG_ROOT.
+EXCLUDES=(cache Cache logs log ghostfolio-db inbox-zero-db nametag-db household/budgets household/feeds)
 
 # Each snapshot's owner and mode go into OWNERS, one line each, so a restore
 # gives it back the account its container writes as: linkding's 33, as the
@@ -202,10 +201,6 @@ running() { [[ "$(pm inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true
 # A data directory is never archived as files, so a server that is not running
 # leaves its database in no form in the archive: for one the stack always
 # runs, or whose profile is on, that is a failed backup, not a quiet one.
-# Postgres trusts its own socket. MariaDB's client takes the password from
-# MYSQL_PWD, set inside the container from the environment its unit gave it:
-# on the command line, any local account could read it in the host's process
-# list while the dump ran.
 for row in "${PERSONAL_DATABASES[@]}"; do
   IFS='|' read -r container engine user db name profile <<<"${row}"
   if ! running "${container}"; then
@@ -226,20 +221,6 @@ for row in "${PERSONAL_DATABASES[@]}"; do
       pm exec "${container}" pg_dump -U "${user}" -d "${db}" -Fc > "${stage}/postgres/${name}.dump" ||
         { echo "FAIL pg_dump in ${container} failed" >&2; exit 1; }
       echo "postgres: ${name} dumped"
-      ;;
-    mariadb)
-      # One transaction, so the tables agree with each other as InnoDB had
-      # them at its start. Nothing is locked against Monica meanwhile.
-      # shellcheck disable=SC2016  # expanded inside the container, by its sh
-      pm exec "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb-dump -u "$1" \
-          --single-transaction --routines --events --triggers --default-character-set=utf8mb4 "$2"' \
-        sh "${user}" "${db}" > "${stage}/mariadb/${name}.sql" ||
-        { echo "FAIL mariadb-dump in ${container} failed" >&2; exit 1; }
-      # Its last line, written once every table is out. A dump cut short
-      # loads without complaint and is missing the rest.
-      [[ "$(tail -n 1 "${stage}/mariadb/${name}.sql")" == "-- Dump completed"* ]] ||
-        { echo "FAIL the dump of ${container} stops short of its end" >&2; exit 1; }
-      echo "mariadb: ${name} dumped"
       ;;
     *)
       echo "FAIL ${container}: no way to dump a database of engine '${engine}' (scripts/lib.sh)" >&2; exit 1 ;;

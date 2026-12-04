@@ -30,10 +30,11 @@ unit="${1:?usage: alert.sh UNIT}"
 # the gateway's alert.sh holds its own: bounded by the home's upstream,
 # one failed night is most often a blip, two in a row a copy off the VM
 # that stopped, and the next night's push sends what one left
-# (backup-push.sh). Every other unit runs daily or weekly and reports
-# every failure.
+# (backup-push.sh). So is Ghostfolio's converge, every five minutes, which
+# fails while make update recreates its database (wealth.sh). Every other
+# unit runs daily or weekly and reports every failure.
 if [[ "${unit}" == personal-household.service || "${unit}" == personal-health.service ||
-      "${unit}" == personal-backup-push.service ]]; then
+      "${unit}" == personal-backup-push.service || "${unit}" == personal-wealth.service ]]; then
   held=/var/lib/personal-alert
   install -d -m 0700 "${held}" 2>/dev/null || true
   count="$(cat "${held}/${unit}.failures" 2>/dev/null || echo 0)"

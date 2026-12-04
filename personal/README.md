@@ -2,16 +2,15 @@
 
 The personal stack for the Proxmox VM behind [gateway/](../gateway): the
 couple's own apps (Actual Budget, with a household ledger between two private
-budgets, Ghostfolio, Wallos, linkding and, optionally, Monica, openGym, Inbox
-Zero and Nametag) reached through the gateway on the Pi, and by the two of
-them alone. The gateway publishes nothing to the internet: from outside the
-house, the stack is reached over WireGuard, under the private `${DOMAIN}`.
-Every route passes Authentik's forward authentication, bound to the gateway's
-group `personal`, with a second factor. Actual, Ghostfolio, Wallos, linkding
-and Nametag then sign each partner in through Authentik themselves, by OpenID
-clients the gateway declares, Monica by its own password and second factor,
-openGym by each partner's passkey, and Inbox Zero by Google, for the addresses
-`.env` lists.
+budgets, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero and
+Nametag) reached through the gateway on the Pi, and by the two of them alone.
+The gateway publishes nothing to the internet: from outside the house, the
+stack is reached over WireGuard, under the private `${DOMAIN}`. Every route
+passes Authentik's forward authentication, bound to the gateway's group
+`personal`, with a second factor. Actual, Ghostfolio, Wallos, linkding,
+openGym and Nametag then sign each partner in through Authentik themselves, by
+OpenID clients the gateway declares, and Inbox Zero by Google, for the
+addresses `.env` lists.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -52,14 +51,12 @@ third account Actual's owner, so that neither of you is.
 | Ghostfolio's Postgres and Valkey | core | none | none |
 | Wallos | core | direct: the internet, and Authentik on the Pi for sign-in | `subs.${DOMAIN}`, chain-personal |
 | linkding | core | direct: the internet, and Authentik on the Pi for sign-in | `links.${DOMAIN}`, chain-personal |
-| Monica and its scheduler | `people` | its mail alone: SMTP submission on 465 and 587, and the DNS to find the server | `people.${DOMAIN}`, chain-personal |
-| Monica's MariaDB | `people` | none | none |
 | openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
-| openGym's server | `gym` | none | none |
+| openGym's server | `gym` | none: Authentik on the Pi, for sign-in | none |
 | Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and the model's provider | `inbox.${DOMAIN}`, chain-personal |
 | Inbox Zero's Postgres, Valkey and the bridge to it | `inbox` | none | none |
 | Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
-| Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone (as Monica's) and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |
+| Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone, SMTP submission on 465 and 587 and the DNS to find the server, and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |
 | Nametag's Postgres | `circle` | none | none |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API with each fed partner's token, and nothing of Actual's | none |
@@ -67,18 +64,17 @@ third account Actual's owner, so that neither of you is.
 `COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
 unit for each service it enables, as Compose would have chosen them
 (`../tools/quadlet.py`), and stops and removes the units of the rest.
-`.env.example` ships `people`, `gym` and `circle`. `jobs` is never listed
+`.env.example` ships `gym` and `circle`. `jobs` is never listed
 there: its two services are one-shots that `make household`, `make mirror`,
 `make feeds` and `personal-household.timer` run once each, a container removed
 when it ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses
 it in `COMPOSE_PROFILES`.
 
-Monica runs unless you take `people` out, and whether it stays is yours to
-decide: 4.1.2 is unmaintained and its rebuild unreleased. The PHP 8.2 it
-runs on loses security support on 2026-12-31. It sits behind forward auth
-bound to the two of you, with its known holes closed here. AGENTS.md section
-5 records why it was taken, and the way out, by vCard or an SQL export, to
-be weighed again no later than that date.
+Nametag holds the people in your lives. Monica held them until 2026-12-04, and
+is retired: a VM that ran it moves its contacts to Nametag once, by
+`make people-export`, before `people` leaves `COMPOSE_PROFILES`
+(docs/02-install.md, section 8), and `make validate` refuses `people` from
+then on.
 
 ## How it fits together
 
@@ -91,10 +87,9 @@ flowchart LR
     direction LR
     FW["table inet personal<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
     DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>inbox-zero, inbox-zero-relay,<br/>up-fetch, run only"]
-    INGRESS["personal_ingress, icc off<br/>actual, monica,<br/>monica-scheduler, opengym,<br/>nametag"]
+    INGRESS["personal_ingress, icc off<br/>actual, opengym,<br/>opengym-api, nametag"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
-    PEOPLE["personal_people, internal<br/>monica-db"]
     GYM["personal_gym, internal<br/>opengym, opengym-api"]
     INBOX["personal_inbox, internal<br/>inbox-zero, inbox-zero-db,<br/>inbox-zero-cache, inbox-zero-kv,<br/>inbox-zero-relay"]
     CIRCLE["personal_circle, internal<br/>nametag, nametag-db"]
@@ -103,16 +98,15 @@ flowchart LR
     FW --> INGRESS
     DIRECT -.-|"ghostfolio"| FOLIO
     INGRESS -.-|"actual"| APPS
-    INGRESS -.-|"monica,<br/>monica-scheduler"| PEOPLE
-    INGRESS -.-|"opengym"| GYM
+    INGRESS -.-|"opengym,<br/>opengym-api"| GYM
     DIRECT -.-|"inbox-zero,<br/>inbox-zero-relay"| INBOX
     INGRESS -.-|"nametag"| CIRCLE
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
   DIRECT -.->|"their fixed addresses alone:<br/>the Pi's 443, for Authentik"| PI
-  INGRESS -.->|"actual's and nametag's fixed addresses:<br/>the Pi's 443, for Authentik"| PI
-  INGRESS -.->|"monica's and nametag's fixed addresses:<br/>tcp 465 and 587, and DNS_SERVERS"| NET
+  INGRESS -.->|"the fixed addresses of actual,<br/>opengym-api and nametag:<br/>the Pi's 443, for Authentik"| PI
+  INGRESS -.->|"nametag's fixed address:<br/>tcp 465 and 587, and DNS_SERVERS"| NET
 ```
 
 Three properties carry the design, each enforced twice:
@@ -131,21 +125,20 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too (every WireGuard
   peer and every container there), so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Eight declared
-  networks with pinned bridge names give three egress classes: internet
-  only, none and internal. The apps that fetch from the internet and Inbox
-  Zero's relay are internet only. Actual, Monica, Nametag and openGym's web
-  container have none. The databases, the caches, the household job,
-  openGym's server and Inbox Zero's bridge are internal. The exceptions are
-  keyed to fixed addresses no other container can take: the five apps that
-  sign in through Authentik may each open the Pi's 443, and Monica's two
-  containers and Nametag may reach SMTP submission and DNS. A bridge Podman
-  makes for an undeclared network is dropped both ways, and what the stack's
-  account starts outside them, a container run by hand and the household
-  job's build, leaves as its own sockets, which the VM's output chain holds
-  to the resolvers, the Pi's 443 and the internet, no other address at home.
-  Proxmox holds the VM itself to the internet, `DNS_SERVERS` and the Pi's
-  443 and 3128, and `make smoke` proves it does.
+- **What holds the finances reaches nothing at home.** Seven declared networks
+  with pinned bridge names give three egress classes: internet only, none and
+  internal. The apps that fetch from the internet and Inbox Zero's relay are
+  internet only. Actual, Nametag and openGym's two containers have none. The
+  databases, the caches, the household job and Inbox Zero's bridge are
+  internal. The exceptions are keyed to fixed addresses no other container can
+  take: the six apps that sign in through Authentik may each open the Pi's
+  443, openGym from its server, and Nametag may reach SMTP submission and DNS.
+  A bridge Podman makes for an undeclared network is dropped both ways, and
+  what the stack's account starts outside them, a container run by hand and
+  the household job's build, leaves as its own sockets, which the VM's output
+  chain holds to the resolvers, the Pi's 443 and the internet, no other
+  address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
+  and the Pi's 443 and 3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.** Podman
   has no option against it, so table inet personal_netns, inside the network
   namespace of the account the stack runs as, drops each of their bridges'
@@ -156,17 +149,17 @@ Three properties carry the design, each enforced twice:
 Three more carry what the couple meet:
 
 - **Sign-in is Authentik's, and the couple's alone.** Every route's
-  application, and each of the five OpenID clients, admits the gateway's group
+  application, and each of the six OpenID clients, admits the gateway's group
   `personal`, given by hand and never by an invitation, so a household account
   reaches none of it. Each app's way round Authentik is shut in its stack file
   and checked daily by `make smoke`: Actual knows OpenID alone from its first
-  start, Ghostfolio's sign-up closes once both partners have signed in, Wallos
-  refuses a posted password, no linkding account has a usable one, Monica
-  registers nobody after its first account but by that account's invitation,
-  openGym takes no profile once both of yours exist, and Nametag has no
-  password sign-in and makes an account only for an address Authentik vouches
-  for. Wallos keeps one account for the two of you, through a claim the
-  gateway's client gives both partners alike.
+  start, Ghostfolio makes an account only at a sign-in through Authentik, the
+  gateway refusing its other ways in, Wallos refuses a posted password, no
+  linkding account has a usable one, openGym makes a profile only at a sign-in
+  through Authentik, and Nametag has no password sign-in and makes an account
+  only for an address Authentik vouches for. The install makes Wallos's one
+  account for the two of you, keyed to a claim the gateway's client gives both
+  partners alike, and each Ghostfolio account takes `CURRENCY`.
 - **One ledger, two private budgets.** Each partner keeps a budget of their
   own in Actual. In each, an `IOU <partner>` account holds what the other
   owes, fed by rules that split every shared purchase and settle every bank
@@ -183,11 +176,11 @@ Three more carry what the couple meet:
   archives the budgets, the portfolio, the address book and the rest, each
   database through its own engine, with `.env` encrypted to an age recipient
   `make validate` requires. Every week the drill proves the newest archive
-  restores, the MariaDB dump loaded into a throwaway server included. With
+  restores, every database and dump in it read to its end. With
   `BACKUP_OFFBOX_REMOTE` set, each archive is encrypted whole and copied off
   the VM by a key that the push proves cannot delete. Left empty, every
-  archive stays on the disk it protects, and `make validate` and
-  `make smoke` say so on every run.
+  archive stays on the disk it protects, and `make validate` and `make smoke`
+  say so on every run.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
@@ -195,16 +188,13 @@ docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
 docs/02-install.md opens with what only you can decide or supply: read it
 first. Install the gateway's side next: its blueprints declare the OpenID
-clients and the group `personal`, and `.env` here needs the clients' secrets
-before anything starts. A fresh gateway's setup generates them with its
-`.env`. On a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
-`GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
-`LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
-own `openssl rand -hex 32`, and run `make nametag` there for Nametag's
-(docs/02-install.md, sections 2 and 8). Then, on a Debian 13 VM prepared as
-docs/01-proxmox.md describes, as an operator who can sudo. The packages step
-installs Podman, and the stacks run rootless as the account `personal`
-([docs/podman.md](../docs/podman.md)):
+clients and the group `personal`, and its setup makes `PERSONAL_SSO_SEED` and
+derives each client's secret from it, as `make reload` there does on a gateway
+already running. `make setup` here asks for that seed once, as `SSO_SEED`, and
+derives the same secrets (docs/02-install.md, section 2). Then, on a Debian 13
+VM prepared as docs/01-proxmox.md describes, as an operator who can sudo. The
+packages step installs Podman, and the stacks run rootless as the account
+`personal` ([docs/podman.md](../docs/podman.md)):
 
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
@@ -251,13 +241,11 @@ stacks/
   wealth.yaml             Ghostfolio, its Postgres and its Valkey
   subscriptions.yaml      Wallos
   bookmarks.yaml          linkding
-  people.yaml             Monica, its scheduler and its MariaDB
   gym.yaml                openGym: its web container and its server
   inbox.yaml              Inbox Zero, its Postgres and Valkey, the bridge to that Valkey and Gmail's relay
   circle.yaml             Nametag and its Postgres
 config/
   static/household/       the Shared group's categories, read by the household job
-  static/monica/          Monica's PHP and Apache hardening, and its scheduler's healthcheck
   templates/nftables/     table inet personal, rendered by scripts/render.sh from .env
 tools/household/          the household ledger's job and its tests: Node, with @actual-app/api pinned to the server
 tools/inbox-zero/         Inbox Zero's image, its settings written in at build, with its bridge and relay
@@ -283,7 +271,7 @@ AGENTS.md                 the briefing: what the VM is and what must hold
 The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
 `chain-personal`, and its Authentik side (the group `personal`, a
-forward-auth application per route and the five OpenID clients) in its
+forward-auth application per route and the six OpenID clients) in its
 `config/static/authentik/blueprints/access.yaml`. Its `make validate`
 compares the ports those routes use, its monitors' health paths, the
 clients' IDs, secrets and issuers, the redirect and scopes each app names in
@@ -296,5 +284,6 @@ values, spelled identically in both `.env` files: `VM_PERSONAL_HOST`,
 `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
 which every app and Authentik are found. The gateway keeps a copy of
 `COMPOSE_PROFILES` as `PERSONAL_PROFILES`, and each client's secret is its
-`<APP>_OIDC_CLIENT_SECRET`, copied here as `<APP>_SSO_CLIENT_SECRET`.
+`<APP>_OIDC_CLIENT_SECRET`, derived here as `<APP>_SSO_CLIENT_SECRET` from
+`SSO_SEED`, the gateway's `PERSONAL_SSO_SEED`.
 AGENTS.md section 4 lists the whole contract.

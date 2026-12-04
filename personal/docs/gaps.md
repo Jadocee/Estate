@@ -3,7 +3,7 @@
 The gaps still open on the personal VM. Each keeps its number, so a
 reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
-next number, 47.
+next number, 49.
 
 ### 3. No sign-in here has run through Authentik itself
 
@@ -12,12 +12,14 @@ bound to `personal` as the gateway's blueprint binds them, signed both
 partners in to Actual, Ghostfolio, Wallos and linkding, each app making its
 code exchange from its own fixed address, and refused an account outside
 `personal`. The gateway's blueprint has since been applied to the pinned
-Authentik from empty, and its `Personal email` and `Wallos household
-account` mappings ran for both partners and an account outside `personal`
-(the gateway's docs/records.md). Nametag's sign-in has run against neither.
-Not run: a sign-in through Authentik itself into any app here, with
-Traefik's forward authentication and wildcard certificate in front. Every
-sign-in was driven over HTTP by a script, never clicked in a browser.
+Authentik from empty and as an upgrade. Its `Personal email` and
+`Wallos household account` mappings ran for both partners and an account
+outside `personal`, and its `openGym household` for a member and an account
+outside it (the gateway's docs/records.md). Nametag's and openGym's sign-ins
+have run against neither. Not run: a sign-in through Authentik itself into
+any app here, with Traefik's forward authentication and wildcard certificate
+in front. Every sign-in was driven over HTTP by a script, never clicked in a
+browser.
 
 ### 5. The household job's image has not been built on the VM
 
@@ -107,11 +109,19 @@ check notes any account where the stand-in was wrong.
 Both images ran under `stacks/gym.yaml` itself: nginx-unprivileged and the
 server as `PUID` on read-only roots, the server on an internal network with
 no way out, a passkey made and signed in with in Chromium and a profile's
-data carried across an upgrade (docs/records.md). `make smoke`'s checks of
-openGym ran against canned answers. Not run:
+data carried across an upgrade (docs/records.md). Until 2026-12-04 it signed
+in by passkey alone. Its sign-in through Authentik since was written from
+its 1.4.6 code (`api/oidc`, `api/server.js`), and both `validate.sh`, this
+one and the gateway's, compare its settings with the client, but it has not
+run. `make smoke`'s checks of its passkeys ran against canned answers, and
+those of its sign-in through Authentik have not run. Not run:
 
-- the passkey ceremony behind the gateway, on `gym.${DOMAIN}` with Authentik
-  in front
+- a sign-in through Authentik, its code exchange from the server's fixed
+  address on `personal_ingress`, and the refusal of an account outside
+  `personal`
+- an administrator's passkey ceremony behind the gateway, on `gym.${DOMAIN}`
+  with Authentik in front, and `OPENGYM_ADMIN_UIDS` linking a profile made
+  before the sign-in through Authentik
 - `recover.js` inside the container
 - the backup and restore of `CONFIG_ROOT/opengym`
 - the two containers' memory
@@ -137,7 +147,9 @@ on the account's units. Not run there:
   internet
 - the single sign-on and egress checks, which want the gateway and the
   internet
-- the first accounts, which a person makes in a browser
+- each partner's first sign-in, which makes their accounts, and
+  `personal-wealth.timer` moving each first Ghostfolio account to `CURRENCY`
+  after it
 
 `make setup` then `make smoke` on the VM is the proof.
 
@@ -192,3 +204,14 @@ so the journal holds it. It lets its holder post a notification, which makes
 Inbox Zero read the mailbox again and nothing more, on `personal_inbox`
 alone, as the gateway refuses the path. The journal is root's and `adm`'s. A
 token passed another way needs a change upstream.
+
+### 48. Monica's export has not run against Monica
+
+`scripts/people-export.sh` was written from Monica 4.1.2's own export of a
+contact (`ContactsController::vCard`, `ExportVCard`), and `bash -n` and
+`shellcheck` passed. Not run: the export of every contact on the VM, its
+files' sizes against the 2 MB Nametag's import takes at once, and the import
+itself. Monica's data stays in `CONFIG_ROOT` until it is removed by hand, so
+an export that fails can run again with Monica back at the commit before its
+retirement (docs/02-install.md, section 8). The count Nametag shows after
+the import, against Monica's, is the proof.

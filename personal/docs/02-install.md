@@ -8,14 +8,13 @@ rest of `.env` has working defaults, or is generated.
 | Decide or supply | Why | Where it goes |
 |---|---|---|
 | The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`. The router (the gateway's docs/05-router.md, section 1). The VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
-| The gateway's client secrets, four and Nametag's | each app that signs in through Authentik refuses to start without its own. A running gateway does not generate the four, and `make nametag` there makes Nametag's | its `.env`, then `<APP>_SSO_CLIENT_SECRET` here (sections 2 and 8) |
-| Whether Monica runs | it is on as shipped. It is unmaintained, and its PHP 8.2 loses security support on 2026-12-31 (README.md, What runs) | `COMPOSE_PROFILES`, and the gateway's `PERSONAL_PROFILES` |
-| Whether openGym runs, and a device for each of you that keeps passkeys | it is on as shipped. Each profile signs in with its own passkey, and sign-up stays open until both profiles exist | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_INVITE_ONLY` (section 4, step 7) |
+| The gateway's `PERSONAL_SSO_SEED` | each app that signs in through Authentik refuses to start without its client's secret, which each side derives from this seed, so it is the one value copied, once | `SSO_SEED` here, or typed when the `env` step asks for it (sections 2 and 3) |
+| The household's currency, an ISO 4217 code such as `AUD` | Wallos's account is made in it, and each Ghostfolio account takes it as its base currency | `CURRENCY` |
+| Whether openGym runs, and who administers it | it is on as shipped. Each partner signs in through Authentik, and an administrator sees every profile's counts and makes invite codes | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_ADMIN_UIDS` (section 4, step 5) |
 | Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing. Actual's moves later only in lockstep with the household job | the stack files (section 3) |
-| Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`, Wallos and linkding find an account by its verified address, and an administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
+| Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`. linkding finds an account by its address, and Nametag refuses one not verified. An administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
 | Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it. Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2, docs/06-household.md, section 3, Privacy) |
-| Whose address the shared Wallos account is registered with | Wallos links the household's account to the partner whose verified address matches it | Wallos's first visit (section 4, step 3) |
-| A mail provider for Monica (its submission server, a user, an app password and a From address it lets you send as), or none yet | reminders and invitations. With `log` they go to the log | `MONICA_MAIL_*` (section 4, step 6) |
+| A mail provider for Nametag (its submission server, a user, an app password and a From address it lets you send as), or none yet | its reminders, birthdays and weekly digest. Without one, each waits unsent | `NAMETAG_MAIL_*` (section 8, step 4) |
 | Which of you is A, and each of your names | `HOUSEHOLD_SPLIT` is A's share. The names go into notes and into `IOU <name>` | `HOUSEHOLD_A_NAME`, `HOUSEHOLD_B_NAME` (docs/06-household.md, section 3) |
 | A's percentage of every shared purchase | rule S and the job split every shared purchase by it | `HOUSEHOLD_SPLIT` |
 | The `Shared` categories, agreed between you | a purchase in one is shared, and a share finds its category in the other budget by name. The shipped list is a proposal | `config/static/household/categories.txt`, before `make household` |
@@ -62,39 +61,36 @@ that make the account, or work as it, ask for root themselves.
 
 Install the gateway's side first. This stack cannot start without it: each
 app that signs in through Authentik refuses to start without its client's
-secret, which the gateway's `.env` holds, and `make validate` fails until
-Actual's, Ghostfolio's, Wallos's and linkding's are in `.env` here, and
-Nametag's too while its profile `circle` is on. On the Pi:
+secret, and the two sides derive each secret from one seed, which the
+gateway makes. On the Pi:
 
 - **Its `.env`** holds `VM_PERSONAL_HOST=192.168.0.23`, the same value as
   here, which the gateway ships empty. While it is, the gateway routes
   nothing here and watches none of it, so set it, then `make reload` there
   (the gateway's docs/08-proxmox.md, section 13). It also holds
-  `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here
-  (`people,gym,circle` as both ship). It holds the clients' secrets too:
-  `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`,
-  `WALLOS_OIDC_CLIENT_SECRET`, `LINKDING_OIDC_CLIENT_SECRET` and
-  `NAMETAG_OIDC_CLIENT_SECRET`. A fresh gateway's setup generates the five
-  when it first makes its `.env`, and never after. On a gateway already
-  running, add the first four lines yourself, each the output of its own
-  `openssl rand -hex 32`, then `make reload` there, which gives each to its
-  client. Nametag's is made by `make nametag` there instead (section 8). The
+  `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`gym,circle` as
+  both ship), and `PERSONAL_SSO_SEED`, the seed of every client's secret
+  here. Its `make reload` makes the seed where its `.env` holds none,
+  derives each empty `<APP>_OIDC_CLIENT_SECRET` from it and gives each to
+  its client, and keeps a secret already set. Read the seed for section 3 in
+  the gateway's checkout: `sed -n 's/^PERSONAL_SSO_SEED=//p' .env`. The
   router reserves `VM_PERSONAL_HOST` outside its DHCP pool (the gateway's
   docs/05-router.md, section 1).
 - **Its routes** to this VM are in
   `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
-  `chain-personal`: `budget`, `wealth`, `subs`, `links`, `people`, `gym`,
-  `inbox` and `circle` under `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite
-  already sends every name to the Pi. A route whose service is not running
-  answers 502. `DOMAIN` is the gateway's private zone: none of these names
-  resolve off the LAN or the tunnel, and none is published. From outside the
-  house, connect WireGuard first.
-- **Its blueprints** declare everything Authentik needs: the group `personal`,
-  a forward-auth application per route bound to it alone, and the OpenID
-  clients, `actual`, `ghostfolio`, `wallos`, `linkding` and, while the
-  gateway's `.env` holds its secret, `nametag`, each bound to it alone, with
-  the scope mappings `Personal email` and `Wallos household account`. Nothing
-  is created in Authentik by hand but who is in the group.
+  `chain-personal`: `budget`, `wealth`, `subs`, `links`, `gym`, `inbox` and
+  `circle` under `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite already sends
+  every name to the Pi. A route whose service is not running answers 502.
+  `DOMAIN` is the gateway's private zone: none of these names resolve off
+  the LAN or the tunnel, and none is published. From outside the house,
+  connect WireGuard first.
+- **Its blueprints** declare everything Authentik needs: the group
+  `personal`, a forward-auth application per route bound to it alone, and
+  the OpenID clients, `actual`, `ghostfolio`, `wallos`, `linkding` and,
+  while the gateway's `.env` holds their secrets, `nametag` and `opengym`,
+  each bound to it alone, with the scope mappings `Personal email`,
+  `Wallos household account` and `openGym household`. Nothing is created in
+  Authentik by hand but who is in the group.
 - **The couple are added to `personal` by hand.** Invite each partner with
   the gateway's `make invite FOR=<name>`, as anyone else: the link makes an
   Authentik account with a password and a second factor, in
@@ -110,11 +106,10 @@ Nametag's too while its profile `circle` is on. On the Pi:
   address but does not require one: each partner fills theirs in there, or
   you add it to their account under **Directory > Users**. Once each address
   is known to be theirs, set `email_verified: true` in that account's
-  attributes, there too. The clients' `Personal email`
-  scope passes that attribute on, where Authentik's own sends `false` for
-  everyone. Wallos links its account by a verified address alone, linkding
-  finds an account by address, and Nametag refuses a sign-in without one, so
-  each partner needs one.
+  attributes, there too. The clients' `Personal email` scope passes that
+  attribute on, where Authentik's own sends `false` for everyone. linkding
+  finds an account by address, and Nametag refuses a sign-in without a
+  verified one, so each partner needs one.
 - **The household job's account**, `actual-bot`, is made in Actual by
   `make household`, never in Authentik, where the gateway keeps its name by
   an account no one can sign in as. docs/06-household.md, section 3,
@@ -149,20 +144,17 @@ days old, as the gateway's dashboard does (docs/05-operations.md).
 $EDITOR .env
 ```
 
-Fill in the addresses, `DOMAIN`, the paths, `COMPOSE_PROFILES`,
-`MONICA_MAIL_FROM_ADDRESS`, `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md,
-section 3) and `ADMIN_SSH_KEYS`, your public key as your `.pub` file holds
-it, Ed25519, ECDSA or RSA of 3072 bits or more, which the `host` step adds
-to your `authorized_keys` before it holds SSH to the estate's policy, keys
-alone among it (the gateway's docs/03-security.md, SSH on every host), and
-copy the gateway's secrets: its
-`ACTUAL_OIDC_CLIENT_SECRET` into `ACTUAL_SSO_CLIENT_SECRET`, and so on for
-`GHOSTFOLIO_`, `WALLOS_`, `LINKDING_` and, with `circle` in
-`COMPOSE_PROFILES`, `NAMETAG_`. The `<APP>_SSO_CLIENT_ID` values ship filled
-and must stay as they are. Leave the other secrets empty:
-the `env` step generates each one. Leave the `HOUSEHOLD_*` values empty for
-now (section 5). Monica's mail can stay `log` until you have a server for it
-(step 6 below).
+Fill in the addresses, `DOMAIN`, `CURRENCY`, the paths, `COMPOSE_PROFILES`,
+`BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) and `ADMIN_SSH_KEYS`,
+your public key as your `.pub` file holds it, Ed25519, ECDSA or RSA of 3072
+bits or more, which the `host` step adds to your `authorized_keys` before it
+holds SSH to the estate's policy, keys alone among it (the gateway's
+docs/03-security.md, SSH on every host). Copy the gateway's
+`PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the `env` step to
+ask for it on the terminal, without echo. The `<APP>_SSO_CLIENT_ID` values
+ship filled and must stay as they are. Leave the other secrets empty: the
+`env` step generates each one, and derives each client's secret from
+`SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for now (section 5).
 
 ```bash
 make setup
@@ -172,32 +164,32 @@ make setup
 |---|---|---|
 | `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
-| `env` | you | generates every empty secret. Never one bound to a database that already holds data, which it asks root to look for |
+| `env` | you | generates every empty secret, never one bound to a database that already holds data, which it asks root to look for. Derives each client's empty secret from `SSO_SEED`, which it asks for on a terminal while it is empty too |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the eight networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the seven networks in its Podman, removing a retired one that no container holds. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
-| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it removes a retired network, makes Wallos's one account (`scripts/wallos.sh`) and sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
-| `schedule` | root | the backup, drill and smoke timers. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, the household mirror's with `HOUSEHOLD_MIRROR=true`, and Nametag's daily calls with `circle` on |
+| `schedule` | root | the backup, drill and smoke timers, and Ghostfolio's every five minutes. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, the household mirror's with `HOUSEHOLD_MIRROR=true`, and Nametag's daily calls with `circle` on |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
 | `smoke` | root | proves the result |
 
-At the `firewall` step, open a second SSH session before typing `keep`: if the
-new session cannot connect, let the 120 seconds run out and the previous table
-comes back. A step that fails names the command that resumes from it.
+At the `firewall` step, open a second SSH session before typing `keep`: if
+the new session cannot connect, let the 120 seconds run out and the previous
+table comes back. A step that fails names the command that resumes from it.
 
 The `stack` step starts Actual, which asks Authentik for its discovery
-document at its first start: the gateway must be up and `auth.${DOMAIN}` must
-answer by then, or Actual starts without a sign-in method (step 1 below).
+document at its first start: the gateway must be up and `auth.${DOMAIN}`
+must answer by then, or Actual starts without a sign-in method (step 1
+below).
 
-The first `make setup` ends with the smoke test failing what only the first
-run, below, can fix: Wallos's and Monica's first accounts, and Ghostfolio's
-sign-up. Its Proxmox block fails too until Proxmox's firewall around the VM
-is written (docs/01-proxmox.md, section 6), which `make proxmox-firewall`
-can print from now on. With `BACKUP_OFFBOX_REMOTE` set, it fails until an
-archive has gone off the VM, as the first night's push or
-`make backup-push` sends one (docs/05-operations.md, Backups). Work through
-section 4, then `sudo make smoke`.
+The first `make setup` ends with the smoke test's Proxmox block failing
+until Proxmox's firewall around the VM is written (docs/01-proxmox.md,
+section 6), which `make proxmox-firewall` can print from now on. With
+`BACKUP_OFFBOX_REMOTE` set, it fails until an archive has gone off the VM,
+as the first night's push or `make backup-push` sends one
+(docs/05-operations.md, Backups). Work through section 4, then
+`sudo make smoke`.
 
 ## 4. First run, app by app
 
@@ -207,15 +199,15 @@ Authentik session, which admits the group `personal` alone, then for the
 app's own sign-in. Each partner signs in through Authentik as themselves.
 
 1. **Actual** at `https://budget.${DOMAIN}`. The first account to sign in
-   owns the server, its administrator, so the partner meant to own it signs in
-   first, at once, through Authentik, the only sign-in Actual offers. Actual
-   makes the account at that sign-in. The other partner then signs in the same
-   way and is made an ordinary user, as is anyone else Authentik admits
-   (`ACTUAL_USER_CREATION_MODE=login`). Each makes their own budget. To share
-   a budget, its owner opens it and adds the other under **User Access
-   Management**. The household ledger keeps two private budgets and shares
-   neither (step 8). The owner can open every budget on the server, the
-   other partner's included. For privacy between the two of you, neither
+   owns the server, its administrator, so the partner meant to own it signs
+   in first, at once, through Authentik, the only sign-in Actual offers.
+   Actual makes the account at that sign-in. The other partner then signs in
+   the same way and is made an ordinary user, as is anyone else Authentik
+   admits (`ACTUAL_USER_CREATION_MODE=login`). Each makes their own budget.
+   To share a budget, its owner opens it and adds the other under **User
+   Access Management**. The household ledger keeps two private budgets and
+   shares neither (step 6). The owner can open every budget on the server,
+   the other partner's included. For privacy between the two of you, neither
    need own it: an Authentik account made for the purpose, in `personal`,
    signs in first, in a private window, before either partner. Then it is
    removed from `personal` and deactivated, and both of you are ordinary
@@ -247,31 +239,27 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    above, and import them as their owners. That export and import has not
    been run.
 2. **Ghostfolio** at `https://wealth.${DOMAIN}`, signing in through
-   Authentik, its only sign-in offered. The first account is Ghostfolio's
-   administrator: the partner meant to be signs in first. To count in
-   Australian dollars, the administrator adds `AUD` under **Admin Control >
-   Market Data** (`+`, then **Add Currency**). Each partner then sets **My
-   Ghostfolio > Settings > Base Currency** to AUD. Each new account starts
-   with one account of its own in US dollars, to rename and move to AUD.
-   Once both partners have signed in, the administrator switches **User
-   Signup** off under **Admin Control > Settings**: until then anyone who
-   passes forward auth can make an account without Authentik, and
-   `make smoke` fails it open. That switch also stops new accounts through
-   Authentik. Make no security token in an account's settings: the token
-   sign-in is hidden (not removed) and takes one on the VM. The gateway
-   refuses its route, and `make smoke` fails a token all the same.
-3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of you.
-   Before it exists, Wallos sends its first visitor to register it: register
-   with the e-mail address of the partner whose Authentik account has
-   `email_verified: true`, any username and a long password, which is never
-   used again, since Wallos refuses a posted password from then on. Then that
-   partner signs in with Authentik: Wallos finds no account by the
-   household's claim, links the claim to the account whose verified address
-   matches, and signs them in. The other partner signs in with Authentik
-   next and lands in the same account by the same claim. Wallos makes no
-   account at a sign-in (`OIDC_AUTO_CREATE_USER=false`), so anyone else
-   Authentik admitted would be refused. Never switch on **Disable Login** in
-   its admin page: it signs every visitor in as that account, and
+   Authentik, its only sign-in offered, which makes each partner's account
+   at their first sign-in. The first account is Ghostfolio's administrator:
+   the partner meant to be signs in first. The `stack` step has already
+   added `CURRENCY` to the currencies Ghostfolio follows, and within five
+   minutes of each first sign-in `personal-wealth.timer` makes `CURRENCY`
+   that account's base currency, and its first account's, which Ghostfolio
+   makes in US dollars, while that one is still empty. Leave **User Signup**
+   on under **Admin Control > Settings**: off, a first sign-in through
+   Authentik makes no account, and the timer turns it back on. The gateway
+   refuses the anonymous sign-up, the sign-in by security token and the
+   routes that issue one, so Authentik is the one way to an account, and
+   `make smoke` fails a token found all the same.
+3. **Wallos** at `https://subs.${DOMAIN}`. One account serves the two of
+   you, which the `stack` step made in `CURRENCY` before anyone could reach
+   Wallos, keyed to the claim the gateway's client gives you both,
+   `wallos_account: household`. Each partner signs in with Authentik and
+   lands in it. Its password is random and kept nowhere, since Wallos
+   refuses a posted password while Authentik is its only sign-in. Wallos
+   makes no account at a sign-in (`OIDC_AUTO_CREATE_USER=false`), so anyone
+   else Authentik admitted would be refused. Never switch on **Disable
+   Login** in its admin page: it signs every visitor in as that account, and
    `make smoke` fails it.
 4. **linkding** at `https://links.${DOMAIN}`, signing in through Authentik,
    the form being hidden. Each partner's account is made at their first
@@ -292,65 +280,34 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    linkding's browser extension and phone apps send an API token, which
    forward auth refuses (the gateway's docs/decisions.md). The bookmarklet,
    a page of its own, works.
-5. **Monica** (`people`) at `https://people.${DOMAIN}`. Register at once: the
-   first account can always register, whatever `APP_DISABLE_SIGNUP` says, and
-   after it `/register` answers 403, which `make smoke` checks. Then
-   **Settings > Security**: turn on two-factor authentication, and add a
-   security key if you have one. Monica's own sign-in comes after Authentik's,
-   and its second factor is its own. To bring the other partner into the same
-   account, invite them by email from **Settings > Users**. Their link goes by
-   mail. With `MONICA_MAIL_MAILER=log` the mail is in
-   `../tools/stack.sh . logs monica` instead, wrapped quoted-printable, so read the
-   key from the database:
+5. **openGym** (`gym`) at `https://gym.${DOMAIN}`, each of you on your own
+   phone or computer, signing in through Authentik, the one way in it
+   offers. openGym makes each partner's profile at their first sign-in,
+   keyed on their Authentik account, for members of `personal` alone, and
+   refuses a passkey or a password sign-up. Nobody administers it unless
+   `OPENGYM_ADMIN_UIDS` names their account ID, from **Settings > Account**,
+   and an administrator alone may also sign in by passkey, bound to
+   `gym.${DOMAIN}` and working there alone. Leave its notifications off: its
+   server reaches Authentik and nothing else outside the VM, so neither the
+   rest timer's alert nor the workout-day reminder can arrive. An
+   administrator's device that loses its passkey is given a recovery code on
+   the VM (docs/05-operations.md).
 
-   ```bash
-   ../tools/stack.sh . exec monica-db sh -c \
-     'MYSQL_PWD="$MARIADB_PASSWORD" mariadb -N -u monica monica -e "SELECT email, invitation_key FROM invitations"'
-   ```
-
-   The link is `https://people.${DOMAIN}/invitations/accept/<key>`. The
-   mailed one adds an expiry and a signature, which Monica 4.1.2 never
-   checks (`routes/web.php`, `InvitationController::show`): the key alone
-   opens it until it is used, run so here. The partner opens it, fills in
-   their own name, address and password, and the inviter's address as the
-   check Monica asks for. They are then a second user of the same account,
-   and each turns on their own second factor.
-6. **Monica's mail.** With `log`, reminders and invitations go to the log
-   and the dashboard alone. To send them, set `MONICA_MAIL_MAILER=smtp` in
-   `.env`, with `MONICA_MAIL_HOST` as your provider's submission server by
-   name. Keep `MONICA_MAIL_PORT=465` with `MONICA_MAIL_ENCRYPTION=ssl`, as
-   `.env.example` ships them. Add `MONICA_MAIL_USERNAME`,
-   `MONICA_MAIL_PASSWORD` and a `MONICA_MAIL_FROM_ADDRESS` the server will
-   send as. Then `make reload`. On 465 Monica speaks TLS from the first byte
-   and checks the server's certificate before it sends its password. Use 587
-   with `tls` only for a provider that has no 465: there Monica's mailer
-   uses STARTTLS when the server offers it and cannot insist on it, so where
-   the offer is missing, or stripped by anyone on the way, the password and
-   every mail go in clear. A test server that offered none received both
-   (docs/decisions.md), and `make validate` notes 587 on every run. The
-   firewall lets Monica's two containers reach 465 and 587 on the internet
-   and nowhere else, so `make validate` refuses another port, or a private
-   address written as the host. It does not resolve a name, since the VM's
-   resolver may answer otherwise than the containers'. `make smoke` then
-   opens the server from both, and fails one the firewall drops, a name that
-   resolves to an address at home among them.
-7. **openGym** (`gym`) at `https://gym.${DOMAIN}`, each of you on your own
-   phone or computer. Make your profile, and its passkey when asked: the
-   passkey is bound to `gym.${DOMAIN}` and works there alone. It stays with
-   the device, or with the password manager that syncs it. Once both
-   profiles exist, set `OPENGYM_INVITE_ONLY=1` in `.env` and `make reload`:
-   a new profile then needs an invite code, which only an admin makes, and
-   nobody is one unless `OPENGYM_ADMIN_UIDS` names them. `make smoke` fails
-   until it is on. Leave its notifications off: its server reaches nothing
-   outside the VM, so neither the rest timer's alert nor the workout-day
-   reminder can arrive. A device that loses its passkey is given a recovery
-   code on the VM (docs/05-operations.md).
-8. **The household ledger**, once both partners have their budgets in
+   A profile made by passkey before 2026-12-04 is linked to its owner's
+   Authentik account once, before that partner first signs in through
+   Authentik: name its account ID in `OPENGYM_ADMIN_UIDS` and `make reload`,
+   sign in by its passkey, then **Settings > Account > Link Authentik**,
+   which asks for the passkey again and then for Authentik. Then take the ID
+   out of `OPENGYM_ADMIN_UIDS`, unless that partner is to administer
+   openGym, and `make reload`. A first sign-in through Authentik before that
+   link makes a new, empty profile, and the earlier one can no longer be
+   linked to it.
+6. **The household ledger**, once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the
    `HOUSEHOLD_*` values and converges both budgets (section 5 below).
-9. **Nametag** (`circle`) at `https://circle.${DOMAIN}`, each of you
-   signing in through Authentik: section 8, step 3.
+7. **Nametag** (`circle`) at `https://circle.${DOMAIN}`, each of you signing
+   in through Authentik: section 8, step 3.
 
 Then `sudo make smoke`, and from a LAN machine that is not the Pi, the one
 check the VM cannot make of itself (docs/04-security.md):
@@ -509,12 +466,13 @@ Nametag keeps the people in your lives: who each is, how they know one
 another, the groups they belong to and the dates worth remembering, with a
 reminder by mail before each. It is optional, under the profile `circle`,
 which `.env.example` ships on, with its Postgres beside it on a network of
-its own that reaches nothing. Each partner signs in through Authentik by
-the gateway's OpenID client `nametag`, to an account of their own, keyed on
+its own that reaches nothing. Each partner signs in through Authentik by the
+gateway's OpenID client `nametag`, to an account of their own, keyed on
 their address: each of you keeps your own people, and neither sees the
 other's. Its password sign-in, sign-up and reset are off, so Authentik is
 the only way in, and its geocoding is off, so no address leaves for
-OpenStreetMap.
+OpenStreetMap. It holds the contacts Monica held until 2026-12-04: an
+install that ran Monica moves them first (Moving from Monica, below).
 
 1. **The gateway's client**, on the Pi:
 
@@ -522,12 +480,10 @@ OpenStreetMap.
    make nametag
    ```
 
-   It makes `NAMETAG_OIDC_CLIENT_SECRET` where the gateway's `.env` holds
-   none, adds `circle` to `PERSONAL_PROFILES`, and runs `make reload` there,
-   which puts the client into Authentik and Nametag's monitor into Uptime
-   Kuma. A gateway installed since Nametag holds the secret already, and
-   this adds only what is missing. It prints how to read the secret for
-   step 2.
+   It adds `circle` to `PERSONAL_PROFILES` and runs `make reload` there,
+   whose `sso` step derives `NAMETAG_OIDC_CLIENT_SECRET` from
+   `PERSONAL_SSO_SEED` where the gateway's `.env` holds none, and which puts
+   the client into Authentik and Nametag's monitor into Uptime Kuma.
 
 2. **Turn it on**, on the VM:
 
@@ -535,12 +491,11 @@ OpenStreetMap.
    make circle
    ```
 
-   It asks for `NAMETAG_SSO_CLIENT_SECRET`, without echo, if `.env` lacks
-   it, adds `circle` to `COMPOSE_PROFILES` and runs `make reload`: its three
-   secrets are generated, its trees made, its two containers started, the
-   app once its migrations have applied, and its daily timer installed. An
-   install with `circle` in `COMPOSE_PROFILES` from the start needs only the
-   secret in `.env` (section 3).
+   It adds `circle` to `COMPOSE_PROFILES` and runs `make reload`: its
+   sign-in secret is derived from `SSO_SEED`, its three others generated,
+   its trees made, its two containers started, the app once its migrations
+   have applied, and its daily timer installed. An install with `circle` in
+   `COMPOSE_PROFILES` from the start needs nothing more (section 3).
 
 3. **Sign in**, each of you, at `https://circle.${DOMAIN}`: Authentik first,
    as `personal`, then **Sign in with Authentik** on Nametag's page, which
@@ -555,12 +510,12 @@ OpenStreetMap.
    `NAMETAG_MAIL_PORT=465` with `NAMETAG_MAIL_SECURE=true`, or `587` with
    `false`, `NAMETAG_MAIL_USERNAME`, `NAMETAG_MAIL_PASSWORD` and a
    `NAMETAG_MAIL_FROM_ADDRESS` the server will send as, then `make reload`.
-   Monica's server and account will do. Until the host is set nothing is
-   sent, and each reminder waits, unsent and not lost, for the first daily
-   run after it is. On 587 Nametag insists on STARTTLS, refusing a server
-   that offers none, so the password never goes in clear. The firewall lets
-   Nametag reach 465 and 587 on the internet and nowhere else, as it does
-   Monica, and `make validate` refuses another port or a private address.
+   Until the host is set nothing is sent, and each reminder waits, unsent
+   and not lost, for the first daily run after it is. On 587 Nametag insists
+   on STARTTLS, refusing a server that offers none, so the password never
+   goes in clear. The firewall lets Nametag reach 465 and 587 on the
+   internet and nowhere else, and `make validate` refuses another port or a
+   private address.
 
 `personal-circle.timer`, daily at 07:45 in `TZ`, makes Nametag's two
 scheduled calls from inside its container: the reminders, then the purge of
@@ -573,3 +528,46 @@ it back as it was. Then `make nametag OFF=1` on the Pi, which stops Uptime
 Kuma watching it and keeps the client. Its phone apps' sign-in is refused at
 the gateway, and its CardDAV sync, which it always offers, reaches no
 server: the firewall drops it (docs/03-services.md).
+
+### Moving from Monica
+
+Monica held the people in your lives until 2026-12-04, when it was retired
+for Nametag (docs/decisions.md, "Nametag replaces Monica"). Its stack file
+is gone, so the reload after a `git pull` that brings the retirement would
+remove its containers while `people` is still in `COMPOSE_PROFILES`.
+`make validate` refuses `people` for that reason, so nothing is lost by
+accident. Move each account's contacts first, while Monica still runs:
+
+1. **Export**, on the VM, before anything else:
+
+   ```bash
+   sudo make people-export
+   ```
+
+   It writes every contact of each Monica account as vCard 4.0 files, each
+   photo inside and each file under the 2 MB Nametag's import takes at once,
+   into `~/monica-export`, made at 0700 and yours, each file 0600. It prints
+   how many people it wrote and into which files, and names each contact it
+   could not export.
+
+2. **Import**: copy the files to a computer with a browser, with `scp` from
+   the VM, sign in to Nametag, then **Settings > Account > Import Data**,
+   one file at a time. Monica's account was the couple's, and each Nametag
+   account is one partner's own, so whoever is to keep those people imports
+   them, or each of you does. Compare the count Nametag shows with the one
+   the export printed.
+
+3. **Retire it**: take `people` out of `COMPOSE_PROFILES` here and out of
+   the gateway's `PERSONAL_PROFILES`, then `make reload` on both. Here it
+   stops Monica's containers and removes them and its network, and the
+   gateway removes its application, provider and route.
+
+4. **Remove its data** once the import is checked, which nothing does for
+   you: `CONFIG_ROOT/monica` and `CONFIG_ROOT/monica-db` on the VM, and
+   `~/monica-export` and its copies with them. Until then each night's
+   archive holds both trees as they lie, and the archives from before the
+   retirement hold Monica's dump until they age out.
+
+If the export fails, Monica's data is still on disk: `git checkout` the
+commit before its retirement, put `people` back in `COMPOSE_PROFILES`,
+`make up`, then export again.

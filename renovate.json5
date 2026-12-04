@@ -225,19 +225,9 @@
       versioning: "regex:^softcover-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
     },
     {
-      description: "Held at 12.3, the long-term line, as 13 is a rolling release.",
-      matchPackageNames: ["docker.io/library/mariadb"],
-      allowedVersions: "/^12\\.3\\./",
-    },
-    {
       description: "Held at Node 26, the LTS line the household job is built and tested on.",
       matchPackageNames: ["docker.io/library/node"],
       allowedVersions: "/^26\\./",
-    },
-    {
-      description: "Held at 4: Docker Hub's 5.0 is the 5.0.0 beta upstream abandoned, sign-up bypass and all.",
-      matchPackageNames: ["docker.io/library/monica"],
-      allowedVersions: "/^4\\./",
     },
   ],
 }

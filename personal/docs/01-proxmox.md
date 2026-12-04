@@ -117,9 +117,10 @@ is on the one disk.
 
 `BACKUP_AGE_RECIPIENT` is required either way: an archive holds the budgets,
 the portfolio and the address book, and `.env` inside it holds the single
-sign-on secrets and the keys that open Monica's and Ghostfolio's data, so
-`.env` goes in only encrypted to it, and `make validate` fails while it is
-empty. Make the key away from this VM and keep its private half there:
+sign-on seed and secrets and the keys that open Ghostfolio's and Inbox
+Zero's data, so `.env` goes in only encrypted to it, and `make validate`
+fails while it is empty. Make the key away from this VM and keep its private
+half there:
 
 ```bash
 age-keygen -o ~/.age/personal.key     # on your own machine, printing the public key, age1...

@@ -7,7 +7,8 @@ x-hardening: &hardening
 services:
   # openGym's server: each profile, its passkeys, its workouts and body weight,
   # as JSON files in /data. Its web container alone reaches it, on
-  # personal_gym, and it reaches nothing: the pushes it would send for its rest
+  # personal_gym, and it reaches Authentik alone, on the Pi's 443 from its
+  # fixed address on personal_ingress: the pushes it would send for its rest
   # timer and workout-day reminders fail on the server, which logs each one.
   opengym-api:
     <<: *hardening
@@ -38,10 +39,31 @@ services:
       # Profiles live on the server, where the backup reaches them. A guest's
       # stay in one browser.
       ALLOW_GUEST: "0"
-      # Even the first profile needs a code while this is on, and only an
-      # admin makes one, so it goes on once both of you have a profile
-      # (docs/02-install.md). make smoke fails while it is off.
-      INVITE_ONLY: ${OPENGYM_INVITE_ONLY:?OPENGYM_INVITE_ONLY must be set in .env}
+      # Sign-in through Authentik, by the gateway's client, the one way in.
+      # OIDC_ONLY refuses a passkey or a password sign-up, and a passkey
+      # sign-in to any profile but an admin's. INVITE_ONLY makes every other
+      # sign-up need a code, which only an admin makes, while a sign-in
+      # through Authentik makes a profile for whom the claim below places in
+      # personal, invite or not (api/oidc at 1.4.6). The gateway's scope
+      # opengym sends that claim, counting inherited groups, which
+      # upstream's groups claim does not.
+      OIDC_ISSUER: https://auth.${DOMAIN}/application/o/opengym/
+      # Named rather than made from ORIGIN, so it is exactly the address the
+      # gateway's client allows, which its validate.sh compares.
+      OIDC_REDIRECT_URI: https://gym.${DOMAIN}/api/oidc/callback
+      # Read whole whatever the profiles, so empty while gym is off. With it
+      # on, validate.sh requires both.
+      OIDC_CLIENT_ID: ${OPENGYM_SSO_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OPENGYM_SSO_CLIENT_SECRET:-}
+      OIDC_SCOPES: openid profile email opengym
+      OIDC_GROUPS_CLAIM: opengym_groups
+      OIDC_ALLOWED_GROUPS: personal
+      OIDC_LABEL: Authentik
+      OIDC_ONLY: "1"
+      INVITE_ONLY: "1"
+      # Off, as by default: on, a first sign-in would take over the profile
+      # whose address matches, which a passkey sign-up chose unverified.
+      OIDC_EMAIL_LINKING: "0"
       # Whom the admin dashboard admits: invite codes, accounts disabled, and
       # each profile's counts, storage and roles. Empty, nobody. The first
       # profile is made admin by nothing (FIRST_USER_ADMIN is off).
@@ -57,7 +79,7 @@ services:
       TRUST_PROXY: "1"
       # New at 1.4.5, and on unless set: scoped tokens a member makes in
       # Settings, each a bearer key to their workouts that outlives the
-      # session and the passkey that made it. Off, the routes answer 404.
+      # session that made it, and Authentik's. Off, the routes answer 404.
       API_TOKENS: "0"
       # Off by default, and written down for the same reason as Ghostfolio's:
       # on, openGym serves OAuth sign-in and discovery for an AI assistant's
@@ -67,8 +89,16 @@ services:
       TRAINERS: "0"
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
-    # Fixed, where the web container's extra_hosts finds it.
+    # Pinned rather than resolved, so the token exchange goes to the Pi
+    # whatever answers DNS, as every other client of Authentik here does.
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
     networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # single sign-on can never fall to another container.
+      ingress:
+        ipv4_address: 172.29.2.17
+      # Fixed, where the web container's extra_hosts finds it.
       gym:
         ipv4_address: 172.29.6.10
     healthcheck:

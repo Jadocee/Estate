@@ -649,13 +649,14 @@ stack_account_prepare() {
 # own, with STACK_DNS_OPTIONS' resolver options, each a comma-separated list.
 # And in each container's own network namespace, any account may bind a port
 # below 1024, as Docker allowed and the stacks were written for: Podman leaves
-# 1024, and Monica's Apache, as 33, could not bind 80. ping_group_range is
-# Podman's own, which a list here replaces: Docker's wider range is refused
-# in a rootless namespace. A container on the host's network is given
-# neither, and the host keeps its own (observed on Podman 5.4.2). Nor does a
-# container take the proxy variables of whoever runs podman, as Podman's
-# default copies them and Docker never did: a Dozzle run from a shell with
-# HTTPS_PROXY set dialled that proxy for its agent, not the agent (observed).
+# 1024, and a web server an image runs as an account of its own could not
+# bind 80. ping_group_range is Podman's own, which a list here replaces:
+# Docker's wider range is refused in a rootless namespace. A container on
+# the host's network is given neither, and the host keeps its own (observed
+# on Podman 5.4.2). Nor does a container take the proxy variables of
+# whoever runs podman, as Podman's default copies them and Docker never did:
+# a Dozzle run from a shell with HTTPS_PROXY set dialled that proxy for its
+# agent, not the agent (observed).
 stack_containers_conf() {
   local servers options
   toml_list() {

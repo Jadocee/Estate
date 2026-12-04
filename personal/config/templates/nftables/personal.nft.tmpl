@@ -91,6 +91,6 @@ table inet personal {
     oifname "${LAN_IF}" ip daddr @pi tcp dport 443 accept comment "Authentik through Traefik, for the apps' single sign-on"
     meta nfproto ipv6 counter drop comment "the account has no IPv6"
     ip daddr @private counter drop comment "the account's egress is the internet and never home"
-    counter accept comment "the internet, as direct's egress and Monica's mail need it"
+    counter accept comment "the internet, as direct's egress and Nametag's mail need it"
   }
 }

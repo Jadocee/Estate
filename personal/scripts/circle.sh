@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Nametag, under the profile circle (docs/02-install.md, section 8). The one
-# value it needs from you is the gateway's client secret: setup.sh generates
-# the rest once the profile is on, and nothing of it is generated, pulled or
-# started while it is off.
+# Nametag, under the profile circle (docs/02-install.md, section 8). It asks
+# for nothing of its own: setup.sh generates its secrets once the profile is
+# on, and derives its sign-in secret from SSO_SEED, as the gateway derives
+# its client's from the same seed (../tools/sso-secret.py). Nothing of it is
+# generated, pulled or started while it is off.
 #
-#   scripts/circle.sh           turn it on: ask for the client secret if .env
-#                               lacks it, add the profile circle, then make
-#                               reload
+#   scripts/circle.sh           turn it on: add the profile circle, then make
+#                               reload, which asks for SSO_SEED on a
+#                               terminal if .env lacks both it and the secret
 #   scripts/circle.sh --off     turn it off: its containers stop and go, and
 #                               its database, photos and values in .env stay
-#   scripts/circle.sh --status  say whether it is on, and what .env lacks
+#   scripts/circle.sh --status  say whether it is on, and whether .env holds
+#                               its sign-in secret or the seed it comes from
 #   scripts/circle.sh --run     as root, from personal-circle.timer: make its
 #                               two daily calls inside its container, the
 #                               reminders, then the purge of what has been in
 #                               its trash for 30 days
 #
-# The secret is asked for on the terminal without echo, and reaches .env
-# through the environment, never an argument (lib.sh, env_put). The calls
-# present CRON_SECRET from the container's own environment, so it reaches no
-# command line and no other process.
+# The calls present CRON_SECRET from the container's own environment, so it
+# reaches no command line and no other process.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +36,7 @@ case "${1:-}" in
 esac
 load_env .env
 
-# The form the gateway's validate.sh holds its NAMETAG_OIDC_CLIENT_SECRET to.
+# The form the gateway gives its client secrets and the seed they come from.
 secret_ok() { [[ "$1" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; }
 
 if [[ "${mode}" == run ]]; then
@@ -92,9 +92,11 @@ fi
 if [[ "${mode}" == status ]]; then
   if profile_on circle; then echo "Nametag is on (COMPOSE_PROFILES holds circle)."; else echo "Nametag is off."; fi
   if secret_ok "${NAMETAG_SSO_CLIENT_SECRET:-}"; then
-    echo ".env holds the client secret it needs from the gateway."
+    echo ".env holds its sign-in secret, NAMETAG_SSO_CLIENT_SECRET."
+  elif secret_ok "${SSO_SEED:-}"; then
+    echo ".env holds SSO_SEED, from which make reload derives its sign-in secret."
   else
-    echo ".env lacks NAMETAG_SSO_CLIENT_SECRET, the gateway's NAMETAG_OIDC_CLIENT_SECRET."
+    echo ".env lacks SSO_SEED, the gateway's PERSONAL_SSO_SEED: make reload asks for it on a terminal."
   fi
   exit 0
 fi
@@ -116,29 +118,18 @@ fi
 if [[ "${NAMETAG_SSO_CLIENT_ID:-}" != nametag ]]; then
   env_put .env NAMETAG_SSO_CLIENT_ID nametag
 fi
-if ! secret_ok "${NAMETAG_SSO_CLIENT_SECRET:-}"; then
-  if [[ ! -t 0 ]]; then
-    echo "No terminal to ask on, and .env lacks NAMETAG_SSO_CLIENT_SECRET: copy the gateway's" >&2
-    echo "NAMETAG_OIDC_CLIENT_SECRET into .env under that name, or run this on a terminal." >&2
-    exit 1
-  fi
-  echo "Nametag signs in through Authentik by the gateway's client. Its secret is NAMETAG_OIDC_CLIENT_SECRET"
-  echo "in the gateway's .env: make nametag there makes one if it holds none and prints how to read it"
-  echo "(docs/02-install.md, section 8)."
-  while :; do
-    read -r -s -p "NAMETAG_SSO_CLIENT_SECRET: " value || { echo; exit 1; }
-    echo
-    secret_ok "${value}" && break
-    echo "  Not that: it is 32 or more of A-Z a-z 0-9 . _ ~ -, as the gateway makes it. Again."
-  done
-  env_put .env NAMETAG_SSO_CLIENT_SECRET "${value}"
+if ! secret_ok "${NAMETAG_SSO_CLIENT_SECRET:-}" && ! secret_ok "${SSO_SEED:-}" && [[ ! -t 0 ]]; then
+  echo "No terminal to ask on, and .env holds neither NAMETAG_SSO_CLIENT_SECRET nor SSO_SEED, from which" >&2
+  echo "make reload derives it: copy the gateway's PERSONAL_SSO_SEED into SSO_SEED, then this again." >&2
+  exit 1
 fi
 
 if ! profile_on circle; then
   env_put .env COMPOSE_PROFILES "$(profiles_with +circle)"
   echo "Added the profile circle to COMPOSE_PROFILES in .env."
 fi
-echo "Installing: its secrets are generated, its trees made, its containers started and its timer installed."
+echo "Installing: its secrets are generated or derived, its trees made, its containers started and its"
+echo "timer installed."
 ./scripts/setup.sh --reload
 echo
 echo "Then on the Pi, if not done already: make nametag, so Uptime Kuma watches it. Each of you then"

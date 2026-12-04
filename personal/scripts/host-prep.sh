@@ -69,10 +69,11 @@ fi
 # first on the VM. Re-run, this puts each one's owner and mode back.
 #
 # Below CONFIG_ROOT the walk is by file descriptor and never through a link.
-# Monica, as 33, owns its storage and can replace monica/app there with a
-# link: a chown by path would follow it, and hand 33 whatever directory it
-# names. CONFIG_ROOT itself is no container's, so it is made by path, which
-# may run through a link of the operator's.
+# A container owns its tree and can replace a directory in it with a link,
+# as linkding can as 33: a chown by path would follow it, and hand that
+# account whatever directory it names. CONFIG_ROOT itself is no
+# container's, so it is made by path, which may run through a link of the
+# operator's.
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 owned=()
 while IFS= read -r dir; do
@@ -164,6 +165,18 @@ for entry in "${PERSONAL_NETWORKS[@]}"; do
   IFS='|' read -r name subnet range internal bridge _ <<<"${entry}"
   stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
     "$(stack_route_metric "${name}" "${names[@]}")"
+done
+# A retired network, removed while no container holds it. Podman refuses one
+# that a container does, and the stack step removes it once stack up has
+# stopped them (scripts/lib.sh, PERSONAL_RETIRED_NETWORKS).
+for name in "${PERSONAL_RETIRED_NETWORKS[@]}"; do
+  pm network exists "${name}" 2>/dev/null || continue
+  if pm network rm "${name}" >/dev/null 2>&1; then
+    echo "Removed network ${name}, which no stack uses now."
+  else
+    echo "note: network ${name} is retired and a container still holds it: make reload's stack step"
+    echo "      removes it once stack up has stopped that container."
+  fi
 done
 
 # --- the operating system ----------------------------------------------------

@@ -148,8 +148,9 @@ stack were healthy:
   after a first start took 222 MB, MariaDB's 172 MB and Postgres's 49 MB of
   it.
 
-Inbox Zero's are in its entry below. Not run: under Podman. openGym and
-Nametag. On the VM.
+Monica, its scheduler and MariaDB have since left the stack
+(docs/decisions.md, "Nametag replaces Monica"). Inbox Zero's are in its
+entry below. Not run: under Podman. openGym and Nametag. On the VM.
 
 ### Each container's account and limits (2026-11-16)
 
@@ -166,7 +167,8 @@ Nametag. On the VM.
   failed with the limit taken out of `wealth.yaml`'s `x-hardening`, naming
   Ghostfolio, its Postgres and its Valkey.
 
-Not run: on this VM, or under load.
+Monica and its MariaDB have since left the stack. Not run: on this VM, or
+under load.
 
 ### Each app's sign-in, without Authentik (2026-10-09)
 
@@ -183,10 +185,6 @@ Not run: on this VM, or under load.
   the household account, and the second's, with another `sub` and address
   and the same claim, signed in to that account. A missing claim was
   refused, and so was a posted password.
-- Monica, with `Host: evil.example`, still wrote every link as
-  `https://people.<domain>`. Laravel's encrypter took 32 raw bytes and the
-  base64 of 32, and refused 31 bytes and the base64 of 16, which
-  `validate.sh` holds `MONICA_APP_KEY` to.
 
 Not run: a sign-in through Authentik itself (docs/gaps.md, item 3).
 
@@ -231,21 +229,76 @@ On this VM.
   3.102.0 over its database: healthy in 6 and 7 seconds, its 133 migrations
   the same. With MCP off, `/mcp`, both OAuth discovery documents and the
   token route new at 3.102.0 answered 404, and a made-up security token was
-  refused, 403. The check for security tokens, as `smoke.sh` runs it, found
-  none of 0 accounts.
-- The same check against 3.101.0's database, on 2026-11-30, found none of 2
+  refused, 403.
+- `scripts/wealth.sh`, unchanged but for a stand-in `lib.sh`, against
+  3.102.0 under Podman 4.9.3, as 2000:2000 with a read-only root and no
+  capability, with `CURRENCY` AUD. Ghostfolio from empty gathered rates for
+  USD and USX alone. The first run added AUD and restarted it, and a second
+  changed and printed nothing.
+- Accounts made by the anonymous sign-up, which calls the same `createUser`
+  as a first sign-in through Authentik: each had no base currency, so USD,
+  and a first account in USD, and the first was an administrator. The script
+  gave each AUD as its base currency and moved its first account to AUD. It
+  left the account of a user holding a balance of 100, a user's two
+  accounts, an account with an activity and the base currency of a user who
+  had chosen EUR. With `CURRENCY` USD, nothing moved and no currency was
+  added.
+- With sign-up switched off in the admin page, `smoke.sh`'s check, run as it
+  holds it, failed naming it, and a sign-up was refused, 403. The script
+  turned it on. Ghostfolio refused sign-ups until it read its settings
+  again, then took one 65 seconds later, 201, and the check passed. With the
+  setting absent, as on a fresh install, the script left it absent and a
+  sign-up was taken.
+- With `CURRENCY` unset, or with the database stopped, it ended 1 with one
+  message naming each.
+- `smoke.sh`'s count of accounts holding a security token, run as it holds
+  it, found 15 of 15, each made by the anonymous sign-up, which hands its
+  maker one. On 2026-11-30, against 3.101.0's database, it found none of 2
   OpenID accounts, "1 of 2" once a token was given to one and none of 2 once
   the remedy in docs/05-operations.md cleared it. With the database stopped
   it said NOT checked.
 
-Not run: a sign-in through Authentik (docs/gaps.md, item 3). On this VM.
+The run found three faults in the script, since fixed: it wrote the sign-up
+setting where none was, which Ghostfolio already reads as on, it did not say
+that Ghostfolio takes up to a minute to read the change, and with `CURRENCY`
+unset it blamed the database.
 
-### Wallos (2026-11-29)
+Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
+runs the script. On this VM.
 
-- 5.11.3 as built here from empty, then 5.13.0 over its database and logos:
-  healthy in 2 seconds each, 69 migrations then 71, the database still the
-  account's and the sign-in page with no password field. The crontab was
-  empty under 5.11.3 and held 11 jobs under 5.13.0, with `crond` running.
+### Wallos (2026-12-04)
+
+- `scripts/wallos.sh`, unchanged but for a stand-in `lib.sh`, against 5.13.0
+  as built here from `tools/wallos`, under Podman 4.9.3 with the stack's
+  settings and capabilities, as 2000, with no network: healthy in about 4
+  seconds. Before it ran, `smoke.sh`'s Wallos checks, lifted unchanged,
+  failed with no account yet. The script registered `household` in AUD and
+  keyed it to the claim, and the sign-in page and account checks then
+  passed. A second run changed nothing and printed its closing line alone.
+- The profile page, as the couple's session saw it, said the password is
+  managed by the identity provider and offered no password field. Without
+  the script's mark, as registration leaves an account, it asked for the
+  current password, which nobody holds.
+- An account registered first in a browser, in EUR: keyed and left as it
+  was, and the checks passed. A second account beside the couple's: named as
+  one no sign-in reaches, the script ending 0 while `smoke.sh` failed
+  counting two. Both keyed to the claim: it ended 1 naming both. The first
+  keyed to another claim: it ended 1 naming it, and once every key was
+  cleared with docs/05-operations.md's command, keyed it again.
+- It ended 1 without making an account, naming the fault each time, with
+  `CURRENCY` XYZ, the container stopped, Wallos's nginx stopped and its
+  database read-only to Wallos, whose registration then answered 200. With
+  `CURRENCY` unset it ended 1 naming it.
+- The run found four faults in the script, since fixed: an unanswered
+  registration was reported as a refusal, a second account passed in silence
+  while `smoke.sh` sent the reader to the script, an account keyed to
+  another claim was named vaguely, and the account it registers was not
+  marked as one whose password the identity provider manages.
+- On 2026-11-29, 5.11.3 as built here from empty, then 5.13.0 over its
+  database and logos: healthy in 2 seconds each, 69 migrations then 71, the
+  database still the account's and the sign-in page with no password field.
+  The crontab was empty under 5.11.3 and held 11 jobs under 5.13.0, with
+  `crond` running.
 - `tools/wallos` takes jsDelivr off the list of catalogue hosts Wallos lets
   past its own address checks, and its build fails on the name. The logo
   search, run by PHP's command line in the image on 2026-11-03, took every
@@ -258,33 +311,9 @@ Not run: a sign-in through Authentik (docs/gaps.md, item 3). On this VM.
 - With no IPv6, Wallos's start rewrites `listen [::]:80 ipv6only=off;` to
   `listen 80;`, read in 5.10.2 and run on 2026-10-23.
 
-Not run: with IPv6 (docs/gaps.md, item 6). A logo search from a browser
-behind the gateway.
-
-### Monica and MariaDB (2026-12-02)
-
-- The images rebuilt under their tags, MariaDB 12.3.4 for Ubuntu 24.04's
-  security updates and Monica's index changing its riscv64 image alone. The
-  previous digests from empty: the database healthy after 7 seconds and
-  Monica after 6, its 276 migrations applied, `/login` answering 200 and `/`
-  302 to `/register`, no `X-Powered-By`, a PHP file in the uploads refused,
-  403, every process `www-data` and the database 2000. The new digests over
-  that data and from empty gave the same answers, "MariaDB upgrade not
-  required" over the data.
-- MariaDB's upgrade of its system tables, on 2026-11-30: 12.2.2 from empty
-  with a row written, then 12.3.4 over its data directory. Its entrypoint
-  backed the system database up as `PUID`, ran `mariadb-upgrade` on the
-  system tables alone, kept the row and was healthy in 6 seconds.
-- `make monica-root`, on 2026-11-30: the reset, as the script runs it, over
-  a database made with one root password, once with a new one of 28
-  characters and once with one holding a quote, a backslash, a double quote
-  and a dollar sign. Each time root signed in with the new value and not the
-  old, Monica's account and row were kept, and root stayed bound to
-  `localhost`, refused over TCP. Against a directory with no database the
-  reset ended 1.
-
-Not run on this VM: the scheduler with an account signed in, or the script's
-stop and start of Monica's units.
+Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
+stand-in of 2026-10-09 covers. With IPv6 (docs/gaps.md, item 6). A logo
+search from a browser behind the gateway. On this VM.
 
 ### Valkey (2026-11-27)
 
@@ -556,7 +585,8 @@ the install of 2026-11-28 ran a backup and its drill.
   all nine services healthy, each app's data back and the owners and modes
   of all 33 archived entries as before.
 
-Not run: a restore under Podman (docs/gaps.md, item 28).
+MariaDB's dump and its checks have since left with Monica. Not run: a
+restore under Podman (docs/gaps.md, item 28).
 
 ### A file rewritten while it is archived (2026-11-30)
 
@@ -626,20 +656,18 @@ Not run: the whole set again since the move to Podman.
   planted each failed their line: the firewall widened four ways,
   Ghostfolio's database on `personal_direct`, Valkey without its password, a
   client's discovery slug removed, a password row in Actual's `auth` table
-  and an administrator's `HOUSEHOLD_TOKEN`, Ghostfolio's sign-up reopened,
-  Wallos's password sign-in back, a linkding account with a usable password,
-  a DHCP lease, the Pi's 80 answering, an archive 30 hours old with no
-  `.pushed` mark, an undeclared network, a missing or stray timer, an Actual
-  started while discovery answered 404 and a household run that failed, went
-  stale or never ran.
+  and an administrator's `HOUSEHOLD_TOKEN`, Wallos's password sign-in back,
+  a linkding account with a usable password, a DHCP lease, the Pi's 80
+  answering, an archive 30 hours old with no `.pushed` mark, an undeclared
+  network, a missing or stray timer, an Actual started while discovery
+  answered 404 and a household run that failed, went stale or never ran.
 - On 2026-11-30, the faults those runs had not driven, each check run as
   `smoke.sh` holds it: Wallos's page with no link to Authentik and a
   listener on 9000, Ghostfolio's `/api/v1/info` without `enableAuthOidc` and
-  with `enableAuthToken`, linkding's accounts unreadable, Monica's `/login`
-  answering 500 or writing a link from the request's Host and its
-  `/register` 302 or 418, Ghostfolio's database publishing 5432, its cache
-  on `personal_direct` and an engine `smoke.sh` does not know. Each failed
-  naming its fault, and each control passed.
+  with `enableAuthToken`, linkding's accounts unreadable, Ghostfolio's
+  database publishing 5432, its cache on `personal_direct` and an engine
+  `smoke.sh` does not know. Each failed naming its fault, and each control
+  passed.
 
 Not run: on this VM.
 
@@ -653,5 +681,3 @@ Not run: on this VM.
 - `validateSession`, which checks a token against Actual's own sessions and
   `users.enabled` alone, so `actual-bot` deactivated in Authentik keeps its
   token (docs/decisions.md).
-- Monica's tolerance of dropped gravatar lookups, and its mail over TLS
-  against a server, read in Symfony Mailer 6.4.7.

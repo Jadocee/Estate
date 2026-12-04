@@ -124,14 +124,12 @@ out = ["FAIL " + line for line in os.environ["FIREWALL_VALUES"].splitlines()]
 def fail(msg): out.append("FAIL " + msg)
 def note(msg): out.append("NOTE " + msg)
 
-required = """TZ DOMAIN LAN_IF VM_PERSONAL_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
-CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE MONICA_MAIL_MAILER MONICA_MAIL_FROM_ADDRESS
-OPENGYM_INVITE_ONLY BACKUP_DEST BACKUP_KEEP""".split()
+required = """TZ DOMAIN CURRENCY LAN_IF VM_PERSONAL_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
+CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE BACKUP_DEST BACKUP_KEEP""".split()
 # setup.sh generates each of these once, and never one a database already
-# holds. The stacks are read whole whatever the profiles (tools/quadlet.py),
-# so Monica's are needed while Monica is off as well.
+# holds.
 generated = """GHOSTFOLIO_DB_PASSWORD GHOSTFOLIO_REDIS_PASSWORD GHOSTFOLIO_ACCESS_TOKEN_SALT
-GHOSTFOLIO_JWT_SECRET MONICA_APP_KEY MONICA_HASH_SALT MONICA_DB_PASSWORD MONICA_DB_ROOT_PASSWORD""".split()
+GHOSTFOLIO_JWT_SECRET""".split()
 # Inbox Zero's only while its profile is on: an install of its own, of which
 # .env holds nothing until make inbox turns it on.
 if "inbox" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
@@ -230,102 +228,65 @@ for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescape
         fail(f"{k} is not 32 or more lowercase hex characters, the form setup.sh generates{why}")
 # Nametag refuses to start with a session key under 32 characters or a cron
 # secret under 16 (lib/env.ts at 0.69.0).
-for k, least in (("GHOSTFOLIO_ACCESS_TOKEN_SALT", 32), ("GHOSTFOLIO_JWT_SECRET", 32), ("MONICA_HASH_SALT", 16),
-                 ("MONICA_DB_PASSWORD", 16), ("MONICA_DB_ROOT_PASSWORD", 16), ("NAMETAG_AUTH_SECRET", 32),
+for k, least in (("GHOSTFOLIO_ACCESS_TOKEN_SALT", 32), ("GHOSTFOLIO_JWT_SECRET", 32), ("NAMETAG_AUTH_SECRET", 32),
                  ("NAMETAG_CRON_SECRET", 16)):
     if env.get(k) and len(env[k]) < least:
         fail(f"{k} is shorter than {least} characters")
-# Monica's cipher is AES-256-CBC, whose key Laravel takes as exactly 32 bytes,
-# as it stands or as base64: and their encoding. Any other length, and its
-# encrypter, which every request's cookies pass through, will not start
-# (Encrypter::supported in monica:4.1.2-apache). Its own placeholder is 32
-# characters, and the entrypoint takes it as unset.
-key = env.get("MONICA_APP_KEY", "")
-if key == "ChangeMeBy32KeyLengthOrGenerated":
-    fail("MONICA_APP_KEY still holds Monica's placeholder: empty it, and setup.sh --from env generates one")
-elif key.startswith("base64:"):
-    import base64, binascii
-    try:
-        raw = base64.b64decode(key[7:], validate=True)
-    except (binascii.Error, ValueError):
-        raw = b""
-    if len(raw) != 32:
-        fail("MONICA_APP_KEY is base64: and something other than the base64 of 32 bytes, which Laravel's AES-256-CBC refuses")
-elif key and len(key.encode()) != 32:
-    fail(f"MONICA_APP_KEY is {len(key.encode())} bytes. Laravel's AES-256-CBC takes 32, as setup.sh generates,"
-         " or base64: and the base64 of 32")
+# Wallos makes its one account in this, and Ghostfolio takes it as each
+# account's base currency: both read an ISO 4217 code, upper case, and
+# Ghostfolio quotes nothing in a currency its data provider does not list.
+currency = env.get("CURRENCY", "")
+if currency and not re.fullmatch(r"[A-Z]{3}", currency):
+    fail(f"CURRENCY is {currency!r}, not an ISO 4217 code such as AUD: three capital letters")
 
 # --- single sign-on -------------------------------------------------------------
-# Every client is the gateway's: its access.yaml fixes each ID, and its
-# setup.sh makes each secret, which is copied here. Each app refuses to start
-# without its own, so all four are required, and the gateway is installed
-# first.
+# Every client is the gateway's: its access.yaml fixes each ID, and each
+# secret is what ../tools/sso-secret.py derives from the seed the two hold,
+# the gateway's PERSONAL_SSO_SEED and SSO_SEED here, so its .env and this one
+# hold the same value and only the seed is copied. setup.sh's env step, which
+# make reload runs, fills each one that is empty. Each app refuses to start
+# without its own, so the core's four are required, Nametag's while circle is
+# on and openGym's while gym is.
+profiles = [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",") if p.strip()]
+import importlib.util
+spec = importlib.util.spec_from_file_location("sso_secret", os.path.join(os.environ["REPO"], "..", "tools", "sso-secret.py"))
+sso = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sso)
+seed = env.get("SSO_SEED", "")
+if sso.unset(seed):
+    seed = ""
+elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", seed):
+    fail("SSO_SEED is not 32 or more of A-Z a-z 0-9 . _ ~ -, which the gateway's validate.sh holds its"
+         " PERSONAL_SSO_SEED to")
 clients = {"ACTUAL": "actual", "GHOSTFOLIO": "ghostfolio", "WALLOS": "wallos", "LINKDING": "linkding"}
+if "circle" in profiles:
+    clients["NAMETAG"] = "nametag"
+if "gym" in profiles:
+    clients["OPENGYM"] = "opengym"
+assert set(clients.values()) <= set(sso.CLIENTS["personal"]), "a client here that tools/sso-secret.py does not derive"
 for app, cid in clients.items():
     if env.get(f"{app}_SSO_CLIENT_ID") != cid:
-        fail(f"{app}_SSO_CLIENT_ID is {env.get(app + '_SSO_CLIENT_ID', '')!r}, not {cid!r}, the client the gateway's access.yaml declares")
+        fail(f"{app}_SSO_CLIENT_ID is {env.get(app + '_SSO_CLIENT_ID', '')!r}, not {cid!r}, the client the gateway's"
+             " access.yaml declares")
     secret = env.get(f"{app}_SSO_CLIENT_SECRET", "")
-    if not secret:
-        fail(f"{app}_SSO_CLIENT_SECRET is empty: copy the gateway's {app}_OIDC_CLIENT_SECRET, from its .env, here")
+    if not secret and not seed:
+        fail(f"{app}_SSO_CLIENT_SECRET and SSO_SEED are both empty: copy the gateway's PERSONAL_SSO_SEED, from its"
+             " .env, into SSO_SEED here, and make reload derives the secret")
+    elif not secret:
+        note(f"{app}_SSO_CLIENT_SECRET is empty: setup.sh's env step derives it from SSO_SEED, which make reload runs")
     elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", secret):
         fail(f"{app}_SSO_CLIENT_SECRET is not 32 or more of A-Z a-z 0-9 . _ ~ -, which the gateway's validate.sh"
              f" holds its {app}_OIDC_CLIENT_SECRET to")
-# Nametag's client, only while circle is on: the gateway declares it once
-# its own NAMETAG_OIDC_CLIENT_SECRET is set (make nametag there).
-if "circle" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
-    if env.get("NAMETAG_SSO_CLIENT_ID") != "nametag":
-        fail(f"NAMETAG_SSO_CLIENT_ID is {env.get('NAMETAG_SSO_CLIENT_ID', '')!r}, not 'nametag', the client the gateway's access.yaml declares")
-    secret = env.get("NAMETAG_SSO_CLIENT_SECRET", "")
-    if not secret:
-        fail("the profile circle is on, and NAMETAG_SSO_CLIENT_SECRET is empty: copy the gateway's NAMETAG_OIDC_CLIENT_SECRET"
-             " here (make circle asks for it, and make nametag on the Pi makes one where its .env holds none)")
-    elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", secret):
-        fail("NAMETAG_SSO_CLIENT_SECRET is not 32 or more of A-Z a-z 0-9 . _ ~ -, which the gateway's validate.sh"
-             " holds its NAMETAG_OIDC_CLIENT_SECRET to")
-    clients["NAMETAG"] = "nametag"
+    elif seed and secret != sso.derive(seed, cid):
+        note(f"{app}_SSO_CLIENT_SECRET is not what SSO_SEED derives, so it was set by hand: it signs in while the"
+             f" gateway's {app}_OIDC_CLIENT_SECRET holds the same value. Empty both, and each side's make reload"
+             " derives the pair from the seed")
 # One value in two places is one secret: revoking either revokes both.
-secrets = [k for k in generated + [f"{a}_SSO_CLIENT_SECRET" for a in clients] if env.get(k)]
+secrets = [k for k in generated + ["SSO_SEED"] + [f"{a}_SSO_CLIENT_SECRET" for a in clients] if env.get(k)]
 for i, a in enumerate(secrets):
     for b in secrets[i + 1:]:
         if env[a] == env[b]:
             fail(f"{a} and {b} are the same value. Each must be replaceable on its own")
-
-# --- Monica's mail --------------------------------------------------------------
-profiles = [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",") if p.strip()]
-mailer = env.get("MONICA_MAIL_MAILER", "")
-if mailer and mailer not in ("log", "smtp"):
-    fail(f"MONICA_MAIL_MAILER={mailer!r} must be log or smtp")
-if mailer == "smtp":
-    host, port, enc = (env.get("MONICA_MAIL_" + k, "") for k in ("HOST", "PORT", "ENCRYPTION"))
-    lacking = [f"MONICA_MAIL_{k}" for k, v in (("HOST", host), ("PORT", port), ("ENCRYPTION", enc)) if not v]
-    if lacking:
-        fail("MONICA_MAIL_MAILER=smtp needs " + ", ".join(lacking))
-    # The firewall lets Monica's two addresses reach the internet on these
-    # two ports and nowhere else, so any other would time out every mail.
-    if port and port not in ("465", "587"):
-        fail(f"MONICA_MAIL_PORT={port!r}: the firewall lets Monica send on 465 and 587 alone, so 465 with ssl, or 587 with tls")
-    # Monica 4.1.2's mailer encrypts by the port, whatever this says: TLS
-    # from the start on 465, the server's certificate checked. On 587,
-    # STARTTLS only where the server offers it (MailManager::
-    # createSmtpTransport, Symfony Mailer 6.4.7's EsmtpTransport, which has
-    # no way to require it), and AUTH after it either way. A server that
-    # offered none received the password in clear, so 587 is noted. The
-    # encryption is held to the two names .env.example gives it all the same,
-    # for the release that reads it.
-    if port == "587":
-        note("MONICA_MAIL_PORT=587: Monica uses STARTTLS there only when the server offers it, and cannot insist,"
-             " so where the offer is missing or stripped on the way its password and every mail go in clear."
-             " 465 with ssl is TLS from the first byte (.env.example)")
-    if enc and enc not in ("tls", "ssl"):
-        fail(f"MONICA_MAIL_ENCRYPTION={enc!r} must be ssl, with 465, or tls, with 587")
-    if parsed(ipaddress.ip_address, host) and not ipaddress.ip_address(host).is_global:
-        fail(f"MONICA_MAIL_HOST={host} is not on the internet, where the firewall lets Monica's mail go, and nowhere else")
-elif mailer == "log" and "people" in profiles:
-    note("Monica's mail is logged, not sent: an invitation's key is read from the database (docs/02-install.md,"
-         " section 4, step 5), and reminders appear on its dashboard alone")
-sender = env.get("MONICA_MAIL_FROM_ADDRESS", "")
-if sender and not re.fullmatch(r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", sender):
-    fail(f"MONICA_MAIL_FROM_ADDRESS={sender!r} is not a mail address. Monica fails every mail without one")
 
 # --- Nametag's mail -------------------------------------------------------------
 # Nametag will not start with any of a port, an account or a password and no
@@ -522,13 +483,6 @@ if alert and not re.fullmatch(r"https?://[^\s\"\\]+", alert):
     fail("ALERT_URL must be an http(s) URL, such as https://ntfy.sh/<topic>")
 
 # --- openGym ------------------------------------------------------------------
-# openGym reads 1, true, yes or on as on and anything else as off
-# (api/server.js at 1.4.6). 0 and 1 alone here, so the file says which.
-if env.get("OPENGYM_INVITE_ONLY") and env["OPENGYM_INVITE_ONLY"] not in ("0", "1"):
-    fail(f"OPENGYM_INVITE_ONLY is {env['OPENGYM_INVITE_ONLY']!r}, not 0 or 1")
-elif env.get("OPENGYM_INVITE_ONLY") == "0" and "gym" in profiles:
-    note("openGym takes a profile from whoever reaches it while OPENGYM_INVITE_ONLY is 0: set it to 1 once both"
-         " of you have one (docs/02-install.md)")
 # Its account IDs are 12 random bytes in base64url (api/server.js).
 admins = [a for a in env.get("OPENGYM_ADMIN_UIDS", "").split(",") if a]
 bad_ids = [a for a in admins if not re.fullmatch(r"[A-Za-z0-9_-]{16}", a)]
@@ -536,7 +490,8 @@ if bad_ids:
     fail("OPENGYM_ADMIN_UIDS holds " + ", ".join(repr(a) for a in bad_ids) + ", not openGym account IDs: 16 letters,"
          " digits, - or _, from Settings, Account, comma-separated with no space")
 elif admins:
-    note(f"openGym's admin dashboard admits {len(admins)} account(s): it shows every profile's workouts")
+    note(f"openGym's admin dashboard admits {len(admins)} account(s), each able to sign in by passkey: it shows each"
+         " profile's counts, storage and roles and disables accounts, though no one's workouts")
 
 # --- Inbox Zero ---------------------------------------------------------------
 # Its own sign-in is Google's and its notifications come through Pub/Sub, so
@@ -597,7 +552,11 @@ for k in ("INBOX_ZERO_KV_TOKEN", "INBOX_ZERO_CRON_SECRET", "INBOX_ZERO_INTERNAL_
 known = set(os.environ["KNOWN_PROFILES"].split())
 run_only = set(os.environ["RUN_ONLY_PROFILES"].split())
 for p in profiles:
-    if p in run_only:
+    if p == "people":
+        fail("COMPOSE_PROFILES names 'people', Monica's, which was retired on 2026-12-04 and has no services now:"
+             " while Monica still runs, sudo make people-export writes its contacts for Nametag's import, then take"
+             " people out (docs/02-install.md, section 8)")
+    elif p in run_only:
         fail(f"COMPOSE_PROFILES names {p!r}, whose services are run, never started: up would start the household job"
              " with no command and up --wait fail as it exits: make household, make mirror and its timer run it")
     elif p not in known:
@@ -611,7 +570,7 @@ for f in files:
         fail(f"COMPOSE_FILE names {f}, which does not exist")
 
 if not any(line.startswith("FAIL ") for line in out):
-    out.insert(0, "OK addresses, secrets, sign-in, mail, the household ledger, backups and profiles are consistent")
+    out.insert(0, "OK addresses, the currency, secrets, sign-in, mail, the household ledger, backups and profiles are consistent")
 print("\n".join(out))
 VALUES
 )" || values="FAIL the values check stopped on the error above, so nothing in it was checked"
@@ -727,8 +686,9 @@ fi
 # its source. personal_direct reaches DNS_SERVERS' 53 and the internet, and
 # the Pi's 443 from the fixed addresses of the apps that sign in through
 # Authentik alone. personal_ingress reaches nothing but the Pi's 443 from
-# Actual's fixed address, and DNS_SERVERS' 53 and SMTP submission on the
-# internet from Monica's two. The internal networks reach nothing out. No
+# the fixed addresses of Actual, Nametag and openGym's server, and
+# DNS_SERVERS' 53 and SMTP submission on the internet from Nametag's. The
+# internal networks reach nothing out. No
 # container on the two outward networks reaches its neighbour, each
 # internal network carries its bridge's own traffic, and nothing crosses
 # from one network to another. A bridge no network declares, Podman's own
@@ -758,14 +718,14 @@ if not published:
     fail("the stacks publish no port, so the walk has no published port to hold the Pi's accept to")
 
 # Each declared network, its bridge, and who on it holds which exception:
-# the apps that sign in through Authentik, on the Pi's 443, and the mail of
-# Monica and Nametag, DNS_SERVERS' 53 and SMTP submission, each by its fixed
-# address (scripts/lib.sh, PERSONAL_FIXED). Nametag holds both. A container
+# the apps that sign in through Authentik, on the Pi's 443, and Nametag's
+# mail, DNS_SERVERS' 53 and SMTP submission, each by its fixed address
+# (scripts/lib.sh, PERSONAL_FIXED). Nametag holds both. A container
 # is walked from an address in its network's dynamic range too, and from
 # each address the table names in its subnet, since a container given that
 # address would be the one a rule keyed on it lets through.
-AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag"}
-MAIL = {"monica", "monica-scheduler", "nametag"}
+AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag", "opengym-api"}
+MAIL = {"nametag"}
 OUTWARD = {"personal_direct": "internet", "personal_ingress": "none"}
 bridge_of, cls, icc, member, subnet = {}, {}, {}, {}, {}
 for row in env["NETWORKS"].splitlines():
@@ -878,9 +838,9 @@ if not out:
                         want, label = "pass", f"{b} to the internet"
                 elif b == bridge_of.get("personal_ingress"):
                     if sso:
-                        want, label = "pass", "Actual's address to the Pi's 443"
+                        want, label = "pass", f"{b}'s Authentik clients to the Pi's 443"
                     elif src in mail and (dns or smtp):
-                        want, label = "pass", "Monica's addresses to DNS_SERVERS' 53 and SMTP submission"
+                        want, label = "pass", "Nametag's address to DNS_SERVERS' 53 and SMTP submission"
                     else:
                         want, label = "drop", f"{b} starts nothing but its exceptions"
                 else:
@@ -1280,12 +1240,10 @@ for name, (_, _, _, bridge, icc) in declared.items():
 # why each one is needed). Nothing else adds any.
 CAP_ADD = {"wallos": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"},
            "linkding": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"}}
-# Who each runs as: the stack's account wherever the image allows it. Monica
-# as its image's www-data, which its entrypoint insists on, and which keep-id
-# makes the stack's account on the VM (../tools/quadlet.py). Wallos and
-# linkding as root at first, which is the stack's account on the VM,
+# Who each runs as: the stack's account wherever the image allows it. Wallos
+# and linkding as root at first, which is the stack's account on the VM,
 # changing account themselves (None: no user:).
-RUNS_AS = {"monica": "33:33", "monica-scheduler": "33:33", "wallos": None, "linkding": None}
+RUNS_AS = {"wallos": None, "linkding": None}
 DATA = ("docker.io/library/postgres", "docker.io/library/mariadb", "docker.io/library/mysql",
         "docker.io/valkey/valkey", "docker.io/library/redis")
 trees = {os.path.normpath(p): puid for p in E["DIRS"].splitlines() if p}
@@ -1729,8 +1687,7 @@ if listed:
 # database and profile, and every database server is one of them. A server
 # missing from the list is neither dumped nor, its data directory being left
 # out of the tar, archived at all.
-engines = {"postgres": ("docker.io/library/postgres", "POSTGRES_USER", "POSTGRES_DB"),
-           "mariadb": ("docker.io/library/mariadb", "MARIADB_USER", "MARIADB_DATABASE")}
+engines = {"postgres": ("docker.io/library/postgres", "POSTGRES_USER", "POSTGRES_DB")}
 by_container = {s.get("container_name"): (n, s) for n, s in services.items()}
 listed_dbs = set()
 for line in E["DATABASES"].splitlines():
@@ -1908,28 +1865,32 @@ PINS = {
         "LD_ENABLE_AUTH_PROXY": ("False", "linkding would trust a username header anything on the Pi could send"),
     },
 }
-# openGym signs in by passkey alone, bound to its route's name.
+# openGym signs in through Authentik, and by passkey to an administrator's
+# profile alone, bound to its route's name (api/oidc and api/server.js at
+# 1.4.6).
 PINS["opengym-api"] = {
+    "OIDC_ISSUER": (f"https://auth.{domain}/application/o/opengym/",
+                    "it would find another application's client, or none, at discovery"),
+    "OIDC_SCOPES": ("openid profile email opengym", "the group claim comes with the scope opengym alone, and without"
+                                                   " it every sign-in is refused"),
+    "OIDC_GROUPS_CLAIM": ("opengym_groups", "it would read a claim the gateway's client does not send, or one that"
+                                            " leaves out the groups a partner inherits"),
+    "OIDC_ALLOWED_GROUPS": ("personal", "any Authentik account that reached it could make a profile"),
+    "OIDC_ONLY": ("1", "a passkey or a password sign-up would make a profile round Authentik"),
+    "INVITE_ONLY": ("1", "were OIDC_ALLOWED_GROUPS ever emptied, every Authentik account could make a profile"),
+    "OIDC_EMAIL_LINKING": ("0", "a first sign-in would take over the profile whose address matches, which a passkey"
+                                " sign-up chose unverified"),
     "RP_ID": (f"gym.{domain}", "a passkey is bound to its relying party's name, and the browser refuses one the route does not serve"),
     "ORIGIN": (f"https://gym.{domain}", "every passkey ceremony at the route would fail its origin check"),
     "ALLOW_GUEST": ("0", "a guest's workouts would live in one browser, out of the backup's reach"),
     "COACH_DISABLED": ("1", "an admin could switch on the AI Coach, which sends workouts to a model's provider"),
     "TRUST_PROXY": ("1", "its sign-in throttle would count the web container rather than the address nginx passes"),
     "ADMIN_DATA_VIEW": ("0", "an admin would see every profile's workouts and body weight"),
-    "API_TOKENS": ("0", "a member could make a bearer key to their workouts that outlives the session and the passkey"),
+    "API_TOKENS": ("0", "a member could make a bearer key to their workouts that outlives the session that made it,"
+                          " and Authentik's"),
     "MCP": ("0", "openGym would serve OAuth sign-in for an AI assistant's connector"),
     "TRAINERS": ("0", "openGym would let trainer and gym accounts read and change what a member shares"),
 }
-for app in ("monica", "monica-scheduler"):
-    PINS[app] = {
-        "APP_ENV": ("production", "Laravel would run its development paths"),
-        "APP_DEBUG": ("false", "an error page would show the environment, APP_KEY and the database password with it"),
-        "APP_FORCE_URL": ("true", "a password reset's link would name whatever Host the request carried (CVE-2026-26747)"),
-        "CHECK_VERSION": ("false", "Monica would post its ID and count of contacts to version.monicahq.com daily"),
-        "APP_PASSWORD_RULES": ("mixedCase,letters,numbers,symbols",
-                               "each password set would wait 10 seconds on api.pwnedpasswords.com, which the"
-                               " firewall drops, then pass unchecked with an error logged"),
-    }
 # Nametag signs in through Authentik alone, and reaches nothing on the
 # internet but its mail (lib/env.ts and lib/auth.ts at 0.69.0).
 PINS["nametag"] = {
@@ -1988,9 +1949,10 @@ for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be adm
         fail(f"opengym-api sets {k}: {why}")
 gym_nets = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
             for name in ("opengym-api", "opengym")}
-if gym_nets["opengym-api"] != ["personal_gym"]:
-    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym alone"
-         ": its web container reaches it there, and it holds both profiles' workouts, which nothing outside needs")
+if gym_nets["opengym-api"] != ["personal_gym", "personal_ingress"]:
+    fail(f"opengym-api is on {', '.join(map(str, gym_nets['opengym-api'])) or 'no network'}, not personal_gym and"
+         " personal_ingress: its web container reaches it on the first, and it reaches Authentik from its fixed"
+         " address on the second, and nothing else")
 if gym_nets["opengym"] != ["personal_gym", "personal_ingress"]:
     fail(f"opengym is on {', '.join(map(str, gym_nets['opengym'])) or 'no network'}, not personal_ingress and"
          " personal_gym: it answers the Pi on the first and reaches its server on the second, and nothing else")
@@ -2080,40 +2042,6 @@ if "inbox-zero" in services:
 for k in ("LD_SUPERUSER_NAME", "LD_SUPERUSER_PASSWORD"):
     if k in env_of("linkding"):
         fail(f"linkding sets {k}: a superuser with a password signs in by a posted form, round Authentik")
-# Monica's two containers are one app: one key, one database, one mail.
-if "monica" in services and "monica-scheduler" in services and env_of("monica") != env_of("monica-scheduler"):
-    differ = sorted(k for k in set(env_of("monica")) | set(env_of("monica-scheduler"))
-                    if env_of("monica").get(k) != env_of("monica-scheduler").get(k))
-    fail("monica and monica-scheduler differ in " + ", ".join(differ) + ", so the two would disagree on the key, the database or the mail")
-for app in ("monica", "monica-scheduler"):
-    if app in services and not env_of(app).get("MAIL_FROM_ADDRESS"):
-        fail(f"{app} has no MAIL_FROM_ADDRESS, without which Monica fails every mail")
-# Its PHP hardening, the image having no php.ini of its own, and its uploads
-# never run as code.
-ini = os.path.join(repo, "config/static/monica/zz-hardening.ini")
-mounts = {"monica": [(ini, "/usr/local/etc/php/conf.d/zz-hardening.ini"),
-                     (os.path.join(repo, "config/static/monica/zz-storage.conf"), "/etc/apache2/conf-enabled/zz-storage.conf")],
-          "monica-scheduler": [(ini, "/usr/local/etc/php/conf.d/zz-hardening.ini")]}
-for app, wanted in mounts.items():
-    if app not in services:
-        continue
-    have = {(os.path.realpath(v.get("source") or ""), v.get("target")): v.get("read_only") for v in services[app].get("volumes") or []}
-    for source, target in wanted:
-        if (os.path.realpath(source), target) not in have:
-            fail(f"{app} does not mount {os.path.relpath(source, repo)} at {target}")
-        elif not have[(os.path.realpath(source), target)]:
-            fail(f"{app} mounts {os.path.relpath(source, repo)} writable")
-try:
-    settings = {}
-    for line in open(ini):
-        m = re.match(r"\s*([A-Za-z0-9_.]+)\s*=\s*([^;\s]*)", line)
-        if m:
-            settings[m.group(1).lower()] = m.group(2).lower()
-    for k in ("register_argc_argv", "expose_php", "display_errors"):
-        if settings.get(k) not in ("off", "0", "false", "no"):
-            fail(f"config/static/monica/zz-hardening.ini does not set {k} = Off")
-except OSError as e:
-    fail(f"config/static/monica/zz-hardening.ini could not be read ({e}), so Monica's PHP settings were NOT checked")
 
 print("\n".join(out))
 INVARIANTS
@@ -2168,6 +2096,10 @@ else
   done
   (( matched == 0 )) || pass "the ${matched} networks the account holds are made as PERSONAL_NETWORKS declares: bridge, subnet, range, internal, and no name service"
   (( ${#absent[@]} == 0 )) || note "the account holds no ${absent[*]} yet: host-prep.sh, setup's host step, makes them"
+  for name in "${PERSONAL_RETIRED_NETWORKS[@]}"; do
+    ! pm network exists "${name}" 2>/dev/null ||
+      note "the account still holds ${name}, which no stack uses now: make reload's stack step removes it"
+  done
 fi
 
 # --- scripts ----------------------------------------------------------------

@@ -64,13 +64,10 @@ so it is never stale.
 | personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.1-alpine` | `sha256:3ad5a213cb1b` | inbox | personal/stacks/inbox.yaml:178 |
 | personal | inbox-zero-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | inbox | personal/stacks/inbox.yaml:144 |
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |
-| personal | monica | `docker.io/library/monica` | `4.1.2-apache` | `sha256:6e48cd8be4e2` | people | personal/stacks/people.yaml:12 |
-| personal | monica-db | `docker.io/library/mariadb` | `12.3.4` | `sha256:627879448e58` | people | personal/stacks/people.yaml:166 |
-| personal | monica-scheduler | `docker.io/library/monica` | `4.1.2-apache` | `sha256:6e48cd8be4e2` | people | personal/stacks/people.yaml:12 |
 | personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.69.0` | `sha256:d54f529e0416` | circle | personal/stacks/circle.yaml:14 |
 | personal | nametag-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | circle | personal/stacks/circle.yaml:117 |
-| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:85 |
-| personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:14 |
+| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:115 |
+| personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:15 |
 | renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.14.1` | `sha256:31c4c39e7074` | job | renovate/compose.yaml:14 |
 
 ## Images built here
@@ -159,6 +156,6 @@ unattended-upgrades brings it.
 | standby | 2 | 0 |
 | media | 23 | 5 |
 | apps | 3 | 4 |
-| personal | 14 | 6 |
+| personal | 11 | 6 |
 | renovate | 1 | 0 |
-| all | 63 | 16 |
+| all | 60 | 16 |
