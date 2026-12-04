@@ -410,7 +410,7 @@ flowchart LR
   R -->|"status"| CSTAT
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS
-  R -->|"actual, ghostfolio, wallos, linkding,<br/>monica, nametag, opengym, inbox-zero"| CPER
+  R -->|"actual, ghostfolio, wallos, linkding,<br/>nametag, opengym, inbox-zero"| CPER
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB

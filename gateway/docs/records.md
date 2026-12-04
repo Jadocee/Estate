@@ -290,13 +290,52 @@ converge found Authentik matching.
 - On 2026-11-27, `make smoke`'s outpost check sent all thirty-two forward-auth
   hosts to sign in: with no session, with the cookie's signature altered and
   with the cookie as issued.
-- On 2026-12-02, the personal VM's block of `access.yaml` read back whole: the
-  group `personal`, 13 applications bound to it, 8 forward-auth providers on the
-  embedded outpost, 5 OpenID clients and `actual-bot`, deactivated.
-  `Personal email` and `Wallos household account`, run by Authentik's own test
-  of a mapping, answered as decided for a member, a member without the attribute
-  and an account outside `personal`. With Nametag's secret emptied, its client
-  and application alone were absent.
+- Not run: on the Pi.
+
+### The personal VM's clients, as an upgrade (2026-12-04)
+
+In a box at Authentik 2026.11.0, restored to a gateway converged before Monica's
+retirement, with Monica's application bound to `personal`, openGym behind a
+forward-auth provider named `openGym` and no client of its own, and an `.env`
+holding eight client secrets and no seed:
+
+- The `sso` step made `MEDIA_SSO_SEED`, `PERSONAL_SSO_SEED` and
+  `OPENGYM_OIDC_CLIENT_SECRET`, kept the eight and left `.env` at mode 600 and
+  its owner's. Run again, it found every seed and secret there.
+- `make validate` failed `people` in `PERSONAL_PROFILES`, naming the export, and
+  passed once it was taken out, comparing six personal clients, openGym's among
+  them.
+- The worker, restarted with the new secret in its environment, applied
+  `access.yaml` itself. Monica's application and provider were gone, and the
+  outpost served Monica's host no more. openGym's forward auth was the hidden
+  application `gym` on a provider named `openGym forward auth`, bound to
+  `personal` and on the outpost. The client `openGym` was confidential, with the
+  ID `opengym`, `authorization_code` alone, a 64-character secret, a strict
+  return to `https://gym.<domain>/api/oidc/callback` and the scopes `email`,
+  `opengym`, `openid` and `profile`. Its application, `opengym`, was bound to
+  `personal`.
+- The converge applied `look.yaml` alone, for the sign-in heading the worker's
+  start had put back, and found Authentik matching. A second converge found it
+  matching at once.
+- `openGym household` gave a member of `personal` `["personal"]` as
+  `opengym_groups`, and an account outside it an empty list. Both test accounts
+  were then removed.
+- With `OPENGYM_OIDC_CLIENT_SECRET` emptied, `make validate` failed `gym` in
+  `PERSONAL_PROFILES`, naming `make reload`, and the `sso` step made the same
+  value again.
+- On copies of the three examples, the seeds derived each VM's clients alike on
+  both sides: nine secrets of 64 characters, each equal to its gateway copy, and
+  openGym's to `openssl`'s HMAC-SHA256 of the label and its client ID. The VM's
+  side, with neither a seed nor a secret, wrote nothing and exited 3.
+- With personal/ beside, `../tests/validate.sh` compared openGym's client with
+  `opengym-api`, the service behind the web container its route reaches. A
+  return address named on another host failed, and one left unnamed was noted as
+  not compared.
+- The stack step restarted the worker, then stopped on what needs the network,
+  which a box lacks: CrowdSec's hub, Traefik's plugin, Unbound and wg-easy.
+- On 2026-12-02, `Personal email` and `Wallos household account`, run by
+  Authentik's own test of a mapping, answered as decided for a member, a member
+  without the attribute and an account outside `personal`.
 - Not run: a sign-in through the personal VM's clients (its docs/gaps.md, item
   3), or on the Pi.
 
@@ -509,8 +548,13 @@ query:
 
 - Homarr's MCP registration, a discovery document and an `ApiKey` request to
   `mediahub.` answered 418 from the LAN (2026-11-30).
-- Ghostfolio's `POST /api/v1/auth/anonymous` answered 418, and its other paths
-  reached forward auth (2026-11-30).
+- `ghostfolio-refused`, as rendered beside a `ghostfolio` router on a dead
+  backend, answered 418 to eleven spellings of its four routes,
+  `GET /api/v1/auth/anonymous`, `POST /api/v1/user?x=1` and
+  `POST /api/v1/user/%61ccess-token` among them. `GET /api/v1/user`,
+  `POST /api/v1/user/c0ffee`, `POST /api/v1/user/a/b/access-token`,
+  `POST /api/v1/auth/anonymous/x`, the health route and the OpenID callback
+  reached `ghostfolio`, as 502. No `PUT` was sent (2026-12-04).
 - Inbox Zero's 28 paths for the features turned off and for its relay answered
   418, and the rest reached the app.
 - Nametag's 21 refused spellings answered 418, and its 16 admitted paths reached

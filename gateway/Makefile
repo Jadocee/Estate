@@ -118,7 +118,7 @@ dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .en
 renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .env holds none (SHOW=1 prints its public half, RENEW=1 replaces it)
 	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
 
-nametag: ## Nametag's client and monitor: make its secret where .env holds none, add circle to PERSONAL_PROFILES and reload (OFF=1 takes circle out)
+nametag: ## Nametag's client and monitor: add circle to PERSONAL_PROFILES and reload, which derives its secret (OFF=1 takes circle out)
 	@./scripts/nametag.sh $(if $(filter 1,$(OFF)),--off)
 
 check-tags: ## Report which pinned images have moved on upstream

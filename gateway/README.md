@@ -322,7 +322,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
-│   ├── nametag.sh            Nametag's OpenID secret and monitor on this side, for the personal VM
+│   ├── nametag.sh            Nametag on this side: circle in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
@@ -377,7 +377,7 @@ here, each from a file of its own under `config/templates/traefik/dynamic/`:
 |---|---|---|---|
 | media, `${VM_MEDIA_HOST}` | [media/](../media): Jellyfin, Seerr, Homarr, the \*arr apps and their helpers | `media.yaml.tmpl` | `../media`, or `MEDIA_REPO` |
 | apps, `${VM_APPS_HOST}` | [apps/](../apps): the household's utilities SearXNG, BentoPDF, IT-Tools and CyberChef, with PrivateBin, ConvertX and changedetection.io optional | `apps.yaml.tmpl`, on `chain-household` | `../apps`, or `APPS_REPO` |
-| personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica, openGym, Inbox Zero and Nametag | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
+| personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero and Nametag | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
 
 For each of the three, `make validate` compares:
 

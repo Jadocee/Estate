@@ -5,16 +5,18 @@
 # while PERSONAL_PROFILES names circle (personal/docs/02-install.md,
 # section 8).
 #
-#   nametag.sh        make the secret where .env holds none, add circle to
-#                     PERSONAL_PROFILES, then make reload, which puts the
-#                     client into Authentik and the monitor into Uptime Kuma
+#   nametag.sh        add circle to PERSONAL_PROFILES, then make reload,
+#                     whose sso step derives the secret from
+#                     PERSONAL_SSO_SEED where .env holds none, and which puts
+#                     the client into Authentik and the monitor into Uptime
+#                     Kuma
 #   nametag.sh --off  take circle out of PERSONAL_PROFILES, then make reload.
 #                     The secret and the client stay, so the VM's Nametag
 #                     signs in as before when it is turned on again
 #
-# The secret is generated here and goes into .env through the environment,
-# never an argument (lib.sh, env_put). Run as the user who owns the checkout,
-# as setup.sh is.
+# No secret passes through here: the reload's sso step writes it
+# (../tools/sso-secret.py). Run as the user who owns the checkout, as
+# setup.sh is.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,7 +32,6 @@ case "${1:-}" in
 esac
 
 [[ -f .env ]] || { echo "No .env here: ./scripts/setup.sh --only env makes it, with the secret." >&2; exit 1; }
-command -v openssl >/dev/null || { echo "openssl is missing: sudo apt install openssl" >&2; exit 1; }
 
 # Read without load_env, so nothing else in .env reaches the tools below.
 current() { sed -n "s/^$1=//p" .env | tail -n 1; }
@@ -53,17 +54,12 @@ if [[ ${OFF} -eq 1 ]]; then
     echo "PERSONAL_PROFILES does not name circle already."
   fi
 else
-  secret="$(current NAMETAG_OIDC_CLIENT_SECRET)"
-  if [[ -z "${secret}" || "${secret}" == generate-with* ]]; then
-    secret="$(openssl rand -hex 32)"
-    [[ ${#secret} -eq 64 ]] || { echo "openssl made no secret." >&2; exit 1; }
-    env_put .env NAMETAG_OIDC_CLIENT_SECRET "${secret}"
-    echo "Made NAMETAG_OIDC_CLIENT_SECRET in .env."
+  if [[ "$(current NAMETAG_OIDC_CLIENT_SECRET)" =~ ^(generate-with.*)?$ ]]; then
+    echo "NAMETAG_OIDC_CLIENT_SECRET is empty, so the reload's sso step derives it from PERSONAL_SSO_SEED."
     changed=1
   else
     echo ".env already holds NAMETAG_OIDC_CLIENT_SECRET."
   fi
-  unset secret
   if [[ ",$(current PERSONAL_PROFILES)," != *,circle,* ]]; then
     env_put .env PERSONAL_PROFILES "$(profiles +)"
     echo "Added circle to PERSONAL_PROFILES."
@@ -78,11 +74,9 @@ fi
 if [[ ${OFF} -eq 0 ]]; then
   cat <<'NEXT'
 
-On the personal VM, make circle turns Nametag on there. It asks for this
-.env's NAMETAG_OIDC_CLIENT_SECRET as its NAMETAG_SSO_CLIENT_SECRET, which
-this prints:
-
-  grep '^NAMETAG_OIDC_CLIENT_SECRET=' .env
+On the personal VM, make circle turns Nametag on there. Its .env derives
+NAMETAG_SSO_CLIENT_SECRET from its SSO_SEED, the same value as this .env's
+PERSONAL_SSO_SEED, so nothing is copied unless that seed is not there yet.
 
 Each partner's first sign-in needs email_verified: true on their account in
 Authentik, under Directory, Users (personal/docs/02-install.md, section 8).

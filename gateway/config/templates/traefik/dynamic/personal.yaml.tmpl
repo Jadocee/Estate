@@ -4,26 +4,27 @@
 # of these routes exists (docs/08-proxmox.md §13).
 #
 # The personal VM runs personal/: the couple's budget, investments,
-# subscriptions, bookmarks, contacts, workouts, mail and the people in their
-# lives. Monica, openGym, Inbox Zero and Nametag are optional there, under the
-# Compose profiles people, gym, inbox and circle, and this file cannot see
-# whether they are on, so their routes are here regardless: off, one answers
-# 502, then 503 once its health check has failed. validate.sh compares these ports with the ones personal/ publishes,
-# beside this directory in the repository. Each router is named for its
-# Compose service there, which is its Uptime Kuma monitor's key too.
+# subscriptions, bookmarks, workouts, mail and the people in their lives.
+# openGym, Inbox Zero and Nametag are optional there, under the Compose
+# profiles gym, inbox and circle, and this file cannot see whether they are
+# on, so their routes are here regardless: off, one answers 502, then 503 once
+# its health check has failed. validate.sh compares these ports with the ones
+# personal/ publishes, beside this directory in the repository. Each router is
+# named for its Compose service there, which is its Uptime Kuma monitor's key
+# too.
 #
 # Every route is on chain-personal, and its application in access.yaml admits
 # the personal group alone: being in the household does not open the couple's
-# finances. Actual, Ghostfolio, Wallos, linkding and Nametag also sign people
-# in through Authentik themselves, each by its own OpenID client there, so each
-# partner has an identity of their own inside the app. Forward auth stays in
-# front all the same, because what each leaves open to a first visitor is
-# reached only through it: Actual's password bootstrap when its first start
-# could not reach Authentik, Ghostfolio's anonymous sign-up and token sign-in,
-# Wallos's first registration, Monica's first account, openGym's sign-up until
-# it is invite-only, Inbox Zero's sign-up, which Google's sign-in and its list
-# of the couple's addresses alone hold, and Nametag's, which makes an account
-# for any address Authentik vouches for.
+# finances. Actual, Ghostfolio, Wallos, linkding, Nametag and openGym also sign
+# people in through Authentik themselves, each by its own OpenID client there,
+# so each partner has an identity of their own inside the app. Forward auth
+# stays in front all the same, because what each leaves open to a first
+# visitor is reached only through it: Actual's password bootstrap when its
+# first start could not reach Authentik, Wallos's registration while it has no
+# account, which its first start fills, openGym's passkey sign-in, which its
+# OpenID-only setting keeps for an administrator, Inbox Zero's sign-up, which
+# Google's sign-in and its list of the couple's addresses alone hold, and
+# Nametag's, which makes an account for any address Authentik vouches for.
 #
 # Actual's sign-in returns through /openid-cb?token=<session token>, a token
 # that by default never expires, and Ghostfolio's through
@@ -45,13 +46,6 @@
 # written), Inbox Zero's /api/health (200 while its server runs: the VM's own
 # check, which also asks its database, is a header Traefik's check cannot
 # send) and Nametag's /api/health (200 only while its database answers).
-# Monica has no health endpoint, so its sign-in form at /login, a plain form
-# before its first account as after (laravel/ui's showLoginForm at 4.1.2).
-# Not /, which redirects to registration at APP_URL until that account exists:
-# this route, which lan-only refuses to Traefik's own bridge address, so a
-# health check that followed it would take Monica out of the route the account
-# is made through (v3.7.14, run: a check that followed such a redirect took its
-# server out, 503).
 http:
   routers:
     actual:
@@ -90,13 +84,19 @@ http:
     # ENABLE_FEATURE_AUTH_TOKEN hides and does not remove. POST
     # /api/v1/auth/anonymous signs in with any account's token, around
     # Authentik (auth.controller.ts at 3.102.0), and the app has no setting
-    # that closes it. NestJS on Express matches a route in any case and with
-    # a trailing slash, so the rule does too. noop@internal answers 418, and
-    # personal/'s make smoke still fails an account holding a token. Above
-    # Ghostfolio's own router, whose priority is its rule's length, and below
-    # the outpost's 1000 (decided on 2026-11-30).
+    # that closes it. So are the routes that make a token: the anonymous
+    # sign-up, POST /api/v1/user, and the two that issue an account a new
+    # token, its own and an administrator's for any account
+    # (user.controller.ts at 3.102.0). Sign-up stays on in Ghostfolio, since
+    # its OpenID sign-in makes a partner's account only while it is, and
+    # refused here it is that alone. NestJS on Express matches a route in any
+    # case and with a trailing slash, so the rule does too. noop@internal
+    # answers 418, and personal/'s make smoke still fails an account holding
+    # a token. Above Ghostfolio's own router, whose priority is its rule's
+    # length, and below the outpost's 1000 (decided on 2026-11-30 and
+    # 2026-12-04).
     ghostfolio-refused:
-      rule: 'Host(`wealth.${DOMAIN}`) && PathRegexp(`(?i)^/api/v1/auth/anonymous/?$`)'
+      rule: 'Host(`wealth.${DOMAIN}`) && (PathRegexp(`(?i)^/api/v1/auth/anonymous/?$`) || (Method(`POST`) && PathRegexp(`(?i)^/api/v1/user((/[^/]+)?/access-token)?/?$`)))'
       entryPoints:
         - websecure
       service: noop@internal
@@ -138,22 +138,10 @@ http:
             sans:
               - '*.${DOMAIN}'
 
-    monica:
-      rule: 'Host(`people.${DOMAIN}`)'
-      entryPoints:
-        - websecure
-      service: monica
-      middlewares:
-        - chain-personal
-      tls:
-        certResolver: letsencrypt
-        domains:
-          - main: '${DOMAIN}'
-            sans:
-              - '*.${DOMAIN}'
-
-    # Each passkey is bound to this name, which openGym's RP_ID and ORIGIN
-    # repeat on the VM.
+    # openGym's sign-in returns here, through forward auth, so each partner
+    # signs in to Authentik first and is not asked again. An administrator's
+    # passkey is bound to this name, which openGym's RP_ID and ORIGIN repeat
+    # on the VM.
     opengym:
       rule: 'Host(`gym.${DOMAIN}`)'
       entryPoints:
@@ -292,16 +280,6 @@ http:
           - url: 'http://${VM_PERSONAL_HOST}:9090'
         healthCheck:
           path: /health
-          interval: 30s
-          timeout: 5s
-
-    monica:
-      loadBalancer:
-        passHostHeader: true
-        servers:
-          - url: 'http://${VM_PERSONAL_HOST}:8181'
-        healthCheck:
-          path: /login
           interval: 30s
           timeout: 5s
 

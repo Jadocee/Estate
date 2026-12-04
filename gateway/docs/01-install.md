@@ -298,11 +298,12 @@ make reload
 
 `make reload` is `setup.sh --reload`: the install's own steps, in the
 install's own order, without the three that belong only to an install. It
-never writes `.env`, and skips the preflight and the blocklists. Each step
-changes only what differs:
+writes `.env` in its `sso` step alone, and only what `.env` lacks, and skips the
+preflight and the blocklists. Each step changes only what differs:
 
 | Step | In a reload |
 |---|---|
+| `sso` | makes a VM's seed and derives an OpenID client's secret where `.env` holds none, keeping every value already set, so a client added to `access.yaml` gets its secret here. A new seed is named, to be copied once into that VM's `.env` as `SSO_SEED` |
 | `validate` | every check, as always. Nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Podman's settings, with any network or volume that is missing |
 | `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then restarts each unit whose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. A restart is a new container from the unit, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and stops and removes its unit when it no longer does |
@@ -316,12 +317,11 @@ changes only what differs:
 | `smoke` | the whole deployment, checked afterwards |
 
 Every reload ends by naming what `.env` also describes and no script here can
-change: the router, the public DNS records, AdGuard's own settings,
-the media VM's copies of Jellyfin's and Homarr's client secrets,
-the personal VM's copies of its four, the values every VM's `.env` shares
-with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its address, which
-also needs the router's reservation), and the configuration each device
-already imported.
+change: the router, the public DNS records, AdGuard's own settings, each VM's
+copy of its seed and of any client secret set by hand, the values every VM's
+`.env` shares with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its
+address, which also needs the router's reservation), and the configuration each
+device already imported.
 
 **wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once, on
 its first start, into a database of its own. The vpn step sets them there
@@ -646,14 +646,8 @@ openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
-openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # QUI_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # LINKDING_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # NAMETAG_OIDC_CLIENT_SECRET, or make nametag later
+openssl rand -hex 32             # PERSONAL_SSO_SEED
+openssl rand -hex 32             # MEDIA_SSO_SEED
 openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
@@ -663,31 +657,40 @@ no account named `akadmin` exists when an upgrade runs that blueprint. It is
 required even so: started on an empty database without it, Authentik would offer
 `akadmin`'s password to whoever opened `https://auth.<domain>/` first.
 
-Each OpenID client that `access.yaml` declares has its secret here and a copy in
-its VM's `.env`. `make validate` compares each pair when that checkout, with its
-`.env`, sits beside this one. To rotate a secret, change it in both files, then
-run `make reload` on both hosts. Jellyfin's takes `make sso` on the media VM in
-place of its reload.
+Each OpenID client that `access.yaml` declares has its secret here, as
+`<APP>_OIDC_CLIENT_SECRET`, and a copy in its VM's `.env`, as
+`<APP>_SSO_CLIENT_SECRET`. Neither is copied by hand. Both sides derive it from
+the VM's seed (`../tools/sso-secret.py`), so the seed is the one value copied,
+once, when the VM is installed. Each VM has a seed of its own, so the media VM
+cannot derive the couple's secrets. The env step makes both seeds and derives
+every secret, and the `sso` step of each `make reload` makes a seed or derives a
+secret that `.env` lacks, so a client added later needs nothing copied. A secret
+already set is kept on both sides, which is how an install from before the seeds
+keeps the copies it made by hand. `make validate` compares each pair when that
+checkout, with its `.env`, sits beside this one.
 
-| Here | In the VM's `.env` |
-|---|---|
-| `JELLYFIN_OIDC_CLIENT_SECRET` | media: `JELLYFIN_SSO_CLIENT_SECRET` |
-| `HOMARR_OIDC_CLIENT_SECRET` | media: `HOMARR_SSO_CLIENT_SECRET` |
-| `QUI_OIDC_CLIENT_SECRET` | media: `QUI_SSO_CLIENT_SECRET` |
-| `ACTUAL_OIDC_CLIENT_SECRET` | personal: `ACTUAL_SSO_CLIENT_SECRET` |
-| `GHOSTFOLIO_OIDC_CLIENT_SECRET` | personal: `GHOSTFOLIO_SSO_CLIENT_SECRET` |
-| `WALLOS_OIDC_CLIENT_SECRET` | personal: `WALLOS_SSO_CLIENT_SECRET` |
-| `LINKDING_OIDC_CLIENT_SECRET` | personal: `LINKDING_SSO_CLIENT_SECRET` |
-| `NAMETAG_OIDC_CLIENT_SECRET` | personal: `NAMETAG_SSO_CLIENT_SECRET` |
+| Seed here | In the VM's `.env` | Its clients |
+|---|---|---|
+| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr` and `qui` |
+| `PERSONAL_SSO_SEED` | personal: `SSO_SEED` | `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym` |
 
-Nametag's secret may stay empty, and `access.yaml` then declares no client for
-it. `make nametag` sets it, adds `circle` to `PERSONAL_PROFILES` and reloads.
+To rotate one client's secret, set the same new value by hand in both files,
+which both keep, then run `make reload` on both hosts. To rotate all of a VM's,
+empty its seed and its clients' secrets here and run `make reload`, which makes
+a new seed and derives them again. Then copy the seed to the VM, empty its
+secrets there and run its `make reload`. Jellyfin's takes `make sso` on the
+media VM in place of its reload.
+
+Nametag's and openGym's secrets may stay empty, and `access.yaml` then declares
+no client for either. The `sso` step derives them as it does the rest.
+`make nametag` adds `circle` to `PERSONAL_PROFILES` and reloads, and
 `make nametag OFF=1` takes the profile out again, keeping the client.
 
-Every client's secret is held to `[A-Za-z0-9._~-]{32,}`, since it crosses the
-stacks, the blueprint and a form-encoded token request. `openssl rand -hex 32`
-always satisfies it. All of them sit in the worker's environment, with `PG_PASS`
-and the bootstrap password. The server is given none of them.
+Every client's secret and each seed is held to `[A-Za-z0-9._~-]{32,}`, since a
+secret crosses the stacks, the blueprint and a form-encoded token request, and a
+seed reaches its VM by hand. `openssl rand -hex 32` always satisfies it. The
+secrets sit in the worker's environment, with `PG_PASS` and the bootstrap
+password, and the seeds in no container's. The server is given none of them.
 
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy takes
 it once, on its first start, hashes it into its own database and never reads it
@@ -794,7 +797,7 @@ What stays, either way:
 
 | Kept | Why |
 |---|---|
-| `.env` | its OpenID client secrets and Dozzle's pair are in the VMs' `.env` files too. A new one is [below](#a-new-env-over-an-old-install) |
+| `.env` | its seeds, the client secrets derived from them and Dozzle's pair are in the VMs' `.env` files too. A new one is [below](#a-new-env-over-an-old-install) |
 | `BACKUP_DEST` | the backups, the one taken now among them, which is pruned like any other once fifteen are newer |
 | `gw_traefik_acme` | Let's Encrypt issues a certificate for the same names five times a week. `ACME=1` removes it as well |
 | the firewall, the VLAN and the network units | they keep SSH reachable, and the firewall step writes them again |
@@ -836,6 +839,13 @@ ones:
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
 | `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
+
+A new `.env` also has new seeds, and so new client secrets, while each VM keeps
+the ones it derived from the old seed. Either put each VM's `SSO_SEED` back as
+its seed here, empty the client secrets and run `make reload`, which derives the
+old values again, or copy the new seeds to the VMs and empty their secrets
+before their `make reload`. A secret set by hand before the seeds is copied back
+from the VM's `.env`.
 
 Deleting the checkout leaves them in place, and so does `make down`, which
 never removes a volume. `setup.sh`'s env step therefore refuses to generate
@@ -1582,16 +1592,16 @@ ahead of the code.
      Podman's API and is why the worker has none. Each `chain-admin` application
      is bound to `gateway-admins`, so a household member who can sign in still
      cannot open Sonarr, Proxmox or Dozzle. Each `chain-personal` application,
-     the personal VM's `budget`, `wealth`, `subs`, `links` and `people`, is
-     bound to `personal` alone, so neither the household nor an administrator
-     outside it reaches the couple's apps. `api.<domain>` on
+     the personal VM's `budget`, `wealth`, `subs`, `links`, `gym`, `inbox` and
+     `circle`, is bound to `personal` alone, so neither the household nor an
+     administrator outside it reaches the couple's apps. `api.<domain>` on
      `chain-authenticated` admits anyone who can sign in. So do
      `mediahub.<domain>` and the apps VM's `search`, `pdf`, `tools`, `chef`,
      `paste`, `convert` and `watch`, on `chain-household`. At
      `mediahub.<domain>`, Homarr's own sign-in then decides who gets a board.
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
-     `JELLYFIN_OIDC_CLIENT_SECRET`: media/docs/02-install.md takes
-     it from there.
+     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's
+     and qui's are: media/docs/02-install.md takes it from there.
    - Homarr's OpenID client, `homarr`, whose secret is
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: the media VM's
@@ -1611,11 +1621,12 @@ ahead of the code.
      Authentik's look). The admin interface stays as Authentik draws it, but for
      the logo and the name.
    - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
-     `linkding` and, while its secret is set, `nametag`, each bound to
-     `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its
-     siblings, with the e-mail
-     mapping `Personal email` and Wallos's `Wallos household account`:
-     the personal VM's docs take them from there.
+     `linkding` and, while their secrets are set, `nametag` and `opengym`, each
+     bound to `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET`
+     and its siblings, derived from `PERSONAL_SSO_SEED`, with the e-mail
+     mapping `Personal email`, Wallos's `Wallos household account` and
+     openGym's `openGym household`: the personal VM's docs take them from
+     there.
    - the invitation flow. `make invite FOR=<name>` prints a link that works once
      and expires after `DAYS`, seven unless given. Whoever opens it chooses a
      username and either a password or Apple, Google or GitHub, where `.env`

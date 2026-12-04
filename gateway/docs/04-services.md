@@ -168,7 +168,7 @@ flowchart TB
 | Monitoring | Uptime Kuma asks each service at its published port, as `${PI_LAN_IP}` like Traefik, on the path its own healthcheck asks. An optional one only while its profile is in `MEDIA_PROFILES` | `COMPOSE_PROFILES`, which `MEDIA_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the Jellyfin tile under Servers, asking what its monitor asks. Jellyfin runs under no profile, so its status is the VM's. The Media VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
 | Live logs | Dozzle reads the VM's containers through its agent at `${VM_MEDIA_HOST}:7007`, which `DOZZLE_REMOTE_AGENTS` names while `MEDIA_PROFILES` names `logs`. It dials from `gw_dozzle`, whose only way out is the VMs' 7007 and 2375, and the two authenticate each other with the pair in `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`. The `dozzle-agent` monitor asks its port | `dozzle-agent`, under the `logs` profile, on the gateway's Dozzle release, holding the same pair in its `.env`, and reaching Podman's API through a socket proxy that refuses every write |
-| Shared values | `DOMAIN`, `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
+| Shared values | `DOMAIN`, `VM_MEDIA_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET`, with `MEDIA_SSO_SEED` | the same values, the seed as `SSO_SEED`. A client secret set here by hand before the seeds is copied as `<APP>_SSO_CLIENT_SECRET` |
 
 Jellyfin stays out of the tunnel: it needs to be reachable and serve at line
 rate. Sending playback through a commercial VPN would be pointless and slow.
@@ -293,24 +293,25 @@ does not open the couple's finances. An invitation puts an account in
 `personal`. That group is given by hand, and holds no administrator unless one
 is added by hand like the other partner.
 
-Five of the apps also sign each partner in through Authentik themselves, by an
+Six of the apps also sign each partner in through Authentik themselves, by an
 OpenID client of their own bound the same way, so each has an identity of their
 own inside the app. Forward auth stays in front all the same, because what each
 app leaves open to a first visitor is reached only through it:
 
-- Actual's password bootstrap
-- Ghostfolio's sign-up
-- Wallos's first registration
-- Monica's first account
-- openGym's sign-up, until it is invite-only
+- Actual's password bootstrap, when its first start could not reach Authentik
+- Wallos's registration, open until it holds an account, which the VM's setup
+  makes at once
+- openGym's passkey sign-in, which its OpenID-only setting keeps for an
+  administrator
 - Inbox Zero's sign-up, which Google's sign-in and its list of the couple's
   addresses alone hold
 
 Some routes are refused outright, with Traefik's own 418 ahead of the app's
 route:
 
-- `ghostfolio-refused`: Ghostfolio's token sign-in (docs/decisions.md,
-  Ghostfolio's token sign-in is refused).
+- `ghostfolio-refused`: Ghostfolio's token sign-in, its anonymous sign-up and
+  the two routes that issue an account a new token (docs/decisions.md,
+  Ghostfolio's token sign-in and every route that makes a token are refused).
 - `inbox-zero-refused`: Inbox Zero's webhooks and scheduled routes, which only
   the VM's relay calls, on the stack's own network. It also refuses the routes
   of the features Inbox Zero runs without: Microsoft's mail, the chat and MCP
@@ -328,18 +329,13 @@ route:
 | `ghostfolio` | `wealth.${DOMAIN}` | `3333:3333` | `/api/v1/health` | none | client `ghostfolio`, returning to `/api/auth/oidc/callback` |
 | `wallos` | `subs.${DOMAIN}` | `8282:80` | `/health.php` | none | client `wallos`, returning to `/index.php` |
 | `linkding` | `links.${DOMAIN}` | `9090:9090` | `/health` | none | client `linkding`, returning to `/oidc/callback/` |
-| `monica` | `people.${DOMAIN}` | `8181:80` | `/login` | `people` | none: Monica has no OpenID sign-in, so its own password and second factor |
-| `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | none: openGym has no OpenID sign-in, so each partner's passkey, bound to `gym.${DOMAIN}` |
+| `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | client `opengym`, returning to `/api/oidc/callback`, declared only while this `.env` holds `OPENGYM_OIDC_CLIENT_SECRET` |
 | `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | none: Inbox Zero signs in through Google, the consent that grants the mailbox, for the addresses the VM's `.env` lists |
 | `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc`, declared only while this `.env` holds `NAMETAG_OIDC_CLIENT_SECRET` |
 
-Wallos's `/health.php` is the image's own healthcheck. Monica has no health
-endpoint, so its health path is its sign-in form, which answers the same before
-its first account as after. Its `/` redirects to registration at its public
-address until that account exists, and a Traefik health check that followed it
-would take Monica out of the route the account is made through. openGym's
-`/api/health` passes through its nginx to its server, which answers 503 while it
-cannot write its data. Inbox Zero's `/api/health` answers 200 while its server
+Wallos's `/health.php` is the image's own healthcheck. openGym's `/api/health`
+passes through its nginx to its server, which answers 503 while it cannot write
+its data. Inbox Zero's `/api/health` answers 200 while its server
 runs, and asks its database only for a header the VM's own check sends.
 Nametag's answers 200 only while its database does. Neither Inbox Zero's route
 nor Nametag's writes an access log. Inbox Zero's paths name the couple's
@@ -348,22 +344,22 @@ the people the couple knows.
 
 | Concern | The gateway | personal/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the eight above on `chain-personal`. `ghostfolio-refused`, `inbox-zero-refused` and `nametag-refused` are on `chain-internal`, Traefik's own 418 for the routes refused above. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}` and nowhere else, in short syntax |
+| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the seven above on `chain-personal`. `ghostfolio-refused`, `inbox-zero-refused` and `nametag-refused` are on `chain-internal`, Traefik's own 418 for the routes refused above. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}` and nowhere else, in short syntax |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
-| OpenID clients | `access.yaml` declares five, `actual`, `ghostfolio`, `wallos`, `linkding` and `nametag`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, with secrets `ACTUAL_OIDC_CLIENT_SECRET`, `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET`, `LINKDING_OIDC_CLIENT_SECRET` and `NAMETAG_OIDC_CLIENT_SECRET`. Nametag's provider, application and binding carry a condition on its secret, so with it empty Authentik skips the three, and `make nametag` sets it | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
-| Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal` | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account |
+| OpenID clients | `access.yaml` declares six, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Nametag's and openGym's provider, application and binding carry a condition on its secret, so with it empty Authentik skips the three | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
+| Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal`, and openGym's maps `opengym`, whose `opengym_groups` lists `personal` for its members | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account. openGym asks for `opengym` too, and makes a profile only for whom `opengym_groups` places in `personal` |
 | The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
-| Monitoring | each service at its published port, on the path its healthcheck asks. Monica is asked only while `people` is in `PERSONAL_PROFILES`, openGym while `gym` is and Nametag while `circle` is, as all three ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=people,gym,circle`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
+| Monitoring | each service at its published port, on the path its healthcheck asks. openGym is asked only while `gym` is in `PERSONAL_PROFILES` and Nametag while `circle` is, as both ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=gym,circle`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the Actual Budget tile under Servers: Actual runs under no profile, so its status is the VM's. Its link answers `personal` alone, so an administrator outside it is refused there by design. The Personal VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
-| Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET`, with the five client secrets | the same values, the secrets as `<APP>_SSO_CLIENT_SECRET` |
+| Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET`, with `PERSONAL_SSO_SEED` | the same values, the seed as `SSO_SEED`. A client secret set here by hand before the seeds is copied as `<APP>_SSO_CLIENT_SECRET` |
 
 Forward auth costs the couple what it costs everyone, and more of it here. Every
 app's API gets a sign-in page from anything but a browser, as do linkding's
-browser extension and phone apps, Nametag's phone apps and Monica's CardDAV and
-CalDAV. No carve-out is made (docs/decisions.md, No route is carved out of
-forward auth for a client that is not a browser). A forward-auth session lasts
+browser extension and phone apps and Nametag's phone apps. No carve-out is made
+(docs/decisions.md, No route is carved out of forward auth for a client that is
+not a browser). A forward-auth session lasts
 about an hour, so Actual or Ghostfolio left open across it stops syncing until
 the page is reloaded (docs/decisions.md, Forward-auth sessions keep Authentik's
 default of an hour).
@@ -485,15 +481,15 @@ any change one of them reads:
 
 **On the Pi, a checkout's `.env` holds only the lines the comparison reads.** A
 VM's whole `.env` holds its database passwords, app keys and any end-to-end test
-passwords. The media VM's holds its VPN key, and the personal VM's holds
-`MONICA_APP_KEY` and its household job's `HOUSEHOLD_TOKEN`, which never expires.
-Copied whole, all of it would sit on the one host that faces the internet, for a
-check that reads none of it. The comparison reads the four shared values,
-`COMPOSE_PROFILES` and the `*_SSO_*` lines. Each client secret among those is
-one this `.env` already holds. So each VM's directory sits in the Pi's full
-clone beside `/opt/selfhost/gateway` (`/opt/selfhost/apps` and the rest), and
-its `.env` there is cut from the VM's, at mode 600, from the admin machine,
-which reaches both:
+passwords. The media VM's holds its VPN key, and the personal VM's holds its
+household job's `HOUSEHOLD_TOKEN`, which never expires. Copied whole, all of it
+would sit on the one host that faces the internet, for a check that reads none
+of it. The comparison reads the four shared values, `COMPOSE_PROFILES` and the
+`*_SSO_*` lines. Each client secret among those is one this `.env` already
+holds. So each VM's directory sits in the Pi's full clone beside
+`/opt/selfhost/gateway` (`/opt/selfhost/apps` and the rest), and its `.env`
+there is cut from the VM's, at mode 600, from the admin machine, which reaches
+both:
 
 ```bash
 ssh ${VM_APPS_HOST} "grep -E '^(DOMAIN|PI_LAN_IP|VM_APPS_HOST|ADMIN_SUBNET|COMPOSE_PROFILES)=' /opt/selfhost/apps/.env" |

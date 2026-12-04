@@ -43,6 +43,7 @@ source "${ROOT}/../tools/progress.sh" ||
 STEPS=(
   "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
   "env|no|Create .env from the example and generate the secrets it needs"
+  "sso|no|Each VM's seed, and every OpenID client's secret derived from it, where .env holds none (../tools/sso-secret.py)"
   "preflight|no|Check the tools, a 64-bit host, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
   "host|yes|Networks, volumes, sysctls, Podman's settings and socket, the OS baseline (scripts/host-prep.sh)"
@@ -216,7 +217,7 @@ LEFT
   # standing between a fresh checkout and a working gateway.
   # The bootstrap password is safe to generate here: this step refuses above
   # while gw_authentik_db survives, and on any other database it does nothing.
-  local secret pg csb csf wgpw akpw agpw jf hm qu ac gf wl ld nt kuma value written=0
+  local secret pg csb csf wgpw akpw agpw kuma value written=0
   # Nothing below stops on its own failure, and a half-written .env is skipped
   # by the next run, so every failure removes it. An empty
   # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
@@ -233,21 +234,13 @@ LEFT
   wgpw="$(openssl rand -base64 24 | tr -d '\n')"
   akpw="$(openssl rand -base64 24 | tr -d '\n')"
   agpw="$(openssl rand -base64 24 | tr -d '\n')"
-  jf="$(openssl rand -hex 32)"
-  hm="$(openssl rand -hex 32)"
-  qu="$(openssl rand -hex 32)"
-  ac="$(openssl rand -hex 32)"
-  gf="$(openssl rand -hex 32)"
-  wl="$(openssl rand -hex 32)"
-  ld="$(openssl rand -hex 32)"
-  nt="$(openssl rand -hex 32)"
   kuma="$(openssl rand -base64 24 | tr -d '\n')"
   # On stdin, one per line, by printf, a builtin: in an argument each would
   # be readable from /proc by every local user while python ran.
-  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$nt" "$kuma" |
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$kuma" |
     python3 -c '
 import sys, re, pathlib
-secret, pg, csb, csf, wgpw, akpw, agpw, jf, hm, qu, ac, gf, wl, ld, nt, kuma = sys.stdin.read().split("\n")[:16]
+secret, pg, csb, csf, wgpw, akpw, agpw, kuma = sys.stdin.read().split("\n")[:8]
 p = pathlib.Path(".env"); s = p.read_text()
 for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("CROWDSEC_BOUNCER_KEY", csb),
@@ -255,21 +248,18 @@ for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
                    ("WG_ADMIN_PASSWORD", wgpw),
                    ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
                    ("ADGUARD_PASSWORD", agpw),
-                   ("JELLYFIN_OIDC_CLIENT_SECRET", jf),
-                   ("HOMARR_OIDC_CLIENT_SECRET", hm),
-                   ("QUI_OIDC_CLIENT_SECRET", qu),
-                   ("ACTUAL_OIDC_CLIENT_SECRET", ac),
-                   ("GHOSTFOLIO_OIDC_CLIENT_SECRET", gf),
-                   ("WALLOS_OIDC_CLIENT_SECRET", wl),
-                   ("LINKDING_OIDC_CLIENT_SECRET", ld),
-                   ("NAMETAG_OIDC_CLIENT_SECRET", nt),
                    ("UPTIME_KUMA_PASSWORD", kuma)):
     s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
 p.write_text(s)
 ' && written=1
-  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$jf" "$hm" "$qu" "$ac" "$gf" "$wl" "$ld" "$nt" "$kuma"; do
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$kuma"; do
     [[ -n "${value}" ]] || written=0
   done
+  # Each VM's seed, and every OpenID client's secret derived from it, by the
+  # tool the sso step and the VMs use, so each side computes the same value.
+  if [[ ${written} -eq 1 ]] && ! python3 -I ../tools/sso-secret.py gateway .env >/dev/null; then
+    written=0
+  fi
   # And the pair Dozzle and its agents authenticate each other with, by the
   # script that makes one for an older .env too.
   if [[ ${written} -eq 1 ]] && ! ./scripts/dozzle-pair.sh >/dev/null; then
@@ -277,6 +267,7 @@ p.write_text(s)
   fi
   if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
      ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env ||
+     ! grep -qE '^OPENGYM_OIDC_CLIENT_SECRET=.' .env ||
      ! grep -qE '^DOZZLE_AGENT_KEY=.' .env; then
     rm -f .env
     echo "    the secrets were not all generated and written, so .env was removed. Run this step again" >&2
@@ -284,19 +275,16 @@ p.write_text(s)
   fi
 
   cat <<'NEXT'
-    .env created at mode 600, with the sixteen generated secrets and Dozzle's
-    certificate pair filled in.
+    .env created at mode 600, with its generated secrets, each VM's seed, the
+    OpenID clients' secrets derived from them and Dozzle's certificate pair
+    filled in.
     Note four of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
     AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin',
     UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin', and ADGUARD_PASSWORD
-    is AdGuard's as 'admin', which the adguard step makes. Three more go into
-    media/.env when you install that: JELLYFIN_OIDC_CLIENT_SECRET
-    as JELLYFIN_SSO_CLIENT_SECRET, HOMARR_OIDC_CLIENT_SECRET as
-    HOMARR_SSO_CLIENT_SECRET, and QUI_OIDC_CLIENT_SECRET as
-    QUI_SSO_CLIENT_SECRET. Five go into personal/.env when you
-    install that, each <APP>_OIDC_CLIENT_SECRET as <APP>_SSO_CLIENT_SECRET for
-    ACTUAL, GHOSTFOLIO, WALLOS, LINKDING and NAMETAG, the last only while
-    its profile circle is on there. DOZZLE_AGENT_CERT and
+    is AdGuard's as 'admin', which the adguard step makes. Each VM's seed goes
+    into its .env as SSO_SEED when you install it: MEDIA_SSO_SEED into
+    media/.env and PERSONAL_SSO_SEED into personal/.env. Each VM derives its
+    OpenID clients' secrets from it, as this .env's were. DOZZLE_AGENT_CERT and
     DOZZLE_AGENT_KEY go into media/.env as they are, for its logs
     profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
     (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes
@@ -314,6 +302,31 @@ p.write_text(s)
     Then re-run: ./scripts/setup.sh --from preflight
 NEXT
   return 10   # stop the run: the operator has to edit .env before anything else
+}
+
+# Every client's secret comes from its VM's seed, so a client added to the
+# blueprints is given its secret by the next make reload, on this side and on
+# the VM alike. One already set is kept. Before preflight, whose checks
+# include them.
+step_sso() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would make each VM seed and derive each OpenID client secret that .env lacks\n'
+    return 0
+  fi
+  local made
+  made="$(python3 -I ../tools/sso-secret.py gateway .env)" || return 1
+  if [[ -z "${made}" ]]; then
+    echo "    every seed and client secret is already in .env"
+    return 0
+  fi
+  echo "    made in .env: $(paste -sd' ' <<<"${made}")"
+  if grep -q '_SSO_SEED$' <<<"${made}"; then
+    cat <<'SEED'
+    Copy each new seed once into its VM's .env as SSO_SEED: PERSONAL_SSO_SEED
+    into personal/.env and MEDIA_SSO_SEED into media/.env. The VM's next
+    make reload derives from it every client secret its .env lacks.
+SEED
+  fi
 }
 
 step_preflight() {
@@ -827,18 +840,15 @@ Reload complete. What .env also names, and no script here can change:
   AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
               directly (docs/01-install.md, Changing .env after the install).
               The *.<domain> rewrite follows DOMAIN and PI_LAN_IP by itself
-  Jellyfin    DOMAIN or JELLYFIN_OIDC_CLIENT_SECRET: the same value in
-              media/.env, then its make sso
-  Homarr      DOMAIN or HOMARR_OIDC_CLIENT_SECRET: the same value in
-              media/.env, as HOMARR_SSO_CLIENT_SECRET for the
-              secret, then its make reload
-  qui         DOMAIN or QUI_OIDC_CLIENT_SECRET: the same value in
-              media/.env, as QUI_SSO_CLIENT_SECRET for the secret,
-              then its make reload
-  Personal VM DOMAIN, or ACTUAL_, GHOSTFOLIO_, WALLOS_ or
-              LINKDING_OIDC_CLIENT_SECRET: the same value in
-              personal/.env, each as <APP>_SSO_CLIENT_SECRET for
-              the secret, then its make reload
+  Media VM    DOMAIN, MEDIA_SSO_SEED or a JELLYFIN_, HOMARR_ or
+              QUI_OIDC_CLIENT_SECRET set by hand: the same value in
+              media/.env, the seed as SSO_SEED and a secret as
+              <APP>_SSO_CLIENT_SECRET, then its make reload, and its
+              make sso for Jellyfin
+  Personal VM DOMAIN, PERSONAL_SSO_SEED or an <APP>_OIDC_CLIENT_SECRET
+              of its clients set by hand: the same value in
+              personal/.env, the seed as SSO_SEED and a secret as
+              <APP>_SSO_CLIENT_SECRET, then its make reload
   VMs         DOMAIN, PI_LAN_IP, ADMIN_SUBNET or a VM's address
               (VM_APPS_HOST, VM_MEDIA_HOST, VM_PERSONAL_HOST): the same value
               in each VM's .env, then its make reload. A VM's address also

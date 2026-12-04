@@ -192,8 +192,8 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD
-              SECURITY_CONTACT)
+              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
+              OPENGYM_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -313,11 +313,13 @@ done
 # Each OpenID client's secret crosses three parsers: the stacks into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
 # client, and must match its VM's copy byte for byte (Jellyfin's, Homarr's
-# and qui's in the media VM's .env, the other five in the personal VM's), so
-# each is kept to characters none of them treats specially.
+# and qui's in the media VM's .env, the other six in the personal VM's), so
+# each is kept to characters none of them treats specially. Each VM's seed
+# reaches its .env the same way, by hand, so it is held to the same.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
-           QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET; do
+           QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET OPENGYM_OIDC_CLIENT_SECRET \
+           PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -360,14 +362,18 @@ for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; 
     note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
   fi
 done
-# Nametag's client applies only while its secret is set (access.yaml), so an
-# .env from before it reloads as it did. The personal VM's Nametag, its
-# profile circle, cannot sign in without it.
-if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*circle[[:space:]]*, && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
-  bad "PERSONAL_PROFILES names circle and NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik has no client for Nametag to sign in through: make nametag"
-elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
-  note "NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik holds no client for the personal VM's Nametag: make nametag, when it is to run there"
-fi
+# Nametag's and openGym's clients apply only while their secret is set
+# (access.yaml), so an .env from before them reloads as it did. The personal
+# VM's Nametag, its profile circle, and its openGym, its profile gym, cannot
+# sign in without theirs, which make reload derives from PERSONAL_SSO_SEED.
+for pair in circle:NAMETAG gym:OPENGYM; do
+  key="${pair#*:}_OIDC_CLIENT_SECRET"
+  if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*${pair%%:*}[[:space:]]*, && -z "${!key:-}" ]]; then
+    bad "PERSONAL_PROFILES names ${pair%%:*} and ${key} is empty, so Authentik has no client for it to sign in through: make reload derives it"
+  elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${!key:-}" ]]; then
+    note "${key} is empty, so Authentik holds no client for the personal VM's ${pair%%:*} profile: make reload derives it"
+  fi
+done
 # Sign in with Google, with Apple and with GitHub, each applied only while
 # all of its values are set (sources.yaml), so a value left out switches its
 # provider off without a word from Authentik. Each value crosses the worker's
@@ -6497,16 +6503,22 @@ for method, path, header, refused in (
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
 # with any account's token around Authentik (auth.controller.ts at 3.102.0),
-# and NestJS on Express takes its route in any case and with a trailing
-# slash. Each request below must be taken on wealth.${DOMAIN} by a router on
-# noop@internal, and Ghostfolio's own pages, API and sign-in by none.
+# and the anonymous sign-up and the two routes that issue a new token make
+# one (user.controller.ts at 3.102.0). NestJS on Express takes each route in
+# any case and with a trailing slash. Each request below must be taken on
+# wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
+# API and sign-in by none.
 folio_host = "wealth.%s" % domain
 for method, path, refused in (
         ("POST", "/api/v1/auth/anonymous", True), ("POST", "/API/V1/Auth/Anonymous", True),
         ("POST", "/api/v1/auth/anonymous/", True), ("GET", "/api/v1/auth/anonymous", True),
+        ("POST", "/api/v1/user", True), ("POST", "/API/V1/User/", True),
+        ("POST", "/api/v1/user/access-token", True), ("POST", "/api/v1/user/c0ffee/Access-Token/", True),
         ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
         ("GET", "/api/v1/health", False), ("GET", "/api/v1/auth/oidc", False),
-        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False)):
+        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False),
+        ("GET", "/api/v1/user", False), ("PUT", "/api/v1/user/setting", False),
+        ("POST", "/api/v1/user/c0ffee", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
         break
     what = "%s %s on %s" % (method, path, folio_host)
@@ -6515,8 +6527,9 @@ for method, path, refused in (
         problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
                         % (what, "refused" if refused else "Ghostfolio's", why))
     elif refused and winner[1] != "noop@internal":
-        problems.append("%s reaches router %s, not a refusal on noop@internal: the token sign-in signs in around "
-                        "Authentik with any account's token" % (what, winner[0]))
+        problems.append("%s reaches router %s, not a refusal on noop@internal: %s" % (what, winner[0], (
+            "the token sign-in signs in around Authentik with any account's token" if "anonymous" in path.lower()
+            else "it makes a security token, which the token sign-in takes around Authentik")))
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
                         % (what, winner[0]))
@@ -9603,7 +9616,12 @@ elif yaml:
                          % (key, url.port, path, inner, name, key, health.group(1), health.group(2)))
     unknown = sorted(mine - used)
     if unknown:
-        wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))
+        # people was Monica's, retired on 2026-12-04. Its contacts leave by the
+        # VM's export, which needs Monica running there, so the hint says so.
+        retired = (": people was Monica's, retired for Nametag. Take it out here and from the VM's "
+                   "COMPOSE_PROFILES once sudo make people-export has run there (personal/docs/02-install.md, "
+                   "section 8)") if label == "personal" and "people" in unknown else ""
+        wrong.append("%s names %s, which no %s service runs under%s" % (profvar, ", ".join(unknown), name, retired))
     for w in wrong:
         print("FAIL " + w)
     if not wrong:
@@ -9702,7 +9720,9 @@ for line in source.read_text().splitlines() if source.is_file() else []:
         values[m.group(1)] = m.group(2).strip()
 
 # The OpenID clients that return to this VM's routes, each to the service its
-# router's monitor names. The service there signs in with the client ID and
+# router's monitor names, or to the one service that front depends on which
+# signs in, where the front names no client itself: openGym's web container
+# passes /api to opengym-api. The service there signs in with the client ID and
 # secret its environment names as <APP>_SSO_CLIENT_ID and _SECRET, asks the
 # endpoints under the client's own application, returns where the client
 # allows, asks only for scopes the client maps, and holds the secret this .env
@@ -9728,6 +9748,12 @@ if os.environ["CLIENTS"] == "1":
             if ids or secrets:
                 signs_in[key] = (ids, secrets)
         GENERIC = {"authorize", "token", "userinfo", "introspect", "revoke", "device"}
+
+        def signer(key):
+            if key in signs_in or key not in theirs:
+                return key
+            deps = sorted(d for d in theirs[key].get("depends_on") or [] if d in signs_in)
+            return deps[0] if len(deps) == 1 else key
 
         # The return address an app sends when no *_REDIRECT_URL or
         # *_CALLBACK_URL names it, derived as the app derives it: Actual's
@@ -9772,6 +9798,7 @@ if os.environ["CLIENTS"] == "1":
                     wrong.append("client %s returns to router %s, which no monitor ties to a service of %s" % (
                         cname, router, name))
                     continue
+                key = signer(key)
                 served[key] = cname
                 if key not in theirs:
                     continue

@@ -1293,16 +1293,14 @@ workable answers, in order of preference:
   prefix is a prefix trusted to the application, and the list drifts as the
   application is updated.
 
-The personal VM's Actual, Ghostfolio, Wallos and linkding take the first answer
-and keep forward auth too, as Homarr does: each signs its partner in through an
-OpenID client of its own, and forward auth, bound to `personal` like the client,
-keeps what each leaves open to a first visitor out of the household's reach.
-Monica, which has no OpenID sign-in, keeps its own password and second factor
-behind forward auth. The cost is the one above, accepted rather than carved out.
-Every one of those apps' APIs gets a sign-in page from anything but a browser,
-as do linkding's browser extension and phone apps and Monica's CardDAV and
-CalDAV (docs/decisions.md, No route is carved out of forward auth for a client
-that is not a browser).
+The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym take
+the first answer and keep forward auth too, as Homarr does: each signs its
+partner in through an OpenID client of its own, and forward auth, bound to
+`personal` like the client, keeps what each leaves open to a first visitor out
+of the household's reach. The cost is the one above, accepted rather than carved
+out. Every one of those apps' APIs gets a sign-in page from anything but a
+browser, as do linkding's browser extension and phone apps (docs/decisions.md,
+No route is carved out of forward auth for a client that is not a browser).
 
 ### Reaching the media stack from outside
 

@@ -2302,6 +2302,26 @@ gives it next.
 **What a naive change would break.** Leaving the entry out leaves the provider
 in Authentik, served by nothing, until it is deleted by hand.
 
+### Monica's route is retired, its application before its provider (2026-12-04)
+
+`access.yaml` declares Monica's application, slug `people`, absent, then its
+forward-auth provider, `Monica`. Its router and monitor are gone.
+
+**Why.** Nametag holds the couple's contacts from 2026-12-04, and Monica is
+retired on the personal VM after a one-off export (personal/docs/decisions.md).
+The application holds the provider, so it goes first and takes its binding to
+`personal` with it. Where neither existed, the two entries do nothing. In the
+sandbox, a gateway converged before the change lost both at the worker's
+restart, its outpost stopped serving Monica's host, and its next converge
+matched (docs/records.md, under The personal VM's clients, as an upgrade).
+`make validate` fails `people` in `PERSONAL_PROFILES`, and says to take it out
+once the VM's export has run, since the export needs Monica running there.
+
+**What a naive change would break.** Dropping the entries before every gateway
+has applied them leaves Monica's application and provider in Authentik, served
+by nothing. A new application with the slug `people`, or a provider named
+`Monica`, is deleted at every apply while the entries stand, so they go first.
+
 ### `actual-bot` is kept by a deactivated account (2026-12-01)
 
 `access.yaml` keeps the name `actual-bot` in Authentik with an account that is
@@ -2315,6 +2335,42 @@ invitation flow's username prompt refuses a name already held.
 
 **What a naive change would break.** Without it, a guest may enrol as
 `actual-bot` and, once added to `personal`, sign in to Actual as the job.
+
+### Each VM's client secrets are derived from one seed (2026-12-04)
+
+`.env` holds a seed for each VM with clients here, `PERSONAL_SSO_SEED` and
+`MEDIA_SSO_SEED`, 64 hexadecimal characters each. A client's secret is
+HMAC-SHA256, in hex, of the label `estate-sso-v1/` and the client's ID under its
+VM's seed, by `tools/sso-secret.py`, which the env step and the `sso` step of
+`make reload` run here and each VM's setup runs there. The operator copies each
+seed once into its VM's `.env` as `SSO_SEED`, and nothing else.
+
+**Why.** Until 2026-12-04 the env step generated eight client secrets, and the
+operator copied each into its VM's `.env`. A client added later meant another
+copy, or a sign-in refused as `invalid_client` until it was made. With a seed
+per VM, a client added to `access.yaml` and to the tool's list is given the same
+secret on both sides by their next reload, and nothing is copied. A seed per VM,
+rather than one for the estate, keeps the media VM, which runs downloaders and
+household apps, from deriving the couple's secrets. HMAC under a versioned label
+makes each secret independent of the others, so one that leaks gives no other
+and not the seed, and a later scheme can take another label.
+
+A secret already in `.env` is kept, since one from before the seeds was copied
+by hand and still matches its VM's copy. The tool writes only where `.env` holds
+none or the example's placeholder, by a rename that keeps the file's owner and
+mode, and prints the names it wrote, never a value. `make validate` holds the
+seeds to the secrets' `[A-Za-z0-9._~-]{32,}`, since each still reaches its VM by
+hand. No container is given a seed: the worker reads the client secrets alone.
+In a reload the `sso` step runs before `validate`, so a client added by an
+update has its secret before anything requires it.
+
+**What a naive change would break.** Changing the label, the hash or a client's
+ID on one side only refuses every sign-in of that client as `invalid_client`,
+until both sides derive alike. A new `.env` makes new seeds, and with them a new
+secret for every client: each VM's `SSO_SEED` must follow, with its derived
+secrets emptied, or the old seeds go back here (docs/01-install.md, under A new
+`.env` over an old install). Giving the media VM the personal seed lets it
+derive every one of the couple's secrets.
 
 ## Authentik: who signs in, and how
 
@@ -2963,9 +3019,9 @@ stolen cookie for every app it is lengthened for.
 
 ### No route is carved out of forward auth for a client that is not a browser (2026-11-30)
 
-None for linkding's extension and phone apps, Monica's API with its CardDAV and
-CalDAV, Wallos's iCal feed, Actual's desktop app, Ghostfolio's API or SearXNG's
-OpenSearch description and suggestions.
+None for linkding's extension and phone apps, Wallos's iCal feed, Actual's
+desktop app, Ghostfolio's API or SearXNG's OpenSearch description and
+suggestions.
 
 **Why.** A carve-out is a router on the same host for some paths on a chain
 without forward auth, so each exempted prefix is trusted to the application and
@@ -3264,18 +3320,19 @@ every account's address to every signed-in user, and nothing here uses it. The
 two bindings give a Homarr identity to the household and the administrators
 alone, and the forward-auth application stays unbound.
 
-The secret, `HOMARR_OIDC_CLIENT_SECRET`, goes everywhere Jellyfin's does: the
-env step generates it, `make validate` requires it and holds it to
-`[A-Za-z0-9._~-]{32,}`, only the worker is given it, and the operator copies it
-into the media VM's `HOMARR_SSO_CLIENT_SECRET`. `make validate` fails a redirect
-URI other than `strict https://mediahub.${DOMAIN}/api/auth/callback/oidc`, no
-router on `mediahub.${DOMAIN}`, and an application bound to no group or to
-anything but groups. With media/ beside, it fails a client ID or secret that
-differs there, a group its `config/static/homarr/dashboard.yaml` names that the
-client does not admit or the reverse, an `AUTH_OIDC_ISSUER` that is not this
-application's, and an `AUTH_LOGOUT_REDIRECT_URL` that is not the outpost's
-`sign_out` on the host the redirect URI names. `make smoke` compares the live
-client as it does Jellyfin's.
+The secret, `HOMARR_OIDC_CLIENT_SECRET`, goes everywhere Jellyfin's does. It is
+derived from `MEDIA_SSO_SEED` (Each VM's client secrets are derived from one
+seed), `make validate` requires it and holds it to `[A-Za-z0-9._~-]{32,}`, only
+the worker is given it, and the media VM derives the same value as its
+`HOMARR_SSO_CLIENT_SECRET`. `make validate` fails a redirect URI other than
+`strict https://mediahub.${DOMAIN}/api/auth/callback/oidc`, no router on
+`mediahub.${DOMAIN}`, and an application bound to no group or to anything but
+groups. With media/ beside, it fails a client ID or secret that differs there, a
+group its `config/static/homarr/dashboard.yaml` names that the client does not
+admit or the reverse, an `AUTH_OIDC_ISSUER` that is not this application's, and
+an `AUTH_LOGOUT_REDIRECT_URL` that is not the outpost's `sign_out` on the host
+the redirect URI names. `make smoke` compares the live client as it does
+Jellyfin's.
 
 **What a naive change would break.** The e-mail scope lists every member's
 address to every signed-in Homarr user. A group bound here and not declared in
@@ -3338,35 +3395,50 @@ board's fetches into redirects until a reload, both accepted with it.
 **What a naive change would break.** Sending Homarr's sign-out to Authentik's
 own ends the member's every session at every Homarr sign-out.
 
-### Ghostfolio's token sign-in is refused (2026-11-30)
+### Ghostfolio's token sign-in and every route that makes a token are refused (2026-12-04)
 
 At `wealth.${DOMAIN}`, `ghostfolio-refused`, on Traefik's `noop@internal` and
-`chain-internal`, refuses `/api/v1/auth/anonymous` by any method, in any case,
-with or without a trailing slash.
+`chain-internal` at priority 500, refuses `/api/v1/auth/anonymous` by any
+method, and `POST` to `/api/v1/user`, `/api/v1/user/access-token` and
+`/api/v1/user/<id>/access-token`, each in any case, with or without a trailing
+slash.
 
 **Why.** Ghostfolio signs in whoever posts an account's security token to
 `/api/v1/auth/anonymous` as that account, and `ENABLE_FEATURE_AUTH_TOKEN` hides
 only the form. Behind forward auth that is any member of `personal`, so either
 partner could sign in as the other, around the account's own sign-in through
-Authentik, wherever a token was made. Nothing the couple use asks for it: they
-sign in through the `ghostfolio` client, and the personal VM's `make smoke`
-fails an account holding a token.
+Authentik, wherever a token was made. The other three routes make one. The
+anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
+token, and the two `access-token` routes issue an account a new one, its own
+and, for an administrator, any account's (`user.controller.ts` at 3.102.0).
+Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
+account only while it is (personal/docs/decisions.md), so with the anonymous
+sign-up refused here, a first sign-in through Authentik is the one way an
+account is made. Nothing the couple use asks for any of the four: they sign in
+through the `ghostfolio` client, and the personal VM's `make smoke` fails an
+account holding a token.
 
-The rule is `PathRegexp` on `(?i)^/api/v1/auth/anonymous/?$` because Express,
-under NestJS, matches a route in any case and with a trailing slash, and the
-route has no other address. Through Traefik on the rendered routes, the route
-answered 418 in four spellings and through `//`, `/./`, `/x/../`, `%61` and a
-query, which Traefik cleans or decodes before it matches, while Ghostfolio's
-pages, health, OpenID routes and near misses reached forward auth. The refusal
-is logged with no token in the line, since a token travels in the body.
-`make smoke` asks for it from the Pi in three spellings and fails any answer but
-418, and `make validate` fails a spelling of the route that reaches anything but
-`noop@internal`, or a page or OpenID route of Ghostfolio's that does. The router
-is `unmonitored`, with nothing behind it.
+The rule is `PathRegexp` with `(?i)` because Express, under NestJS, matches a
+route in any case and with a trailing slash, and none of the four has another
+address. The user routes are refused for `POST` alone, so that reading the
+account and changing its settings, `GET /api/v1/user` and
+`PUT /api/v1/user/setting`, still reach Ghostfolio. Through Traefik on the
+rendered router, beside a `ghostfolio` router, every refused spelling answered
+418, through `//`, `/./`, `%61` and a query too, which Traefik cleans or decodes
+before it matches. `GET /api/v1/user`, `POST /api/v1/user/<id>`, a path longer
+than a route, the health route and the OpenID callback reached `ghostfolio`
+(docs/records.md, under The routes the apps keep to themselves). The refusal is
+logged with no token in the line, since a token travels in the body.
+`make smoke` asks for six spellings from the Pi and fails any answer but 418,
+and `make validate` fails a spelling of the four that reaches anything but
+`noop@internal`, or a page, read or OpenID route of Ghostfolio's that does. The
+router is `unmonitored`, with nothing behind it.
 
 **What a naive change would break.** Removing the router, or ranking it below
 `ghostfolio`, lets either partner sign in as the other with a token made in that
-account's settings, or left there from before.
+account's settings, or left there from before, and lets anyone with a `personal`
+session make an account around Authentik and sign in to it by its token.
+Refusing every method on the user routes refuses Ghostfolio's own settings page.
 
 ### Inbox Zero's webhooks, schedules and unused features are refused (2026-12-01)
 
@@ -3500,29 +3572,32 @@ library gives two tiles that open the same page.
 
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
-The personal VM's Actual, Ghostfolio, Wallos, linkding and Nametag sit behind
-forward auth and sign in through OpenID clients of their own: `actual`,
-`ghostfolio`, `wallos`, `linkding` and `nametag`. Monica, which has no OpenID
-sign-in, sits behind forward auth and its own password and second factor.
+The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
+behind forward auth and sign in through OpenID clients of their own: `actual`,
+`ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`.
 
 **Why.** Forward auth decides who reaches an app, not who they are inside it,
 and each partner needs an account of their own in these apps. Forward auth stays
 in front all the same, bound to `personal` like the client, because what each
 app leaves open to a first visitor is reached only through it: Actual's password
-bootstrap when its first start could not reach Authentik, Ghostfolio's anonymous
-sign-up and token sign-in, Wallos's first registration and Monica's first
-account.
+bootstrap when its first start could not reach Authentik, Wallos's registration
+until it holds an account, which the VM's setup makes at once, and openGym's
+passkey sign-in, which its OpenID-only setting keeps for an administrator.
+Ghostfolio's anonymous sign-up and token sign-in are refused outright
+(Ghostfolio's token sign-in and every route that makes a token are refused).
 
 Each forward-auth application is named `<App> forward auth` and hidden from the
 library, as Homarr's is, since provider names are unique and the clients take
-the bare ones. Each client is confidential, and its ID is its application's
-slug, which fixes its issuer at `https://auth.${DOMAIN}/application/o/<slug>/`,
-trailing slash included, as Ghostfolio compares it. It offers
+the bare ones. openGym's forward-auth provider held the bare name until openGym
+signed in by OpenID, so it is declared absent before the client takes the name,
+as qui's was. Each client is confidential, and its ID is its application's slug,
+which fixes its issuer at `https://auth.${DOMAIN}/application/o/<slug>/`,
+trailing slash included, as Ghostfolio and openGym compare it. It offers
 `authorization_code` alone, since each app exchanges one code per sign-in and
 keeps its own session after. It returns to one exact address
 (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`, `/oidc/callback/`,
-`/api/auth/callback/oidc`), and carries the self-signed signing key, since
-Actual and linkding check the ID token's signature.
+`/api/auth/callback/oidc`, `/api/oidc/callback`), and carries the self-signed
+signing key, since Actual and linkding check the ID token's signature.
 
 The scopes are upstream's `openid` and `profile` and one e-mail mapping,
 `Personal email`, in place of upstream's, which has sent `email_verified` false
@@ -3536,47 +3611,57 @@ Wallos keeps one account for the couple. Its client alone maps the scope
 `wallos`, whose claim `wallos_account` is `household` for members of `personal`
 and absent for anyone else, read with `ak_is_group_member`, which counts
 inherited groups as a binding does. The personal VM names that claim as its
-`OIDC_USER_IDENTIFIER`. Since linkding finds an existing account by e-mail
-alone, the binding is what keeps out a household account that typed a partner's
-address.
+`OIDC_USER_IDENTIFIER`. openGym's client alone maps the scope `opengym`, whose
+claim `opengym_groups` is `["personal"]` for members of `personal`, read the
+same way, and empty for anyone else. openGym makes a profile at a first sign-in
+only for someone that claim places in one of its `OIDC_ALLOWED_GROUPS`, and
+upstream's profile scope lists only the groups a user is in directly. Since
+linkding finds an existing account by e-mail alone, the binding is what keeps
+out a household account that typed a partner's address.
 
-The secrets go where Jellyfin's do. The env step generates them, and
-`make validate` holds each to `[A-Za-z0-9._~-]{32,}` and requires the four, and
-Nametag's too while `circle` is in `PERSONAL_PROFILES`. Only the worker is given
-them, and the operator copies each into the personal VM's `.env` as
-`<APP>_SSO_CLIENT_SECRET`. `make validate` fails a client also bound to
-`jellyfin-users`, one unbound, one offering `refresh_token`, one returning by
-`regex`, one returning to a host no router takes and one returning to a
-`chain-household` route. `make smoke` compares the live clients with the
-declaration, as it does Jellyfin's.
+The secrets are derived from `PERSONAL_SSO_SEED` (Each VM's client secrets are
+derived from one seed). `make validate` holds each to `[A-Za-z0-9._~-]{32,}` and
+requires the four, Nametag's too while `circle` is in `PERSONAL_PROFILES` and
+openGym's while `gym` is. Only the worker is given them, and the personal VM
+derives the same values as its `<APP>_SSO_CLIENT_SECRET`. `make validate` fails
+a client also bound to `jellyfin-users`, one unbound, one offering
+`refresh_token`, one returning by `regex`, one returning to a host no router
+takes and one returning to a `chain-household` route. `make smoke` compares the
+live clients with the declaration, as it does Jellyfin's.
 
 With personal/ beside, `make validate` also holds each client's return path to
-the one its app builds where no `*_REDIRECT_URL` or `*_CALLBACK_URL` names it.
-Actual builds `new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME)`.
-Ghostfolio builds `ROOT_URL` + `/api/auth/oidc/callback` unless
-`OIDC_CALLBACK_URL` is set. linkding, through mozilla-django-oidc, builds its
-host + `LD_CONTEXT_PATH` + `oidc/callback/`. Each was read in the app's code at
-its pinned tag. An app the comparison does not know is noted, not passed.
+the one its app names in a `*_REDIRECT_URI`, `*_REDIRECT_URL` or
+`*_CALLBACK_URL`, as openGym's does, or else to the one it builds. Actual builds
+`new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME)`. Ghostfolio builds
+`ROOT_URL` + `/api/auth/oidc/callback` unless `OIDC_CALLBACK_URL` is set.
+linkding, through mozilla-django-oidc, builds its host + `LD_CONTEXT_PATH` +
+`oidc/callback/`. Each was read in the app's code at its pinned tag. An app the
+comparison does not know is noted, not passed. A route whose front names no
+client is held to the one service it depends on that does, as openGym's web
+container passes `/api` to `opengym-api`.
 
 **What a naive change would break.** Dropping forward auth leaves each app's
 first-visitor door open to the whole LAN. Upstream's e-mail scope stops Wallos
 signing anyone in, and a blanket `email_verified` true vouches for whatever an
-invitee typed. Binding a client to a household group, adding `refresh_token` or
-returning by `regex` fails `make validate`. Renaming a client's slug without the
-personal VM's discovery and issuer URLs fails every sign-in, which
-`make validate` names with personal/ beside.
+invitee typed. Upstream's groups claim leaves out a partner who is in `personal`
+through another group, whom openGym then refuses. Binding a client to a
+household group, adding `refresh_token` or returning by `regex` fails
+`make validate`. Renaming a client's slug without the personal VM's discovery
+and issuer URLs fails every sign-in, which `make validate` names with personal/
+beside.
 
-### Nametag's client applies only while `.env` holds its secret (2026-12-02)
+### Nametag's and openGym's clients apply only while `.env` holds their secret (2026-12-02)
 
 Nametag's provider, application and binding in `access.yaml` each carry
-`conditions: [!Env [NAMETAG_OIDC_CLIENT_SECRET, ""]]`. `make nametag` sets the
-secret, adds `circle` to `PERSONAL_PROFILES` and reloads. `make nametag OFF=1`
-takes the profile out again.
+`conditions: [!Env [NAMETAG_OIDC_CLIENT_SECRET, ""]]`, and openGym's the same on
+`OPENGYM_OIDC_CLIENT_SECRET`. The `sso` step of `make reload` derives each where
+`.env` holds none. `make nametag` adds `circle` to `PERSONAL_PROFILES` and
+reloads, and `make nametag OFF=1` takes it out again.
 
-**Why.** Nametag is optional, and a gateway installed before it was added has no
-secret for it. The other four clients' secrets are required, so a fifth required
-one would stop every Compose command on such a gateway until it was set, a
-change `make reload` alone could not take. Authentik applies a blueprint entry
+**Why.** A gateway installed before Nametag, or before openGym's client, holds
+no secret for it until its next `make reload`. Required, as the other four
+personal clients' secrets are, it would stop every Compose command on such a
+gateway from the update until that reload. Authentik applies a blueprint entry
 only when every condition resolves true, and `!Env [KEY, default]` resolves to
 the variable or, failing that, the default, so an empty or missing secret skips
 the three entries.
@@ -3584,21 +3669,19 @@ the three entries.
 An entry that names a skipped one by `!KeyOf` fails the whole file, so the three
 carry the same conditions. `authentik-blueprints.sh` refuses a file that breaks
 that rule, or a condition reading a variable the worker is not given, and judges
-each condition as Authentik does: `--expected` declares Nametag's client only
-while the secret is set and lists it as unapplied otherwise. Without the secret,
-`make validate` notes that Nametag cannot sign in yet, and fails `circle` in
-`PERSONAL_PROFILES`.
+each condition as Authentik does: `--expected` declares each client only while
+its secret is set and lists it as unapplied otherwise. Without the secret,
+`make validate` notes that the app cannot sign in yet, and fails `circle` or
+`gym` in `PERSONAL_PROFILES`, naming `make reload` as the remedy.
 
 A secret emptied after an apply leaves the client in Authentik, since no apply
-removes it. `make smoke` names it. `make nametag` generates the secret only
-where `.env` holds none or the example's placeholder. It writes `.env` by a
-rename that keeps its owner and mode, then prints how to read the value for the
-VM.
+removes it, and `make smoke` names it. The next reload derives the same value
+again from the seed, so the client and the VM's copy still agree.
 
-**What a naive change would break.** A fifth required secret stops every Compose
-command on a gateway without it. Dropping the conditions from one of the three
-entries fails the whole of `access.yaml` on such a gateway, every other client
-and route with it.
+**What a naive change would break.** A further required secret stops every
+Compose command on a gateway without it. Dropping the conditions from one of the
+three entries fails the whole of `access.yaml` on such a gateway, every other
+client and route with it.
 
 ### SearXNG's router writes no access log (2026-10-09)
 
@@ -3643,8 +3726,8 @@ log would be a record of their mail. CrowdSec loses what it loses at `searxng`
 `lan-only`, which its whitelist holds.
 
 The refusal in front of Ghostfolio's token sign-in is still logged (Ghostfolio's
-token sign-in is refused). The outpost's `rd` is kept as SearXNG's section
-describes.
+token sign-in and every route that makes a token are refused). The outpost's
+`rd` is kept as SearXNG's section describes.
 
 **What a naive change would break.** Removing the option puts a lasting session
 for the couple's budget, or a 180-day one for their portfolio, in the archive at
@@ -5795,8 +5878,10 @@ operator to type it without reading.
 `setup.sh` refuses to generate secrets over an earlier install's volumes, and
 refuses while it cannot ask Podman whether any survive.
 
-**Why.** The env step generates sixteen secrets and Dozzle's certificate pair,
-which binds no volume's state. Four volumes hold state bound to the secrets:
+**Why.** The env step generates eight secrets, each VM's seed with the client
+secrets derived from it, and Dozzle's certificate pair. The seeds, the client
+secrets and the pair bind no volume's state. Four volumes hold state bound to
+the secrets:
 
 - `gw_wg_easy`: the account wg-easy seeds once from `WG_ADMIN_PASSWORD`.
 - `gw_authentik_db`: the role whose password initdb takes once from `PG_PASS`,
@@ -6266,10 +6351,7 @@ and each service's health path, with Traefik's health check and Kuma's monitor
 asking what its healthcheck asks. It also reads the shared values and profiles,
 and the personal VM's client IDs, secrets, issuers, return addresses and scopes.
 
-Wallos's health path is `/health.php`, the image's own. Monica's is `/login`,
-since its `/` redirects to registration at its public address until its first
-account exists. A Traefik health check that follows such a redirect takes its
-server out of the route, which would leave no way in to make that account.
+Wallos's health path is `/health.php`, the image's own.
 
 The placeholder `apps.${DOMAIN}` is retired. Its router, service, monitor and
 tile are gone, and `access.yaml` deletes its application with `state: absent`.
