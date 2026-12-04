@@ -31,11 +31,13 @@ internet, and then through Proxmox's grant of the internet. That path was
 read from the template and walked by `validate.sh`, not run on a VM. `make
 setup` on the VM is the proof (item 41).
 
-### 6. Wallos's nginx has not run with IPv6
+### 6. Wallos's and openGym's nginx have not run with IPv6
 
 The test kernels had no IPv6. Wallos's start script binds nginx to IPv4
-itself when the kernel has none (`startup.sh`), which ran here. nginx on
-`[::]:80` for both families, the VM's case with IPv6 on, has not run here.
+itself when the kernel has none (`startup.sh`), and openGym's leaves its
+nginx on IPv4 alone (`web/30-listen-on-ipv6.sh`), both of which ran here.
+The VM's case with IPv6 on, Wallos's nginx on `[::]:80` for both families
+and openGym's on `[::]:8080` beside its IPv4 listen, has not run here.
 
 ### 7. No calendar timer has fired at its time
 

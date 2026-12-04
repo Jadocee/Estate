@@ -225,16 +225,18 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio (2026-11-30)
+### Ghostfolio (2026-12-04)
 
-- 3.101.0 from empty on the stack's Postgres 18.7 and Valkey 9.2.1, on
-  2026-11-29: healthy in 7 seconds, its 133 migrations applied.
-- With MCP off, at 3.100.0 on 2026-11-16,
-  `/.well-known/oauth-authorization-server` and `/mcp` answered 404.
-- The check for security tokens, against 3.101.0's database, found none of 0
-  accounts, none of 2 OpenID accounts, "1 of 2" once a token was given to
-  one and none of 2 once the remedy in docs/05-operations.md cleared it.
-  With the database stopped it said NOT checked.
+- 3.101.0 from empty on the stack's Postgres 18.7 and Valkey 9.2.1, then
+  3.102.0 over its database: healthy in 6 and 7 seconds, its 133 migrations
+  the same. With MCP off, `/mcp`, both OAuth discovery documents and the
+  token route new at 3.102.0 answered 404, and a made-up security token was
+  refused, 403. The check for security tokens, as `smoke.sh` runs it, found
+  none of 0 accounts.
+- The same check against 3.101.0's database, on 2026-11-30, found none of 2
+  OpenID accounts, "1 of 2" once a token was given to one and none of 2 once
+  the remedy in docs/05-operations.md cleared it. With the database stopped
+  it said NOT checked.
 
 Not run: a sign-in through Authentik (docs/gaps.md, item 3). On this VM.
 
@@ -289,17 +291,19 @@ stop and start of Monica's units.
 9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
 the password and refused without it.
 
-### openGym (2026-11-16)
+### openGym (2026-12-04)
 
-- The server 1.4.4 from empty, then 1.4.5 over its `/data`, as 2000 with a
-  read-only root and no capability: healthy in 2 seconds. With the stack's
+- The server 1.4.5 from empty, then 1.4.6 over its `/data`, as 2000 with a
+  read-only root and no capability: healthy in 6 seconds. With the stack's
   settings, `GET /api/tokens`, `POST /api/tokens/revoke`, both OAuth
-  discovery documents and `POST /api/oauth/register` answered 404. With
-  1.4.5's own defaults the two token routes answered 401, present and asking
-  for a session, and with `MCP` on as well the discovery documents answered
-  200.
-- The web container 1.4.5 before the stack's server: `/api/health` and the
-  app answered 200 through nginx, and `/api/tokens` 404.
+  discovery documents and `POST /api/oauth/register` answered 404, and a
+  gzipped `PUT /api/data`, new at 1.4.6, was refused without a session, 401.
+  With 1.4.6's own defaults the two token routes answered 401, present and
+  asking for a session, and with `MCP` on as well the discovery documents
+  answered 200.
+- The web container 1.4.6 before the stack's server: `/api/health` and the
+  app answered 200 through nginx, and `/api/tokens` 404. Its new start step
+  found no IPv6 and left nginx on 8080 alone.
 - In Chromium with a virtual passkey, on 2026-11-06: a profile made on
   1.4.3, a workout and a weigh-in saved, then both containers recreated on
   1.4.4. The records read back and `/api/me` answered 401 once signed out.
@@ -308,8 +312,9 @@ the password and refused without it.
   `EAI_AGAIN`. A made-up watch code answered 400, and with
   `OPENGYM_INVITE_ONLY=1` a profile with no code 403.
 
-Not run: openGym behind the gateway (docs/gaps.md, item 39). 1.4.5 with a
-passkey. Its `recover.js`, backup and restore.
+Not run: openGym behind the gateway (docs/gaps.md, item 39). 1.4.6 with a
+passkey, or with IPv6 (docs/gaps.md, item 6). Its `recover.js`, backup and
+restore.
 
 ### Inbox Zero (2026-12-02)
 
