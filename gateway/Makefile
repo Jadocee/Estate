@@ -43,7 +43,7 @@ up render restart update: secret-files
 secret-files:
 	@sudo ./scripts/secret-files.sh
 
-down: ## Stop the containers alone, leaving volumes intact; make stop stops everything
+down: ## Stop the containers alone, leaving volumes intact (make stop stops everything)
 	$(STACK) down
 
 # scripts/gateway-ctl.sh calls sudo for each part that needs root, as setup.sh
@@ -68,7 +68,7 @@ reinstall: ## Back up, drill it, purge, install again: RESTORE=1 puts the data b
 # restart fails, is interrupted, or loses its terminal, or this Pi would stay
 # demoted after it recovered. With failover off both calls say so and return.
 RECLAIM_ON_EXIT := trap 'trap "" INT TERM HUP; sudo ./scripts/failover-ctl.sh reclaim || echo "The handover flag may still be 1: make reclaim" >&2' EXIT; trap 'exit 130' INT TERM HUP
-restart: ## Recreate every service; DNS moves to a healthy standby meanwhile, if failover is on
+restart: ## Recreate every service, DNS moving to a healthy standby meanwhile if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
 	$(STACK) install && $(STACK) restart
 
@@ -118,7 +118,7 @@ dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .en
 renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .env holds none (SHOW=1 prints its public half, RENEW=1 replaces it)
 	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
 
-nametag: ## Nametag's client and monitor: make its secret where .env holds none, add circle to PERSONAL_PROFILES, reload (OFF=1 takes circle out)
+nametag: ## Nametag's client and monitor: make its secret where .env holds none, add circle to PERSONAL_PROFILES and reload (OFF=1 takes circle out)
 	@./scripts/nametag.sh $(if $(filter 1,$(OFF)),--off)
 
 check-tags: ## Report which pinned images have moved on upstream
@@ -136,7 +136,7 @@ pull: ## Fetch newer images without applying them
 build: ## Pull the image made here, Uptime Kuma's (images/uptime-kuma), from the estate's registry, or build it
 	@sudo ../tools/images.sh .
 
-update: pull build ## Pull and build, then apply newer images and prune; DNS moves to a healthy standby meanwhile, if failover is on
+update: pull build ## Pull and build, then apply newer images and prune, DNS moving to a healthy standby meanwhile if failover is on
 	@$(RECLAIM_ON_EXIT); sudo ./scripts/failover-ctl.sh handover || true; \
 	$(STACK) up
 	$(STACK) prune

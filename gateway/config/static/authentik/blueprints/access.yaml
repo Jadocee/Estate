@@ -42,7 +42,8 @@ context:
     # What stops it is Traefik sending the outpost no Authorization at all
     # (authRequestHeaders, and the outpost router leaving out /auth/). On
     # 2026-12-03 an app password sent to the outpost as Basic came back 200 as
-    # akadmin, and the same through Traefik a 302 to sign in (§7bh).
+    # akadmin, and the same through Traefik a 302 to sign in (docs/records.md,
+    # under Authentik's hardening).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
     # through with no session at all. A cookie domain hands this host's

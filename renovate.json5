@@ -148,7 +148,7 @@
         "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin",
       ],
       labels: ["pins", "read-the-notes"],
-      prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging, as the gateway's docs/decisions.md rows record for each move so far."],
+      prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging."],
     },
     {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],

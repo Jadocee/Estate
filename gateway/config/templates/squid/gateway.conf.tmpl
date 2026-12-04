@@ -92,7 +92,7 @@ shutdown_lifetime 3 seconds
 # Pebble made of a failed Squid put them in Dozzle and the archive again.
 # Pebble's stop also ends the tails at once, before the lines Squid writes as it
 # stops, which under Podman, where the stop removes the container, were never
-# seen (AGENTS.md §7.27). Nothing writes those files now, so the tails wait,
+# seen (AGENTS.md §5). Nothing writes those files now, so the tails wait,
 # silent. The access log reaches stderr through Squid's log daemon, a helper, as
 # the file did. cache-report.sh reads a second copy from a file, because the
 # container's log puts a timestamp and "[squid]" before each line. The copy is

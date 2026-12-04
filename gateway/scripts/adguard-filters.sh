@@ -26,7 +26,7 @@
 # is missing by URL and is added again, so disable rather than delete, or
 # comment it out in filters.tsv. The file is the default set, not an enforced
 # one. The one list this disables is a copy of AdGuard's own filter_1 at the
-# list's source address, while filter_1 is enabled too (AGENTS.md §7.22).
+# list's source address, while filter_1 is enabled too (AGENTS.md §5).
 #
 # The vacuum's rules converge instead: one block of Custom filtering rules,
 # between a BEGIN and an END comment, written whole at each run and removed

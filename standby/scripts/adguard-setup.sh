@@ -3,13 +3,12 @@
 # Runs as the checkout's owner, after the firewall and the stack (setup.sh), and
 # is idempotent: a second run changes nothing that is already right.
 #
-# The gateway's AGENTS.md (§5, the row on configuring AdGuard through the API)
-# once called the wizard "a browser step nothing here can automate". At
-# v1.0.1 it is one unauthenticated POST, /control/install/configure, which
-# exists only until the first account is made, and since 2026-12-01 the Pi's
-# own adguard-setup.sh makes it too. Here it is automated because it has to
-# be: this host publishes AdGuard's port 3000 on the LAN, and whoever
-# posts first owns the resolver. The firewall comes first (standby.nft forwards
+# AdGuard's wizard is one unauthenticated POST, /control/install/configure,
+# which exists only until the first account is made, and the Pi's own
+# adguard-setup.sh makes it too (the gateway's docs/decisions.md, AdGuard is
+# configured through its API). Here it has to be automated: this host
+# publishes AdGuard's port 3000 on the LAN, and whoever posts first owns the
+# resolver. The firewall comes first (standby.nft forwards
 # nothing to :3000 from the LAN, and :3443 from PI_LAN_IP alone), and this
 # script claims the wizard from the host itself, at STANDBY_LAN_IP:3000, since
 # host-originated traffic takes netavark's OUTPUT DNAT and never meets the

@@ -340,7 +340,7 @@ systemctl daemon-reload
 systemctl enable --now gateway-restore-drill.timer
 
 # Daily, because it is the only thing that can see a stale public DNS record
-# from inside the house (AGENTS.md §7.17): certificates keep renewing and
+# from inside the house (AGENTS.md §5): certificates keep renewing and
 # AdGuard answers *.${DOMAIN} locally, so nothing else here notices.
 # Persistent=false on purpose: a catch-up run at boot would fire into a
 # half-started stack, fail the crash-loop check and report the operator's own
@@ -414,7 +414,7 @@ HEALTHTIMER
 systemctl daemon-reload
 systemctl enable --now gateway-health.timer
 
-# The off-box copy, guarded on both variables it needs. §7.4: the local backup
+# The off-box copy, guarded on both variables it needs. AGENTS.md §5: the local backup
 # survives a bad upgrade but not the SD card, and the drill verifies what is
 # there rather than where it is. Its own unit rather than a step inside
 # backup.sh: see the header of backup-push.sh for why that distinction is not
@@ -511,7 +511,7 @@ else
   if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
     OFFBOX="off-box copy NOT installed         BACKUP_OFFBOX_REMOTE is set but BACKUP_AGE_RECIPIENT is not"
   else
-    OFFBOX="off-box copy not configured        set BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT (AGENTS.md §7.4)"
+    OFFBOX="off-box copy not configured        set BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT (docs/01-install.md)"
   fi
 fi
 
@@ -576,7 +576,7 @@ else
   fi
 fi
 
-# The off-box heartbeat, guarded on HEARTBEAT_URL (AGENTS.md §7.19): a ping every
+# The off-box heartbeat, guarded on HEARTBEAT_URL (AGENTS.md §5): a ping every
 # five minutes that says this Pi is healthy, or what is wrong, so that silence
 # from it is an alert raised outside the house. Its success report is that
 # ping, which the check misses when it stops, so it reports nothing to Uptime
@@ -625,7 +625,7 @@ else
   systemctl disable --now gateway-heartbeat.timer >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/gateway-heartbeat.{service,timer}
   systemctl daemon-reload
-  HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL: a Pi that is off, or offline, tells nobody (AGENTS.md §7.19)"
+  HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL: a Pi that is off, or offline, tells nobody (docs/01-install.md)"
 fi
 
 # The WireGuard geoblock's list, guarded on GEO_ALLOW (docs/03-security.md).

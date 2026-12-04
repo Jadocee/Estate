@@ -2917,7 +2917,7 @@ for key in ("DOMAINS", "IP6_DOMAINS", "WAF_LISTS"):
     if env.get(key):
         problems.append("%s is set: the updater keeps WG_HOST's A record and nothing else" % key)
 if env.get("IP6_PROVIDER") != "none":
-    problems.append("IP6_PROVIDER is %r, not none: IPv6 is off end to end (AGENTS.md §7.2)"
+    problems.append("IP6_PROVIDER is %r, not none: IPv6 is off end to end (AGENTS.md §5)"
                     % env.get("IP6_PROVIDER"))
 if env.get("IP4_PROVIDER") != "cloudflare.trace":
     problems.append("IP4_PROVIDER is %r, not cloudflare.trace: the address is read from the party that "
@@ -4163,7 +4163,7 @@ elif not admins:
 # from outside the bridges without `ct status dnat` was routed at a container's
 # own address, and would reach every port it listens on. netavark accepts only
 # replies into its networks and leaves the rest to the chains after its own,
-# with no drop of its own as Docker had (AGENTS.md §7.21), so each stops here,
+# with no drop of its own as Docker had (AGENTS.md §5), so each stops here,
 # over TCP, UDP and ICMP, whether it comes from the LAN, from outside it, from
 # a peer or from the DMZ, and podman0 is held to the same. What netavark
 # DNAT'd still passes: Traefik, AdGuard and Squid for the LAN, Traefik and
@@ -4784,12 +4784,34 @@ for src, dst in (("gateway-stop.nft", "/etc/nftables-gateway-stop.nft"),
                  ("nftables.service.d/gateway.conf", "/etc/systemd/system/nftables.service.d/gateway.conf")):
     if not re.search(r"install [^\n]*config/static/nftables/%s\"[ \\\n]*%s\b" % (re.escape(src), re.escape(dst)), setup):
         out.append("FAIL dmz-setup.sh does not install config/static/nftables/%s as %s" % (src, dst))
-# What would reach nft is not knowable from the text: a variable may name it,
-# a pipe, a heredoc or another shell may feed it. So `flush ruleset` fails
-# wherever a script's code holds it, a message included, and quoted apart inside
-# a `python3 -c` or `sh -c` string too. This is a tripwire for this repository's
-# own files, not a reading of bash: invariant 9 in AGENTS.md says what it reads
-# and what it leaves to review.
+# What would reach nft is not knowable from the text: a variable may name it, a
+# pipe, a heredoc or another shell may feed it. So `flush` and `ruleset` fail as
+# words apart by nothing but whitespace, quotes, backslashes or a brace
+# expansion's commas and braces, wherever a script's code holds them, a message
+# included, with or without nft beside them. This is a tripwire for this
+# repository's own files, not a reading of bash (AGENTS.md, invariant 9).
+#
+# It reads each script under `scripts/` but itself, each `*.sh` under `config/`
+# and the Makefile with comments, quotes, escapes and continuations taken away.
+# A quote inside a quoted string is kept, as `python3 -c '...'` and
+# `sh -c "..."` hold the words quoted apart. A newline counts as whitespace in
+# quotes, a heredoc body, an array's list and a subshell, but not where it ends
+# a command in the script's own code. A `#` starts a comment there where it
+# begins a line or follows an unescaped blank or one of `;&|()<>` other than the
+# `)` closing a `$(` or `$((`, outside quotes, `${...}` and a test's pattern.
+# `$(...)`, `$((...))` and `((...))` end at the `)` that balances them. A
+# heredoc body, to the first line that is its delimiter with quotes and
+# backslashes removed, is read whole but for its quotes, comments included,
+# since nft, Python or another shell may read it. The word after a `[[ ]]`
+# test's `=`, `==`, `!=` or `=~` is a pattern, not read unless it holds a `$(`.
+#
+# Left to review are a command built at run time (from a variable, printf or a
+# `$'...'` escape) and one spelt to mislead the reader. Among them are a `case`
+# pattern's `)` inside `$(...)`, a `#` straight after the `)` of a process
+# substitution or an array's list, backticks, `<<` in a subscript or `$[...]`, a
+# heredoc line continued onto its delimiter, a delimiter holding an escaped
+# quote and a comment between the words inside a heredoc or a quoted string,
+# such as one in a Python list split over lines.
 flush = re.compile(r"""\bflush[\s,{}"'\\]+ruleset\b""")
 HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:'[^'\n]*'|"(?:[^"\\\n]|\\.)*"|\\.|[^\s;&|<>()'"\\])+)""")
 WORD = re.compile(r"[^\s;&|<>()]*")
@@ -5195,14 +5217,14 @@ else
   note "PyYAML absent: Traefik's routers NOT read, so invariants 2, 3, 12 and 13 are NOT verified"
 fi
 
-# The key exchange every route shares. With no curvePreferences, Traefik
-# takes Go's default, which since Go 1.24, and so in Traefik 3.8.0's Go
-# 1.27.4, leads with X25519MLKEM768, the hybrid of X25519 and ML-KEM-768:
-# a session recorded now stays unreadable once X25519 falls, the VPN's
-# configurations among what such sessions carry. Run on 2026-12-01, the
-# pinned Traefik agreed it with a client offering it alone, and preferred it
-# to X25519 offered beside it (docs/records.md §7au). A list replaces that
-# default, so one must lead with the hybrid.
+# The key exchange every route shares. With no curvePreferences, Traefik takes
+# Go's default, which since Go 1.24, and so in Traefik 3.8.0's Go 1.27.4, leads
+# with X25519MLKEM768, the hybrid of X25519 and ML-KEM-768: a session recorded
+# now stays unreadable once X25519 falls, the VPN's configurations among what
+# such sessions carry. Run on 2026-12-01, the pinned Traefik agreed it with a
+# client offering it alone, and preferred it to X25519 offered beside it
+# (docs/records.md, under post-quantum TLS). A list replaces that default, so
+# one must lead with the hybrid.
 if [[ -f "${RENDERED}/traefik/dynamic/tls.yaml" ]] && python3 -c 'import yaml' 2>/dev/null; then
   if curves="$(python3 - "${RENDERED}/traefik/dynamic/tls.yaml" 2>&1 <<'CURVESPY'
 import sys, yaml
@@ -7980,7 +8002,7 @@ HOMEPY
 )"
 fi
 if [[ -z "${HEARTBEAT_URL:-}" ]]; then
-  note "HEARTBEAT_URL unset: a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (AGENTS.md §7.19)"
+  note "HEARTBEAT_URL unset: a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (docs/01-install.md)"
 elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
   bad "HEARTBEAT_URL is not https: the check's UUID would cross the internet in clear, and"
   printf '      anyone on the path could report this Pi healthy with it\n'
@@ -8098,8 +8120,8 @@ fi
 # ---------------------------------------------------------------------------
 # The off-box copy is guarded on two variables, and half-configured is the
 # dangerous state: schedule.sh installs nothing, so the operator believes there
-# is a copy off the device and there is not. §7.4 is only closed when both are
-# set, so this check exists to say which half is missing.
+# is a copy off the device and there is not. This check says which half is
+# missing.
 # ---------------------------------------------------------------------------
 if [[ -n "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
   if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
@@ -8916,7 +8938,7 @@ fi
 # skips it and AdGuard simply never blocks what it would have blocked. The
 # AdGuard DNS filter's source address is the list AdGuard already enables as
 # filter_1, under a URL it counts as another list, and so is filter_1's own
-# address spelt any other way (AGENTS.md §7.22). Both addresses are read from
+# address spelt any other way (AGENTS.md §5). Both addresses are read from
 # adguard-filters.sh and compared as it compares them.
 FILTERS=config/static/adguard/filters.tsv
 if [[ -f "${FILTERS}" ]]; then

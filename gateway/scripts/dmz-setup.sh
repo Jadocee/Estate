@@ -15,9 +15,10 @@ command -v ping >/dev/null || { echo "Install iputils-ping: apt install iputils-
 command -v unshare >/dev/null || { echo "unshare is missing: apt install util-linux" >&2; exit 1; }
 
 # 12-lan.network gives this Pi PI_LAN_IP/24, and the kernel will not install a
-# gateway outside it. Refused before anything is touched: the revert is a risk
-# of its own (AGENTS.md §5, the row on the gateway's two tables), so a mistake
-# visible in .env never reaches it.
+# gateway outside it. Refused before anything is touched, since the revert is
+# a risk of its own (docs/decisions.md, The revert and the firewall's stop
+# touch the gateway's two tables alone), so a mistake visible in .env never
+# reaches it.
 if [[ "${PI_LAN_IP%.*}" != "${ROUTER_IP%.*}" ]]; then
   echo "ROUTER_IP ${ROUTER_IP} is not on ${PI_LAN_IP}/24, so it cannot be this Pi's gateway." >&2
   echo "Correct PI_LAN_IP and ROUTER_IP in .env ('make validate' checks both) and retry." >&2

@@ -2252,7 +2252,8 @@ if sproxy is not None:
     # Read as HAProxy reads it: split at \n alone, and a line ended at a \r as
     # at a #, so `#\r http-request deny` would be a comment to HAProxy, which
     # would then serve everything, and a rule to a check splitting lines as
-    # Python does (the gateway's AGENTS.md section 5, dashboard-socket-proxy).
+    # Python does (the gateway's docs/decisions.md, The dashboard reads
+    # containers through a socket proxy of its own).
     try:
         raw = open("config/static/socket-proxy/dozzle-agent.cfg", "rb").read().split(b"\n")
     except OSError as exc:

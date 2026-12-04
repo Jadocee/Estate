@@ -19,13 +19,13 @@ labels:
 # source outside the whitelist reaches Authentik, so it could ban no one.
 # Authentik is reached only through chain-identity, whose lan-only admits the
 # LAN and wg0, and those ranges and the container bridges are whitelisted
-# (AGENTS.md §7.6). Failed logins against the IdP remain visible in Dozzle and
+# (AGENTS.md §5). Failed logins against the IdP remain visible in Dozzle and
 # in the Vector archive. They simply do not produce bans.
 #
 # Nor is the host's auth.log, which read as SSH detection and could ban no one:
 # only trusted_admin reaches sshd, and every address in it is whitelisted.
 # Making those ranges bannable would let a mistyped password cut the operator
-# off DNS and every recovery tool. AGENTS.md §5 and §7.6 record it.
+# off DNS and every recovery tool. AGENTS.md §5 records it.
 source: appsec
 listen_addr: 0.0.0.0:7422
 appsec_config: crowdsecurity/appsec-default

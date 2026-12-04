@@ -5,7 +5,7 @@
 #
 # OnFailure= reports a unit that ran and failed. It cannot report a Pi that is
 # off, a power cut or a WAN outage, and Uptime Kuma, which runs here, cannot
-# report itself (AGENTS.md §7.19). Those are silence, so the alert has to come
+# report itself (AGENTS.md §5). Those are silence, so the alert has to come
 # from outside the house: HEARTBEAT_URL is a check on healthchecks.io, or on an
 # instance of it, which expects a ping every five minutes and alerts once one
 # is later than its grace time.

@@ -184,8 +184,8 @@ services:
       - no-new-privileges:true
     pids_limit: 2048
     # Root in its image, which needs only to bind 80 and 443: with every other
-    # capability dropped it answered as with the runtime's set (docs/records.md,
-    # §7ab).
+    # capability dropped it answered as with the runtime's set
+    # (docs/records.md, under capabilities).
     cap_drop:
       - ALL
     cap_add:

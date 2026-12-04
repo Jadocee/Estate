@@ -34,14 +34,14 @@ entries:
         name: Default - Static MFA setup flow
       required: true
   # What someone with no second factor yet is offered, at the invitation's
-  # enrolment and at any sign-in: a passkey, or an authenticator app. Stages
-  # of the gateway's own, named for what each is, which upstream's blueprints
-  # never touch: they assert their own stages' names whenever they apply, as
-  # on a first start (docs/records.md §7at). A user's own settings enrol
-  # through upstream's stages still. The passkey is made discoverable and
+  # enrolment and at any sign-in: a passkey, or an authenticator app. Stages of
+  # the gateway's own, named for what each is, which upstream's blueprints
+  # never touch: they assert their own stages' names whenever they apply, as on
+  # a first start (docs/records.md, under passkeys). A user's own settings
+  # enrol through upstream's stages still. The passkey is made discoverable and
   # verifies its user, the device's PIN or biometric, so that it signs in on
-  # its own from the sign-in page (below). A security key with no PIN takes
-  # the app instead.
+  # its own from the sign-in page (below). A security key with no PIN takes the
+  # app instead.
   - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
     id: passkey-setup
     identifiers:

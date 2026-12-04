@@ -290,8 +290,8 @@ for kind, items in sorted((json.load(sys.stdin) or {}).items()):
 
 # The hub's index, then every item installed, to the hub's newest, as the
 # entrypoint does at a start when its index is a day old (docker_start.sh at
-# v1.8.2), so the items move between restarts too (docs/decisions.md, the hub
-# row). The two the estate taints, crowdsecurity/linux and
+# v1.8.2), so the items move between restarts too (docs/decisions.md,
+# CrowdSec's hub content floats). The two the estate taints, crowdsecurity/linux and
 # whitelist-good-actors, are left as they are, which upgrade warns of and
 # this does not repeat. Data files move on their own seven days' shelf life.
 # Sets RELOAD when anything moved.
@@ -331,7 +331,8 @@ for key in sorted(set(b) | set(a)):
 
 # Enrols this instance in a CrowdSec console by a link its owner opens while
 # signed in there. No key, so none reaches an argv that every local account can
-# read, and context sharing stays off (docs/decisions.md, the enrolment row).
+# read, and context sharing stays off (docs/decisions.md, `make
+# crowdsec-enrol` enrols by a link, with no key).
 # Upstream asks for a restart once the console accepts, which the reload is.
 enrol() {
   local name="${1:-$(hostname)}" out url deadline on

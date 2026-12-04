@@ -8,7 +8,7 @@
 #   sudo ./scripts/lan-inventory.sh --strict     a new address, or a source that
 #                                                could not run, exits non-zero
 #
-# AGENTS.md §7.11: eight rendered enumerations treat presence on ${LAN_SUBNET}
+# AGENTS.md §5: eight rendered enumerations treat presence on ${LAN_SUBNET}
 # as a credential, and nothing recorded who held it or could notice a new
 # holder. This is the record. It does not decide membership: the router's DHCP
 # does that: it reports it, and says what each address is thereby entitled to.
@@ -502,7 +502,7 @@ for addr in sorted(current, key=order):
 baseline = pathlib.Path(baseline_path)
 if not baseline.exists():
     print("\nNo baseline yet. Record one with --baseline, and later runs will report")
-    print("what has appeared since, which is the half of §7.11 a list alone does not close.")
+    print("what has appeared since, which a list alone cannot show.")
 else:
     known = {l.strip() for l in baseline.read_text().splitlines() if l.strip()}
     new, gone = sorted(current - known), sorted(known - current)

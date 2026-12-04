@@ -128,9 +128,9 @@ table inet gateway {
     # Traefik's route to vpn.${DOMAIN} and Uptime Kuma's monitor ask wg-easy at
     # ${PI_LAN_IP} from gw_edge, the network their default route leaves by.
     # gw_logs, the other they share, is internal, and no other bridge has a
-    # reason to. The rest of gw_edge: Squid, AdGuard, Authentik's server,
-    # Vector: is not told apart here: that needs pinned addresses (AGENTS.md
-    # §5, the wg-easy admin account row).
+    # reason to. The rest of gw_edge (Squid, AdGuard, Authentik's server and
+    # Vector) is not told apart here, since that needs pinned addresses
+    # (docs/decisions.md, wg-easy's admin account has its TOTP on).
     iifname "gw-edge" ip daddr ${PI_LAN_IP} tcp dport 51821 accept comment "Traefik's route and Kuma's monitor reach the wg-easy API"
 
     # The standby sits inside trusted_admin by address while that is the whole
@@ -170,7 +170,7 @@ table inet gateway {
     # host that sends 127.0.0.1:8080 to this Pi therefore arrives here DNAT'd to
     # the LAPI, past every `ct status dnat` below, and this rule is what stands
     # in its way: Docker kept a raw drop of its own for it, and netavark keeps
-    # none (AGENTS.md §7.21). The host's own connections to it never pass this
+    # none (AGENTS.md §5). The host's own connections to it never pass this
     # chain.
     ct original ip daddr 127.0.0.0/8 drop comment "a loopback publish is the host's alone"
 
@@ -255,8 +255,8 @@ table inet gateway {
     iifname "${LAN_IF}" ip saddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } ip daddr @docker_nets meta l4proto { tcp, udp } th dport 53 drop comment "AdGuard answers private ranges alone, whatever the router forwards"
     # Nor Squid, published on PI_LAN_IP for the LAN and the containers. Its own
     # rules refuse every other source, and a forward of 3128 put on the router
-    # by mistake stops here first, as one to Traefik does (run on 2026-12-03,
-    # §7bh).
+    # by mistake stops here first, as one to Traefik does (docs/records.md,
+    # under the rendered firewall).
     iifname "${LAN_IF}" ip saddr != @lan_nets ip daddr @docker_nets tcp dport 3128 drop comment "nor Squid: it caches for the LAN and the containers"
 
     # A peer is a device away from home, its key a credential with no second
