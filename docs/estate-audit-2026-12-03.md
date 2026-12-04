@@ -7,9 +7,8 @@ profile on (`tools/quadlet.py config`) or from GitHub's API. The gateway's
 firewall ran in network namespaces standing in for the Pi and its neighbours.
 No host was reached.
 
-Earlier audits' findings that are still open are tracked as gaps: the
-gateway's 44, the media VM's 46 and 47, and this audit's finding 7 as the
-gateway's 52.
+Earlier audits' findings that are still open are tracked as gaps: the gateway's
+44 and the media VM's 46 and 47. This audit's finding 7 is the gateway's 52.
 
 ## The short answers
 
@@ -135,5 +134,5 @@ The options, each a setting on GitHub:
 
 ## Not run
 
-On any host, against GitHub with Renovate's token, or with a real WireGuard
-peer and its keys. No IPv6 ran at all.
+On any host, against GitHub with Renovate's token or with a real WireGuard peer
+and its keys. No IPv6 ran at all.

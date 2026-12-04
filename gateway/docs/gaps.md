@@ -40,11 +40,11 @@ against the size and SHA-256 the push recorded. Two things stay open:
 ### 8. AppSec's one runner and logrotate's own unit have not been tested
 
 - AppSec runs one routine, as `routines` is unset in `acquis.yaml`
-  (`pkg/acquisition/modules/appsec/config.go:85-86` at v1.8.1). Whether a DMZ
-  host can hold it until the plugin's timeout of 10 seconds passes other
-  requests uninspected is unverified. With the body limit of 64 KiB and
-  `lan-only` after it, the cost would be a missed ban, not a backend reached.
-  The test needs the Pi. From a DMZ host, hold 50 parallel POSTs of 64 KiB to
+  (`pkg/acquisition/modules/appsec/config.go` at v1.8.1). Whether a DMZ host can
+  hold it until the plugin's timeout of 10 seconds passes other requests
+  uninspected is unverified. With the body limit of 64 KiB and `lan-only` after
+  it, the cost would be a missed ban, not a backend reached. The test needs the
+  Pi. From a DMZ host, hold 50 parallel POSTs of 64 KiB to
   `https://auth.${DOMAIN}` and meanwhile send one request carrying a payload a
   virtual patch matches. `cscli alerts list` must then show its `appsec` alert.
   If it does not, set `routines` in `acquis.yaml` and repeat. Then remove the
@@ -142,7 +142,7 @@ when this one is.
 
 On the household passphrase an employer's laptop holds every grant of
 docs/06-segments.md §1. Among them are the login prompts of sshd and wg-easy's
-API while §7.10's narrowing is off, every port of every DMZ host, `lan-only`,
+API while item 10's narrowing is off, every port of every DMZ host, `lan-only`,
 the CrowdSec whitelist, `clientTrustedIPs` and Squid. Its endpoint agent may
 inventory the household for its employer, and the household's AdGuard logs the
 employer's lookups.
@@ -154,7 +154,7 @@ household's Omada EAP723 and the Omada switch, which holds both docks. Six are
 open, and the network is not built. Until the switch's VLANs are set, the docks
 are on VLAN 1 like every other port.
 
-### 44. Five of the audits' findings stay open on the Pi
+### 44. Five security findings stay open on the Pi
 
 - **No service on the Pi has a memory limit.** Every service has a PID limit,
   but a limit under a service's peak is an OOM kill of DNS, Authentik, Postgres
@@ -178,7 +178,7 @@ are on VLAN 1 like every other port.
   pull its bytes. Only `main` publishes, and a branch's own `images.sh` cannot,
   but a push runs the workflow file it carries. It needs a token that may push
   workflows, and the edit stays in the branch's history. Closing it is GitHub's
-  settings (§7.52): give this repository read access alone in each package's
+  settings (item 52): give this repository read access alone in each package's
   Actions settings, and publish with a token that only an environment restricted
   to `main` holds. Or have the hosts build every image.
 

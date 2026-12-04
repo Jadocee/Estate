@@ -946,12 +946,30 @@ guide and PurpleCoral's look).
   Authentik's containers alone share, so its traffic never leaves the Pi.
 - The embedded outpost stays on: forward auth runs on it.
 - Tokens and app passwords, which skip the second factor, are reviewed by hand
-  (../docs/security-audit-2026-12-03.md, finding 5): no blueprint makes one, and
-  forward auth never sends the outpost an `Authorization` header.
+  rather than refused (below). No blueprint makes one, and forward auth never
+  sends the outpost an `Authorization` header (docs/decisions.md, The outpost is
+  never sent `Authorization`).
 
 In place before the guide was read: the secret key from a file, the trusted
 proxies narrowed to Traefik, the log at `info` and error reporting off.
 `security-headers` already sent HSTS, a referrer policy and `nosniff`.
+
+**Review tokens and app passwords by hand.** A working gateway holds one token,
+the embedded outpost's own, which Authentik manages. Any other was made by
+someone, under **Directory > Tokens and App passwords** in the admin interface
+or in a member's own settings. List them from the gateway's directory on the Pi:
+
+```sh
+../tools/stack.sh . exec authentik-worker ak shell <<'PY'
+from authentik.core.models import Token
+for t in Token.objects.select_related("user").order_by("intent"):
+    print(t.intent, t.identifier, t.user.username, t.expires, t.managed)
+PY
+```
+
+Delete one that `managed` leaves empty and no one can account for. Give any that
+must stay an expiry, and make it again under an account outside
+`gateway-admins`, so that it reaches less of the API.
 
 ## Who reaches what
 
@@ -1157,7 +1175,7 @@ log in to. A masked `ssh.service` is a choice it notes and leaves off.
 `../tools/host-baseline.sh <dir> --keys`, as any account, prints the host keys
 as a computer's `known_hosts` takes them, so a first login need not take the
 host on trust. The Proxmox host gets the same key exchange, ciphers and host
-keys as steps ([08-proxmox.md](08-proxmox.md), section 6).
+keys as steps ([08-proxmox.md](08-proxmox.md) §6).
 
 ## Capabilities
 
@@ -1446,8 +1464,8 @@ shares a network with nothing but what must reach it:
   nobody's way out and nobody's default route, so Traefik's and Kuma's traffic
   leaves by `gw_edge` as before.
 - **`gw_dozzle`** holds Dozzle alone, for dialling its agents and remote hosts.
-  `gateway.nft` lets it reach the VMs' addresses on two ports alone: 7007, an
-  agent's, and 2375, a remote engine API's. It has no internet, so no Dozzle
+  `gateway.nft` lets it reach the VMs' addresses on two ports alone: 7007 (an
+  agent's) and 2375 (a remote engine API's). It has no internet, so no Dozzle
   Cloud and no notification leaves the house. It reaches no other LAN host and
   no DNS, since every address it dials is a VM's, written out. `make validate`
   fails an agent or remote host anywhere else.
@@ -1892,8 +1910,8 @@ and then starts as root to drop with `su-exec`. It has a read-only root with
 tmpfs at `/tmp` and for Next's image cache, every capability dropped,
 `no-new-privileges` and `gw_edge` alone with no published port.
 
-It answers `admin.${DOMAIN}`, from Traefik, and `homepage:3000`, from Uptime
-Kuma. Any other `Host` gets 400 on the page and every API route, which keeps a
+It answers `admin.${DOMAIN}` (from Traefik) and `homepage:3000` (from Uptime
+Kuma). Any other `Host` gets 400 on the page and every API route, which keeps a
 name some site rebinds to the Pi from reaching it from a browser at home
 (docs/decisions.md, Homepage is the admin dashboard, on `chain-admin`). Next.js
 skips middleware for a request carrying the preview key that every copy of the
