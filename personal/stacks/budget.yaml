@@ -39,7 +39,7 @@ services:
       # Through the environment, as every secret here, not 26.10's
       # ACTUAL_OPENID_CLIENT_SECRET_FILE: .env holds it, and Actual writes it
       # in plain text into its own account.sqlite at every start that reaches
-      # Authentik, so a file would hide it from no one (AGENTS.md section 5).
+      # Authentik, so a file would hide it from no one (docs/decisions.md).
       ACTUAL_OPENID_CLIENT_SECRET: ${ACTUAL_SSO_CLIENT_SECRET:?ACTUAL_SSO_CLIENT_SECRET must be set in .env}
       ACTUAL_OPENID_SERVER_HOSTNAME: https://budget.${DOMAIN}
       ACTUAL_OPENID_PROVIDER_NAME: Authentik

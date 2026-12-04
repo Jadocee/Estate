@@ -124,7 +124,7 @@ services:
       CLOUDFLARE_API_TOKEN: ${CF_DDNS_API_TOKEN:-}
       IP4_DOMAINS: ${WG_HOST:-}
       IP4_PROVIDER: cloudflare.trace
-      # IPv6 stays off end to end (AGENTS.md §7.2).
+      # IPv6 stays off end to end (AGENTS.md §5).
       IP6_PROVIDER: none
       PROXIED: "false"
       DELETE_ON_STOP: "false"

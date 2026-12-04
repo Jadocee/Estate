@@ -6,10 +6,10 @@ containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_APPS_HOST` that answers the Pi alone") is literally true of it.
 
-The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
-its address, gateway and resolver, the VLAN-aware bridge, and who may reach
-its web UI. Everything here is done in that web UI. The few steps that need a
-shell on the host use its **Shell** (the node, then Shell).
+The host itself is set up in the gateway's docs/08-proxmox.md: installing
+it, its address, gateway and resolver, the VLAN-aware bridge and who may
+reach its web UI. Everything here is done in that web UI. The few steps that
+need a shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
@@ -24,7 +24,7 @@ gateway's docs/08-proxmox.md, section 10).
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
-| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in the test, AGENTS.md section 8), and nothing else here is busy for long |
+| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in a test, docs/records.md), and nothing else here is busy for long |
 | Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
 | OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
@@ -64,7 +64,7 @@ would lapse, and `make smoke` fails one. On Proxmox the virtio NIC is
 ## 2. Memory and disk
 
 Measured on the stack with every profile on, after a minute's idle
-(AGENTS.md section 8):
+(docs/records.md):
 
 | Service | Memory at idle | Under load |
 |---|---|---|
@@ -87,7 +87,7 @@ and a tmpfs and a running LibreOffice are memory it cannot hand back.
 The images take the disk, unpacked. For the core, SearXNG takes 387 MB,
 BentoPDF 1.39 GB (upstream's is 736 MB, with the engines and fonts it serves
 itself), IT-Tools 565 MB with My IP's data, and CyberChef about 185 MB.
-PrivateBin takes 215 MB, changedetection.io 1.66 GB, and ConvertX 5.59 GB on
+PrivateBin takes 215 MB, changedetection.io 1.66 GB and ConvertX 5.59 GB on
 its own. Building BentoPDF's keeps some 0.6 GB of npm's packages, its fonts
 and its working copy in the build's cached layers, which
 `../tools/stack.sh . podman image prune -a` frees with the stack up, and the
@@ -153,22 +153,22 @@ rebuild, with the newest archive over it for the nights since the dump.
    instead is refused: it would carry the key into rclone's command line
    and the journal.
 3. **A key that can write, list and read, and cannot delete.** Root on a
-   compromised VM reads the same `rclone.conf`, so what keeps the copies is a
-   key that cannot remove them. The gateway's docs/01-install.md, "Copying it
-   off the device", argues each permission. On B2, an application key
-   restricted to the bucket, with `listBuckets`, `listFiles`, `readFiles` and
-   `writeFiles`, and none of `deleteFiles`, `writeBuckets`, which could set a
-   lifecycle rule that deletes on its behalf, or the file-lock capabilities.
-   On S3, versioning on, and `s3:ListBucket` on the bucket, `s3:PutObject`,
-   `s3:GetObject`, `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its
-   objects, and `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
-   `bucket-owner-full-control`, the one ACL the push sets, and none of
-   `s3:DeleteObject`, `s3:DeleteObjectVersion`,
-   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
-   `s3:BypassGovernanceRetention`. The gateway's page gives that policy as
-   JSON. Each push writes a small probe, `.apps-delete-probe-<time>`, tries
-   to delete it, and fails if it can. The read-back twice a month needs the
-   reads.
+   compromised VM reads the same `rclone.conf`, so what keeps the copies is
+   a key that cannot remove them. The gateway's docs/01-install.md, "Copying
+   it off the device", argues each permission. On B2, use an application key
+   restricted to the bucket, with `listBuckets`, `listFiles`, `readFiles`
+   and `writeFiles`. Give it none of `deleteFiles`, the file-lock
+   capabilities or `writeBuckets`, which could set a lifecycle rule that
+   deletes on its behalf. On S3, turn versioning on. Grant `s3:ListBucket`
+   on the bucket, and `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`
+   and `s3:AbortMultipartUpload` on its objects. Grant `s3:PutObjectAcl` on
+   them only where `s3:x-amz-acl` is `bucket-owner-full-control`, the one
+   ACL the push sets. Grant none of `s3:DeleteObject`,
+   `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. The gateway's
+   page gives that policy as JSON. Each push writes a small probe,
+   `.apps-delete-probe-<time>`, then tries to delete it and fails if it can.
+   The read-back twice a month needs the reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
    expire old versions and the probes, as the push only ever adds.
 5. `make reload`. Its `schedule` step installs the timer, and
@@ -207,13 +207,15 @@ since the dump. Without a dump:
    it in from `.env.example` and your password manager.
 3. Install the stack with that `.env` (docs/02-install.md, section 3).
 4. Restore the archive over the empty trees:
-   `make restore ARCHIVE=/path/to/apps-<stamp>.tar.gz`, then `sudo make smoke`.
+   `make restore ARCHIVE=/path/to/apps-<stamp>.tar.gz`, then
+   `sudo make smoke`.
 
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
-If you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed
+`keep`. If you did, the Proxmox console (the VM's Console tab) needs no
+network at all:
 
 ```bash
 nft delete table inet apps       # the containers' own rules are untouched
@@ -233,8 +235,8 @@ rewrite it, and the account's namespace with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
-  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
+  Uptime Kuma and its SSH. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 and its 3128 for Squid, which
   refuses every destination at home, and the public IPv4 internet, listed
   range by range. Every other address in the house, broadcast, multicast and
@@ -273,10 +275,11 @@ grant it.
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
-   must print that line, and `pve-firewall compile >/dev/null` must print
-   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone. Its daemon logs nothing of the kind.
+   Then, in the host's Shell,
+   `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw` must print that line,
+   and `pve-firewall compile >/dev/null` must print nothing about
+   `<vmid>.fw`. Proxmox skips a line it cannot parse and names it there
+   alone. Its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
    **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both.
    If Hardware shows the change pending, in orange, shut the VM down and

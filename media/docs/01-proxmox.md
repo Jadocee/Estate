@@ -6,22 +6,23 @@ containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_MEDIA_HOST` that answers the Pi alone") is literally true of it.
 
-The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
-its address, gateway and resolver, the VLAN-aware bridge, and who may reach
-its web UI. Everything here is done in that web UI. The few steps that need a
-shell on the host use its **Shell** (the node, then Shell).
+The host itself is set up in the gateway's docs/08-proxmox.md: installing
+it, its address, gateway and resolver, the VLAN-aware bridge and who may
+reach its web UI. Everything here is done in that web UI. The few steps that
+need a shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
-Debian 13 (trixie) is what the scripts are written and tested against,
-and what the estate runs on every VM: the root's AGENTS.md, section 6, says
-why.
+Debian 13 (trixie) is what the scripts are written and tested against, and
+what the estate runs on every VM: the estate's
+[docs/decisions.md](../../docs/decisions.md) says why.
 
 The host this is written for is a desktop PC: an AMD Ryzen 5 2600 (Zen+, 6
-cores and 12 threads, AVX2 but no AVX-512, and no integrated graphics), 16 GB
-of DDR4, and the GeForce GTX 1070 Ti that section 3 passes to this VM, which
-is also the card the host boots on. Its memory sets this VM's, below, and its
-lack of integrated graphics sets how the card is handed over (section 3).
+cores and 12 threads, AVX2 but no AVX-512 and no integrated graphics), 16 GB
+of DDR4 and the GeForce GTX 1070 Ti that section 3 passes to this VM, which
+is also the card the host boots on. Its memory sets this VM's, below, and
+its lack of integrated graphics sets how the card is handed over (section
+3).
 
 In the web UI, **Create VM** (top right) asks for these settings tab by tab.
 Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
@@ -31,7 +32,7 @@ gateway's docs/08-proxmox.md, section 10).
 | Setting (wizard tab) | Value | Why |
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | PCIe passthrough, section 3, needs both |
-| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 for the three LAN VMs, with the DMZ's, fit the host's 12 threads |
+| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 + 1 for the four LAN VMs, with the DMZ's, fit the host's 12 threads |
 | Memory (Memory) | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
 | OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
@@ -51,21 +52,20 @@ Linux sees it, the guests share:
 | the Renovate VM | 1.5 GiB, ballooning down to 512 MiB (its own docs/01-proxmox.md) |
 | the DMZ's VMs | what remains, about 1 GiB each |
 
-That is 14.5 GiB before the DMZ's VMs, 15.5 with `convert`, and 16.5 or
-17.5 with the DMZ's two: ballooning and KSM, which Proxmox runs by itself
-(`ksmtuned`), take back what the other guests are not using. The core and the default
-profiles should idle well under 6 GiB, since Jellyfin transcodes on the card
-rather than in memory. That is reckoned, not yet measured on the VM
-(AGENTS.md section 7, item 38). The 8 GiB this VM was given before was an allowance for
-Tdarr, Dispatcharr and transcoding on the CPU, which a 16 GB host cannot give
-beside the other guests: turn on the `tdarr` or `iptv` profile only once the
-host has more memory. The core alone, with no profile on, runs in 4 GiB.
-The `logs` profile's agent and its socket proxy took 16 and 18 MiB, measured.
+That is 14.5 GiB before the DMZ's VMs, 15.5 with `convert` and 16.5 or 17.5
+with the DMZ's two: ballooning and KSM, which Proxmox runs by itself
+(`ksmtuned`), take back what the other guests are not using. The core and
+the default profiles should idle well under 6 GiB, since Jellyfin transcodes
+on the card rather than in memory. That is reckoned, not yet measured on the
+VM (docs/gaps.md, item 38). Tdarr, Dispatcharr and transcoding on the CPU
+need more than a 16 GB host can give beside the other guests: turn on the
+`tdarr` or `iptv` profile only once the host has more memory. The core
+alone, with no profile on, runs in 4 GiB. The `logs` profile's agent and its
+socket proxy took 16 and 18 MiB, measured.
 
-The cheapest change in the whole system is the host's memory. 32 GB of
-DDR4, two 16 GB modules or two more 8 GB ones where the board has free slots,
-gives this VM its 8 GiB back and the personal VM its 4 GiB, with room to
-spare.
+The cheapest change in the whole system is the host's memory. 32 GB of DDR4,
+two 16 GB modules or two more 8 GB ones where the board has free slots,
+gives this VM 8 GiB and the personal VM 4 GiB, with room to spare.
 
 In Debian's installer, give root a password, kept in your password
 manager. SSH refuses root once the OS baseline holds it to keys, so the
@@ -103,19 +103,20 @@ iface ens18 inet static
     gateway 192.168.0.1
 ```
 
-Its resolver, `nameserver` in `/etc/resolv.conf`, is the one the containers
-use, `DNS_SERVERS`: the Pi's AdGuard, `192.168.0.2`, or the gateway's
-`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS to
-those addresses and to no other at home. Reboot to apply both. `ip addr show
-ens18` then lists the address without the `dynamic` that marks a lease.
+Its resolver (`nameserver` in `/etc/resolv.conf`) is the one the containers
+use, `DNS_SERVERS`: the Pi's AdGuard (`192.168.0.2`) or the gateway's
+`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS
+to those addresses and to no other at home. Reboot to apply both.
+`ip addr show ens18` then lists the address without the `dynamic` that marks
+a lease.
 
 ## 2. Storage for DATA_ROOT
 
 Everything under `DATA_ROOT` must be **one filesystem**. Sonarr and Radarr
-import a finished download by hardlinking it into the library, which costs no
-space and no time, and `link()` refuses to cross filesystems: across two, every
-import silently becomes a full copy. `host-prep.sh` refuses a split tree and
-proves a hardlink works before the stack starts.
+import a finished download by hardlinking it into the library, which costs
+no space and no time, and `link()` refuses to cross filesystems: across two,
+every import silently becomes a full copy. `host-prep.sh` refuses a split
+tree and proves a hardlink works before the stack starts.
 
 This host has three disks:
 
@@ -128,8 +129,8 @@ This host has three disks:
 The archives sit on the HDD rather than beside `CONFIG_ROOT` on the SSD, so
 that either disk's loss is recovered from the other:
 
-- **The SSD:** reinstall, rebuild this VM, and restore its newest archive from
-  the HDD (section 4).
+- **The SSD:** reinstall, rebuild this VM and restore its newest archive
+  from the HDD (section 4).
 - **The HDD:** the library and the archives go. The configuration lives on,
   on the SSD, and Sonarr's and Radarr's databases list everything the library
   held, to search for again.
@@ -178,9 +179,9 @@ grows. `df -h /srv/backup` shows how much is left.
 
 A disk that already holds a library worth keeping, on ext4 or XFS, needs no
 formatting. Label its filesystem `media` instead (`e2label`, or
-`xfs_admin -L`), give the archives room elsewhere, and rearrange its tree as
+`xfs_admin -L`), give the archives room elsewhere and rearrange its tree as
 docs/05-operations.md describes. On NTFS or exFAT a library cannot serve:
-copy it off, format the disk, and copy it back.
+copy it off, format the disk and copy it back.
 
 **4. Mount both.**
 
@@ -494,15 +495,15 @@ archives on it outlive a mistake made in an app, not the host. With
 `BACKUP_OFFBOX_REMOTE` naming an rclone remote in root's `rclone.conf` and
 `BACKUP_AGE_RECIPIENT` set, `schedule.sh` installs
 `media-backup-push.timer`, and each night's archive is encrypted to that
-recipient and copied off the VM at about 04:15, after the personal VM's
-push (`make backup-push` runs it now). `media-offbox-verify.timer` reads
-the newest copy back on the 1st and the 15th, every byte, and fails unless
-it is the size and SHA-256 that left (`make backup-verify` runs it now).
-Give rclone a key that can write, list and read but not delete: the push
-writes a probe each run, tries to delete it, and fails if it can, since
-root on a compromised VM reads the same `rclone.conf`. The key each
-provider needs, as the gateway's docs/01-install.md, "Copying it off the
-device", argues permission by permission:
+recipient and copied off the VM at about 04:15, after the personal VM's push
+(`make backup-push` runs it now). `media-offbox-verify.timer` reads the
+newest copy back on the 1st and the 15th, every byte, and fails unless it is
+the size and SHA-256 that left (`make backup-verify` runs it now). Give
+rclone a key that can write, list and read but not delete: the push writes a
+probe each run, tries to delete it and fails if it can, since root on a
+compromised VM reads the same `rclone.conf`. The key each provider needs, as
+the gateway's docs/01-install.md, "Copying it off the device", argues
+permission by permission:
 
 - **Backblaze B2:** an application key restricted to the bucket, with
   `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
@@ -510,8 +511,8 @@ device", argues permission by permission:
   `writeBuckets` could set a lifecycle rule that deletes on its behalf.
 - **S3:** versioning on, and a policy for the VM's user allowing
   `s3:ListBucket` on the bucket, `s3:PutObject`, `s3:GetObject`,
-  `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its objects, and
-  `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
+  `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its objects, as
+  well as `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
   `bucket-owner-full-control`, the one ACL the push sets, and nothing else:
   in particular not `s3:DeleteObject`, `s3:DeleteObjectVersion`,
   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
@@ -558,8 +559,9 @@ below restores it, for the nights since the dump. Without a dump:
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
-If you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed
+`keep`. If you did, the Proxmox console (the VM's Console tab) needs no
+network at all:
 
 ```bash
 nft delete table inet media      # netavark's table is untouched
@@ -584,8 +586,8 @@ can rewrite it, and netavark's with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma, Dozzle and its SSH,
-  and `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
+  Uptime Kuma, Dozzle and its SSH. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
   Squid, which refuses every destination at home, and the public IPv4
   internet, listed range by range. Every other address in the house,
@@ -594,13 +596,12 @@ runs reaches. `make proxmox-firewall` prints it from `.env`:
   since the address is fixed (section 1).
 
 A compromised Jellyfin that escaped its container and took root here would
-then reach about what a DMZ host reaches: the internet, and the Pi's DNS,
-HTTPS and Squid.
-`validate.sh` walks the file over some 3,400 flows, from and to every
-address a rule names, each in its own family. The rules end in a drop
-each way, both policies drop as well, and the internet is listed rather than
-granted as "everything but home", so a line Proxmox could not parse, rule or
-option, would take reach away, never grant it.
+then reach about what a DMZ host reaches: the internet and the Pi's DNS,
+HTTPS and Squid. `validate.sh` walks the file over some 3,400 flows, from
+and to every address a rule names, each in its own family. The rules end in
+a drop each way and both policies drop as well. The internet is listed
+rather than granted as "everything but home", so a line Proxmox could not
+parse, rule or option, would take reach away, never grant it.
 
 1. **The datacenter firewall is on**: the gateway's docs/08-proxmox.md,
    section 8. Without it the VM's rules do nothing, which step 5 catches.
@@ -623,16 +624,17 @@ option, would take reach away, never grant it.
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
-   must print that line, and `pve-firewall compile >/dev/null` must print
-   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone. Its daemon logs nothing of the kind.
-4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
-   **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both. A
-   VM created before section 1 said so has no tag: set it here. If Hardware
-   shows the change pending, in orange, shut the VM down and start it from
-   Proxmox. A reboot from inside the VM does not apply it. In the host's
-   Shell, `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then list VLAN 1
+   Then, in the host's Shell,
+   `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw` must print that line,
+   and `pve-firewall compile >/dev/null` must print nothing about
+   `<vmid>.fw`. Proxmox skips a line it cannot parse and names it there
+   alone. Its daemon logs nothing of the kind.
+4. **Tick the device.** The VM's **Hardware > Network Device (net0) >
+   Edit**: **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM
+   with both. Set either that is missing here. If Hardware shows the change
+   pending, in orange, shut the VM down and start it from Proxmox. A reboot
+   from inside the VM does not apply it. In the host's Shell,
+   `bridge -c vlan show | grep -A1 fwpr<vmid>p0` must then list VLAN 1
    alone. `2-4094` beneath it is the VM still without its tag.
 5. **Prove it** on the VM: `sudo make smoke`. Its Proxmox block must pass:
    the Pi's 443 answers, the Pi's 80, which the Pi answers every LAN host,

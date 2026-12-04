@@ -5,8 +5,8 @@
 // rule the dashboard's Updates group keeps. CI runs on a pull request into
 // main alone, so each is proved by the checks run locally until it reaches
 // one (AGENTS.md §4 and §6). It merges nothing. The holds here are those each
-// check-tags.sh keeps, and docs/architecture-review.md, §6, says why it runs
-// there rather than as GitHub's app or on GitHub's runners.
+// check-tags.sh keeps, and docs/decisions.md says why it runs there rather
+// than as GitHub's app or on GitHub's runners.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
@@ -148,7 +148,7 @@
         "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin",
       ],
       labels: ["pins", "read-the-notes"],
-      prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging, as the gateway's docs/decisions.md rows record for each move so far."],
+      prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging."],
     },
     {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],

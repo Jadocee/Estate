@@ -3,7 +3,7 @@
 # were stamped, in TZ's zone, so a day goes once its name is more than DAYS days
 # old, whatever its mtime: a line filed late under a day already pruned, as
 # each old line Squid's entrypoint repeated until 2026-12-02 was, recreates
-# that day, and by its mtime it would stay DAYS more (AGENTS.md §7.27).
+# that day, and by its mtime it would stay DAYS more (AGENTS.md §5).
 # Anything else in the archive goes by its mtime, as everything did before.
 # gateway-log-prune.service runs it daily with TZ set.
 #

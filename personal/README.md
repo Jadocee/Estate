@@ -59,10 +59,10 @@ third account Actual's owner, so that neither of you is.
 | Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and the model's provider | `inbox.${DOMAIN}`, chain-personal |
 | Inbox Zero's Postgres, Valkey and the bridge to it | `inbox` | none | none |
 | Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
-| Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone, as Monica's, and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |
+| Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone (as Monica's) and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |
 | Nametag's Postgres | `circle` | none | none |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
-| Up's fetch, for the household job | `jobs`, run only | direct: Up's API, with each fed partner's token, and nothing of Actual's | none |
+| Up's fetch, for the household job | `jobs`, run only | direct: Up's API with each fed partner's token, and nothing of Actual's | none |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
 unit for each service it enables, as Compose would have chosen them
@@ -74,11 +74,11 @@ when it ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses
 it in `COMPOSE_PROFILES`.
 
 Monica runs unless you take `people` out, and whether it stays is yours to
-decide: 4.1.2 is unmaintained, its rebuild unreleased, and the PHP 8.2 it
+decide: 4.1.2 is unmaintained and its rebuild unreleased. The PHP 8.2 it
 runs on loses security support on 2026-12-31. It sits behind forward auth
-bound to the two of you, with its known holes closed here. AGENTS.md
-section 5 records why it was taken, and the way out, by vCard or an SQL
-export, to be weighed again no later than that date.
+bound to the two of you, with its known holes closed here. AGENTS.md section
+5 records why it was taken, and the way out, by vCard or an SQL export, to
+be weighed again no later than that date.
 
 ## How it fits together
 
@@ -131,20 +131,21 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too (every WireGuard
   peer and every container there), so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Eight declared networks
-  with pinned bridge names give three egress classes. Internet only is for the
-  apps that fetch from it and Inbox Zero's relay, none for Actual, Monica,
-  Nametag and openGym's web container, and internal for the databases, the
-  caches, the household job, openGym's server and Inbox Zero's bridge. The
-  exceptions are keyed to fixed addresses no other container can take: the
-  five apps that sign in through Authentik may each open the Pi's 443, and
-  Monica's two containers and Nametag may reach SMTP submission and DNS. A
-  bridge Podman makes for an undeclared network is dropped both ways, and what
-  the stack's account starts outside them, a container run by hand and the
-  household job's build, leaves as its own sockets, which the VM's output
-  chain holds to the resolvers, the Pi's 443 and the internet, no other
-  address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
-  and the Pi's 443 and 3128, and `make smoke` proves it does.
+- **What holds the finances reaches nothing at home.** Eight declared
+  networks with pinned bridge names give three egress classes: internet
+  only, none and internal. The apps that fetch from the internet and Inbox
+  Zero's relay are internet only. Actual, Monica, Nametag and openGym's web
+  container have none. The databases, the caches, the household job,
+  openGym's server and Inbox Zero's bridge are internal. The exceptions are
+  keyed to fixed addresses no other container can take: the five apps that
+  sign in through Authentik may each open the Pi's 443, and Monica's two
+  containers and Nametag may reach SMTP submission and DNS. A bridge Podman
+  makes for an undeclared network is dropped both ways, and what the stack's
+  account starts outside them, a container run by hand and the household
+  job's build, leaves as its own sockets, which the VM's output chain holds
+  to the resolvers, the Pi's 443 and the internet, no other address at home.
+  Proxmox holds the VM itself to the internet, `DNS_SERVERS` and the Pi's
+  443 and 3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.** Podman
   has no option against it, so table inet personal_netns, inside the network
   namespace of the account the stack runs as, drops each of their bridges'
@@ -199,9 +200,8 @@ before anything starts. A fresh gateway's setup generates them with its
 `.env`. On a gateway already running, add `ACTUAL_OIDC_CLIENT_SECRET`,
 `GHOSTFOLIO_OIDC_CLIENT_SECRET`, `WALLOS_OIDC_CLIENT_SECRET` and
 `LINKDING_OIDC_CLIENT_SECRET` to its `.env` yourself, each the output of its
-own `openssl rand -hex 32`, as its PLAN.md, section 0, step 12, gives, and
-run `make nametag` there for Nametag's (docs/02-install.md, sections 2 and
-8). Then, on a Debian 13 VM prepared as
+own `openssl rand -hex 32`, and run `make nametag` there for Nametag's
+(docs/02-install.md, sections 2 and 8). Then, on a Debian 13 VM prepared as
 docs/01-proxmox.md describes, as an operator who can sudo. The packages step
 installs Podman, and the stacks run rootless as the account `personal`
 ([docs/podman.md](../docs/podman.md)):
@@ -253,30 +253,32 @@ stacks/
   bookmarks.yaml          linkding
   people.yaml             Monica, its scheduler and its MariaDB
   gym.yaml                openGym: its web container and its server
+  inbox.yaml              Inbox Zero, its Postgres and Valkey, the bridge to that Valkey and Gmail's relay
+  circle.yaml             Nametag and its Postgres
 config/
   static/household/       the Shared group's categories, read by the household job
   static/monica/          Monica's PHP and Apache hardening, and its scheduler's healthcheck
   templates/nftables/     table inet personal, rendered by scripts/render.sh from .env
-tools/household/          the household ledger's job: Node, @actual-app/api pinned to the server, and its tests
+tools/household/          the household ledger's job and its tests: Node, with @actual-app/api pinned to the server
+tools/inbox-zero/         Inbox Zero's image, its settings written in at build, with its bridge and relay
+tools/wallos/             Wallos's image, its logo search asking GitHub, not jsDelivr
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
-  01-proxmox.md           the VM: its settings, storage, backups, rebuilding it, Proxmox's firewall
+  01-proxmox.md           the VM: its settings, storage, backups, rebuilding it and Proxmox's firewall
   02-install.md           installing, and each app's first run
   03-services.md          every service, and how they reach each other
-  04-security.md          the layers, what each stops, how to prove it
-  05-operations.md        updates, backups, the copy off the VM, recovery, failure modes
-  06-household.md         the household ledger: model, setup, habits, pitfalls, alerts, upgrades
+  04-security.md          the layers, what each stops and how to prove it
+  05-operations.md        updates, backups, the copy off the VM, recovery and failure modes
+  06-household.md         the household ledger: model, setup, habits, pitfalls, alerts and upgrades
+  decisions.md            each decision in force, why it stands and what a naive change would break
+  gaps.md                 the gaps still open
+  records.md              the latest run of each part no automated check repeats
   plans/receipts-ocr.md   proposed, not built: receipts read on the phone and fed to the ledger
-  plans/bank-feeds.md     Up's API into the ledger, built, and CommBank and ANZ by open banking or file, proposed
-AGENTS.md                 decisions and invariants: read before changing anything
+  plans/bank-feeds.md     proposed, not built: CommBank and ANZ by open banking or file
+AGENTS.md                 the briefing: what the VM is and what must hold
 ```
 
 ## Relationship to the gateway
-
-The five repositories' architecture review, what holds, its findings
-ranked and the design to grow into, is the gateway's
-[docs/architecture-review.md](../docs/architecture-review.md).
-Those that reach this VM are AGENTS.md section 7, item 40.
 
 The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on

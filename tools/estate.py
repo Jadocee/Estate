@@ -108,8 +108,7 @@ ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 # Pages that record what was so on a date rather than what is so now. A
 # version quoted there is evidence, not a claim about the pin.
 HISTORY = re.compile(r"(^|/)(records|decisions|gaps|failure-modes)\.md$"
-                     r"|^docs/(architecture-review|(security|estate)-audit-[0-9-]+)\.md$"
-                     r"|^docs/history/|/docs/plans/|(^|/)PLAN\.md$")
+                     r"|^docs/estate-audit-[0-9-]+\.md$|/docs/plans/")
 # A line on a page of current state may quote another version on purpose: an
 # example of a pin that never existed, or the version a test ran against. It
 # says so with this marker.
@@ -482,7 +481,7 @@ LOCKSTEP = {"personal-household": "docker.io/actualbudget/actual-server"}
 # Pages only: a record keeps its words. Code is not prose, so a fenced block is
 # read only for a diagram's quoted labels, and inline code, link targets, URLs,
 # HTML comments and tags, and entities are masked before anything is read.
-TYPOGRAPHY_SKIP = re.compile(r"(^|/)docs/records\.md$|^docs/history/")
+TYPOGRAPHY_SKIP = re.compile(r"(^|/)docs/records\.md$")
 TYPOGRAPHY_MASKS = [re.compile(p, re.S) for p in (
     r"(`+)(?:(?!\1).)+?\1",
     r"<!--.*?-->",
@@ -534,7 +533,7 @@ def cmd_typography():
     code_typography()
 
 
-TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^docs/history/|^tests/fixtures/")
+TYPOGRAPHY_CODE_SKIP = re.compile(r"\.(md|png|jpe?g|svg|ico|gz|lock|css)$|^tests/fixtures/")
 TYPOGRAPHY_COMMENT = re.compile(r"^\s*(?:#(?!!)|//|/\*+(?=\s|$)|\*(?=\s|$)|;(?=\s))\s?(.*)$")
 TYPOGRAPHY_CODE_SEMI = re.compile(r"(?<=[A-Za-z0-9)\]]);(?:\s+(?=[A-Za-z])|\s*$)")
 TYPOGRAPHY_SHELL = {"do", "done", "then", "fi", "else", "elif", "esac", "exit", "return", "break", "continue"}

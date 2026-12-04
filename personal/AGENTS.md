@@ -12,11 +12,11 @@ which both serve.
 ## 1. The goal
 
 The personal stack for one Proxmox VM on the LAN, behind the Raspberry Pi
-that runs gateway/. The Pi terminates TLS, authenticates and routes.
-This VM runs the couple's own apps: Actual Budget, Ghostfolio with its
-Postgres and Valkey, Wallos, linkding, Monica with its MariaDB under a
-profile, and the household ledger's job, which keeps the two partners'
-private budgets agreeing on who owes whom.
+that runs gateway/. The Pi terminates TLS, authenticates and routes. This VM
+runs the couple's own apps: Actual Budget, Ghostfolio with its Postgres and
+Valkey, Wallos, linkding and the household ledger's job, which keeps the two
+partners' private budgets agreeing on who owes whom. Monica, openGym, Inbox
+Zero and Nametag are installs of their own, each behind a profile.
 
 The gateway's design assumes two things about the VM that only the VM can
 enforce: that it answers the Pi and nothing else, and that what runs on it,
@@ -30,73 +30,9 @@ household's finances and their history, so a third concern runs through what
 follows: each app's own way round Authentik is shut, and the data leaves the
 VM only encrypted.
 
-### Definition of done
-
-- [x] Actual, Ghostfolio with its Postgres and Valkey, Wallos and linkding.
-      Monica, its scheduler and its MariaDB behind the `people` profile.
-      openGym, its web container and its server, behind the `gym` profile.
-      Inbox Zero, its Postgres and Valkey, the bridge to its Valkey and the
-      relay of Gmail's notifications, behind the `inbox` profile, an install
-      of its own that `make inbox` turns on and off, its image built here. Every image pinned, every container with `no-new-privileges` and
-      `cap_drop: ALL`, and none but Wallos and linkding adding a capability
-- [x] Published ports admitted from the Pi only, in the VM's input chain,
-      where the account's relay listens
-- [x] Declared networks with pinned bridge names, undeclared bridges dropped,
-      and inter-container traffic off on the two outward networks, by the
-      namespace's table
-- [x] Egress per network: the internet on `personal_direct`, nothing
-      elsewhere, each exception keyed to a fixed address that `validate.sh`
-      ties to the stack and the firewall both ways
-- [x] Every route behind forward auth bound to the group `personal`.
-      Actual, Ghostfolio, Wallos and linkding signing in through the
-      gateway's OpenID clients, Monica by its own password and second
-      factor. Each app's way round Authentik shut and checked daily. Run
-      against stand-ins for Authentik, not Authentik itself (section 7)
-- [x] One Wallos account for the couple, by a claim the gateway gives both
-      partners alike, run end to end against a stand-in identity provider
-      (section 8)
-- [x] The household ledger: its model converged on both budgets, the mirror,
-      the zero-sum check and who owes whom, run against actual-server 26.9.0 <!-- not a pin -->
-      and again at 26.10.0, 26.11.0 and 26.12.0 (section 8). The job's own
-      account, the budgets it makes and hands over, and 2Up's joint
-      budget, run against actual-server 26.12.0, not on the VM (section 7,
-      items 42, 43)
-- [x] Each mirror run first splits, as rule S or G would, every shared
-      purchase categorised or tagged `#theirs` after its import, which
-      Actual's rules never see. Tested against actual-server 26.9.0, the <!-- not a pin -->
-      gap reproduced before the fix, and the gap's standing check holding
-      at 26.10.0, 26.11.0 and 26.12.0 (section 8)
-- [x] Secrets generated once and never replaced over a database bound to
-      them
-- [x] Nightly consistent backup, SQLite, Postgres and MariaDB each through
-      its own engine, every owner recorded. A weekly drill that loads every
-      dump. A restore that puts every owner back as it was
-- [x] `.env` in every archive only encrypted, to a recipient `validate.sh`
-      requires. An off-VM copy encrypted whole, by a key the push proves
-      cannot delete, run against rclone's local backend, not a provider
-      (section 7)
-- [x] Proxmox's firewall around the VM, printed from `.env` and walked by
-      `validate.sh`. Not run on a Proxmox host (section 7)
-- [x] `validate.sh` and `smoke.sh`, each check seen to fail but the smoke
-      branches section 7, item 31, lists (section 8)
-- [x] No container reaches a published port at `VM_PERSONAL_HOST`: asked for
-      there, it meets the namespace's own copy of that address, where nothing
-      listens, which `smoke.sh` probes
-- [ ] Installed and run whole under Podman in a stand-in house, as
-      `personal` itself. Under Docker it was: every egress class, the LAN's
-      way in, each sign-in, the ledger, a backup, the drill and a restore
-      (section 8). Not on a VM, and with no systemd, Proxmox or Authentik
-      (section 7)
-- [x] What the account starts outside the declared networks held to the
-      resolvers, the Pi's 443 and the internet, by its UID. Monica's mail on
-      465 by default (section 5)
-- [x] Up's feed: each fed partner's settled Up transactions fetched by
-      `up-fetch` on `personal_direct`, which holds no way into Actual, and
-      imported by the job, which holds no Up token (invariant 18). Run end to
-      end against a stand-in for Up's API and
-      actual-server 26.10.0 to <!-- not a pin --> 26.12.0, from source and
-      through the image (section 8), and not against Up itself (section 7,
-      item 38)
+Still open: nothing has run on a Proxmox host or on the VM itself, no
+sign-in here has run through Authentik itself and neither of Up's feeds has
+run against Up (section 7, items 3, 38, 41 and 42).
 
 ---
 
@@ -240,7 +176,7 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     `restart: "no"`, no ports. The job on internal networks alone, the
     fetch on `personal_direct` alone (invariant 18). `validate.sh` checks
     all four.
-12. **`.env` is never committed, never archived in plaintext**, and holds
+12. **`.env` is never committed and never archived in plaintext**, and holds
     plain `KEY=value` lines only. `load_env` parses it literally, never by
     sourcing it. Every archive carries it encrypted to
     `BACKUP_AGE_RECIPIENT`, which `validate.sh` requires. `backup.sh` fails
@@ -256,9 +192,8 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     table, and fails any table nft makes of the file beside this one: a
     flush, or a delete of another table, leaves nothing nft lists.
 14. **A check must be able to fail.** Every check in `validate.sh` and
-    `smoke.sh` was made to fail on purpose (section 8), but the smoke
-    branches section 7, item 31, lists, which were read and not driven. A
-    check that cannot run says so and does not count as a pass.
+    `smoke.sh` was made to fail on purpose (section 8). A check that cannot
+    run says so and does not count as a pass.
 15. **Proxmox's firewall around the VM drops by default both ways, ends each
     way in a drop of its own, and lists the internet it grants**, rendered
     from `.env` by `proxmox_firewall` in `scripts/lib.sh` alone, byte for
@@ -270,30 +205,30 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     complement of table inet personal's private set. `smoke.sh` fails while
     the host does not enforce it.
 16. **Both tables keep their model, which `validate.sh` walks** from the
-    rendered templates as nft lists them in a scratch namespace, where each
-    is the only table its file makes (invariant 13), every chain on a hook
-    seeing each new connection, as the kernel evaluates them. table inet
-    personal: the input chain drops by policy and accepts nothing but
-    replies, loopback, the listed ICMP, DHCP's answer, SSH on `LAN_IF` from
-    `@ssh_from`, which holds the Pi and `ADMIN_SUBNET` alone, and the Pi to
-    the published ports. Nothing is routed. The output chain holds the
-    account's UID to DNS through `@resolvers`, which is `DNS_SERVERS`, the
-    Pi's 443 and the internet, and nothing else at home. table inet
-    personal_netns: `personal_direct` to `DNS_SERVERS` and the internet, and
-    the Pi's 443 from the Authentik clients' addresses alone,
-    `personal_ingress` to its three exceptions alone, the internal networks
-    nothing out, no neighbour on an outward network, nothing across
-    networks, and an undeclared bridge, Podman's `podman0` among them,
-    nothing. Invariant 5 holds each exception's source. `firewall.sh
-    --check` compares the loaded tables with whatever the templates say and
-    `smoke.sh` cannot see the LAN's side from the VM, so without this an edit
-    that let the LAN or SSH in would pass every check here and meet
-    Proxmox's firewall alone (section 7, item 32).
+    rendered templates as nft lists them in a scratch namespace. There each
+    is the only table its file makes (invariant 13), and every chain on a
+    hook sees each new connection, as the kernel evaluates them. In table
+    inet personal, the input chain drops by policy. It accepts nothing but
+    replies, loopback, the listed ICMP, DHCP's answer, the Pi to the
+    published ports and SSH on `LAN_IF` from `@ssh_from`, which holds the Pi
+    and `ADMIN_SUBNET` alone. Nothing is routed. The output chain holds the
+    account's UID to the Pi's 443, the internet and DNS through `@resolvers`
+    (`DNS_SERVERS`), and nothing else at home. In table inet personal_netns,
+    `personal_direct` reaches `DNS_SERVERS` and the internet, and the Pi's
+    443 from the Authentik clients' addresses alone. `personal_ingress`
+    reaches its three exceptions alone, and the internal networks reach
+    nothing out. Nothing reaches a neighbour on an outward network or
+    crosses networks, and an undeclared bridge (Podman's `podman0` among
+    them) passes nothing. Invariant 5 holds each exception's source.
+    `firewall.sh --check` compares the loaded tables with whatever the
+    templates say and `smoke.sh` cannot see the LAN's side from the VM, so
+    without this an edit that let the LAN or SSH in would pass every check
+    here and meet Proxmox's firewall alone.
 17. **The household job changes no transaction but its own, and writes them
     only through the awaited `transactions-batch-update`.** Beside the model
     `make household` converges (the IOU account, the `Shared` group and
     rules S, G and T, the accounts `.env` names, made empty, the `Joint`
-    category and the joint budget's `Contributions`, and a budget a partner
+    category, the joint budget's `Contributions` and a budget a partner
     lacks, made and handed to them), it adds, changes and deletes, in an IOU
     account, only rows whose import ID starts `mirror:`, dated on or after
     `HOUSEHOLD_SINCE`. In the budget a share comes from, it writes only the
@@ -301,17 +236,17 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     would have made of a whole purchase they never saw: on an account
     `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, in
     a `Shared` category without `#theirs` or tagged `#theirs`. Never a
-    split, a split's line, a transfer, a starting balance, a zero amount, or
+    split, a split's line, a transfer, a starting balance, a zero amount or
     a row in the IOU account. Never the API's `updateTransaction` on a
     split, which lost a line's transfer until 26.11.0
     (actualbudget/actual#9104). Up's feed imports into the accounts
     `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, and the joint budget's, through
-    Actual's own import, which gives a row typed by hand, or a transfer's
-    far side, the matching transaction's ID, and stamps those accounts'
-    split lines (invariant 18), with a starting balance only in an account
-    that holds nothing yet. The harness in `tools/household/test` holds each
-    against actual-server 26.12.0, the rows it must leave alone among them
-    (section 5).
+    Actual's own import. That import gives a row typed by hand, or a
+    transfer's far side, the matching transaction's ID. It also stamps those
+    accounts' split lines (invariant 18), with a starting balance only in an
+    account that holds nothing yet. The harness in `tools/household/test`
+    holds each against actual-server 26.12.0, the rows it must leave alone
+    among them (section 5).
 18. **Up's feed is split by what each half holds, and `validate.sh` holds
     the split.** `up-fetch` is the household job's own image, never
     pulled, with `node /app/src/up-fetch.js` as its entrypoint, on
@@ -330,36 +265,35 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
 
 ## 4. Relationship to the gateway
 
-This directory began as a repository of its own for this VM on
-2026-10-09, on the media VM's model, at the same time as apps/ and the
-gateway's side of both, and joined the estate's one repository on
-2026-11-06. The gateway points here, as it does to media/ and apps/, and
-compares what it must agree with from its own `validate.sh` whenever this
-directory sits beside it, as in a full clone (`PERSONAL_REPO`, default
-`../personal`,
-its invariant 16).
+The gateway points here, as it does to media/ and apps/, and compares what
+it must agree with from its own `validate.sh` whenever this directory sits
+beside it, as in a full clone (`PERSONAL_REPO`, default `../personal`, its
+invariant 16).
 
 The contract, all of it:
 
 - `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` mean the same
   thing in both `.env` files, and the gateway's `PERSONAL_PROFILES` is this
-  `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma waits for Monica while
-  `people` is off, for openGym while `gym` is, and for Inbox Zero while
-  `inbox` is. The router reserves `VM_PERSONAL_HOST`, 192.168.0.23 in
-  the examples, outside its DHCP pool (the gateway's docs/05-router.md).
-- Each port the gateway routes to (5006, 3333, 8282, 9090, 8181, 8383 and
-  8484)
-  is published here on `VM_PERSONAL_HOST`, in short syntax. Its
-  `personal.yaml.tmpl` has one router per Compose service here, named for
-  it: `actual` at `budget.${DOMAIN}`, `ghostfolio` at `wealth.${DOMAIN}`,
+  `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma watches Monica only while
+  `people` is on, openGym while `gym` is, Inbox Zero while `inbox` is and
+  Nametag while `circle` is. The router reserves `VM_PERSONAL_HOST`,
+  192.168.0.23 in the examples, outside its DHCP pool (the gateway's
+  docs/05-router.md).
+- Each port the gateway routes to (5006, 3333, 8282, 9090, 8181, 8383, 8484
+  and 8585) is published here on `VM_PERSONAL_HOST`, in short syntax. Its
+  `personal.yaml.tmpl` has one router per service here, named for it:
+  `actual` at `budget.${DOMAIN}`, `ghostfolio` at `wealth.${DOMAIN}`,
   `wallos` at `subs.${DOMAIN}`, `linkding` at `links.${DOMAIN}`, `monica` at
-  `people.${DOMAIN}`, `opengym` at `gym.${DOMAIN}` and `inbox-zero` at
-  `inbox.${DOMAIN}`. Each router's health check, and its Uptime Kuma
-  monitor keyed by the same name, asks the path the service's healthcheck
-  here asks, read from `http://127.0.0.1:<container port><path>`:
-  `/health`, `/api/v1/health`, `/health.php`, `/health`, `/login`,
-  `/api/health` and `/api/health`. Inbox Zero's webhooks and scheduled
-  routes are refused there, 418, as only its relay here calls them.
+  `people.${DOMAIN}`, `opengym` at `gym.${DOMAIN}`, `inbox-zero` at
+  `inbox.${DOMAIN}` and `nametag` at `circle.${DOMAIN}`. Each router's
+  health check, and its Uptime Kuma monitor keyed by the same name, asks the
+  path the service's healthcheck here asks, read from
+  `http://127.0.0.1:<container port><path>`: `/health`, `/api/v1/health`,
+  `/health.php`, `/health`, `/login`, `/api/health`, `/api/health` and
+  `/api/health`. Inbox Zero's webhooks and scheduled routes are refused
+  there, 418, as only its relay here calls them, and so are Nametag's
+  scheduled calls, which `scripts/circle.sh` makes on the VM, its billing
+  and its own password sign-up and reset.
 - Every route is on `chain-personal`, chain-household's composition
   (security-headers, lan-only, compress, authentik), and every application
   on it admits the group `personal` alone. Membership is given by hand in
@@ -370,31 +304,31 @@ The contract, all of it:
   invariant 14). A partner who administers the gateway is added by an
   everyday account, their `gateway-admins` account staying out
   (docs/02-install.md, section 2), which nothing checks.
-- Five OpenID clients are the gateway's: its `access.yaml` declares `actual`,
-  `ghostfolio`, `wallos`, `linkding` and `nametag`, each confidential,
-  `authorization_code` alone, one strict redirect URI on its route
-  (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`,
+- Five OpenID clients are the gateway's: its `access.yaml` declares
+  `actual`, `ghostfolio`, `wallos`, `linkding` and `nametag`, each
+  confidential, `authorization_code` alone, one strict redirect URI on its
+  route (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`,
   `/oidc/callback/` and `/api/auth/callback/oidc`), the self-signed signing
-  key, and bound to `personal` alone. Nametag's three entries apply only while
-  the gateway's `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, so a gateway
-  without it declares the other four and fails nothing. `<APP>_SSO_CLIENT_ID`
-  here is fixed to the client's ID, and `<APP>_SSO_CLIENT_SECRET` here is its
-  `<APP>_OIDC_CLIENT_SECRET`. The gateway's setup generates the five only when
-  it first makes its `.env`. On a gateway already running the first four are
-  added there by hand, each the output of its own `openssl rand -hex 32` (its
-  PLAN.md, section 0, step 12), `make nametag` there makes Nametag's, and its
-  `make reload` gives each to its client. Each issuer is
-  `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash
-  included. Their scopes are upstream's `openid` and `profile`, the gateway's
-  `Personal email`, whose `email_verified` is the account's own attribute of
-  that name, set by an administrator, and for Wallos alone `wallos`, whose
-  `wallos_account` is `household` for every member of `personal`. The
-  gateway's `validate.sh` compares the IDs, the secrets, the slugs, the
-  issuers and each app's own address with this directory's stacks and `.env`,
-  Nametag's while its client applies, the redirect URI where an app's settings
-  name it, Wallos's, and the scopes where they name them, Ghostfolio's,
-  Wallos's and linkding's. Actual's, built in as `openid email profile`, are
-  not read.
+  key, and bound to `personal` alone. Nametag's three entries apply only
+  while the gateway's `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, so a
+  gateway without it declares the other four and fails nothing.
+  `<APP>_SSO_CLIENT_ID` here is fixed to the client's ID, and
+  `<APP>_SSO_CLIENT_SECRET` here is its `<APP>_OIDC_CLIENT_SECRET`. The
+  gateway's setup generates the five only when it first makes its `.env`. On
+  a gateway already running, the first four are added there by hand, each
+  the output of its own `openssl rand -hex 32`, and `make nametag` there
+  makes Nametag's. Its `make reload` gives each to its client. Each issuer
+  is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash
+  included. Their scopes are upstream's `openid` and `profile`, the
+  gateway's `Personal email`, whose `email_verified` is the account's own
+  attribute of that name, set by an administrator, and for Wallos alone
+  `wallos`, whose `wallos_account` is `household` for every member of
+  `personal`. The gateway's `validate.sh` compares the IDs, the secrets, the
+  slugs, the issuers and each app's own address with this directory's stacks
+  and `.env`, Nametag's while its client applies. It compares the redirect
+  URI where an app's settings name it, Wallos's, and the scopes where they
+  name them, Ghostfolio's, Wallos's and linkding's. Actual's, built in as
+  `openid email profile`, are not read.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which
   admits `VM_PERSONAL_HOST` as a LAN address: the five clients' code
   exchanges arrive from there, each from its container's fixed address. The
@@ -417,21 +351,23 @@ The contract, all of it:
   `vpn.${DOMAIN}`, which `smoke.sh` checks from here, and its firewall drops
   the VM from the Pi's SSH and wg-easy's API.
 - Actual's sign-in returns through `/openid-cb?token=<session token>` and
-  Ghostfolio's through `/<language>/auth/<token>`. The gateway's Vector
-  blanks both in its off-box copy of the access log. Its local log and that
-  log's archive keep them (section 7). From 5.8.4, Wallos's sign-out sends
-  the ID token to Authentik's end-session endpoint as `id_token_hint`, which
-  that copy blanks too from 2026-10-22 (section 7, item 15).
+  Ghostfolio's through `/<language>/auth/<token>`, so neither router writes
+  an access log. Nor do Inbox Zero's, whose paths name the senders and
+  threads of the couple's mail, or Nametag's, whose searches name the people
+  the couple knows. Wallos's sign-out sends the ID token to Authentik's
+  end-session endpoint as `id_token_hint`, which the gateway's Vector blanks
+  in its off-box copy of the access log. Its local log and that log's
+  archive keep it (the gateway's docs/decisions.md).
 
 ---
 
 ## 5. Decisions already made: do not silently revert
 
-Each decision, why it stands and what a naive change would break is now
-[docs/decisions.md](docs/decisions.md), one row each, under this number, so
-a reference to section 5 reads there. Before changing a component, search
-that page for its name and read every row that names it: a change to
-behaviour a row describes updates that row in the same commit.
+[docs/decisions.md](docs/decisions.md) holds each decision in force, one
+section each, so a reference to section 5 reads there. Before changing a
+component, search that page for its name and read every section that names
+it. A change to behaviour a section describes updates that section in the
+same commit.
 
 ---
 
@@ -443,14 +379,15 @@ behaviour a row describes updates that row in the same commit.
   included, no semicolon and no section sign, with "section N" spelled
   out.
   Docs refer to docs as plain paths, `docs/01-proxmox.md, section 6`.
-- **Pins** are exact releases. `make check-tags` reports drift, including
-  across tag shapes, and the household lockstep. Holds live in `HELD` in
+- **Pins** are exact releases. `make check-tags` reports drift (across tag
+  shapes too) and the household lockstep. Holds live in `HELD` in
   `check-tags.sh`, within a release line, beside the pin and in section 5.
-  `validate.sh` refuses a tag that names less than a whole release, three
-  version parts or Postgres's two, an image without `docker.io/` or
-  `ghcr.io/`, and a household job built `FROM` anything less.
+  `validate.sh` refuses a tag that names less than a whole release (three
+  version parts, or Postgres's two). It also refuses an image without
+  `docker.io/` or `ghcr.io/` and a household job built `FROM` anything less.
 - **Option names** are verified against the pinned release's source, not
-  memory. Each row above names the file or the run it came from.
+  memory. Each section of docs/decisions.md names the file or the run it
+  came from.
 - **Secrets** come from `.env` only, never a stack file or template.
 - **Optional services** are Compose profiles, never commented out, each
   service under one at most. A job that only ever runs is a profile in
@@ -482,16 +419,13 @@ section 9).
 
 ## 7. Known gaps
 
-The known gaps, open and closed, are now [docs/gaps.md](docs/gaps.md),
-numbered as they were, so a reference to an item of section 7 reads there.
-Read the open ones before changing what they name.
+[docs/gaps.md](docs/gaps.md) holds the gaps still open, numbered, so a
+reference to an item of section 7 reads there. Read them before changing
+what they name.
 
 ---
 
 ## 8. What was run, and what it showed
 
-The records of what was run and what it showed, from the first stand-in of
-the house to the pin moves of 2026-11-06, are now
-[docs/records.md](docs/records.md), verbatim and in the order they were
-written, so a reference to section 8 reads there. New records go at its end.
-This file keeps what is true now.
+[docs/records.md](docs/records.md) holds the latest run of each part that no
+automated check repeats, so a reference to section 8 reads there.

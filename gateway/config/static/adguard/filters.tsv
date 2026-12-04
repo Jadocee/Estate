@@ -40,7 +40,7 @@
 # AdGuard matched as a second list with the same rules. A copy held there still
 # counts as the list, so filter_1 is not added beside it, and the script
 # disables it while filter_1 is enabled. make validate refuses the source
-# address here, and filter_1's own spelt any other way (AGENTS.md §7.22).
+# address here, and filter_1's own spelt any other way (AGENTS.md §5).
 #
 # Samsung's native trackers come from HaGeZi's list for them. NextDNS's
 # native-tracking-domains list, named here until 2026-11-19, answered 404 that

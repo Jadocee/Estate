@@ -1,33 +1,31 @@
 # Upstream: what each image made here changes, and what would retire it
 
-Eleven images are made here ([registry.md](registry.md)). One, the personal
-VM's household job, is this tree's own. Nine of the other ten are upstream's
-image with a change over it, each for the same reason: a page or a job that
-asked a third party for a file told it the household's address and when it
-was in use, so the file is served from the household's own origin instead,
-or asked of the publisher itself. changedetection.io's also checks
-certificates and starts with no watches of its own. The tenth,
-FlareSolverr's, is for its browser: Debian's current packages over
-upstream's, Chromium among them, and certificates checked
-([security-audit-2026-11-16.md](security-audit-2026-11-16.md), finding 2).
+Thirteen images are made here ([registry.md](registry.md)). The personal
+VM's household job is this tree's own. The other twelve are upstream's image
+with a change over it:
+
+- **Nine serve a file from the household's own origin**, or ask the file's
+  publisher for it. A page or job that asked a third party for the file told
+  it the household's address and when it was in use.
+- **Dispatcharr's**, like Homarr's, runs Valkey in Redis's place.
+- **FlareSolverr's** runs Debian's current packages, Chromium among them, and
+  its browser checks certificates.
+- **Inbox Zero's** writes its settings in at build, so it runs on a read-only
+  root, with two helpers of the estate's own beside it.
 
 **How a release is checked.** Each Dockerfile asserts the exact shape it
-changes, a line, a URL or a count, and its build fails when upstream's moves.
-The Images workflow
+changes, such as a line, a URL or a count, and its build fails when
+upstream's moves. The Images workflow
 ([.github/workflows/images.yml](../.github/workflows/images.yml)) builds every
-image whose inputs change on a pull request into `main`, and publishes on a push
-to `main`, so a release that moves what a patch expects fails there. Renovate's
-pull requests into `dev` start no workflow, since Actions minutes are counted
-(the root AGENTS.md §6), and such a release shows when a host builds it, which
-stops before anything is replaced
-([renovate.json5](../renovate.json5) names, on each request, what to read). The
-inventory is this page, and the assertions are in each Dockerfile, read at the
-line its header names.
+image whose inputs change on a pull request into `main`, so a release that
+moves what a patch expects fails there. Renovate's pull requests into `dev`
+start no workflow, so such a release shows when a host builds it, which stops
+before anything is replaced. [renovate.json5](../renovate.json5) names what
+to read on each request.
 
-**What would retire each.** The review's F8 asked for the request upstream
-that would let a patch go. None has been filed: an issue on another
-project's repository is the operator's to open. The wording below is a draft
-for each.
+**What would retire each.** Each row ends with a draft of the request that
+would let the patch go. None has been filed: filing one is the operator's
+([operator-checklist.md](operator-checklist.md)).
 
 | Image | What it changes | What would retire it | The request, in one line |
 |---|---|---|---|
@@ -38,10 +36,11 @@ for each.
 | media/images/dispatcharr | Redis's packages purged, Valkey's server and client in their place, and uWSGI starting `valkey-server` | Valkey in the all-in-one image upstream | "Run Valkey rather than Redis in the all-in-one image." |
 | media/images/flaresolverr | Debian's current packages over upstream's, Chromium among them and no older than the Dockerfile's `CHROMIUM_FLOOR`. The two switches by which its browser takes any certificate removed | a release at each Debian Chromium update, and certificate checks on by default | "Rebuild on each Debian Chromium security update, and make --ignore-certificate-errors a setting, off by default." |
 | apps/images/bentopdf | every engine, worker and font its tools fetch from jsDelivr, githack and Google Fonts, served from the image | a self-hosted build with its assets local | "Offer a build of the self-hosted image whose engines and fonts ship inside it." |
-| apps/images/changedetection | html2canvas and piexifjs, its diff page's two scripts, served from its own static files, certificates checked on every fetch, and no default watches on a fresh datastore | the two scripts bundled, certificate checks on by default or as a setting, and a setting for the default watches | "Verify TLS certificates in the requests fetcher, or make it a setting, and let a fresh install start without the example watches." |
+| apps/images/changedetection | html2canvas and piexifjs (its diff page's two scripts) served from its own static files, certificates checked on every fetch and no default watches on a fresh datastore | the two scripts bundled, certificate checks on by default or as a setting, and a setting for the default watches | "Verify TLS certificates in the requests fetcher, or make it a setting, and let a fresh install start without the example watches." |
 | apps/images/it-tools | My IP's country data served beside the page rather than from jsDelivr | a setting for the lookup data's base address | "Let the iplookup data's URL be configured, or ship the data with the build." |
 | apps/images/searxng | ClearURLs' rules asked of GitHub first, where ClearURLs publishes them | the publisher's address first upstream | "Ask ClearURLs' own publication before the jsDelivr mirror in CLEAR_LIST_URL." |
+| personal/tools/inbox-zero | its eleven public settings written in once at build, by upstream's own rewrite, so it runs on a read-only root. The estate's own helpers, `kv.mjs` and `relay.mjs`, stay | the settings read at run time, with no files rewritten at start | "Read the NEXT_PUBLIC settings at run time, so the image runs on a read-only root." |
 | personal/tools/wallos | its logo search asking GitHub's raw host, not jsDelivr, for the two icon collections | a setting for the collections' address | "Let the icon search's sources be configured, or ask each collection's own host." |
 
-When a request lands upstream, the patch goes in the same commit as the
-pin that brings the release, and its row here goes with it.
+When a request lands upstream, remove the patch in the same commit as the pin
+that brings the release, and its row here with it.

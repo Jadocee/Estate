@@ -1,93 +1,1828 @@
 # 5. Decisions already made: do not silently revert
 
-Moved from AGENTS.md on 2026-11-06, unchanged, so that the briefing can be
-read whole before any change. It is current, and kept as the briefing is: a
-change to behaviour a row describes updates that row in the same commit, and
-a decision reverted is a row rewritten with the reason, never one deleted.
-Section numbers are the briefing's: section 5 docs/decisions.md, section 7
-docs/gaps.md and section 8 docs/records.md. The rest are AGENTS.md's.
+Each section is a decision in force on the personal VM: what it is, why it
+stands and what a naive change would break. The estate's own decisions are
+in [../../docs/decisions.md](../../docs/decisions.md), the gateway's in [its
+docs/decisions.md](../../gateway/docs/decisions.md), and the media VM's, on
+which this stack is modelled, in [its
+docs/decisions.md](../../media/docs/decisions.md).
 
-| Decision | Rationale | What a naive change would break |
-|---|---|---|
-| A **VM**, not an LXC container or the Proxmox host | The VM's kernel owns its nftables table and its containers, so neither can touch the hypervisor or another guest, and "an ordinary LAN host that answers the Pi" is literally true | Containers in an LXC share the host's kernel and nftables. On the host itself, a firewall mistake reaches every guest |
-| **A VM and a directory of its own**, not a profile of media/ or apps/ | The couple's finances are a trust domain of their own: their own firewall table, their own group at the gateway, their own backups with a required recipient and their own off-VM copy. On the media VM they would share a kernel and a container engine with every \*arr and download client. On the apps VM, with tools the whole household reaches. Decided on 2026-10-09 | A compromise of the most exposed app on a shared VM is root next to the budgets. One backup policy for both would either encrypt the media VM's or leave the finances' optional |
-| **Proxmox's firewall around the VM**, printed by `make proxmox-firewall` and written to `/etc/pve/firewall/<vmid>.fw` by hand. In, it admits SSH and ping from the Pi and `ADMIN_SUBNET`. Out, it admits `DNS_SERVERS`' 53, the Pi's 443 and 3128, and the public IPv4 internet as listed ranges. It allows no IPv6, no DHCP, and no address or MAC but the VM's own. Both policies drop, and each way ends in a drop of its own | the media VM's decision of 2026-10-06, kept whole: `proxmox_firewall` in `scripts/lib.sh` prints byte for byte what media's prints for the same values (section 8). Root on the VM can rewrite table inet personal and the account's namespace. Proxmox enforces this one at the VM's network device, out of its reach, so a compromised Wallos or linkding that escapes its container lands with about a DMZ host's reach. pve-firewall 6.0.6 skips a rule it cannot parse and reads an unparsable `policy_out` as ACCEPT (media's AGENTS.md section 5), so the internet is listed and each way ends in a drop. Nothing here writes it to the host: a VM that could write the host's configuration could unwrite it | A drop of the private ranges ahead of an accept-all hands the LAN back the moment Proxmox skips the drop. `policy_out: ACCEPT` passes IPv6 link-local to every device in the house. DHCP on lets a root VM starve the router's pool. A value typed on the host rather than printed from `.env` drifts unseen |
-| The VM's network device carries **VLAN Tag 1** | On the gateway's VLAN-aware `vmbr0` a device with no tag is a trunk for VLANs 2-4094 as well, and Proxmox's firewall checks a tagged frame's source MAC alone: root on the VM could open a sub-interface on the DMZ's VLAN. media/AGENTS.md section 5 has the derivation, and the gateway's docs/08-proxmox.md, section 5, requires the tag of every non-DMZ guest | Clearing the tag hands a compromised VM the DMZ's VLAN past both Proxmox's firewall and the Pi. The host's `bridge -c vlan show` is the only check (docs/01-proxmox.md, section 6) |
-| **3 GiB, ballooning down to 2 GiB**, sized for the host as it is: a desktop with a Ryzen 5 2600 and 16 GB of memory, holding every guest and Proxmox itself (2026-10-11) | The host was named on 2026-10-11. Asked of it before then, the three LAN VMs alone wanted 14 GiB and Proxmox about 2 GiB more, with the DMZ's VMs still to come: more than 16 GB holds. The media VM's 6 GiB cannot shrink once started, since its passed-through card pins it, so the VMs that can give memory back do: this one measured 0.9 to 1.1 GiB idle with its nine containers (section 8), 3 GiB leaves the household job, the backup and the databases' page cache their room, and the 2 GiB floor keeps them clear of the balloon. The gateway's docs/08-proxmox.md, section 10, has the whole budget. 32 GB in the host, the cheapest change in it, gives this VM its 4 GiB back | A fixed 4 GiB beside a pinned media VM leaves the host short as soon as the DMZ's VMs run, and Proxmox then starts no further guest. A floor below 2 GiB lets the balloon squeeze the databases into swap at the moment the host is busiest |
-| Published ports admitted **from `@pi` to the ports the stacks publish, in the input chain**, where the account's relay listens, and **no published port a way between containers** (2026-11-27, where `ct status dnat` from `@pi` admitted them in the forward chain, and every other DNAT'd connection was dropped after the LAN's) | Rootless, each published port is the account's own listener on `VM_PERSONAL_HOST`, `rootlessport`, which relays it into the container, so a connection to it is the VM's input and never forwarded. The input chain admits the Pi to the ports the stacks publish, read from them (`published_ports` in `scripts/lib.sh`), so a port published later is admitted at the next `make reload` and refused until then. A container asking for a port at `VM_PERSONAL_HOST` meets the namespace's own copy of that address, which pasta gives it, where nothing listens, and the VM's output chain refuses the account every address at home but the resolvers and the Pi's 443 besides. The household job reaches Actual by its fixed address on `personal_apps`, so nothing here needs a published port from inside. Under Docker a container that opened a port at `VM_PERSONAL_HOST` was DNAT'd too, and forwarded from its own bridge to the app's, where Docker accepted it from any bridge: measured on Docker 29.8.2, probes on `personal_direct` opened Actual's and Monica's ports and probes on `personal_ingress` the other three, round the gateway's forward authentication, and `ct status dnat counter drop`, after the Pi's accept and the LAN's drop, closed every one (section 8). Decided on 2026-10-09 | Admitting any source but the Pi lets a LAN device past the gateway's forward authentication. A port list kept by hand drifts, refusing the Pi a port published later. Exempting the account's sockets from the output chain lets a container reach another app at home round Authentik |
-| **Eight networks, three egress classes** (eight from 2026-12-02, when `personal_circle` joined for Nametag, and seven from 2026-12-01, when `personal_inbox` joined the six for Inbox Zero) | Each container gets the least that works. Ghostfolio, Wallos, linkding, Inbox Zero and its relay fetch from the internet (quotes and exchange rates, rates, logos and its newest release's number, each bookmark's page, Gmail, Google's sign-in, the model and Pub/Sub), so they sit on `personal_direct`. Actual, Monica, Nametag and openGym's nginx need nothing from it but sign-in and mail, or nothing at all, so they sit on `personal_ingress`, which exists so a container can publish a port and reaches nothing. The databases, the caches, the household job, openGym's server and Inbox Zero's bridge sit on internal networks, one per app, so no app reaches another's data | One network gives every container the egress of the most demanding one, and every database every app |
-| **Inter-container traffic dropped on `personal_direct` and `personal_ingress`**, by table inet personal_netns inside the account's namespace (2026-11-27, where Docker's `enable_icc=false` and the VM's drop held it twice) | Nothing on the two outward networks needs its neighbour: each talks to the Pi, the internet or its own internal network. Wallos's php-fpm listens on 9000 on every interface inside its container, and FastCGI there runs whatever it is sent. With ICC on, a compromised linkding or Ghostfolio is one hop from it. Podman has no option against it on one network, so the namespace's drop of each bridge's traffic to itself is the lock, met through `br_netfilter`, and each unit with a network applies it as its container starts. Tested under Docker: with the option, a neighbour's 9000 and app ports were unreachable while each app reached its own backend by name, and with the option off and the drop deleted, a probe on `personal_direct` opened every neighbour's port, Wallos's 9000 among them (section 8). The internal networks keep it open: each joins an app to its own database, or Actual to the job | The drop gone, or `br_netfilter` unloaded, puts php-fpm in reach of every app beside it. The drop on an internal network cuts an app off from its own database |
-| **What the account starts outside the declared networks, an ad hoc `podman run` or the household job's build, leaves through pasta as its own sockets, which the VM's output chain holds to DNS to `DNS_SERVERS`, the Pi's 443 and the public internet**, never another address at home (2026-11-27, where `docker0` was held to `personal_direct`'s rule) | Both want the resolvers and the internet, nothing at home: the build's `npm ci` fetches the lock file's packages from npm's registry, `better-sqlite3`'s prebuilt binary inside its own since 26.10.0. Rootless, every container's traffic out of the account's namespace is the account's own sockets, the stack's included, so the output chain's hold on the account's UID is what the stack's networks need together: the resolvers, the Pi's 443 for the Authentik clients, and the internet. The namespace's table narrows each network further, and an ad hoc run, on no network of the stack's, has the whole of it, the Pi's 443 among it, which `docker0` was refused. Root's Podman runs nothing here, and the forward chain gives its `podman0` no way out. Under Docker the table first accepted `docker0` whole: in the stand-in house an ad hoc `docker run` opened the television's 8080 and the Pi's 80 and 3128, and from 2026-10-09 `iifname docker0 oifname LAN_IF` accepted DNS to `@resolvers` and dropped `@private`, which in scratch namespaces left a container on a stand-in `docker0` the internet and the Pi's 53 alone (section 8). `validate.sh` walks the output chain (section 3, invariant 16). Not run on the VM, nor the household build through it (section 7, item 5) | Exempting the account's own sockets from the output chain hands a container started by hand every host in the house. Holding the account to less breaks the Authentik clients' sign-in, `make household`'s build or every troubleshooting container |
-| Fixed addresses **outside each network's dynamic range**, each exception keyed to one | The firewall's address-keyed exceptions (Actual's `172.29.2.10`, linkding's, Wallos's and Ghostfolio's `172.29.1.11` to `.13`, each to the Pi's 443, Monica's `172.29.2.14` and the scheduler's `.15` to SMTP submission and DNS, and Nametag's `172.29.2.16` to both, from 2026-12-02) must not fall to another container. `--ip-range` keeps Podman's own assignments in the upper half. `validate.sh` ties each fixed address to the template, as a whole address, and each address in `172.29.0.0/16` that nft lists in the loaded rules, as an address, a prefix or a range, to a service that fixes it. The exception to the Pi's 443 must name every Authentik client's address and no other. An accept towards the LAN from any network but `personal_direct`, or from no named one, must name its source, since an exception with none is every container's there. Monica's mail, unkeyed, would let all of `personal_ingress` send to any public address on 465 and 587, and nothing in `smoke.sh` could see it with mail logged and no server to answer | A fixed address inside the range can be handed to the first container that starts. An exception left behind by a service that is gone passes to the next one fixed at its address. A source key dropped in an edit hands the exception to the whole network |
-| **Monica's two addresses, and Nametag's, may ask `DNS_SERVERS`**, and every container is given them as its resolvers (2026-11-27, where `daemon.json` named them, and Nametag's from 2026-12-02) | The design of 2026-10-09 gave Monica SMTP alone. Under Podman no network here has a name service, and each container's resolvers are `DNS_SERVERS`, from the account's Podman settings, so a lookup leaves from the container's own address and crosses the namespace's table, which admits it from Monica's two addresses and Nametag's alone on `personal_ingress`. Under Docker the same held only with `dns` set in `daemon.json`: its embedded resolver forwarded a container's lookups from inside the container's own namespace, and without it from the host's, where the chain never saw them (measured with nft counters on Docker 29.8.2, and read in moby docker-v29.0.0, `resolver.go`, `resolvconf.go`, `container_operations.go`). So Monica's mail could not find its server without the exception, and every other dynamic address on `personal_ingress` still resolves nothing, which `smoke.sh` checks | Dropping the exception breaks every mail Monica sends by name. A network given a name service, aardvark-dns, would ask for every container from one place, where the namespace's table cannot tell which asked (the estate's docs/podman.md) |
-| **The account's Podman settings are the estate's own file**, `containers.conf` in its home, written whole by `host-prep.sh` and only when it differs (2026-11-27, where `host-prep.sh` merged five keys into `daemon.json` and kept the others) | The account is the estate's, made for the stack, so its settings hold nothing of the operator's to keep: the resolvers, `ping_group_range` and the unprivileged port floor in each container, the journal for logs, and netavark's nftables driver (section 3, invariant 6). A registry mirror, which an operator keeps under Docker Hub's pull limit, sits in `registries.conf.d`, which nothing here writes. Written only when it differs, it restarts nothing on a run that changes nothing. Until 2026-11-27 Docker's one `daemon.json` held both, so `host-prep.sh` merged its keys: written whole, it lost the operator's, as the stand-in house's host carried beside them, and its merge was run on eight files in a scratch `/etc/docker` and read beside `dockerd --validate` on fourteen (section 8) | Writing the estate's keys into a file the operator edits loses one side's settings at the next run. Rewriting the file on every run restarts every unit at every `up` |
-| **`172.29.0.0/16`, and bridges named `pers-`** | One VM's kernel holds the range, so it may repeat another VM's. Kept apart from the media VM's `172.30.0.0/16` so that an address in a log or a rule says which VM it is. A LAN address inside it would be routed to a bridge, so `firewall_values` and `validate.sh` refuse one. Bridge names are pinned because the firewall matches by interface name, and the kernel's limit is 15 characters: `personal-ingress` would be 16 | A name the engine makes up, Docker's `br-<hash>` or Podman's `podmanN`, can change whenever a network is recreated, and the firewall drops it as undeclared |
-| **Forward auth bound to `personal` in front of every app, and the app's own sign-in behind it. Never header authentication** | Every request reaches the VM from `PI_LAN_IP`: Traefik's, every WireGuard peer's and every container's on the Pi. A header naming the user is therefore anyone's to send, so linkding's `LD_ENABLE_AUTH_PROXY` and Actual's `header` method stay off, and `validate.sh` holds them so. Forward auth stays in front because what each app leaves open to a first visitor is then reached only through it: Actual's password bootstrap when its first start could not reach Authentik, Ghostfolio's anonymous sign-up and token sign-in, Wallos's first registration, Monica's first account. Behind it, Actual, Ghostfolio, Wallos and linkding sign in through their own OpenID clients, so each partner is a person of their own in the app, and Monica, which has no OpenID in 4.x, by its own password and second factor. The binding to `personal`, given by hand, is the gateway's (its AGENTS.md section 5), so an invitation's account reaches none of it. Decided on 2026-10-09 | Dropping forward auth opens each first-visitor hole to every LAN device. Header authentication makes anything on the Pi any user. Binding to `jellyfin-users` hands the finances to every invitee |
-| **Actual knows OpenID alone from its first start**: `ACTUAL_LOGIN_METHOD=openid`, `ACTUAL_ALLOWED_LOGIN_METHODS=openid`, `ACTUAL_OPENID_ENFORCE=true`, `ACTUAL_USER_CREATION_MODE=login`, `ACTUAL_TOKEN_EXPIRATION=never`, `ACTUAL_TRUSTED_PROXIES` the Pi | With these present at its first start, actual-server bootstraps OpenID and no password exists. When discovery fails at that start, it serves anyway with `/account/bootstrap` open, and whoever posts a password first becomes its administrator. That password then signs in whatever the allowed methods say, since the login method falls back to the one in its database, and its sessions outlive a later switch to OpenID (run against 26.9.0 while this was designed, the bootstrap and the open first start again against 26.10.0, with the stack's own settings, on 2026-10-10). So `smoke.sh` fails `needs-bootstrap` unless it reports OpenID alone, and fails any row in the account database's `auth` table but `openid`, read through the server's own library as its own account. The first account to sign in owns the server. With `login`, everyone else Authentik admits is made an ordinary user at their first sign-in, the binding to `personal` being the gate. A session never expires, which the household job's token needs. That is the default, written down. `X-Forwarded-For` is believed from the Pi alone, narrower than the RFC 1918 default. The URL its healthcheck asks is written into it rather than left in the image's `health-check.js`, so the gateway's parity can read the path | A password method left allowed, or a first start without Authentik, hands the server to whoever comes first. `manual` creation makes the owner pre-create the partner and the bot by exact username. An expiry kills the household job's session on its schedule |
-| **Starting Actual afresh removes `.migrate` with `account.sqlite`**, both under `CONFIG_ROOT/actual`, and `smoke.sh` names a database with no tables (2026-10-16) | actual-server records the migrations it has applied in `/data/.migrate`, and only those migrations make `account.sqlite`'s tables. At start it opens the file whatever it holds. With the database removed alone, as docs/02-install.md, section 4, gave the remedy until 2026-10-16, 26.10.0 ran no migration, made an empty file, and answered `/account/needs-bootstrap` and every sign-in with 500 while `/health` said UP. `smoke.sh` failed it as an answer that is not the bootstrap state and a database it could not read, naming neither the cause nor the remedy. With both removed it bootstrapped OpenID as a first start does (section 8). No budget exists at that point. With budgets, the step exports them first | The database removed alone leaves Actual healthy to its healthcheck and unusable to everyone, with no sign-in and no bootstrap |
-| **Actual's OpenID client secret through the environment**, not 26.10.0's `ACTUAL_OPENID_CLIENT_SECRET_FILE` | 26.10.0 reads the secret, trimmed, from the file that variable names, ahead of `ACTUAL_OPENID_CLIENT_SECRET` (`load-config` at 26.10.0, 26.9.0 ignored it and left the secret empty, run on 2026-10-09). A file would keep the secret out of `podman inspect` and the process's environment, but only root and the container's own account can read either, and both can read the secret already: `.env` holds it on the VM, and Actual writes it in plain text into the `auth` row of `account.sqlite` at every start that reaches Authentik (`bootstrapOpenId` in `account-db` at 26.10.0), in `CONFIG_ROOT/actual`, which its own account owns. It would add a mount, an owner and a mode to get right and a restore to carry, as the one secret of the stack not passed by the environment, and keep it from no one. Decided on 2026-10-10 | Moved to a file, the secret is still in `.env` and `account.sqlite`. A file the container's account cannot read stops Actual at its start, and one kept in the repository puts a secret where section 6 forbids one |
-| **Ghostfolio signs in through Authentik, its token sign-in hidden, and its sign-up switched off by hand** | `ENABLE_FEATURE_AUTH_OIDC` with all three endpoints given, so nothing is discovered: from the issuer alone every release asks for discovery at start and stops when the Pi does not answer (`auth.module` at 3.91.0). 3.75.0 stopped doubling the issuer's trailing slash in that request, which 3.73.0 did, and added only a check of the answer's status, so the endpoints stay: run at 3.82.0 on 2026-10-10, at 3.86.0 on 2026-10-17 and at 3.90.0 on 2026-10-22, the issuer alone asked the right URL while the Pi answered and, with it silent, restarted the server three or four times in 45 s, where the endpoints given came up healthy (section 8). `OIDC_ISSUER` is still set, slash and all, since passport-openidconnect 0.1.2, still 3.91.0's, refuses an ID token whose `iss` differs (`lib/strategy.js`). `OIDC_SCOPE` is `openid` alone: accounts are keyed on `sub`, never matched by e-mail. `ENABLE_FEATURE_AUTH_TOKEN=false` only hides the security-token sign-in: `POST /api/v1/auth/anonymous` still takes a token (read at 3.72.0, its controller unchanged at 3.91.0, run at 3.82.0 and 3.86.0 on 2026-10-17, at 3.90.0 on 2026-10-22 and at 3.91.0 on 2026-10-23), and accounts made by OpenID hold none unless one is made in their settings. The first account becomes `ADMIN`, and sign-up stays open until an administrator switches User Signup off, which also stops new OpenID accounts, so it is switched off once both partners have signed in, and `smoke.sh` fails it open, as it does any account holding a security token (docs/02-install.md). Statistics and subscriptions stay off: on, they poll third parties and put the hosted service's paywall in front | Turning sign-up back on lets anyone past forward auth make an account without Authentik. Generating a security token makes a credential that never meets Authentik |
-| **Ghostfolio 3.101.0, under `init`, with a minute to stop** | Moved from 3.73.0 on 2026-10-10 to 3.82.0, the notes of 3.74.0 to 3.82.0 read (3.80.0 and 3.80.1 were tagged with no image, their notes under 3.80.2), on 2026-10-17 to 3.86.0, the notes of 3.83.0 to 3.86.0 read (3.84.0 and 3.84.1 have images, their notes under 3.84.2), on 2026-10-22 to 3.90.0, the notes of 3.87.0 to 3.90.0 read, on 2026-10-23 to 3.91.0, its notes read, and on 2026-10-27 to 3.93.0, the newest release, the notes of 3.92.0 and 3.93.0 read. Each time the two tags' source diffed. What matters here: 3.75.0's discovery fix (the row above). 3.79.0 stops on `SIGINT` and `SIGTERM` itself, letting open requests and the queue's running jobs finish, and exits explicitly as PID 1 (`main.ts`, the same there at 3.93.0), and upstream's own Compose file, which keeps `init: true`, adds `stop_grace_period: 1m`, which its notes ask of every install. Both are taken: tini still reaps what the entrypoint's `npx` leaves and passes the signal on, and a minute replaces the engine's ten seconds, which would end a long job in SIGKILL. Five Prisma migrations: two change `MarketData`'s indexes alone (3.80.2 and 3.82.0). 3.84.0's adds an enum and a nullable `Analytics.lastRequestClient`, the client of each user's last request, which only the subscription's request accounting writes, so it stays empty here. 3.87.0's replaces `AccountBalance`'s unique key on `accountId` and `date` with one on `accountId`, `userId` and `date`, which no row that kept the first can break, and by which the balance service now writes. 3.88.0's adds the scope `account:update` to every access of type `MCP` that may create activities, of which there are none here. Prisma 7.10.0 throughout. No variable became required or changed: the configuration, the auth module, controller and OpenID strategy, the health and info routes, the Dockerfile and the entrypoint are the same at 3.86.0 as at 3.82.0. They are the same at 3.90.0 but for the paths they import from, Redis's cache module having moved whole to `services/`, and 3.88.0's `REDIS_TLS`, false by default and left unset, under which the connection is 3.86.0's (`redis.helper.ts`). At 3.91.0 they are the same again, the health and info routes' files having moved whole under `endpoints/`. At 3.93.0 they are the same once more, the auth module, controller and OpenID strategy having moved under `endpoints/auth/`, their imports and the WebAuthn routes' return types alone changed, and the subscription module under `services/`. 3.91.0 adds no migration. Its asset endpoint refuses an anonymous request, 401, its dividends import checks the caller's permission, and its lock's audit fix moves or adds sixteen packages it runs with, body-parser 2.3.0, qs 6.16.1 and proxy-addr 2.0.8 among them. 3.92.0 and 3.93.0 add none either: 3.92.0 keeps internal error messages out of `POST /api/v1/import`'s answers, and 3.93.0 mends a race in creating an account balance. The rest is the interface, the admin pages and *Ghostfolio AI*'s import, which is refused here (below). 3.89.0 keeps the data-gathering jobs it completes for a 12-hour cooldown after an activity is made, in Valkey, which here holds them in memory alone. 3.80.2 adds `ENABLE_FEATURE_SECURITY_HEADERS`, experimental and off by default, left off: the gateway's chain sets the headers, and its policy blocked a status check until 3.81.0. 3.79.0's `/api/v1/health/liveness` answers without the database. The healthcheck stays on `/api/v1/health`, 200 only while the database and the cache answer. 3.82.0 lets an account without a security token delete itself within 14 days of its creation only with subscriptions on, which stay off. From 3.84.0, *Ghostfolio AI* reads a CSV, PDF or image file into activities through OpenRouter, under a permission only a Premium subscription with experimental features holds: with subscriptions off it is refused, 403, and nothing is sent. 3.84.0's limits on the MCP server apply under subscriptions alone, and MCP is off by default (`ENABLE_FEATURE_MCP`), which `wealth.yaml` now writes down and `validate.sh` holds, since upstream's configuration means to turn it on once it leaves experimental (`configuration.service.ts` at 3.99.0): on, `/mcp` takes an access a member grants, of type `MCP`, as a bearer key to that member's portfolio for as long as the access stands (`mcp-authorization.middleware.ts`), and from 3.88.0 a key that may create activities may also set an account's cash balance. Upstream's Compose still pairs it with Postgres 15 and Redis. This stack's Postgres 18.6 and Valkey 9.1.3 ran with it. The image runs as `node` with the same entrypoint, Node 22.23.4 since 3.90.0 and curl 7.88.1 on Debian 12. Run: 3.73.0's database, with two OpenID accounts in it, was migrated by 3.82.0, which kept both, their sessions and their roles. 3.82.0's, with two OpenID accounts, an anonymous one, an account and a tag, was migrated by 3.86.0, which kept the same. 3.86.0's, the same with an account holding two balances, was migrated by 3.90.0, which kept them all and wrote a balance by the new key. 3.90.0's, the same, was run by 3.91.0, which had no migration to apply and kept them all, sessions included. 3.91.0's, with an anonymous account, was run by 3.93.0 beside Valkey 9.1.3, which had none either, kept the account and its session and stopped with exit 0. 3.93.0's, the same, was run by 3.94.0, which had none either and kept them. With `init`, 3.86.0 and 3.90.0 stopped in 1.9 s and 3.91.0 in 2.0 s, exit 0, and without it 3.86.0 and 3.90.0 in 2.0 s and 1.8 s, as 3.82.0 did, where 3.73.0 was killed by the signal (section 8). Decided on 2026-10-10. The pin moved on 2026-10-17, 2026-10-22, 2026-10-23, 2026-10-27, 2026-10-30 and 2026-11-03. 3.94.0, of 2026-10-28, replaced 3.93.0 on 2026-10-30, its changelog and its 19 commits read: no migration, and `main.ts`, the auth module, the configuration, `schema.prisma`, the Dockerfile and the entrypoint unchanged. It restricts the AI service's health check to administrators, stops a member granting a private access to themselves, and deprecates `api/v1/access`, `api/v1/account` and `api/v1/account-balance` for their plural forms, which nothing here calls. 3.97.0, of 2026-11-02, replaced 3.94.0 on 2026-11-03, the changelogs of 3.95.0 to 3.97.0 and their 40 commits read. One migration, 3.95.0's, empties an activity's currency where it is its asset profile's, the activity then taking the profile's. `schema.prisma`, the configuration, the OpenID strategy, the health routes, the Dockerfile and the entrypoint are unchanged. The auth module and its other strategies change in an import path alone, and `main.ts` in that and two guards, its stop handling 3.94.0's. envalid, which reads the environment at start (`configuration.service.ts`), moves to 9.0.0 and accepted the stack's. 3.95.0 and 3.96.0 deprecate `api/v1/symbol`, `api/v1/admin/user` and `api/v1/user/:id` for their plural forms, unused here as well. The image is Node 22.23.4 and curl 7.88.1 on Debian 12 still. Run: 3.94.0's database, with an anonymous account and an activity in AUD, migrated by 3.97.0, which kept the account, its session and the activity's value, emptied its currency, and answered `/api/v1/info` with OpenID on and the token sign-in hidden, as `smoke.sh` reads them. 3.94.0 again read the activity so emptied (section 8). 3.98.0, of 2026-11-04, replaced 3.97.0 on 2026-11-06, its changelog and 11 commits read: wording, the mobile header and dialogs, type safety in four services, and a new security token now removing every passkey device of the account, which matters only for the token sign-in this stack hides. No migration, and the schema, the configuration service, the auth module and the image's Dockerfile and entrypoint are 3.97.0's. Its index digest when chosen was `sha256:899698d95d07c9665c082e5db4e54d8f81c0686ed2ffa9c24d8021e9b5b7c646`. Run: 3.97.0's database with an anonymous account and an account in AUD, read by 3.98.0 on 3.97.0's session and by token, and by 3.97.0 again (section 8). 3.99.0, of 2026-11-07, replaced 3.98.0 on 2026-11-13, its changelog and 16 commits read. It adds a `comment` column on account balances, one migration, and OAuth 2.1's discovery documents for the MCP server behind a new flag, `ENABLE_FEATURE_MCP_OAUTH`, off by default, which the stack now sets false and `validate.sh` holds, as it does `ENABLE_FEATURE_MCP` (`configuration.service.ts`, `oauth-metadata.controller.ts`). The rest is the client's build executor, translations and a skeleton loader. Its index digest when chosen was `sha256:6aeba7b9df7a18bc4f39810444b1f18af012a7fe323cec20640b7c28661fc47c`. Run: 3.98.0 from empty on PostgreSQL 18.6, then 3.99.0 on 18.7 over its data: the migration applied, 133 in all, healthy, `/.well-known/oauth-authorization-server` and `/mcp` 404, and no index of the kinds 18.7 asks to be rebuilt (section 8). 3.100.0, of 2026-11-15, replaced 3.99.0 on 2026-11-16, its 8 commits read: Node.js 22.23.5, undici 8.12.4, dotenv 18.0.9, Stripe 23.1.0 and the MCP server's dependencies, and type safety in the data providers, the queue and i18n. No migration, and `main.ts`, the authentication module and the flags this stack sets read as they did. Its index digest when chosen was `sha256:e23dd1e608986e23365a5e6a357c3ad049c8e11343390449f6798dd54704cb2e`. Run: 3.99.0 from empty on PostgreSQL 18.7 as its tag stood on 2026-11-13, then 3.100.0 over its data on the tag's new index, which names the same images: healthy in 11 seconds, 133 migrations still, `/.well-known/oauth-authorization-server` and `/mcp` 404, nothing logged as a warning or an error (section 8). 3.101.0, of 2026-11-28, replaced it on 2026-11-29: translations, dependencies and display fixes, with no new migration. Run from empty on PostgreSQL 18.7 and Valkey 9.2.1: healthy in 7 seconds, its 133 migrations applied (section 8). | Dropping `stop_grace_period` cuts a running job at ten seconds. A pin moved back meets a database Prisma migrated forward, and the archive from before the move is the way back (docs/05-operations.md), though 3.82.0 did start over 3.86.0's, 3.86.0 over 3.90.0's, writing balances by the key 3.90.0 replaced, 3.90.0 over 3.91.0's, 3.91.0 over 3.93.0's, 3.93.0 over 3.94.0's, and 3.94.0 over 3.97.0's (section 8) |
-| **One Wallos account for the couple, by a constant claim**: `OIDC_USER_IDENTIFIER=wallos_account`, `OIDC_SCOPES=openid email profile wallos`, `OIDC_AUTO_CREATE_USER=false`, `OIDC_REQUIRE_EMAIL_VERIFIED=true`, `OIDC_DISABLE_PASSWORD_LOGIN=true`, `SSRF_ALLOWLIST=auth.${DOMAIN}`, at 5.8.2 or later | The couple keep one list of subscriptions. Wallos 5.8.2 finds an account by the claim `OIDC_USER_IDENTIFIER` names, and failing that links the first sign-in to the account whose e-mail matches, only when `email_verified` is true (`includes/oidc/handle_oidc_callback.php`). The gateway's `wallos` scope gives every member of `personal` the same `wallos_account: household`. So the first partner whose verified address matches the account registered at first run links the claim to it, and both partners then land in it. Run end to end against a stand-in identity provider: the second partner, with another `sub` and address and the same claim, signed in to account 1. A missing claim was refused, and another claim with an unknown address got `oidc_user_not_found` and no account. A posted password was refused (section 8). 5.8.2 is the first release that refuses a posted password on the server (GHSA-vhv8-cw23-59xm), where 5.8.1 hid the form. The endpoints are explicit, so Wallos does not fetch discovery at every load of its sign-in page, and its guard against server-side requests to private addresses lets `auth.${DOMAIN}`, which is the Pi, alone through. The admin page's Disable Login signs everyone in as account 1, so `smoke.sh` fails it on. Decided on 2026-10-09. The design's fallback, an account each, was not needed. Moved to 5.8.3 on 2026-10-10, whose one change names the service worker's cache after the release, served by a new `service-worker.php`, `service-worker.js` left as a stub that loads it: the two images' web roots differ in those files, `all.js`, the version and a test alone, and `login.php`, `startup.sh` and `includes/oidc` are 5.8.2's byte for byte, and its Alpine packages bring OpenSSL 3.5.9, libpng 1.6.59, pcre2 10.49 and nghttp2 1.70. Run against the stand-in: 5.8.2's account, its claim linked, took the second partner under 5.8.3, and a posted password was still refused (section 8). Moved to 5.10.1 on 2026-10-22, the newest release, the notes of 5.8.4 to 5.10.1 read and the two tags' source diffed, 36 commits: `login.php`, `startup.sh`, the OpenID callback and settings, the guard against server-side requests, `health.php` and nginx's, php-fpm's and cron's configuration are 5.8.3's byte for byte. 5.8.4, whose notes name a translation alone, also writes the callback's spent state to the session before the token exchange, so a callback sent twice is refused rather than redeemed twice (#1239), and hands Authentik the ID token at sign-out, `id_token_hint` with `client_id` (#891), in the end-session URL, which the gateway's off-box redaction blanks from 2026-10-22 (section 7, item 15). Authentik 2026.8.5, the gateway's pin, as 2026.8.4 before it, its OAuth2 provider unchanged between them, checks such a hint's signature, audience and issuer, not its expiry, and follows `post_logout_redirect_uri` only for a provider that lists one, which the gateway's Wallos provider does not, so sign-out ends where 5.8.3's did (`end_session.py`, read, not run). 5.9.0's two migrations add `subscription_payers` and `subscription_categories`, a subscription's several payers and categories, each filled from the one it had, which stays. 5.10.1 rebuilds on PHP 8.3.36 for CVE-2026-109618 and -109619, a corruption of the engine's state on bailout. Run against the stand-in: 5.8.3's account, its claim linked and two subscriptions saved through its own form's endpoint, took both partners under 5.10.1, its two migrations filled both tables from those subscriptions, a posted password was still refused, and sign-out ended the session and sent the stand-in the ID token, with the partner's name, address and groups in it (section 8). Moved to 5.10.2 on 2026-10-23, the newest release, its notes read and the two tags' source diffed, 4 commits: `startup.sh` alone changes, and before nginx starts it rewrites the two listen lines, `[::]:80` for both families, to IPv4 alone when the kernel has no IPv6 (`/proc/net/if_inet6` missing), so Wallos no longer serves nothing on such a kernel and `setup.sh` no longer refuses one (section 7, item 6). With IPv6 present, the VM's case, it changes nothing. Its image moves to Alpine 3.24.3, nginx 1.30.6, brotli 1.2.1 and musl 1.2.6-r3 on the same PHP 8.3.36, the rest of what the stack relies on identical by checksum. Run against the stand-in on a kernel without IPv6 and without the test-only nginx files: 5.10.1's account, its claim linked and two subscriptions saved, took both partners under 5.10.2 with no migration to run, the rewrite made at every start, a posted password was still refused, and sign-out still sent the ID token (section 8). Moved to 5.10.4 on 2026-11-03, the newest release, the notes of 5.10.3 and 5.10.4 read and the two tags' source diffed, 5 commits: `login.php`, `startup.sh`, the OpenID callback and settings, the guard against server-side requests, `health.php` and nginx's, php-fpm's and cron's configuration are 5.10.2's byte for byte, and the image differs in its web root's 17 changed files and curl 8.23.0 alone, on the same PHP 8.3.36 and Alpine 3.24.3. 5.10.3 escapes what a push service answers before the notification job prints it, which reached the admin's page as HTML (#1295). 5.10.4 escapes every stored name the subscriptions list, its headings and filter menus and the statistics page print, decoding once and escaping once (`includes/html_text.php`), and the chart legend writes its labels as text. Run on 5.10.2's database with a name stored as raw HTML, as a payload past the form would be: in Chromium, 5.10.2's subscriptions page ran it twice and 5.10.4's not at all, showing it as text. A posted password was still refused, and the remembered session held across the move and back (section 8). Moved to 5.11.1 on 2026-11-13, the newest release, by way of 5.11.0, their 63 commits read: `login.php`, `logout.php`, the OpenID callback, login and settings, `startup.sh` and the guard against server-side requests are 5.10.4's byte for byte. They add folders, a paid date, custom budget periods, notification servers set once for the instance and a second keyless exchange-rate provider, allratestoday.com, chosen in the settings and not by default, in seven migrations, and escape folder names on output. Run from empty on 5.10.4 with an account registered, then on 5.11.1 over its database: the migrations applied, the sign-in page offered Authentik alone, and a posted password was still refused (section 8) | Auto-creation gives anyone Authentik admits an account of their own. `email_verified` off links the shared account to an address no one vouched for. 5.8.1 or older takes a posted password. Keying on `sub` splits the couple into two accounts |
-| **Wallos 5.13.0, rebuilt here without jsDelivr**: `personal-wallos:5.13.0`, from `tools/wallos` over `docker.io/bellamy/wallos:5.13.0`, its logo search asking GitHub | The logo search fetches the indexes of selfh.st's icons and of dashboard-icons from jsDelivr, gives each result's picture as a jsDelivr address for the searching browser to show, and fetches the one chosen from there (`endpoints/logos/icon_search.php` at 5.11.2, as at 5.11.1). Nothing else of Wallos names jsDelivr. The image is upstream's with both collections asked of GitHub's raw host, each from its main branch, the same files jsDelivr serves from it. It fetches nothing to build. Run on 2026-11-03: the search's own code found results in both collections, every picture on GitHub, and the first answered as a PNG (section 8). Built at 5.11.1 on 2026-11-13, its logo search asking GitHub alone (section 8). Built at 5.11.2 on 2026-11-19, whose one fix checks a subscription's frequency, which a value under 1 had left `updatenextpayment.php` looping on, bounds its payment loops, runs each cron job and each at start under `timeout 300`, and repairs such schedules in migration 000069. Its logo search asks GitHub alone, and over 5.11.1's database it ran 000069 and `health.php` answered 200 (section 8). Built at 5.11.3 on 2026-11-21, a security release. Its logo and payment searches, which fetch from a third party on the caller's behalf, answer 401 to anyone signed out, where forward auth here had kept them to the couple. Those fetches go over HTTPS alone, three redirects at most. A password sign-in is throttled by address, which `OIDC_DISABLE_PASSWORD_LOGIN` leaves unreached here, as behind the gateway every address would be its. Its logo search asked GitHub alone, and both searches answered 401 signed out (section 8). Built at 5.13.0 on 2026-11-29, published that day: its scheduled jobs run from 5.12.0, and jsDelivr leaves the host list `includes/http_client.php` gained, which lets the catalogues' hosts past Wallos's own address checks while a proxy is set (section 8) | Pulling upstream's image again sends both the server and the couple's browsers to jsDelivr at each search. `validate.sh` holds the tag to the Dockerfile's, `pull_policy` to never, the context to `tools/wallos` and the Dockerfile to no `ADD` |
-| **No linkding account has a usable password**: no superuser from `.env`, `LD_DISABLE_LOGIN_FORM=True`, `LD_ENABLE_AUTH_PROXY=False` | `LD_DISABLE_LOGIN_FORM` only hides the form (`bookmarks/views/auth.py` at 1.47.0): a direct `POST /login/` with a self-chosen CSRF cookie signed a password superuser in (run against 1.47.0's image while this was designed). Accounts linkding makes through OpenID have unusable passwords, so the control is that no account has one: `validate.sh` refuses `LD_SUPERUSER_NAME` and `LD_SUPERUSER_PASSWORD`, and `smoke.sh` counts accounts with a usable password, as uWSGI's own account, and fails any. linkding finds an existing account by e-mail address alone, which no setting changes, so the binding to `personal` is what keeps out a household account that typed a partner's address | A superuser from `.env`, or one made with `createsuperuser`, signs in by a posted form round Authentik and its second factor |
-| **Monica 4.1.2, unmaintained, with an exit plan** | The couple asked for a relationships app: birthdays and reminders, gifts, debts, "stay in touch", one account two people share. Monica 4.1.2 does all of it, and its couple model was run: an invitation joins the second partner to the first's account (run with MariaDB 12.3.2 while this was designed). It is also abandoned: 4.x's last commit is 2024-05-04. The 5.0 rewrite never left beta, and its beta lets a social login create users with sign-up off. On 2026-08-05 its maintainers announced a rebuild from scratch, due before the end of 2026, refusing changes meanwhile, and awesome-selfhosted delisted it on 2026-08-30. It runs Laravel 9.52.16, out of security support, and PHP 8.2, out of it on 2026-12-31. Taken because it sits behind forward auth bound to the couple, under the `people` profile, with its known holes closed here: `APP_FORCE_URL=true` for CVE-2026-26747's poisoned reset links, `register_argc_argv = Off` for CVE-2024-52301, no PHP and no `.htaccess` under its uploads, `CHECK_VERSION=false` for its daily ping of the instance's contact count, and sign-up closed after the first account. The exit: its data leaves as vCard and as an SQL export of the account, and Bonds and Meerkat CRM each import from a Monica instance's API. Re-evaluate when the rebuild ships, and no later than PHP 8.2's end. `.env.example` ships `people`, so it runs unless the operator takes it out: whether it stays is a decision, which README.md and docs/02-install.md put to them. `check-tags.sh` holds it at 4: Hub's `5.0-apache` is the abandoned beta. Decided on 2026-10-09. On 2026-11-16 the tag's index moved to `sha256:9319157715ef...`, naming the amd64 and arm64 images `sha256:5cc0f1a10dec...` named, so nothing Monica runs changed (section 8). On 2026-11-19 it moved again, to `sha256:4e39d3401eba...`, built that day for the same platforms: PHP 8.2.36 where it was 8.2.35, Apache 2.4.71 where it was 2.4.69, and Debian 13's libpq, zlib and kernel headers, Monica's own files and its entrypoint unchanged. Run on 2026-11-20 over the data the previous digest had made from empty, its first account included: no migration pending, the account signed in, PHP's hardening read through Apache, a PHP file in the uploads refused and the scheduler healthy (section 8). On 2026-11-27 it moved to `sha256:fce559a809b3...`, rebuilt, Monica 4.1.2 still, on PHP 8.2.36 and Apache 2.4.71, and was read for its versions alone. On 2026-12-02 it moved to `sha256:6e48cd8be4e2...`, which names the same amd64 and arm64 images and a rebuilt riscv64 one, so nothing Monica runs here changed. Run over the previous digest's data and from empty, with MariaDB's rebuild: no migration pending, the sign-in page served, a PHP file in the uploads refused and every process `www-data` (section 8) | Moving to `5.0` installs the beta with the sign-up bypass. `APP_FORCE_URL` off lets a request's Host write the reset link. Dropping `zz-hardening.ini` reopens CVE-2024-52301, the image loading no php.ini of its own |
-| **openGym 1.4.5** (`gym`), the couple's workout and body-weight tracker, at `gym.${DOMAIN}`, as its two images, pinned by tag and digest. Their index digests when chosen were `sha256:397c83e9ac33a413bc8f21e66b2e55038100fc7f9da900d80be28b30fbb12ea8` for `opengym-api` and `sha256:e621677554302a0e1745e3b8c90acddc7d7149e118c4d683d51c13aa88f47d27` for `opengym-web`, GHCR's. nginx publishes 8383 from `personal_ingress` and passes `/api/` to its server on `personal_gym`. The server publishes nothing, keeps every profile as JSON files in `CONFIG_ROOT/opengym`, and is on `personal_gym` alone, so it reaches nothing outside the VM (2026-10-30) | Asked for on 2026-10-27, its newest release then. Passkeys need the server and the app on one origin, which the web container's nginx makes (`web/nginx.conf.template` at 1.4.4). The server needs nothing outside but Web Push, which would carry the rest timer's end and the workout-day reminder to each browser's push service, encrypted to that browser, through an agent whose lookup refuses any private address (`guardedLookup` in `api/server.js`). The workouts were kept off the internet instead: each push fails where it is made and is logged, and only a 404, 410 or 403 from a push service drops the subscription, so none is dropped. The Hevy import and the update check run in the browser (`frontend/src/lib/import-hevy.js`, the web image's Content-Security-Policy). Each file is written to a temporary name, flushed and renamed (`api/durable.js`), so the backup's tar reads it whole. Both run as `PUID:PGID` on read-only roots: the server's image is root's only so the Coach's jobs can drop to an account of their own (`api/coach/adapters/spawn.js`), and nginx-unprivileged writes only `/tmp` and the configuration its entrypoint renders into `conf.d`, each a tmpfs. 1.4.4, of 2026-11-03, replaced 1.4.3 on 2026-11-06, its changelog and source read at both tags. Most of it is the app: modules that switch parts of it off, an Integrations page, watch apps. On the server, webhooks are off unless `INTEGRATIONS` names them, which nothing here does (`api/integrations/index.js`). A watch relay pairs a watch through the server by a code (`api/watch-relay.js`, its redeem and mailbox routes exempt from the origin check), which the gateway's forward auth keeps from every client without an Authentik session, so it cannot work here and opens nothing. Push subscriptions are capped and checked, and the nudge no longer stalls on a large saved state. The web image's policy now allows one frame source, `https://www.youtube-nocookie.com`, for an exercise's video after a tap, and both images check their health every 30 seconds, as this stack's file already did. `COACH_DISABLED`, `INVITE_ONLY`, `FIRST_USER_ADMIN`, `PASSWORD_LOGIN` and `TRUST_PROXY` are read as at 1.4.3, and `spawn.js` is the same. Run on 2026-11-06, 1.4.3 then 1.4.4 over its data (section 8). 1.4.5, of 2026-11-14, replaced 1.4.4 on 2026-11-16, read at its tag. New, and on unless `API_TOKENS` turns it off: scoped tokens a member makes in Settings, each a bearer key to their workouts that outlives the session and the passkey that made it, which nothing here needs. Off by default are `MCP`, an MCP server's OAuth sign-in and discovery for an AI assistant's connector, and `TRAINERS`, trainer and gym accounts that members share their data with. So is `ADMIN_DATA_VIEW`, which would show an admin every profile's workouts and body weight (`api/server.js` at 1.4.5). The stack sets all four off, written down as Ghostfolio's flags are, and `validate.sh` holds each. Run on 2026-11-16, 1.4.4 from empty then 1.4.5 over its data: healthy, and with the stack's flags `/api/tokens`, `/api/tokens/revoke`, the OAuth documents and `/api/oauth/register` 404, through nginx too. With 1.4.5's own defaults `/api/tokens` answered 401, the routes present, and with `MCP` on the OAuth discovery answered 200 (section 8) | On `personal_direct`, the reminders and the rest timer's alert would arrive, and a taken-over server could send both profiles' workouts anywhere public. Beside another app, or publishing its port, it answers more than its nginx, which overwrites the address its throttle and activity log read |
-| **openGym's sign-up is closed once both profiles exist**: `INVITE_ONLY` from `OPENGYM_INVITE_ONLY`, shipped 0 and set to 1 by hand, `make smoke` failing while it is 0. `FIRST_USER_ADMIN` never set, and `ADMIN_UIDS` from `OPENGYM_ADMIN_UIDS`, empty by default | openGym has no OpenID sign-in, and with `INVITE_ONLY` on even the first profile needs an invite code, which only an admin makes (`api/server.js`, `POST /api/register/*`), so it cannot ship on. While it is off, whoever reaches the route may make a profile: behind forward auth bound to `personal`, that is the two of you and anything on the Pi. With `FIRST_USER_ADMIN` off, the first profile is no admin, so a profile made by anyone else sees only itself. An admin sees every profile's workouts, makes invite codes and disables accounts, so the couple name one only when they need it (docs/05-operations.md) | Shipping it on deadlocks the first profile. `FIRST_USER_ADMIN` hands the other partner's workouts to whoever registered first. Leaving sign-up open lets a profile be made by anything that reaches the route |
-| **openGym signs in by passkey alone**, bound to `gym.${DOMAIN}` (`RP_ID` and `ORIGIN`). No password (`PASSWORD_LOGIN` never set), no guest mode (`ALLOW_GUEST=0`), and the AI Coach off for good (`COACH_DISABLED=1`) | A passkey is bound to its relying party's name and made only over HTTPS, which the gateway's route gives. A password would add a second way in, its throttle counting every client as the Pi. A guest's workouts stay in one browser, out of the backup's reach. The Coach would send workouts to a model's provider, and the switch outranks the admin dashboard's (`api/coach/config.js`). `validate.sh` pins each and fails the other two | A wrong `RP_ID` or `ORIGIN` fails every passkey ceremony. Any of the others reopens what it closes |
-| **Monica runs as its image's www-data, 33:33**, read-only, and its scheduler is `php artisan schedule:work` | Its entrypoint chowns `storage` to www-data under `set -e`, which fails as any other account, so `PUID` cannot be used. As 33 it needs no capability, and Apache binds 80 because the estate's Podman settings open every port to an unprivileged process in a container, as Docker did (`ip_unprivileged_port_start`, the estate's docs/podman.md). Read-only with four tmpfs mounts, and `CONFIG_ROOT/monica/app/public` bound read-only where the image's `storage:link` symlink would point. Upstream's `cron.sh` runs busybox crond, which as 33 cannot set its groups and never runs a job, so no reminder would go (observed: Monica's `crons` table stayed empty). The scheduler skips the entrypoint, so it starts only once the web container is healthy, and its healthcheck reads that the hourly `send:reminders` ran within 65 minutes | Giving Monica `PUID` stops it at its first start. crond as 33 sends no reminder and reports nothing |
-| **Monica's mail on 465 with `ssl` by default**, `.env.example` shipping both, and 587 noted by `validate.sh` | Monica 4.1.2's mailer, Laravel 9.52's over Symfony Mailer 6.4.7, encrypts by the port whatever `MONICA_MAIL_ENCRYPTION` says: on 465, TLS from the first byte, the server's certificate verified (`verify_peer` at its default, true). On 587, STARTTLS only where the server offers it, and AUTH after it either way, with no setting to require it (`EsmtpTransport`, read in the image). In the stand-in house, a server offering AUTH and no STARTTLS on 587 received the mail account's user name and password, and the mail, in clear, so whoever can strip STARTTLS on the path holds the household's sending account. 587 stays allowed for a provider with no 465. The mailer itself still ships `log` (docs/02-install.md, section 4, step 6). In the image, the transport Monica builds is implicit TLS for 465 with `ssl` or `tls` and not for 587 with either (section 8). 465 against a real server was not run (section 7, item 10). Decided on 2026-10-09 | Shipping 587 first sends the mail account's password in clear wherever STARTTLS is missing or stripped, and with it the household's address to send as |
-| **Monica looks no new password up in Have I Been Pwned**: `APP_PASSWORD_RULES` is its default without `uncompromised` | Laravel's `uncompromised` rule sends the first five characters of a new password's SHA-1 to `api.pwnedpasswords.com`, and passes the password when no answer comes, reporting the failure as an error (`NotPwnedVerifier`). Monica applies it to a registration, an invitation's acceptance, a reset and a change of password (`PasswordRules::defaults()`, 4.1.2). Its two addresses reach DNS and SMTP submission alone, and the firewall drops the rest, so here the rule checked nothing and held each of those up by Laravel's connect timeout, 10 seconds: with HTTPS out dropped, as `personal_ingress` drops it, the first registration took 10.9 seconds, with an error and its trace in the log, and 0.9 seconds without the rule, nothing logged (2026-11-20, section 8). Its other rules, mixed case, letters, numbers and symbols over at least 8 characters, are the image's defaults, kept. `validate.sh` holds the value | Restoring the default brings back the wait and the error with no check behind them. Admitting the lookup needs HTTPS out to a name behind Cloudflare, which an address-keyed firewall cannot hold to that one host, and sends a prefix of each password's hash out of the house |
-| **The household ledger: two private budgets, an IOU account in each, three rules and a mirror**, over one pooled budget, the same budgets without code, Spliit beside Actual, SplitPro, or Actual feeding IHateMoney | Each partner keeps their spending private and their budget their own, and neither types the other's purchases: rule S splits a purchase in a `Shared` category by `HOUSEHOLD_SPLIT`, its far leg a transfer into `IOU <partner>`, rule G sends a `#theirs` purchase whole, rule T turns a bank transfer between the partners into a settlement, and the job copies each partner's shares into the other's IOU account, negated, then checks the two accounts sum to zero. A pooled budget gives up the privacy. No code means typing every share twice. Spliit and SplitPro mean entering each shared purchase a second time in another app, and SplitPro's bank import is Plaid, which has no Australian bank. IHateMoney is in maintenance mode, behind a shared password. No existing project mirrors Actual to Actual (GitHub searched on 2026-10-09). docs/06-household.md, section 10, keeps the table so the operator can choose differently, and each alternative can replace the mirror later without losing anything. Decided on 2026-10-09 | A pooled budget shows each partner the other's personal spending. Dropping the mirror without a habit to replace it leaves each IOU account one-sided |
-| **The mirror's own guards**: it writes only rows whose import ID starts `mirror:`, in the IOU account, on or after `HOUSEHOLD_SINCE`, through the awaited `transactions-batch-update`, and elsewhere only split lines' import IDs and the splits the next row describes (section 3, invariant 17). Copies are found again by the share's leg ID alone, and filed in the receiving budget's `Shared` category of the share's category name before any other of that name. A settlement one side holds and the other has not matched is pending for 14 days, matched at the opposite amount within 7, judged until 21 days old and read from 28 days back. Rule T also tests the account. Converge recognises its rules by what they do, and names a rule that makes whole transactions transfers with the IOU account without being T as the model has it, making no second T beside it | The batch the UI uses is awaited, where the API's `updateTransaction` on a split's lines lost the transfer until 26.11.0 and answered before its write until 26.12.0 (actualbudget/actual#9104, run against 26.12.0 on 2026-12-02), and it runs no rules on a copy and never merges one into a hand-typed row, as `importTransactions` would. Encrypting a budget or resetting its sync changes its sync ID, which would otherwise duplicate every copy: run, a re-key reported 0 added and every copy changed. Actual keeps a category's name unique only within its group (26.9.0 and 26.10.0, run), and a share comes from the payer's `Shared` group, so its copy belongs in the receiver's. The design asked for a strict zero. Each partner imports their own statement at their own pace, so a strict check would fail every fifteen minutes between the two imports, and any difference no settlement explains still fails at once. The two banks may date one transfer up to a week apart, so settlements are read a week further back than any is judged: read from the first day judged alone, a transfer dated two days apart lost its older side first and failed as unmatched with both accounts at 0. One never matched and older than 21 days is left to the balances, where it still fails as a difference. T's account test keeps a row in the IOU account from becoming a transfer to itself. Actual's rules carry no name, so S, G and T are known by their conditions and actions, and converge refuses to create S or G beside another rule that splits into a transfer (docs/06-household.md, pitfall P1). A T changed past recognising, a condition deleted or its stage moved, is not taken for T, since a household's own second settlement rule looks the same and would be rewritten. It is named instead, as a note beside T and as a failure with none, where a T made beside it would leave the changed one, its text condition gone perhaps, making every transaction on those accounts a settlement. Ten mutations of these guards each made the harness fail, and the three cases added after review each failed on the code before them (section 8) | Writing through `updateTransaction` corrupts splits. Keying copies by sync ID duplicates every one at the next encryption. A flat map of names files a copy in whichever group sorts last. A strict zero alerts between every two imports. A read window no wider than the judged one fails a settlement the two banks dated apart. Matching rules by ID loses them at the next restore of either budget. A second T beside a changed one hides it |
-| **Each mirror run first splits, as rule S or G would, the shared purchases the rules never saw**, before it reads the shares | Actual runs rules only on a transaction being created or imported, at 26.9.0 and 26.10.0 alike: the web interface's `TransactionsTable` `onSave` asks for `rules-run` for a row with a temporary ID alone, the phone's `TransactionEdit` the same, and the engine's `batchUpdateTransactions` runs none (read in both, 26.10.0's faster batch, actualbudget/actual#8944, reads the accounts only when an edit sets one, and runs no rule either). An Australian bank's OFX or CSV arrives uncategorised, so a purchase categorised or tagged `#theirs` afterwards stayed whole: no share, no copy, and the zero-sum check still agreed. The harness reproduced it against 26.9.0 before the fix: purchases categorised afterwards through the batch and through `updateTransaction`, and one tagged afterwards, stayed whole and uncopied, while the mirror copied their twins categorised at import and printed that the accounts agree. So `split.js` splits every whole purchase on `HOUSEHOLD_<X>_ACCOUNTS`, dated on or after `HOUSEHOLD_SINCE`, whose category is in `Shared` and whose notes lack `#theirs` (S), or whose notes carry the tag `#theirs`, matched as rule G's `hasTags` matches it, in any case (G). Never a split, a split's line, a transfer, a starting balance, a zero amount, or a row in the IOU account, which `config.js` refuses in the list and the code filters again. Line 1 is `Math.round(amount * share / 100)`, or 0 for `#theirs`, in the purchase's category. Line 2 the rest, with the IOU account's transfer payee and the note `<partner>'s share`, the sort orders 0 and -1 a rule's split carries. Each line has the import ID `<the purchase's import ID or ID>#1` or `#2` from the start (actualbudget/actual#4805). The purchase keeps its payee, as one split in the interface does, where a rule's split at import blanks it. It writes through the awaited `transactions-batch-update`, so Actual makes the transfer's other end. `--dry-run` writes nothing, counts the splits, and adds their shares to the copies and the agreement check. A run logs counts alone. `mirror` therefore needs `HOUSEHOLD_SPLIT` and `HOUSEHOLD_<X>_ACCOUNTS` as well (`NEEDS` in `config.js`), and fails naming a listed account or a `Shared` group it cannot find. Tested: the job's splits equal their twins' rule splits line for line, rounding included, and their copies land in both budgets. The rows it must leave alone stayed as they were, and a rerun changed nothing (section 8). Decided on 2026-10-10 | Reverted, nothing categorised or tagged after its import is shared, which with Australian statements is most of it, and nothing alerts: the two IOU accounts still agree over the missing shares |
-| **The job's own account in Actual, `actual-bot`, is made by `make household`, and its name kept in Authentik by a deactivated account** | Until 2026-12-01 a person made `actual-bot` in Authentik, signed it in to Actual once in a private window, read its token out of `account.sqlite`, then took it out of `personal` and deactivated it (decided on 2026-10-10): a password and a second factor no person used, for a sign-in made once. Now `scripts/household.sh` writes it into Actual's account database as the OpenID sign-in would: an ordinary user, enabled, and a session that never expires, whose token it generates into `.env`. Actual checks a token against its own `sessions` and `users` alone (`validate-user.ts` at 26.12.0, read and run), so no sign-in is needed. Only once Actual has its owner: the first named user to sign in becomes the owner (`accounts/openid.ts`), and a bot made first would take that from the household. The stack's account writes the database it owns, root `.env` alone. Actual signs in whoever Authentik names `actual-bot` as the job, so the gateway's `access.yaml` keeps the name by a deactivated account, and the invitation flow refuses a username already held (`stages/prompt/stage.py` at 2026.8.7). A token `.env` already holds is kept while it is the bot's. The job's access is taken away, as before, by disabling the bot in Actual's User Directory, which `make household` reports and never undoes. Decided on 2026-12-01 | A sign-in by hand and a token read out of the database, as before, with an Authentik account no person uses. Without the kept name, a guest may enrol as `actual-bot` and, once in `personal`, open both budgets as the job |
-| **Up's feed: settled transactions alone, each once, in two containers by what each holds**, built on 2026-10-27 from docs/plans/bank-feeds.md with its decisions 1 to 3 as proposed: the day paid in `TZ` as the date, Up's categories as tags (`HOUSEHOLD_UP_TAGS`), choosing none of the household's | Up's personal access token gives each partner their own transactions with no download, which no other Australian bank offers a household. The fetch needs the internet and the Up tokens, the job Actual and its token, and neither needs the other's, so each runs with half: `up-fetch` on `personal_direct`, the job on `personal_apps`, meeting in files the job reads as strictly as `up-fetch` reads Up (invariant 18). Actual's import keeps a matched row's amount and date (`reconcileTransactions` at 26.10.0), so a hold would keep its first amount after settling at another, and a shared purchase's lines would no longer add up (P3): settled transactions alone. Meeting a row already there, it fills in what the row lacks, and a split purchase always lacks a category, as Actual's views show none on a split's parent: in the stand-in run every split purchase was written again at every run, so a row whose Up ID the account holds, deleted or not, is never imported again, read with `splits: 'all'`, as ActualQL's default leaves a split's parent out. Each side of a transfer between fed accounts carries the other's transfer payee, so the first makes the second and Actual's import matches it. Split lines are stamped before each import (P5). A fetch that fails fails the run, and the import and the mirror go on with what earlier fetches brought. Up out of reach is a note for two hours. Up calls the API beta: every field the feed uses is checked against the published API, a change failing the run by the field's path. Mapped to budget categories, Up's would choose `Shared` ones too, and with them the splits (section 8) | Importing held transactions leaves a hold's amount after it settles and breaks a shared purchase's split. `up-fetch` given Actual's token, network or the budgets' directory puts both budgets one hop from the internet. Re-importing what is there rewrites every split purchase every 15 minutes and refills what the household emptied. Dropping the stamps lets a new purchase vanish into a split's line |
-| **A budget the job makes is handed to its partner by the identity step, in SQL** | Actual's routes count a file's owner as having access (`countUserAccess`, `app-admin.js` at 26.12.0), so the job can neither add its own access to a file it owns (400, `user-already-have-access`, observed) nor keep any after a transfer of ownership. The job makes the budget as Actual's interface does (`create-budget`, then `upload-budget`), and `scripts/household.sh`, as the run ends, writes its owner and the job's access in one transaction, what `updateFileOwner` and `addUserAccess` write. The joint budget is opened to the other partner the same way. A budget is made only for a partner whose account `HOUSEHOLD_<X>_USER` names and who has signed in. Decided on 2026-12-01 | Through Actual's routes alone, the job loses its access at the handover. Kept by the job, a partner's own budget is not theirs to share or to take the job's access from |
-| **2Up: a joint budget of its own, fed once** | A joint account is neither partner's. Fed into both budgets its purchases count twice, and fed into one, the other's contributions vanish into it. A budget of its own, owned by one partner and open to the other and the job, holds each purchase once, who made it in its notes, and each partner's money moved in as income under their name in `Contributions`. In each partner's own budget the money they moved in is spending, in `Joint`'s category, as section 4 of docs/06-household.md asked of a joint account by hand. It takes no part in the IOU ledger. Read with either partner's token, A's first, so one revoked holds it up for nobody. Decided on 2026-12-01 | Splitting each joint purchase into both budgets: the job would impose a ratio on spending the two already share by what each puts in. Fed into one partner's budget, the joint account becomes theirs |
-| **An account the feed fills starts where Up's balance did** | An account `make household` makes is empty, and one the feed fills from its cut-over would otherwise differ from Up by everything before it, which the balance check would name at every run. While the account holds nothing and a feed file reaches back to the cut-over, the job gives it a `Starting Balance` row the day before, Up's settled balance less what the feed brings since. An account with rows is its owner's to settle. Decided on 2026-12-01 | Each starting balance typed by hand. One worked out without a file that reaches the cut-over, which counts what the feed never read |
-| The household job **runs as a one-off of its service alone, never starting Actual, as `PUID`, on `personal_apps` alone, once Actual is healthy** (2026-11-27, where it ran with Compose's `--no-deps`) | `stack_run` (tools/podman.sh) runs the service alone, as `docker compose run --rm --no-deps` did.  Without `--no-deps`, Compose started Actual for a run, or recreated it whenever `.env` changed since the last `make up`: a timer would then have restarted the budget server every fifteen minutes. `household.sh` checks instead that `personal-actual` is running and healthy, reading its state before its health, since a stopped container keeps the last health it had, and fails naming the state. A session token is checked against Actual's own database alone, so the job needs neither Traefik nor Authentik, nor any way out of the VM | A run that starts or recreates Actual takes the budgets down under whoever is using them |
-| **No end-to-end encryption on the two budgets by default** | The job downloads both budgets whole to copy shares between them, so with encryption on it needs each budget's password in `.env`, on this VM, which is most of what the encryption protects against here. Actual's owner, an administrator, can open every budget on the server either way. The disk, the encrypted archives and the binding to `personal` do that work instead. `HOUSEHOLD_A_E2E_PASSWORD` and `HOUSEHOLD_B_E2E_PASSWORD` are there for an owner who accepts the trade (docs/06-household.md, section 3). Turning encryption on was run: the job found the budget by name and moved its copies over | Encryption with the passwords in `.env` adds a key to steal beside the data it opens, and without them the mirror stops |
-| **The household job's API is the server's exact version**: `@actual-app/api` pinned in `package.json` and `package-lock.json`, the image tagged `personal-household:<server version>`, built here from Node 26 on Alpine | The API runs Actual's budget engine itself, and one release apart it can refuse the server's migrations or its sync messages. The lock file pins every package beneath it with its integrity hash, and `npm ci` installs exactly that. A package beneath the API moves only within the range the package above it declares, as `npm update` moves it, and only once the harness passes (uuid 14.0.2 to 14.0.3 on 2026-10-22, its published code the same, section 8). `better-sqlite3` 13, beneath the API since 26.10.0, carries its prebuilt binary for musl in its own package, built against Node-API 10, so the image carries no compiler. `tools/household/.npmrc` runs no package's install script, since npm would otherwise run node-gyp over its `binding.gyp`, which needs a Python the image lacks: the first build at 26.10.0 failed so on Node 22, and an `npm ci` without it failed the same way on Node 24 on 2026-10-22 and on Node 26 on 2026-10-30. Node is held at 26 in `check-tags.sh`, an LTS line from 2026-10-28: the API and `better-sqlite3` ask for 22 or later, and the job is built and tested on 26, which it moved to from 24.22.2 on 2026-10-30, as it had from 22.23.3 to 24 on 2026-10-22, the harness passing from source and through the image each time (section 8). An odd line never is one. Moved from 26.9.0 to 26.10.0 on 2026-10-10, the only release between them, whose notes name no breaking change: it adds a migration to each budget's own database (`messages_pending`), defers sync messages for a table or column it does not know where 26.9.0 failed the sync, speeds the batch the job writes through and the rules on import, lets split formulas read the parent's fields, and reads `ACTUAL_OPENID_CLIENT_SECRET_FILE` (above). Its web interface also fetches a news feed from raw.githubusercontent.com every six hours, from each browser and not the server, beside the newest-release check it already made of api.github.com, each a browser's setting (docs/03-services.md, read in the web bundle, not run). The server's accounts, sessions, OpenID and sync endpoints are 26.9.0's line for line, but for that variable (the images' bundles diffed). Run: the harness passed 33 of 33 from source and through the image, and the stack's own settings were healthy. 26.9.0's data upgraded in place, its sessions, sign-ins and the bot's access to a budget intact (section 8). Moved from 26.10.0 to 26.11.0 on 2026-11-03, the only release between them, its 131 release notes and the server's and the API's source read: no migration, the server's or a budget's. The API's `shutdown` now signs out a session it signed in itself by password, and leaves a token it was given alone, so the job's outlives each run. The interface's own sign-out now ends its session on the server, so `actual-bot`'s window is closed, never signed out of (docs/06-household.md, section 3). `/account/logout` is new, a password change needs the current password, the request log keeps a request's method and path alone, and OpenID's errors no longer log their detail. The import keeps its week either side and its match by import ID, now prefers a candidate no earlier import holds and, on a bank-synced account, leaves a matched split's lines alone. A partial update through the API keeps a category's name and a split line's category and amount. The lock moved `@actual-app/core` and `@actual-app/crdt` with the API, which pins both, and es-toolkit from 1.52.0 to 1.53.1 inside core's new `^1.52.0`, as `npm update` moves it. Run: the harness, 52 of 52 from source and through the image. 26.10.0's data under 26.11.0 and back, its sessions, sign-ins and the bot's access to a budget intact (section 8). `setup.sh`'s stack step builds the image every run, since the tag names the server, not the job's code: a cached build that nothing changed takes seconds. On 2026-11-16 better-sqlite3 moved from 13.1.1 to 13.2.0, of 2026-11-14, as `npm update` moves it: it can open a database from a file descriptor, loads a locally compiled binary before the prebuilt one, of which the image has none, and detects musl from `/proc/self/maps`. Run: the harness, 52 of 52 from source and through the image, whose musl binary loads SQLite 3.54.1 under Node 26.13.1 (section 8). Moved from 26.11.0 to 26.12.0 on 2026-12-02, the only release between them, of 2026-12-01: its release notes and the server's, `@actual-app/core`'s and the API's source read at both tags, and Node from 26.13.1 to 26.14.0 with it, a minor LTS release with no security fix, its notes read. 26.12.0 adds per-budget API keys (the row below), the server's first migrations since 26.4.0, three tables for them, after which 26.11.0 refuses to start over its data (docs/06-household.md, section 9, says how to go back), one budget migration, sync messages stamped more than five minutes ahead refused, a listener that falls back to `0.0.0.0` where `::` fails, and a `deleteTransaction` that resolves once the row is gone. The import's matching, `validate-user.ts`, `accounts/openid.ts`, `app-admin.js` and the rate limit are 26.11.0's, and the rules gain only a date range and leave a completed schedule's rule out of new transactions. The lock moves `@actual-app/api` and `@actual-app/core` to 26.12.0 and lru-cache from 11.5.3 to 11.5.4 inside its range, and adds `@sqlite.org/sqlite-wasm` 3.54.1-build1, which core declares for the browser and the API's Node bundle never names: 35 packages, each from registry.npmjs.org with a sha512 integrity. Run: the harness, 64 of 64 from source and through the image, the latter once its wait for Actual's rate limit watched the job's own address too, P4 among them, and 26.11.0's data under 26.12.0, its sessions, sign-ins and the bot's access intact (section 8) | A server pin moved alone leaves the job one release apart. An image built only when missing runs code older than the checkout. Without `.npmrc` the build fails on the VM. A pin moved back meets the job's copies of the budgets migrated by the newer release, which the older API refuses until they are removed (docs/06-household.md, section 9). From 26.12.0 an older server refuses the server's own database too, until its migrations are undone as that section says |
-| **Actual's API keys, new at 26.12.0, left on, and the job kept on its session** (2026-12-02) | Each user can make a key under **Security** in Actual's settings for budgets they can open, and a script holding it lists, downloads and syncs those budgets alone, and reaches a bank only through a connection set up for them, which no budget here has. Actual stores its SHA-256 alone, drops it once its user can open none of its budgets or the login method switches, and refuses it while that user is disabled (`app-api-keys.ts`, `services/user-service.ts` and `validate-budget-session.ts` at 26.12.0). It is made only from a signed-in session, and every request from off the VM still crosses the Pi's forward auth, so a key is no way round Authentik, and Actual has no setting that turns keys off. Run (section 8): a key asked for a budget its user cannot open was refused, 403. A key listed its budget alone, and was refused the users, another key and who may open the budget, 401. The bot's key went with its access, and did not come back with it. The disabled user and the switched login method were read, not run. The household job stays on its session, as it makes the budgets and hands them over, which a key cannot | The job moved onto a key could not make or hand over a budget, and a key kept beside its token is a second secret to the same budgets. A key in a script elsewhere on the LAN still meets Authentik first, so it serves only what a signed-in partner runs |
-| **The household harness bounds each request of its server's start, and removes the server whatever became of `before()`, the API or the run** (2026-10-16, the signals 2026-10-17): each request aborted after ten seconds by an ordinary timer, the server's name kept before it is waited for, `api.shutdown()` given a minute, `stopServers()` in `after()`, and on SIGINT or SIGTERM a handler, set before `before()` and kept until it is done, that removes the server and the work directory and then ends the process by that signal, and errors writing to stdout and stderr ignored | One run of six in the verification of 2026-10-16 was cancelled whole, node:test reporting that the event loop had drained with `before()` pending, and its server was left running: `after()` knew a server only once `startServer()` returned, and a shutdown that never settled would have kept it from stopping one at all. `AbortSignal.timeout()` would not have helped: its timer does not hold the loop open. What never settled was not found (section 7, item 37). With a request made never to settle, the suite was cancelled and its server left before the change, and passed after it (section 8). Ctrl-C then left the server running, as did SIGTERM: node --test handles both and its test files neither, so the file's process ended where it stood, `after()` never run. The handler must be in place before `before()`, which node:test starts while the file is still loading, or a signal during its first container commands meets Node's own handler and ends the process. It must stay until it is done, not be `once`, because node --test answers the signal by sending the file SIGTERM. node --test exits at once, so the file's next report to it fails on a closed pipe and, unheeded, ends the process before the handler runs. Each was run and left the server, and with all three nothing was left (section 8). Under Node 24.22.1, whose test runner reports in its spec format by default and no longer returns a promise from `test()`, which the harness never used, SIGINT after six and twenty tests and SIGTERM after twelve each left nothing on 2026-10-22 (section 8) | `server?.stop()` after an unbounded `api.shutdown()` again, and a run that hangs or drains leaves its server running. `AbortSignal.timeout()` in the timer's place lets the loop drain under the wait. The signal handler moved below `before()` or without the stream handlers, and Ctrl-C leaves the server running now and then. Made `once`, and a SIGTERM to the run, as `timeout` or `kill` sends, leaves it, since node --test's own SIGTERM follows after the handler is gone |
-| **Each service's account, declared**: Actual, Ghostfolio, its Postgres, its Valkey, Monica's MariaDB, the household job and openGym's two containers run as `PUID:PGID`, with no capability and a read-only root. Wallos runs as root at start, renumbering www-data to `PUID:PGID`, with six capabilities, and linkding as root at start, its servers as 33, with five. Monica and its scheduler run as 33:33 from the start | The design asked that every image that allows it run as the stack's account, and the rest be named. Actual's image never switches account and writes only `/data`. Ghostfolio's runs as `node` and writes only `/tmp`. Postgres and MariaDB take `user:`, with their socket directories on tmpfs. Wallos's `startup.sh` must run as root: it renumbers www-data to `PUID` and `PGID`, chowns the web root and starts nginx, php-fpm and cron, so its files are `PUID`'s. CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID are what that leaves it needing (`startup.sh` at 5.8.2, the same at 5.10.2 but for its move of nginx to IPv4 on a kernel without IPv6, run with these six). linkding's bootstrap chowns its data to www-data at every start and reads no `PUID` (`bootstrap.sh` at 1.47.0), so its tree is 33's, with CHOWN, DAC_OVERRIDE, KILL, SETGID and SETUID. Monica's row above says why 33. Observed in each running container's `/proc`: 2000 with no effective capability for the first five, 33 with none for Monica, Wallos's nginx master root and its php-fpm workers 2000, linkding's supervisord root and uWSGI and its worker 33 (section 8). `validate.sh` holds each `user:` and `cap_add` to these tables | A `PUID` given to Monica or linkding locks the container out of its own state. Another capability is reach a compromised container has past itself |
-| **Every service has a PID limit of 2048**, its processes and threads together, from each stack file's `x-hardening` and on the household job's two services, and `validate.sh` fails one without a limit from 1 to 2048 (2026-11-16, ../docs/security-audit-2026-11-16.md, finding 7) | Docker set none, and Podman's 2048 is a setting a host may change (`pids_limit`, containers.conf(5)), so without the stacks' own a fork bomb or a thread leak in one container could take every process the VM can start. Measured on 2026-11-16, each image started with Docker's defaults on a test host with 4 vCPUs (docs/records.md, the item of that day): Ghostfolio 11 at rest, its Postgres 9 and its Valkey 8, Monica's MariaDB 13, and Monica 6, Apache's prefork parent and five children, which grow by a process for each request served at once. The most seen in the estate was FlareSolverr's 128 while it loaded a page. 2048 is Podman's default for every container. `personal-health.timer` names any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. Memory limits stay unset: no service's peak is measured on the VM, and a limit under it would kill MariaDB or Postgres mid-write | Removing a limit hands one container the VM's whole process table. Lowering one under a service's peak fails its forks and threads: Apache refuses requests, Postgres connections. Raise one only with its peak measured on the VM, recorded here |
-| **A restore puts every file's owner and mode back as recorded**, never `chown -R` | Three accounts write `CONFIG_ROOT`: `PUID`, and 33 for linkding and Monica. A blanket chown to `PUID`, as the media VM's restore does, locks both out of their own state. `config.tar` is made and unpacked with numeric owners, and `OWNERS` records each SQLite snapshot's owner and mode, which the restore places by descriptor, never through a link, and refusing anything already there. Tested: owners and modes of all 33 entries identical to the tree before the backup (section 8). `host-prep.sh` then puts each declared tree's top back | Monica cannot write its storage, and linkding's uWSGI cannot read its database, after any restore |
-| **Backups on the VM's own disk, an age recipient required, and the copy off the VM the operator's to switch on** | The VM has no second disk. Archives in `BACKUP_DEST`, beside `CONFIG_ROOT`, undo a mistake made in an app and give the drill something to prove. They die with that disk, which the copy off the VM survives. Each archive holds the household's finances, and `.env` holds the single sign-on secrets and the keys that open Monica's and Ghostfolio's data, so `BACKUP_AGE_RECIPIENT` is required: `validate.sh` fails it empty or with a bad checksum, and `backup.sh` fails a night it cannot encrypt `.env` (no recipient, no `age`, or a recipient `age` refuses), after writing the archive with the variable names alone. `BACKUP_OFFBOX_REMOTE` empty is a decision, not a default: `validate.sh` notes it on every run, `host-prep.sh` notes that the archives share `CONFIG_ROOT`'s disk, and `smoke.sh` notes it daily without failing. Decided on 2026-10-09. Since 2026-11-07 the host's weekly dump takes this VM only to the host's own USB disk, never a NAS share or `local` (the gateway's docs/08-proxmox.md, section 12): a dump is the VM's disk unencrypted, the finances and `.env` in the clear, so it stays where the VM's disk already is, within the host's reach alone, and with a NAS the rebuild is the recovery (docs/01-proxmox.md, sections 3 and 4) | An optional recipient leaves the finances and the sign-in secrets in the clear in every archive. A silent empty remote reads as a backup policy that survives the disk. A dump on a NAS share puts the finances unencrypted on another machine, which every archive was encrypted to avoid |
-| **The copy off the VM is a unit of its own, encrypted whole, sent with `copyto` by a key the push proves cannot delete**, ported from the gateway's `backup-push.sh` | Its own unit, `personal-backup-push.service`, timed after the backup (the timers' row below), so a failed upload never reads as a failed backup, never runs inside `backup.sh`'s cleanup and never stops the prune. The archive is encrypted whole to `BACKUP_AGE_RECIPIENT`, whose private half is not on the VM, so a compromised VM cannot read back what it sent. `copyto`, never `sync`, so the push deletes nothing, and since root on a compromised VM reads the same `rclone.conf`, every run writes a probe of a new name beside the archives and tries to delete it for good, failing the unit if it can. A named remote only: an inline connection string carries the key into rclone's command line and the journal, and `validate.sh` and the push refuse one. It waits up to an hour for a running backup, holding the backup's lock only to see it free. The `.pushed` mark beside each archive says what went where, and the backup's prune removes it with its archive (section 8) | A push inside `backup.sh` turns a network blip into a discarded backup. `sync` lets a wrong VM erase the copies. A key that can delete leaves them to whoever takes root here |
-| **MariaDB's dump is read inside its container, its password from `MYSQL_PWD`. The drill loads it into a throwaway server of the stack's pin** | `mariadb-dump --single-transaction --routines --events --triggers` reads every table as InnoDB had them at its start and locks nothing against Monica. The password comes from the container's own environment into `MYSQL_PWD`, never onto a command line any local account can read. MariaDB 12.3.2's and 12.3.3's `mariadb` and `mariadb-dump` both honour it. A dump cut short at a statement's end loads cleanly, so its last line, `-- Dump completed`, is required. SQL is read to its end only by a server, so the drill loads each dump into one made for the purpose (no network, read-only, as 999, every capability dropped) and fails a table the dump makes that did not come back, or one it fills that came back empty. A dump keeps the mode its writer's umask gave it, root's alone from a `sudo make backup` under 027 or 077, so the drill makes it readable first, inside its scratch directory, which is root's alone: run with MariaDB 12.3.2, a dump at 0640 failed as not loading before, and one at 0640 or 0600 loaded after (section 8). The drill takes the Postgres and MariaDB images from the stacks' `image:` lines and fails unless each is pinned exactly once, so the drill cannot fall apart from the stack | A dump with `-p` on its command line shows the password in the host's process list. A drill pinned apart from the stack fails every week from the day the stack moves a major |
-| **MariaDB 12.3.4**, the newest of the long-term line | Moved from 12.3.2 on 2026-10-10. 12.3.3, released on 2026-08-24, fixes seven CVEs, the worst scored 9.9, and among its other fixes `mariadb-dump` quoting identifiers it had not always quoted (MDEV-40311), which is the dump the backup takes. Nothing it changes in defaults, options or packaging reaches this stack, its Galera, SST and RPM items included. The image's entrypoint and `healthcheck.sh` are 12.3.2's but for the version string. The entrypoint upgrades the system tables only when the major or minor changes (`_check_if_upgrade_is_needed`), so a patch within 12.3 starts on the tables as they are: run, 12.3.2's tree started under 12.3.3 saying no upgrade was required, its rows intact. The drill's throwaway server is this pin, read from the stack (`pinned` in `restore.sh`), so it moved with it, and loaded a dump 12.3.3 wrote (section 8). Decided on 2026-10-10. 12.3.4, released on 2026-11-16, replaced 12.3.3 on 2026-11-29: fixes to InnoDB's recovery and to corruption, no CVE named. Run: 12.3.3's data directory under 12.3.4, "MariaDB upgrade not required", its row kept and dumped (section 8). Its image, rebuilt under the tag for Ubuntu 24.04's security updates, MariaDB 12.3.4 still, replaced it on 2026-12-02: the C library, OpenSSL, systemd's two libraries, rsync, `libdbi-perl` and the CA certificates, the entrypoint the same. Run: the previous digest's data directory under the rebuild, "MariaDB upgrade not required", healthy in 3 seconds and still owned by 2000:2000, and the rebuild from empty (section 8) | Left at 12.3.2, the 9.9 stays open. A drill image written into `restore.sh` by hand would fall behind the stack |
-| **An unfinished restore is recorded, and the backup refuses while it stands** | Ported from the gateway. A restore that fails after moving `CONFIG_ROOT` aside leaves half a restore in its place, and the next night's archive of it would become the newest and, night by night, prune the good ones. `restore.sh` writes `/var/lib/selfhost-personal/restore-unfinished` just before the move and removes it once the stack is back. A second attempt keeps the first's line, whose tree holds the stack as it was before either. It also refuses at once, changing nothing, while a one-off run of the household job holds a mount of the tree, and stops `personal-household.timer` for the length of the restore, keyed on its being enabled so a retry starts it again. Every way out before the tree is moved (that refusal, a stop of the stack that failed, a container still running after it) and the restore's end start the timer again, since the tree it reads is then whole. Only half a restore leaves it stopped. A container still running also says that the rest of the stack was stopped, and that `make up` starts it | Without the marker, a failed restore becomes the newest archive and pushes the good ones out. Without the timer stopped, the mirror writes a budget the moment Actual returns, before the restore has finished |
-| **MariaDB's root password is generated**, `MONICA_DB_ROOT_PASSWORD`, read only at the database's first start, with root bound to `localhost` | `MARIADB_RANDOM_ROOT_PASSWORD` prints `GENERATED ROOT PASSWORD: ...` to the container's log, where anything that reads that log finds it, the journal now (observed under Docker). Generated once by `setup.sh` and never over a database that exists. Monica never signs in as root | A random root password in the log is one more secret in a weaker place than `.env` |
-| **Secrets generated once, never over a database bound to them**: `setup.sh`'s `env` step | `GHOSTFOLIO_DB_PASSWORD` and `GHOSTFOLIO_ACCESS_TOKEN_SALT` are bound to `CONFIG_ROOT/ghostfolio-db`, and `MONICA_APP_KEY`, `MONICA_DB_PASSWORD` and `MONICA_DB_ROOT_PASSWORD` to `CONFIG_ROOT/monica-db`: each database took the value when it was made, or encrypted second factors with it, and a new one would not open it. The step asks as root whether each directory holds anything, and refuses to generate a bound secret over one that does, naming where the old value is: every archive's `env.age`. Ghostfolio's database password is hex, as it sits unescaped in `DATABASE_URL`. Monica's are required even with `people` off, as `tools/quadlet.py` reads every stack file, as Compose did | Generating over a database leaves it unopenable, and Monica's second factors unreadable |
-| **Valkey's password through the environment**, not its command line | Given as `--requirepass` on the command line the stack gives it, it sat in the container's PID 1's command line, tini's, which any account on the host reads in its process list, and Valkey hides only its own arguments once it starts (observed). A shell given the value in its environment passes it to `valkey-server`. `REDISCLI_AUTH` lets the healthcheck authenticate with nothing on its command line either. No persistence: it holds nothing that outlives a restart | Putting the password back in `command:` publishes it to every local account |
-| **Valkey at 9.2.1, the newest release, and an alias counted only once its line has one** | On 2026-10-10 `check-tags.sh` reported Valkey newer in another tag shape, `9.2-alpine3.24`. That tag, `9.2-alpine` and `9.2.0-rc1-alpine` are one image, digest for digest, and 9.2 had no release: upstream's tags hold 9.2.0-rc1 alone, of 2026-09-16, upgrade urgency low, and Docker Hub's `alpine` is 9.1.2-alpine. So nothing moved and nothing is held: `check-tags.sh` now counts a tag with fewer leading parts than the pin only once its line holds a release that long and no pre-release, and reports Valkey current. 9.2.0 will be reported when it ships. The same rule passes over Monica's `5.0-apache`, which is `5.0.0-beta.5-apache` by digest, so Monica reads current too, its hold at 4 standing for the first release in 5. Read for that day: 9.2.0-rc1's notes change nothing `--requirepass`, `--save ''` and `--appendonly no` mean. The one change of behaviour they list, active expiry now counting as a change to the dataset, matters only to save points, and there are none. Ghostfolio 3.82.0 ran healthy against 9.2.0-rc1 with the stack's flags, `save` empty, `appendonly no`, `/data` empty and a PING without the password answered `-NOAUTH`. Its `valkey-cli` warns on stderr when `REDISCLI_AUTH` is set, which the healthcheck's `grep` does not read (section 8). Decided on 2026-10-10. Moved on 2026-10-27 from 9.1.2 to 9.1.3, of 2026-10-26, upgrade urgency SECURITY, its notes read: GHSA-f4q9-j22m-xqq9, a heap overflow in building cluster mode's Pub/Sub messages, by which a client holding the password might run code with an oversized message. This Valkey runs standalone, behind its password, on Ghostfolio's internal network alone. Beside it, fixes to streams, hashes, sorted sets, modules, `RESTORE`, ACL files and replication, none to anything `--requirepass`, `--save ''` and `--appendonly no` mean, and one for an event loop that spun on a virtual machine whose clocksource is not the TSC (#4707). The image keeps its entrypoint, tini and command. Ghostfolio 3.93.0, and 3.91.0 again, ran with it, and it refused a wrong password (section 8). Moved on 2026-11-19 from 9.1.3 to 9.1.4, of 2026-11-18, upgrade urgency SECURITY, its notes read: CVE-2026-130822, a use-after-free in evicting clients when `maxmemory-clients` is set, which it is not here, its default of 0 leaving client eviction off. Beside it, fixes to crashes in HyperLogLogs, Lua scripts, modules, `SORT`, cluster gossip and defragmentation, none to anything `--requirepass`, `--save ''` and `--appendonly no` mean. The image keeps its entrypoint and command (section 8). Moved on 2026-11-19 from 9.1.4 to 9.2.0, of 2026-11-18, the first release of 9.2, upgrade urgency LOW, its notes read: of three changes of behaviour, two are to score bounds and to Path Hash, a type Ghostfolio's queues do not use, and the third, active expiry counted as a change to the dataset, matters only to save points, of which there are none. Beside them, new commands, forkless snapshots and replication, all off by default. Ghostfolio 3.100.0 ran healthy with it under the stack's flags and wrote its queues, and it answered NOAUTH without the password and with a wrong one (section 8). Moved on 2026-11-27 to 9.2.1, of 2026-11-25, upgrade urgency moderate, its notes read: TLS loading as before 9.2, and fixes for crashes and memory errors in path hashes, IO threads, replication, cluster messages, modules and `COMMAND GETKEYS`, none of which changes what the stack's flags ask. It ran healthy under those flags, refused a wrong password, and set and read a key (section 8) | Pinning the alias puts a release candidate under a tag that moves. A hold at 9.1 in `HELD` would hide 9.2.0 when it ships |
-| **The household mirror's alerts wait for a second failure**, then remind hourly | It runs every fifteen minutes, and one failure is most often Actual being recreated under it by `make update`. `alert.sh` holds the first failure of `personal-household.service`, reports the second in a row and then at most one reminder an hour. A success clears the count through the unit's `ExecStartPost=`. Every other unit runs daily or weekly and reports every failure | Every-failure alerts send nearly a hundred a day while the two IOU accounts disagree |
-| **Timers away from the other VMs'**: backup at 02:00, the copy off the VM at 03:50, the drill on Sundays at 04:10, smoke at 05:00, each with up to twenty minutes' random delay | The VMs share the Proxmox host's SSD and the house's uplink. The apps VM's backup runs at about 02:40 and the media VM's at about 03:15, each with its own twenty minutes' delay, so this one, starting by 02:20, is clear of both. At 02:30 it overlapped the apps' window. The push, at 03:50 to 04:10, starts once the apps VM's own push, 03:30 to 03:50, which shares the uplink, and the media VM's backup, 03:15 to 03:35, which reads the same disk, have each started. At 03:30 it started with the first and inside the second's window. It waits for this VM's backup if that is still running, and takes the newest archive finished, so its place in the night is for the neighbours, not a guard. Moved on 2026-10-09. Each time is `TZ`'s, so where `TZ` keeps daylight saving, as Sydney does, 02:00 never comes on the night the clocks go forward: the timer runs `backup.sh --nightly` again at 03:00, which does nothing when tonight's archive is there and is that night's backup otherwise, beside the media VM's that one night (systemd 257, run 2026-11-29) | Two nightly backups at once read the same disk twice over. Two pushes at once share one uplink |
-| **`check-tags.sh` holds within a release line**: Postgres at 18, MariaDB at 12.3, Node at 26, Monica at 4 | A hold keeps a pin within its line rather than at its tag, so a Postgres 18.x patch is still reported, as the media VM's are too since 2026-11-13, whose hold of the whole image masked 18.7 until then. Postgres's major is a `pg_upgrade` once there is data. MariaDB 12.3 is the long-term line and 13 a rolling one. The household job is built and tested on Node 26, an LTS line from 2026-10-28 (nodejs/Release's schedule), where it moved from 24 on 2026-10-30 and from 22 to 24 on 2026-10-22, each move a build and a run of the harness. Monica's 5.0 is the abandoned beta. The household lockstep is checked there as well | Holding whole images hides security patches within the line. No hold on Monica offers the abandoned beta as an update |
-| **`check-tags.sh --json --min-age DAYS`, for the gateway's dashboard** | The admin dashboard on the Pi shows which pins have an update at least three days old: a timer there runs each repository's own `check-tags.sh`, from a directory beside the gateway's, as `check-tags.sh --json --min-age 3`, and merges the results. `--min-age` counts a newer release only once it was published that many days before: Docker Hub's `tag_last_pushed` for the tag, else its `last_updated`, both in the listing already read. On GHCR the OCI annotation `org.opencontainers.image.created` on the index or its linux/amd64 manifest, else that image config's `created`. The newer releases are dated newest first, ten at most, and the first old enough is the update. A pin whose newer releases are all younger is reported as waiting, with the newest and its age, not behind, and one whose candidate has no date as unverified, so an undated release never shows as an update. `--json` prints one document and nothing else on stdout: `repo`, `checked`, `min_age_days`, and an entry per line of the report, in its order, with `name`, `ref`, `pin`, `status` (`update`, `waiting`, `current`, `held`, `rebuilt` or `unverified`), `candidate`, `published`, `major` and `note`. The household lockstep is an entry of its own, `current` or `unverified`, and the job's own image, built here, takes its status. It exits 0 whatever it found, and non-zero only for a usage error, 2, or a crash. A hold still reports a newer release inside its line as `update` or `waiting`. A `held` entry names the newest release beyond the line in its note, not as a candidate. With neither option the report and its exit status are what they were, byte for byte, and `--min-age 0` prints the same (section 8). Decided on 2026-10-23 | A release published an hour ago shown as one to take. A second document or a line of text on stdout breaks the Pi's merge. A non-zero exit for a pin behind reads there as the check failing |
-| **Monica's health path is `/login`**, and Wallos's `/health.php` | Monica has no health endpoint, and its `/` redirects to registration at `APP_URL` until its first account exists. The gateway ran Traefik v3.7.14 with a health check that followed such a redirect, and it took the server out of its route, which would leave the couple no way to make that account. `/login` is a plain form before and after. `/health.php` is Wallos's own image's healthcheck. The container port is written in each healthcheck URL, 80 for both, so the gateway's parity reads the path | `/` as Monica's health path makes its first account unreachable through the gateway |
-| **Mealie, Vaultwarden, Paperless-ngx, Radicale, Spliit, Immich, a notes app, Grocy, Homebox and Firefly III considered and left out** | Vaultwarden: every Bitwarden client, extension and app calls its API directly and cannot pass forward auth, so it would need a route without Authentik and its own login facing every LAN device, the most exposed app on the VM. Somewhere of its own if wanted. Paperless-ngx: Redis, Postgres and OCR at some 0.6 to 1 GB of memory on a 3 GiB VM, and its mobile apps refused by forward auth. Mealie: its audience is the household, not the couple, so it belongs behind `chain-household`, and at v3.28.0 its seeded administrator keeps a password sign-in that `ALLOW_PASSWORD_LOGIN=false` does not close. Radicale: DAV clients cannot pass forward auth, so it needs a route without Authentik, and it has no OpenID. Monica already serves its contacts over CardDAV and CalDAV, behind forward auth (section 7). Spliit: no accounts at all, so forward auth would be its only gate, and every shared purchase entered twice, beside Actual. It remains the ledger's alternative for a partner who will not use Actual (docs/06-household.md, section 10). Considered on 2026-10-09, each at its release of that day. The rest were weighed on 2026-10-10, the brief being read as the couple's finances and relationships first, against that and the VM's 4 GiB of the day, 3 GiB since 2026-10-11, from their documentation, not run. Immich: its documented minimum is 6 GB of memory and two cores, 8 GB and four recommended, for its server, its machine learning and its Postgres with vector search. A photo library wants the HDD this VM has none of (docs/01-proxmox.md, section 2), and its phone app, which does the uploading, is an API client forward auth refuses (section 7, item 16). Memos, Joplin and Trilium: no notes app was asked for, Monica keeps the couple's journal and notes on each person, and Joplin's and Trilium's desktop and phone apps sync to their servers through APIs forward auth refuses. Memos, used in a browser, would fit behind it if one is wanted. Grocy and Homebox: their audience is the household's pantry and belongings, so, as Mealie, behind `chain-household` on apps/ if anywhere. Firefly III: a second ledger beside Actual, every transaction entered in both, and it signs in by its own password or by a `REMOTE_USER` header it takes on trust, which this stack never accepts (the forward-auth row above) | Adding one without its own route decision either breaks its clients behind forward auth or opens a login page to the whole LAN |
-| **`validate.sh` pins each app's sign-in settings, capabilities and accounts in tables of its own**: `PINS`, `CAP_ADD` and `RUNS_AS` in its invariants, with one profile per service at most, repository mounts read-only, nothing mounted from outside `CONFIG_ROOT` and the repository, and no named volume | Each row above that fixes a setting is a check, not a comment: a stack file changed without it fails. The gateway's monitor for a service waits for one profile. A named volume is never backed up. A repository file mounted writable is code root runs. A deliberate change to a pinned setting changes `validate.sh` in the same commit, and its row here | A setting relaxed in a stack file passes unnoticed until the app is reached round Authentik |
-| **Checks that read another file's text stay, failing loudly when that text changes** | Decided on 2026-11-30 (section 7, item 14). `validate.sh` reads `backup.sh`'s `EXCLUDES`, `package-lock.json`'s structure and the stacks' `image:` lines as the drill reads them, and `firewall.sh` finds the Pi's accept in nft's listing. Each fails, never passes, when the text it reads moves, and reading them properly would want a shell parser, or nft's JSON, for no check more. A reformatting costs a fix in the check, made when it fails | Making a check skip what it cannot read turns a reformatting into a pass |
-| **The gateway's local log keeps Wallos's ID token at sign-out, accepted** | Decided on 2026-11-30 (section 7, item 15). Wallos hands Authentik the partner's ID token as `id_token_hint` in the end-session URL, on the gateway's `authentik` router, whose log CrowdSec reads for the sign-in page, so that router keeps its log. The token signs no one in, to Wallos or anywhere. It carries the partner's name, address and groups, the local log is root's on the Pi, which holds Authentik's database with the same, and the off-box copy blanks it. Leaving the claims out of Wallos's ID token would want Wallos to read them from userinfo, not run here | Turning off the `authentik` router's log blinds CrowdSec to the sign-in page |
-| **The mirror's open ends stay as docs/06-household.md gives them** | Decided on 2026-11-30 (section 7, item 21). The payees it makes in the partner's budget are left, since one may still name a transaction the partner kept. Its 14 and 7 days stay constants beside the code that uses them, where a setting would be one more value to keep right. The cut-over agreement, the lock's exit 75, the payee kept on a split and Run Rules as the manual split are documented there | Removing the payees it made can strip them from transactions the partner kept |
-| **A restore keeps the owners it recorded**, on a host whose `PUID` differs too | Decided on 2026-11-30 (section 7, item 25). The archive records each file's owner and a restore puts it back, saying so where `PUID` differs. Renumbering would guess which recorded owner was `PUID` and which an image's own account, Monica's `www-data` among them, and a wrong guess hands one service's files to another. `PUID` is fixed at install, so a rebuilt VM takes the same | Renumbering at restore gives a file to the wrong account wherever an image runs as its own |
-| **The household job lets pass the sync messages it does not know** | Decided on 2026-11-30 (section 7, item 36). From 26.10.0 Actual defers a message for a table or column it does not know, so a newer client's change passes the job by, its warning in the API's console, which the job silences. Only Actual's desktop app, newer than the server, could send one, and the couple use the web interface, served at the server's version. Unsilencing that console would print its every other line too | Using a desktop app newer than the server sends changes the job does not mirror, without a word |
-| **`make purge` and `make reinstall` remove what the install made, and install it again, as the gateway's do**, by `../tools/reinstall.sh` (2026-12-01) | Everything the install made comes back from `.env` and the checkout: the stack's units and environment, the schedule, the networks and volumes, and `CONFIG_ROOT`'s apps as on a first install. So it all goes, after a backup the run drills, and only what the checkout cannot make again, or makes again at a cost, stays: `.env`, the backups, the keys beside the stack's environment, the firewall, which keeps SSH reachable, the service account and its images and the packages. A run stopped part way is recorded, and the next goes on only from the archive the first took. Run in a test host on Debian 13 with Podman 5.4.2: a purge of a planted install, and each reinstall path against stand-ins for `setup.sh`, the backup and the restore (section 8) | Removing the account, the images or the firewall: slow, and SSH could go with the firewall. A reinstall that backed up again after a failed one would archive what that one left |
-| **Inbox Zero, on this VM, under the profile `inbox`**, behind forward auth bound to `personal`, and signing in through Google alone, which admits the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists (2026-12-01) | It reads, sorts and drafts the couple's mail, which belongs with the rest of what is theirs alone, not with the household's apps. Google's sign-in is also the consent that grants the mailbox, so an OpenID client in Authentik would be a second sign-in that grants nothing: forward auth is Authentik's part, as for Monica and openGym. Optional, as it needs a Google project and a model's key of the household's own | A profile on by default would fail `make validate` on every install without a Google project. An Authentik client in place of forward auth leaves the app's first visitor to Google alone |
-| **Gmail's notifications pulled by the estate's relay, never pushed to a public webhook** (2026-12-01) | Upstream has Pub/Sub push each notification to `/api/google/webhook`, which must be reachable from the internet, and nothing here is public but WireGuard. A pull subscription holds them instead, and `inbox-zero-relay` pulls them as a service account that may pull from that subscription and nothing else, posts each to the webhook on `personal_inbox` with its verification token, and acknowledges it once taken. One refused stays and comes back, for seven days. The relay makes the scheduled calls upstream's hosted service makes too, with the cron secret: the scheduled actions every five minutes, each mailbox's watch, which Gmail ends after seven days, every six hours, and the two daily clean-ups. Outlook is declined: Microsoft Graph's notifications must reach a public URL, and offer no pull | A push subscription, a tunnel or an opened port puts the webhook, and the app behind it, on the internet. Without the relay, no new mail is ever processed, and each mailbox's watch lapses in a week |
-| **Inbox Zero's image built here** as `personal-inbox-zero`, upstream's with its pages' settings written in for the household's origin (2026-12-01) | Upstream rewrites a placeholder for each `NEXT_PUBLIC_` setting in its pages at every start, in place, as root. Built here once, with `ORIGIN` from `DOMAIN`, the app runs as the stack's account on a read-only root and changes nothing in the image, and only the 2.8 MB of pages the rewrite touched form a layer of their own. Corrected on 2026-12-02: this row said the server reads the same four settings at run time, and the stack set them too. It does not. Upstream's rewrite reaches the server's code as well as the pages', where the eleven sit as one object written into the server's chunks, so the container's environment changes none of them and the stack's copies were dead. They are gone, every one of the eleven is decided in the Dockerfile, the build fails on a twelfth it does not decide, as a new release's would be, and `make validate` fails a stack that sets one A build argument naming the domain is never published from CI for the fixtures (`../tools/images.sh`), so the VM builds it, in about a minute, once per release | Upstream's image as it is needs a writable root, or a copy of its 205 MB of pages at every start, and root. Setting one in the stack again changes nothing and reads as though it did. A release with a new placeholder, built without reading what it switches, would ship it at upstream's default |
-| **Its Redis through the estate's bridge, `tools/inbox-zero/kv.mjs`, to Valkey**, not upstream's `serverless-redis-http` (2026-12-01) | Inbox Zero 2.30.0 reaches Redis only through `@upstash/redis` 1.38.0, which speaks HTTP, and without it linking a mailbox fails at its lock. Upstream's compose puts hiett/serverless-redis-http in between, whose newest release, 0.0.10 of May 2024, runs Erlang/OTP 24, out of support. The bridge answers the same protocol in about 200 lines on the image's own Node and ioredis, refuses every request without its token, and refuses the commands that would stall the connection it shares or reach Valkey's administration. Proven with the real client at 1.38.0 against Valkey 9.2.1 (section 8) | A second image pinned at an unsupported runtime. A bridge that passes `CONFIG`, `SUBSCRIBE` or `BLPOP` lets one request wedge or reconfigure every other |
-| **Inbox Zero pinned at 2.30.0**, its newest numbered release, though upstream's `latest` has moved on (2026-12-01) | Since 2.30.0, of 2026-05-18, upstream publishes images by commit and as `latest` alone: `latest` of 2026-12-01 carries 334 migrations to 2.30.0's 213. The estate pins releases (AGENTS.md section 6), and a commit's tag is no release. `make check-tags` reports 2.30.0 current while nothing numbered is newer, which section 7, item 44 says | Pinning `latest` moves the schema under the household at each pull. A commit's tag has no notes and nothing to say it was meant for anyone to run |
-| **Inbox Zero's work queued in its own server**, `QUEUE_BACKEND` unset, with no BullMQ worker (2026-12-01) | Unset is `internal` at 2.30.0: the server posts each job to itself, at `INTERNAL_API_URL`, 127.0.0.1, with its internal key. The queues upstream's worker serves carry the digests, the summaries and the messaging channels' automations, none of which run here, so a worker and its Valkey would idle. Webhooks are processed in the server either way | `INTERNAL_API_URL` left to `NEXT_PUBLIC_BASE_URL` sends each job through the gateway, whose forward auth answers it. BullMQ needs a Redis the server reaches itself, and upstream's worker |
-| **What Inbox Zero may do with the mail, chosen for the couple** (2026-12-01) | The rule action that posts mail to a webhook is off at build, as a rule, or the assistant persuaded by a mail it read, could send mail to any address on the internet. Each new mailbox masks what looks like a credential or a card number before the model reads it (`SENSITIVE_DATA_POLICY_DEFAULT=REDACT`), which either partner may change. Digests are off, as only Resend's service sends them. The model is a provider on the internet, one of five the stack wires: one on the LAN is out of the firewall's reach. No telemetry service is set, and `make validate` fails one | A webhook action on hands the assistant a way out for the mail it reads. A model on the LAN needs a firewall exception this VM does not make |
-| **Inbox Zero is an install of its own**: `make inbox` turns it on, asking for each value `.env` lacks, and `make inbox OFF=1` turns it off, keeping its database and its values (2026-12-02) | The request was for it to be optional. The profile already kept its containers off, but every install generated its nine secrets, made its directory and wanted its Google values. Now `setup.sh` generates them and `personal_dirs` names the directory only while `inbox` is in `COMPOSE_PROFILES`, and `make validate` judges the stack with every profile on, so what is off is still checked, but wants the values and the shared secrets only while it is on. `scripts/inbox.sh` asks on the terminal, a secret without echo, takes the Pub/Sub file `make inbox-google` writes, judges each value before `.env` holds it, writes it through the environment, never an argument, and adds the profile and reloads only once nothing lacks. With no terminal it refuses and names what lacks. Run: values given badly were asked for again, neither secret reached the screen, the profile went on and off with one reload each, and `make validate` passed with the profile off and its values empty, and failed, naming them, with it on (records). The gateway keeps the route and its Authentik application, as for Monica and openGym, and watches it only while `PERSONAL_PROFILES` names `inbox` | Generating its secrets at every install again makes keys for an app the household may never run. Writing a value as an argument puts it in `/proc` for every local account. Taking the profile off by deleting its directory loses every mailbox's history |
-| **The Inbox Zero features the household does not use are off** (2026-12-02) | Each asks for an account, an app or a service nobody here made, or opens a door nothing uses. In the image, as build values (the image row): connectors to Notion and the like, which each need their provider's OAuth app, meeting briefs, which need a scheduled call the relay does not make, the bulk cleaner, and the model settings, so the model is `.env`'s for both and nobody stores a key of their own. In the stack, which the server reads at run time: booking links, filing attachments to Drive, follow-up reminders, contacts, the external API, the upgrade prompts, the referral line in sent mail, single sign-on, the app-review demo and the model on the command line. Run on 2.30.0: the external API answered 400, "External API is not enabled", follow-up reminders answered that they are disabled, Microsoft's sign-in was not offered, and the pages, the sign-in and the deep health check worked, with no error logged (records). The gateway refuses each one's routes (gateway/docs/decisions.md). `make validate` holds the stack to the ten | Turning one on in the stack alone leaves its routes refused at the gateway, and one in the image's list needs a build, both by design: a feature comes back by a decision, not by a setting |
-| **Inbox Zero serves only once every migration has applied** (2026-12-01) | Upstream's start goes on to the server when the migrations fail, which would serve a schema older than its code. The image's command is the migrations and then the server, so a failure stops the container, and `make smoke` compares the migrations applied with those the image carries | A server answering on a half-migrated database writes what the next release cannot read |
-| **Nametag 0.69.0, on this VM, under the profile `circle`**, at `circle.${DOMAIN}` behind forward auth bound to `personal`, with its Postgres 18 beside it on `personal_circle`, and shipped on (2026-12-02) | Asked for on 2026-12-02. It keeps the people in each partner's life, how they know one another, their groups, the dates worth remembering and a reminder before each, as Monica does, maintained where Monica is not. Whether it replaces Monica is the couple's to decide, and Monica stays on meanwhile. Upstream's image, `ghcr.io/mattogodoy/nametag`, by tag and digest, 0.68.0 of 2026-11-18 its newest release on 2026-12-02, its changelog and source read at that tag. Its index digest when chosen was `sha256:4e0bb5e6c692ab219bbd9df17176b653084b64a773d165bf97e21c674f852ec0`. Redis is optional for a self-hosted install, holding its sign-in throttle's counters for more than one instance (`lib/redis.ts`), so none is run, and one instance keeps them in memory. It runs as the stack's account on a read-only root with no capability, `init` reaping what its entrypoint leaves, which migrates the database and seeds the relationship types at each start. On `personal_ingress` from a fixed address, `172.29.2.16`, for its sign-in and its mail, and on `personal_circle`, internal, with its database alone, which it finds by that one's fixed address. Traefik on the Pi is its one proxy and replaces `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that header makes its sign-in throttle count each client, not the Pi (`lib/net/client-ip.ts`). Each account keeps its own people, so neither partner sees the other's. Run on 2026-12-02 (section 8). Moved on 2026-12-02 to 0.69.0, released that day and the newest, its notes and its eight commits read, its index `sha256:d54f529e…`. It lets each partner set aside a contact CardDAV found, by a route that asks for a session and changes that account's imports alone (`app/api/carddav/import/ignore/route.ts`), and by one migration adding a nullable column, `carddav_pending_imports.ignoredAt`. It adds Brazilian Portuguese, fixes which dates the dashboard lists as coming, and has each reminder name this year's day, not the stored one, in words that suit its kind of date. Its sign-in, environment, health and address checks are 0.68.0's (`lib/auth.ts`, `lib/env.ts`, `app/api/health`, `lib/net/url-validation.ts`), and its mail goes as before (`lib/email.ts`). Run over 0.68.0's database and from empty (section 8) | On `personal_direct`, a taken-over server would have the internet with both partners' people. Without the fixed address its sign-in and its mail fail at the firewall. Taking `people` out for it before the couple have moved what Monica holds loses that |
-| **Nametag signs in through Authentik alone**, by the gateway's client `nametag`, with `DISABLE_PASSWORD_LOGIN` and `DISABLE_REGISTRATION` true (2026-12-02) | With OpenID configured and password sign-in off, no password provider is registered: `/api/auth/providers` lists `oidc` alone, a password posted through NextAuth's own sign-in is refused, "Provider with id "credentials" not found", and the sign-in page hides its password form once its script reads `/api/auth/available-providers`, though the form is in the page's first paint. Its password sign-up, reset and verification refuse. Each partner's first sign-in makes their account, keyed on their address, whatever registration's switch says, or links an account that address already holds. It refuses a sign-in whose `email_verified` is not `true` (`handleOAuthSignIn` in `lib/auth.ts` at 0.69.0), which the gateway's `Personal email` scope sends only for an address an administrator vouched for, and the client admits `personal` alone. Its sessions are its own, signed with `NAMETAG_AUTH_SECRET` and kept 30 days: another value signs both of you out and loses nothing else | Password sign-in on makes Nametag's own form a way round Authentik and its second factor. A scope that sends `true` for every address hands an account to whoever enrols with it and is put in `personal` |
-| **The gateway refuses Nametag's scheduled calls, its maintenance call, its billing, its native apps' sign-in and its password routes**, 418 from `nametag-refused` ahead of its route, and **the VM's timer makes the scheduled calls inside its container** (2026-12-02) | `/api/cron/` and `/api/dev/clear-rate-limits` take `CRON_SECRET` as a bearer token alone, so through the Pi nothing but forward auth would stand before them. `personal-circle.timer`, daily at 07:45 in `TZ`, runs Node's fetch inside the container against its own loopback, so the secret is read from the container's environment and reaches no command line (`scripts/circle.sh`). It makes two of the four calls: the reminders, and the purge of what has been in the trash for 30 days. `carddav-sync` and `geocode` serve features that cannot work here (the row below). The native apps' sign-in through a browser mints device sessions whose refresh tokens outlive the Authentik session that made them (`lib/native-auth`), and billing serves the hosted service alone. Next.js matches a path's case exactly, and the rule any case. The route keeps no access log, as Actual's and Ghostfolio's do not: its paths name the people the couple knows | Through the Pi, a leaked cron secret would let anyone past forward auth send the reminders or empty the trash. The native sign-in admitted gives a phone a session that Authentik cannot end |
-| **Nametag's mail optional, and STARTTLS required on 587** (2026-12-02) | As Monica's: SMTP submission on 465 and 587, and DNS, from its fixed address alone, and `make validate` refuses another port or a private host. `SMTP_REQUIRE_TLS=true` makes its mailer refuse a server on 587 that offers no STARTTLS (`lib/email.ts`), which Monica's cannot, so the password never goes in clear. While `NAMETAG_MAIL_HOST` is empty nothing is sent, and each reminder waits for the first daily run after it is set. `EMAIL_DOMAIN` only marks mail as set up: every mail is from `NAMETAG_MAIL_FROM_ADDRESS` | Turning `SMTP_REQUIRE_TLS` off on 587 sends the mail password in clear to a server whose STARTTLS offer is stripped |
-| **Nametag's geocoding off, and every other outbound feature left to fail at the firewall** (2026-12-02) | `DISABLE_GEOCODING=true` keeps each address from OpenStreetMap's Nominatim, which the firewall drops, and the map from waiting on it. CardDAV, webhooks, ntfy, browser push and photos by URL each ask a server a partner names, private addresses included in a self-hosted install (`lib/net/url-validation.ts`). CardDAV has no switch (`lib/features.ts`), and webhooks are open to every account (`lib/notifications/entitlements.ts`). The firewall holds Nametag to the Pi's 443, where every route but Authentik's asks for a session it does not hold, and to public 465 and 587, so each fails where it is made, and none reaches the LAN | On `personal_direct` they would work, and a taken-over server, or a partner's mistyped server, would reach the internet with the couple's people |
+A change to behaviour a section describes updates that section in the same
+commit. A decision that is reversed is replaced, with the reason, so the
+page holds only what is in force. Section numbers are AGENTS.md's: section 5
+is this page, section 7 docs/gaps.md and section 8 docs/records.md.
+
+## The VM
+
+### A VM, not an LXC container or the Proxmox host (2026-10-09)
+
+The stack runs in a VM of its own on the Proxmox host.
+
+**Why.** The VM's kernel owns its nftables tables and its containers, so
+neither can touch the hypervisor or another guest, and "an ordinary LAN host
+that answers the Pi" is literally true.
+
+**What a naive change would break.** Containers in an LXC share the host's
+kernel and nftables. On the host itself, a firewall mistake reaches every
+guest.
+
+### A VM and a directory of its own, not a profile of media/ or apps/ (2026-10-09)
+
+The couple's apps have a VM of their own, with their own firewall, their own
+group at the gateway and their own backups.
+
+**Why.** The couple's finances are a trust domain of their own. Their
+backups need a required recipient and their own copy off the VM. On the
+media VM they would share a kernel and a container engine with every \*arr
+and download client. On the apps VM they would share them with tools the
+whole household reaches.
+
+**What a naive change would break.** On a shared VM, a compromise of the
+most exposed app is root next to the budgets. One backup policy for both
+would either encrypt the media VM's or leave the finances' optional.
+
+### Proxmox's firewall around the VM (2026-10-09)
+
+`make proxmox-firewall` prints the VM's firewall, and the operator writes it
+to `/etc/pve/firewall/<vmid>.fw` on the host by hand. In, it admits SSH and
+ping from the Pi and `ADMIN_SUBNET`. Out, it admits the public IPv4
+internet, as listed ranges, `DNS_SERVERS`' 53 and the Pi's 443 and 3128. It
+allows no IPv6, no DHCP and no address or MAC but the VM's own. Both
+policies drop, and each way ends in a drop of its own.
+
+**Why.** It is the media VM's decision, kept whole: `proxmox_firewall` in
+`scripts/lib.sh` prints byte for byte what the media VM's prints for the
+same values. Root on the VM can rewrite table inet personal and the
+account's namespace. Proxmox enforces this firewall at the VM's network
+device, out of the VM's reach, so a compromised Wallos or linkding that
+escapes its container lands with about a DMZ host's reach.
+
+pve-firewall skips a rule it cannot parse and reads an unparsable
+`policy_out` as ACCEPT (the media VM's docs/decisions.md), so the internet
+is listed and each way ends in a drop. Nothing here writes the file to the
+host: a VM that could write the host's configuration could unwrite it.
+
+**What a naive change would break.** A drop of the private ranges ahead of
+an accept-all hands the LAN back the moment Proxmox skips the drop.
+`policy_out: ACCEPT` passes IPv6 link-local to every device in the house.
+DHCP on lets a root VM starve the router's pool. A value typed on the host
+rather than printed from `.env` drifts unseen.
+
+### The VM's network device carries VLAN tag 1 (2026-10-09)
+
+The VM's network device on `vmbr0` is tagged 1.
+
+**Why.** On the gateway's VLAN-aware `vmbr0` a device with no tag is a trunk
+for VLANs 2 to 4094 as well, and Proxmox's firewall checks a tagged frame's
+source MAC alone. Root on the VM could then open a sub-interface on the
+DMZ's VLAN. The media VM's docs/decisions.md has the derivation, and the
+gateway's docs/08-proxmox.md, section 5, requires the tag of every guest
+outside the DMZ.
+
+**What a naive change would break.** Clearing the tag hands a compromised VM
+the DMZ's VLAN, past both Proxmox's firewall and the Pi. The host's `bridge
+-c vlan show` is the only check (docs/01-proxmox.md, section 6).
+
+### 3 GiB, ballooning down to 2 GiB (2026-10-11)
+
+The VM has 3 GiB of memory and a ballooning floor of 2 GiB, sized for the
+host as it is: a desktop with a Ryzen 5 2600 and 16 GB of memory, holding
+every guest and Proxmox itself.
+
+**Why.** The three LAN VMs alone once asked for 14 GiB, and Proxmox for
+about 2 GiB more, with the DMZ's VMs still to come. That is more than 16 GB
+holds. The media VM's 6 GiB cannot shrink once started, since its
+passed-through card pins it, so the VMs that can give memory back do. This
+one measured 0.9 to 1.1 GiB idle with its first nine containers
+(docs/records.md). 3 GiB leaves the household job, the backup and the
+databases' page cache their room, and the 2 GiB floor keeps them clear of
+the balloon. Inbox Zero adds about 0.6 GiB idle (docs/01-proxmox.md, section
+1).
+
+The gateway's docs/08-proxmox.md, section 10, has the whole budget. 32 GB in
+the host, the cheapest change in it, gives this VM 4 GiB.
+
+**What a naive change would break.** A fixed 4 GiB beside a pinned media VM
+leaves the host short as soon as the DMZ's VMs run, and Proxmox then starts
+no further guest. A floor below 2 GiB lets the balloon squeeze the databases
+into swap at the moment the host is busiest.
+
+## Access and the firewall
+
+### The Pi alone reaches the published ports (2026-11-27)
+
+The input chain admits `PI_LAN_IP` to `VM_PERSONAL_HOST` on the ports the
+stacks publish, where the account's relay listens, and nothing else reaches
+them. The ports are read from the stacks (`published_ports` in
+`scripts/lib.sh`), so a port published later is admitted at the next `make
+reload` and refused until then. No published port is a way between
+containers.
+
+**Why.** Rootless, each published port is the account's own listener on
+`VM_PERSONAL_HOST`, `rootlessport`, which relays it into the container, so a
+connection to it is the VM's input and never forwarded. Admitting the Pi
+alone is what makes the gateway's forward authentication a gate rather than
+a detour.
+
+A container asking for a port at `VM_PERSONAL_HOST` meets the namespace's
+own copy of that address, which pasta gives it, where nothing listens. The
+VM's output chain also refuses the account every address at home but the
+resolvers and the Pi's 443. The household job reaches Actual by its fixed
+address on `personal_apps`, so nothing here needs a published port from
+inside.
+
+**What a naive change would break.** Admitting any source but the Pi lets a
+LAN device past the gateway's forward authentication. A port list kept by
+hand drifts, refusing the Pi a port published later. Exempting the account's
+sockets from the output chain lets a container reach another app at home
+round Authentik.
+
+### Eight networks, three egress classes (2026-12-02)
+
+The eight networks are declared once, in `PERSONAL_NETWORKS` in
+`scripts/lib.sh`. `personal_direct` reaches the internet. `personal_ingress`
+publishes ports and reaches only its exceptions. The six internal networks
+reach nothing out (AGENTS.md section 2).
+
+**Why.** Each container gets the least that works. Ghostfolio fetches quotes
+and exchange rates. Wallos fetches rates, logos and its newest release's
+number. linkding fetches each bookmark's page. Inbox Zero and its relay
+reach Gmail, Google's sign-in, the model and Pub/Sub. So these five sit on
+`personal_direct`. Actual, Monica, Nametag and openGym's nginx need nothing
+from the internet but sign-in and mail, or nothing at all, so they sit on
+`personal_ingress`, which exists so a container can publish a port. The
+databases, the caches, the household job, openGym's server and Inbox Zero's
+bridge sit on internal networks, one per app, so no app reaches another's
+data.
+
+**What a naive change would break.** One network gives every container the
+egress of the most demanding one, and every database every app.
+
+### No neighbour on `personal_direct` or `personal_ingress` (2026-11-27)
+
+Table inet personal_netns, inside the account's namespace, drops each
+outward bridge's traffic to itself, with `br_netfilter` loaded. Each unit
+with a network applies the table as its container starts. The internal
+networks leave traffic between their containers open.
+
+**Why.** Nothing on the two outward networks needs its neighbour: each talks
+to the Pi, the internet or its own internal network. Wallos's php-fpm
+listens on 9000 on every interface inside its container, and FastCGI there
+runs whatever it is sent. With neighbours open, a compromised linkding or
+Ghostfolio is one hop from it. Podman has no option against it on one
+network, so the namespace's drop is the lock. Each internal network joins an
+app to its own database, or Actual to the job, so it stays open.
+
+**What a naive change would break.** The drop gone, or `br_netfilter`
+unloaded, puts php-fpm in reach of every app beside it. The drop on an
+internal network cuts an app off from its own database.
+
+### The account's own sockets held to the resolvers, the Pi's 443 and the internet (2026-11-27)
+
+What the account starts outside the declared networks, an ad hoc `podman
+run` or the household job's build, leaves through pasta as its own sockets.
+The VM's output chain holds the account's UID to DNS to `DNS_SERVERS`, the
+Pi's 443 and the public internet, never another address at home.
+
+**Why.** Both want the resolvers and the internet, nothing at home: the
+build's `npm ci` fetches the lock file's packages from npm's registry.
+Rootless, every container's traffic out of the account's namespace is the
+account's own sockets, the stack's included. So the hold on the account's
+UID is what the stack's networks need together: the resolvers, the Pi's 443
+for the Authentik clients and the internet. The namespace's table narrows
+each network further. An ad hoc run, on no network of the stack's, has the
+whole of it. Root's Podman runs nothing here, and the forward chain gives
+its `podman0` no way out. `validate.sh` walks the output chain (AGENTS.md
+section 3, invariant 16). The household build has not run through it on the
+VM (docs/gaps.md, item 5).
+
+**What a naive change would break.** Exempting the account's own sockets
+from the output chain hands a container started by hand every host in the
+house. Holding the account to less breaks the Authentik clients' sign-in,
+`make household`'s build or every troubleshooting container.
+
+### Fixed addresses below each network's dynamic range, each exception keyed to one (2026-10-09)
+
+Every exception in the namespace's table names a fixed source address. Each
+is set by the service's `ipv4_address`, below its network's dynamic range,
+and declared in `PERSONAL_FIXED`. Actual's `172.29.2.10` and linkding's,
+Wallos's and Ghostfolio's `172.29.1.11` to `.13` reach the Pi's 443.
+Monica's `172.29.2.14` and its scheduler's `.15` reach SMTP submission and
+DNS. Nametag's `172.29.2.16` reaches both.
+
+**Why.** An exception must not fall to another container, and `--ip-range`
+keeps Podman's own assignments in the upper half. `validate.sh` ties each
+fixed address to the template, as a whole address, and each address in
+`172.29.0.0/16` that nft lists in the loaded rules to a service that fixes
+it. The exception to the Pi's 443 must name every Authentik client's address
+and no other. An accept towards the LAN from any network but
+`personal_direct` must name its source, since an exception with none is
+every container's there. Monica's mail, unkeyed, would let all of
+`personal_ingress` send to any public address on 465 and 587, and `smoke.sh`
+could not see it.
+
+**What a naive change would break.** A fixed address inside the range can be
+handed to the first container that starts. An exception left behind by a
+service that is gone passes to the next one fixed at its address. A source
+key dropped in an edit hands the exception to the whole network.
+
+### Monica's and Nametag's addresses may ask `DNS_SERVERS` (2026-11-27)
+
+No network here has a name service. Each container's resolvers are
+`DNS_SERVERS`, from the account's Podman settings, and the namespace's table
+admits a lookup on `personal_ingress` from Monica's two addresses and
+Nametag's alone.
+
+**Why.** A lookup leaves from the container's own address and crosses the
+namespace's table, so the table can tell who asked. Monica's and Nametag's
+mail must find their servers by name. Every other dynamic address on
+`personal_ingress` resolves nothing, which `smoke.sh` checks.
+
+**What a naive change would break.** Dropping the exception breaks every
+mail Monica or Nametag sends by name. A network given a name service,
+aardvark-dns, would ask for every container from one place, where the
+namespace's table cannot tell which asked (the estate's docs/podman.md).
+
+### The account's Podman settings are the estate's own file (2026-11-27)
+
+`host-prep.sh` writes `containers.conf` in the account's home whole, and
+only when it differs.
+
+**Why.** The account is the estate's, made for the stack, so its settings
+hold nothing of the operator's to keep: the resolvers, `ping_group_range`
+and the unprivileged port floor in each container, the journal for logs and
+netavark's nftables driver (AGENTS.md section 3, invariant 6). A registry
+mirror, which an operator keeps under Docker Hub's pull limit, sits in
+`registries.conf.d`, which nothing here writes. Written only when it
+differs, the file restarts nothing on a run that changes nothing.
+
+**What a naive change would break.** Writing the estate's keys into a file
+the operator edits loses one side's settings at the next run. Rewriting the
+file on every run restarts every unit at every `up`.
+
+### `172.29.0.0/16`, and bridges named `pers-` (2026-10-09)
+
+The networks take their subnets from `172.29.0.0/16`, and each bridge is
+named `pers-` and its network's last word, such as `pers-direct`.
+
+**Why.** One VM's kernel holds the range, so it may repeat another VM's. It
+is kept apart from the media VM's `172.30.0.0/16` so that an address in a
+log or a rule says which VM it is. A LAN address inside it would be routed
+to a bridge, so `firewall_values` and `validate.sh` refuse one. Bridge names
+are pinned because the firewall matches by interface name, and the kernel's
+limit is 15 characters: `personal-ingress` would be 16.
+
+**What a naive change would break.** A name the engine makes up, such as
+Podman's `podmanN`, can change whenever a network is recreated, and the
+firewall drops it as undeclared.
+
+## Sign-in
+
+### Forward auth bound to `personal` in front of every app, never header authentication (2026-10-09)
+
+Every route to this VM is behind the gateway's forward authentication, bound
+to the group `personal`, and each app's own sign-in sits behind it. No app
+trusts a header naming the user.
+
+**Why.** Every request reaches the VM from `PI_LAN_IP`: Traefik's, every
+WireGuard peer's and every container's on the Pi. A header naming the user
+is therefore anyone's to send, so linkding's `LD_ENABLE_AUTH_PROXY` and
+Actual's `header` method stay off, and `validate.sh` holds them so.
+
+Forward auth stays in front because what each app leaves open to a first
+visitor is then reached only through it: Actual's password bootstrap when
+its first start could not reach Authentik, Ghostfolio's anonymous sign-up
+and token sign-in, Wallos's first registration, Monica's first account,
+openGym's sign-up until it is closed, Inbox Zero's sign-up and Nametag's.
+Behind it, Actual, Ghostfolio, Wallos, linkding and Nametag sign in through
+their own OpenID clients, so each partner is a person of their own in the
+app. Monica, which has no OpenID in 4.x, signs in by its own password and
+second factor, openGym by passkey and Inbox Zero by Google's sign-in.
+
+The binding to `personal`, given by hand, is the gateway's (its
+docs/decisions.md), so an invitation's account reaches none of it.
+
+**What a naive change would break.** Dropping forward auth opens each
+first-visitor hole to every LAN device. Header authentication makes anything
+on the Pi any user. Binding to `jellyfin-users` hands the finances to every
+invitee.
+
+### Actual knows OpenID alone from its first start (2026-10-09)
+
+Actual's stack sets `ACTUAL_LOGIN_METHOD=openid`,
+`ACTUAL_ALLOWED_LOGIN_METHODS=openid`, `ACTUAL_OPENID_ENFORCE=true`,
+`ACTUAL_USER_CREATION_MODE=login`, `ACTUAL_TOKEN_EXPIRATION=never` and
+`ACTUAL_TRUSTED_PROXIES` to the Pi.
+
+**Why.** With these present at its first start, actual-server bootstraps
+OpenID and no password exists. When discovery fails at that start, it serves
+anyway with `/account/bootstrap` open, and whoever posts a password first
+becomes its administrator. That password then signs in whatever the allowed
+methods say, since the login method falls back to the one in its database,
+and its sessions outlive a later switch to OpenID. So `smoke.sh` fails
+`needs-bootstrap` unless it reports OpenID alone, and fails any section in
+the account database's `auth` table but `openid`, read through the server's
+own library as its own account.
+
+The first account to sign in owns the server. With `login`, everyone else
+Authentik admits is made an ordinary user at their first sign-in, the
+binding to `personal` being the gate. A session never expires, which the
+household job's token needs: that is the default, written down.
+`X-Forwarded-For` is believed from the Pi alone, narrower than the RFC 1918
+default. The URL its healthcheck asks is written into the stack rather than
+left in the image's `health-check.js`, so the gateway's parity can read the
+path.
+
+**What a naive change would break.** A password method left allowed, or a
+first start without Authentik, hands the server to whoever comes first.
+`manual` creation makes the owner create the partner's account by its exact
+username first. An expiry ends the household job's session on its schedule.
+
+### Starting Actual afresh removes `.migrate` with `account.sqlite` (2026-10-16)
+
+To start Actual afresh, the remedy removes both `account.sqlite` and
+`.migrate` under `CONFIG_ROOT/actual` (docs/02-install.md, section 4).
+`smoke.sh` names an account database with no tables.
+
+**Why.** actual-server records the migrations it has applied in
+`/data/.migrate`, and only those migrations make `account.sqlite`'s tables.
+At start it opens the file whatever it holds. With the database removed
+alone, it ran no migration, made an empty file and answered
+`/account/needs-bootstrap` and every sign-in with 500 while `/health` said
+UP. With both removed it bootstrapped OpenID as a first start does. No
+budget exists at that point. With budgets, the step exports them first.
+
+**What a naive change would break.** The database removed alone leaves
+Actual healthy to its healthcheck and unusable to everyone, with no sign-in
+and no bootstrap.
+
+### Actual's OpenID client secret through the environment (2026-10-10)
+
+Actual reads its client secret from `ACTUAL_OPENID_CLIENT_SECRET`, never
+from a file named by `ACTUAL_OPENID_CLIENT_SECRET_FILE`.
+
+**Why.** A file would keep the secret out of `podman inspect` and the
+process's environment, but only root and the container's own account can
+read either, and both can read the secret already. `.env` holds it on the
+VM, and Actual writes it in plain text into the `auth` section of
+`account.sqlite` at every start that reaches Authentik (`bootstrapOpenId` in
+`account-db`), in `CONFIG_ROOT/actual`, which its own account owns. A file
+would add a mount, an owner and a mode to get right and a restore to carry,
+as the one secret of the stack not passed by the environment, and keep it
+from no one.
+
+**What a naive change would break.** Actual reads the file, trimmed, ahead
+of the variable (`load-config`), so a stale file set beside it silently
+replaces `.env`'s secret.
+
+### Ghostfolio signs in through Authentik, its token sign-in hidden and its sign-up switched off by hand (2026-10-09)
+
+`ENABLE_FEATURE_AUTH_OIDC` is on, with the issuer and all three endpoints
+given, and `OIDC_SCOPE` is `openid` alone. `ENABLE_FEATURE_AUTH_TOKEN` is
+false. User Signup is switched off in Ghostfolio's settings once both
+partners have signed in.
+
+**Why.** Given the issuer alone, Ghostfolio asks for discovery at start and
+stops when the Pi does not answer (`auth.module`). With the endpoints given
+it comes up healthy either way. `OIDC_ISSUER` is still set, slash and all,
+since passport-openidconnect refuses an ID token whose `iss` differs
+(`lib/strategy.js`). Accounts are keyed on `sub`, never matched by e-mail.
+
+`ENABLE_FEATURE_AUTH_TOKEN=false` only hides the security-token sign-in:
+`POST /api/v1/auth/anonymous` still takes a token, and the gateway refuses
+that path (its `ghostfolio-refused` router). Accounts made by OpenID hold no
+token unless one is made in their settings. The first account becomes
+`ADMIN`, and sign-up stays open until an administrator switches User Signup
+off, which also stops new OpenID accounts. So it is switched off once both
+partners have signed in, and `smoke.sh` fails it open, as it does any
+account holding a security token (docs/02-install.md, section 4). Statistics
+and subscriptions stay off: on, they poll third parties and put the hosted
+service's paywall in front.
+
+**What a naive change would break.** Turning sign-up back on lets anyone
+past forward auth make an account without Authentik. Generating a security
+token makes a credential that never meets Authentik. The issuer alone stops
+Ghostfolio at any start the Pi misses.
+
+### One Wallos account for the couple, by a constant claim (2026-10-09)
+
+Wallos sets `OIDC_USER_IDENTIFIER=wallos_account`, `OIDC_SCOPES=openid email
+profile wallos`, `OIDC_AUTO_CREATE_USER=false`,
+`OIDC_REQUIRE_EMAIL_VERIFIED=true`, `OIDC_DISABLE_PASSWORD_LOGIN=true` and
+`SSRF_ALLOWLIST=auth.${DOMAIN}`.
+
+**Why.** The couple keep one list of subscriptions. Wallos finds an account
+by the claim `OIDC_USER_IDENTIFIER` names, and failing that links the first
+sign-in to the account whose e-mail matches, only when `email_verified` is
+true (`includes/oidc/handle_oidc_callback.php`). The gateway's `wallos`
+scope gives every member of `personal` the same `wallos_account: household`.
+So the first partner whose verified address matches the account registered
+at first run links the claim to it, and both partners then land in it. Since
+5.8.2 Wallos refuses a posted password on the server (GHSA-vhv8-cw23-59xm),
+where 5.8.1 only hid the form.
+
+The endpoints are explicit, so Wallos does not fetch discovery at every load
+of its sign-in page. Its guard against server-side requests to private
+addresses lets `auth.${DOMAIN}`, which is the Pi, alone through. The admin
+page's Disable Login signs everyone in as account 1, so `smoke.sh` fails it
+on.
+
+**What a naive change would break.** Auto-creation gives anyone Authentik
+admits an account of their own. `email_verified` off links the shared
+account to an address no one vouched for. A release before 5.8.2 takes a
+posted password. Keying on `sub` splits the couple into two accounts.
+
+### No linkding account has a usable password (2026-10-09)
+
+linkding makes no superuser from `.env`, and runs with
+`LD_DISABLE_LOGIN_FORM=True` and `LD_ENABLE_AUTH_PROXY=False`.
+
+**Why.** `LD_DISABLE_LOGIN_FORM` only hides the form
+(`bookmarks/views/auth.py`): a direct `POST /login/` with a self-chosen CSRF
+cookie signed a password superuser in. Accounts linkding makes through
+OpenID have unusable passwords, so the control is that no account has one.
+`validate.sh` refuses `LD_SUPERUSER_NAME` and `LD_SUPERUSER_PASSWORD`, and
+`smoke.sh` counts accounts with a usable password, as uWSGI's own account,
+and fails any. linkding finds an existing account by e-mail address alone,
+which no setting changes, so the binding to `personal` is what keeps out a
+household account that typed a partner's address.
+
+**What a naive change would break.** A superuser from `.env`, or one made
+with `createsuperuser`, signs in by a posted form round Authentik and its
+second factor.
+
+### The gateway's local log keeps Wallos's ID token at sign-out, accepted (2026-11-30)
+
+At sign-out Wallos hands Authentik the partner's ID token as `id_token_hint`
+in the end-session URL, on the gateway's `authentik` router. That router's
+local access log keeps it, and the copy shipped off the Pi blanks it.
+
+**Why.** CrowdSec reads that router's log for the sign-in page, so the
+router keeps its log. The token signs no one in, to Wallos or anywhere. It
+carries the partner's name, address and groups. The local log is root's on
+the Pi, which holds Authentik's database with the same. Leaving the claims
+out of Wallos's ID token would want Wallos to read them from userinfo, which
+has not been tried.
+
+**What a naive change would break.** Turning off the `authentik` router's
+log blinds CrowdSec to the sign-in page.
+
+## The apps
+
+### Ghostfolio under `init`, with a minute to stop (2026-10-10)
+
+Ghostfolio runs with `init: true` and `stop_grace_period: 1m`, as upstream's
+own Compose file runs it.
+
+**Why.** tini as PID 1 reaps whatever the entrypoint's npx leaves and hands
+the stop signal on. Ghostfolio stops on `SIGTERM` itself, letting open
+requests and the queue's running jobs finish (`main.ts`), and a minute is
+what upstream asks for that. Its database is migrated forward by Prisma at
+each new release, so a move reads every release's notes and the diff between
+the two tags first.
+
+**What a naive change would break.** Dropping `stop_grace_period` cuts a
+running job at Podman's ten seconds. A pin moved back meets a database
+Prisma migrated forward, and the archive from before the move is the way
+back (docs/05-operations.md).
+
+### Ghostfolio's MCP server off, and its other experimental features left off (2026-11-13)
+
+`ENABLE_FEATURE_MCP` and `ENABLE_FEATURE_MCP_OAUTH` are written down as
+false, and `validate.sh` holds them. `ENABLE_FEATURE_SECURITY_HEADERS` and
+`REDIS_TLS` are left unset, which is off. Ghostfolio's healthcheck asks
+`/api/v1/health`, not `/api/v1/health/liveness`.
+
+**Why.** Both MCP flags are off by default, but upstream means to turn MCP
+on once it leaves experimental (`configuration.service.ts`). On, `/mcp`
+takes an access a member grants, of type `MCP`, as a bearer key to that
+member's portfolio for as long as the access stands
+(`mcp-authorization.middleware.ts`), and its OAuth flag serves discovery
+documents naming Ghostfolio as an authorisation server of its own
+(`oauth-metadata.controller.ts`). The gateway's chain sets the security
+headers. With subscriptions off, *Ghostfolio AI*'s import of a file into
+activities is refused, 403, and nothing is sent to OpenRouter.
+`/api/v1/health` answers 200 only while the database and the cache answer,
+where the liveness path answers without the database.
+
+**What a naive change would break.** A release that turns MCP on by default
+would open a lasting key to a portfolio that never meets Authentik. A
+healthcheck on the liveness path reads healthy with the database gone.
+
+### Wallos rebuilt here without jsDelivr (2026-11-03)
+
+`personal-wallos` is built from `tools/wallos` over upstream's
+`docker.io/bellamy/wallos` at the same tag, its logo search asking GitHub.
+
+**Why.** Upstream's logo search fetches the indexes of selfh.st's icons and
+of dashboard-icons from jsDelivr, gives each result's picture as a jsDelivr
+address for the searching browser to show, and fetches the one chosen from
+there (`endpoints/logos/icon_search.php`). Nothing else of Wallos names
+jsDelivr. The image is upstream's with both collections asked of GitHub's
+raw host, each from its main branch, the same files jsDelivr serves. It also
+takes jsDelivr out of the hosts `includes/http_client.php` lets past
+Wallos's own address checks while a proxy is set. It fetches nothing to
+build. Wallos's logo and payment searches, which fetch from a third party on
+the caller's behalf, answer 401 to anyone signed out, over HTTPS alone and
+three redirects at most.
+
+**What a naive change would break.** Pulling upstream's image again sends
+both the server and the couple's browsers to jsDelivr at each search.
+`validate.sh` holds the tag to the Dockerfile's, `pull_policy` to never, the
+context to `tools/wallos` and the Dockerfile to no `ADD`.
+
+### Monica, unmaintained, with an exit plan (2026-10-09)
+
+Monica 4.x runs under the profile `people`, which `.env.example` ships on,
+with its known holes closed here. `check-tags.sh` holds it at 4.
+
+**Why.** The couple asked for a relationships app: birthdays and reminders,
+gifts, debts, "stay in touch", one account two people share. Monica 4.1.2
+does all of it, and its couple model was run: an invitation joins the second
+partner to the first's account. It is also abandoned. 4.x's last commit is
+2024-05-04, and the 5.0 rewrite never left beta, whose social login creates
+users with sign-up off. On 2026-08-05 its maintainers announced a rebuild
+from scratch, due before the end of 2026, and refused changes meanwhile. The
+awesome-selfhosted list dropped it on 2026-08-30. It runs Laravel 9.52.16
+(out of security support) and PHP 8.2 (out of it on 2026-12-31).
+
+It is taken because it sits behind forward auth bound to the couple, with
+its holes closed. `APP_FORCE_URL=true` stops CVE-2026-26747's poisoned reset
+links, and `register_argc_argv = Off` in `zz-hardening.ini` closes
+CVE-2024-52301. Its uploads hold no PHP and no `.htaccess`.
+`CHECK_VERSION=false` stops its daily ping of the instance's contact count,
+and sign-up closes after the first account. The exit: its data leaves as
+vCard and as an SQL export of the account, and Bonds and Meerkat CRM each
+import from a Monica instance's API.
+
+Re-evaluate when the rebuild ships, and no later than PHP 8.2's end. Whether
+Monica stays is the operator's decision, which README.md and
+docs/02-install.md put to them. Hub's `5.0-apache` is the abandoned beta, so
+`check-tags.sh` holds Monica at 4. Its tag's digest moves when upstream
+rebuilds the image, and each new digest is read for what changed before it
+is taken.
+
+**What a naive change would break.** Moving to `5.0` installs the beta with
+the sign-up bypass. `APP_FORCE_URL` off lets a request's Host write the
+reset link. Dropping `zz-hardening.ini` reopens CVE-2024-52301, the image
+loading no php.ini of its own.
+
+### Monica runs as its image's www-data, read-only, with `php artisan schedule:work` (2026-10-09)
+
+Monica runs as 33:33, its image's www-data, on a read-only root with four
+tmpfs mounts, and `CONFIG_ROOT/monica/app/public` is bound read-only where
+the image's `storage:link` symlink would point. Its scheduler runs `php
+artisan schedule:work`.
+
+**Why.** Its entrypoint chowns `storage` to www-data under `set -e`, which
+fails as any other account, so `PUID` cannot be used. As 33 it needs no
+capability, and Apache binds 80 because the estate's Podman settings open
+every port to an unprivileged process in a container
+(`ip_unprivileged_port_start`, the estate's docs/podman.md). Upstream's
+`cron.sh` runs busybox crond, which as 33 cannot set its groups and never
+runs a job, so no reminder would go. The scheduler skips the entrypoint, so
+it starts only once the web container is healthy, and its healthcheck reads
+that the hourly `send:reminders` ran within 65 minutes.
+
+**What a naive change would break.** Giving Monica `PUID` stops it at its
+first start. crond as 33 sends no reminder and reports nothing.
+
+### Monica's mail on 465 by default, with 587 noted (2026-10-09)
+
+`.env.example` ships Monica's mail on 465 with `ssl`, and its mailer as
+`log`, so nothing is sent until the operator sets one (docs/02-install.md,
+section 4). `validate.sh` notes 587.
+
+**Why.** Monica's mailer, Laravel 9.52's over Symfony Mailer, encrypts by
+the port whatever `MONICA_MAIL_ENCRYPTION` says. On 465 it speaks TLS from
+the first byte and verifies the server's certificate. On 587 it uses
+STARTTLS only where the server offers it, and sends AUTH after it either
+way, with no setting to require it (`EsmtpTransport`). A server offering
+AUTH and no STARTTLS on 587 received the mail account's user name and
+password, and the mail, in clear. So whoever can strip STARTTLS on the path
+holds the household's sending account. 587 stays allowed for a provider with
+no 465.
+
+**What a naive change would break.** Shipping 587 first sends the mail
+account's password in clear wherever STARTTLS is missing or stripped, and
+with it the household's address to send as.
+
+### Monica checks no new password against Have I Been Pwned (2026-11-20)
+
+`APP_PASSWORD_RULES` is Monica's default without `uncompromised`, and
+`validate.sh` holds the value.
+
+**Why.** Laravel's `uncompromised` rule sends the first five characters of a
+new password's SHA-1 to `api.pwnedpasswords.com`, and passes the password
+when no answer comes, reporting the failure as an error
+(`NotPwnedVerifier`). Monica applies it to a registration, an invitation's
+acceptance, a reset and a change of password (`PasswordRules::defaults`).
+Its two addresses reach DNS and SMTP submission alone, so here the rule
+checked nothing and held each of those up by Laravel's connect timeout: the
+first registration took 10.9 seconds, with an error and its trace in the
+log, and 0.9 seconds without the rule. Its other rules, mixed case, letters,
+numbers and symbols over at least 8 characters, are the image's defaults,
+kept.
+
+**What a naive change would break.** Restoring the default brings back the
+wait and the error with no check behind them. Admitting the lookup needs
+HTTPS out to a name behind Cloudflare, which an address-keyed firewall
+cannot hold to that one host, and sends a prefix of each password's hash out
+of the house.
+
+### Monica's health path is `/login`, and Wallos's `/health.php` (2026-10-09)
+
+Monica's healthcheck asks `/login`, and Wallos's asks `/health.php`.
+
+**Why.** Monica has no health endpoint, and its `/` redirects to
+registration at `APP_URL` until its first account exists. A Traefik health
+check that followed such a redirect took the server out of its route, which
+would leave the couple no way to make that account. `/login` is a plain form
+before and after. `/health.php` is Wallos's own image's healthcheck. The
+container port, 80 for both, is written in each healthcheck URL, so the
+gateway's parity reads the path.
+
+**What a naive change would break.** `/` as Monica's health path makes its
+first account unreachable through the gateway.
+
+### openGym, its server reaching nothing outside (2026-10-30)
+
+openGym (`gym`), the couple's workout and body-weight tracker at
+`gym.${DOMAIN}`, runs as its two images from GHCR, pinned by tag and digest.
+nginx publishes 8383 from `personal_ingress` and passes `/api/` to its
+server on `personal_gym`. The server publishes nothing, keeps every profile
+as JSON files in `CONFIG_ROOT/opengym` and is on `personal_gym` alone, so it
+reaches nothing outside the VM. Both run as `PUID:PGID` on read-only roots.
+
+**Why.** Passkeys need the server and the app on one origin, which the web
+container's nginx makes (`web/nginx.conf.template`). The server needs
+nothing outside but Web Push, which would carry the rest timer's end and the
+workout-day reminder to each browser's push service. The workouts were kept
+off the internet instead: each push fails where it is made and is logged,
+and only a 404, 410 or 403 from a push service drops a subscription, so none
+is dropped. The Hevy import and the update check run in the browser
+(`frontend/src/lib/import-hevy.js`, the web image's
+Content-Security-Policy). Each file is written to a temporary name, flushed
+and renamed (`api/durable.js`), so the backup's tar reads it whole. The
+server's image is root's only so the Coach's jobs can drop to an account of
+their own (`api/coach/adapters/spawn.js`), and nginx-unprivileged writes
+only `/tmp` and the configuration its entrypoint renders into `conf.d`, each
+a tmpfs.
+
+**What a naive change would break.** On `personal_direct`, the reminders and
+the rest timer's alert would arrive, and a taken-over server could send both
+profiles' workouts anywhere public. Beside another app, or publishing its
+port, the server answers more than its nginx, which overwrites the address
+its throttle and activity log read.
+
+### openGym's sign-up is closed once both profiles exist (2026-10-27)
+
+`INVITE_ONLY` comes from `OPENGYM_INVITE_ONLY`, shipped 0 and set to 1 by
+hand, and `make smoke` fails while it is 0. `FIRST_USER_ADMIN` is never set,
+and `ADMIN_UIDS` comes from `OPENGYM_ADMIN_UIDS`, empty by default.
+
+**Why.** openGym has no OpenID sign-in, and with `INVITE_ONLY` on even the
+first profile needs an invite code, which only an admin makes
+(`api/server.js`, `POST /api/register/*`), so it cannot ship on. While it is
+off, whoever reaches the route may make a profile: behind forward auth bound
+to `personal`, that is the couple and anything on the Pi. With
+`FIRST_USER_ADMIN` off, the first profile is no admin, so a profile made by
+anyone else sees only itself. An admin sees every profile's workouts, makes
+invite codes and disables accounts, so the couple name one only when they
+need it (docs/05-operations.md).
+
+**What a naive change would break.** Shipping it on deadlocks the first
+profile. `FIRST_USER_ADMIN` hands the other partner's workouts to whoever
+registered first. Leaving sign-up open lets a profile be made by anything
+that reaches the route.
+
+### openGym signs in by passkey alone, bound to `gym.${DOMAIN}` (2026-10-27)
+
+openGym's passkeys are bound to `gym.${DOMAIN}` (`RP_ID` and `ORIGIN`). It
+has no password sign-in (`PASSWORD_LOGIN` never set), no guest mode
+(`ALLOW_GUEST=0`) and its AI Coach off for good (`COACH_DISABLED=1`).
+
+**Why.** A passkey is bound to its relying party's name and made only over
+HTTPS, which the gateway's route gives. A password would add a second way
+in, its throttle counting every client as the Pi. A guest's workouts stay in
+one browser, out of the backup's reach. The Coach would send workouts to a
+model's provider, and the switch outranks the admin dashboard's
+(`api/coach/config.js`). `validate.sh` pins each, and fails `PASSWORD_LOGIN`
+or `FIRST_USER_ADMIN` set.
+
+**What a naive change would break.** A wrong `RP_ID` or `ORIGIN` fails every
+passkey ceremony. Any of the others reopens what it closes.
+
+### openGym's tokens, MCP, trainers and admin data view off (2026-11-16)
+
+`API_TOKENS`, `MCP`, `TRAINERS` and `ADMIN_DATA_VIEW` are set to 0, and
+`validate.sh` holds each. `INTEGRATIONS` names nothing, so the server's
+webhooks are off (`api/integrations/index.js`).
+
+**Why.** Scoped API tokens are on unless turned off: each is a bearer key to
+a member's workouts that outlives the session and the passkey that made it,
+and nothing here needs one. `MCP` would serve OAuth sign-in and discovery
+for an AI assistant's connector, and `TRAINERS` would let trainer and gym
+accounts read and change what a member shares. `ADMIN_DATA_VIEW` would show
+an admin every profile's workouts and body weight (`api/server.js`). The
+watch relay pairs a watch through the server by a code
+(`api/watch-relay.js`), which the gateway's forward auth keeps from every
+client without an Authentik session, so it cannot work here and opens
+nothing.
+
+**What a naive change would break.** Tokens left on hand out keys that
+survive a lost passkey. An admin data view on shows one partner the other's
+body weight.
+
+### Ten apps considered and left out (2026-10-09)
+
+Mealie, Vaultwarden, Paperless-ngx, Radicale, Spliit, Immich, a notes app,
+Grocy, Homebox and Firefly III were left out, weighed from their
+documentation and not run.
+
+- **Vaultwarden.** Every Bitwarden client, extension and app calls its API
+  directly and cannot pass forward auth. It would need a route without
+  Authentik and its own login facing every LAN device, the most exposed app
+  on the VM. It belongs somewhere of its own if wanted.
+- **Paperless-ngx.** Redis, Postgres and OCR take some 0.6 to 1 GB of memory
+  on a 3 GiB VM, and forward auth refuses its mobile apps.
+- **Mealie, Grocy and Homebox.** Their audience is the household, not the
+  couple, so they belong behind `chain-household` on apps/ if anywhere.
+  Mealie's seeded administrator also keeps a password sign-in that
+  `ALLOW_PASSWORD_LOGIN=false` does not close.
+- **Radicale.** DAV clients cannot pass forward auth, so it needs a route
+  without Authentik, and it has no OpenID. Monica already serves its
+  contacts over CardDAV and CalDAV, behind forward auth.
+- **Spliit.** It has no accounts at all, so forward auth would be its only
+  gate, and every shared purchase would be entered twice, beside Actual. It
+  remains the ledger's alternative for a partner who will not use Actual
+  (docs/06-household.md, section 10).
+- **Immich.** Its documented minimum is 6 GB of memory and two cores, for
+  its server, its machine learning and its Postgres with vector search. A
+  photo library wants the HDD this VM has none of, and its phone app, which
+  does the uploading, is an API client forward auth refuses.
+- **A notes app.** None was asked for, and Monica keeps the couple's journal
+  and notes on each person. Joplin's and Trilium's apps sync through APIs
+  forward auth refuses. Memos, used in a browser, would fit behind it if one
+  is wanted.
+- **Firefly III.** It is a second ledger beside Actual, every transaction
+  entered in both, and it signs in by its own password or by a `REMOTE_USER`
+  header it takes on trust, which this stack never accepts.
+
+**What a naive change would break.** Adding one without its own route
+decision either breaks its clients behind forward auth or opens a login page
+to the whole LAN.
+
+## The household ledger
+
+### Two private budgets, an IOU account in each, three rules and a mirror (2026-10-09)
+
+Each partner keeps a budget of their own in Actual, with an account `IOU
+<partner>`. Rule S splits a purchase in a `Shared` category by
+`HOUSEHOLD_SPLIT`, its far leg a transfer into the IOU account. Rule G sends
+a `#theirs` purchase across whole. Rule T turns a bank transfer between the
+partners into a settlement. The household job copies each partner's shares
+into the other's IOU account, negated, and checks that the two accounts sum
+to zero (docs/06-household.md, section 1).
+
+**Why.** Each partner keeps their spending private and their budget their
+own, and neither types the other's purchases. A pooled budget gives up the
+privacy, and the same budgets without code mean typing every share twice.
+Spliit and SplitPro mean entering each shared purchase a second time in
+another app, and SplitPro's bank import is Plaid, which has no Australian
+bank. IHateMoney is in maintenance mode, behind a shared password. No
+existing project mirrors Actual to Actual (GitHub searched on 2026-10-09).
+docs/06-household.md, section 10, keeps the alternatives, and each can
+replace the mirror later without losing anything.
+
+**What a naive change would break.** A pooled budget shows each partner the
+other's personal spending. Dropping the mirror without a habit to replace it
+leaves each IOU account one-sided.
+
+### The mirror's own guards (2026-10-09)
+
+The mirror writes only sections whose import ID starts `mirror:`, in the IOU
+account, on or after `HOUSEHOLD_SINCE`, through the awaited
+`transactions-batch-update`. Elsewhere it writes only split lines' import
+IDs and the splits the next section describes (AGENTS.md section 3,
+invariant 17). Copies are found again by the share's leg ID alone, and filed
+in the receiving budget's `Shared` category of the share's category name
+before any other of that name. A settlement one side holds and the other has
+not matched is pending for 14 days, matched at the opposite amount within 7,
+judged until 21 days old and read from 28 days back. Converge recognises the
+rules by what they do.
+
+**Why.** The batch the interface uses is awaited, where the API's
+`updateTransaction` on a split's lines lost the transfer until 26.11.0 and
+answered before its write until 26.12.0 (actualbudget/actual#9104). The
+batch runs no rules on a copy and never merges one into a hand-typed
+section, as `importTransactions` would. Encrypting a budget or resetting its
+sync changes its sync ID, which would otherwise duplicate every copy. Actual
+keeps a category's name unique only within its group, and a share comes from
+the payer's `Shared` group, so its copy belongs in the receiver's.
+
+Each partner imports their own statement at their own pace, so a strict zero
+would fail every fifteen minutes between the two imports, and any difference
+no settlement explains still fails at once. The two banks may date one
+transfer up to a week apart, so settlements are read a week further back
+than any is judged. Read from the first day judged alone, a transfer dated
+two days apart lost its older side first and failed as unmatched with both
+accounts at 0. One never matched and older than 21 days is left to the
+balances, where it still fails as a difference. Rule T also tests the
+account, so a section in the IOU account cannot become a transfer to itself.
+
+Actual's rules carry no name, so S, G and T are known by their conditions
+and actions, and converge refuses to create S or G beside another rule that
+splits into a transfer (docs/06-household.md, pitfall P1). A T changed past
+recognising, a condition deleted or its stage moved, is not taken for T,
+since a household's own second settlement rule looks the same and would be
+rewritten. It is named instead, as a note beside T or as a failure with
+none, where a T made beside it would leave the changed one making every
+transaction on those accounts a settlement. Each of these guards made the
+harness fail when broken on purpose (docs/records.md).
+
+**What a naive change would break.** Writing through `updateTransaction`
+corrupts splits. Keying copies by sync ID duplicates every one at the next
+encryption. A flat map of names files a copy in whichever group sorts last.
+A strict zero alerts between every two imports. A read window no wider than
+the judged one fails a settlement the two banks dated apart. Matching rules
+by ID loses them at the next restore of either budget. A second T beside a
+changed one hides it.
+
+### Each mirror run first splits the shared purchases the rules never saw (2026-10-10)
+
+Before it reads the shares, each run splits, as rule S or G would, every
+whole purchase on `HOUSEHOLD_<X>_ACCOUNTS`, dated on or after
+`HOUSEHOLD_SINCE`, that is in a `Shared` category without `#theirs` (S) or
+carries the tag `#theirs` in any case, matched as rule G's `hasTags` matches
+it (G). It never touches a split, a split's line, a transfer, a starting
+balance, a zero amount or a section in the IOU account (`split.js`).
+
+**Why.** Actual runs rules only on a transaction being created or imported.
+The web interface asks for `rules-run` only for a section with a temporary
+ID, the phone's editor the same, and the engine's `batchUpdateTransactions`
+runs none. An Australian bank's OFX or CSV arrives uncategorised, so a
+purchase categorised or tagged `#theirs` afterwards stayed whole, with no
+share and no copy, while the zero-sum check still agreed. The harness
+reproduced that before the fix.
+
+Line 1 is `Math.round(amount * share / 100)`, or 0 for `#theirs`, in the
+purchase's category. Line 2 is the rest, with the IOU account's transfer
+payee and the note `<partner>'s share`, at the sort orders 0 and -1 a rule's
+split carries. Each line has the import ID `<the purchase's import ID or
+ID>#1` or `#2` from the start (actualbudget/actual#4805). The purchase keeps
+its payee, as a split made in the interface does. It writes through the
+awaited `transactions-batch-update`, so Actual makes the transfer's other
+end. `--dry-run` writes nothing, counts the splits and adds their shares to
+the copies and the agreement check. `mirror` therefore needs
+`HOUSEHOLD_SPLIT` and `HOUSEHOLD_<X>_ACCOUNTS` as well (`NEEDS` in
+`config.js`), and fails naming a listed account or a `Shared` group it
+cannot find.
+
+**What a naive change would break.** Reverted, nothing categorised or tagged
+after its import is shared, which with Australian statements is most of it,
+and nothing alerts: the two IOU accounts still agree over the missing
+shares.
+
+### The mirror's open ends stay as docs/06-household.md gives them (2026-11-30)
+
+The payees the mirror makes in the partner's budget are left in place. Its
+14 and 7 days stay constants beside the code that uses them (`GRACE_DAYS`
+and `MATCH_DAYS` in `mirror.js`).
+
+**Why.** A payee it made may still name a transaction the partner kept. A
+setting would be one more value to keep right. The cut-over agreement, the
+lock's exit 75, the payee kept on a split and Run Rules as the manual split
+are documented in docs/06-household.md.
+
+**What a naive change would break.** Removing the payees it made can strip
+them from transactions the partner kept.
+
+### `actual-bot` is made by `make household`, its name kept in Authentik by a deactivated account (2026-12-01)
+
+`scripts/household.sh` writes the job's account, `actual-bot`, into Actual's
+account database as the OpenID sign-in would: an enabled ordinary user and a
+session that never expires, whose token it generates into `.env`. It does so
+only once Actual has its owner. The gateway's `access.yaml` holds the name
+`actual-bot` by a deactivated Authentik account.
+
+**Why.** Actual checks a token against its own `sessions` and `users` alone
+(`validate-user.ts`), so no sign-in is needed, and nobody keeps a password
+and a second factor for a sign-in made once. The first named user to sign in
+becomes Actual's owner (`accounts/openid.ts`), and a bot made first would
+take that from the household. The stack's account writes the database it
+owns, and root writes `.env` alone. Actual signs in whoever Authentik names
+`actual-bot` as the job, and the invitation flow refuses a username already
+held (`stages/prompt/stage.py`). A token `.env` already holds is kept while
+it is the bot's. The job's access is taken away by disabling the bot in
+Actual's User Directory, which `make household` reports and never undoes.
+
+**What a naive change would break.** Without the kept name, a guest may
+enrol as `actual-bot` and, once in `personal`, open both budgets as the job.
+A bot made before the owner's first sign-in takes Actual's ownership.
+
+### A budget the job makes is handed to its partner in SQL (2026-12-01)
+
+The job makes a budget as Actual's interface does (`create-budget`, then
+`upload-budget`), and `scripts/household.sh`, as the run ends, writes the
+budget's owner and the job's access in one transaction, what
+`updateFileOwner` and `addUserAccess` write. The joint budget is opened to
+the other partner the same way. A budget is made only for a partner whose
+account `HOUSEHOLD_<X>_USER` names and who has signed in.
+
+**Why.** Actual's routes count a file's owner as having access
+(`countUserAccess`), so the job can neither add its own access to a file it
+owns (400, `user-already-have-access`) nor keep any after a transfer of
+ownership.
+
+**What a naive change would break.** Through Actual's routes alone, the job
+loses its access at the handover. Kept by the job, a partner's own budget is
+not theirs to share or to take the job's access from.
+
+### Up's feed: settled transactions alone, each once, in two containers (2026-10-27)
+
+`up-fetch` on `personal_direct` reads each partner's Up transactions with
+their personal access token and writes them to files, and the job on
+`personal_apps` imports them. Only settled transactions are imported, each
+once, dated by the day paid in `TZ`, with Up's categories as tags
+(`HOUSEHOLD_UP_TAGS`), never as the household's categories
+(docs/06-household.md, section 11).
+
+**Why.** Up's token gives each partner their own transactions with no
+download, which no other Australian bank offers a household. The fetch needs
+the internet and the Up tokens, and the job needs Actual and its token.
+Neither needs the other's, so each runs with half and they meet in files the
+job reads as strictly as `up-fetch` reads Up (AGENTS.md section 3, invariant
+18). Actual's import keeps a matched section's amount and date
+(`reconcileTransactions`), so a hold would keep its first amount after
+settling at another, and a shared purchase's lines would no longer add up
+(pitfall P3).
+
+Meeting a section already there, the import fills in what the section lacks,
+and a split purchase always lacks a category. So a section whose Up ID the
+account holds, deleted or not, is never imported again, read with `splits:
+'all'` since ActualQL's default leaves a split's parent out. Each side of a
+transfer between fed accounts carries the other's transfer payee, so the
+first makes the second and Actual's import matches it. Split lines are
+stamped before each import (pitfall P5). A fetch that fails fails the run,
+and the import and the mirror go on with what earlier fetches brought. Up
+out of reach is a note for two hours. Up calls its API beta, so every field
+the feed uses is checked, and a change fails the run naming the field's
+path. Mapped to budget categories, Up's would choose `Shared` ones too, and
+with them the splits.
+
+**What a naive change would break.** Importing held transactions leaves a
+hold's amount after it settles and breaks a shared purchase's split.
+`up-fetch` given Actual's token, network or the budgets' directory puts both
+budgets one hop from the internet. Re-importing what is there rewrites every
+split purchase every 15 minutes and refills what the household emptied.
+Dropping the stamps lets a new purchase vanish into a split's line.
+
+### 2Up: a joint budget of its own, fed once (2026-12-01)
+
+A 2Up account is fed into a budget of its own, owned by one partner and open
+to the other and the job (docs/06-household.md, section 12).
+
+**Why.** A joint account is neither partner's. Fed into both budgets its
+purchases count twice, and fed into one, the other's contributions vanish
+into it. A budget of its own holds each purchase once, who made it in its
+notes, and each partner's money moved in as income under their name in
+`Contributions`. In each partner's own budget the money they moved in is
+spending, in `Joint`'s category, as docs/06-household.md, section 4, asks of
+a joint account kept by hand. It takes no part in the IOU ledger. It is read
+with either partner's token, A's first, so one revoked holds it up for
+nobody.
+
+**What a naive change would break.** Split into both budgets, each joint
+purchase would carry a ratio imposed on spending the two already share by
+what each puts in. Fed into one partner's budget, the joint account becomes
+theirs.
+
+### An account the feed fills starts where Up's balance did (2026-12-01)
+
+While an account holds nothing and a feed file reaches back to the cut-over,
+the job gives it a `Starting Balance` section the day before, Up's settled
+balance less what the feed brings since. An account with sections is its
+owner's to settle.
+
+**Why.** An account `make household` makes is empty, and one the feed fills
+from its cut-over would otherwise differ from Up by everything before it,
+which the balance check would name at every run.
+
+**What a naive change would break.** Each starting balance would be typed by
+hand. One worked out without a file that reaches the cut-over counts what
+the feed never read.
+
+### The household job runs as a one-off of its service alone, never starting Actual (2026-11-27)
+
+The job runs as `PUID`, on `personal_apps` alone, through `stack_run`
+(`tools/podman.sh`), which runs the one service. `household.sh` first checks
+that `personal-actual` is running and healthy, reading its state before its
+health, and fails naming the state.
+
+**Why.** Started with its dependencies, a run would start Actual or recreate
+it whenever `.env` changed. A timer would then restart the budget server
+every fifteen minutes. A stopped container keeps the last health it had,
+hence the state first. A session token is checked against Actual's own
+database alone, so the job needs neither Traefik nor Authentik, nor any way
+out of the VM.
+
+**What a naive change would break.** A run that starts or recreates Actual
+takes the budgets down under whoever is using them.
+
+### No end-to-end encryption on the two budgets by default (2026-10-09)
+
+The budgets are not end-to-end encrypted unless their owner turns it on.
+`HOUSEHOLD_A_E2E_PASSWORD` and `HOUSEHOLD_B_E2E_PASSWORD` are there for an
+owner who accepts the trade (docs/06-household.md, section 3).
+
+**Why.** The job downloads both budgets whole to copy shares between them,
+so with encryption on it needs each budget's password in `.env`, on this VM,
+which is most of what the encryption protects against here. Actual's owner,
+an administrator, can open every budget on the server either way. The disk,
+the encrypted archives and the binding to `personal` do that work instead.
+With encryption turned on, the job found the budget by name and moved its
+copies over.
+
+**What a naive change would break.** Encryption with the passwords in `.env`
+adds a key to steal beside the data it opens, and without them the mirror
+stops.
+
+### The household job's API is the server's exact version (2026-10-09)
+
+`@actual-app/api` is pinned in `package.json` and `package-lock.json` at the
+server's version, and the image is tagged `personal-household:<server
+version>`, built here from Node 26 on Alpine. `check-tags.sh` checks the
+lockstep and holds Node at 26.
+
+**Why.** The API runs Actual's budget engine itself, and one release apart
+it can refuse the server's migrations or its sync messages. The lock file
+pins every package beneath it with its integrity hash, and `npm ci` installs
+exactly that. A package beneath the API moves only within the range the
+package above it declares, as `npm update` moves it, and only once the
+harness passes.
+
+`better-sqlite3` 13 carries its prebuilt binary for musl in its own package,
+so the image carries no compiler. `tools/household/.npmrc` runs no package's
+install script, since npm would otherwise run node-gyp over its
+`binding.gyp`, which needs a Python the image lacks. Node 26 is an LTS line,
+and the API and `better-sqlite3` ask for 22 or later. An odd Node line is
+never taken. `setup.sh`'s stack step builds the image every run, since the
+tag names the server and not the job's code. A cached build that nothing
+changed takes seconds.
+
+**What a naive change would break.** A server pin moved alone leaves the job
+one release apart. An image built only when missing runs code older than the
+checkout. Without `.npmrc` the build fails on the VM. A pin moved back meets
+the job's copies of the budgets migrated by the newer release, which the
+older API refuses until they are removed, and from 26.12.0 an older server
+refuses the server's own database too, until its migrations are undone
+(docs/06-household.md, section 9).
+
+### Actual's API keys left on, the job kept on its session (2026-12-02)
+
+Actual's API keys, new at 26.12.0, are left as Actual ships them, and the
+household job stays on its session token.
+
+**Why.** Each user can make a key under **Security** in Actual's settings
+for budgets they can open, and a script holding it lists, downloads and
+syncs those budgets alone, reaching a bank only through a connection set up
+for them, which no budget here has. Actual stores its SHA-256 alone, drops
+it once its user can open none of its budgets or the login method switches,
+and refuses it while that user is disabled (`app-api-keys.ts`,
+`services/user-service.ts` and `validate-budget-session.ts`). A key is made
+only from a signed-in session, and every request from off the VM still
+crosses the Pi's forward auth, so it is no way round Authentik, and Actual
+has no setting that turns keys off. The job makes the budgets and hands them
+over, which a key cannot.
+
+**What a naive change would break.** The job moved onto a key could not make
+or hand over a budget, and a key kept beside its token is a second secret to
+the same budgets.
+
+### The household job lets pass the sync messages it does not know (2026-11-30)
+
+The job silences the warning the API prints for a sync message it does not
+know.
+
+**Why.** Actual defers a message for a table or column it does not know, so
+a newer client's change passes the job by, with a warning in the API's
+console. Only Actual's desktop app, newer than the server, could send one,
+and the couple use the web interface, served at the server's version.
+Unsilencing that console would print its every other line too.
+
+**What a naive change would break.** A desktop app newer than the server
+sends changes the job does not mirror, without a word.
+
+### The household harness bounds its server's start and always removes the server (2026-10-16)
+
+The harness aborts each request of its server's start after ten seconds by
+an ordinary timer, keeps the server's name before it waits for it, gives
+`api.shutdown` a minute and stops its servers in `after`. A handler for
+SIGINT and SIGTERM, set before `before` and kept until it is done, removes
+the server and the work directory and then ends the process by that signal.
+Errors writing to stdout and stderr are ignored.
+
+**Why.** One run was cancelled whole, node:test reporting that the event
+loop had drained with `before` pending, and its server was left running:
+`after` knew a server only once `startServer` returned, and a shutdown that
+never settled would have kept it from stopping one at all. What never
+settled was not found (docs/gaps.md, item 37). `AbortSignal.timeout` would
+not have helped, since its timer does not hold the loop open. node --test
+handles Ctrl-C and SIGTERM and its test files neither, so without the
+handler the file's process ended where it stood. The handler must be in
+place before `before`, which node:test starts while the file is still
+loading. It must not be `once`, because node --test answers the signal by
+sending the file SIGTERM, and it exits at once, so the file's next report to
+it fails on a closed pipe and, unheeded, ends the process before the handler
+runs.
+
+**What a naive change would break.** With `api.shutdown` unbounded again, a
+run that hangs or drains leaves its server running. `AbortSignal.timeout` in
+the timer's place lets the loop drain under the wait. The handler moved
+below `before` or without the stream handlers, and Ctrl-C leaves the server
+running now and then. Made `once`, and a SIGTERM to the run, as `timeout` or
+`kill` sends, leaves it.
+
+## Inbox Zero
+
+### Inbox Zero on this VM, under the profile `inbox` (2026-12-01)
+
+Inbox Zero runs on this VM under the profile `inbox`, behind forward auth
+bound to `personal`, and signs in through Google alone, which admits the
+addresses `INBOX_ZERO_ALLOWED_EMAILS` lists.
+
+**Why.** It reads, sorts and drafts the couple's mail, which belongs with
+the rest of what is theirs alone, not with the household's apps. Google's
+sign-in is also the consent that grants the mailbox, so an OpenID client in
+Authentik would be a second sign-in that grants nothing. Forward auth is
+Authentik's part, as for Monica and openGym. It is optional, as it needs a
+Google project and a model's key of the household's own.
+
+**What a naive change would break.** A profile on by default would fail
+`make validate` on every install without a Google project. An Authentik
+client in place of forward auth leaves the app's first visitor to Google
+alone.
+
+### Inbox Zero is an install of its own (2026-12-02)
+
+`make inbox` turns Inbox Zero on, asking for each value `.env` lacks, and
+`make inbox OFF=1` turns it off, keeping its database and its values.
+`setup.sh` generates its secrets, and `personal_dirs` names its directory,
+only while `inbox` is in `COMPOSE_PROFILES`.
+
+**Why.** It was asked for as an option, and an install that never runs it
+should make no keys for it. `make validate` judges the stack with every
+profile on, so what is off is still checked, but wants the values and the
+shared secrets only while it is on. `scripts/inbox.sh` asks on the terminal,
+a secret without echo, takes the Pub/Sub file `make inbox-google` writes,
+judges each value before `.env` holds it and writes it through the
+environment, never an argument. It adds the profile and reloads only once
+nothing lacks, and with no terminal it refuses and names what lacks. The
+gateway keeps the route and its Authentik application, as for Monica and
+openGym, and watches it only while `PERSONAL_PROFILES` names `inbox`.
+
+**What a naive change would break.** Generating its secrets at every install
+makes keys for an app the household may never run. Writing a value as an
+argument puts it in `/proc` for every local account. Taking the profile off
+by deleting its directory loses every mailbox's history.
+
+### Gmail's notifications pulled by the estate's relay, never pushed to a public webhook (2026-12-01)
+
+A Pub/Sub pull subscription holds Gmail's notifications, and
+`inbox-zero-relay` pulls them as a service account that may pull from that
+subscription and nothing else. It posts each to `/api/google/webhook` on
+`personal_inbox` with its verification token, and acknowledges it once
+taken. One refused stays and comes back, for seven days. The relay also
+makes the scheduled calls upstream's hosted service makes, with the cron
+secret: the scheduled actions every five minutes, each mailbox's watch every
+six hours and the two daily clean-ups.
+
+**Why.** Upstream has Pub/Sub push each notification to the webhook, which
+must then be reachable from the internet, and nothing here is public but
+WireGuard. Gmail ends a mailbox's watch after seven days unless it is
+renewed. Outlook is declined: Microsoft Graph's notifications must reach a
+public URL, and it offers no pull.
+
+**What a naive change would break.** A push subscription, a tunnel or an
+opened port puts the webhook, and the app behind it, on the internet.
+Without the relay, no new mail is ever processed, and each mailbox's watch
+lapses in a week.
+
+### Inbox Zero's image built here (2026-12-01)
+
+`personal-inbox-zero` is upstream's image with its pages' settings written
+in for the household's origin (`tools/inbox-zero/Dockerfile`). The VM builds
+it, in about a minute, once per release.
+
+**Why.** Upstream rewrites a placeholder for each `NEXT_PUBLIC_` setting at
+every start, in place, as root. Built here once, with `ORIGIN` from
+`DOMAIN`, the app runs as the stack's account on a read-only root and
+changes nothing in the image, and only the 2.8 MB of pages the rewrite
+touched form a layer of their own. The rewrite reaches the server's code as
+well as the pages', where the eleven settings sit as one object written into
+the server's chunks, so the container's environment changes none of them.
+Every one of the eleven is decided in the Dockerfile, the build fails on a
+twelfth it does not decide, as a new release's would be, and `make validate`
+fails a stack that sets one. A build argument naming the domain is never
+published from CI for the fixtures (`../tools/images.sh`).
+
+**What a naive change would break.** Upstream's image as it is needs a
+writable root, or a copy of its 205 MB of pages at every start, and root.
+Setting one of the eleven in the stack changes nothing and reads as though
+it did. A release with a new placeholder, built without reading what it
+switches, would ship it at upstream's default.
+
+### Inbox Zero's Redis through the estate's bridge to Valkey (2026-12-01)
+
+Inbox Zero reaches Valkey through the estate's bridge,
+`tools/inbox-zero/kv.mjs`, not upstream's `serverless-redis-http`.
+
+**Why.** Inbox Zero reaches Redis only through `@upstash/redis`, which
+speaks HTTP, and without it linking a mailbox fails at its lock. Upstream's
+Compose file puts hiett/serverless-redis-http in between, whose newest
+release, 0.0.10 of May 2024, runs Erlang/OTP 24, out of support. The bridge
+answers the same protocol in about 200 lines on the image's own Node and
+ioredis, refuses every request without its token, and refuses the commands
+that would stall the connection it shares or reach Valkey's administration.
+It was proven with the real client (docs/records.md).
+
+**What a naive change would break.** A second image pinned at an unsupported
+runtime. A bridge that passes `CONFIG`, `SUBSCRIBE` or `BLPOP` lets one
+request wedge or reconfigure every other.
+
+### Inbox Zero pinned at its newest numbered release (2026-12-01)
+
+Inbox Zero is pinned at 2.30.0, though upstream's `latest` has moved on.
+
+**Why.** Since 2.30.0, of 2026-05-18, upstream publishes images by commit
+and as `latest` alone, and `latest` of 2026-12-01 carries 334 migrations to
+2.30.0's 213. The estate pins releases (AGENTS.md section 6), and a commit's
+tag is no release. `make check-tags` reports 2.30.0 current while nothing
+numbered is newer (docs/gaps.md, item 44).
+
+**What a naive change would break.** Pinning `latest` moves the schema under
+the household at each pull. A commit's tag has no notes and nothing to say
+it was meant for anyone to run.
+
+### Inbox Zero's work queued in its own server, with no BullMQ worker (2026-12-01)
+
+`QUEUE_BACKEND` is unset, which is `internal`: the server posts each job to
+itself at `INTERNAL_API_URL`, 127.0.0.1, with its internal key.
+
+**Why.** The queues upstream's worker serves carry the digests, the
+summaries and the messaging channels' automations, none of which run here,
+so a worker and its Valkey would idle. Webhooks are processed in the server
+either way.
+
+**What a naive change would break.** `INTERNAL_API_URL` left to
+`NEXT_PUBLIC_BASE_URL` sends each job through the gateway, whose forward
+auth answers it. BullMQ needs a Redis the server reaches itself, and
+upstream's worker.
+
+### What Inbox Zero may do with the mail, chosen for the couple (2026-12-01)
+
+The rule action that posts mail to a webhook is off at build. Each new
+mailbox masks what looks like a credential or a card number before the model
+reads it (`SENSITIVE_DATA_POLICY_DEFAULT=REDACT`), which either partner may
+change. Digests are off. The model is a provider on the internet, one of
+five the stack wires. No telemetry service is set, and `make validate` fails
+one.
+
+**Why.** A rule, or the assistant persuaded by a mail it read, could
+otherwise send mail to any address on the internet. Only Resend's service
+sends digests. A model on the LAN is out of the firewall's reach.
+
+**What a naive change would break.** A webhook action on hands the assistant
+a way out for the mail it reads. A model on the LAN needs a firewall
+exception this VM does not make.
+
+### The Inbox Zero features the household does not use are off (2026-12-02)
+
+In the image, as build values, these are off: connectors to Notion and the
+like, meeting briefs, the bulk cleaner and the model settings, so the model
+is `.env`'s for both and nobody stores a key of their own. In the stack,
+which the server reads at run time, these are off: booking links, filing
+attachments to Drive, follow-up reminders, contacts, the external API, the
+upgrade prompts, the referral line in sent mail, single sign-on, the
+app-review demo and the model on the command line. The gateway refuses each
+one's routes (gateway/docs/decisions.md), and `make validate` holds the
+stack to the ten.
+
+**Why.** Each asks for an account, an app or a service nobody here made, or
+opens a door nothing uses. Each connector needs its provider's OAuth app,
+and meeting briefs need a scheduled call the relay does not make.
+
+**What a naive change would break.** Turning one on in the stack alone
+leaves its routes refused at the gateway, and one in the image's list needs
+a build, both by design: a feature comes back by a decision, not by a
+setting.
+
+### Inbox Zero serves only once every migration has applied (2026-12-01)
+
+The image's command runs the migrations and then the server, so a failure
+stops the container, and `make smoke` compares the migrations applied with
+those the image carries.
+
+**Why.** Upstream's start goes on to the server when the migrations fail,
+which would serve a schema older than its code.
+
+**What a naive change would break.** A server answering on a half-migrated
+database writes what the next release cannot read.
+
+## Nametag
+
+### Nametag on this VM, under the profile `circle` (2026-12-02)
+
+Nametag runs under the profile `circle`, shipped on, at `circle.${DOMAIN}`
+behind forward auth bound to `personal`, with its Postgres 18 beside it on
+`personal_circle`. Its image is upstream's, `ghcr.io/mattogodoy/nametag`, by
+tag and digest. It runs as the stack's account on a read-only root with no
+capability, `init` reaping what its entrypoint leaves. The entrypoint
+migrates the database and seeds the relationship types at each start. It
+sits on `personal_ingress` from a fixed address (`172.29.2.16`) for its
+sign-in and its mail, and on the internal `personal_circle` with its
+database alone.
+
+**Why.** It keeps the people in each partner's life, how they know one
+another, their groups, the dates worth remembering and a reminder before
+each, as Monica does, maintained where Monica is not. Whether it replaces
+Monica is the couple's to decide, and Monica stays on meanwhile. Redis is
+optional for a self-hosted install, holding its sign-in throttle's counters
+for more than one instance (`lib/redis.ts`), so none is run, and one
+instance keeps them in memory. Traefik on the Pi is its one proxy and
+replaces `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that header
+makes its sign-in throttle count each client, not the Pi
+(`lib/net/client-ip.ts`). Each account keeps its own people, so neither
+partner sees the other's.
+
+**What a naive change would break.** On `personal_direct`, a taken-over
+server would have the internet with both partners' people. Without the fixed
+address its sign-in and its mail fail at the firewall. Taking `people` out
+for it before the couple have moved what Monica holds loses that.
+
+### Nametag signs in through Authentik alone (2026-12-02)
+
+Nametag signs in by the gateway's OpenID client `nametag`, with
+`DISABLE_PASSWORD_LOGIN` and `DISABLE_REGISTRATION` true.
+
+**Why.** With OpenID configured and password sign-in off, no password
+provider is registered: `/api/auth/providers` lists `oidc` alone and a
+password posted through NextAuth's own sign-in is refused. The sign-in page
+hides its password form once its script reads
+`/api/auth/available-providers`. Its password sign-up, reset and
+verification refuse. Whatever registration's switch says, each partner's
+first sign-in makes their account, keyed on their address, or links an
+account that address already holds. It refuses a sign-in whose
+`email_verified` is not `true` (`handleOAuthSignIn` in `lib/auth.ts`), which
+the gateway's `Personal email` scope sends only for an address an
+administrator vouched for, and the client admits `personal` alone. Its
+sessions are its own, signed with `NAMETAG_AUTH_SECRET` and kept 30 days.
+Another value signs both partners out and loses nothing else.
+
+**What a naive change would break.** Password sign-in on makes Nametag's own
+form a way round Authentik and its second factor. A scope that sends `true`
+for every address hands an account to whoever enrols with it and is put in
+`personal`.
+
+### The gateway refuses Nametag's scheduled and service routes, and the VM makes the scheduled calls (2026-12-02)
+
+The gateway's `nametag-refused` router answers 418, ahead of Nametag's
+route, for its scheduled calls, its maintenance call, its billing, its
+native apps' sign-in and its password routes. `personal-circle.timer`, daily
+at 07:45 in `TZ`, makes two of the four scheduled calls inside the
+container: the reminders, and the purge of what has been in the trash for 30
+days (`scripts/circle.sh`).
+
+**Why.** `/api/cron/` and `/api/dev/clear-rate-limits` take `CRON_SECRET` as
+a bearer token alone, so through the Pi nothing but forward auth would stand
+before them. The timer runs Node's fetch inside the container against its
+own loopback, so the secret is read from the container's environment and
+reaches no command line. `carddav-sync` and `geocode` serve features that
+cannot work here (the next sections). The native apps' sign-in through a
+browser mints device sessions whose refresh tokens outlive the Authentik
+session that made them (`lib/native-auth`), and billing serves the hosted
+service alone. Next.js matches a path's case exactly, and the rule any case.
+The route keeps no access log, as Actual's and Ghostfolio's do not, since
+its paths name the people the couple knows.
+
+**What a naive change would break.** Through the Pi, a leaked cron secret
+would let anyone past forward auth send the reminders or empty the trash.
+The native sign-in admitted gives a phone a session that Authentik cannot
+end.
+
+### Nametag's mail optional, with STARTTLS required on 587 (2026-12-02)
+
+As with Monica, Nametag reaches DNS and SMTP submission on 465 and 587 from
+its fixed address alone, and `make validate` refuses another port or a
+private host. `SMTP_REQUIRE_TLS=true` makes its mailer refuse a server on
+587 that offers no STARTTLS (`lib/email.ts`). While `NAMETAG_MAIL_HOST` is
+empty nothing is sent, and each reminder waits for the first daily run after
+it is set.
+
+**Why.** Monica's mailer cannot require STARTTLS, but Nametag's can, so the
+mail password never goes in clear. `EMAIL_DOMAIN` only marks mail as set up:
+every mail is from `NAMETAG_MAIL_FROM_ADDRESS`.
+
+**What a naive change would break.** Turning `SMTP_REQUIRE_TLS` off on 587
+sends the mail password in clear to a server whose STARTTLS offer is
+stripped.
+
+### Nametag's geocoding off, every other outbound feature left to fail at the firewall (2026-12-02)
+
+`DISABLE_GEOCODING=true`. CardDAV, webhooks, ntfy, browser push and photos
+by URL stay in the app and fail where they are made.
+
+**Why.** Geocoding would send each address to OpenStreetMap's Nominatim,
+which the firewall drops, and the map would wait on it. The other features
+each ask a server a partner names, private addresses included in a
+self-hosted install (`lib/net/url-validation.ts`). CardDAV has no switch
+(`lib/features.ts`), and webhooks are open to every account
+(`lib/notifications/entitlements.ts`). The firewall holds Nametag to the
+Pi's 443, where every route but Authentik's asks for a session it does not
+hold, and to public 465 and 587, so none reaches the internet or the LAN.
+
+**What a naive change would break.** On `personal_direct` they would work,
+and a taken-over server, or a partner's mistyped server, would reach the
+internet with the couple's people.
+
+## Containers, secrets and backups
+
+### Each service's account, declared (2026-10-09)
+
+Every service runs as `PUID:PGID`, with no capability and a read-only root,
+but four. Monica and its scheduler run as 33:33 from the start. Wallos runs
+as root at start, renumbering www-data to `PUID:PGID`, with six
+capabilities: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID. linkding
+runs as root at start, its servers as 33, with five: CHOWN, DAC_OVERRIDE,
+KILL, SETGID and SETUID. `validate.sh` holds each `user:` and `cap_add` to
+these.
+
+**Why.** Every image that allows it runs as the stack's account, and the
+rest are named. Actual's image never switches account and writes only
+`/data`. Ghostfolio's runs as `node` and writes only `/tmp`. Postgres and
+MariaDB take `user:`, with their socket directories on tmpfs. Wallos's
+`startup.sh` must run as root: it renumbers www-data to `PUID` and `PGID`,
+chowns the web root and starts nginx, php-fpm and cron. So its files are
+`PUID`'s, and those six capabilities are what that needs. linkding's
+bootstrap chowns its data to www-data at every start and reads no `PUID`
+(`bootstrap.sh`), so its tree is 33's. The section on Monica's account above
+says why 33. Each running container's `/proc` showed these accounts and no
+other effective capability (docs/records.md).
+
+**What a naive change would break.** A `PUID` given to Monica or linkding
+locks the container out of its own state. Another capability is reach a
+compromised container has past itself.
+
+### Every service has a PID limit of 2048 (2026-11-16)
+
+Every service has a PID limit of 2048, its processes and threads together,
+from each stack file's `x-hardening`, and `validate.sh` fails one without a
+limit from 1 to 2048. Memory limits stay unset.
+
+**Why.** Podman's 2048 is a setting a host may change (`pids_limit`,
+containers.conf(5)), so without the stacks' own a fork bomb or a thread leak
+in one container could take every process the VM can start. The services sit
+far below it at rest (docs/records.md), and the most seen in the estate was
+FlareSolverr's 128 while it loaded a page. `personal-health.timer` names any
+container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. No service's
+memory peak is measured on the VM, and a limit under it would kill MariaDB
+or Postgres mid-write.
+
+**What a naive change would break.** Removing a limit hands one container
+the VM's whole process table. Lowering one under a service's peak fails its
+forks and threads: Apache refuses requests, Postgres connections. Raise one
+only with its peak measured on the VM, recorded in docs/records.md.
+
+### Secrets generated once, never over a database bound to them (2026-10-09)
+
+`setup.sh`'s `env` step generates each secret once, and refuses to generate
+a secret bound to a database over a directory that holds one, naming where
+the old value is: every archive's `env.age`.
+
+**Why.** `GHOSTFOLIO_DB_PASSWORD` and `GHOSTFOLIO_ACCESS_TOKEN_SALT` are
+bound to `CONFIG_ROOT/ghostfolio-db`, and `MONICA_APP_KEY`,
+`MONICA_DB_PASSWORD` and `MONICA_DB_ROOT_PASSWORD` to
+`CONFIG_ROOT/monica-db`: each database took the value when it was made, or
+encrypted second factors with it, and a new one would not open it. The step
+asks as root whether each directory holds anything. Ghostfolio's database
+password is hex, as it sits unescaped in `DATABASE_URL`. Monica's are
+required even with `people` off, as `tools/quadlet.py` reads every stack
+file.
+
+**What a naive change would break.** Generating over a database leaves it
+unopenable, and Monica's second factors unreadable.
+
+### MariaDB's root password is generated (2026-10-09)
+
+`MONICA_DB_ROOT_PASSWORD` is generated by `setup.sh`, read only at the
+database's first start, with root bound to `localhost`. Monica never signs
+in as root.
+
+**Why.** `MARIADB_RANDOM_ROOT_PASSWORD` prints `GENERATED ROOT PASSWORD:...`
+to the container's log, where anything that reads that log, the journal now,
+finds it.
+
+**What a naive change would break.** A random root password in the log is
+one more secret in a weaker place than `.env`.
+
+### Valkey's password through the environment, not its command line (2026-10-09)
+
+A shell given the password in its environment passes it to `valkey-server`,
+and `REDISCLI_AUTH` lets the healthcheck authenticate with nothing on its
+command line either. Valkey keeps no persistence (`--save ''` and
+`--appendonly no`).
+
+**Why.** Given as `--requirepass` on the command line the stack gives it,
+the password sat in the container's PID 1's command line, tini's, which any
+account on the host reads in its process list, and Valkey hides only its own
+arguments once it starts. It holds nothing that outlives a restart.
+
+**What a naive change would break.** Putting the password back in `command:`
+publishes it to every local account.
+
+### A shorter tag is counted only once its line has a release (2026-10-10)
+
+`check-tags.sh` counts a tag with fewer leading parts than the pin, such as
+`9.2-alpine` beside `9.2.1-alpine`, only once its line holds a release that
+long and no pre-release.
+
+**Why.** An alias can name a release candidate: `9.2-alpine` was once
+`9.2.0-rc1-alpine`, digest for digest, before 9.2 had a release. The same
+rule passes over Monica's `5.0-apache`, which is `5.0.0-beta.5-apache` by
+digest, so its hold at 4 stands for the first release in 5.
+
+**What a naive change would break.** Pinning the alias puts a release
+candidate under a tag that moves. A hold in `HELD` in its place would hide
+the release when it ships.
+
+### MariaDB held to its long-term line (2026-10-10)
+
+`check-tags.sh` holds MariaDB at 12.3, the long-term line, and the stack
+takes each of its releases and each rebuild of its tag's image.
+
+**Why.** 13 is a rolling release. A release in the line brings fixes to
+InnoDB's recovery and to corruption, and a rebuild under the same tag brings
+the base image's security updates, so each is taken once its data directory
+has run under it (docs/records.md).
+
+**What a naive change would break.** Left behind in the line, its known
+faults stay open. A drill image written into `restore.sh` by hand would fall
+behind the stack.
+
+### MariaDB's dump is read inside its container, and the drill loads it into a throwaway server (2026-10-09)
+
+`mariadb-dump --single-transaction --routines --events --triggers` runs
+inside the database's container with its password from `MYSQL_PWD`. The dump
+must end with `-- Dump completed`. The drill loads each dump into a
+throwaway server of the stack's pin, made for the purpose (no network,
+read-only, as 999, every capability dropped).
+
+**Why.** A dump in one transaction reads every table as InnoDB had them at
+its start and locks nothing against Monica. The password comes from the
+container's own environment into `MYSQL_PWD`, never onto a command line any
+local account can read. A dump cut short at a statement's end loads cleanly,
+hence the required last line. SQL is read to its end only by a server, so
+the drill fails a table the dump makes that did not come back, or one it
+fills that came back empty. A dump keeps the mode its writer's umask gave
+it, root's alone from a `sudo make backup` under 027 or 077, so the drill
+makes it readable first, inside its scratch directory, which is root's
+alone. The drill takes the Postgres and MariaDB images from the stacks'
+`image:` lines and fails unless each is pinned exactly once, so it cannot
+fall apart from the stack.
+
+**What a naive change would break.** A dump with `-p` on its command line
+shows the password in the host's process list. A drill pinned apart from the
+stack fails every week from the day the stack moves a major.
+
+### A restore puts every file's owner and mode back as recorded, never `chown -R` (2026-10-09)
+
+`config.tar` is made and unpacked with numeric owners, and `OWNERS` records
+each SQLite snapshot's owner and mode, which the restore places by
+descriptor, never through a link, refusing anything already there.
+`host-prep.sh` then puts each declared tree's top back.
+
+**Why.** Three accounts write `CONFIG_ROOT`: `PUID`, and 33 for linkding and
+Monica. A blanket chown to `PUID`, as the media VM's restore does, locks
+both out of their own state.
+
+**What a naive change would break.** Monica cannot write its storage, and
+linkding's uWSGI cannot read its database, after any restore.
+
+### A restore keeps the owners it recorded, on a host whose `PUID` differs too (2026-11-30)
+
+The archive records each file's owner and a restore puts it back, saying so
+where `PUID` differs.
+
+**Why.** Renumbering would guess which recorded owner was `PUID` and which
+an image's own account, Monica's `www-data` among them, and a wrong guess
+hands one service's files to another. `PUID` is fixed at install, so a
+rebuilt VM takes the same.
+
+**What a naive change would break.** Renumbering at restore gives a file to
+the wrong account wherever an image runs as its own.
+
+### Backups on the VM's own disk, an age recipient required, the copy off the VM the operator's to switch on (2026-10-09)
+
+Archives go to `BACKUP_DEST`, beside `CONFIG_ROOT`. `BACKUP_AGE_RECIPIENT`
+is required: `validate.sh` fails it empty or with a bad checksum, and
+`backup.sh` fails a night it cannot encrypt `.env`, after writing the
+archive with the variable names alone. `BACKUP_OFFBOX_REMOTE` empty is a
+decision, not a default: `validate.sh` notes it on every run, `host-prep.sh`
+notes that the archives share `CONFIG_ROOT`'s disk, and `smoke.sh` notes it
+daily without failing. The host's weekly dump takes this VM only to the
+host's own USB disk, never a NAS share or `local` (the gateway's
+docs/08-proxmox.md, section 12).
+
+**Why.** The VM has no second disk. Archives on its own disk undo a mistake
+made in an app and give the drill something to prove, and they die with that
+disk, which the copy off the VM survives. Each archive holds the household's
+finances, and `.env` holds the single sign-on secrets and the keys that open
+Monica's and Ghostfolio's data. A dump is the VM's disk unencrypted, the
+finances and `.env` in the clear, so it stays where the VM's disk already
+is, within the host's reach alone, and with a NAS the rebuild is the
+recovery (docs/01-proxmox.md, sections 3 and 4).
+
+**What a naive change would break.** An optional recipient leaves the
+finances and the sign-in secrets in the clear in every archive. A silent
+empty remote reads as a backup policy that survives the disk. A dump on a
+NAS share puts the finances unencrypted on another machine, which every
+archive was encrypted to avoid.
+
+### The copy off the VM is a unit of its own, encrypted whole, sent by a key the push proves cannot delete (2026-10-09)
+
+`personal-backup-push.service`, timed after the backup, encrypts each
+archive whole to `BACKUP_AGE_RECIPIENT` and sends it with `rclone copyto` to
+a named remote. Every run writes a probe of a new name beside the archives
+and tries to delete it for good, failing the unit if it can. The `.pushed`
+mark beside each archive says what went where, and the backup's prune
+removes it with its archive.
+
+**Why.** As its own unit, a failed upload never reads as a failed backup,
+never runs inside `backup.sh`'s cleanup and never stops the prune. The
+recipient's private half is not on the VM, so a compromised VM cannot read
+back what it sent. `copyto`, never `sync`, deletes nothing, and since root
+on a compromised VM reads the same `rclone.conf`, the probe proves the key
+cannot delete either. An inline connection string carries the key into
+rclone's command line and the journal, so `validate.sh` and the push refuse
+one. The push waits up to an hour for a running backup, holding the backup's
+lock only to see it free.
+
+**What a naive change would break.** A push inside `backup.sh` turns a
+network blip into a discarded backup. `sync` lets a wrong VM erase the
+copies. A key that can delete leaves them to whoever takes root here.
+
+### An unfinished restore is recorded, and the backup refuses while it stands (2026-10-09)
+
+`restore.sh` writes `/var/lib/selfhost-personal/restore-unfinished` just
+before it moves `CONFIG_ROOT` aside and removes it once the stack is back,
+and the backup refuses while it stands. A second attempt keeps the first's
+line. The restore refuses at once, changing nothing, while a one-off run of
+the household job holds a mount of the tree, and stops
+`personal-household.timer` for its length, keyed on its being enabled so a
+retry starts it again.
+
+**Why.** A restore that fails after the move leaves half a restore in its
+place, and the next night's archive of it would become the newest and, night
+by night, prune the good ones. The first attempt's line names the tree that
+holds the stack as it was before either. Every way out before the tree is
+moved, and the restore's end, start the timer again, since the tree it reads
+is then whole. Only half a restore leaves it stopped. A container still
+running after the stop also says that the rest of the stack was stopped, and
+that `make up` starts it.
+
+**What a naive change would break.** Without the marker, a failed restore
+becomes the newest archive and pushes the good ones out. Without the timer
+stopped, the mirror writes a budget the moment Actual returns, before the
+restore has finished.
+
+### `make purge` and `make reinstall` remove what the install made and install it again (2026-12-01)
+
+`make purge` and `make reinstall` work as the gateway's do, by
+`../tools/reinstall.sh`. A reinstall backs up first and drills the archive.
+`.env`, the backups, the keys beside the stack's environment, the firewall,
+the service account, its images and the packages stay.
+
+**Why.** Everything the install made comes back from `.env` and the
+checkout: the stack's units and environment, the schedule, its networks, its
+volumes and `CONFIG_ROOT`'s apps as on a first install. Only what the
+checkout cannot make again, or makes again at a cost, stays. The firewall
+keeps SSH reachable. A run stopped part way is recorded, and the next goes
+on only from the archive the first took.
+
+**What a naive change would break.** Removing the account, the images or the
+firewall is slow, and SSH could go with the firewall. A reinstall that
+backed up again after a failed one would archive what that one left.
+
+## Checks and schedules
+
+### `validate.sh` pins each app's sign-in settings, capabilities and accounts in tables of its own (2026-10-09)
+
+`validate.sh` keeps `PINS`, `CAP_ADD` and `RUNS_AS` among its invariants. It
+holds each service to one profile at most, with repository mounts read-only,
+no named volume and nothing mounted from outside `CONFIG_ROOT` and the
+repository.
+
+**Why.** Each section above that fixes a setting is a check, not a comment:
+a stack file changed without it fails. The gateway's monitor for a service
+waits for one profile. A named volume is never backed up. A repository file
+mounted writable is code root runs. A deliberate change to a pinned setting
+changes `validate.sh` in the same commit, and its section here.
+
+**What a naive change would break.** A setting relaxed in a stack file
+passes unnoticed until the app is reached round Authentik.
+
+### Checks that read another file's text stay, failing loudly when that text changes (2026-11-30)
+
+`validate.sh` reads `backup.sh`'s `EXCLUDES`, `package-lock.json`'s
+structure and the stacks' `image:` lines as the drill reads them, and
+`firewall.sh` finds the Pi's accept in nft's listing. Each fails, never
+passes, when the text it reads moves.
+
+**Why.** Reading them properly would want a shell parser, or nft's JSON, for
+no check more. A reformatting costs a fix in the check, made when it fails.
+
+**What a naive change would break.** Making a check skip what it cannot read
+turns a reformatting into a pass.
+
+### The household mirror's alerts wait for a second failure, then remind hourly (2026-10-09)
+
+`alert.sh` holds the first failure of `personal-household.service`, reports
+the second and then sends at most one reminder an hour. A success clears the
+count through the unit's `ExecStartPost=`. Every other unit runs daily or
+weekly and reports every failure.
+
+**Why.** The mirror runs every fifteen minutes, and one failure is most
+often Actual being recreated under it by `make update`.
+
+**What a naive change would break.** Every-failure alerts send nearly a
+hundred a day while the two IOU accounts disagree.
+
+### Timers away from the other VMs' (2026-10-09)
+
+The backup runs at 02:00, the copy off the VM at 03:50, the drill on Sundays
+at 04:10 and smoke at 05:00, each with up to twenty minutes' random delay,
+all in `TZ`. The backup's timer also fires at 03:00, and `--nightly` does
+nothing once the night's archive exists.
+
+**Why.** The VMs share the Proxmox host's SSD and the house's uplink. The
+apps VM's backup runs at about 02:40 and the media VM's at about 03:15, each
+with its own twenty minutes' delay. So this one, starting by 02:20, is clear
+of both. The push (03:50 to 04:10) starts once two others have started: the
+apps VM's own push (03:30 to 03:50), which shares the uplink, and the media
+VM's backup (03:15 to 03:35), which reads the same disk. It waits for this
+VM's backup if that is still running, and takes the newest archive finished,
+so its place in the night is for the neighbours, not a guard. On the night
+the clocks go forward, where `TZ` keeps daylight saving, 02:00 does not come
+and systemd skips it, so 03:00 takes the backup.
+
+**What a naive change would break.** Two nightly backups at once read the
+same disk twice over. Two pushes at once share one uplink. Without the
+second time, the night the clocks go forward has no backup.
+
+### `check-tags.sh` holds within a release line (2026-10-09)
+
+`check-tags.sh` holds Postgres at 18, MariaDB at 12.3, Node at 26 and Monica
+at 4, and checks the household lockstep.
+
+**Why.** A hold keeps a pin within its line rather than at its tag, so a
+patch within the line is still reported. Postgres's major is a `pg_upgrade`
+once there is data. MariaDB 12.3 is the long-term line and 13 a rolling one.
+The household job is built and tested on Node 26, an LTS line. Monica's 5.0
+is the abandoned beta.
+
+**What a naive change would break.** Holding whole images hides security
+patches within the line. No hold on Monica offers the abandoned beta as an
+update.
+
+### `check-tags.sh --json --min-age DAYS`, for the gateway's dashboard (2026-10-23)
+
+A timer on the Pi runs each repository's own `check-tags.sh --json --min-age
+3`, from a directory beside the gateway's, and the admin dashboard shows the
+merged result. `--min-age` counts a newer release only once it was published
+that many days before: Docker Hub's `tag_last_pushed` for the tag, else its
+`last_updated`, and on GHCR the OCI annotation
+`org.opencontainers.image.created` on the index or its linux/amd64 manifest,
+else that image config's `created`.
+
+**Why.** The dashboard should show an update only once it has been out a few
+days. The newer releases are dated newest first, ten at most, and the first
+old enough is the update. A pin whose newer releases are all younger is
+reported as waiting (not behind), with the newest and its age. One whose
+candidate has no date is reported as unverified, so an undated release never
+shows as an update. `--json` prints one document and nothing else on stdout:
+`repo`, `checked`, `min_age_days` and an entry per line of the report, in
+its order, with `name`, `ref`, `pin`, `status` (`update`, `waiting`,
+`current`, `held`, `rebuilt` or `unverified`), `candidate`, `published`,
+`major` and `note`. The household lockstep is an entry of its own, `current`
+or `unverified`, and the job's own image, built here, takes its status. It
+exits 0 whatever it found, and non-zero only for a usage error (2) or a
+crash. A hold still reports a newer release inside its line as `update` or
+`waiting`, and a `held` entry names the newest release beyond the line in
+its note, not as a candidate. With neither option the report and its exit
+status are as before.
+
+**What a naive change would break.** A release published an hour ago would
+show as one to take. A second document or a line of text on stdout breaks
+the Pi's merge. A non-zero exit for a pin behind reads there as the check
+failing.

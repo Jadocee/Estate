@@ -14,7 +14,7 @@
 # it, that the router offers the Pi nothing to manage it or open a port with,
 # and that the one public record points where it should while DOMAIN publishes
 # none.
-# AGENTS.md §7.9 records why this exists. Every other check here is static.
+# It exists because every other check here is static.
 #
 # Read-only apart from one cached fetch through Squid, throwaway containers:
 # one on gw_socket, which asks the socket proxy what it serves, one on
@@ -770,7 +770,7 @@ fi
 
 # ---------------------------------------------------------------------------
 # Traefik is serving, and holds one wildcard rather than a certificate per
-# hostname. The second is the confirmation AGENTS.md §7.6(c) asks for and that
+# hostname. The second is the confirmation AGENTS.md §5 asks for and that
 # only first issuance can give.
 # ---------------------------------------------------------------------------
 if need curl; then

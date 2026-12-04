@@ -17,13 +17,13 @@ does, and this directory declares it.
 |---|---|---|
 | Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC, and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port. Smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
-| Input chain: the published ports from `@pi` only, where the account's relay listens | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port. Under Docker, in the stand-in house, the Pi reached all seven published ports, and a television and an admin machine none (AGENTS.md section 8) |
+| Input chain: the published ports from `@pi` only, where the account's relay listens | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port |
 | Forward chain: nothing forwarded at all | a LAN host routing to container addresses, which are the account's namespace's alone, or through the VM to another LAN host | the same walk |
-| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM (TCP, UDP, ICMP of a type the chain does not list, and other protocols) from the LAN over IPv4 and IPv6. In the stand-in house, the Pi and the admin machine reached the VM's 22 and a television did not. The check below tests it too |
+| Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM (TCP, UDP, ICMP of a type the chain does not list, and other protocols) from the LAN over IPv4 and IPv6. The check below tests it too |
 | Table inet apps_netns, inside the account's network namespace: drops within each bridge and both ways between the two, ahead of netavark's own chain | one container reaching another, on its network or the other, which Podman has no option against on one network | `validate.sh` requires each drop with no rule ahead of it that could take the traffic first, and its walk fails any flow from one container to another. Each unit with a network applies the table as its container starts, since the namespace, its rules with it, goes with the last container. Smoke test: a probe on each network opens no container's address |
 | A published port is no way between containers | a container reaching another through a port at `VM_APPS_HOST`, which pasta answers inside the namespace with its own copy of that address, where nothing listens, and which the VM's output chain refuses the account besides | Smoke test: a probe on each network opens no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing the namespace's drops unseen | `host-prep.sh` loads and persists both, and the namespace inherits them. Smoke test reads it in the namespace |
-| `apps_direct`: the web alone, in the namespace's table, and again in the VM's output chain by the account's UID | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names. Mail, SSH or a tunnel on any other port. DNS to any resolver but `DNS_SERVERS` | `validate.sh` walks both tables against `smoke.sh`'s classes, with the home ranges fixed whatever `@private` says. Smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS`, and the Pi's 443 and 80 refuse it, each refusal held to the VM itself opening the same target |
+| `apps_direct`: the web alone, in the namespace's table, and again in the VM's output chain by the account's UID | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names. Mail, SSH or a tunnel on any other port. DNS to any resolver but `DNS_SERVERS` | `validate.sh` walks both tables against `smoke.sh`'s classes, with the home ranges fixed whatever `@private` says. Smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS` and the Pi's 443 and 80 refuse it. Each refusal is held to the VM itself opening the same target |
 | `apps_ingress`: no egress | the static tools, PrivateBin and ConvertX reaching anything at all | the same walk. Smoke test: no internet, no Pi, no resolver, no name |
 | Only SearXNG and changedetection.io on `apps_direct` | a service gaining a way out by joining it | `validate.sh` (`EGRESS`) |
 | Undeclared bridges dropped, Podman's own `podman0` among them | a container on a network nobody declared | `validate.sh` compares the stacks, `APPS_NETWORKS` and the template, and its walk fails a stand-in bridge that sends or receives anything |
@@ -33,18 +33,14 @@ does, and this directory declares it.
 | Secrets in `.env` alone | a key in git, or SearXNG on upstream's published default | `validate.sh` fails a `secret_key` in SearXNG's settings and any secret's value in a stack file or `config/`. Smoke test: SearXNG signs with `.env`'s key, compared by HMAC, never printed |
 | Each published port the account's relay alone, `rootlessport`, on `VM_APPS_HOST` | another listener taking a port the Pi is admitted to | Smoke test: every published port is held by the account's relay |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes the whole ruleset | `firewall.sh --check`. Smoke test |
-| Firewall values checked where they are applied | a second Pi, a wide admin range, or a Pi or resolver at an unspecified, loopback, link-local or reserved address, which `nft -c` accepts, reaching the ruleset through `make firewall`, which skips `validate.sh` | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
+| Firewall values checked where they are applied | a second Pi, a wide admin range or a Pi or resolver at an unspecified, loopback, link-local or reserved address. `nft -c` accepts each, and `make firewall`, which skips `validate.sh`, would carry it into the ruleset | `firewall.sh` refuses them before it renders, `--check` included, by the rules `validate.sh` applies (`firewall_values` in `scripts/lib.sh`) |
 | `.env` readable by its owner alone, mode 600 | every local account reading every secret in it, once a restore decrypted with a redirect, or a copy, has left it at the umask | `validate.sh` fails any other mode. The env step, which `make reload` runs before it, sets 600 again |
 
-Every "smoke test" row was also run against stand-ins for the LAN, the Pi and
-the internet before release, piece by piece and then in a stand-in house
-around the whole stack, and each negative one was made to fail on purpose
-but the IPv6 neighbour check, which this test kernel, having no IPv6, could
-not run. `validate.sh`'s walk of the table failed 45 templates made wrong
-on purpose, then 24 more it had let pass, ICMP, other protocols and a second
-table in the file among them, and `smoke.sh`'s classes with one taken out.
-AGENTS.md section 8 records what was run and what it showed, and what the
-walk does not see.
+Each negative "smoke test" row was made to fail on purpose against stand-ins
+for the LAN, the Pi and the internet, but those docs/records.md lists as not
+run, the IPv6 neighbour check among them (docs/gaps.md, item 25).
+docs/decisions.md says what `validate.sh`'s walk of the firewall does not
+see.
 
 ## Why forward authentication is the lock here
 
@@ -57,7 +53,7 @@ approved it.
 
 The media VM answers that by giving each admin app its own login behind
 forward auth. Here most apps have none to give: BentoPDF, IT-Tools and
-CyberChef are static pages, SearXNG and PrivateBin ask nobody, and only
+CyberChef are static pages. SearXNG and PrivateBin ask nobody, and only
 ConvertX keeps an account. So the gateway closes the gap from its side: it
 drops WireGuard peers to every private address at home, this VM's included,
 so a peer reaches the stack through Traefik and Authentik and nothing else.
@@ -117,17 +113,18 @@ LAN from the VM, then, not from a container on it:
   the router's admin interface answering `ADMIN_SUBNET` alone (the gateway's
   docs/05-router.md, section 11).
 - **changedetection.io checks certificates only as built here.** Upstream's
-  fetcher takes any certificate at its pin. The image built here checks
-  each against the CA bundle it carries, so a page whose certificate fails
-  is refused and nothing it served is recorded or sent
-  (images/changedetection, docs/gaps.md, item 26). Upstream's image run
-  instead would take any certificate again. The firewall keeps every fetch
-  off every address at home either way.
+  fetcher takes any certificate at its pin. The image built here checks each
+  against the CA bundle it carries, so a page whose certificate fails is
+  refused and nothing it served is recorded or sent (images/changedetection,
+  docs/decisions.md). Upstream's image run instead would take any
+  certificate again. The firewall keeps every fetch off every address at
+  home either way.
 - **The search engines see the home's address**, and a household is small.
-  SearXNG keeps the devices out of it, not the house (AGENTS.md section 5).
-  A search typed with no Authentik session may be logged once on the
-  gateway's `authentik-outpost` router, on its way to the sign-in, though
-  its `searxng` router logs none (AGENTS.md section 7).
+  SearXNG keeps the devices out of it, not the house (docs/decisions.md). A
+  search typed with no Authentik session is logged once, on its way to the
+  sign-in, by the gateway's `authentik-outpost` router. Its `searxng` router
+  logs none, and any copy shipped off the Pi blanks it (the gateway's
+  docs/decisions.md).
 - **ConvertX's one account is everyone's.** Its first account is made by
   whoever opens it first, and every member then signs in with it, so each
   sees the others' jobs of the last day, and can download their results.
@@ -147,5 +144,4 @@ LAN from the VM, then, not from a container on it:
   shows as SSH refused.
 - **Images come from their publishers.** Every tag is exact, and a pin is
   moved by a decision (`make check-tags` reports drift). A publisher that
-  re-pushes a tag is trusted to have pushed what it says. CyberChef's image
-  was not run before release (AGENTS.md section 7).
+  re-pushes a tag is trusted to have pushed what it says.

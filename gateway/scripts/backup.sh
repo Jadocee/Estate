@@ -133,7 +133,7 @@ done
 # every online-backup snapshot was clean.
 #
 # The failure this closes is not "the database is lost", it is worse: a torn
-# copy is a file that exists, has the right size, and restores. §7.6(b).
+# copy is a file that exists, has the right size, and restores. AGENTS.md §5.
 #
 # There is no sqlite3 binary in the CrowdSec image and cscli has no export, so
 # this runs on the host against the volume's real path. The agent's DSN carries

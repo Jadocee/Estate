@@ -235,7 +235,7 @@ if all(env.get(k) for k in secrets) and env["SEARXNG_SECRET"] == env["CONVERTX_J
     fail("SEARXNG_SECRET and CONVERTX_JWT_SECRET are the same: a key read out of SearXNG would sign ConvertX's sign-in cookies")
 
 # --- backups off the VM ---------------------------------------------------------
-# Both optional here (AGENTS.md section 5). Half of the pair is the dangerous
+# Both optional here (docs/decisions.md). Half of the pair is the dangerous
 # state: schedule.sh installs no push without both, so the operator would believe
 # there is a copy off the VM and there is none. The remote's value is never
 # repeated: an inline connection string carries its key.
@@ -850,7 +850,7 @@ fi
 # source filter, each rule of the direction in order, the first match
 # deciding, else the policy. A rule's addresses decide the family it exists
 # in. It holds the file to what docs/01-proxmox.md section 6 promises, and
-# smoke.sh proves the host enforces it. media/AGENTS.md section 8
+# smoke.sh proves the host enforces it. media/docs/records.md
 # records the same file read by Proxmox's own compiler and simulator. The
 # internet the file lists is held to the complement of the set table inet
 # apps calls private, so the two firewalls agree on what is home.

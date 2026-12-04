@@ -49,7 +49,7 @@ services:
       # clone of dev, as Renovate makes one, was 12 MiB on 2026-11-19. Its
       # mode is given: left out, the tmpfs took the mode of the root-owned
       # mountpoint Docker left in the volume, and every run after the first
-      # was refused its clone (docs/records.md, item 2), as a mountpoint
+      # was refused its clone (docs/records.md), as a mountpoint
       # Podman leaves would refuse it.
       - type: tmpfs
         target: /tmp/renovate/repos

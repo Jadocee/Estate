@@ -10,11 +10,11 @@ rest of `.env` has working defaults, or is generated.
 | Which optional services run: `paste`, `convert`, `watch`, any or none | the core (SearXNG, BentoPDF, IT-Tools and CyberChef) always runs. Each profile adds a service and its state, and `watch` a second one that fetches from the web | `COMPOSE_PROFILES`, and the same list in the gateway's `APPS_PROFILES` (section 2) |
 | With `convert`, 3 GiB of memory for the VM rather than 2, and a ballooning minimum of 2 GiB rather than 1 | ConvertX's converters, and its 512 MiB `/tmp` held in memory, which the balloon cannot take back | the VM's **Hardware > Memory**, before `convert` is added (docs/01-proxmox.md, section 2) |
 | With `convert`, which member makes ConvertX's one account | its first visitor makes the only account there will be, and every member then signs in with it | that member opens it straight after the `make reload` that starts it (section 4, step 6) |
-| An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted. Without it, as its variable names alone, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
+| An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted. Without it, only its variable names go in, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
 | An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk. `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
 | An ntfy topic, or another alert URL, that someone is subscribed to | a failed backup, off-box push, drill or smoke test is reported there. While it is empty, only the VM's journal records one | `ALERT_URL` |
-| A way Wikimedia can reach whoever runs this SearXNG: an email address, as `mailto:`, or a web address | from 2026.11.12 SearXNG loads its Wikipedia, Wikidata and map engines only with one, which goes to Wikipedia and Wikidata alone in their User-Agent (docs/decisions.md). `make validate` fails while it is empty | `SEARXNG_CONTACT_URL` |
-| The VM's address, `192.168.0.21` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_APPS_HOST`, the router (the gateway's docs/05-router.md, section 1), and the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
+| A way Wikimedia can reach whoever runs this SearXNG: an email address (as `mailto:`) or a web address | SearXNG loads its Wikipedia, Wikidata and map engines only with one, which goes to Wikipedia and Wikidata alone in their User-Agent (docs/decisions.md). `make validate` fails while it is empty | `SEARXNG_CONTACT_URL` |
+| The VM's address, `192.168.0.21` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_APPS_HOST`, the router (the gateway's docs/05-router.md, section 1) and the VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
 
 ## 1. The VM
 
@@ -22,16 +22,17 @@ A Debian 13 VM built as docs/01-proxmox.md describes, holding `VM_APPS_HOST`
 on `LAN_IF`, its kernel with IPv6.
 
 Nothing more is installed by hand. `setup.sh`'s first step, `packages`,
-installs every package the VM runs outside its containers at the version
-`../tools/host-packages.txt` gives it, each listed in the estate's
-[docs/facts.md](../../docs/facts.md): Podman, netavark, aardvark-dns, crun,
-conmon, catatonit, and pasta, uidmap and dbus-user-session for a rootless
-account, nftables, Python and PyYAML, curl, sudo, iproute2, kmod, procps,
-the guest agent, age, rclone and the rest, all Debian's own, each at least the
-release the list names, newer as unattended-upgrades brings it. `make reload`
-runs it again, so a floor raised in the repository reaches the VM at its next
-reload, and `make smoke` fails a package below its floor. A VM that still has
-Docker's engine is refused, and moves with `../tools/from-docker.sh`
+installs every package the VM runs outside its containers, as
+`../tools/host-packages.txt` lists them and the estate's
+[docs/facts.md](../../docs/facts.md) shows them: Podman with netavark,
+aardvark-dns, crun, conmon and catatonit, then pasta, uidmap and
+dbus-user-session for a rootless account, then nftables, Python with PyYAML,
+curl, sudo, iproute2, kmod, procps, the guest agent, age, rclone and the
+rest. All are Debian's own, each at least the release the list names and
+newer as unattended-upgrades brings it. `make reload` runs the step again,
+so a floor raised in the repository reaches the VM at its next reload, and
+`make smoke` fails a package below its floor. A VM that still has Docker's
+engine is refused: `../tools/from-docker.sh` moves it to Podman
 ([docs/podman.md](../../docs/podman.md)).
 
 Of Debian's, each has its use. `nft` loads the firewall. `python3-yaml` lets
@@ -56,8 +57,8 @@ Pi, set the gateway's `VM_APPS_HOST` to this VM's address and its
 `APPS_PROFILES` to a copy of `COMPOSE_PROFILES` here, then `make reload`
 there: the gateway ships its VMs' addresses empty, and while this one is, it
 routes nothing here and watches none of it (the gateway's
-docs/08-proxmox.md, section 13). With the address set, on a gateway pulled
-since 2026-10-09, the apps VM's side is there:
+docs/08-proxmox.md, section 13). With the address set, the apps VM's side is
+there:
 
 - **Seven routes**, one per service, in its
   `config/templates/traefik/dynamic/apps.yaml.tmpl`: `search`, `pdf`,
@@ -67,9 +68,9 @@ since 2026-10-09, the apps VM's side is there:
 - **Seven forward-auth applications**, one per route, in its
   `config/static/authentik/blueprints/access.yaml`, each bound to no group:
   anyone who can sign in passes, with a second factor. Nothing is created in
-  Authentik by hand. A gateway installed before then still lists the
-  placeholder's provider, `Apps VM`, serving nothing: delete it under
-  Applications, Providers (its PLAN.md, section 0, step 12).
+  Authentik by hand. A gateway that once routed the placeholder,
+  `apps.${DOMAIN}`, still lists its provider, `Apps VM`, serving nothing:
+  delete it under Applications, Providers.
 - **Uptime Kuma's monitors**, one per service, and a SearXNG tile on its
   Homepage. The optional services' monitors wait for their profiles in the
   gateway's `APPS_PROFILES`.
@@ -79,11 +80,11 @@ since 2026-10-09, the apps VM's side is there:
   connect WireGuard first.
 
 Check that the shared values agree: `VM_APPS_HOST`, `PI_LAN_IP`,
-`ADMIN_SUBNET` and `DOMAIN` are spelled the same, and must hold the same
-values, in both directories' `.env`, and `COMPOSE_PROFILES` here must equal
-`APPS_PROFILES` there. With this directory beside the gateway's in the same repository,
-its `make validate` also compares the ports, health paths, monitors and
-profiles.
+`ADMIN_SUBNET` and `DOMAIN` are spelled the same in both directories' `.env`
+and must hold the same values there. `COMPOSE_PROFILES` here must equal
+`APPS_PROFILES` there. With this directory beside the gateway's in the same
+repository, its `make validate` also compares the ports, health paths,
+monitors and profiles.
 
 ## 3. Configure and install
 
@@ -116,7 +117,7 @@ make setup
 | `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | refuses a kernel without IPv6, then the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings, and the two networks in its Podman, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, a reboot they need at `HOST_REBOOT_TIME`, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy, keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for |
+| `host` | root | refuses a kernel without IPv6, then makes the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings and the two networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. It says so while ConvertX's first account is still to be made |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
@@ -178,9 +179,9 @@ most of these, nothing more.
      made before 2026-11-06 may still hold them, on `news.ycombinator.com`
      and changedetection.io's `CHANGELOG.txt`: delete both.
    - It asks for no password until one is set, and `make smoke` fails until
-     it is: set one in Settings, General, as it comes up, and keep it in the
-     password manager. Leave Settings, API, "access token" ticked, as it is,
-     or `make smoke` fails.
+     it is. Set one in **Settings > General** as it comes up, and keep it in
+     the password manager. Leave "access token" ticked in
+     **Settings > API**, as it is, or `make smoke` fails.
    - It fetches each page plainly, without a browser, and reaches only TCP
      80 and 443 and UDP 443 on public addresses: a page that needs
      JavaScript shows nothing, and a watch on another port or on an address
@@ -206,13 +207,14 @@ nc -vz -w3 192.168.0.21 8080     # must time out: only the Pi reaches the stack
 ## 5. Changing things later
 
 Edit `.env`, then `make reload`: it re-runs the install order without the
-install-only steps, applies the firewall only when what it would load differs
-from what is loaded or from what the next boot would load, and restarts each
-unit the change touched. A change to the account's Podman settings, which a
-new `DNS_SERVERS` makes, restarts every unit: a container keeps the DNS
-servers it started with. A profile switched off has its units stopped and
-removed by the stack step of `make reload` or `make setup`, and by `make up`. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES` whenever
-it changes.
+install-only steps, applies the firewall only when what it would load
+differs from what is loaded or from what the next boot would load, and
+restarts each unit the change touched. A change to the account's Podman
+settings, which a new `DNS_SERVERS` makes, restarts every unit: a container
+keeps the DNS servers it started with. A profile switched off has its units
+stopped and removed by the stack step of `make reload` or `make setup`, and
+by `make up`. Copy `COMPOSE_PROFILES` to the gateway's `APPS_PROFILES`
+whenever it changes.
 
 After a `git pull` that raises a floor in `../tools/host-packages.txt`,
 `make reload` moves the package with it in its first step. Podman runs no

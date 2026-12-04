@@ -2,7 +2,7 @@
 # A host's resources against thresholds: each local filesystem's space and
 # inodes, the memory available, each container's tasks against its PID limit
 # and, where there is a sensor, the SoC's temperature, with a Raspberry Pi's
-# throttling (docs/architecture-review.md, F10). Up or down said nothing of a
+# throttling (docs/decisions.md). Up or down said nothing of a
 # disk at 97% until Postgres failed on it, and a container held at its PID
 # limit stays up while it can start nothing.
 #
@@ -14,7 +14,7 @@
 # each alert.sh holds once, so a moment's spike pages nobody, then reports
 # with the breach named, then reminds hourly. On the Pi each success also
 # reaches Uptime Kuma's push monitor, so a timer that stopped shows too.
-# Thresholds, in <dir>/.env, each with the review's default when empty:
+# Thresholds, in <dir>/.env, each with its default when empty:
 #   HEALTH_DISK_PCT=85    a filesystem's space or inodes used, per cent. Then
 #                         any mount=per-cent pairs, such as /srv/media=95
 #   HEALTH_MEM_PCT=10     memory available, per cent of the total, at least

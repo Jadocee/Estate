@@ -47,7 +47,7 @@ token, in GitHub's **Settings > Developer settings > Personal access tokens
 
   Metadata, read-only, comes with any of them. Workflows is what lets
   Renovate move the Actions' pins in `.github/workflows/`. Without it the
-  run fails on that move alone (section 7, item 6). Issues holds the
+  run fails on that move alone (docs/decisions.md). Issues holds the
   Dependency Dashboard, `renovate.json5`'s issue of what waits.
 
 Copy it once, into `.env` below. GitHub shows it no more. For the
@@ -63,12 +63,12 @@ nano .env          # the addresses, RENOVATE_TOKEN, ALERT_URL
 make setup
 ```
 
-`setup.sh --list` gives the steps. The firewall step applies table inet
-renovate and asks you to type `keep` within 120 seconds, from the SSH
-session it did not cut off. Anything else, or nothing, puts the old table
-back. Then write Proxmox's file around the VM, as docs/01-proxmox.md,
-section 5, says, and `sudo make smoke` again: it fails until that file is
-in force.
+`setup.sh --list` gives the steps. The firewall step applies
+`table inet renovate` and asks you to type `keep` within 120 seconds, from
+the SSH session it did not cut off. Anything else, or nothing, puts the old
+table back. Then write Proxmox's file around the VM (docs/01-proxmox.md,
+section 5) and run `sudo make smoke` again. It fails until that file is in
+force.
 
 ## 4. The first run
 
@@ -96,9 +96,9 @@ proposes, read over SSH every six hours (the gateway's docs/04-services.md,
 2. Here, that line as `GATEWAY_STATUS_KEY` in `.env`, then `make reload`:
    the host step gives it to the account `renovate-status`, bound to
    `scripts/status.sh` and nothing else.
-3. On the Pi, `VM_RENOVATE_HOST`, this VM's address, and
-   `RENOVATE_HOST_KEY`, the first two words of this VM's
-   `/etc/ssh/ssh_host_ed25519_key.pub`, then `make reload` there.
+3. On the Pi, set `VM_RENOVATE_HOST` to this VM's address and
+   `RENOVATE_HOST_KEY` to the first two words of this VM's
+   `/etc/ssh/ssh_host_ed25519_key.pub`, then run `make reload` there.
 
 `sudo make smoke` here proves the account and the document it prints, and
 the gateway's `make smoke` that the Pi reads it. A VM rebuilt has a new host
@@ -109,7 +109,7 @@ key, which the Pi then refuses until `RENOVATE_HOST_KEY` is the new one.
 - **A new checkout**, after `git pull`: `make reload`. A merged move of
   Renovate's own pin reaches the VM this way.
 - **A new token**, before the old one expires: make it as section 2 says,
-  put it in `.env`, and `make smoke`, which asks GitHub whether it is
+  put it in `.env` and run `make smoke`, which asks GitHub whether it is
   accepted. Then revoke the old one in GitHub. Nothing needs a restart: the
   next run reads `.env` afresh.
 - **The run's time**: `RENOVATE_RUN_AT` in `scripts/lib.sh`, which
@@ -126,15 +126,16 @@ as the gateway's own does for the Pi (`../tools/reinstall.sh`).
 
 1. It validates `.env`. This VM keeps no backup, so none is taken: the next
    run fills the cache again.
-2. It asks you to type `reinstall`, then stops the timers and the stack, and
+2. It asks you to type `reinstall`, then stops the timers and the stack. It
    removes every `renovate-` container and `renovate_` volume and network,
-   the stack's units, environment files and target, the schedule's units, the
-   failure counters, and Renovate's cache.
+   the stack's units, environment files and target, the schedule's units,
+   the failure counters and Renovate's cache.
 3. It runs `setup.sh` from the start, so everything is as on a first install.
 
 It keeps `.env`, the keys in `/etc/selfhost-renovate` beside the stack's
-environment, the firewall, the service account and its images, and the
+environment, the firewall, the service account with its images and the
 packages. A run that stops part way is recorded, and the next goes on from
-where it stopped. `make purge` stops and removes alone. `YES=1` asks nothing,
-for either. Not run on this VM's own stack: the personal VM's, by the same
-code, rootless as this one is, was (the personal VM's docs/records.md).
+where it stopped. `make purge` stops and removes alone. `YES=1` asks
+nothing, for either. It has not run on this VM's own stack. The personal
+VM's ran it, by the same code and rootless as this one is (the personal VM's
+docs/records.md).

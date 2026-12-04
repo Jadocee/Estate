@@ -108,7 +108,7 @@ CREATED = {}
 PINS = []
 
 # Pins held on purpose: the newest tag each hold covers, and why. The reason
-# is also beside the pin in its stack file and in AGENTS.md section 5. A
+# is also beside the pin in its stack file and in docs/decisions.md. A
 # candidate newer than the tag a hold names is reported as any other, so a
 # hold made over one release does not hide the next. A dated tag is compared
 # by its day, so a hold over a day of SearXNG builds ends with that day.

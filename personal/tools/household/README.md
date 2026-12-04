@@ -54,33 +54,33 @@ ratio, copied as a rule's is. The lock is tested in-process.
 `test/up.test.mjs` runs `up-fetch` against a stand-in for Up's API on a
 loopback port, which serves what Up publishes two to a page behind each
 partner's token, and the job's `feeds` and `mirror` against a server of its
-own: the files and their modes, the windows and the long read, the
-requests, a refused token, Up out of reach within and past its grace, an
-answer unlike the published API, a next link to another host, unknown and
-doubled account names. Then every kind of transaction imported once, as Up
-has it, the local day, a hold settling at another amount, a row typed by
-hand matched, split lines stamped before an import, a deleted row kept
-deleted, the balance check, a dry run, and the feed before the mirror.
+own: the files and their modes, the windows and the long read, the requests,
+a refused token, Up out of reach within and past its grace, an answer unlike
+the published API, a next link to another host and account names unknown or
+doubled. Then every kind of transaction imported once as Up has it, the
+local day, a hold settling at another amount, a row typed by hand matched,
+split lines stamped before an import, a deleted row kept deleted, the
+balance check, a dry run and the feed before the mirror.
 
 `test/setup.test.mjs` runs a server whose `/data` is a directory of the
 harness's, as `CONFIG_ROOT/actual` is on the VM, and runs the identity step
-of `scripts/household.sh` from its own text, as the script holds it,
-against that server's account database: the job's own account and session,
+of `scripts/household.sh` from its own text, as the script holds it, against
+that server's account database. It covers the job's own account and session,
 each budget the job makes and the step hands over, the joint budget opened
-to both, the accounts made, the access refused and given back, and then 2Up,
-read once with either partner's token, into the joint budget, with each
-partner's money moved in as their contribution and the starting balances.
-It also needs `python3`, as the VM has.
+to both, the accounts made and the access both refused and given back. Then
+it reads 2Up once, with either partner's token, into the joint budget, with
+each partner's money moved in as their contribution and the starting
+balances. It also needs `python3`, as the VM has.
 
-All need Podman and Node 22 or later, 26 being the image's, and remove
-their containers when done, or when Ctrl-C or SIGTERM ends the run. Run
-rootless, each container is given the caller's own IDs (`--userns
-keep-id`), so what the job writes to the work directory is the caller's.
-`HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 passed
-under rootless Podman 5.4.2 on 2026-11-27, and all 63, with the setup file,
-on Docker on 2026-12-01 (docs/records.md). `.npmrc`
-keeps `npm ci` from running node-gyp over better-sqlite3, whose prebuilt
-binary needs no build, so no Python or compiler is needed either:
+All need Podman and Node 22 or later (26 is the image's). They remove their
+containers when done, or when Ctrl-C or SIGTERM ends the run. Run rootless,
+each container is given the caller's own IDs (`--userns keep-id`), so what
+the job writes to the work directory is the caller's.
+`HOUSEHOLD_TEST_ENGINE=docker` runs them on Docker instead. All 52 then in
+the suite passed under rootless Podman 5.4.2 on 2026-11-27, and all 64 on
+Docker on 2026-12-02 (docs/records.md). `.npmrc` keeps `npm ci` from running
+node-gyp over better-sqlite3, whose prebuilt binary needs no build, so no
+Python or compiler is needed either:
 
 ```bash
 cd tools/household && npm ci && npm test

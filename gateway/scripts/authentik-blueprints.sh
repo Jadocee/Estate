@@ -101,8 +101,9 @@ BLUEPRINT_DIR="${ROOT}/config/static/authentik/blueprints"
 READY_TIMEOUT="${READY_TIMEOUT:-3600}"
 STALL_TIMEOUT="${STALL_TIMEOUT:-600}"
 SETTLE_TIMEOUT="${SETTLE_TIMEOUT:-300}"
-# A Pi applied the three in 27 minutes on its first install, with the
-# worker's own first pass still running (AGENTS.md §7i), so an hour.
+# A Pi applied the three in 27 minutes on its first install, with the worker's
+# own first pass still running (docs/records.md, under the Pi's first install),
+# so an hour.
 APPLY_TIMEOUT="${APPLY_TIMEOUT:-3600}"
 
 MODE=converge
@@ -1794,11 +1795,11 @@ done
 # again when one is made anew, as git and tar make them. Applying over either
 # would race it, and comparing before it ends would miss what it undoes:
 # require-mfa.yaml applies upstream's sign-in flow again, which puts back the
-# heading look.yaml gives it (observed in the sandbox, docs/records.md §7bi).
-# So each task is waited for until it ends, running as well as queued, but not
-# forever, since a queued apply the worker lost waits for the next hourly
-# discovery. Only the last quarter hour's tasks count, so one a crashed worker
-# left half done holds nothing up.
+# heading look.yaml gives it (observed in the sandbox, docs/records.md, under
+# every blueprint from empty). So each task is waited for until it ends,
+# running as well as queued, but not forever, since a queued apply the worker
+# lost waits for the next hourly discovery. Only the last quarter hour's tasks
+# count, so one a crashed worker left half done holds nothing up.
 pending() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "${state}" "$1"; }
 settling=${SECONDS}
 left=""

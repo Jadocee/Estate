@@ -25,37 +25,36 @@ release made after it. One pin is not in a stack file: the smoke test's probe,
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest. Move it there.
 
-Since 2026-10-23 `scripts/check-tags.sh` takes two options. With
-`--min-age DAYS` a newer release counts only once it was published that
-many days ago, by its registry's date: Docker Hub's last push of the tag,
-or GHCR's created date of the image. A pin whose newer releases are all
-younger is reported as waiting, marked `~`, and not counted. One whose
-release cannot be dated is unverified. With `--json` it prints one JSON
-document instead, each pin's status (`update`, `waiting`, `current`,
-`held`, `rebuilt` or `unverified`), the release it names and that
-release's date, and exits 0 whatever it reports. A pin is its tag and its
-digest. `rebuilt` is a tag that now names another image than that digest,
-which the weekly digest refresh takes. The admin dashboard on the Pi runs
-`scripts/check-tags.sh --json --min-age 3` from a directory beside the
-gateway's, so a release shows there three days after it was published.
-`make check-tags` still reports it at once. A tag pushed again, as a
-rebuild or with another architecture added, is dated by its last push.
+`scripts/check-tags.sh` takes two options. With `--min-age DAYS` a newer
+release counts only once it was published that many days ago, by its
+registry's date: Docker Hub's last push of the tag, or GHCR's created date
+of the image. A pin whose newer releases are all younger is reported as
+waiting, marked `~`, and not counted. One whose release cannot be dated is
+unverified. With `--json` it prints one JSON document instead, each pin's
+status (`update`, `waiting`, `current`, `held`, `rebuilt` or `unverified`),
+the release it names and that release's date, and exits 0 whatever it
+reports. A pin is its tag and its digest. `rebuilt` is a tag that now names
+another image than that digest, which the weekly digest refresh takes. The
+admin dashboard on the Pi runs `scripts/check-tags.sh --json --min-age 3`
+from a directory beside the gateway's, so a release shows there three days
+after it was published. `make check-tags` still reports it at once. A tag
+pushed again, as a rebuild or with another architecture added, is dated by
+its last push.
 
 After a SearXNG move, `make smoke` runs a search and reads its page, and
 `make validate` holds `config/static/searxng/settings.yml` to what the stack
 relies on, but neither reads the new release's defaults: a setting upstream
-renamed is passed over by SearXNG's merge without a word. Its own
-`/config`, from a signed-in browser, shows what it runs with. After a
-BentoPDF move, a browser may show the old version once, from its service
-worker, until it reloads. After a changedetection.io move, send a test
-notification from its Settings, Notifications: a release of apprise, which
-sends them, can refuse a notification URL the one before took, as 2.0 does
-a setting it does not know (AGENTS.md section 5), and changedetection.io
-counts any warning apprise logs as a failed notification. From 0.71.1 a
-sign-in lasts only while the password it was made under is set, so the
-move to it, and any later change of password, signs every member out,
-and a notification that fails is tried again over two hours, then kept
-15 days among its failed notifications for a retry.
+renamed is passed over by SearXNG's merge without a word. Its own `/config`,
+from a signed-in browser, shows what it runs with. After a BentoPDF move, a
+browser may show the old version once, from its service worker, until it
+reloads. After a changedetection.io move, send a test notification from its
+Settings, Notifications: a release of apprise, which sends them, can refuse
+a notification URL the one before took, as 2.0 does a setting it does not
+know (docs/decisions.md), and changedetection.io counts any warning apprise
+logs as a failed notification. A sign-in lasts only while the password it
+was made under is set, so a change of password signs every member out, and a
+notification that fails is tried again over two hours, then kept 15 days
+among its failed notifications for a retry.
 
 An image a pin moved away from stays on the disk, and ConvertX's alone is
 5.6 GB. Once `make smoke` passes, with the stack up,
@@ -78,10 +77,10 @@ or `./scripts/setup.sh --only env` for that step alone.
 
 `apps-backup.timer` runs `scripts/backup.sh` nightly at about 02:40, each
 time on this page being `TZ`'s, named in its timer whatever zone the VM
-keeps ([the estate's section 6](../../AGENTS.md)). It runs again at 03:40
-as `--nightly`, which does nothing when that night's archive is there: on
-the night the clocks go forward 02:40 never comes, and that run is the
-backup. Each archive holds:
+keeps ([the estate's decisions](../../docs/decisions.md), Every timer keeps
+`TZ`'s time). It runs again at 03:40 as `--nightly`, which does nothing when
+that night's archive is there: on the night the clocks go forward 02:40
+never comes, and that run is the backup. Each archive holds:
 
 - every SQLite database under `CONFIG_ROOT`, found by its header rather than
   a list, copied through SQLite's online backup API and checked with
@@ -136,12 +135,12 @@ make restore ARCHIVE=/srv/backup/apps/apps-20261009-024000.tar.gz
 It runs the drill's checks first, and a restore of an archive that fails
 them does not begin. Answered `restore`, it stops the stack, records that a
 restore is under way, moves `CONFIG_ROOT` aside rather than deleting it,
-unpacks the archive, gives every tree to `PUID:PGID`, clears the record, and
+unpacks the archive, gives every tree to `PUID:PGID`, clears the record and
 starts everything again. A file in `config/static` that differs from the
 archive's is left as it is, the archive's copy beside it as `<file>.bak`:
 the checkout's is git's. `.env` is never written over. docs/01-proxmox.md,
-section 4, recovers it on a rebuilt VM. Remove the tree moved aside, named in
-the output, once the apps are right.
+section 4, recovers it on a rebuilt VM. Remove the tree moved aside, named
+in the output, once the apps are right.
 
 A restore that stops part-way leaves its record,
 `/var/lib/selfhost-apps/restore-unfinished`, and every backup refuses while
@@ -166,14 +165,14 @@ as the gateway's own does for the Pi (`../tools/reinstall.sh`).
    install.
 
 It keeps `.env`, the backups, the keys in `/etc/selfhost-apps` beside the
-stack's environment, the firewall, the service account and its images, and
+stack's environment, the firewall, the service account with its images and
 the packages. A run that stops part way is recorded, and the next refuses
-until it is told what the first started from, which it names: `make reinstall
-FROM=<archive>`, never a backup of what the first left. `make purge` stops
-and removes alone, with no backup: `make backup` first. `YES=1` asks nothing,
-for either. Run in a test host on Debian 13 with Podman 5.4.2, against
-stand-ins for `setup.sh`, the backup and the restore (the personal VM's
-docs/records.md).
+until it is told what the first started from, which it names:
+`make reinstall FROM=<archive>`, never a backup of what the first left.
+`make purge` stops and removes alone, with no backup: `make backup` first.
+`YES=1` asks nothing, for either. Run in a test host on Debian 13 with
+Podman 5.4.2, against stand-ins for `setup.sh`, the backup and the restore
+(the personal VM's docs/records.md).
 
 ## The copy off the VM
 
@@ -205,14 +204,14 @@ timer. `make smoke` fails when the newest archive copied off the VM is more
 than 28 hours old, so a push that stopped running shows as well as one that
 failed.
 
-`apps-offbox-verify.timer`, installed with the push, reads the newest copy
-back on the 1st and the 15th of the month at about 10:40, every byte, and
-fails unless it is the size and SHA-256 its marker recorded: an object
-expired, replaced or truncated, or a key that can no longer read, shows
-then and not on the day it is needed. `make backup-verify` runs it now. It
-streams the copy and writes nothing. It cannot show that the copy decrypts,
-since the private key is never on the VM: that is the operator's drill, with
-the key, as docs/01-proxmox.md, section 4, gives it.
+`apps-offbox-verify.timer`, installed with the push, reads every byte of the
+newest copy back on the 1st and the 15th of the month at about 10:40. It
+fails unless the copy is the size and SHA-256 its marker recorded. So an
+expired, replaced or truncated object shows then and not on the day it is
+needed, as does a key that can no longer read. `make backup-verify` runs it
+now. It streams the copy and writes nothing. It cannot show that the copy
+decrypts, since the private key is never on the VM: that is the operator's
+drill, with the key, as docs/01-proxmox.md, section 4, gives it.
 
 ## Alerts
 
@@ -227,16 +226,16 @@ media/docs/05-operations.md, Alerts, describes. An answer from
 once: the gateway's alert waits for a second night, this one does not. The
 next night's push sends what the failed one left.
 
-`apps-health.timer` runs `../tools/host-health.sh` every five minutes: each
-filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
-its own figure, the memory available under `HEALTH_MEM_PCT` of the
-total, and any container's tasks past `HEALTH_PIDS_PCT` of its PID limit, 85,
-10 and 75 unless `.env` says otherwise. Its first failure is held,
-since a conversion or a check's fetch can cross a threshold for a moment.
-The second in a row is reported, naming what it crossed in sizes and per
-cents, and then a reminder hourly while it lasts. A success clears the
-count, and `make smoke` reads the same figures, and fails while the timer is
-not running.
+`apps-health.timer` runs `../tools/host-health.sh` every five minutes. It
+checks each filesystem's space and inodes against `HEALTH_DISK_PCT`, which
+may give a mount its own figure, and the memory available against
+`HEALTH_MEM_PCT` of the total. It also checks any container's tasks against
+`HEALTH_PIDS_PCT` of its PID limit. The figures are 85, 10 and 75 unless
+`.env` says otherwise. Its first failure is held, since a conversion or a
+check's fetch can cross a threshold for a moment. The second in a row is
+reported, naming what it crossed in sizes and per cents, and then a reminder
+hourly while it lasts. A success clears the count. `make smoke` reads the
+same figures, and fails while the timer is not running.
 
 ## When something is wrong
 
@@ -245,7 +244,7 @@ not running.
 | `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | A LAN host other than the Pi reaches a UI directly | `table inet apps` is not loaded: `make firewall-check`, then `make firewall` |
 | `make smoke` says the firewall, as loaded or as persisted, is not what `.env` renders | `.env` or `config/templates/nftables/apps.nft.tmpl` changed since the table was loaded, as a `git pull` that changes the template does, or a rule was changed by hand: `make firewall-check` shows the difference, and `make reload` or `make firewall` loads the table `.env` renders |
-| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, as an empty one does, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
+| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force. The datacenter's firewall may be off, or `/etc/pve/firewall/<vmid>.fw` missing or without `enable: 1`, as an empty one is. The VM's network device may have Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says a LAN host answered `ff02::1` | IPv6 passes Proxmox's firewall for this VM. With the Pi's 80 answering as well, that firewall is not in force at all (the row above). Alone, the host's file was edited to pass IPv6, or the host does not apply its IPv6 rules: `make proxmox-firewall`, and write it again (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_APPS_HOST` is a DHCP lease | The VM took its address from the router. Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
@@ -261,18 +260,18 @@ not running.
 | A container run by hand on the VM, or a build, cannot reach a LAN host, the Pi or a published port here | By design: what the account starts outside the declared networks leaves as its own sockets, which the VM's output chain holds to `DNS_SERVERS`' 53 and the web on 80 and 443, nothing at home, and root's Podman runs nothing here (docs/04-security.md). Test the LAN from the VM itself |
 | A route answers 502, then 503 | Its service is not running here: its profile is off in `COMPOSE_PROFILES`, or its container is down (`make ps`, `make logs`) |
 | An optional service is down for good in Uptime Kuma, or one that runs is not watched | The gateway's `APPS_PROFILES` differs from `COMPOSE_PROFILES` here: copy it there and `make reload` on the Pi |
-| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin. An engine listed with "SSL error: certificate validation has failed" sent a certificate chain SearXNG does not trust: since 2026.10.23-629368e40 it trusts the roots Mozilla trusts for TLS and no others (AGENTS.md section 5), and only the site can mend its chain |
+| SearXNG returns few or no results, or `/stats` shows an engine suspended | A search site refused the home's address or asked for a CAPTCHA, and SearXNG suspended that engine for an hour, a week or fifteen days. Often a SearXNG release has fixed it: `make check-tags`, and move the pin. An engine listed with "SSL error: certificate validation has failed" sent a certificate chain SearXNG does not trust: it trusts the roots Mozilla trusts for TLS and no others (docs/decisions.md), and only the site can mend its chain |
 | SearXNG stops at start with `PermissionError` | `config/static/searxng/settings.yml` is unreadable by 977: `chmod 644` it, as git checks it out |
-| `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (AGENTS.md section 5) |
+| `make smoke` says SearXNG's limiter is on, or a search answered 429 | `server.limiter` in `settings.yml`, or `SEARXNG_LIMITER` in the stack, says true: it must be false (docs/decisions.md) |
 | `make smoke` says SearXNG signs with a key other than `.env`'s | `SEARXNG_SECRET` changed and its unit has not restarted since: `make up`, which restarts each unit whose environment changed. A results page already open loses its thumbnails |
 | The browser will not add SearXNG as a search engine, or offers no suggestions | Both are fetched without the page's cookies, and forward auth answers them with its sign-in: add the engine by hand (docs/02-install.md, section 4, step 1) |
 | `make smoke` says PrivateBin cannot read its configuration, or every member is told to wait ten seconds after anyone else's paste | `config/static/privatebin/conf.php` is unreadable by `PUID`, and PrivateBin runs on its defaults, keeping one limit for the whole household on the Pi's address: `chmod 644` it, then `../tools/stack.sh . restart privatebin` |
 | `make smoke` says ConvertX has no account yet | Its first visitor makes the only account there will be: make it now (docs/02-install.md, section 4, step 6) |
 | `make smoke` says ConvertX does not run `/usr/bin/soffice` through `config/static/convertx/soffice`, or documents converted together fail one of each pair, the log saying `Command failed: soffice` | Two LibreOffice conversions ran at once on the one profile they share. The wrapper is not mounted at `/usr/local/bin/soffice`, is not executable (`chmod 755` it, as git checks it out, then `../tools/stack.sh . restart convertx`), or the image's `PATH` no longer puts `/usr/local/bin` ahead of its own `soffice`, or it has no `flock`, as a moved pin can do. `make validate` names the first two. An image with no `/usr/bin/soffice` for the wrapper to run fails every document instead |
-| Document conversions in ConvertX wait and never finish | A LibreOffice conversion that never ended holds the lock the rest wait on (AGENTS.md section 7): `../tools/stack.sh . restart convertx` |
+| Document conversions in ConvertX wait for up to 16 minutes, then run | A LibreOffice conversion that hung holds the lock the rest wait on until the wrapper's time limit, 15 minutes and then a kill a minute on, ends it (docs/decisions.md). `../tools/stack.sh . restart convertx` ends it at once |
 | Every LibreOffice conversion fails, its log saying `User installation could not be completed` | `UserInstallation` is missing from ConvertX's environment in `stacks/extras.yaml`: LibreOffice needs it for an account with no entry in the image |
 | ConvertX signs everyone out | `CONVERTX_JWT_SECRET` changed, as a `make reload` after emptying it does. Sign in again |
-| `make smoke` says changedetection.io's API answers without its key | Its Settings, API, "access token" check was unticked: tick it |
+| `make smoke` says changedetection.io's API answers without its key | Its "access token" check in **Settings > API** was unticked: tick it |
 | A watch never fetches, or fails to connect | It names a port other than 80 or 443, or an address at home, which the firewall refuses by design, or a name that does not resolve through `DNS_SERVERS` |
 | A watched page shows nothing | It builds itself in JavaScript, and changedetection.io here fetches without a browser |
 | `make smoke` says a service cannot write its tree, or that the tree holds a file not `PUID:PGID`'s | A copy or a restore made by hand as root: `sudo chown -R PUID:PGID` that tree |

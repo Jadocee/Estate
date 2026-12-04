@@ -1,5 +1,5 @@
 # Renovate's fallback, by hand alone. Renovate runs weekly on a VM of its
-# own (renovate/, since 2026-11-19, AGENTS.md section 6)
+# own (renovate/, and AGENTS.md §6)
 # from renovate/compose.yaml through renovate/scripts/run.sh, and this runs
 # that same file and script on GitHub's runner when the VM cannot, started
 # from the Actions tab. It has no schedule: a second Renovate beside the

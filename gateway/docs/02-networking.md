@@ -2,29 +2,28 @@
 
 ## WireGuard in and out: reachability
 
-**wg-easy runs in the host network namespace** (`network_mode: host`). This is a
-correction to the original bridge-networked definition, which had a defect:
-wg-easy masquerades peer traffic on its way out of the container, so requests
-reaching Traefik appeared to originate from the container's `gw_edge` address
+**wg-easy runs in the host network namespace** (`network_mode: host`). On a
+bridge, wg-easy would masquerade peer traffic on its way out of the container.
+Requests reaching Traefik would then come from its `gw_edge` address
 (`172.28.0.x`) rather than `10.8.0.x`. The `lan-only` middleware and CrowdSec's
-`clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would have been
-**denied** access to internal routes, and every peer would have been
-indistinguishable to CrowdSec. Host networking puts `wg0` in the host namespace,
-so netavark's DNAT into Traefik's bridge keeps the peer address end to end.
+`clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would be **denied**
+the internal routes, and CrowdSec could not tell one peer from another. Host
+networking puts `wg0` in the host namespace, so netavark's DNAT into Traefik's
+bridge keeps the peer address end to end.
 
-Consequences of the change: the UI is routed by the file provider to
-`http://<PI_LAN_IP>:51821` rather than by container labels, and port 51821 is
-reachable on the Pi's LAN interface directly. `gateway.nft` admits it from
-`@trusted_admin`, and from `gw_edge` to `<PI_LAN_IP>`, where Traefik's route and
-Uptime Kuma's monitor ask it. Every other bridge is refused, though not every
-other `gw_edge` container, which is why the admin account must have TOTP on
-(AGENTS.md §5). Since wg-easy 15 the raw port serves the page but cannot hold a
-login: the session cookie is `Secure`, as it must be for the
-`https://vpn.<domain>` route through `chain-recovery`, which answers the LAN
-alone, and a browser discards it over plain HTTP. When Traefik itself is the
-thing that is down, the recovery paths are an SSH tunnel to
-`http://localhost:51821`, which browsers generally treat as a secure context, or
-the container's own CLI: `sudo podman exec -it gw-wg-easy cli clients:list`.
+So the UI is routed by the file provider to `http://<PI_LAN_IP>:51821` rather
+than by container labels, and port 51821 is reachable on the Pi's LAN interface
+directly. `gateway.nft` admits it from `@trusted_admin`, and from `gw_edge` to
+`<PI_LAN_IP>`, where Traefik's route and Uptime Kuma's monitor ask it. Every
+other bridge is refused, though not every other `gw_edge` container, which is
+why the admin account must have TOTP on (docs/decisions.md, wg-easy's admin
+account has its TOTP on). The raw port serves the page but cannot hold a login.
+The session cookie is `Secure`, as it must be for the `https://vpn.<domain>`
+route through `chain-recovery`, which answers the LAN alone. A browser discards
+it over plain HTTP. When Traefik itself is the thing that is down, the recovery
+paths are an SSH tunnel to `http://localhost:51821`, which browsers generally
+treat as a secure context, or the container's own CLI:
+`sudo podman exec -it gw-wg-easy cli clients:list`.
 
 ```mermaid
 flowchart LR
@@ -50,20 +49,21 @@ flowchart LR
 ```
 
 Both devices reach Traefik and AdGuard, and each chain judges a peer by its own
-address, which the tunnel keeps as far as Traefik: `lan-only` lists
+address, which the tunnel keeps as far as Traefik. `lan-only` lists
 `${LAN_SUBNET}` and `${WG_SUBNET}` alike, which is how the television gets
-Jellyfin and how a peer gets it too, while `home-only` lists the LAN alone, and
+Jellyfin and how a peer gets it too. `home-only` lists the LAN alone, and
 `admin-only` no peer outside `WG_ADMIN_SUBNET`. **What the peer gains is not
-access, it is that the configuration travels with it.** An allowed-IPs default of `0.0.0.0/0` and a DNS default of
-`${PI_LAN_IP}` (seeded once from `INIT_ALLOWED_IPS` and `INIT_DNS`, then held
-in wg-easy's Admin → Config) are written into the `.conf` wg-easy generates, so the full tunnel and the split-horizon
-resolver follow the device out of the house. Neither is *enforced* (a peer
-owns its own `.conf` and can edit it), but the default is delivered, which is
-more than a LAN client gets. The peer's resolver is the Pi's own address, not
-`${DNS_VIP}`, and it does not fail over to the standby. The tunnel ends on the
-Pi, so the standby could help a peer only while the Pi is up with its AdGuard
-down, and that is not worth re-issuing every peer's configuration for
-(docs/07-standby.md §1).
+access but a configuration that travels with it.** An allowed-IPs default of
+`0.0.0.0/0` and a DNS default of `${PI_LAN_IP}` (seeded once from
+`INIT_ALLOWED_IPS` and `INIT_DNS`, then held in wg-easy's Admin → Config) are
+written into the `.conf` wg-easy generates, so the full tunnel and the
+split-horizon resolver follow the device out of the house. Neither is *enforced*
+(a peer owns its own `.conf` and can edit it), but the default is delivered,
+which is more than a LAN client gets. The peer's resolver is the Pi's own
+address rather than `${DNS_VIP}`, so it does not fail over to the standby. The
+tunnel ends on the Pi, so the standby could help a peer only while the Pi is up
+with its AdGuard down, and that is not worth re-issuing every peer's
+configuration for (docs/07-standby.md §1).
 
 What the at-home device gains from WireGuard is nothing at all. It already
 reaches everything a peer reaches, and more, by being on the LAN.
@@ -72,10 +72,11 @@ reaches everything a peer reaches, and more, by being on the LAN.
 
 A peer is a device away from home, and its key is a credential with no second
 factor: a phone lost unlocked, or a laptop copied, carries it. So a peer gets
-what the DMZ gets, the resolver and the routes through Traefik, and the
-internet through the full tunnel, and nothing at home directly. `gateway.nft`
-grants that much by interface, and `make validate` walks every other address
-and port from `wg0` and fails a rule that admits one (AGENTS.md §5).
+what the DMZ gets: the resolver, the routes through Traefik and the internet
+through the full tunnel, with nothing at home directly. `gateway.nft` grants
+that much by interface, and `make validate` walks every other address and port
+from `wg0` and fails a rule that admits one (docs/decisions.md, A WireGuard peer
+reaches AdGuard, Traefik and the internet alone).
 
 | Target | Works | Why |
 |---|---|---|
@@ -84,7 +85,7 @@ and port from `wg0` and fails a rule that admits one (AGENTS.md §5).
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
 | Squid | **no** | not a port a peer is offered: it sits on `gw_edge` beside wg-easy's login, and caches for the VMs |
-| The Pi's sshd, and wg-easy's API on 51821 | **no** | `trusted_admin` is the LAN, or `${ADMIN_SUBNET}`, and no peer |
+| The Pi's sshd and wg-easy's API on 51821 | **no** | `trusted_admin` is the LAN or `${ADMIN_SUBNET}`, never a peer |
 | Proxmox, the VMs, the router, the standby, any other LAN device | **no** | `forward` drops `wg0` to every private address. wg-easy masquerades a peer to `${PI_LAN_IP}`, the address the VMs and Proxmox admit, so what a peer reached there it would reach as the Pi |
 | DMZ hosts | **no** | nothing admits `wg0` into `${DMZ_IF}` |
 | Another peer | **no** | nothing opens a connection into `wg0`. Replies are established |
@@ -100,10 +101,10 @@ reaches into it.
 Only WireGuard tells one peer from another. The firewall takes any address in
 `${WG_SUBNET}` from `wg0`, so a peer can send as another exactly when WireGuard
 takes that address from it, which is when the peer's allowed IPs on `wg0` name
-it. wg-easy writes them from its database, its own address and its Server
-Allowed IPs, but a hook or a `wg set` run by hand widens them past it. So `make
-smoke` also asks `wg0` itself (`wg show wg0 allowed-ips`) and fails any source
-wg-easy does not give the peer. The remedy is to remove what added it and
+it. wg-easy writes them from its database: its own address and its Server
+Allowed IPs. A hook or a `wg set` run by hand widens them past that. So
+`make smoke` also asks `wg0` itself (`wg show wg0 allowed-ips`) and fails any
+source wg-easy does not give the peer. The remedy is to remove what added it and
 restart wg-easy, `sudo ../tools/stack.sh . restart wg-easy`, which writes `wg0`
 from its database as it starts. Its Restart Interface button runs `wg-quick`
 again on the file as it stands, a hand edit included.
@@ -113,8 +114,8 @@ wg-easy runs with `DISABLE_IPV6` and gives no peer an IPv6 address, and the
 rules above hold a source to account for IPv4 alone: the accept to the internet
 names no family, and the private ranges dropped before it are IPv4's. Were the
 Pi ever to route IPv6, as netavark would for a network with IPv6, a peer given
-an IPv6 range by hand would otherwise pass that accept to the LAN. `make
-validate` reads the drop as written in both chains, above every accept and
+an IPv6 range by hand would otherwise pass that accept to the LAN.
+`make validate` reads the drop as written in both chains, above every accept and
 jump, since its walk sends IPv4 alone.
 
 ### Administering from away
@@ -154,9 +155,8 @@ VM, behind Authentik and Proxmox's own login.
   not in `.env`, which wg-easy 15 reads once. The internet then leaves from
   wherever the device is.
 - Site-to-site is not supported: the firewall takes nothing from `wg0` but
-  `${WG_SUBNET}`'s own addresses, so Server Allowed IPs outside it carry
-  nothing, which `make smoke` notes, and inside it they are a disguise, which it
-  fails.
+  `${WG_SUBNET}`'s own addresses. Server Allowed IPs outside it carry nothing,
+  which `make smoke` notes. Inside it they are a disguise, which it fails.
 - A key a device no longer uses still opens the tunnel for whoever holds the
   device, lost, sold or forgotten in a drawer. `make smoke` names every enabled
   peer with no handshake in 90 days, and one made 90 days ago that has never
@@ -182,9 +182,9 @@ its way to Traefik.
 | `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, whose help panels build their script from their text |
 | `chain-admin` | `${ADMIN_SUBNET}` and the peers in `WG_ADMIN_SUBNET`, after Authentik | every administrative surface |
 | `chain-status` | as `chain-admin` | Uptime Kuma, its fonts from Kuma alone |
-| `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, and the apps VM's utilities. Anyone who can sign in |
+| `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, with the apps VM's utilities. Anyone who can sign in |
 | `chain-household-sameorigin` | as `chain-household` | IT-Tools, whose page frames itself |
-| `chain-personal` | LAN and WireGuard (`lan-only`), after Authentik, and only for the group `personal` | the personal VM's apps, the couple's finances, bookmarks and contacts |
+| `chain-personal` | LAN and WireGuard (`lan-only`), after Authentik, for the group `personal` alone | the personal VM's apps: the couple's finances, bookmarks and contacts |
 
 Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
 every name in it with `${PI_LAN_IP}`, and publicly it holds no address records
@@ -207,7 +207,7 @@ circular dependency:
 |---|---|---|
 | Traefik dashboard, AdGuard, wg-easy | `chain-recovery` | recovery tools: must work when Authentik is down, so they ask for no second factor and answer the LAN alone, the VMs refused |
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
-| Uptime Kuma | `chain-status`: `chain-admin`'s, and a policy taking fonts from Kuma alone | it maps every host, port and job, and can be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless. Kuma serves its page's flag font itself, from the image built here (`images/uptime-kuma`), and the policy refuses one from anywhere else (AGENTS.md §4) |
+| Uptime Kuma | `chain-status`: `chain-admin`'s, with a policy taking fonts from Kuma alone | it maps every host, port and job. It can also be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless. Kuma serves its page's flag font itself, from the image built here (`images/uptime-kuma`). The policy refuses one from anywhere else (AGENTS.md §4) |
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load. It holds no credential, so it is a map, not a key |
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
@@ -219,22 +219,22 @@ circular dependency:
 peers, or `${ADMIN_SUBNET}` alone while that is empty) where `chain-internal`
 uses `lan-only`. The whole LAN includes every consumer appliance in the house,
 and the administrative surfaces do not have to accept it. The recovery tools on
-`chain-recovery` do, for the reason above, and no peer at all, since with no
-Authentik in front a WireGuard key would be all they asked for. Nor the VMs:
-they run what answers the internet, the media VM's download clients above all,
-and need none of the tools, so `recovery-refused` takes every request any of
-them sends to the tools' three hosts, by the connection's own address, ahead of the
-tools' own routers. Putting the \*arr stack
-behind it matters: those panels hold indexer credentials, API keys and a file
-manager pointed at your storage, and network position alone is a weak claim once
-any device on the LAN is compromised. Putting AdGuard behind it would mean that
-a DNS outage prevents you resolving `auth.${DOMAIN}` to log in and fix the DNS
+`chain-recovery` do accept it, for the reason above, but no peer at all, since
+with no Authentik in front a WireGuard key would be all they asked for. Nor do
+they accept the VMs, which run what answers the internet, the media VM's
+download clients above all, and need none of the tools. So `recovery-refused`
+takes every request a VM sends to the tools' three hosts, by the connection's
+own address, ahead of the tools' own routers. Putting the \*arr stack behind it
+matters: those panels hold indexer credentials, API keys and a file manager
+pointed at your storage, and network position alone is a weak claim once any
+device on the LAN is compromised. Putting AdGuard behind it would mean that a
+DNS outage prevents you resolving `auth.${DOMAIN}` to log in and fix the DNS
 outage.
 
-The DMZ still matters with nothing published: it keeps its hosts, which run
-code of their own, away from the LAN. What it no longer does is face the
-internet. Publishing anything again reverses a recorded decision (AGENTS.md
-§5). It is not a chain to pick.
+The DMZ still matters with nothing published: it keeps its hosts, which run code
+of their own, away from the LAN. It does not face the internet. Publishing
+anything again reverses a recorded decision (docs/decisions.md, Nothing is
+public but WireGuard). It is not a chain to pick.
 
 ### What LAN membership grants
 
@@ -253,7 +253,7 @@ and eight rendered enumerations treat that as a credential:
 | Squid `http_access allow lan` | the forward proxy is offered |
 
 Nothing in this repository *decides* membership (the router's DHCP does that),
-but `make inventory` now records it:
+but `make inventory` records it:
 
 ```bash
 make inventory-baseline    # once, when the set is known-good
@@ -261,19 +261,18 @@ make inventory             # who is here, what it grants them, what is new since
 ```
 
 It reports every address the Pi can see (AdGuard's persistent clients,
-auto-clients and query stats, its own neighbour table, and wg0's peers) and
-for each, the grants above that the address actually holds. Those grants are
-read out of the templates, as `render.sh` renders them, on every run rather
-than restated in the script, so widening `lan-only`, by a variable or a
-literal range, shows up in the next report instead of silently making the
-tool wrong. From the nftables ruleset it reads every rule that admits by
-source (an accept naming one, or a drop of every source outside one that
-matches more than the interface, as the LAN's gate on Traefik does), so a new
-one is reported without a change to the script. A grant it cannot read as
-address ranges fails the run rather than printing less than the truth. The
-baseline is refused while any source did not answer, because the next run that
-reaches it would report everything it sees as new.
-`make inventory-baseline FORCE=1` records it anyway.
+auto-clients and query stats, its own neighbour table and wg0's peers). For each
+it gives the grants above that the address actually holds. Those grants are read
+out of the templates, as `render.sh` renders them, on every run rather than
+restated in the script, so widening `lan-only`, by a variable or a literal
+range, shows up in the next report instead of silently making the tool wrong.
+From the nftables ruleset it reads every rule that admits by source (an accept
+naming one, or a drop of every source outside one that matches more than the
+interface, as the LAN's gate on Traefik does), so a new one is reported without
+a change to the script. A grant it cannot read as address ranges fails the run
+rather than printing less than the truth. The baseline is refused while any
+source did not answer, because the next run that reaches it would report
+everything it sees as new. `make inventory-baseline FORCE=1` records it anyway.
 
 Two limits, both structural. The Pi is not the LAN's default gateway, so every
 source is a device *volunteering* something: a device that never queries
@@ -284,21 +283,20 @@ the address reservations in [05-router.md](05-router.md) §1 are what make the
 "what is new" half worth reading, and why this is deliberately not wired to
 `ALERT_URL`.
 
-A television, a bridged access point and a shared Wi-Fi passphrase all
-add to that set (there is no guest access, so the passphrase is the
-household's alone and is rotated if it is ever shared: AGENTS.md §5), and
-`make validate` passes identically either way. So does the
-standby resolver at `${STANDBY_LAN_IP}`, an always-on member while failover
-is on. `standby.nft`, loaded then, drops it to sshd and wg-easy's UI, above the
-`trusted_admin` accepts, and to
-everything Traefik publishes, so the `lan-only` and `clientTrustedIPs` rows
-reach nothing for it. Without that drop it
-would reach wg-easy's login through `vpn.${DOMAIN}` all the same. The
-standby's own firewall confines its containers' egress to the internet, so a
-compromised AdGuard or Unbound there cannot use the rest of the table. The
-host itself still holds the CrowdSec whitelist and Squid rows, and the
-`lan_nets` row's reach into every DMZ host, which nothing drops for it. Note
-also what is not in the Pi's path at all: a LAN device reaching
+A television, a bridged access point and a shared Wi-Fi passphrase all add to
+that set, and `make validate` passes identically either way. There is no guest
+access, so the passphrase is the household's alone and is rotated if it is ever
+shared (docs/decisions.md, No guest access). So does the standby resolver at
+`${STANDBY_LAN_IP}`, an always-on member while failover is on. `standby.nft`,
+loaded then, drops its traffic to sshd and wg-easy's UI above the
+`trusted_admin` accepts. It also drops its traffic to everything Traefik
+publishes, so the `lan-only` and `clientTrustedIPs` rows reach nothing for it.
+Without that drop it would reach wg-easy's login through `vpn.${DOMAIN}` all the
+same. The standby's own firewall confines its containers' egress to the
+internet, so a compromised AdGuard or Unbound there cannot use the rest of the
+table. The host itself still holds the CrowdSec whitelist and Squid rows. It
+also keeps the `lan_nets` row's reach into every DMZ host, which nothing drops
+for it. Note also what is not in the Pi's path at all: a LAN device reaching
 `${PROXMOX_HOST}:8006`, or another LAN device, is switched traffic that no rule
 here can see. For the Proxmox host, its own firewall can refuse it
 (docs/08-proxmox.md §8).
@@ -321,10 +319,10 @@ imports a peer configuration is untouched by it.
 
 The class that does benefit is the one that leaves: a roaming peer resolves
 through AdGuard, gets the `*.${DOMAIN}` rewrite, reaches the household's routes
-through Traefik, and egresses on the household's own address. Nothing at home
-directly. Filtering follows the phone out of
-the house. That is the only true reading of "devices benefit from WireGuard",
-and it is a per-device setup step rather than a gateway setting.
+through Traefik and egresses on the household's own address. It reaches nothing
+at home directly. Filtering follows the phone out of the house. That is the only
+true reading of "devices benefit from WireGuard", and it is a per-device setup
+step rather than a gateway setting.
 
 The last column assumes failover is on. With it off, `DNS_VIP` and
 `STANDBY_LAN_IP` empty in `.env`, read `${PI_LAN_IP}` wherever it says
@@ -337,36 +335,35 @@ The last column assumes failover is on. With it off, `DNS_VIP` and
 | Television | offered, not enforced | yes, if it asks | none outbound | the device | `${DNS_VIP}`: follows it |
 | IoT appliances, on their own network (09-iot.md) | offered by that network's DHCP: the only control that touches their dominant risk. Enforced only with 09-iot.md §4.3 | yes: the router routes the segment and translates nothing | none | the router's rules and the device | `${DNS_VIP}`: follows it to the standby once the standby's `.env` names `IOT_SUBNET` too (09-iot.md §7). **It does not** until then |
 | **Phone/laptop that roams** | at home offered. **Away, carried by the tunnel** | yes | **yes: the only class that benefits** | `stacks/access.yaml` | at home `${DNS_VIP}`, and follows it. Away `${PI_LAN_IP}` through the tunnel, which ends on the Pi |
-| Guest device | **none**: there is no guest access, by decision (AGENTS.md §5) | not applicable | none | who holds the Wi-Fi passphrase, which is the household's alone and rotated if shared (06-segments.md §3.2) | none. One given the passphrase is a wireless client above, holding everything LAN membership grants until it is rotated |
+| Guest device | **none**: there is no guest access, by decision (docs/decisions.md, No guest access) | not applicable | none | who holds the Wi-Fi passphrase, which is the household's alone and rotated if shared (06-segments.md §3.2) | none. One given the passphrase is a wireless client above, holding everything LAN membership grants until it is rotated |
 | Work machine on a corporate tunnel | **no** while that tunnel is up | intermittent | none, and deliberately | outside this repository | its employer's |
 | Proxmox host, LAN VMs | unknown: their resolvers are set in the guest | if they comply | inbound only | outside this repository | the host: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on, then `1.1.1.1`, asked in order (docs/08-proxmox.md §5). A VM: whatever its guest sets, `${DNS_VIP}` if it should follow |
 | Media VM's \*arr containers | **no, by design**: they resolve through their own tunnel | absent, intentionally | a different tunnel | the media VM's `stacks/vpn.yaml` | gluetun's DNS over TLS, through the tunnel |
 | The VMs' other containers: the media VM's outside the tunnel, and every one on the apps and personal VMs | offered through each VM's Podman settings, `dns_servers`, not enforced. The only LAN resolver its firewall lets them ask | as one client, the VM's address | through Traefik only | each VM's `DNS_SERVERS`, in media/, apps/ and personal/ | `${PI_LAN_IP}` by default. `${DNS_VIP}` when failover is on, and then it follows |
-| DMZ hosts | offered, **and now enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}`, **never** fails over, by decision |
+| DMZ hosts | offered, **and enforced** | yes | inbound only | `gateway.nft.tmpl` | `${PI_LAN_IP}`, **never** fails over, by decision |
 | The Pi's own containers | **no**, apart from Squid, which names AdGuard itself | container attribution unverified | terminates it | `host-prep.sh`, in Podman's settings | `1.1.1.1`, then `9.9.9.9`: none needs the rewrite. The host itself uses `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` with failover on, then `1.1.1.1` |
 
 The DMZ is the exception that proves the rule: it is the one segment the Pi
 genuinely routes, so it is the only place a rule can make AdGuard mandatory
-rather than advertised. `gateway.nft` now drops DMZ traffic to 53 and 853
-anywhere but AdGuard. Nothing equivalent is possible for the LAN, because the
-LAN's packets never cross the Pi.
+rather than advertised. `gateway.nft` drops DMZ traffic to 53 and 853 anywhere
+but AdGuard. Nothing equivalent is possible for the LAN, because the LAN's
+packets never cross the Pi.
 
-**Who fails over, and who stays on `${PI_LAN_IP}`.** Failover is optional.
-With it off the router advertises `${PI_LAN_IP}`, and nobody fails over. With
-it on, the router advertises `${DNS_VIP}` and nothing else. keepalived keeps
-that address on this Pi while
-its AdGuard, Unbound and clock pass their probes, and moves it to the standby
-resolver, a Pi Zero 2 W, when they do not (docs/07-standby.md). Every device
-that honours DHCP follows the address, and so gets DNS and ad-blocking through
-a Pi outage. The standby's blocklists are leaner, so filtering is narrower
-during the takeover. What does not follow is everything that names
-`${PI_LAN_IP}` by configuration: DMZ hosts, WireGuard peers, Squid
-(`dns_nameservers`), and the probes that test the Pi on purpose. That is a
-decision, not an oversight. Each of them depends on the Pi anyway: the Pi
-routes the DMZ, `wg0` ends on the Pi, and Squid runs on it. The DMZ's
-enforcement also drops every DMZ packet bound for the LAN, the standby
-included. So `${PI_LAN_IP}:53` stays published, and the floating address is
-added beside it.
+**Who fails over, and who stays on `${PI_LAN_IP}`.** Failover is optional. With
+it off the router advertises `${PI_LAN_IP}`, and nobody fails over. With it on,
+the router advertises `${DNS_VIP}` and nothing else. keepalived keeps that
+address on this Pi while its AdGuard, Unbound and clock pass their probes, and
+moves it to the standby resolver, a Pi Zero 2 W, when they do not
+(docs/07-standby.md). Every device that honours DHCP follows the address, and so
+gets DNS and ad-blocking through a Pi outage. The standby's blocklists are
+leaner, so filtering is narrower during the takeover. What does not follow is
+everything that names `${PI_LAN_IP}` by configuration: DMZ hosts, WireGuard
+peers, Squid (`dns_nameservers`) and the probes that test the Pi on purpose.
+That is a decision, not an oversight. Each of them depends on the Pi anyway: the
+Pi routes the DMZ, `wg0` ends on the Pi and Squid runs on it. The DMZ's
+enforcement also drops every DMZ packet bound for the LAN, the standby included.
+So `${PI_LAN_IP}:53` stays published, and the floating address is added beside
+it.
 
 **Proving the chain split: from a LAN client, not from the Pi.** A probe
 run on the gateway reaches Traefik from `${PI_LAN_IP}`, as netavark leaves
@@ -390,11 +387,11 @@ Both halves are needed: the first alone cannot tell a working allowlist from a
 missing route, and the second alone cannot tell a narrow `admin-only` from a
 broken one. `scripts/smoke.sh` deliberately omits this check rather than
 shipping a version of it that cannot fail. `scripts/client-check.sh` runs both
-halves from a client, works out which side of `${ADMIN_SUBNET}` that client is
-on, and expects the forward-auth redirect rather than a 403 when it is inside.
-Run from a WireGuard peer, given `make client-env`'s output by hand since a
-peer reaches no sshd, it expects the dashboard's 403, and the redirect only
-inside `WG_ADMIN_SUBNET`.
+halves from a client and works out which side of `${ADMIN_SUBNET}` that client
+is on. Inside, it expects the forward-auth redirect rather than a 403. Run from
+a WireGuard peer, it needs `make client-env`'s output given by hand, since a
+peer reaches no sshd. There it expects the dashboard's 403, and the redirect
+only inside `WG_ADMIN_SUBNET`.
 
 **What no cell in that table covers is DNS-over-HTTPS.** A device resolving over
 443 to an IP literal makes no lookup any blocklist can see and takes no path any
@@ -404,16 +401,15 @@ what a gateway that is not the default route can do.
 ### Why this is already a secure external access path
 
 The external access path is WireGuard, and it is the only one. A peer holds a
-key on the device, so reaching anything from away needs the device as well as
-a password. Behind the tunnel the peer meets narrower allowlists than a LAN
-client: the household's routes through Traefik, the resolver and the internet,
-no recovery tool, nothing at home directly, and `chain-admin` only from an
-administrator's own device, after Authentik's forward auth and second
-factor. The internet
-sees one UDP port that answers nothing to a packet it cannot authenticate. A
-tunnel broker would add a public service rather than remove one. Its only real
-advantage, no inbound port at all, matters under CGNAT or when you cannot
-control the router. Neither applies here.
+key on the device, so reaching anything from away needs the device as well as a
+password. Behind the tunnel the peer meets narrower allowlists than a LAN
+client. It reaches the household's routes through Traefik, the resolver and the
+internet, but no recovery tool and nothing at home directly. `chain-admin`
+answers only an administrator's own device, after Authentik's forward auth and
+second factor. The internet sees one UDP port that answers nothing to a packet
+it cannot authenticate. A tunnel broker would add a public service rather than
+remove one. Its only real advantage, no inbound port at all, matters under CGNAT
+or when you cannot control the router. Neither applies here.
 
 ## DMZ
 
@@ -477,18 +473,18 @@ exactly as wide as those two drops: `53` and `853`, out `${LAN_IF}`. DoH on 443
 is indistinguishable from any other HTTPS request and leaves through `A3`, here
 as everywhere else in this deployment.
 
-`ct status dnat` in `R1` and `R2` is what holds the DMZ to the published
-ports. A DMZ host's default route is this Pi, so it can address a container
-directly, and that packet was never DNAT'd: it falls through to `R3`. `RL`
-guards every source, not the DMZ alone. netavark translates a packet sent to
-a loopback publish, the LAPI's `127.0.0.1:808`, from anywhere, as it does any
-other (observed on Podman 5.4.2), and without
-`RL` that packet would meet whichever grant its translated port matched
-(AGENTS.md §7.21).
+`ct status dnat` in `R1` and `R2` is what holds the DMZ to the published ports.
+A DMZ host's default route is this Pi, so it can address a container directly,
+and that packet was never DNAT'd: it falls through to `R3`. `RL` guards every
+source, not the DMZ alone. netavark translates a packet sent to a loopback
+publish, such as the LAPI's `127.0.0.1:808`, from anywhere, as it does any
+other. Without `RL` that packet would meet whichever grant its translated port
+matched (docs/decisions.md, Into the container bridges, `forward` admits only
+what was DNAT'd).
 
 Because `${DMZ_SUBNET}` traffic can never initiate a connection into
-`${LAN_SUBNET}`, a compromised public web service can be used to attack, at
-most, other DMZ hosts. It cannot pivot to Proxmox, the NAS, or your laptop.
+`${LAN_SUBNET}`, a compromised DMZ host can attack other DMZ hosts at most. It
+cannot pivot to Proxmox, the NAS or your laptop.
 `ct state established,related accept` still lets it answer Traefik, so the
 proxying path is unaffected.
 
@@ -555,37 +551,41 @@ anything from the DMZ or `wg0` sent from outside that segment's own range. The
 `forward` chain enumerates a short list of permitted flows. It passes
 established and related traffic, and the DMZ to AdGuard and Traefik on their
 published ports. It passes DMZ egress to the internet, with every private range
-dropped first so the accept cannot pick up anything but the internet, and VPN
-peers the same, AdGuard, Traefik and the internet, and nothing else. It passes
-the LAN into the DMZ. Last, it passes container bridge traffic: anything out of
-the bridges, and into them only what netavark DNAT'd from a published port
+dropped first so the accept cannot pick up anything but the internet. VPN peers
+get the same: AdGuard, Traefik and the internet alone. It passes the LAN into
+the DMZ. Last, it passes container bridge traffic: anything out of the bridges,
+and into them only what netavark DNAT'd from a published port
 (`ct status dnat`), since a host that routes `${DOCKER_SUBNET}` via the Pi could
 otherwise address a container directly. From an internal network it passes
 nothing DNAT'd at all: a container there could send to its bridge's address, the
 network's gateway, as to a published port. Above all of them it drops whatever
 was first addressed to `127.0.0.0/8`: netavark DNATs a loopback publish such as
 the LAPI's for a packet from anywhere, and the host's own connections to it
-never cross `forward` (AGENTS.md §7.21). Forwarded VRRP is dropped above the VPN
-and bridge accepts, and so, with failover on, are the drops for the standby,
-which `forward` reaches by a jump to `standby_forward`. They drop anything
-forwarded to the standby's SSH, at `${STANDBY_LAN_IP}` or at `${DNS_VIP}` while
-it holds that, and anything forwarded to its AdGuard API unless it comes from
-`gw-dns`, the bridge the sync, AdGuard and Unbound share. They also drop the
-standby's own traffic to Traefik's published ports. Everything the Pi forwards
-leaves as `${PI_LAN_IP}`, so the standby could not tell a VPN peer from the Pi
-(AGENTS.md §5), were a peer not already dropped to every private address.
-Anything not listed is dropped and rate-limit logged.
+never cross `forward` (docs/decisions.md, Into the container bridges, `forward`
+admits only what was DNAT'd).
 
-Two bridges are narrower than the rest, each by drops of its own above the
-VPN and bridge accepts. `gw-ddns`, which holds the optional DDNS updater and
-its token, reaches public addresses on 443 and 53 and nothing else.
-`gw-dozzle`, which holds Dozzle alone, reaches the VMs' addresses on 7007, an
-agent's port, and 2375, a remote engine API's, and nothing else: no internet,
-no other LAN host, not even DNS, since every address Dozzle dials is written
-out in `.env`. From outside the bridges only what netavark DNAT'd enters either,
-and neither publishes anything. Traefik and Uptime Kuma reach Dozzle on a
-third, `gw-logs`, internal, which nothing else is on (docs/03-security.md,
-"Dozzle's network").
+Forwarded VRRP is dropped above the VPN and bridge accepts, and so, with
+failover on, are the drops for the standby, which `forward` reaches by a jump to
+`standby_forward`. They drop anything forwarded to the standby's SSH, at
+`${STANDBY_LAN_IP}` or at `${DNS_VIP}` while it holds that, and anything
+forwarded to its AdGuard API unless it comes from `gw-dns`, the bridge the sync,
+AdGuard and Unbound share. They also drop the standby's own traffic to Traefik's
+published ports. Everything the Pi forwards leaves as `${PI_LAN_IP}`, so the
+standby could not tell a VPN peer from the Pi, were a peer not already dropped
+to every private address (docs/decisions.md, `${PI_LAN_IP}` as a source stands
+for all the Pi masquerades). Anything not listed is dropped and rate-limit
+logged.
+
+Two bridges are narrower than the rest, each by drops of its own above the VPN
+and bridge accepts. `gw-ddns`, which holds the optional DDNS updater and its
+token, reaches public addresses on 443 and 53 and nothing else. `gw-dozzle`,
+which holds Dozzle alone, reaches the VMs' addresses on 7007 (an agent's port)
+and 2375 (a remote engine API's) and nothing else. It has no internet, no other
+LAN host and not even DNS, since every address Dozzle dials is written out in
+`.env`. From outside the bridges only what netavark DNAT'd enters either, and
+neither publishes anything. Traefik and Uptime Kuma reach Dozzle on a third, the
+internal `gw-logs`, which nothing else is on (docs/03-security.md, "Dozzle's
+network").
 
 ### Interaction with netavark
 
@@ -621,15 +621,15 @@ The consequences are worth stating plainly:
 | wg-easy UI (51821), sshd (22) | host | `input` |
 | keepalived's VRRP from the standby (protocol 112) | host | `input`, above `ct state established` |
 
-keepalived is the one host service with a rule placed *above* conntrack.
-VRRP has no ports, so generic connection tracking pairs the standby's adverts
-with this Pi's own. Below `ct state established` they would be accepted as
-replies, without the source and TTL-255 tests the rule exists to apply
-(AGENTS.md §5).
+keepalived is the one host service with a rule placed *above* conntrack. VRRP
+has no ports, so generic connection tracking pairs the standby's adverts with
+this Pi's own. Below `ct state established` they would be accepted as replies,
+without the source and TTL-255 tests the rule exists to apply
+(docs/decisions.md, VRRP is unicast, judged per packet, with no authentication).
 
 So the DMZ's permitted destinations, DNS and Traefik, are granted in the
-`forward` chain, against `@docker_nets`, and the `input` chain's job for the DMZ
-is the single blanket drop that keeps it away from the host's own services. The
+`forward` chain against `@docker_nets`. The `input` chain's job for the DMZ is
+the single blanket drop that keeps it away from the host's own services. The
 container-source rules in `input` remain meaningful in the other direction: a
 container reaching a service the *host* offers does terminate on the host.
 
@@ -646,15 +646,14 @@ rather than a suggestion.
 
 ## Squid
 
-Listens on `<PI_LAN_IP>:3128` for LAN and container sources, anonymises
-`Via`/`X-Forwarded-For`, and caches package artefacts, which materially reduces
-WAN usage when Proxmox VMs are rebuilt.
+Listens on `<PI_LAN_IP>:3128` for LAN and container sources and anonymises `Via`
+and `X-Forwarded-For`. It caches package artefacts, which materially reduces WAN
+usage when Proxmox VMs are rebuilt.
 
 ### What it can and cannot do
 
-It is worth being blunt about this, because the obvious expectation, "a cache
-makes the internet faster", is wrong here, and the obvious fix for that is
-dangerous.
+Plainly put, the obvious expectation that a cache makes the internet faster is
+wrong here, and the obvious fix for that is dangerous.
 
 | Traffic | Cacheable | Why |
 |---|---|---|
@@ -675,8 +674,9 @@ Three things follow, and none of them are faults to be fixed:
    grants each only 53, 80 and 443 and `http_access` admits only `lan` and
    `containers`.
 2. **A transparent cache would require intercepting TLS.** SSL-bump means a
-   private CA on every device, broken certificate pinning, and a gateway able
-   to read every session. It is rejected. See AGENTS.md §5.
+   private CA on every device, broken certificate pinning and a gateway able to
+   read every session. It is rejected (docs/decisions.md, Squid caches plain
+   HTTP alone).
 3. **A low hit rate is the expected reading**, not a problem. The number that
    matters is the hit rate on plain HTTP, which `make cache-report` separates
    from tunnelled bytes for exactly this reason.

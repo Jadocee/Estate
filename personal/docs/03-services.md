@@ -4,7 +4,7 @@
 
 | Service | Container | Port | Egress | Runs as | Keeps, under CONFIG_ROOT |
 |---|---|---|---|---|---|
-| Actual Budget | `personal-actual` | 5006 | Authentik on the Pi's 443, from `172.29.2.10`, and nothing else | `PUID:PGID` | `actual/` |
+| Actual Budget | `personal-actual` | 5006 | Authentik on the Pi's 443 from `172.29.2.10`, and nothing else | `PUID:PGID` | `actual/` |
 | Ghostfolio | `personal-ghostfolio` | 3333 | internet only, and Authentik on the Pi's 443 from `172.29.1.13` | `PUID:PGID` | none |
 | Ghostfolio's Postgres | `personal-ghostfolio-db` | none | none, `personal_folio` only | `PUID:PGID` | `ghostfolio-db/` |
 | Ghostfolio's Valkey | `personal-ghostfolio-cache` | none | none, `personal_folio` only | `PUID:PGID` | nothing: it keeps no file |
@@ -20,7 +20,7 @@
 | Inbox Zero's Valkey | `personal-inbox-zero-cache` | none | none, `personal_inbox` only | `PUID:PGID` | nothing: it keeps no file |
 | Inbox Zero's bridge to its Valkey | `personal-inbox-zero-kv` | none | none, `personal_inbox` only | `PUID:PGID` | nothing |
 | Inbox Zero's relay | `personal-inbox-zero-relay` | none | internet only: Google's token endpoint and Pub/Sub. Inbox Zero on `personal_inbox` | `PUID:PGID` | nothing |
-| Nametag | `personal-nametag` | 8585, its server's 3000 | its mail and Authentik alone, from `172.29.2.16`: 465 and 587 on the internet, DNS, and the Pi's 443. Its Postgres on `personal_circle` | `PUID:PGID` | `nametag/photos/` |
+| Nametag | `personal-nametag` | 8585, its server's 3000 | its mail and Authentik alone, from `172.29.2.16`: 465 and 587 on the internet, DNS and the Pi's 443. Its Postgres on `personal_circle` | `PUID:PGID` | `nametag/photos/` |
 | Nametag's Postgres | `personal-nametag-db` | none | none, `personal_circle` only | `PUID:PGID` | `nametag-db/` |
 | The household job | `personal-household-run-<id>`, while it runs | none | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
 | Up's fetch | `personal-up-fetch-run-<id>`, while it runs | none | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
@@ -75,38 +75,39 @@ code exchange, the user's details and the keys are asked for from the server.
 
 ## Notes, service by service
 
-**Actual Budget.** The budgets, in `CONFIG_ROOT/actual`: `server-files/` holds
-`account.sqlite`, its accounts, sessions and who may open which budget, and
-`user-files/` each budget's database and its snapshots. Sign-in is OpenID
-alone, from its first start (AGENTS.md section 5): the first account to sign
-in owns the server and can open every budget on it. Anyone else Authentik
-admits is made an ordinary user at their first sign-in, and sees the budgets
-shared with them. Sessions never expire, which the household job's token
-relies on. Signing out of the interface ends that one session on the server,
-as `/account/logout` ends any whose token it is given, and disabling a user
-in Actual's **User Directory** ends all of theirs. Nothing else short of
-deleting the user or switching the login method does (read in `account-db`,
-`app-account` and `services/user-service.ts` at 26.12.0, and the upgrades'
-runs in AGENTS.md section 8). Each user can also make an API key under
-**Security** in the settings, for budgets they can open: a script holding
-it lists, downloads and syncs those budgets alone, and reaches a bank only
-through a connection set up for them, which no budget here has. Actual
-keeps only its SHA-256, drops it once its user can open none of them or the
-login method is switched, and refuses it while its user is disabled. A key
-is made only from a session, and every request from off this VM still
-crosses the Pi's forward auth, so it is no way round Authentik
-(`app-api-keys.ts`, `services/user-service.ts` and
-`validate-budget-session.ts` at 26.12.0, read and run). It listens on
-`ACTUAL_HOSTNAME`, `0.0.0.0`: before 26.12.0 its default, `::`, made it log
-that it listened and exit on a kernel without IPv6. Its healthcheck asks
-`/health` for `UP`. Actual offers bank sync through providers
-on the internet, which its network does not reach, and none serves an
-Australian bank: statements are imported as files, OFX or QFX where the bank
-offers them (docs/06-household.md, section 4). Its interface asks GitHub, from
-each browser rather than the server, for the newest release and, from 26.10.0,
-for a news feed every six hours. Unticking *Display a notification when
-updates are available* and *Show in-app notifications* under Settings, in each
-browser, stops both (read in the 26.10.0 web bundle, not run).
+**Actual Budget.** The budgets, in `CONFIG_ROOT/actual`: `server-files/`
+holds `account.sqlite`, its accounts, sessions and who may open which
+budget, and `user-files/` each budget's database and its snapshots. Sign-in
+is OpenID alone, from its first start (AGENTS.md section 5): the first
+account to sign in owns the server and can open every budget on it. Anyone
+else Authentik admits is made an ordinary user at their first sign-in, and
+sees the budgets shared with them. Sessions never expire, which the
+household job's token relies on. Signing out of the interface ends that one
+session on the server, as `/account/logout` ends any whose token it is
+given, and disabling a user in Actual's **User Directory** ends all of
+theirs. Nothing else short of deleting the user or switching the login
+method does (read in `account-db`, `app-account` and
+`services/user-service.ts` at 26.12.0, and the upgrade's run in
+docs/records.md). Each user can also make an API key under **Security** in
+the settings, for budgets they can open: a script holding it lists,
+downloads and syncs those budgets alone, and reaches a bank only through a
+connection set up for them, which no budget here has. Actual keeps only its
+SHA-256, drops it once its user can open none of them or the login method is
+switched, and refuses it while its user is disabled. A key is made only from
+a session, and every request from off this VM still crosses the Pi's forward
+auth, so it is no way round Authentik (`app-api-keys.ts`,
+`services/user-service.ts` and `validate-budget-session.ts` at 26.12.0, read
+and run). It listens on `ACTUAL_HOSTNAME`, `0.0.0.0`: before 26.12.0 its
+default, `::`, made it log that it listened and exit on a kernel without
+IPv6. Its healthcheck asks `/health` for `UP`. Actual offers bank sync
+through providers on the internet, which its network does not reach, and
+none serves an Australian bank: statements are imported as files, OFX or QFX
+where the bank offers them (docs/06-household.md, section 4). Its interface
+asks GitHub, from each browser rather than the server, for the newest
+release and, from 26.10.0, for a news feed every six hours. Unticking
+*Display a notification when updates are available* and *Show in-app
+notifications* under Settings, in each browser, stops both (read in the
+26.10.0 web bundle, not run).
 
 **Ghostfolio.** The portfolio, its prices fetched from Yahoo Finance and
 CoinGecko on `personal_direct`. ASX holdings are Yahoo's, with the `.AX`
@@ -114,17 +115,16 @@ suffix. Everything it keeps is in its Postgres. It signs in through
 Authentik with all three endpoints given, so it discovers nothing and starts
 whether or not the Pi answers. Its issuer carries the trailing slash
 Authentik's ID tokens carry, which it compares exactly. Accounts are keyed
-on Authentik's `sub`. The security-token sign-in is hidden, not removed, and
-from 2026-11-30 the gateway refuses its route, so through the Pi a token
-signs nobody in. Still, no account should have one (docs/02-install.md,
-section 4), and sign-up is switched off by hand once both partners have
-signed in. Its sessions last 180 days. Prisma migrates its database at every
-start, without asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs
-with an init process, as upstream's own Compose file runs it, and has a
-minute to stop, as upstream asks: from 3.79.0 it lets open requests and
-running jobs finish on the stop signal. Statistics and subscriptions are
-off: on, they poll third parties and put the hosted service's paywall in
-front.
+on Authentik's `sub`. The security-token sign-in is hidden (not removed),
+and the gateway refuses its route, so through the Pi a token signs nobody
+in. Still, no account should have one (docs/02-install.md, section 4), and
+sign-up is switched off by hand once both partners have signed in. Its
+sessions last 180 days. Prisma migrates its database at every start, without
+asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init
+process, as upstream's own Compose file runs it, and has a minute to stop,
+as upstream asks: from 3.79.0 it lets open requests and running jobs finish
+on the stop signal. Statistics and subscriptions are off: on, they poll
+third parties and put the hosted service's paywall in front.
 
 **Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can
@@ -159,19 +159,19 @@ Never switch on **Disable Login** in its admin page: it signs every visitor
 in as the shared account.
 
 **linkding.** The bookmarks: `CONFIG_ROOT/linkding` holds its SQLite
-databases, in WAL mode, its favicons, previews and secret key. Its bootstrap
-runs as root, migrates, and hands the tree to www-data (33), as which uWSGI
-and its task worker run. It reads no `PUID`, so the tree is 33's. It fetches
-each bookmark's page for its title, description, preview and icon, which is
-why it is on `personal_direct`. Sign-in is Authentik's: accounts are made at
-a first sign-in with no password, named after the Authentik username, and
-found again by e-mail address. It asks for `openid email profile`, its own
-default, written in its stack file so the gateway's `make validate` holds
-the client to it. Its hidden form still takes a password, so no
-account may have one, and none is made from `.env`. A superuser, if wanted,
-is promoted through Django's shell (docs/02-install.md, section 4). Its
-browser extension, its phone apps and its feeds send an API token, which
-forward auth refuses.
+databases (in WAL mode), its favicons, previews and secret key. Its
+bootstrap runs as root, migrates and hands the tree to www-data (33), as
+which uWSGI and its task worker run. It reads no `PUID`, so the tree is
+33's. It fetches each bookmark's page for its title, description, preview
+and icon, which is why it is on `personal_direct`. Sign-in is Authentik's:
+accounts are made at a first sign-in with no password, named after the
+Authentik username, and found again by e-mail address. It asks for
+`openid email profile`, its own default, written in its stack file so the
+gateway's `make validate` holds the client to it. Its hidden form still
+takes a password, so no account may have one, and none is made from `.env`.
+A superuser, if wanted, is promoted through Django's shell
+(docs/02-install.md, section 4). Its browser extension, its phone apps and
+its feeds send an API token, which forward auth refuses.
 
 **Monica.** The people the two of you keep in touch with: contacts,
 birthdays and reminders, gifts, debts, notes and the journal, one account
@@ -202,12 +202,12 @@ to leave it.
 
 **Monica's scheduler.** The same image and settings as Monica, running
 `php artisan schedule:work` in the foreground, as 33: the hourly reminders
-and stay-in-touch mails, its weekly gravatar refresh, whose lookups the
-firewall drops, and its clean-ups. It skips the image's entrypoint, so it
+and stay-in-touch mails, its clean-ups and its weekly gravatar refresh,
+whose lookups the firewall drops. It skips the image's entrypoint, so it
 starts only once Monica is healthy and has migrated the database. Its
 healthcheck, `config/static/monica/scheduler-health.php`, reads from the
-database that the hourly `send:reminders` ran within the last 65 minutes,
-so it fails when the loop, the database or Monica's own code stops.
+database that the hourly `send:reminders` ran within the last 65 minutes, so
+it fails when the loop, the database or Monica's own code stops.
 
 **Monica's MariaDB.** As the stack's account, read-only, with no capability.
 Its root password, `MONICA_DB_ROOT_PASSWORD`, is read only when the data
@@ -219,7 +219,7 @@ backup dumps it in one transaction, and the weekly drill loads that dump into
 a throwaway server (docs/05-operations.md, Backups).
 
 **openGym.** The workouts and body weight of each of you, one profile each,
-with the `gym` profile: routines, logged sets, cardio, progress, and photos
+with the `gym` profile: routines, logged sets, cardio, progress and photos
 or short videos of exercises you add. Two containers: nginx, serving the app
 and passing `/api/` to its server, which keeps everything as JSON files in
 `CONFIG_ROOT/opengym`, each written to a temporary name, flushed and
@@ -249,23 +249,23 @@ may make, and which also grants that mailbox. Built here over upstream's
 with no capability, after every migration has applied. Every feature the
 household uses is on without a subscription, as upstream means a self-hosted
 one to be, and the rest are off, so none asks for an account, an app or a
-service nobody made. Off in the image, where the build writes each of
-upstream's eleven page settings into its pages and its server alike, so the
-container's environment cannot turn one back on: the rule action that posts
-mail to a webhook, digests, which only Resend sends, the connectors to
-Notion and the like, meeting briefs, the bulk cleaner, and the model
-settings, the model being `.env`'s for both of you. Off in the stack, which
-Inbox Zero reads at run time: booking links, filing attachments to Drive,
-follow-up reminders, contacts, the external API, the upgrade prompts, the
-referral line in sent mail, single sign-on, the app-review demo and the
+service nobody made. Some features are off in the image: the rule action
+that posts mail to a webhook, digests (which only Resend sends), the
+connectors to Notion and the like, meeting briefs, the bulk cleaner and the
+model settings, the model being `.env`'s for both of you. The build writes
+each of upstream's eleven page settings into its pages and its server alike,
+so the container's environment cannot turn one back on. Off in the stack,
+which Inbox Zero reads at run time: booking links, filing attachments to
+Drive, follow-up reminders, contacts, the external API, the upgrade prompts,
+the referral line in sent mail, single sign-on, the app-review demo and the
 model on the command line. `make validate` fails a stack that sets one of
 the eleven or leaves out one of the ten, and the build fails on a page
 setting it does not decide, as a new release's would be. The gateway refuses
 the routes of every feature that is off (gateway/docs/decisions.md). Its
 health at `/api/health` asks its database when the request carries
 `x-health-api-key`, and answers 200 regardless without it, which is what the
-gateway's monitor asks. docs/02-install.md, section 7, sets it up, and `make
-inbox OFF=1` turns it off.
+gateway's monitor asks. docs/02-install.md, section 7, sets it up, and
+`make inbox OFF=1` turns it off.
 
 **Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 18 as the
 stack's account, its data in `CONFIG_ROOT/inbox-zero-db`, dumped nightly
@@ -280,14 +280,14 @@ It refuses the commands that would stall the one connection it holds to
 Valkey, or reach Valkey's administration. Its health asks Valkey.
 
 **Inbox Zero's relay.** `tools/inbox-zero/relay.mjs` on the same image: it
-pulls Gmail's notifications from the household's Pub/Sub subscription, as
-its service account, posts each to Inbox Zero's webhook with
-`INBOX_ZERO_PUBSUB_TOKEN`, and acknowledges each Inbox Zero took. One it
+pulls Gmail's notifications from the household's Pub/Sub subscription as its
+service account. It posts each to Inbox Zero's webhook with
+`INBOX_ZERO_PUBSUB_TOKEN` and acknowledges each Inbox Zero took. One it
 refused comes back. It makes the scheduled calls with
-`INBOX_ZERO_CRON_SECRET`: the scheduled actions every five minutes, each
-mailbox's watch every six hours, which Gmail ends after seven days, and the
-draft and reasoning clean-ups daily. Its state is `/tmp/relay.status` in its
-container, and its health is that Google answered a pull within five
+`INBOX_ZERO_CRON_SECRET`: the scheduled actions every five minutes, the
+draft and reasoning clean-ups daily and each mailbox's watch every six
+hours, which Gmail ends after seven days. Its state is `/tmp/relay.status`
+in its container, and its health is that Google answered a pull within five
 minutes.
 
 **Nametag.** The people in each partner's life: who each is, how they know

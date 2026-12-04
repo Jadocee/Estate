@@ -223,15 +223,16 @@ neither of you (Privacy, below).
 
    Run it again whenever you change one of the values above or the
    categories list. `make household-check` says whether everything above
-   still holds, and changes nothing. With `HOUSEHOLD_MIRROR=true`, `make
-   smoke` runs it daily and fails on what it reports. A rule the job made
-   and someone changed is put back, keeping its ID, as long as it is still
-   recognisably S, G or T. A rule that makes whole transactions transfers
-   with `IOU <partner>` and is not T as the model has it (T with a condition
-   deleted, its stage moved or an action added) is named by its ID instead:
-   beside a T, as a note, and with none, as a failure, the job making no
-   second T beside it, since the two would both take every settlement.
-   Delete it in Actual if it was T, then `make household`.
+   still holds, and changes nothing. With `HOUSEHOLD_MIRROR=true`,
+   `make smoke` runs it daily and fails on what it reports. A rule the job
+   made and someone changed is put back, keeping its ID, as long as it is
+   still recognisably S, G or T. A rule that makes whole transactions
+   transfers with `IOU <partner>` and is not T as the model has it (T with a
+   condition deleted, its stage moved or an action added) is named by its ID
+   instead. Beside a T it is named as a note. With no T it is named as a
+   failure, and the job makes no second T beside it, since the two would
+   both take every settlement. Delete it in Actual if it was T, then
+   `make household`.
 5. **The cut-over.** Set `HOUSEHOLD_SINCE` to the day you start. The check
    adds both IOU accounts whole, so anything already in them must agree
    between the two: accounts `make household` made start at 0. The first run
@@ -244,14 +245,14 @@ neither of you (Privacy, below).
 
 **The job's access.** To take it away, disable `actual-bot` in Actual's
 **User Directory**: Actual deletes a disabled user's sessions
-(`services/user-service.ts` at 26.12.0, read, not run). `make household` then fails, naming it, and
-never enables it again: enable it there to give the access back. A partner
-can also take the job's access to their own budget away under **User Access
-Management**, which the next `make household` gives back while `.env` names
-that budget. A token `.env` held before 2026-12-01, made by signing
-`actual-bot` in by hand, is kept as long as it is still the bot's, and the
-gateway's `make reload` deactivates that Authentik account, if it was not
-already.
+(`services/user-service.ts` at 26.12.0, read, not run). `make household`
+then fails, naming it, and never enables it again: enable it there to give
+the access back. A partner can also take the job's access to their own
+budget away under **User Access Management**, which the next `make
+household` gives back while `.env` names that budget. A token `.env` already
+holds, made by signing `actual-bot` in by hand, is kept as long as it is
+still the bot's, and the gateway's `make reload` deactivates that Authentik
+account, if it was not already.
 
 The job keeps its copy of each budget in `CONFIG_ROOT/household/budgets`, so
 a run downloads only what changed. Backups leave it out, and deleting it
@@ -298,8 +299,8 @@ it by name and moves its copies' import IDs over at the next run, tested.
   hand is put back at the next run, and one deleted comes back. A copy whose
   category your budget lacks arrives uncategorised. The category you give it
   then stays.
-- **Edit a split in Actual's interface**, never by script (P4). If you change
-  a purchase's amount after the split appeared, fix both lines, with
+- **Edit a split in Actual's interface**, never by script (P4). If you
+  change a purchase's amount after the split appeared, fix both lines with
   **Distribute**, or delete it and enter it again (P3). The mirror follows
   the edited lines, tested.
 - The mirror adds the merchants it copies to the other budget's payees.
@@ -472,38 +473,36 @@ Going back a release is the same steps with the older version, and one more.
 Each release may add a migration to the budgets' own databases, and an older
 API refuses a copy a newer one has migrated: after 26.10.0, the 26.9.0 API
 failed with `out-of-sync-migrations` on the job's copy and opened the same
-budget from a fresh directory (run on 2026-10-10). So
+budget from a fresh directory (run on 2026-10-10). So run
 `sudo systemctl stop personal-household.timer`, remove
-`CONFIG_ROOT/household/budgets`, which no backup holds, and start the timer
-again: the next run downloads both budgets by name. A browser keeps a copy
-of its own, which may need the same, closed and opened again from the server
-(not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
-as it was.
+`CONFIG_ROOT/household/budgets` (which no backup holds) and start the timer
+again. The next run downloads both budgets by name. A browser keeps a copy
+of its own, which may need the same: close it and open it again from the
+server (not run). The server's own data, `CONFIG_ROOT/actual`, went back to
+26.9.0 as it was.
 
 Going back past 26.12.0 needs one more. Its two migrations of the server's
 own database, the first since 26.4.0, add three tables for its API keys, and
-26.11.0 then refuses to start:
-`Missing migration file: 1793059200000-create-api-keys.js`. Undo them as
-their own `down()` would, with Actual stopped
-(`../tools/stack.sh . down actual`): drop the tables `api_key_permissions`,
-`api_key_budgets` and `api_keys` from
+26.11.0 then refuses to start: `Missing migration file:
+1793059200000-create-api-keys.js`. Undo them as their own `down()` would,
+with Actual stopped (`../tools/stack.sh . down actual`): drop the tables
+`api_key_permissions`, `api_key_budgets` and `api_keys` from
 `CONFIG_ROOT/actual/server-files/account.sqlite`, then take the two entries,
 `1793059200000-create-api-keys.js` and
 `1794182400000-api-key-permissions.js`, out of `CONFIG_ROOT/actual/.migrate`
 and set its `lastRun` to the entry now last, editing both files in place so
-that each keeps its owner. Each partner's API keys go with them. Run on
-2026-12-02 over 26.12.0's data, as root: 26.11.0 then started, the files kept
-their owner and mode, and 26.12.0 after it applied both again.
+that each keeps its owner. Each partner's API keys go with them. Run over
+26.12.0's data, as root (docs/records.md): 26.11.0 then started, the files
+kept their owner and mode, and 26.12.0 after it applied both again.
 
 The base image, `node:26.14.0-alpine`, is held at Node 26 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line from
 2026-10-28, in maintenance from 2027-10-20 and supported until 2029-04-30,
 and the API at 26.12.0, and better-sqlite3 13 beneath it, need 22 or later.
-It moved there from Node 24 on 2026-10-30, as it had from 22 to 24 on
-2026-10-22: each time the image was built on the new line and step 4's tests
-run from source and through that image (`tools/household/README.md`) first
-(AGENTS.md section 8). The next even line becomes an LTS line a year after
-Node 26 did. An odd line never is one.
+A move to a new line builds the image on it and runs step 4's tests from
+source and through that image first (`tools/household/README.md`), as the
+move from Node 24 did on 2026-10-30. The next even line becomes an LTS line
+a year after Node 26 did. An odd line never is one.
 
 ## 10. Other ways to do it
 
@@ -544,17 +543,17 @@ no such API. docs/plans/bank-feeds.md weighs open banking for them.
 
 **Two containers, by what each holds.** `up-fetch` runs on
 `personal_direct`, which reaches the internet and nothing at home, Actual
-included. It holds each fed partner's Up token and nothing of Actual's, and
+included. It holds each fed partner's Up token and nothing of Actual's. It
 asks `api.up.com.au`, with GET requests alone, for the accounts that partner
-names: their settled transactions from the last 30 days, once a day the last
-90, never before the partner's cut-over date, and every hold, for the
-balance check below. It writes one file per partner to
+names. It fetches their settled transactions from the last 30 days (once a
+day the last 90, never before the partner's cut-over date) and every hold,
+for the balance check below. It writes one file per partner to
 `CONFIG_ROOT/household/feeds/<A|B>`, mode 0600, and mounts nothing else.
 Then the job, on `personal_apps`, with Actual's token and no Up token,
 imports what the files hold into each partner's budget and deletes them.
-`scripts/household.sh` runs the two in that order, for `make feeds`, and for
-every mirror run while `HOUSEHOLD_UP=true`: the mirror then splits and copies
-what the feed brought, in the same run.
+`scripts/household.sh` runs the two in that order for `make feeds` and for
+every mirror run while `HOUSEHOLD_UP=true`. The mirror then splits and
+copies what the feed brought, in the same run.
 
 **What lands in your budget.** A row per settled Up transaction, imported as
 a statement's would be, so your own rules and rules S, G and T run on it:

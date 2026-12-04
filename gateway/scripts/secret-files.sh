@@ -2,7 +2,7 @@
 # Writes the secrets Authentik, its Postgres and Traefik read from files rather
 # than from their environment, which container inspect hands to whatever reads
 # Podman's API through a proxy: Traefik's provider, Vector and Dozzle, and
-# so Traefik, which faces the internet (docs/architecture-review.md, F11). From
+# so Traefik, which faces the internet (the estate's docs/secrets.md). From
 # .env, which stays their source: a directory per consumer, owned by root and
 # readable by that container's own group alone, bound whole at /run/secrets,
 # since a file bind would pin the inode a rename replaces. Each file is
