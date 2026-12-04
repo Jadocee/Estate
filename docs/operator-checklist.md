@@ -32,6 +32,8 @@ re-adoption.
 | `BACKUP_OFFBOX_REMOTE`, `BACKUP_AGE_RECIPIENT` | the Pi and the three service VMs | Set both, with the scoped key above. Keep the private key off every host. |
 | `GHCR_USER`, `GHCR_TOKEN` | every host that runs an image made here | Give a token that can read packages and nothing else. Without it, the host builds its images itself ([registry.md](registry.md)). |
 | `AUTHENTIK_BOOTSTRAP_PASSWORD`, `WG_ADMIN_PASSWORD` | the Pi | After setup, change the live passwords in Authentik and wg-easy. Then replace both values with fresh random ones that open nothing ([secrets.md](secrets.md)). |
+| `SSO_SEED` | the media and personal VMs | Copy the Pi's `MEDIA_SSO_SEED` into the media VM's `.env`, and its `PERSONAL_SSO_SEED` into the personal VM's, once each. Each VM derives its sign-in secrets from it, and its setup asks for it on a terminal while `.env` lacks it ([secrets.md](secrets.md)). |
+| `COMPOSE_PROFILES`, `PERSONAL_PROFILES` | the personal VM and the Pi | On an install that ran Monica, run `sudo make people-export` on the VM and import its files into Nametag. Then take `people` out of both, which `make validate` refuses until then (personal/docs/02-install.md, section 8). |
 | `RENOVATE_TOKEN` | the Renovate VM | Make the token, as renovate/docs/02-install.md gives. Nothing runs without it. |
 
 ## On GitHub

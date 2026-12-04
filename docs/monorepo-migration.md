@@ -29,7 +29,7 @@ No name that state is kept under changes ([AGENTS.md](../AGENTS.md) §3).
   | the Zero | Unbound |
   | the media VM | the renderer, qui, Dozzle's socket proxy and gluetun, with every service in its namespace following it |
   | the apps VM | PrivateBin, ConvertX, SearXNG, IT-Tools |
-  | the personal VM | the household job, Monica and its scheduler |
+  | the personal VM | the household job, and Monica and its scheduler where they still run |
 
 - **The systemd units keep their names**, but each names the checkout it runs
   from, so the move reinstalls them from the new one. Until then the timers
