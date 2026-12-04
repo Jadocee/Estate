@@ -71,7 +71,7 @@ so it is never stale.
 | personal | nametag-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | circle | personal/stacks/circle.yaml:117 |
 | personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:85 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:14 |
-| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.12.1` | `sha256:2b85a6298319` | job | renovate/compose.yaml:14 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.14.1` | `sha256:31c4c39e7074` | job | renovate/compose.yaml:14 |
 
 ## Images built here
 

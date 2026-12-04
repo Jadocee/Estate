@@ -71,16 +71,19 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.12.1 (2026-12-02)
+### Renovate at its pin, 45.14.1 (2026-12-04)
 
-Its 58 commits since 45.4.0 were read. None touches an option or manager
-this configuration uses, and the files cited here are byte for byte
-45.3.0's. On a test host, under `compose.yaml`'s hardening, it validated
-`renovate.json5` strictly, as a global and as a repository configuration.
-Its lookup of this tree said "No config migration necessary" and exited 0
-after 48 seconds, at most 659 MiB and 14 processes. It read 88 pins and
-proposed 5 moves, each a Postgres 19 major the estate holds back. Lookups
-since 2026-11-19 peaked between 637 and 732 MiB.
+Its 15 commits since 45.12.1 were read. One reaches a manager this
+configuration uses: GitHub Actions' now reads the tools that
+`taiki-e/install-action` installs, which no workflow here uses. The files
+cited here are byte for byte 45.12.1's. On a test host, under
+`compose.yaml`'s hardening, it validated `renovate.json5` strictly, as a
+global and as a repository configuration. Its lookup of this tree said "No
+config migration necessary" and exited 0 after 52 seconds, at most 615 MiB
+and 14 processes. It read 88 pins and proposed 5 moves, each a Postgres 19
+major the estate holds back. A lookup before it found Alpine 3.25.0's two
+pins behind their tag, pushed again that day, and they moved. Lookups since
+2026-11-19 peaked between 615 and 732 MiB.
 
 Not run: on this VM. Against GitHub.
 
