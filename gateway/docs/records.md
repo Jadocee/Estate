@@ -139,18 +139,28 @@ They also cover either sudo's removal refused by apt and dpkg, `--undo` and
 - Not run: Raspberry Pi OS, a boot with the server newly enabled or a client
   older than OpenSSH 9.0.
 
-### Podman and its dependencies (2026-12-02)
+### Debian's floors (2026-12-04)
 
 `tools/estate.py floors` against trixie, its point updates and its security
-suite, on amd64 and arm64: all 39 floors at the archive's newest builds, six of
-Podman's dependencies newly floored.
+suite, on amd64 and arm64: openssl's floor was behind trixie-security's
+3.5.10-1~deb13u1, a security release of thirteen fixes, and was raised. The
+other 38 stood at the archive's newest builds.
 
-- In the test host's image, `tools/host-packages.sh gateway --check` failed
-  crun, conmon, netavark, aardvark-dns or podman taken from outside its package,
-  an unconfined seccomp profile and `runtime = "runc"`, each by its path: 16 of
-  16.
-- Rootless, in the personal VM's image: 4 of 4.
-- Not run: a real host's `make smoke`.
+- In the gateway's box, openssl and libssl3t64 moved from 3.5.9-1~deb13u1 to
+  the security archive's packages. Their hashes matched its index, whose
+  signature verified against Debian's keys. Every use of `openssl` in the
+  gateway's and the standby's scripts gave the same result on both builds. It
+  made the secrets `setup.sh` writes, Dozzle's pair and the standby's
+  certificate, and it read keys and certificates as `validate.sh` and
+  `smoke.sh` do. Traefik agreed X25519MLKEM768 offered alone or beside X25519,
+  as `smoke.sh` asks it, and served the wildcard. `tools/host-packages.sh
+  gateway --check` then found Debian's 33 packages at or above their floors.
+- On 2026-12-02, six of Podman's dependencies were newly floored. In the test
+  host's image, `tools/host-packages.sh gateway --check` failed crun, conmon,
+  netavark, aardvark-dns or podman taken from outside its package, an
+  unconfined seccomp profile and `runtime = "runc"`, each by its path: 16 of
+  16. Rootless, in the personal VM's image: 4 of 4.
+- Not run: arm64's build or a real host's `make smoke`.
 
 ## The network and the firewall
 

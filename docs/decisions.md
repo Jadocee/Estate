@@ -236,9 +236,10 @@ container is a systemd unit that Quadlet makes from the directory's
   stacks is root at all.
 - Podman's packages are Debian's and move with its security updates. Docker's
   engine was six packages from a vendor's repository, moved by hand.
-- Since 2026-12-02 every floor stands at trixie's newest build, Podman's
-  dependencies have floors too, and `tools/host-packages.sh --check` fails a
-  host whose Podman runs a binary that is not those packages' own.
+- Every floor is raised to trixie's newest build as the archive moves on,
+  Podman's dependencies have floors too since 2026-12-02, and
+  `tools/host-packages.sh --check` fails a host whose Podman runs a binary that
+  is not those packages' own.
 - The stacks stay Compose files, read as Compose read them by
   `tools/quadlet.py`. Their syntax, Renovate's manager, every check and
   `docs/facts.md` stayed as they were.

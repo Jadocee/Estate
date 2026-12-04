@@ -139,7 +139,7 @@ unattended-upgrades brings it.
 | dbus-user-session | debian | `>=1.16.2-2` | apps, personal, renovate | packages step |
 | python3-yaml | debian | `>=6.0.2-1` | all | packages step |
 | bind9-dnsutils | debian | `>=1:9.20.30-1~deb13u1` | gateway, standby | packages step |
-| openssl | debian | `>=3.5.9-1~deb13u1` | gateway, standby | packages step |
+| openssl | debian | `>=3.5.10-1~deb13u1` | gateway, standby | packages step |
 | logrotate | debian | `>=3.22.0-1` | gateway | packages step |
 | keepalived | debian | `>=1:2.3.3-1` | standby | packages step |
 | keepalived | debian | `>=1:2.3.3-1` | gateway (while `DNS_VIP` is set) | packages step |

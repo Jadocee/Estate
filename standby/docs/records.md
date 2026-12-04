@@ -34,6 +34,16 @@ v1.0.1, and the schema stays 35.
 
 Not run: on the Zero, or on arm64.
 
+### openssl 3.5.10 (2026-12-04)
+
+In the gateway's box, on Debian 13's openssl 3.5.9-1~deb13u1 and then
+3.5.10-1~deb13u1, the standby's own uses gave the same results.
+`adguard-setup.sh` made its certificate with the standby's address as its one
+name, then read it back and checked its expiry as it does. `setup.sh` made its
+password. The gateway's docs/records.md, under Debian's floors, holds the run.
+
+Not run: on the Zero, or on arm64.
+
 ### Unbound's sizing (2026-10-22)
 
 At 1.26.2, beside 1.26.1, the image's own `unbound-checkconf` passed, and `-o`
