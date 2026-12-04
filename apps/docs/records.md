@@ -145,16 +145,17 @@ ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
 
 Not run: on this VM, or ConvertX converting.
 
-### SearXNG (2026-12-02)
+### SearXNG (2026-12-04)
 
-At its pin, built here in 7 seconds, with this stack's flags, `settings.yml`
+At its pin, built here in 8 seconds, with this stack's flags, `settings.yml`
 and `limiter.toml`, on Docker 29.9.2:
 
 - The tracker list asked GitHub first. Python 3.14.8 on Void Linux.
-- Healthy after 8 seconds, the healthcheck as the stack runs it passing, 80
-  engines on of 258, and a search page 200 with no engine reachable.
-- OpenStreetMap's labels read back after loading in 0.2 seconds, in German,
-  French and English, and `/tmp` held 8.2 MB of its 64.
+- Healthy after 3 seconds, the healthcheck as the stack runs it passing, 80
+  engines on of 258, and a search page 200 with no engine reachable. The one
+  engine new in `searx/settings.yml`, ecosystems, is off and not listed.
+- OpenStreetMap's labels read back after loading in 0.1 seconds, in German,
+  French and English, and `/tmp` held 8.4 MB of its 64.
 - At the build before, on 2026-11-29: the contact in Wikipedia's and
   Wikidata's User-Agent alone, and without a contact those engines and
   OpenStreetMap refused to load.
