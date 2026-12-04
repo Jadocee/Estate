@@ -115,11 +115,11 @@ make setup
 |---|---|---|
 | `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
-| `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set |
+| `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set. Where empty it also sets ConvertX's account, `CONVERTX_EMAIL` and `CONVERTX_PASSWORD`, and changedetection.io's password, `CHANGEDETECTION_PASSWORD`, keeping a password already set in changedetection.io's Settings as its hash alone. It makes `CHANGEDETECTION_SALTED_PASS`, the hash changedetection.io checks, from the password, afresh only when the password changes |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | refuses a kernel without IPv6, then makes the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings and the two networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
-| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. It says so while ConvertX's first account is still to be made |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. Then, with `convert` on, it makes ConvertX's account from `.env` (`scripts/convertx-account.sh`) |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
 | `backup` | root | the first archive, so the smoke test finds one. The timer's first is that night |
 | `smoke` | root | proves the result |
@@ -128,13 +128,9 @@ At the `firewall` step, open a second SSH session before typing `keep`: if the
 new session cannot connect, let the 120 seconds run out and the previous table
 comes back. A step that fails names the command that resumes from it.
 
-On a first install the `smoke` step fails on two things that only you can
-settle, and says which:
-
-- **Proxmox's firewall** is not yet in force: docs/01-proxmox.md, section 6.
-- **ConvertX's account**, with `convert` on: section 4, step 6.
-
-Then `./scripts/setup.sh --from smoke`.
+On a first install the `smoke` step fails on one thing that only you can
+settle, and says so: **Proxmox's firewall**, not yet in force
+(docs/01-proxmox.md, section 6). Then `./scripts/setup.sh --from smoke`.
 
 ## 4. First run, app by app
 
@@ -178,24 +174,25 @@ most of these, nothing more.
      upstream adds to a fresh datastore (`images/changedetection`). One
      made before 2026-11-06 may still hold them, on `news.ycombinator.com`
      and changedetection.io's `CHANGELOG.txt`: delete both.
-   - It asks for no password until one is set, and `make smoke` fails until
-     it is. Set one in **Settings > General** as it comes up, and keep it in
-     the password manager. Leave "access token" ticked in
-     **Settings > API**, as it is, or `make smoke` fails.
+   - Its password is `CHANGEDETECTION_PASSWORD` in `.env`, which it asks
+     for from its first start: keep it in the password manager. To change
+     it, change it there, then `make reload`, which signs everyone out. Its
+     **Settings > General** can neither change nor remove it. Leave "access
+     token" ticked in **Settings > API**, as it is, or `make smoke` fails.
    - It fetches each page plainly, without a browser, and reaches only TCP
      80 and 443 and UDP 443 on public addresses: a page that needs
      JavaScript shows nothing, and a watch on another port or on an address
      at home fails (docs/03-services.md).
 5. Before ConvertX, give the VM 3 GiB of memory and a minimum of 2 GiB
    (docs/01-proxmox.md, section 2).
-6. **ConvertX** (`convert`): add `convert` the same way. ConvertX makes its
-   first account for whoever opens it first, and refuses every account after
-   that one, so the member who means to keep it opens
-   `https://convert.${DOMAIN}/` straight after `make reload`, which says so
-   while the page is open, and makes it there. That account is then the one
-   every member signs in with, behind the gateway's sign-in.
-   `make smoke` fails until it exists. Uploads and results are deleted after
-   a day.
+6. **ConvertX** (`convert`): add `convert` the same way. ConvertX gives its
+   first account to whoever opens it first and refuses every account after
+   it, so `make reload` makes that account the moment ConvertX serves, from
+   `CONVERTX_EMAIL` and `CONVERTX_PASSWORD` in `.env`. Every member signs in
+   with it at `https://convert.${DOMAIN}/`, behind the gateway's sign-in,
+   and `make smoke` signs in with it too. An account made before keeps its
+   own address and password, which then belong in `.env`. Uploads and
+   results are deleted after a day.
 
 Then `make smoke`, and from a LAN machine that is not the Pi, the one check
 the VM cannot make of itself (docs/04-security.md):

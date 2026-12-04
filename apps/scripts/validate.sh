@@ -115,7 +115,7 @@ have_rclone=no; command -v rclone >/dev/null && have_rclone=yes
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" \
           APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" HAVE_AGE="${have_age}" HAVE_RCLONE="${have_rclone}" \
           python3 -I - .env .env.example <<'VALUES'
-import ipaddress, os, re, sys
+import base64, hashlib, hmac, ipaddress, os, re, sys
 
 env = {}
 for raw in open(sys.argv[1]):
@@ -131,11 +131,12 @@ def note(msg): out.append("NOTE " + msg)
 
 required = """TZ DOMAIN LAN_IF VM_APPS_HOST PI_LAN_IP ADMIN_SUBNET DNS_SERVERS
 CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE SEARXNG_SECRET CONVERTX_JWT_SECRET
-BACKUP_DEST BACKUP_KEEP""".split()
+CHANGEDETECTION_SALTED_PASS BACKUP_DEST BACKUP_KEEP""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing) +
-         (" - ./scripts/setup.sh --from env generates the secrets" if any(k.endswith("SECRET") for k in missing) else ""))
+         (". The env step makes each secret and the hash: ./scripts/setup.sh --from env"
+          if any(k.endswith(("SECRET", "SALTED_PASS")) for k in missing) else ""))
 
 for k, v in env.items():
     if "example.com" in v:
@@ -234,6 +235,25 @@ for k in secrets:
 if all(env.get(k) for k in secrets) and env["SEARXNG_SECRET"] == env["CONVERTX_JWT_SECRET"]:
     fail("SEARXNG_SECRET and CONVERTX_JWT_SECRET are the same: a key read out of SearXNG would sign ConvertX's sign-in cookies")
 
+# --- passwords ------------------------------------------------------------------
+# changedetection.io's, as SALTED_PASS hands it over: a 32-byte salt and the
+# 32-byte key pbkdf2_hmac makes from the password with it, in base64
+# (setup.sh's env step). One that does not match CHANGEDETECTION_PASSWORD
+# would have the household sign in with another password than .env's.
+held = env.get("CHANGEDETECTION_SALTED_PASS", "")
+if held:
+    try:
+        raw = base64.b64decode(held, validate=True)
+    except ValueError:
+        raw = b""
+    if len(raw) != 64:
+        fail("CHANGEDETECTION_SALTED_PASS is not the hash changedetection.io's sign-in reads, a 32-byte salt and a"
+             " 32-byte key in base64: empty it, and ./scripts/setup.sh --from env makes it from CHANGEDETECTION_PASSWORD")
+    elif env.get("CHANGEDETECTION_PASSWORD") and not hmac.compare_digest(
+            raw[32:], hashlib.pbkdf2_hmac("sha256", env["CHANGEDETECTION_PASSWORD"].encode(), raw[:32], 100000)):
+        fail("CHANGEDETECTION_SALTED_PASS does not match CHANGEDETECTION_PASSWORD, so changedetection.io would take"
+             " another password than .env's: ./scripts/setup.sh --from env makes it again from the password")
+
 # --- backups off the VM ---------------------------------------------------------
 # Both optional here (docs/decisions.md). Half of the pair is the dangerous
 # state: schedule.sh installs no push without both, so the operator would believe
@@ -287,9 +307,22 @@ elif alert.startswith("http://"):
 
 # --- profiles -------------------------------------------------------------------
 known = set(os.environ["KNOWN_PROFILES"].split())
-for p in (p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")):
-    if p and p not in known:
-        fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
+enabled = {p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")} - {""}
+for p in sorted(enabled - known):
+    fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
+
+# ConvertX's first account, which convertx-account.sh makes from these the
+# moment ConvertX serves. Its sign-in page takes only an address a browser
+# accepts as one (the HTML standard's valid email address).
+if "convert" in enabled:
+    lacking = [k for k in ("CONVERTX_EMAIL", "CONVERTX_PASSWORD") if not env.get(k)]
+    if lacking:
+        fail("the profile convert needs " + " and ".join(lacking) + ": convertx-account.sh makes ConvertX's account"
+             " from CONVERTX_EMAIL and CONVERTX_PASSWORD, and ./scripts/setup.sh --from env sets both")
+email = env.get("CONVERTX_EMAIL", "")
+if email and not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                              r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*", email):
+    fail("CONVERTX_EMAIL is not an address a browser takes as one, and ConvertX's sign-in page would refuse it")
 
 files = env.get("COMPOSE_FILE", "").split(":")
 if not files or files[0] != "compose.yaml":

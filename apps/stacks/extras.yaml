@@ -87,10 +87,10 @@ services:
       # every start, so each restart signs everyone out
       # (src/services/user.ts at v0.20.0).
       JWT_SECRET: ${CONVERTX_JWT_SECRET:?CONVERTX_JWT_SECRET must be set in .env}
-      # Local accounts, behind the gateway's sign-in as well. The first
-      # account is made at /setup whatever this says. This refuses every one
-      # after it, so the first member to open the page should be the one
-      # who means to keep it (docs/02-install.md).
+      # One local account, behind the gateway's sign-in as well: the first,
+      # which ConvertX makes at /setup whatever this says, and which
+      # scripts/convertx-account.sh makes from .env the moment ConvertX
+      # serves. This refuses every one after it.
       ACCOUNT_REGISTRATION: "false"
       ALLOW_UNAUTHENTICATED: "false"
       UNAUTHENTICATED_USER_SHARING: "false"
@@ -182,6 +182,12 @@ services:
       DISABLE_MCP: "true"
       # Its default is DEBUG.
       LOGGER_LEVEL: INFO
+      # Its password, as the hash its sign-in checks, which setup's env step
+      # makes from CHANGEDETECTION_PASSWORD. It takes the place of one set in
+      # its Settings, which can then neither change nor remove it
+      # (flask_app.py and blueprint/settings at 0.71.1): every page asks for
+      # it from the first start on.
+      SALTED_PASS: ${CHANGEDETECTION_SALTED_PASS:?CHANGEDETECTION_SALTED_PASS must be set in .env}
     volumes:
       - ${CONFIG_ROOT}/changedetection:/datastore
     ports:

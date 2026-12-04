@@ -910,34 +910,58 @@ unread may leave it, documents converted together fail one of each pair, and
 without its time limit one conversion that never ends holds every later one.
 An image with no `/usr/bin/soffice` fails every one.
 
-### ConvertX's first account and changedetection.io's password are set by hand (2026-11-30)
+### ConvertX's account and changedetection.io's password come from `.env` (2026-12-04)
 
-ConvertX's first account goes to whoever opens it first, and nothing here
-claims it. changedetection.io's password is likewise set by hand, and
-required.
+ConvertX's one account is `CONVERTX_EMAIL`'s, with `CONVERTX_PASSWORD`,
+made by `scripts/convertx-account.sh` the moment ConvertX serves: `make up`,
+`make update`, `make restart` and the stack step run it.
+changedetection.io's password is `CHANGEDETECTION_PASSWORD`, which reaches
+it only as its hash, `CHANGEDETECTION_SALTED_PASS`, in `SALTED_PASS`. The
+env step sets each that is empty: `household@<DOMAIN>` and a generated
+password for ConvertX, and for changedetection.io a generated password, or
+the hash of one already set in its Settings, kept as it is.
 
-**Why.** ConvertX makes the first account at `/setup` whatever
-`ACCOUNT_REGISTRATION` says, and refuses every one after. Claiming it from
-`setup.sh` would put its password in `.env`. Behind forward authentication
-only the household reaches the page, so `setup.sh`'s stack step says out
-loud while it is open, `smoke.sh` fails until the account exists, and
-docs/02-install.md says who should make it. The stack step asks ConvertX
-directly, past any proxy, as `smoke.sh` does: a proxy in the operator's
-environment, such as the Pi's Squid set for apt, would otherwise answer in
-ConvertX's place, and the reminder would go unsaid.
+**Why.** Each app gave the run of it to its first visitor. ConvertX makes
+its first account at `/setup` whatever `ACCOUNT_REGISTRATION` says, for
+whoever opens it first, and refuses every one after (`src/pages/user.tsx`
+at v0.20.0). changedetection.io asks for no password until one is set, and
+until then any member the gateway lets in can change every watch and read
+the notification URLs, which often carry a credential. Behind forward
+authentication only the household reaches either page, but left to be set
+by hand, each went to whichever member happened on it first.
 
-changedetection.io asks for no password until one is set in Settings,
-General. Until then, any member the gateway lets in can change every watch
-and read the notification URLs, which often carry a credential. `smoke.sh`
-fails it as it fails ConvertX without its account, asking `/` with no
-session and wanting the redirect to `/login` (`check_authentication` in
-`flask_app.py`). A password from `setup.sh` would sit in `.env` as
-ConvertX's would.
+ConvertX has no command that makes an account, and makes its database as
+it starts, so the script asks it as a first visitor would. `/` sends an
+anonymous visitor to `/setup` while ConvertX holds no account and to
+`/login` once it does (`src/pages/root.tsx`), and a `POST` of the address
+and password to `/register` makes the account and signs it in. The stack
+waits for ConvertX's health check before the script runs, so the window
+left is seconds, behind the gateway's sign-in, and a member who took it
+then holds the account, which the script names. An account made before
+keeps its own password: the script leaves it alone, and `smoke.sh` signs in
+with `.env`'s pair and says when ConvertX refuses it. The password is only
+the first, so generating one where `.env` holds none loses nothing.
 
-**What a naive change would break.** Claiming either from a script keeps a
-password in `.env` that the app never needs again. Saying nothing leaves the
-page to whichever member happens on it first. A probe that honours the
-operator's proxy says nothing whenever one is set.
+`SALTED_PASS` is the form changedetection.io's Settings store: base64 of a
+32-byte salt and PBKDF2-SHA256 of the password, 100,000 rounds
+(`SaltyPasswordField` in `forms.py`). Its sign-in checks `SALTED_PASS`
+ahead of the datastore's, and each session carries a fingerprint of the
+hash it checks (`flask_app.py` at 0.71.1). So a hash made once and kept
+signs nobody out at a restart, one adopted from the datastore signs nobody
+out at all, and the env step makes a new salt only when the password no
+longer matches. With `SALTED_PASS` set, Settings neither changes nor
+removes the password, so `.env` holds the one in force.
+
+Both requests go straight to the published port, past any proxy the
+operator's environment names, as `smoke.sh`'s do: a proxy such as the Pi's
+Squid set for apt would otherwise answer in the app's place.
+
+**What a naive change would break.** Leaving ConvertX's account to a first
+visit gives it to whoever opens ConvertX first. Generating the hash afresh
+at each run signs everyone out of changedetection.io at every reload. A
+password set in its Settings while `SALTED_PASS` is set changes nothing. A
+request that honours the operator's proxy fails, or is answered by the
+proxy.
 
 ### changedetection.io fetches plainly, with no browser beside it (2026-10-10)
 

@@ -254,6 +254,53 @@ converted, a hung `soffice` ended at the time limit with no `soffice.bin` or
 
 Not run: on this VM.
 
+### ConvertX's account and changedetection.io's password (2026-12-04)
+
+ConvertX v0.20.0, the pinned digest, as 2000:2000, read-only with no
+capability, registration and plain HTTP off:
+
+- From empty, `/` answered 302 to `/setup`. `convertx-account.sh` made
+  `household@home.fixture.test`'s account, and `/` then answered 302 to
+  `/login`. Run again it said nothing, and so it did after a restart.
+- `smoke.sh`'s sign-in, its form encoded by Python and sent on curl's
+  stdin, was answered 302 to `/`, and a wrong password 403. A second
+  account posted to `/register` went to `/login`. The database held one
+  account, its password an argon2id hash.
+- Planted: the profile off, and the script said nothing and passed.
+  `CONVERTX_PASSWORD` empty, and it named both variables and failed. An
+  account made by hand first, and the script passed in silence while
+  `smoke.sh`'s sign-in met 403. ConvertX stopped, and the script named the
+  refused connection after a minute and failed.
+
+changedetection.io 0.71.1, the pinned digest, as the stack runs it:
+
+- A password set as **Settings > General** stores it signed in. The env
+  step read its 88-character hash from `changedetection.json` and kept it
+  in `CHANGEDETECTION_SALTED_PASS`, the password left empty. Restarted with
+  `SALTED_PASS`, the session from before stayed signed in, and a new
+  visitor signed in with the same password.
+- A hash made from a generated password: the session from before went to
+  `/login`, a wrong password and the datastore's old one were each refused,
+  and `.env`'s signed in. Settings showed no button that removes the
+  password, and a restart kept the session.
+- Seen, not traced: under `init` it did not stop on SIGTERM within 10
+  seconds, nor within 30, and Podman killed it, in both runs (docs/gaps.md,
+  item 31).
+
+The env step, run as an operator who is not root, with a stand-in for
+sudo: from empty it set `household@<DOMAIN>`, generated both passwords and
+made a hash that verifies. Run again, it changed nothing. A password
+changed by hand gave a new hash that verifies it. Both empty, with a
+password in the datastore, kept that hash byte for byte and the password
+empty, and `validate.sh` passed. A datastore whose password is false, and
+one that is not JSON, each had a password generated.
+
+`validate.sh`, planted: an empty hash, one that is not 64 bytes, one that
+does not match the password, `convert` on without `CONVERTX_EMAIL`, and
+`CONVERTX_EMAIL` of `household`, each failed.
+
+Not run: on this VM, and ConvertX's account through the gateway's route.
+
 ## Backups and checks
 
 ### Every file's owner held to the account (2026-11-30)

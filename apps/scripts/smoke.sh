@@ -596,10 +596,23 @@ if [[ -n "${published[convertx]:-}" ]]; then
   cx="http://${VM_APPS_HOST}:${published[convertx]}"
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")
   case "${code} ${where:-}" in
-    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: open https://convert.${DOMAIN}/ and make it (docs/02-install.md)" ;;
+    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: make up makes CONVERTX_EMAIL's (scripts/convertx-account.sh)" ;;
     "302 "*/login) pass "ConvertX has its account, and sends every visitor to sign in" ;;
     *) bad "ConvertX answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
   esac
+  # .env's account is the one there: a sign-in with it is sent home, and any
+  # other is refused with 403. The form reaches curl on stdin, encoded by
+  # python from its environment, so the password is in no command line.
+  if [[ -n "${CONVERTX_EMAIL:-}" && -n "${CONVERTX_PASSWORD:-}" && "${code} ${where:-}" == "302 "*/login ]]; then
+    form="$(EMAIL="${CONVERTX_EMAIL}" PASSWORD="${CONVERTX_PASSWORD}" python3 -I -c \
+      'import os, urllib.parse; print(urllib.parse.urlencode({"email": os.environ["EMAIL"], "password": os.environ["PASSWORD"]}))')"
+    read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' -d @- "${cx}/login" <<<"${form}")
+    case "${code} ${where:-}" in
+      "302 "*/) pass "ConvertX signs CONVERTX_EMAIL in with CONVERTX_PASSWORD" ;;
+      "403 "*) note "ConvertX refuses CONVERTX_EMAIL with CONVERTX_PASSWORD: its account was made before them, by hand, and its own address and password belong in .env" ;;
+      *) bad "ConvertX answered a sign-in with ${code:-nothing}${where:+ to ${where}} (want a redirect to /)" ;;
+    esac
+  fi
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/register")
   if [[ "${code} ${where:-}" == "302 "*/login ]]; then
     pass "ConvertX takes no account after its first: /register sends visitors to sign in"
@@ -633,14 +646,14 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key: in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
-  # Its pages ask for no password until one is set in its Settings, and then
-  # send a visitor without a session to /login (check_authentication in
-  # flask_app.py at 0.71.1). Until then any household member the gateway lets
-  # in can change or delete every watch.
+  # Its pages send a visitor without a session to /login once it has a
+  # password, which SALTED_PASS gives it from the first start
+  # (check_authentication in flask_app.py at 0.71.1). Without one, any
+  # household member the gateway lets in could change or delete every watch.
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
   case "${code} ${where:-}" in
     "302 "*/login*) pass "changedetection.io has its password, and sends every visitor to sign in" ;;
-    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: set one in its Settings, General" ;;
+    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: make reload gives it CHANGEDETECTION_SALTED_PASS" ;;
     *) bad "changedetection.io answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
   esac
   # Its diff page's two scripts come from changedetection.io itself, not

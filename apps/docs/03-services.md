@@ -181,9 +181,9 @@ gateway as well.
 **ConvertX** (`convert`) converts files on the server: documents through
 LibreOffice and pandoc, images through ImageMagick, Inkscape and others,
 ebooks through calibre, audio and video through ffmpeg. It has its own
-sign-in behind the gateway's: one account, made by whoever opens it first,
-and no registration after it. Every member signs in with that account
-(docs/02-install.md). One file of a job converts at a time, and every
+sign-in behind the gateway's: one account, `.env`'s, made the moment it
+first serves, and no registration after it. Every member signs in with that
+account (docs/02-install.md). One file of a job converts at a time, and every
 LibreOffice conversion, whichever job or member it is for, waits for the one
 before it to finish: all of them share one LibreOffice profile, on which a
 second running at once fails its file. `config/static/convertx/soffice`,
@@ -210,6 +210,8 @@ trust for the site's name is refused, and the watch says why
 itself, not proof of what the site says. It never reports its version, its
 install or its watch count to changedetection.io, and hides the referrer on
 links out of it. Notification URLs often carry a credential of wherever they
-notify, and are in every archive. Its API takes its key (**Settings > API**)
-while the access token check there is ticked, as it is on a new datastore.
+notify, and are in every archive. Its password is `.env`'s, which it asks
+for from its first start, and its Settings can neither change nor remove it
+(docs/decisions.md). Its API takes its key (**Settings > API**) while the
+access token check there is ticked, as it is on a new datastore.
 `make smoke` fails it unticked.
