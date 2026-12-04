@@ -257,19 +257,36 @@ Not run: any of it on a Proxmox host.
 
 ## Authentik
 
-### From empty, with every blueprint (2026-12-03)
+### From empty, and upgraded in place (2026-12-04)
 
-In a box at Authentik 2026.8.7, from an empty database, the `authentik` step
-converged in 4 minutes 24 seconds, waiting out the worker's own first pass over
-36 blueprints. The check then named only `akadmin`'s missing second factor, as
-on any first install, and a second converge found Authentik matching.
+In a box at Authentik 2026.11.0, from an empty database, the `authentik` step
+converged in 3 minutes 52 seconds, waiting out 622 migrations and the worker's
+own first pass over 37 blueprints. That pass left the brand and nine flows as
+upstream draws them, the five alert rules telling no one and Authentik's
+bootstrap blueprint enabled. The converge named each, applied `look.yaml` and
+`alerts.yaml` again and set the settings. The check then named only
+`akadmin`'s missing second factor, as on any first install, and a second
+converge found Authentik matching.
 
+- Upgraded in place from 2026.8.7, where `pat` had joined, Authentik migrated
+  its database as it started, and the converge found it matching in 4 seconds.
+  `pat` signed in as before. Each account with a usable password held it as a
+  password device, where 2026.11.0 keeps passwords. The settings held, and the
+  check named only `akadmin`'s second factor.
+- `akadmin`'s first sign-in, as the install guide gives it, took
+  `AUTHENTIK_BOOTSTRAP_PASSWORD` and offered a passkey or an authenticator app.
+  With an app enrolled and the offer answered, it was signed in as a member of
+  `gateway-admins`, and the check named it no more.
 - The worker applies a blueprint when its file is written, and looks over them
-  all when one is made anew. Applies side by side once failed on a deadlock in
-  Postgres. An apply of `require-mfa.yaml` or `sources.yaml` that ended after
-  `look.yaml`'s put upstream's heading back. The converge now waits for each
-  apply to end and applies `look.yaml` last, and the heading held through two
-  syncs.
+  all when one is made anew. At 2026.8.7, applies side by side once failed on a
+  deadlock in Postgres, and an apply of `require-mfa.yaml` or `sources.yaml`
+  that ended after `look.yaml`'s put upstream's heading back. So the converge
+  waits for each apply to end and applies `look.yaml` last. At 2026.11.0, each
+  sync of the tree put the heading back, and each converge set it again.
+- A blueprint's hash now covers the values its `!Env` tags read, so when `.env`
+  changed, the worker applied `sources.yaml` again by itself. Three times the
+  converge's own apply met it, as "a worker task held the same rows", and
+  applied at its second attempt.
 - On 2026-11-27, `make smoke`'s outpost check sent all thirty-two forward-auth
   hosts to sign in: with no session, with the cookie's signature altered and
   with the cookie as issued.
@@ -283,24 +300,34 @@ on any first install, and a second converge found Authentik matching.
 - Not run: a sign-in through the personal VM's clients (its docs/gaps.md, item
   3), or on the Pi.
 
-### Passkeys (2026-12-01)
+### Passkeys (2026-12-04)
 
-On 2026.8.7, through the flow executor as a browser drives it, with a software
+At 2026.11.0, through the flow executor as a browser drives it, with a software
 authenticator:
 
-- At enrolment, Passkey and Authenticator app were offered. After an app, the
-  offer followed, with now, next time and never, each answer kept. A passkey
-  alone then signed in, with no password, code or offer.
+- At enrolment, Passkey and Authenticator app were offered. `kim` joined with a
+  passkey, which alone then signed in, with no password, code or offer. The
+  sign-in page asked for it with user verification required.
 - A passkey was refused without user verification, and so was a counter that did
   not rise.
+- The same authenticator, enrolled again from the settings, was turned down, as
+  the page excludes each credential the account holds.
+- `lee` joined with an app, took the offer at a sign-in and then signed in by
+  passkey alone.
+- In Chromium's virtual authenticator, `mia` joined with an app, took the offer
+  after the code and enrolled a passkey. With the cookies cleared, the sign-in
+  page's own request for a passkey, which that authenticator answers at once,
+  signed `mia` in before a name was typed. The settings then said the key was
+  already registered.
 - The setup stages are the gateway's own, `gateway-passkey-setup` and
   `gateway-app-setup`, since upstream's blueprints put upstream's names back at
   a first start.
-- Planted, then named by `--check` and put back: user verification preferred, a
-  passwordless flow linked and passkeys taken through the second-factor stage.
-- On 2026-12-03, in Chromium's virtual authenticator, Authentik went straight to
-  the passkey's form once one was enrolled.
-- Not run: a browser's own passkey prompt or autofill, or on the Pi.
+- On 2026-12-01, at 2026.8.7, the offer after an app gave now, next time and
+  never, each answer kept. Planted, then named by `--check` and put back: user
+  verification preferred, a passwordless flow linked and passkeys taken through
+  the second-factor stage.
+- Not run: a browser's own passkey prompt, where a person picks the passkey, or
+  on the Pi.
 
 ### qui's sign-in (2026-12-01)
 
@@ -310,26 +337,50 @@ code. On Traefik v3.8.0, `qbit.<domain>` served qui's page while qui ran, and
 qBittorrent's own 3 seconds after qui stopped. Not run: through the gateway's
 TLS and forward auth.
 
-### Sign in with Apple, Google and GitHub (2026-12-03)
+### OpenID (2026-12-04)
+
+At Authentik 2026.11.0, through the test Traefik, the run playing each client's
+part:
+
+- For Jellyfin's client, `pat` signed in by password and code and came back to
+  its redirect with a code and the state as sent. The code, with the client's
+  secret and its `S256` PKCE verifier, gave an access token and an ID token for
+  an hour. The ID token's RS256 signature verified against the provider's keys.
+  It named the provider's own issuer, Jellyfin as its audience, the nonce as
+  sent, `sso-pat`, the address and the groups `jellyfin-users` and
+  `household-music`. Userinfo named the same subject.
+- The same code a second time was refused as `invalid_grant`.
+- At qui's client, which admits `gateway-admins` alone, `pat` was refused at the
+  provider with "Permission denied".
+- Not run: Jellyfin's or qui's own handling of the answer, or the personal VM's
+  clients (its docs/gaps.md, item 3).
+
+### Sign in with Apple, Google and GitHub (2026-12-04)
 
 In a box, with one HTTPS stand-in answering as each provider under a CA made for
-the run:
+the run, GitHub at Authentik 2026.11.0:
 
-- With none set, neither page offered a button, and the join page refused anyone
-  without an invitation. With one, `pat` joined by password and an authenticator
-  app into `jellyfin-users`. The spent link was then refused.
-- With each set, the sign-in and join pages offered its button. `alex` joined by
-  Google, `robin` by Apple and a third by GitHub, each asked only for a username
-  and a name, then an authenticator app. GitHub's exchange carried an `S256`
-  PKCE verifier. Apple's client secret, signed by Authentik, verified as ES256.
-- Accounts match by the provider's identifier. An account at Google holding a
-  member's address, and another GitHub account holding the same login, were
-  refused without an invitation and given no session. A GitHub account renamed
-  under the same number still signed in.
-- Switched off, each source stayed with its links, its button went and its start
-  and callback answered 404. Switched on again, the links kept worked.
+- `alex` joined by GitHub from an invitation's page, asked only for a username
+  and a name, then an authenticator app, into `jellyfin-users` and
+  `household-music`, the groups the link named. The exchange carried an `S256`
+  PKCE verifier of 128 characters. Renamed under the same number, `alex` still
+  signed in.
+- Another GitHub account holding `alex`'s old login was refused without an
+  invitation and given no session, and so was `alex`'s spent link.
+- A join by GitHub sets no password, so it went through while Have I Been
+  Pwned's range API failed.
 - The check named a GitHub source planted among an OpenID provider's federation
   sources.
+- With both set, the sign-in page offered GitHub and Google. Switched off, each
+  source stayed with its links, its button went and GitHub's start and callback
+  answered 404. Switched on again, `alex` signed in by GitHub, then the app's
+  code.
+- On 2026-12-03, at 2026.8.7: with none set, neither page offered a button, and
+  the join page refused anyone without an invitation. Members joined by Google
+  and by Apple, each asked only for a username and a name, then an
+  authenticator app. Apple's client secret, signed by Authentik, verified as
+  ES256. An account at Google holding a member's address was refused without an
+  invitation. Authentik's Apple and Google sources did not change by 2026.11.0.
 - Found and fixed: a removed binding broke `sources.yaml`'s apply, which a
   `!Find` now guards. An identification stage with no user fields was refused
   whole, so the entry states upstream's two.
@@ -337,7 +388,9 @@ the run:
   Apple's cross-site POST or a sign-in on the LAN through the Pi's certificate
   (docs/gaps.md, item 50).
 
-### Groups by invitation (2026-12-03)
+### Groups by invitation (2026-12-04)
+
+At Authentik 2026.11.0:
 
 - `authentik-blueprints.sh --check` named the three marks the policy refuses, on
   a group under `gateway-admins`, a superuser group and `personal`. It named the
@@ -349,60 +402,80 @@ the run:
 - Two links forged in Authentik, naming `gateway-admins` or a group the policy
   refuses, were refused as they were opened.
 - A group unmarked while someone was at the prompt stopped the join with nothing
-  written. The page said "Unknown error", so a deny stage,
-  `household-enrollment-not-joined`, now says why.
+  written, and the page said why (`household-enrollment-not-joined`).
 - With a stand-in for Have I Been Pwned's range API, a breached password was
   refused at joining and at a change, and the stand-in saw only the first five
-  hex digits of each hash. With it down, a change failed after 47 seconds,
-  naming it. A join by a provider sets no password, so it went through with the
-  API down.
+  hex digits of each hash. With it down, a change failed after 31 seconds,
+  naming it. Answering 503, it failed a change with Python's own words, "not
+  enough values to unpack". A join by a provider sets no password, so it went
+  through while the API failed.
 
-### Hardened by Authentik's own guide (2026-12-03)
+### Hardened by Authentik's own guide (2026-12-04)
 
-Through a Traefik of the run's own on the gateway's rendered configuration,
-CrowdSec's plugin left out:
+At Authentik 2026.11.0, through a Traefik of the run's own on the gateway's
+rendered configuration, CrowdSec's plugin left out:
 
-- Every page carried `authentik-csp`, HSTS and `X-Frame-Options: DENY`. An
-  upload came back under Authentik's own sandboxing policy.
+- Every page carried `authentik-csp`, `X-Frame-Options: DENY` and HSTS for a
+  year, subdomains included. An upload came back under Authentik's own
+  sandboxing policy, and without its token answered 404.
 - Writes to expression policies, property mappings, sources' mappings, prompts,
   blueprints and CAPTCHA stages answered 418, 57 requests in every spelling
-  tried. Reads answered 200.
+  tried, a method in lower case among them. Reads answered 200, and a write
+  elsewhere still reached Authentik. Straight to the server, a write spelt with
+  an encoded slash made a policy, so the spellings reach Authentik's routes.
 - A failed sign-in naming another address in `X-Forwarded-For` was scored
   against the caller's own.
-- After five failed sign-ins, the address was turned away before a name was
-  asked, while a member signed in from elsewhere. Once its scores were cleared,
-  it was let in again.
-- Six failed sign-ins and five errors raised by hand put eleven notices in an
-  administrator's bell.
-- The check named three settings: impersonation on, no reason asked and
-  Gravatar. The converge set each back. The initial setup flow admitted no one.
+- Read back after each step, a wrong password scored -1, a wrong code -2 and a
+  name that matches no one -2. A sign-in set its name's score to 0 from below,
+  then added 1. Each score kept the time of the failure or sign-in that first
+  set it, and an expiry an hour after it.
+- When the address's scores summed to -5, it was turned away before a name was
+  asked, while `pat` signed in from elsewhere. Once its scores were deleted, it
+  was let in again.
+- Eight failed sign-ins and five errors raised by hand put thirteen notices in
+  an administrator's bell. An event for a changed model, raised the same way,
+  put none there.
+- With the settings as converged, impersonation answered 401. Changed by hand,
+  impersonation on, no reason asked and Gravatar were each named by the check,
+  and the converge set each back. The initial setup flow admitted no one.
 - An app password sent to the outpost as Basic, from Traefik's own address, came
-  back 200 as its owner. Through Traefik it was sent to sign in, as Traefik
-  sends the outpost no `Authorization` (`intercept_header_auth` in
-  `access.yaml`).
+  back 200 as `akadmin`. Through Traefik, with no header, Basic or a bearer
+  token, it was sent to sign in, as Traefik sends the outpost no
+  `Authorization` (`intercept_header_auth` in `access.yaml`). From any other
+  address the outpost answered 404.
 - Not run: on the Pi, or through CrowdSec's plugin.
 
-### PurpleCoral's look (2026-12-03)
+### PurpleCoral's look (2026-12-04)
 
-In a box at Authentik 2026.8.7, the pages drawn in Playwright's Chromium, light
+In a box at Authentik 2026.11.0, the pages drawn in Playwright's Chromium, light
 and dark, wide and phone-sized:
 
 - The flow pages drew the logo of their theme over the page's reef, with
-  "PurpleCoral" in the tab's title. The user and admin interfaces drew in the
-  brand. The admin interface's pages drew the same with the brand's styles and
-  without them, but for their times and live events.
-- Each flow, the library and the settings drew the reef `look.yaml` gives it,
-  through a turn of the theme as well.
+  "PurpleCoral" in the tab's title, under `authentik-csp` and with no refusal
+  reported. Each flow, the library and the settings drew the reef `look.yaml`
+  gives it.
+- Signed in as a member, the library and settings drew in the brand, and drew
+  otherwise with the brand's styles cleared. The admin interface's pages drew
+  the same, pixel for pixel, with the styles and without them. The check named
+  the cleared styles, and the converge put them back.
+- A session from a recovery link drew without the brand's styles, as Authentik
+  draws such a session.
+- `/if/admin/` alone came under `authentik-csp-admin`, now without
+  `'unsafe-eval'`. Seven of its pages drew with no refusal, the Applications
+  guide, notes written in Markdown and a provider's setup panels among them.
 - Less transparency, more contrast, less motion and forced colours, each
-  emulated, drew as `look.css` intends. As a Pixel 7, every page drew. The
-  accessibility tree names the logo PurpleCoral and the signing-out page's
-  heading "Signing out".
-- The spinner and the second factor's two forms drew no PatternFly blue in any
-  state, hovered, focused or pressed.
-- `/if/admin/` alone came under `authentik-csp-admin`. Its Applications guide
-  drew, and no page reported a refusal.
-- `validate.sh`'s checks of the look refused each of the 45 faults planted on
-  copies of the files in three runs, and passed the files as they stand.
+  emulated, drew as `look.css` intends. Under forced colours, the card and the
+  tiles stood on the system's ground within its border. As a Pixel 7, every page
+  drew, none wider than the screen. One load of the library under less motion
+  failed to fetch the applications, and three more drew.
+- Chromium's accessibility tree names the logo PurpleCoral and the signing-out
+  page's heading "Signing out". The loading card's spinner drew in the palette's
+  violet, light and dark.
+- On 2026-12-03, at 2026.8.7, the reefs held through a turn of the theme, and
+  the second factor's two forms drew no PatternFly blue in any state, hovered,
+  focused or pressed. `validate.sh`'s checks of the look refused each of the 45
+  faults planted on copies of the files in three runs, and passed the files as
+  they stand.
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
 

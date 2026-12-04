@@ -387,7 +387,7 @@ directories.
 | `chain-recovery` | headers, `home-only`, compress | **the LAN alone**, the VMs refused: the recovery tools, which ask for no second factor (see below) |
 | `chain-authenticated` | CrowdSec, headers, `lan-only`, rate limit, compress, Authentik forward auth | the LAN and VPN, **and** a session |
 | `chain-identity` | CrowdSec, headers, `authentik-csp`, `lan-only`, compress | **Authentik only**: see below |
-| `chain-identity-admin` | `chain-identity`'s, with `authentik-csp-admin` for `authentik-csp` | **Authentik's admin interface's page only**: `chain-identity`'s callers, with a policy that lets its help panels build their script from their text (see below) |
+| `chain-identity-admin` | `chain-identity`'s, with `authentik-csp-admin` for `authentik-csp` | **Authentik's admin interface's page only**: `chain-identity`'s callers, with a policy that leaves out Apple's script, which only the sign-in loads (see below) |
 | `chain-admin` | headers, `admin-only`, compress, Authentik forward auth | the admin range or `WG_ADMIN_SUBNET`'s peers, **and** a session |
 | `chain-status` | `chain-admin`'s, and `fonts-self` | **Uptime Kuma only**: `chain-admin`'s callers, with a policy that takes fonts from Kuma alone, its flags among them (see below) |
 | `chain-household` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session, for the household's browser apps, each application unbound: Homarr, and the apps VM's utilities |
@@ -516,13 +516,13 @@ it would judge.
   (docs/decisions.md, `chain-identity` carries no rate limit).
 - **`chain-identity-admin`** is the admin interface's page alone, `/if/admin/`
   on `auth.${DOMAIN}`: `chain-identity`'s middlewares with `authentik-csp-admin`
-  in place of `authentik-csp`. Its policy lets a page build script from a
-  string, which the interface's help panels need. The API, the static files and
-  every flow stay on Authentik's own router under `authentik-csp`. `validate.sh`
+  in place of `authentik-csp`. Its policy is `authentik-csp`'s without Apple's
+  script, which only the sign-in loads. The API, the static files and every
+  flow stay on Authentik's own router under `authentik-csp`. `validate.sh`
   fails the policy unless it is `authentik-csp`'s with
-  `script-src 'self' 'unsafe-inline' 'unsafe-eval'` alone, the chain composed
-  otherwise and any router on it but `authentik-admin` (docs/decisions.md,
-  Authentik's pages carry a content security policy).
+  `script-src 'self' 'unsafe-inline'` alone, the chain composed otherwise and
+  any router on it but `authentik-admin` (docs/decisions.md, Authentik's pages
+  carry a content security policy).
 
 ---
 

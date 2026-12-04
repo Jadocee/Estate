@@ -217,11 +217,12 @@ yet:
 
 ### 49. Passkeys and qui's sign-in have not run in a browser on the Pi
 
-Passkeys ran through Authentik 2026.8.7's flow executor, driven as a browser
-drives it with a software authenticator. They also ran in Chromium's virtual
-authenticator (docs/records.md, under passkeys). qui's sign-in ran end to end
-against the same Authentik with the test host's addresses (docs/records.md,
-under qui). Not run:
+Passkeys ran through Authentik 2026.11.0's flow executor, driven as a browser
+drives it with a software authenticator, and in Chromium's virtual authenticator
+(docs/records.md, under Passkeys). qui's sign-in ran end to end against
+Authentik 2026.8.7 with the test host's addresses (docs/records.md, under qui),
+and an OpenID sign-in against 2026.11.0, the run playing the client's part
+(docs/records.md, under OpenID). Not run:
 
 - a browser's own passkey prompt, with a real platform authenticator
 - a hardware key over USB or NFC, or a phone's passkey across devices
@@ -232,11 +233,12 @@ Signing in by a passkey once on the Pi is the proof of the first, and opening
 
 ### 50. Sign-in by Apple, Google and GitHub has not met the providers
 
-Each ran in a box at Authentik 2026.8.7, against one HTTPS stand-in answering as
-each provider at its own host names (docs/records.md, under Apple, Google and
-GitHub). It covered a join from an invitation's page and the refusals without an
-invitation or with a spent one. Each member returned with the second factor, and
-each source was switched off and on again. Not run:
+Each ran in a box, against one HTTPS stand-in answering as each provider at its
+own host names: all three at Authentik 2026.8.7, and GitHub again at 2026.11.0,
+which left Apple's and Google's sources as they were (docs/records.md, under
+Apple, Google and GitHub). It covered a join from an invitation's page and the
+refusals without an invitation or with a spent one. Each member returned with
+the second factor, and each source was switched off and on again. Not run:
 
 - Apple, Google and GitHub themselves, so neither the set-up at each that
   docs/01-install.md gives nor what each really sends back
@@ -250,11 +252,11 @@ by it from the sign-in page, is the proof of all three.
 
 ### 51. PurpleCoral's look has been seen only in the sandbox's Chromium
 
-It ran in a box at Authentik 2026.8.7, through a test Traefik with the gateway's
-own configuration, drawn in Playwright's Chromium (docs/records.md, under
-PurpleCoral). Not seen: Firefox, Safari or a phone's own browser, none of which
-the sandbox holds. Nor has a screen reader spoken it, so whether each browser
-reads the logo by its name is not known either.
+It ran in a box at Authentik 2026.11.0, through a test Traefik with the
+gateway's own configuration, drawn in Playwright's Chromium (docs/records.md,
+under PurpleCoral). Not seen: Firefox, Safari or a phone's own browser, none of
+which the sandbox holds. Nor has a screen reader spoken it, so whether each
+browser reads the logo by its name is not known either.
 
 One thing stays as Authentik draws it. The sign-in carries three fields named
 only by their `autocomplete`, for a password manager to fill, in a form of their

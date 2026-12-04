@@ -2255,7 +2255,7 @@ esac
 # Authentik holds. This asks whether it refuses. The authentik middleware sends
 # each request on a forward-auth route to authentik-server:9000 on gw_edge, and
 # the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
-# (2026.8.7 src/outpost/proxy/application/handlers/forward.rs L25-30). From the
+# (2026.11.0 src/outpost/proxy/application/handlers/forward.rs L25-30). From the
 # Pi a request through Traefik meets lan-only or admin-only first, as the chain
 # split above does, so the outpost is asked directly, for every forward-auth
 # host the blueprints declare: with no session, then with the session cookie it

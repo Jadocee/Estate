@@ -1905,21 +1905,30 @@ resolve through itself, or through the Pi it exists to outlive.
 **What a naive change would break.** On a VM, Proxmox's downtime breaks sign-in,
 the route used to fix Proxmox included.
 
-### Authentik's pin (2026-11-27)
+### Authentik's pin (2026-12-04)
 
-Authentik runs at 2026.8.7, pinned in `stacks/identity.yaml` for the server and
+Authentik runs at 2026.11.0, pinned in `stacks/identity.yaml` for the server and
 the worker alike.
 
-**Why.** 2026.8.7 is a security release, and three of its advisories reach every
-deployment, this one included. Flow stages that policies decide could be skipped
-while a policy errored, a full database disk for one, so anyone who knew a
-username could sign in without its password or second factor
-(GHSA-jw8g-8f5p-9pwm). Forwarded hop-by-hop headers could smuggle a request
-(GHSA-hp5v-fgcf-jhrh). A SAML message was decompressed without a bound
-(GHSA-pcqx-8jx6-68x4). The proxy outpost now refuses a URL with a dot segment
-before its unauthenticated paths are matched (GHSA-j3px-vjgh-6p6f), which
-reaches nothing here, since every provider's `skip_path_regex` is empty, as
-`validate.sh` requires.
+**Why.** It is the newest release, no advisory names it, and it keeps the fixes
+of 2026.8.7, three of which reach every deployment, this one included. Flow
+stages that policies decide could be skipped while a policy errored, a full
+database disk for one, so anyone who knew a username could sign in without its
+password or second factor (GHSA-jw8g-8f5p-9pwm). Forwarded hop-by-hop headers
+could smuggle a request (GHSA-hp5v-fgcf-jhrh). A SAML message was decompressed
+without a bound (GHSA-pcqx-8jx6-68x4). The proxy outpost refuses a URL with a
+dot segment before its unauthenticated paths are matched (GHSA-j3px-vjgh-6p6f),
+which reaches nothing here, since every provider's `skip_path_regex` is empty,
+as `validate.sh` requires.
+
+What 2026.11.0 changed beneath the estate is met where the estate meets it, and
+cited there. A password is a device of its own, which no check counts as a
+second factor, and the tenant's settings are now the system settings
+(`authentik-blueprints.sh`). A blueprint's hash covers what its `!File` and
+`!Env` tags read (`look.yaml`). The admin interface draws its Markdown without
+script built from a string (`authentik-csp-admin`). The upgrade rebuilds the
+event log's indexes, and PostgreSQL holds writes to it meanwhile: upstream
+measured 12 seconds at a million events and 66 at ten million.
 
 The tag lives in the stack beside the digests, not in `.env`'s `AUTHENTIK_TAG`
 as upstream's compose file has it, so a host runs what the repository pins.
@@ -1935,18 +1944,21 @@ the worker applies no blueprint. `gw_edge` and `gw_identity` carry IPv4 alone.
 
 Each move reads the release's changes against the files cited here, and runs it
 from empty and over the last release's database (docs/records.md, under From
-empty, with every blueprint).
+empty, and upgraded in place).
 
 **What a naive change would break.** `restore.sh` refuses a dump into an older
 pin, since Authentik supports no downgrade: an older release's
 `lifecycle.migrate` over a newer schema logs "Unsupported downgrade detected"
-and exits 0, leaving a migration section the code does not know. The next minor
-must be 2026.11, since `ensure_allowed_version` refuses to skip a minor family.
+and exits 0, leaving a migration section the code does not know. No minor
+release can be skipped: `ensure_allowed_version` starts a release only on a
+database last migrated by its own minor or the one before it.
 `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` replaces the default rather than adding
 to it, and set empty trusts no proxy (Authentik trusts `X-Forwarded-For` from
-loopback and Traefik alone). Putting the tag back in `.env` lets a host run
-another Authentik than the one pinned, unseen. Without the IPv4 listeners, a Pi
-booted without IPv6 has no Authentik.
+loopback and Traefik alone). Without `AUTHENTIK_WEB__BASE_URL` nothing sets the
+base URL, and Authentik, once set up, does not start without one
+(core/setup/signals.py at 2026.11.0). Putting the tag back in `.env` lets a host
+run another Authentik than the one pinned, unseen. Without the IPv4 listeners, a
+Pi booted without IPv6 has no Authentik.
 
 ### Postgres at 18, mounted at `/var/lib/postgresql` (2026-10-03)
 
@@ -2685,10 +2697,10 @@ would need a server and an account the household has not chosen.
 `authentik-blueprints.sh` sets it off, and a reason required were it on, outside
 any apply.
 
-**Why.** No one here needs to act as a member. The tenant is managed internally,
-so no blueprint can reach it: the script saves the two fields as Authentik's
-settings page does and compares them with the rest, and `make smoke` reports a
-change.
+**Why.** No one here needs to act as a member. The system settings are managed
+internally, so no blueprint can reach them: the script saves the two fields as
+Authentik's settings page does and compares them with the rest, and `make smoke`
+reports a change.
 
 **What a naive change would break.** On, a stolen administrator's session
 reaches every member's apps as that member.
@@ -2754,8 +2766,8 @@ nowhere and Apple's one script. Its connections go to Authentik and its
 WebSocket alone, and its images come from Authentik and `data:` alone.
 Authentik's uploads keep Authentik's own sandbox on `authentik-files`. The admin
 interface's page alone carries `authentik-csp-admin`, on `chain-identity-admin`
-through `authentik-admin`: the same with script built from a string allowed, and
-without Apple's.
+through `authentik-admin`: the same without Apple's script. No page allows
+script built from a string.
 
 **Why.** Authentik sets no policy on its pages and leaves one to the proxy. The
 guide's `frame-ancestors 'self'` serves same-origin framing in the flow executor
@@ -2767,22 +2779,23 @@ avatars are drawn from initials, as `data:`, and the providers' buttons and the
 brand's logo are Authentik's own files. Traefik sets the header over any the
 backend sent, so the uploads take a route without it.
 
-The admin interface's documentation panels compile their text, Markdown and MDX,
-to a function in the page, so the admin page alone, `/if/admin/` on a router of
-its own, takes a policy that allows script built from a string. A browser holds
-a page to the policy its own response carried, so the API and the static files,
-the sign-in, every other flow and the user interface keep `authentik-csp`.
-Inline script already runs there, so an injected script gains little by it, and
-only on the page an administrator works in.
+The admin interface's page is where an administrator's session works, and it
+loads nothing from Apple, so it alone, `/if/admin/` on a router of its own,
+takes a policy without Apple's script. A browser holds a page to the policy its
+own response carried, so the API and the static files, the sign-in, every other
+flow and the user interface keep `authentik-csp`. Its documentation panels once
+compiled their Markdown to a function in the page, which needed script built
+from a string. Since 2026.11.0 a parser draws them with none, and the panels
+drew under this policy (docs/records.md, under PurpleCoral's look).
 
 **What a naive change would break.** Inline script stays, as Authentik's pages
 need it, so the policy bounds what injected script loads and sends, not whether
 it runs. Answered by Authentik's own router, as a lost `authentik-admin` would
-leave it, the admin page draws those panels blank, the Applications page's side
-panel among them. A route widened past `/if/admin/` gives its policy to the
-sign-in, and `make validate` walks both. An application's icon linked from
-another host does not draw, so upload it. A release that needs another source
-shows a refusal in the browser's console (docs/failure-modes.md).
+leave it, the admin page takes `authentik-csp` and Apple's script with it. A
+route widened past `/if/admin/` gives its policy to the sign-in, where a sign-in
+by Apple then cannot begin, and `make validate` walks both. An application's
+icon linked from another host does not draw, so upload it. A release that needs
+another source shows a refusal in the browser's console (docs/failure-modes.md).
 
 ### What was not taken from Authentik's hardening guide (2026-12-03)
 
@@ -2877,7 +2890,7 @@ angle bracket, even in a comment, breaks the rule after it in every page's head,
 and a script in an SVG there runs as Authentik when the file is opened at its
 own address.
 
-Without the signing-out flow's entry its page reads "Default Invalidation Flow"
+Without the signing-out flow's entry its page takes upstream's "Signing out..."
 again, and without the logo's rule a screen reader reads "authentik Logo" on
 every flow's page. The drawer's rule without `:not([expanded])` hides the
 inspector it opens. Without the executor's colours the spinner turns in

@@ -13,7 +13,7 @@
 #
 # Each application the user interface's library shows wears an icon from the
 # Font Awesome set Authentik's pages already carry (fa://, elements/AppIcon.ts
-# at 2026.8.7), in place of its initial, so the library fetches no image from
+# at 2026.11.0), in place of its initial, so the library fetches no image from
 # another site, which the pages' content security policy would refuse anyway.
 # make validate fails on a shown application without one.
 #
@@ -37,13 +37,14 @@ context:
     mode: forward_single
     # Off, as upstream advises where the application reads Authorization
     # itself, as the *arrs and Proxmox do. It does not stop an app password
-    # signing in without the second factor: the 2026.8.7 outpost takes the
-    # header either way, and this picks only a 401 over the sign-in redirect.
-    # What stops it is Traefik sending the outpost no Authorization at all
+    # signing in without the second factor: the 2026.11.0 outpost takes the
+    # header either way, and this picks only a 401 over the sign-in redirect
+    # (src/outpost/proxy/auth.rs and application/handlers/mod.rs). What stops
+    # it is Traefik sending the outpost no Authorization at all
     # (authRequestHeaders, and the outpost router leaving out /auth/). On
-    # 2026-12-03 an app password sent to the outpost as Basic came back 200 as
+    # 2026-12-04 an app password sent to the outpost as Basic came back 200 as
     # akadmin, and the same through Traefik a 302 to sign in (docs/records.md,
-    # under Authentik's hardening).
+    # under Hardened by Authentik's own guide).
     intercept_header_auth: false
     # Stated empty so an apply undoes an edit in the UI. A path here is let
     # through with no session at all. A cookie domain hands this host's
@@ -669,7 +670,7 @@ entries:
     # them: this claim is the same for both, so each partner's own Authentik
     # identity signs in to that one account. Only for members of personal,
     # counted through inherited groups as a binding counts them
-    # (ak_is_group_member reads User.all_groups at 2026.8.4), so the claim
+    # (ak_is_group_member reads User.all_groups at 2026.11.0), so the claim
     # stays the couple's whatever else Wallos's client is ever bound to.
     - model: authentik_providers_oauth2.scopemapping
       id: scope-wallos

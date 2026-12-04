@@ -216,8 +216,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
      group `personal` alone, the couple, which is given by hand and never by
      invitation.
    - `chain-identity`: Authentik's own routes.
-   - `chain-identity-admin`: the same, for the admin interface's page, whose
-     help panels build their script from their text.
+   - `chain-identity-admin`: the same, for the admin interface's page, without
+     Apple's script, which only the sign-in loads.
    - `chain-admin`: a narrower admin range, with forward auth.
    - `chain-status`: the same, for Uptime Kuma, its fonts from Kuma alone.
 

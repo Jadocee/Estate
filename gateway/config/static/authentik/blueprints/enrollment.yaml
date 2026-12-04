@@ -44,7 +44,7 @@ entries:
   # And it refuses a password found in a breach, besides upstream's eight
   # characters and strength. Authentik sends the first five hex digits of the
   # password's SHA-1 to api.pwnedpasswords.com and matches the rest itself,
-  # so the password never leaves (policies/password/models.py at 2026.8.7).
+  # so the password never leaves (policies/password/models.py at 2026.11.0).
   # Unreachable, the check fails, and so does the password, the error given
   # as the reason. A join by Apple, Google or GitHub sets no password and goes
   # on. Upstream's blueprint states neither field, so it never sets them back.
@@ -270,7 +270,7 @@ entries:
   # made in Authentik's own pages has, gives jellyfin-users, as every link
   # did before 2026-12-03. make invite runs this same policy on each link it
   # makes. Never cached: Authentik caches no policy for someone not signed in
-  # (policies/types.py at 2026.8.7), and nobody here is.
+  # (policies/types.py at 2026.11.0), and nobody here is.
   - model: authentik_policies_expression.expressionpolicy
     id: invited
     identifiers:
@@ -354,7 +354,7 @@ entries:
   # an apply removes from a gateway that has it, and only while there is one:
   # for an absent entry that finds nothing, Authentik builds an unsaved
   # binding to delete, whose own key is set as it is built, and the delete
-  # fails the whole apply (blueprints/v1/importer.py at 2026.8.7, observed in
+  # fails the whole apply (blueprints/v1/importer.py at 2026.11.0, observed in
   # the sandbox).
   - model: authentik_flows.flowstagebinding
     state: absent
@@ -389,7 +389,7 @@ entries:
     identifiers: {target: !KeyOf write-binding, policy: !KeyOf invited}
     attrs: {order: 0}
   # A skipped write leaves nothing to say why: the next stage finds no account
-  # and Authentik answers "Unknown error" (flows/markers.py at 2026.8.7). This
+  # and Authentik answers "Unknown error" (flows/markers.py at 2026.11.0). This
   # stage stands only where no account was written, judged as it is reached.
   - model: authentik_policies_expression.expressionpolicy
     id: not-written

@@ -459,6 +459,6 @@ site could not be reached. A fact seen only in search results is marked so.
     2B to 9B model was found.
 - **Authentik**
   - Basic authentication at the outpost, and the header it removes:
-    https://github.com/goauthentik/authentik/blob/version-2026.8/website/docs/add-secure-apps/providers/proxy/header_authentication.mdx
+    https://github.com/goauthentik/authentik/blob/version-2026.11/website/docs/add-secure-apps/providers/proxy/header_authentication.mdx
   - Machine-to-machine tokens:
-    https://github.com/goauthentik/authentik/blob/version-2026.8/website/docs/add-secure-apps/providers/oauth2/machine_to_machine.mdx
+    https://github.com/goauthentik/authentik/blob/version-2026.11/website/docs/add-secure-apps/providers/oauth2/machine_to_machine.mdx

@@ -1674,8 +1674,7 @@ ahead of the code.
    guide).
 
    A device whose sign-ins keep failing is turned away for up to an hour, and an
-   administrator lets it in sooner under **Customization**, **Reputation
-   scores**.
+   administrator lets it in sooner under **Customization > Reputation scores**.
 
    An install made from an older checkout keeps what Authentik holds. A variable
    the stacks have since come to require stops every render, which names it,

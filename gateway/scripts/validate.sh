@@ -5505,13 +5505,14 @@ fi
 # is refused there. The files look.yaml names are config/static/authentik/brand,
 # which the server serves to anyone at /static/dist/assets/purplecoral/. So each
 # there must be one look.yaml names, and an SVG of shapes alone, since a script
-# in one opened at its own address would run as Authentik, or a PNG. Authentik
-# leaves %(theme)s as it stands in the address a flow's page names in its head
-# (flows/views/interface.py at 2026.8.7), so the reef is one file for both
-# themes. The icon is the one the status page wears. The settings are those the
-# user interface reads (web/src/common/ui/config.ts at 2026.8.7), where a typo
-# is ignored without a word, and each application access.yaml lets the library
-# show wears a Font Awesome icon in place of its initial.
+# in one opened at its own address would run as Authentik, or a PNG. A flow's
+# page names a reef's light file in its head and its dark one for the dark
+# theme (flows/templates/if/flow.html at 2026.11.0), but the user interface
+# applies its settings' addresses as they stand, so each of those is one file
+# for both themes. The icon is the one the status page wears. The settings are
+# those the user interface reads (web/src/common/ui/config.ts at 2026.11.0),
+# where a typo is ignored without a word, and each application access.yaml lets
+# the library show wears a Font Awesome icon in place of its initial.
 # ---------------------------------------------------------------------------
 if python3 -c 'import yaml' 2>/dev/null; then
   if ! look="$(python3 - config/static/authentik/blueprints/look.css config/static/authentik/blueprints/look.yaml \
@@ -5556,8 +5557,8 @@ def brand_file(what, value, themed=False):
         return
     name = value[len(PREFIX):]
     if "%(theme)s" in name and not themed:
-        problems.append("look.yaml's %s names %s, one file for each theme, but Authentik names it as it stands "
-                        "in the head of a flow's page, which would ask for that name itself" % (what, name))
+        problems.append("look.yaml's %s names %s, one file for each theme, but the user interface applies the "
+                        "setting as it stands, which would ask for that name itself" % (what, name))
         return
     for one in sorted({name.replace("%(theme)s", t) for t in ("light", "dark")}):
         if one not in held:
@@ -5592,7 +5593,7 @@ if not isinstance(attrs.get("branding_title"), str) or not attrs["branding_title
     problems.append("look.yaml gives the brand no title, so the pages and authenticator apps say authentik")
 brand_file("branding_logo", attrs.get("branding_logo"), themed=True)
 brand_file("branding_favicon", attrs.get("branding_favicon"), themed=True)
-brand_file("branding_default_flow_background", attrs.get("branding_default_flow_background"))
+brand_file("branding_default_flow_background", attrs.get("branding_default_flow_background"), themed=True)
 
 # The user interface's settings, as it reads them.
 SETTINGS = {"enabledFeatures": ("apiDrawer", "notificationDrawer", "settings", "applicationEdit", "search",
@@ -5644,7 +5645,7 @@ for e in flows:
         problems.append("look.yaml gives the flow %s the layout %r, not one of %s"
                         % (slug, flow["layout"], ", ".join(LAYOUTS)))
     if "background" in flow:
-        brand_file("background of the flow %s" % slug, flow["background"])
+        brand_file("background of the flow %s" % slug, flow["background"], themed=True)
 
 # The mounts: look.css where the worker reads it, the brand where the server
 # serves it.
@@ -5801,7 +5802,7 @@ def scoped(sel):
 
 # The second factor's stage draws the form for the device chosen as an
 # element of its own, which does not carry the stage's part
-# (web/src/flow/stages/authenticator_validate at 2026.8.7). Every factor a
+# (web/src/flow/stages/authenticator_validate at 2026.11.0). Every factor a
 # blueprint offers needs its form styled as the stage is, but for what only
 # the stage itself draws.
 CHALLENGE = ':host([part~="challenge"])'
@@ -6216,7 +6217,7 @@ for name in sorted(to_personal):
 
 # The outpost signs in an Authorization header, Bearer or Basic with an app
 # password, with no second factor and whatever intercept_header_auth says
-# (2026.8.7: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
+# (2026.11.0: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
 # none, and no router may hand a client the endpoints that read one.
 for name, m in sorted(middlewares.items()):
     fa = m.get("forwardauth")
@@ -6261,7 +6262,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
                     % (outpost.get("authentik_host"), domain))
 
 # sign_out and the outpost's other paths are served by its own handlers
-# (src/outpost/proxy/application/mod.rs at 2026.8.7), which only router
+# (src/outpost/proxy/application/mod.rs at 2026.11.0), which only router
 # authentik-outpost reaches. Forward auth handles the sign-in callback and a
 # signed logout itself (handlers/forward.rs:98-108) and lets the rest through
 # to the protected route, so that router must answer every path under
@@ -6495,7 +6496,7 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.101.0),
+# with any account's token around Authentik (auth.controller.ts at 3.102.0),
 # and NestJS on Express takes its route in any case and with a trailing
 # slash. Each request below must be taken on wealth.${DOMAIN} by a router on
 # noop@internal, and Ghostfolio's own pages, API and sign-in by none.
@@ -6567,10 +6568,10 @@ for method, path, want in (
         problems.append("%s reaches router %s, not %s: %s" % (what, winner[0], want, (
             "Authentik's uploads would be answered under authentik-csp, which lets inline script run, in place of "
             "Authentik's own sandbox" if want == "authentik-files" else
-            "the admin interface's help panels would be refused the script they build from their text, and stay "
-            "blank" if want == "authentik-admin" else
-            "it would be answered under authentik-csp-admin, which lets script be built from a string, beyond the "
-            "admin interface's page" if winner[0] == "authentik-admin" else
+            "the admin interface's page would be answered under authentik-csp, which allows Apple's script that "
+            "no admin page loads" if want == "authentik-admin" else
+            "it would be answered under authentik-csp-admin, which refuses Apple's script, so a sign-in by Apple "
+            "there could not begin" if winner[0] == "authentik-admin" else
             "Authentik's own pages, sign-in and reads are refused with it")))
 
 # Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
@@ -6922,7 +6923,7 @@ for name, tile in tiles if admin_addr else []:
                             "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
 
 # A group binding admits the members of every group below the bound one
-# (User.all_groups at 2026.8.7), so where the household lands must not be
+# (User.all_groups at 2026.11.0), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
 def ancestors(group, seen=()):
     found = set()
@@ -7074,7 +7075,7 @@ for key in secrets + providers + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
 # blueprints declare it. A device whose sign-ins keep failing is turned away
 # by a stage the reputation policy alone gates, ahead of upstream's
 # identification stage at 10 (flow-default-authentication-flow.yaml at
-# 2026.8.7), and judged as the device reaches it: Authentik keeps one plan
+# 2026.11.0), and judged as the device reaches it: Authentik keeps one plan
 # for every visitor not yet signed in (authentik/flows/planner.py), so a
 # stage judged in the plan would turn away all of them or none.
 rep = declared.get("reputation")
@@ -8337,8 +8338,9 @@ for source in csp.get("img-src", []):
                    "and an image's address carries whatever an injected page puts in it" % source)
 
 # authentik-csp-admin is the admin interface's page's: authentik-csp's,
-# directive for directive, with script built from a string, which its help
-# panels need (ak-mdx), and without Apple's script, which no admin page loads.
+# directive for directive, without Apple's script, which no admin page loads.
+# Its help panels build no script from their text (ak-mdx at 2026.11.0), so
+# script built from a string stays out here as well.
 # chain-identity-admin is chain-identity's composition with it in
 # authentik-csp's place, so the page answers whom the sign-in answers, and
 # under no looser policy than this. Which paths it takes is the route walk's.
@@ -8346,8 +8348,8 @@ admin_csp = {}
 for part in policy_of("authentik-csp-admin").split(";"):
     if part.split():
         admin_csp.setdefault(part.split()[0].lower(), part.split()[1:])
-if admin_csp != dict(csp, **{"script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'"]}):
-    out.append("FAIL authentik-csp-admin is not authentik-csp with script-src 'self' 'unsafe-inline' 'unsafe-eval' "
+if admin_csp != dict(csp, **{"script-src": ["'self'", "'unsafe-inline'"]}):
+    out.append("FAIL authentik-csp-admin is not authentik-csp with script-src 'self' 'unsafe-inline' "
                "alone, so the admin interface's page is answered under a policy no check here bounds")
 identity_admin, want_admin = chain("chain-identity-admin"), ["authentik-csp-admin" if m == "authentik-csp" else m
                                                              for m in chain("chain-identity")]
@@ -8513,7 +8515,7 @@ CHAINPY
     pass "chain-admin is narrower than chain-internal, and not vacuously so. chain-household admits lan-only's range through forward auth, with no rate limit, and chain-personal is its composition"
     pass "the recovery tools are on chain-recovery, the LAN alone. Peers reach chain-admin $([[ -n "${WG_ADMIN_SUBNET:-}" ]] && echo "from WG_ADMIN_SUBNET alone" || echo "from nowhere, WG_ADMIN_SUBNET being empty")"
     pass "lan-only, home-only and admin-only admit exactly the ranges .env gives them, and the CrowdSec plugin trusts lan-only's alone, so a router carrying one refuses the internet by itself"
-    pass "authentik-csp bounds Authentik's pages: no frame, plugin or other base, connections to Authentik alone, images from Authentik and data: alone, and script from Authentik and Apple's one file. The admin interface's page alone may build script from a string, for its help panels, and loads no script but Authentik's. Authentik's uploads keep Authentik's own sandbox, through a route on lan-only"
+    pass "authentik-csp bounds Authentik's pages: no frame, plugin or other base, connections to Authentik alone, images from Authentik and data: alone, and script from Authentik and Apple's one file. The admin interface's page loads no script but Authentik's, and none built from a string. Authentik's uploads keep Authentik's own sandbox, through a route on lan-only"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] || continue

@@ -179,7 +179,7 @@ its way to Traefik.
 | `chain-internal` | LAN and WireGuard (`lan-only`) | the household's media, the DMZ website |
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
-| `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, whose help panels build their script from their text |
+| `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, without Apple's script |
 | `chain-admin` | `${ADMIN_SUBNET}` and the peers in `WG_ADMIN_SUBNET`, after Authentik | every administrative surface |
 | `chain-status` | as `chain-admin` | Uptime Kuma, its fonts from Kuma alone |
 | `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, with the apps VM's utilities. Anyone who can sign in |
@@ -193,12 +193,11 @@ one public record is `${WG_HOST}`, in a zone of its own.
 
 `chain-identity` applies to exactly two routes, `auth.${DOMAIN}` and the
 `/outpost.goauthentik.io/` prefix on every protected host, where the sign-in
-callback and sign-out land. `chain-identity-admin`, the same with a policy
-that lets the admin interface's help panels build their script from their
-text, applies to one, that interface's page, `/if/admin/` on `auth.${DOMAIN}`.
-Using either anywhere else fails validation. Naming the exception is the
-point: those two routers once carried no chain at all, which is how a rule
-gets broken without anyone deciding to break it.
+callback and sign-out land. `chain-identity-admin`, the same with a policy that
+leaves out Apple's script, applies to one, the admin interface's page,
+`/if/admin/` on `auth.${DOMAIN}`. Using either anywhere else fails validation.
+Naming the exception is the point: those two routers once carried no chain at
+all, which is how a rule gets broken without anyone deciding to break it.
 
 Among internal-only surfaces there is a further split, and it exists to avoid a
 circular dependency:

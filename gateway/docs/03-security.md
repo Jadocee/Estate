@@ -617,11 +617,10 @@ Two consequences to plan for:
 - **A lost device locks its owner out, the administrator included.** Keep
   recovery codes, and know the way back in that bypasses every flow:
   `../tools/stack.sh . exec authentik-worker ak create_recovery_key 15 akadmin`
-  prints a login link valid for 15 minutes (the number is minutes at
-  2026.8.7). Once `akadmin` is deactivated, name your own administrator
-  instead: a deactivated account cannot sign in. Jellyfin keeps one local
-  administrator of its own for the same reason (the media VM's
-  docs/04-security.md).
+  prints a login link valid for 15 minutes (the number is minutes). Once
+  `akadmin` is deactivated, name your own administrator instead: a deactivated
+  account cannot sign in. Jellyfin keeps one local administrator of its own for
+  the same reason (the media VM's docs/04-security.md).
 
 The media VM's LDAP outpost, whose binds could not enrol a device, is
 retired: Jellyfin signs in through its SSO plugin, and devices by Quick
@@ -634,20 +633,20 @@ Authentik wears PurpleCoral in its own brand's place. `look.yaml` gives the
 default brand, the one that answers for `auth.<domain>`, the household's name,
 logo, icon and reef, the user interface's settings and `look.css`. It gives the
 sign-in flow the heading "Sign in" where upstream's blueprint names Authentik,
-and the signing-out flow "Signing out" where upstream's reads "Default
-Invalidation Flow". It also gives each flow the household meets a reef of its
-own. The logo is drawn in the page's theme, ink on light and lavender on dark,
-and the icon is the one the status page wears. Every page a flow draws, the
-sign-in and join pages, the second factor and the rest, sets a translucent,
-blurred card over its reef, PurpleCoral's corals at several depths on a field of
-navy or lavender, ringed by a turning iris, its fields in wells, its buttons
-glass pills and its title inked in the palette, light or dark as each visitor's
-system asks. Authentik's credit under the card is hidden. The user interface's
-library sets each application on a glass tile over a reef of its own, its icon
-inked in the mark's colours, two groups across where the screen allows, and its
-settings sit on glass cards, with the palette's violet where Authentik's blue
-would be. The drawer of API requests and editing an application from the library
-are switched off, since `access.yaml` declares every application.
+and the signing-out flow "Signing out" where upstream's trails an ellipsis. It
+also gives each flow the household meets a reef of its own. The logo is drawn in
+the page's theme, ink on light and lavender on dark, and the icon is the one the
+status page wears. Every page a flow draws, the sign-in and join pages, the
+second factor and the rest, sets a translucent, blurred card over its reef,
+PurpleCoral's corals at several depths on a field of navy or lavender, ringed by
+a turning iris, its fields in wells, its buttons glass pills and its title inked
+in the palette, light or dark as each visitor's system asks. Authentik's credit
+under the card is hidden. The user interface's library sets each application on
+a glass tile over a reef of its own, its icon inked in the mark's colours, two
+groups across where the screen allows, and its settings sit on glass cards, with
+the palette's violet where Authentik's blue would be. The drawer of API requests
+and editing an application from the library are switched off, since
+`access.yaml` declares every application.
 
 **A reef for each page.** Every reef is drawn from the mark, in 16 to 19 kB of
 vector. The sign-in keeps the brand's swaying reef, which a flow `look.yaml`
@@ -802,24 +801,30 @@ devices, and `make validate` fails a change that undoes any of it. Each was run
 from empty on the pinned image (docs/records.md, under Hardened by Authentik's
 own guide).
 
-**A device whose sign-ins keep failing is turned away.** Each failed sign-in
-scores its address -1, or -2 for a name that matches no one, and a sign-in that
-succeeds scores +1. At -5, five failures within the hour, the sign-in page
-answers that device **Too many sign-ins from this device have failed. It can try
-again within the hour.** before it asks for a name: its first stage,
+**A device whose sign-ins keep failing is turned away.** Authentik scores each
+name a device gives: -1 for a wrong password, and -2 for a wrong code or for a
+name that matches no one. A sign-in that succeeds clears that name's failures on
+the device, or scores +1 where it has none, and no name's score goes below -5 or
+above +5. When a device's scores sum to -5, five wrong passwords on a device no
+one has signed in from within the hour, the sign-in page answers that device
+**Too many sign-ins from this device have failed. It can try again within the
+hour.** before it asks for a name: its first stage,
 `gateway-sign-in-turned-away`, runs only where the reputation policy
-`gateway-sign-in-reputation` passes (`require-mfa.yaml`). The policy scores the
+`gateway-sign-in-reputation` passes (`require-mfa.yaml`). The policy judges the
 address alone, since a guesser who typed a member's name would otherwise turn
 that member away on every device. Authentik keeps one plan of the sign-in for
 every visitor not yet signed in (`flows/planner.py`), so the stage is judged as
 each device reaches it, never in the plan, where it would turn away all of them
-or none. A failure counts for an hour, where Authentik keeps it a day
-(`AUTHENTIK_REPUTATION__EXPIRY` in `stacks/identity.yaml`), so a member's own
-mistyping costs an hour at most. Each LAN device and WireGuard peer keeps an
-address of its own as far as Authentik is concerned, since only Traefik may name
-the client (`AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS`). An administrator lets a
-device back in sooner by deleting its address's scores, under **Customization**,
-**Reputation scores** in Authentik's admin interface.
+or none. A name's score on a device lasts an hour from its first failure or
+sign-in there, where Authentik keeps it a day (`AUTHENTIK_REPUTATION__EXPIRY` in
+`stacks/identity.yaml`), so a member's own mistyping costs an hour at most. Each
+LAN device and WireGuard peer keeps an address of its own as far as Authentik is
+concerned, since only Traefik may name the client
+(`AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS`). An administrator lets a device back
+in sooner by deleting its address's scores, under **Customization > Reputation
+scores** in Authentik's admin interface.
+
+
 
 **The sign-in page tells no one which names have accounts.** Upstream's page
 shows the account a name matched, its username and avatar, beside the password,
@@ -848,7 +853,7 @@ suspicious request such as a revoked token used again, a configuration error or
 warning and an expression that raised in a policy or a property mapping.
 Upstream's own rules for errors name their group by `group`, a field Authentik
 has since renamed `destination_group`, so they tell no one (observed at
-2026.8.7). Nothing is mailed: the gateway has no mail server, and the names and
+2026.11.0). Nothing is mailed: the gateway has no mail server, and the names and
 addresses these carry are no business of `ALERT_URL`'s service.
 
 **No administrator acts as another member.** Impersonation is off, and would ask
@@ -893,19 +898,17 @@ and from the one file of Apple's that its sign-in loads. Inline script stays,
 which Authentik's pages need, so the policy bounds what an injected page could
 load and send, not whether it runs.
 
-Script built from a string stays out, as in the guide, but for the admin
-interface's page. Its documentation panels, which Authentik draws by running MDX
-in the page (`ak-mdx`), need it: the Applications page's guide beside the list,
-a user's or a group's notes, a blueprint's description and a provider's
-instructions. So that page alone, `/if/admin/`, has a route of its own,
-`authentik-admin` on `chain-identity-admin`. It also has a policy of its own,
-`authentik-csp-admin`: `authentik-csp` with script built from a string, less
-Apple's file, which no admin page loads. A browser holds a page to the policy
-its own response carried, whatever its later requests bring back, so the page's
-route alone needs it, and the API, the static files, the sign-in, every other
-flow and the user interface keep `authentik-csp`. Inline script already runs on
-the admin page, so an injected one gains little there, and the allowance reaches
-no page but the one an administrator works in.
+Script built from a string stays out everywhere, as in the guide. The admin
+interface's documentation panels, the Applications page's guide beside the
+list, a user's or a group's notes, a blueprint's description and a provider's
+instructions, are drawn by a Markdown parser that runs none of their text as
+script (`ak-mdx`). The admin interface's page, `/if/admin/`, has a route of its
+own, `authentik-admin` on `chain-identity-admin`, and a policy of its own,
+`authentik-csp-admin`: `authentik-csp` less Apple's file, which no admin page
+loads. A browser holds a page to the policy its own response carried, whatever
+its later requests bring back, so the page's route alone needs it, and the API,
+the static files, the sign-in, every other flow and the user interface keep
+`authentik-csp`.
 
 Authentik's uploads keep the stricter policy Authentik gives them, a sandbox
 with no script at all, through a route of their own (`authentik-files`), since
@@ -1069,7 +1072,7 @@ the outpost rather than the route because from the Pi a request through Traefik
 meets `lan-only` or `admin-only` first. `client-check.sh` sees the redirect
 through Traefik from inside `${ADMIN_SUBNET}`. Run against the blueprints, the
 check sent every forward-auth host to sign in all three ways (docs/records.md,
-under From empty, with every blueprint).
+under From empty, and upgraded in place).
 
 **Invitations are the only way in.** `make invite` creates a single-use,
 expiring link to `household-enrollment`, a flow that refuses anyone without one.

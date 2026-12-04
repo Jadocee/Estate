@@ -64,7 +64,7 @@ entries:
       not_configured_action: configure
       # Zero, stated so that an apply puts it back. Above zero, a browser that
       # presented a factor within it skips the stage on a cookie
-      # (stages/authenticator_validate/stage.py:368-414 at 2026.8.4).
+      # (stages/authenticator_validate/stage.py:373-419 at 2026.11.0).
       last_auth_threshold: seconds=0
       # Static tokens are the recovery codes a user adds from their own
       # settings. They answer the stage but are never offered as the only one.
@@ -185,16 +185,22 @@ entries:
       target: !KeyOf offer-setup-binding
       policy: !KeyOf offer-accepted
       order: 0
-  # Five failed sign-ins from one address, whatever names they gave, and the
-  # next sign-in from it is turned away at its first page, until the oldest
-  # of them is an hour old (AUTHENTIK_REPUTATION__EXPIRY in identity.yaml, a
-  # day by default). A wrong password, a wrong second factor and a name that
-  # matches no one each score the address -1 and a sign-in +1, and the policy
-  # passes at -5 or below (policies/reputation/ at 2026.8.7). The address
-  # alone: judged before anyone is named, a username matches nothing. A stage
-  # rather than the flow's own binding, so the page says why. Every device
-  # keeps an address of its own as far as Authentik, a WireGuard peer
-  # included, so this turns one device away, never the household.
+  # Failed sign-ins from one address, whatever names they gave, until its scores
+  # sum to -5, and the next sign-in from it is turned away at its first page. A
+  # wrong password scores -1 against the address and the name given, a wrong
+  # code -2, the validation stage's own -1 beside the failed sign-in's, and a
+  # name that matches no one -2, at the name and at the password its page asks
+  # for all the same. A sign-in sets its own name's score there to 0 when below
+  # zero, else adds 1, so failures under other names stand. Each name's score
+  # stays between -5 and +5 and lasts an hour from the failure or sign-in that
+  # first set it (AUTHENTIK_REPUTATION__EXPIRY in identity.yaml, a day by
+  # default), so five wrong passwords turn away a device no one has signed in
+  # from within the hour (policies/reputation/ and
+  # stages/authenticator_validate/stage.py at 2026.11.0). The address alone:
+  # judged before anyone is named, a username matches nothing. A stage rather
+  # than the flow's own binding, so the page says why. Every device keeps an
+  # address of its own as far as Authentik, a WireGuard peer included, so this
+  # turns one device away, never the household.
   - model: authentik_policies_reputation.reputationpolicy
     id: reputation
     identifiers:
@@ -226,7 +232,7 @@ entries:
   # Passkeys as a first factor: the sign-in page offers the browser's saved
   # passkeys in its username field's autofill, and one that signs in skips
   # the password and the second factor, as upstream's own policies on the
-  # default flow skip both after a passkey (2026.8.7). It stands for both only
+  # default flow skip both after a passkey (2026.11.0). It stands for both only
   # with user verification, the device's PIN or biometric, which this stage
   # therefore requires, and make smoke holds there. A security key enrolled
   # before the setup above required a PIN still serves as a second factor.
