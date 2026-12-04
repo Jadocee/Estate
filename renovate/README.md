@@ -97,9 +97,12 @@ scripts/
   validate.sh                 the checks before any change
   alert.sh, lib.sh, render.sh
 docs/
-  01-proxmox.md               the VM, its memory and disk, Proxmox's firewall
-  02-install.md               the checkout, the token, setup, the first run
-  decisions.md, gaps.md, records.md
+  01-proxmox.md               the VM: its memory and disk, and Proxmox's firewall
+  02-install.md               the checkout, the token, setup and the first run
+  decisions.md                each decision in force, why it stands and what a naive change would break
+  gaps.md                     the gaps still open
+  records.md                  the latest run of each part no automated check repeats
+AGENTS.md                     the briefing: what the VM is and what must hold
 ```
 
 ## Relationship to the rest of the estate

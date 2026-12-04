@@ -13,11 +13,11 @@ split-brain and the order for moving pins) is the gateway's
 ## 1. The goal
 
 A Raspberry Pi Zero 2 W that keeps the LAN's DNS and ad-blocking running when
-the gateway's Pi 4 cannot: off, rebooting, crashed, being restored, or handed
+the gateway's Pi 4 cannot: off, rebooting, crashed, being restored or handed
 over for maintenance. It answers `DNS_VIP`, the one resolver address the
-router's DHCP advertises, only while keepalived has moved that address here,
-and gives it back when the Pi recovers. Nothing else moves: Traefik,
-Authentik, CrowdSec, WireGuard, Squid and the DMZ stay on the Pi.
+router's DHCP advertises, only while keepalived has moved that address here, and
+gives it back when the Pi recovers. Nothing else moves: Traefik, Authentik,
+CrowdSec, WireGuard, Squid and the DMZ stay on the Pi.
 
 The whole host is optional. With the gateway's `DNS_VIP` and
 `STANDBY_LAN_IP` empty, failover is off and the Pi reads, runs, monitors and
@@ -72,8 +72,8 @@ the Pi ahead (90 against 40). Every probe answers without the WAN, so a WAN
 outage never moves `DNS_VIP`.
 
 Four things live outside the containers because they must: the nftables table,
-keepalived and its probe script, the static address under systemd-networkd,
-and the timers. Each is installed by a script in `scripts/`, never by hand.
+keepalived with its probe script, the static address under systemd-networkd and
+the timers. Each is installed by a script in `scripts/`, never by hand.
 
 The other half lives in gateway/: the Pi's keepalived and its handover
 flag, `gateway-standby-sync.timer` and `scripts/standby-sync.sh`, the gateway
@@ -123,10 +123,10 @@ and the parity check in its `validate.sh`.
    - `standby.nft` uses the `table` and `delete table inet standby` idiom.
    - `firewall-setup.sh` snapshots, reverts and persists that table alone,
      and gives `nftables.service` an `ExecStop=` that deletes only it.
-   - `validate.sh` fails a `flush ruleset`, any other table in
-     `standby.nft`, and any command on another table's objects. At boot,
-     before netavark has made its table, nft would refuse the whole file and
-     leave no `table inet standby` at all.
+   - `validate.sh` fails a `flush ruleset`, any other table in `standby.nft` and
+     any command on another table's objects. At boot, before netavark has made
+     its table, nft would refuse the whole file and leave no
+     `table inet standby` at all.
 6. **A published port is filtered in `forward`, on `ct status dnat`.**
    netavark DNATs it in prerouting, so it never reaches `input`, and a
    `forward` rule on `ip daddr DNS_VIP` or `STANDBY_LAN_IP` never matches.
@@ -169,8 +169,8 @@ and the parity check in its `validate.sh`.
      containers.
 9. **IPv4 only.** `host-prep.sh` sets `disable_ipv6`, `12-lan.network` sets
    `LinkLocalAddressing=no` and `IPv6AcceptRA=no`, `gateway.conf` sets
-   `do-ip6: no`, and `standby.nft` grants nothing over IPv6. `validate.sh`
-   fails any address that is not IPv4.
+   `do-ip6: no` and `standby.nft` grants nothing over IPv6. `validate.sh` fails
+   any address that is not IPv4.
 10. **`.env` is never committed.** It holds this AdGuard's password, which the
     gateway's sync sends every 15 minutes inside TLS, and `ALERT_URL` and
     `HEARTBEAT_URL`, whose ntfy topic and check UUID are credentials too.
@@ -236,30 +236,29 @@ here unchanged, as do the estate's writing rules (the estate's AGENTS.md
   *standby*, never *backup*, in code and prose.
 - **Four files are the gateway's**, copied from it and never edited here:
   `config/static/unbound/gateway.conf`,
-  `config/static/keepalived/dns-health.sh`, `scripts/lib.sh`, and
+  `config/static/keepalived/dns-health.sh`, `scripts/lib.sh` and
   `scripts/render.sh` outside `VARS` and `is_secret()`. That includes
-  `render.sh`'s header, which names the gateway's callers and its default
-  trees on purpose. Every caller here names its trees explicitly.
+  `render.sh`'s header, which names the gateway's callers and its default trees
+  on purpose. Every caller here names its trees explicitly.
 - **`scripts/setup.sh` owns the install order.** A new script under
   `scripts/` is either referenced there as `scripts/<name>.sh` or listed in
   `validate.sh`'s `outside` array, and is executable.
 - **systemd units** are written from heredocs with letters-only delimiters,
   which `validate.sh`'s `OnFailure=` scan relies on. `${ONFAILURE}` goes in
-  `[Unit]`, `${CLEARCOUNT}` in `[Service]`, and every `Type=oneshot` has a
-  finite `TimeoutStartSec=`.
+  `[Unit]` and `${CLEARCOUNT}` in `[Service]`. Every `Type=oneshot` has a finite
+  `TimeoutStartSec=`.
 - **Python heredocs pass by keyword what Python 3.13 deprecates by
   position**, such as `re.split`'s `maxsplit` and `re.sub`'s `count`.
   `validate.sh` reads a heredoc's stderr as a failure, so a warning becomes
   one. Every heredoc compiles under 3.11 and 3.13 with warnings as errors.
-- **Versions checked against**, for this host: keepalived 2.3.3 (Debian
-  trixie), AdGuard Home v1.0.1, Unbound 1.26.2, systemd 257, NetworkManager
-  1.52.1, Python 3.13 (trixie's, which runs every script's Python) and 3.11,
-  and OpenSSL 3.5.7 (trixie's, which makes the certificate). On the
-  gateway's side: adguardhome-sync v0.10.2, its `stacks/dns.yaml` pin, whose
-  go.mod requires Go 1.27.4, and Python 3.11 and 3.13, which pin the
-  certificate. Off-site: healthchecks v4.4 (`hc/api`, `hc/settings.py`), whose
-  `/log`, `/fail`, POST handling and endpoint suffixes `heartbeat.sh` and
-  `validate.sh` rely on.
+- **Versions checked against**, for this host: keepalived 2.3.3 (Debian trixie),
+  AdGuard Home v1.0.1, Unbound 1.26.2, systemd 257, NetworkManager 1.52.1,
+  OpenSSL 3.5.7 (trixie's, which makes the certificate) and Python, both 3.13
+  (trixie's, which runs every script's Python) and 3.11. On the gateway's side:
+  adguardhome-sync v0.10.2 (its `stacks/dns.yaml` pin, whose go.mod requires Go
+  1.27.4) and Python 3.11 and 3.13, which pin the certificate. Off-site:
+  healthchecks v4.4 (`hc/api`, `hc/settings.py`), whose `/log`, `/fail`, POST
+  handling and endpoint suffixes `heartbeat.sh` and `validate.sh` rely on.
 
 ### Workflow for any change
 
@@ -311,13 +310,13 @@ fails that this page does not explain.
   - `/etc/resolv.conf`, `/etc/NetworkManager/conf.d/90-standby-*.conf`,
     `/etc/cloud/cloud.cfg.d/99-standby-network.cfg` and
     `/etc/systemd/network/12-lan.network`
-  - the `60-standby.conf` drop-ins for `nftables`, `keepalived`, timesyncd
-    and journald, and `/etc/systemd/resolved.conf.d/99-standby.conf` where
+  - the `60-standby.conf` drop-ins (for `nftables`, `keepalived`, timesyncd
+    and journald) and `/etc/systemd/resolved.conf.d/99-standby.conf` where
     resolved is installed
   - `/var/lib/standby-alert/` and `/var/lib/standby-heartbeat/`.
-- **The gateway**, gateway/ on the Pi 4, holds the other half: its keepalived
-  at 150 with the handover flag, the sync and `STANDBY_ADGUARD_*`, the parity
-  check, and the runbook.
+- **The gateway**, gateway/ on the Pi 4, holds the other half: its keepalived at
+  150 with the handover flag, the sync with `STANDBY_ADGUARD_*`, the parity
+  check and the runbook.
 - **The router** holds what no script here can set: the `STANDBY_LAN_IP`
   reservation, `STANDBY_LAN_IP` and `DNS_VIP` outside the DHCP pool, the DHCP
   DNS server set to `DNS_VIP` alone, and no ARP defence or IP-MAC binding on

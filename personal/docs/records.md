@@ -207,17 +207,17 @@ OpenID provider.
   `/account/bootstrap` were refused, and a new sign-in made an ordinary
   user. The bot wrote through the 26.12.0 API to its 26.11.0 copy, and its
   token stayed valid after that API's `shutdown`.
-- The API keys: bob's request for one to alice's budget was refused, 403.
-  Alice's was made, 201, and stored as its SHA-256 alone. It listed that
-  budget and nothing else. A key the bot made for the budget it had been
-  granted was refused once alice took the access away, and stayed refused
-  when she gave it back. Alice's own, revoked, answered 401. No session's
-  token and no key was in the server's log.
-- Back to 26.11.0 over that data, it refused to start, `Missing migration
-  file: 1793059200000-create-api-keys.js`. With the three tables dropped and
-  the two entries taken out of `.migrate`, as docs/06-household.md, section
-  9, says, 26.11.0 started with its 8 migrations, and 26.12.0 after it
-  applied both again.
+- The API keys: bob's request for one to alice's budget was refused
+  with a 403. Alice's was made (201) and stored as its SHA-256 alone.
+  It listed that budget and nothing else. A key the bot made for the
+  budget it had been granted was refused once alice took the access
+  away, and stayed refused when she gave it back. Alice's own, revoked,
+  answered 401. No session's token and no key was in the server's log.
+- Back to 26.11.0 over that data, it refused to start,
+  `Missing migration file: 1793059200000-create-api-keys.js`. With the three
+  tables dropped and the two entries taken out of `.migrate`
+  (docs/06-household.md, section 9), 26.11.0 started with its 8 migrations.
+  26.12.0 started after it and applied both again.
 - With `ACTUAL_HOSTNAME` unset, on a kernel without IPv6, 26.11.0 logged
   `Listening on :::5008...` and exited 0, and 26.12.0 logged `Listening on
   0.0.0.0:5008...` and was healthy.
@@ -248,11 +248,11 @@ Not run: a sign-in through Authentik (docs/gaps.md, item 3). On this VM.
   past its own address checks, and its build fails on the name. The logo
   search, run by PHP's command line in the image on 2026-11-03, took every
   picture from `raw.githubusercontent.com`.
-- A subscription's name set in the database to `<img src=x
-  onerror=alert(1)>`, as a payload stored past the form would be, ran in
-  Chromium on 5.10.2's subscriptions page, and showed as text on 5.10.4's
-  (2026-11-03). With password sign-in off, a posted password was refused,
-  and the list endpoint refused an anonymous request, 401.
+- A subscription's name set in the database to
+  `<img src=x onerror=alert(1)>`, as a payload stored past the form would
+  be, ran in Chromium on 5.10.2's subscriptions page, and showed as text on
+  5.10.4's (2026-11-03). With password sign-in off, a posted password was
+  refused, and the list endpoint refused an anonymous request with a 401.
 - With no IPv6, Wallos's start rewrites `listen [::]:80 ipv6only=off;` to
   `listen 80;`, read in 5.10.2 and run on 2026-10-23.
 
@@ -281,8 +281,8 @@ behind the gateway.
   `localhost`, refused over TCP. Against a directory with no database the
   reset ended 1.
 
-Not run: with an account signed in, the scheduler, or the script's stop and
-start of Monica's units. On this VM.
+Not run on this VM: the scheduler with an account signed in, or the script's
+stop and start of Monica's units.
 
 ### Valkey (2026-11-27)
 
@@ -321,12 +321,13 @@ domain, as uid 2000 on read-only roots with no capability.
   the build, naming `NEXT_PUBLIC_BASE_URL`, and so did an origin over plain
   HTTP. The helpers' 20 tests pass in the build.
 - The app applied 213 migrations in 9 seconds, then served. Its health
-  answered `database: healthy`, and Google's sign-in began with the redirect
-  URI `https://inbox.fixture.test/api/auth/callback/google` and the scopes
-  `gmail.modify` and `gmail.settings.basic`. The webhook refused a wrong
-  token, 403, and the scheduled routes a missing secret, 401. With the ten
-  unused features off, the external API answered 400 and follow-up reminders
-  answered that they are disabled. Microsoft's sign-in was not offered.
+  answered `database: healthy`, and Google's sign-in began with the
+  redirect URI `https://inbox.fixture.test/api/auth/callback/google` and
+  the scopes `gmail.modify` and `gmail.settings.basic`. The webhook refused
+  a wrong token with a 403, and the scheduled routes refused a missing
+  secret with a 401. With the ten unused features off, the external API
+  answered 400 and follow-up reminders answered that they are disabled.
+  Microsoft's sign-in was not offered.
 - The bridge: the real `@upstash/redis` 1.38.0, the release Inbox Zero
   bundles, ran 19 checks through it against Valkey 9.2.1, among them the
   OAuth lock's `set` with `ex` and `nx`, scripts loaded on `NOSCRIPT`,
@@ -363,7 +364,7 @@ them, as the stack's account on a read-only root with no capability.
 
 - 0.68.0 from an empty database applied 35 migrations and was healthy in 16
   seconds. 0.69.0 over it applied its one new migration and was healthy in 3
-  seconds. Stopped in 0.17 s, exit 0, and started again over its data, it
+  seconds. Stopped in 0.17 s with exit 0 and started again over its data, it
   was healthy in 4 seconds with no migration pending. 0.69.0 from an empty
   database applied 36.
 - At each version, `/api/health` reported its database connected and
@@ -540,10 +541,10 @@ the install of 2026-11-28 ran a backup and its drill.
 - It failed as designed with Ghostfolio's Postgres stopped, Monica's MariaDB
   stopped with `people` on, `BACKUP_KEEP=0`, the restore marker present or
   the recipient empty.
-- The drill passed in 15.7 s, 95 tables and 741 rows, and each of twelve
+- The drill passed in 15.7 s over 95 tables and 741 rows. Each of twelve
   tamperings failed it: a `MANIFEST` mismatch, a corrupted page, an `OWNERS`
-  line missing, extra or garbled, a truncated dump of either database, a bad
-  statement, an appended `DELETE`, a `DROP` with foreign keys off, every
+  line (missing, extra or garbled), a truncated dump of either database, a
+  bad statement, an appended `DELETE`, a `DROP` with foreign keys off, every
   `INSERT` removed, an archive with no database, the stacks pinning MariaDB
   twice and an image that could not be pulled.
 - A restore, after data had changed in all four apps, finished in 88 s with

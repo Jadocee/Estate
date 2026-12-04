@@ -285,10 +285,10 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 ├── .env.example              single source of truth for all substitution
 ├── Makefile                  common operations
 ├── stacks/                   one Compose file per concern
-│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik, security.txt's server
-│   ├── security.yaml         CrowdSec agent, AppSec, LAPI
+│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik and security.txt's server
+│   ├── security.yaml         CrowdSec agent, AppSec and LAPI
 │   ├── dns.yaml              AdGuard Home, Unbound and the standby sync, profiled and run by its timer
-│   ├── identity.yaml         Authentik server, worker, Postgres
+│   ├── identity.yaml         Authentik server, worker and Postgres
 │   ├── access.yaml           wg-easy, Squid and the DDNS updater for WG_HOST, profiled and optional
 │   └── observability.yaml    Dozzle (live), Vector (archive), Uptime Kuma (status), Homepage (admin dashboard) and the socket proxies of Dozzle and Homepage
 ├── config/
@@ -296,7 +296,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   │   ├── traefik/          static config plus dynamic/ routers
 │   │   ├── nftables/         host firewall policy, with standby.nft, iot.nft and geo.nft only while failover, IOT_SUBNET and GEO_ALLOW are set
 │   │   ├── network/          systemd-networkd VLAN units
-│   │   ├── keepalived/       the floating DNS address, with failover on: VRRP, probes, weights
+│   │   ├── keepalived/       the floating DNS address, with failover on: VRRP, probes and weights
 │   │   ├── squid/            forward proxy policy
 │   │   ├── crowdsec/         whitelist, derived from the real subnets
 │   │   ├── vector/           log archive and the optional remote sink
@@ -327,7 +327,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
 │   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
-│   ├── host-prep.sh          networks, volumes, sysctls, Podman's settings
+│   ├── host-prep.sh          networks, volumes, sysctls and Podman's settings
 │   ├── secret-files.sh       the secrets Authentik, its Postgres and Traefik read from files, not their environment
 │   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
 │   ├── geo-allow.sh          GEO_ALLOW's countries into the WireGuard geoblock, from DB-IP's monthly list
@@ -336,12 +336,12 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── failover-setup.sh     keepalived: this Pi holds DNS_VIP while healthy
 │   ├── failover-ctl.sh       handover, reclaim and status, for planned work
 │   ├── standby-sync.sh       push AdGuard's settings to the standby, and prove it worked
-│   ├── schedule.sh           rotation, pruning, nightly backup and its off-box copy, weekly drill, daily smoke, the dashboard's summaries, standby sync, heartbeat, geoblock list
+│   ├── schedule.sh           rotation, pruning, nightly backup and its off-box copy, weekly drill, daily smoke, the dashboard's summaries, standby sync, heartbeat and the geoblock list
 │   ├── log-prune.sh          the log archive's days past LOG_RETENTION_DAYS, by the day each names, daily
 │   ├── validate.sh           pre-flight checks: run before every change
 │   ├── smoke.sh              post-deployment: is the running system actually working
 │   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
-│   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
+│   ├── lan-inventory.sh      who is on the LAN, what it grants them and what is new
 │   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
 │   ├── heartbeat.sh          tells HEARTBEAT_URL, off-site, every 5 minutes that this Pi is healthy, or why not
 │   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
@@ -352,7 +352,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
 │   ├── adguard-filters.sh    apply the default blocklists and the vacuum's rules, idempotently
-│   ├── backup.sh             volumes, Postgres dump, SQLite snapshots, manifest
+│   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
 ├── images/                   uptime-kuma/: upstream's image, serving its flag font itself rather than from a CDN
@@ -396,8 +396,8 @@ A Dozzle agent a VM runs, as the media VM does under its `logs` profile, must be
 named in `DOZZLE_REMOTE_AGENTS` exactly while it runs. It must also have a port
 monitor, run Dozzle's release here and hold this `.env`'s certificate pair.
 
-The fourth VM, `${VM_RENOVATE_HOST}`, runs [renovate/](../renovate): Renovate,
-weekly, and nothing else. It serves nothing, so nothing here routes to it. The
+The fourth VM, `${VM_RENOVATE_HOST}`, runs [renovate/](../renovate): Renovate
+weekly and nothing else. It serves nothing, so nothing here routes to it. The
 admin dashboard reads its state over SSH with a key of this Pi's own, whose
 public half `make validate` compares with the one the VM's `.env` holds, in
 `../renovate` or `RENOVATE_REPO` (docs/04-services.md, "The Renovate VM, and

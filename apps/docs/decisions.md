@@ -64,7 +64,7 @@ The media VM's and the gateway's docs/decisions.md have the derivation.
 **What a naive change would break.** Clearing the tag hands a compromised VM
 the DMZ's VLAN, and nothing on the VM sees it.
 
-### 2 GiB of memory, ballooning to 1 GiB, or 3 GiB to 2 GiB with `convert` (2026-10-11)
+### 2 GiB of memory ballooning to 1 GiB, or 3 GiB to 2 GiB with `convert` (2026-10-11)
 
 The sizes fit the host as it is: a desktop with a Ryzen 5 2600 and 16 GB of
 memory, holding every guest and Proxmox itself.
@@ -258,7 +258,7 @@ other than the web's fails, by design.
 listen cannot open, and their switches for dropping that line rewrite files
 at start, which a read-only root refuses. A copy of upstream's nginx
 configuration in git would drift at every image move. So the kernel keeps
-IPv6, `host-prep.sh` refuses one without it, and Proxmox's firewall accepts
+IPv6 and `host-prep.sh` refuses one without it. Proxmox's firewall accepts
 no IPv6 either way. SearXNG and changedetection.io bind `0.0.0.0`
 (`GRANIAN_HOST`, `LISTEN_HOST`), since granian's default `::` stops at start
 without IPv6.
@@ -556,7 +556,7 @@ SearXNG ask jsDelivr at each start. Editing the source without its compiled
 copy changes nothing. `validate.sh` holds the tag to the Dockerfile's and
 `pull_policy` to never.
 
-### SearXNG's limiter off, with no Valkey, and `public_instance` false (2026-10-09)
+### SearXNG's limiter off with no Valkey, and `public_instance` false (2026-10-09)
 
 **Why.** The limiter keeps bots from getting a public instance's address
 CAPTCHA'd. Only household members holding an Authentik session reach this
@@ -623,8 +623,8 @@ fails. Autocomplete on sends partial queries out. Removing
 
 ### SearXNG's contact for Wikimedia, and for Wikimedia alone (2026-11-13)
 
-`SEARXNG_CONTACT_URL` in `.env` is required, a `mailto:` or `https://`
-address, and `outgoing.useragent_suffix` is a single space.
+`SEARXNG_CONTACT_URL` in `.env` is required, as a `mailto:` or `https://`
+address. `outgoing.useragent_suffix` is a single space.
 
 **Why.** The Wikipedia, Wikidata and OpenStreetMap engines refuse to load
 without `general.contact_url`, as Wikimedia's User-Agent policy asks for a
@@ -647,7 +647,7 @@ address of the household's. An empty value costs Wikipedia, Wikidata and
 maps at the next start, which `make validate` refuses first. Another suffix
 would send that text to every engine that names itself.
 
-### SearXNG's key from `.env` alone, `SEARXNG_SECRET`, and none in `settings.yml` (2026-10-09)
+### SearXNG's key from `.env` alone (`SEARXNG_SECRET`), and none in `settings.yml` (2026-10-09)
 
 **Why.** Unset, SearXNG refuses to start on upstream's published
 `ultrasecretkey`, outside debug mode only (`webapp.py`). The key signs the
@@ -716,13 +716,13 @@ loads from jsDelivr.
 **Why.** Its engines' addresses are fixed when the image is built
 (`VITE_WASM_*`, `VITE_TESSERACT_*` and `VITE_EMBEDPDF_FONTS_URL` in
 `src/js`), and a browser's own setting reaches only that browser. So the
-build fetches npm's tarball of each package a tool loads, PyMuPDF,
-Ghostscript, CoherentPDF, tesseract.js and its core, Tesseract's English
-data and EmbedPDF's PDFium with its seven Noto font packs, each checked
-against a sha256 pinned in the Dockerfile. It unpacks each at
+build fetches npm's tarball of each package a tool loads, each checked
+against a sha256 pinned in the Dockerfile. They are PyMuPDF, Ghostscript,
+CoherentPDF, tesseract.js and its core, Tesseract's English data and
+EmbedPDF's PDFium with its seven Noto font packs. It unpacks each at
 `/npm/<package>@<version>/`, the path jsDelivr serves it at, so one rewrite
 of the origin to `ORIGIN`, `https://pdf.${DOMAIN}`, moves every address: the
-site's, those inside tesseract.js's worker, and the service worker's. They
+site's, those inside tesseract.js's worker and the service worker's. They
 are absolute, since Tesseract's worker is a blob that resolves nothing
 relative. PyMuPDF's Pyodide loads from its own `assets/`, so its jsDelivr
 default goes unused.
@@ -884,9 +884,13 @@ At 1, a job converts its files in turn, peaking at 113 MiB against 182 at 2,
 where the default, 0, starts them all at once. Each job keeps its own count,
 though, so two members' jobs, or one member's quick ones, still overlap. So
 `config/static/convertx/soffice`, mounted read-only at
-`/usr/local/bin/soffice`, ahead of the image's own on its `PATH`, runs `exec
-flock /tmp/libreoffice.lock timeout --kill-after=1m 15m /usr/bin/soffice
-"$@"`, and each conversion waits for the one before it, across jobs as well.
+`/usr/local/bin/soffice` ahead of the image's own on its `PATH`, runs:
+
+```sh
+exec flock /tmp/libreoffice.lock timeout --kill-after=1m 15m /usr/bin/soffice "$@"
+```
+
+Each conversion then waits for the one before it, across jobs as well.
 ConvertX runs `soffice` by name, from `src/converters/libreoffice.ts` alone,
 and gives it no time limit, so one that never ended would hold every later
 document for good. GNU timeout ends it after 15 minutes, its children with
@@ -1169,8 +1173,8 @@ copy is read back at 10:40 on the 1st and the 15th of each month.
 **Why.** The times are set apart from the media VM's 03:15, Sunday 04:40 and
 05:30, as every VM's disk is on the host's one SSD. The backup and the drill
 `Wants=` the account's session, `user@PUID.service`, which neither uses
-here, and the smoke test, which asks the account's Podman, `Requires=` it,
-each ordered after it. The push needs the network, not the session. Each
+here. The smoke test, which asks the account's Podman, `Requires=` it. Each
+is ordered after it. The push needs the network, not the session. Each
 unit's job is bounded fifteen minutes past its own timeout, as media's are.
 
 Each time is `TZ`'s, so where `TZ` keeps daylight saving, as Sydney does,

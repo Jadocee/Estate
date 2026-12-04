@@ -6,10 +6,10 @@ containers are its own: a mistake in either cannot touch the hypervisor or
 the other guests, and the gateway's model ("an ordinary LAN member at
 `VM_APPS_HOST` that answers the Pi alone") is literally true of it.
 
-The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
-its address, gateway and resolver, the VLAN-aware bridge, and who may reach
-its web UI. Everything here is done in that web UI. The few steps that need a
-shell on the host use its **Shell** (the node, then Shell).
+The host itself is set up in the gateway's docs/08-proxmox.md: installing
+it, its address, gateway and resolver, the VLAN-aware bridge and who may
+reach its web UI. Everything here is done in that web UI. The few steps that
+need a shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
@@ -87,7 +87,7 @@ and a tmpfs and a running LibreOffice are memory it cannot hand back.
 The images take the disk, unpacked. For the core, SearXNG takes 387 MB,
 BentoPDF 1.39 GB (upstream's is 736 MB, with the engines and fonts it serves
 itself), IT-Tools 565 MB with My IP's data, and CyberChef about 185 MB.
-PrivateBin takes 215 MB, changedetection.io 1.66 GB, and ConvertX 5.59 GB on
+PrivateBin takes 215 MB, changedetection.io 1.66 GB and ConvertX 5.59 GB on
 its own. Building BentoPDF's keeps some 0.6 GB of npm's packages, its fonts
 and its working copy in the build's cached layers, which
 `../tools/stack.sh . podman image prune -a` frees with the stack up, and the
@@ -153,22 +153,22 @@ rebuild, with the newest archive over it for the nights since the dump.
    instead is refused: it would carry the key into rclone's command line
    and the journal.
 3. **A key that can write, list and read, and cannot delete.** Root on a
-   compromised VM reads the same `rclone.conf`, so what keeps the copies is a
-   key that cannot remove them. The gateway's docs/01-install.md, "Copying it
-   off the device", argues each permission. On B2, an application key
-   restricted to the bucket, with `listBuckets`, `listFiles`, `readFiles` and
-   `writeFiles`, and none of `deleteFiles`, `writeBuckets`, which could set a
-   lifecycle rule that deletes on its behalf, or the file-lock capabilities.
-   On S3, versioning on, and `s3:ListBucket` on the bucket, `s3:PutObject`,
-   `s3:GetObject`, `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its
-   objects, and `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
-   `bucket-owner-full-control`, the one ACL the push sets, and none of
-   `s3:DeleteObject`, `s3:DeleteObjectVersion`,
-   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
-   `s3:BypassGovernanceRetention`. The gateway's page gives that policy as
-   JSON. Each push writes a small probe, `.apps-delete-probe-<time>`, tries
-   to delete it, and fails if it can. The read-back twice a month needs the
-   reads.
+   compromised VM reads the same `rclone.conf`, so what keeps the copies is
+   a key that cannot remove them. The gateway's docs/01-install.md, "Copying
+   it off the device", argues each permission. On B2, use an application key
+   restricted to the bucket, with `listBuckets`, `listFiles`, `readFiles`
+   and `writeFiles`. Give it none of `deleteFiles`, the file-lock
+   capabilities or `writeBuckets`, which could set a lifecycle rule that
+   deletes on its behalf. On S3, turn versioning on. Grant `s3:ListBucket`
+   on the bucket, and `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`
+   and `s3:AbortMultipartUpload` on its objects. Grant `s3:PutObjectAcl` on
+   them only where `s3:x-amz-acl` is `bucket-owner-full-control`, the one
+   ACL the push sets. Grant none of `s3:DeleteObject`,
+   `s3:DeleteObjectVersion`, `s3:PutLifecycleConfiguration`,
+   `s3:PutBucketVersioning` or `s3:BypassGovernanceRetention`. The gateway's
+   page gives that policy as JSON. Each push writes a small probe,
+   `.apps-delete-probe-<time>`, then tries to delete it and fails if it can.
+   The read-back twice a month needs the reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
    expire old versions and the probes, as the push only ever adds.
 5. `make reload`. Its `schedule` step installs the timer, and
@@ -235,8 +235,8 @@ rewrite it, and the account's namespace with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
-  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
+  Uptime Kuma and its SSH. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 and its 3128 for Squid, which
   refuses every destination at home, and the public IPv4 internet, listed
   range by range. Every other address in the house, broadcast, multicast and

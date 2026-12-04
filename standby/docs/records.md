@@ -36,10 +36,10 @@ Not run: on the Zero, or on arm64.
 
 ### Unbound's sizing (2026-10-22)
 
-At 1.26.2, beside 1.26.1, the image's own `unbound-checkconf` passed, and
-`-o` gave the same effective values at both: this host's overrides, and the
-gateway's for everything else. The daemon answered the `alive.gw-health`
-record and refused `version.bind`.
+At 1.26.2, beside 1.26.1, the image's own `unbound-checkconf` passed, and `-o`
+gave the same effective values at both: this host's overrides and the gateway's
+for everything else. The daemon answered the `alive.gw-health` record and
+refused `version.bind`.
 
 Not run: recursion, for want of upstream DNS on the test host. On the Zero.
 
@@ -78,9 +78,8 @@ Not run: on the Zero, or on arm64.
 
 ### A clean install (2026-12-01)
 
-In the personal VM's test host, with an `sb-` container, the `sb_` volumes
-and network, and a schedule unit planted: `make purge` removed them and kept
-`tls/`. `make reinstall RESTORE=1` was refused, the standby keeping no
-backup.
+In the personal VM's test host, with an `sb-` container, a schedule unit and the
+`sb_` volumes and network planted: `make purge` removed them and kept `tls/`.
+`make reinstall RESTORE=1` was refused, the standby keeping no backup.
 
 Not run: on the Zero. `setup.sh` after a purge.

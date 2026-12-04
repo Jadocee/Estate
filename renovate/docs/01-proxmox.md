@@ -7,7 +7,7 @@ nothing else the household runs (docs/decisions.md, "A VM of its own on
 the Proxmox host").
 
 The host itself is set up in the gateway's docs/08-proxmox.md: installing
-it, its address, the VLAN-aware bridge, and who may reach its web UI.
+it, its address, the VLAN-aware bridge and who may reach its web UI.
 Everything here is done in that web UI, as for the other three VMs, whose
 pages this one follows. Where a setting is theirs, the apps VM's
 docs/01-proxmox.md gives the longer reason.
@@ -50,12 +50,13 @@ Those clone the repository and run `make setup`, whose first step installs
 the rest, Podman included (docs/02-install.md, section 1).
 
 Give the VM a fixed address (`VM_RENOVATE_HOST`, `192.168.0.24` in the
-examples) outside the router's DHCP pool, and set it in the VM itself,
-`/etc/network/interfaces` on a netinst install: section 5's firewall passes
-no DHCP. Nothing on the gateway names this address. Reserve it on the
-router all the same (the gateway's docs/05-router.md, section 1), so that
-nothing else is given it. On Proxmox the virtio NIC is `ens18`. That is
-`LAN_IF`.
+examples) outside the router's DHCP pool. Set it in the VM itself, in
+`/etc/network/interfaces` on a netinst install, because section 5's firewall
+passes no DHCP. The gateway's `.env` names the same address as
+`VM_RENOVATE_HOST`, for its monitor, its dashboard's Updates group and its
+firewall. Reserve it on the router too (the gateway's docs/05-router.md,
+section 1), so that nothing else is given it. On Proxmox the virtio NIC is
+`ens18`. That is `LAN_IF`.
 
 ## 2. Memory and disk
 
@@ -80,12 +81,13 @@ like every guest's: what it takes from the pool is what it writes, some
 
 Nothing here is state (docs/decisions.md): the repository is on GitHub,
 Renovate's cache is rebuilt by its next run, and the token is re-issued in
-GitHub. `.env` holds the addresses and the token: keep it in your password
-manager, as every host's is, and never copy it off the VM anywhere else.
+GitHub. `.env` holds the addresses and the token. Keep it in your password
+manager as every host's is kept, and never copy it off the VM anywhere else.
 
 **After a lost VM**: create it again (section 1), install it with that
-`.env` (docs/02-install.md), and `make run`. A token that may have been on a
-disk that left the house is revoked in GitHub and made again first.
+`.env` (docs/02-install.md) and start a run with `make run`. A token that
+may have been on a disk that left the house is revoked in GitHub and made
+again first.
 
 ## 4. The way back in
 
@@ -100,14 +102,14 @@ nft delete table inet renovate      # netavark's rules, in the account's namespa
 
 Then correct `.env` and run `sudo ./scripts/firewall.sh` again.
 
-If Proxmox's firewall shuts SSH out instead, the console still works, and on
-the host the VM's **Firewall > Options > Firewall: No** lifts that layer at
-once while table inet renovate stays in force. Then print and write the file
-again, as section 5 says.
+If Proxmox's firewall shuts SSH out instead, the console still works. On the
+host, the VM's **Firewall > Options > Firewall: No** lifts that layer at
+once while `table inet renovate` stays in force. Then print and write the
+file again, as section 5 says.
 
 ## 5. Proxmox's firewall around the VM
 
-table inet renovate is written by root on this VM, so whoever takes root
+`table inet renovate` is written by root on this VM, so whoever takes root
 here can rewrite it, and the account's namespace with it. Proxmox holds a
 second firewall at the VM's network device, outside the VM.
 `make proxmox-firewall` prints it from `.env`:

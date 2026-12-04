@@ -1,4 +1,4 @@
-# Secrets: where each lives, who can read it, and how to rotate it
+# Secrets: where each lives, who can read it and how to rotate it
 
 Every secret starts in a host's `.env`, mode 0600 and never committed. From
 there it reaches its consumer in one of two ways.
@@ -10,12 +10,12 @@ there it reaches its consumer in one of two ways.
   `scripts/secret-files.sh` writes these files. The host step runs it, and so
   does everything that starts a consumer: `make up`, `render`, `restart` and
   `update`, the stack step, a restore and a reinstall's backup.
-- **In the environment**, where the application reads the secret nowhere
-  else. `podman inspect` shows it to root, to the stack's account on a
-  rootless VM, and to anything that reads Podman's socket through a proxy
-  allowing container inspect: on the Pi, Traefik's Docker provider, Vector and
-  Dozzle, and on the media VM, its Dozzle agent. It is also in
-  `/proc/<pid>/environ`, readable by root and the container's own user.
+- **In the environment**, where the application reads the secret nowhere else.
+  `podman inspect` shows it to root, to the stack's account on a rootless VM and
+  to anything that reads Podman's socket through a proxy allowing container
+  inspect. On the Pi, that is Traefik's Docker provider, Vector and Dozzle. On
+  the media VM, it is its Dozzle agent. It is also in `/proc/<pid>/environ`,
+  readable by root and the container's own user.
 
 A secret below marked *file* is checked. The gateway's `make validate` fails
 a service whose environment carries its value, and `make smoke` fails a
@@ -56,8 +56,8 @@ its password from a file (`POSTGRES_PASSWORD_FILE`, `MARIADB_PASSWORD_FILE`),
 but the application beside it holds the same value in its environment, so
 that alone would move nothing out of reach.
 
-What protects them is each VM's firewall, Proxmox's around it, and that only
-root, or the stack's account on a rootless VM, can inspect the containers.
+What protects them is each VM's firewall, Proxmox's around it and the fact that
+only root (or the stack's account on a rootless VM) can inspect the containers.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
@@ -65,7 +65,7 @@ root, or the stack's account on a rootless VM, can inspect the containers.
 | A signing key or salt | `JELLYSTAT_JWT_SECRET`, `CONVERTX_JWT_SECRET`, `SEARXNG_SECRET`, `GHOSTFOLIO_JWT_SECRET`, `INBOX_ZERO_AUTH_SECRET`, `NAMETAG_AUTH_SECRET` | `.env`, `make reload`: sessions signed with the old one end |
 | A secret two containers share | `INBOX_ZERO_INTERNAL_API_KEY`, `INBOX_ZERO_CRON_SECRET`, `INBOX_ZERO_PUBSUB_TOKEN`, `INBOX_ZERO_KV_TOKEN`, `INBOX_ZERO_CACHE_PASSWORD` | Empty it in `.env` and `make reload`, which generates another and restarts each container that holds it |
 | A secret one container presents to itself | `NAMETAG_CRON_SECRET`, which the VM's timer sends to Nametag from inside its container | Empty it in `.env` and `make reload`, which generates another and restarts Nametag |
-| A key that encrypts stored data | `HOMARR_SECRET_ENCRYPTION_KEY`, `MONICA_APP_KEY`, `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT` | Not rotated in place: what it encrypted, Homarr's integration secrets, Monica's encrypted fields, each mailbox's Google tokens, is unreadable under a new one. Export, rotate, re-enter, or for Inbox Zero, link each mailbox again |
+| A key that encrypts stored data | `HOMARR_SECRET_ENCRYPTION_KEY`, `MONICA_APP_KEY`, `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT` | Not rotated in place: what it encrypted (Homarr's integration secrets, Monica's encrypted fields and each mailbox's Google tokens) is unreadable under a new one. Export, rotate and re-enter, or for Inbox Zero, link each mailbox again |
 | A salt users' tokens are checked against | `GHOSTFOLIO_ACCESS_TOKEN_SALT` | Every security token issued under it stops working: sign-in through Authentik is unaffected |
 | An application's API key | `SONARR_API_KEY`, `RADARR_API_KEY`, `JELLYFIN_API_KEY`, `SEERR_API_KEY` | Regenerate it in the application's own settings, then the same value in `.env`, and `make reload` for the clients that read it |
 | A client secret | `HOMARR_SSO_CLIENT_SECRET`, `ACTUAL_SSO_CLIENT_SECRET`, `WALLOS_SSO_CLIENT_SECRET`, `NAMETAG_SSO_CLIENT_SECRET` | As the Pi's `*_OIDC_CLIENT_SECRET`, above: both `.env` files |
@@ -123,8 +123,8 @@ sudo ./scripts/secret-files.sh
 ../tools/stack.sh . restart authentik-postgres authentik-server authentik-worker
 ```
 
-On a VM, use the stack's own role, container and clients: Jellystat's or
-Dispatcharr's Postgres, Ghostfolio's, or Monica's MariaDB
+On a VM, use the stack's own role, container and clients: Jellystat's,
+Dispatcharr's or Ghostfolio's Postgres, or Monica's MariaDB
 (`ALTER USER … IDENTIFIED BY …`, through `mariadb -u root -p` with the root
 password typed at its prompt). Then run `make reload`. When typing the SQL by
 hand, double any single quote in the password.

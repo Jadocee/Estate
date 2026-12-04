@@ -10,9 +10,9 @@ covers what the two hosts share, such as packages and SSH.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `make smoke` fails a package, or setup's packages step stops | A package installed past its pin by hand, a version no source offers, or Docker's engine still installed | Follow the step's message. `make packages` runs the step alone. A Docker host moves with `tools/from-docker.sh` ([the estate's docs/podman.md](../../docs/podman.md)) |
+| `make smoke` fails a package, or setup's packages step stops | A package installed past its pin by hand, a version no source offers or Docker's engine still installed | Follow the step's message. `make packages` runs the step alone. A Docker host moves with `tools/from-docker.sh` ([the estate's docs/podman.md](../../docs/podman.md)) |
 | `make smoke` says the memory cgroup is enabled but "reboot pending" | `host-prep.sh` edited `cmdline.txt`, and the 300 MB limit is not enforced until the reboot | Reboot, then `./scripts/setup.sh --from firewall` |
-| `firewall-setup.sh` reverts: `LAN_IF` "did not take static" within 20 seconds | Another `.network` file for `LAN_IF` wins, netplan's among them, or the link is down | Remove the other file, or bring the link up, then `make firewall` |
+| `firewall-setup.sh` reverts: `LAN_IF` "did not take static" within 20 seconds | Another `.network` file for `LAN_IF` wins (netplan's among them), or the link is down | Remove the other file or bring the link up, then run `make firewall` |
 | `make up`, `restart` or `update` refuse: "table inet standby is not loaded, or could not be checked" | The firewall is not loaded, or `nft` could not run as root | `make firewall`, or `sudo -v` and again. `FORCE=1` opens the wizard to the LAN on a fresh volume |
 | `adguard-setup.sh` says the wizard "closed before this script completed it" | Something else claimed AdGuard first: the firewall was not loaded | `make down`, remove both `sb_adguard_*` volumes, `sudo ./scripts/host-prep.sh`, `make firewall`, then `./scripts/setup.sh --from stack` |
 | AdGuard logs `found unexpected permissions` for `/opt/adguardhome/work` at every start | The volume was made, or first mounted, without `nocopy`, so it took the image's 0755 | `sudo ./scripts/host-prep.sh` sets 0700 again (§5) |
@@ -23,7 +23,8 @@ covers what the two hosts share, such as packages and SSH.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `sb-adguardhome` will not start: it cannot bind `DNS_VIP`, and `STANDBY_LAN_IP:53` goes down with it | `net.ipv4.ip_nonlocal_bind` is not 1, so Podman cannot bind `DNS_VIP` while the Pi holds it | `sudo ./scripts/host-prep.sh`. `validate.sh` notes a 0 until the host step has run, and fails it after |
-| `sb-adguardhome` restarts during a list refresh, and `journalctl -k` shows an OOM kill | The rules grew past the budget, `GOGC` was removed, or a sync write made a concurrent rebuild | `make smoke` prints the count. Trim `filters.tsv`, or restore `GOGC` (§5). The smoke test reports a restart at once |
+| `sb-adguardhome` restarts (often during a list refresh) and `journalctl -k` shows an OOM kill | AdGuard reached its 300 MB limit, usually in a filter rebuild. The rules grew past the budget, `GOGC` was removed, the Pi's mirrored cache size was raised or a sync write made a concurrent rebuild | `make smoke` prints the count and reports a restart at once. Trim `filters.tsv`, restore `GOGC` (§5) or lower the cache size on the Pi |
+| `journalctl -k` shows an OOM kill of a process other than AdGuard | The memory controller is not active until the reboot `host-prep.sh` asks for, so Podman discards AdGuard's limit and the kernel picks the victim | Reboot, which `make smoke` asks for. keepalived's `OOMScoreAdjust=-900` makes it the kernel's last choice meanwhile |
 | Clients get public addresses for internal names while this host serves | The `*.${DOMAIN}` rewrite is missing or off here, or filtering is off, which turns rewrites off too | Fix it on the Pi, which owns all three. `make smoke` here names which |
 | A change made in this AdGuard's UI has gone | The gateway's sync overwrote it: the setting is the Pi's (§4) | Make it on the Pi |
 | Lookups are slow for the first minute after a takeover | Expected: this Unbound's cache is cold | None |
@@ -49,10 +50,10 @@ covers what the two hosts share, such as packages and SSH.
 |---|---|---|
 | This host holds `DNS_VIP` while its own AdGuard is dead | keepalived dropped a track script: `keepalived_script` is missing, or `dns-health.sh` is missing or not executable by it. Its journal says `Disabling track script` | Fix the cause, then `make failover`, which installs the probe root-owned at 0755 and reloads keepalived |
 | `make smoke` notes keepalived's start-up lines have rotated out of the journal | Expected after days as BACKUP: the journal rotated them away | `make failover` logs the script checks again, and `make smoke` then reads them |
-| `failover-setup.sh` refuses: the firewall "does not admit VRRP from the gateway" | `table inet standby` is not loaded, predates the VRRP rule, or a rule above it drops VRRP | `make firewall`. `make validate` names a rule in the way |
+| `failover-setup.sh` refuses: the firewall "does not admit VRRP from the gateway" | `table inet standby` is not loaded or predates the VRRP rule, or a rule above it drops VRRP | `make firewall`. `make validate` names a rule in the way |
 | The watch reports "split-brain CONFIRMED" | VRRP is not arriving one way: a firewall lacks the other's accept, the TTL is not 255, or a switch or the router's ARP defence drops it | `tcpdump -ni <LAN_IF> vrrp` on both |
 | The watch says the Pi's AdGuard answers but its Unbound does not | A correct takeover: the Pi's Unbound failed and it yielded | Repair Unbound on the Pi, which then takes `DNS_VIP` back |
-| The watch says this host holds `DNS_VIP` while the Pi answers, "split-brain not confirmed" | The Pi's clock probe fails, it was handed over, or VRRP is not reaching it. Without iputils' `arping` here, a real split-brain reads this way too (§5) | `make failover-status` on the Pi says which |
+| The watch says this host holds `DNS_VIP` while the Pi answers, "split-brain not confirmed" | The Pi's clock probe fails, it was handed over or VRRP is not reaching it. Without iputils' `arping` here, a real split-brain reads this way too (§5) | `make failover-status` on the Pi says which |
 | `DNS_VIP` vanishes for a second when networkd restarts, or after `nmcli` on `LAN_IF` | `KeepConfiguration=static` is missing, or NetworkManager still manages `LAN_IF` | `make firewall` writes both again |
 | `make down`, `restart` or `update` refuse: this host holds `DNS_VIP`, or they cannot tell | This host is the LAN's only resolver, or `DNS_VIP` in `.env` is not a dotted quad | Bring the Pi back first (`make status`), or `FORCE=1`. `make validate` names a bad value |
 | The USB adapter drops out and the standby flaps | Under-voltage | A better supply. `make smoke` reads `vcgencmd get_throttled` |
@@ -62,6 +63,6 @@ covers what the two hosts share, such as packages and SSH.
 | Symptom | Cause | Fix |
 |---|---|---|
 | The Pi was off and no takeover alert came | `ALERT_URL` is unset, the router or WAN was down too, or `ALERT_URL` is behind the Pi's Traefik | Use a service outside the house. `systemctl list-units --failed 'standby-*'` shows a failed delivery |
-| The heartbeat check pages, and nothing else came | This host is off, lost its power or link, or the WAN is down. A `/fail` names AdGuard, Unbound or keepalived | Bring it back. A failing `standby-heartbeat.service` with a 404 means a deleted check or a mistyped `HEARTBEAT_URL` |
+| The heartbeat check pages, and nothing else came | This host is off or has lost its power or link, or the WAN is down. A `/fail` names AdGuard, Unbound or keepalived | Bring it back. A failing `standby-heartbeat.service` with a 404 means a deleted check or a mistyped `HEARTBEAT_URL` |
 | SSH to the standby is refused from a machine that reaches the Pi | It is outside `ADMIN_SUBNET` | Jump through the Pi (`ssh -J`) to `STANDBY_LAN_IP`, never `DNS_VIP` |
-| SSH refuses the login, or says `no matching key exchange method found` | The estate's SSH policy: an old client, a short RSA key, or an account in neither `sudo` nor `ssh-users` | The gateway's docs/failure-modes.md has each |
+| SSH refuses the login, or says `no matching key exchange method found` | The estate's SSH policy: an old client, a short RSA key or an account in neither `sudo` nor `ssh-users` | The gateway's docs/failure-modes.md has each |

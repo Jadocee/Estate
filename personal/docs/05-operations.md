@@ -126,12 +126,12 @@ changed since the newest archive is in none. With `people` off, a stopped
 Monica database is noted, and its data is in no archive from then on.
 
 `BACKUP_AGE_RECIPIENT` is required, and `make validate` fails it empty or
-mistyped. On a night `backup.sh` cannot encrypt `.env` (the recipient
-emptied, `age` missing, or a recipient `age` refuses, mistyped since the
-last `make validate` or the private key's line pasted in its place), it
-writes the archive with `env.names`, the variable names alone, prunes, and
-then fails, saying why: an archive without `.env` is better than none, and
-the alert says what it lacks.
+mistyped. On a night `backup.sh` cannot encrypt `.env`, it writes the
+archive with `env.names` (the variable names alone), prunes and then fails,
+saying why. The cause is an empty recipient, a missing `age` or a recipient
+`age` refuses, mistyped since the last `make validate` or replaced by the
+private key's line. An archive without `.env` is better than none, and the
+alert says what it lacks.
 
 It keeps the newest `BACKUP_KEEP` archives in `BACKUP_DEST`, the one it has
 just written always among them, and refuses to start unless `BACKUP_KEEP` is a
@@ -171,16 +171,17 @@ make restore ARCHIVE=/srv/backup/personal/personal-20261009-023012.tar.gz
 
 It drills the archive first, and a restore of one that fails does not begin.
 Then, once you type `restore`, it stops `personal-household.timer` if it is
-enabled, refuses if a run of the household job is under way, stops every
-profile's containers, records that a restore has begun, moves `CONFIG_ROOT`
-aside rather than deleting it, and unpacks the archive in its place, every
-file with the owner and mode it was archived with. It starts each database
-server on its own, empty, and loads its dump: Postgres in one
-transaction, so a load that fails commits nothing. MariaDB table by table, so
-running the restore again starts it afresh. A database whose profile is off
-is loaded all the same, ready for the day it is on, and removed again. Then it
-starts the stack, removes its record, starts the household timer again, and
-names the tree it set aside: remove that once the apps are checked.
+enabled and refuses if a run of the household job is under way. It stops
+every profile's containers, records that a restore has begun and moves
+`CONFIG_ROOT` aside rather than deleting it. It unpacks the archive in its
+place, every file with the owner and mode it was archived with. It starts
+each database server on its own and empty, then loads its dump. Postgres
+loads in one transaction, so a load that fails commits nothing. MariaDB
+loads table by table, so running the restore again starts it afresh. A
+database whose profile is off is loaded all the same, ready for the day it
+is on, then removed again. Then it starts the stack, removes its record,
+starts the household timer again and names the tree it set aside. Remove
+that tree once the apps are checked.
 
 A restore that stops before moving `CONFIG_ROOT` (refused for a run of the
 stack's jobs, a stop of the stack that failed, a container still running
@@ -191,10 +192,10 @@ says so: `make up` starts it again.
 `/var/lib/selfhost-personal/restore-unfinished` is the record of one that
 moved it. While it exists, `backup.sh` refuses to run, so a half-restored
 tree never becomes the newest archive and, night by night, prunes the good
-ones, and `make smoke` fails, quoting it. Such a restore says what state it
-left, and leaves the household timer stopped. Run it again to finish, and
-it names the first attempt's tree, which holds the stack as it was before
-either.
+ones. `make smoke` fails meanwhile, quoting it. Such a restore says what
+state it left and leaves the household timer stopped. Run it again to
+finish. It names the first attempt's tree, which holds the stack as it was
+before either.
 
 ### The copy off the VM
 
@@ -225,12 +226,12 @@ which archives made it off the VM. An archive already pushed is not sent
 again unless `--force` is given. A push that finds the backup still running
 waits up to an hour for it, then takes the newest archive finished.
 
-`personal-offbox-verify.timer`, installed with the push, reads the newest
-copy back on the 1st and the 15th of the month at about 11:00, every byte,
-and fails unless it is the size and SHA-256 its marker recorded: an object
-expired, replaced or truncated, or a key that can no longer read, shows
-then and not on the day it is needed. `make backup-verify` runs it now. It
-streams the copy and writes nothing, and cannot show that the copy
+`personal-offbox-verify.timer`, installed with the push, reads every byte of
+the newest copy back on the 1st and the 15th of the month at about 11:00. It
+fails unless the copy is the size and SHA-256 its marker recorded. So an
+expired, replaced or truncated object shows then and not on the day it is
+needed, as does a key that can no longer read. `make backup-verify` runs it
+now. It streams the copy and writes nothing, and cannot show that the copy
 decrypts: the private key is never on the VM.
 
 **The key must not be able to delete.** `copyto` stops the push deleting
@@ -247,20 +248,21 @@ it off the device", argues permission by permission:
 - **Backblaze B2:** an application key restricted to the bucket, with
   `listBuckets`, `listFiles`, `readFiles` and `writeFiles`, and none of
   `deleteFiles`, `writeBuckets` or the file-lock capabilities. Any key that
-  can write can also hide a file, which keeps its versions, so set the
-  bucket's lifecycle, with the master key, to keep hidden versions for
-  longer than a compromise could go unnoticed.
-- **S3:** versioning on, or Object Lock in compliance mode, and a policy for
+  can write can also hide a file, which keeps its versions. So set the
+  bucket's lifecycle with the master key, to keep hidden versions for longer
+  than a compromise could go unnoticed.
+- **S3:** versioning on (or Object Lock in compliance mode) and a policy for
   the VM's user allowing `s3:ListBucket` on the bucket, `s3:PutObject`,
   `s3:GetObject`, `s3:GetObjectVersion` and `s3:AbortMultipartUpload` on its
-  objects, and `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
+  objects, as well as `s3:PutObjectAcl` on them only where `s3:x-amz-acl` is
   `bucket-owner-full-control`, and nothing else: in particular not
   `s3:DeleteObject`, `s3:DeleteObjectVersion`,
   `s3:PutLifecycleConfiguration`, `s3:PutBucketVersioning` or
   `s3:BypassGovernanceRetention`. The gateway's page gives it as JSON, with
   the reason for each. The push passes `--s3-no-check-bucket`, so
-  `s3:CreateBucket` is not needed, and `--s3-acl bucket-owner-full-control`,
-  the one ACL a bucket with ACLs disabled takes.
+  `s3:CreateBucket` is not needed. It also passes
+  `--s3-acl bucket-owner-full-control`, the one ACL a bucket with ACLs
+  disabled takes.
 
 The probe asks for B2's `deleteFiles` and S3's `DeleteObject` alone. Check
 the rest in the key's own listing once, by hand. A remote with no credential
@@ -293,24 +295,25 @@ the gateway's own does for the Pi (`../tools/reinstall.sh`).
    install. With `RESTORE=1` it then restores the archive over the new
    install.
 
-It keeps `.env`, the backups, the keys in `/etc/selfhost-personal` beside the
-stack's environment, the firewall, the service account and its images, and
-the packages. A run that stops part way is recorded, and the next refuses
-until it is told what the first started from, which it names:
+It keeps `.env`, the backups, the keys in `/etc/selfhost-personal` beside
+the stack's environment, the firewall, the service account with its images
+and the packages. A run that stops part way is recorded, and the next
+refuses until it is told what the first started from, which it names:
 `make reinstall FROM=<archive>`, never a backup of what the first left.
 `make purge` stops and removes alone, with no backup: `make backup` first.
-`YES=1` asks nothing, for either. Run in a test host on Debian 13 with Podman
-5.4.2, against stand-ins for `setup.sh`, the backup and the restore
+`YES=1` asks nothing, for either. Run in a test host on Debian 13 with
+Podman 5.4.2, against stand-ins for `setup.sh`, the backup and the restore
 (docs/records.md).
 
 ## Timers
 
 Each time is `TZ`'s, named in its timer whatever zone the VM keeps
-([the estate's section 6](../../AGENTS.md)).
+([the estate's decisions](../../docs/decisions.md), Every timer keeps `TZ`'s
+time).
 
 | Timer | When | Runs | Bound |
 |---|---|---|---|
-| `personal-backup.timer` | nightly at 02:00, up to 20 minutes later, and at boot if a night was missed. Again at 03:00 as `--nightly`, which does nothing when that night's archive is there, the backup on the night the clocks go forward | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |
+| `personal-backup.timer` | nightly at 02:00 (up to 20 minutes later) and at boot if a night was missed. Again at 03:00 as `--nightly`, which does nothing when that night's archive is there. That run is the backup on the night the clocks go forward | `scripts/backup.sh` | 2 hours. It starts without the account's session, which only the dumps need |
 | `personal-backup-push.timer` | nightly at 03:50, likewise. With `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` set | `scripts/backup-push.sh` | 2 hours. It needs the network, not the account's session |
 | `personal-offbox-verify.timer` | the 1st and the 15th at 11:00, likewise. With the push | `../tools/offbox-verify.sh` | 1 hour |
 | `personal-drill.timer` | Sundays at 04:10, likewise | `scripts/restore.sh --drill` | 1 hour |
@@ -319,29 +322,29 @@ Each time is `TZ`'s, named in its timer whatever zone the VM keeps
 | `personal-household.timer` | five minutes after boot, then fifteen after each run ends. With `HOUSEHOLD_MIRROR=true` | `scripts/household.sh mirror` | 10 minutes |
 
 `scripts/schedule.sh`, the `schedule` step of `make setup` and
-`make reload`, installs each one `.env` asks for, and removes the push's and
+`make reload`, installs each one `.env` asks for and removes the push's and
 the household mirror's when their settings are off, so none keeps firing on
 a setting that is gone. `make smoke` fails a timer `.env` asks for that is
 not waiting, and one it does not ask for that is. The backup's time keeps
 clear of the apps VM's backup at about 02:40 and the media VM's at about
-03:15, each with its own twenty minutes, on the same host's one disk. The
-push's starts after the apps VM's own push, 03:30 to 03:50, which shares
-the house's uplink, and after the media VM's backup, 03:15 to 03:35, has
-begun reading that disk. It waits for this VM's backup in any case. A
+03:15 (each with its own twenty minutes), all on the same host's one disk.
+The push's starts after the apps VM's own push (03:30 to 03:50), which
+shares the house's uplink, and after the media VM's backup (03:15 to 03:35)
+has begun reading that disk. It waits for this VM's backup in any case. A
 unit waiting for an account's session that never reports itself started
 gives up fifteen minutes after its own bound, and its alert says so.
 
 
-`personal-health.timer` runs `../tools/host-health.sh` every five minutes:
-each filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a
-mount its own figure, the memory available under `HEALTH_MEM_PCT` of the
-total, and any container's tasks past `HEALTH_PIDS_PCT` of its PID limit, 85,
-10 and 75 unless `.env` says otherwise. Its first failure is held,
-since an import or a nightly job can cross a threshold for a moment. The
-second in a row is reported, naming what it crossed in sizes and per cents,
-and then a reminder hourly while it lasts. A success clears the count, and
-`make smoke` reads the same figures, and fails while the timer is not
-running.
+`personal-health.timer` runs `../tools/host-health.sh` every five minutes.
+It checks each filesystem's space and inodes against `HEALTH_DISK_PCT`,
+which may give a mount its own figure, and the memory available against
+`HEALTH_MEM_PCT` of the total. It also checks any container's tasks against
+`HEALTH_PIDS_PCT` of its PID limit. The figures are 85, 10 and 75 unless
+`.env` says otherwise. Its first failure is held, since an import or a
+nightly job can cross a threshold for a moment. The second in a row is
+reported, naming what it crossed in sizes and per cents, and then a reminder
+hourly while it lasts. A success clears the count. `make smoke` reads the
+same figures, and fails while the timer is not running.
 
 ## Alerts
 
@@ -393,8 +396,8 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
 | `make validate` notes `MONICA_MAIL_PORT=587` | On 587 Monica sends its password in clear to a server that offers no STARTTLS, or whose offer is stripped on the way: use 465 with `ssl` where the provider has it (docs/02-install.md, section 4, step 6) |
 | `make smoke` says openGym takes a profile from whoever reaches it | `OPENGYM_INVITE_ONLY` is 0. Once both of you have a profile, set it to 1 and `make reload`. Profiles already made keep working |
-| openGym refuses a new profile: "a valid invite code is required" | `OPENGYM_INVITE_ONLY` is 1, as it should be once both profiles exist. For a profile that is truly new, set it to 0, `make reload`, make the profile, and set it back, or name an admin in `OPENGYM_ADMIN_UIDS`, who makes an invite code in the admin dashboard |
-| A device lost its openGym passkey, or a profile lost every way in | `../tools/stack.sh . exec opengym-api node recover.js "<profile name>"` prints a recovery code, good once, for a day, and signs that profile out everywhere. On the sign-in screen, Lost access?, I have a code, and the device makes a new passkey. Several profiles of that name: it lists them, and `--id <id>` picks one |
+| openGym refuses a new profile: "a valid invite code is required" | `OPENGYM_INVITE_ONLY` is 1, as it should be once both profiles exist. For a profile that is truly new, set it to 0, run `make reload`, make the profile and set it back. Or name an admin in `OPENGYM_ADMIN_UIDS`, who makes an invite code in the admin dashboard |
+| A device lost its openGym passkey, or a profile lost every way in | `../tools/stack.sh . exec opengym-api node recover.js "<profile name>"` prints a recovery code (good once, for a day) and signs that profile out everywhere. On the sign-in screen, choose **Lost access?** then **I have a code**, and the device makes a new passkey. With several profiles of that name, it lists them and `--id <id>` picks one |
 | openGym holds a profile neither of you made | Someone reached it while sign-up was open. Put your own account ID (Settings, Account) in `OPENGYM_ADMIN_UIDS`, `make reload`, disable that profile in the admin dashboard, then empty `OPENGYM_ADMIN_UIDS` again: an admin sees every profile's workouts |
 | openGym's `/api/health` answers 503, or it saves nothing | Its server cannot write `CONFIG_ROOT/opengym`: the disk is full, or the tree belongs to another account, as in the row on a container that cannot write its own tree below |
 | openGym's notifications never arrive, and `../tools/stack.sh . logs opengym-api` names each push that failed | Intended: its server reaches nothing outside the VM, so no push service can be reached. Turn notifications off in openGym's Settings on each device (docs/04-security.md, What remains) |
@@ -403,9 +406,9 @@ reminder at most hourly until a run succeeds, which clears the count
 | Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4), or remove that directory to start the database afresh, losing what it holds |
 | The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. `make monica-root` then gives root the new value, by MariaDB's own reset: the server started once without its grant tables and with no network, Monica and its scheduler stopped for the minute it takes |
-| Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, copied from the gateway's `.env`, or a secret `make reload` generates, or Monica's mail sender |
+| Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets (copied from the gateway's `.env`), a secret `make reload` generates or Monica's mail sender |
 | `make smoke` says a mailbox's Gmail watch has lapsed | Gmail ended it, seven days after Inbox Zero last asked, and no new mail there is processed. The relay renews each every six hours: `../tools/stack.sh . logs inbox-zero-relay` names a renewal Inbox Zero refused. Signing in to Inbox Zero again renews it at once |
-| `make smoke` says the relay's last pull was not answered, or `inbox-zero-relay` is unhealthy | Its state names why: Pub/Sub refusing the pull (the service account lost Pub/Sub Subscriber on the subscription, or the subscription was deleted), Google refusing the key (deleted in the console: `make inbox-google` makes a new one), or no route to Google. Notifications wait in the subscription seven days, and Inbox Zero reads each mailbox's history from where it stopped, so none is lost in that time |
+| `make smoke` says the relay's last pull was not answered, or `inbox-zero-relay` is unhealthy | Its state names why: Pub/Sub refusing the pull (the service account lost Pub/Sub Subscriber on the subscription, or the subscription was deleted), Google refusing the key (deleted in the console: `make inbox-google` makes a new one) or no route to Google. Notifications wait in the subscription seven days, and Inbox Zero reads each mailbox's history from where it stopped, so none is lost in that time |
 | `make smoke` says the webhook refused the relay's notifications | `INBOX_ZERO_PUBSUB_TOKEN` differs between the two containers, which `make validate` fails, or one was recreated before the other: `make reload` |
 | Inbox Zero restarts at every start, its log ending in a migration's failure | It serves only once every migration has applied (docs/decisions.md). Its Postgres refused it, or a migration failed: the lines before name which. `make backup` keeps the dump of the database as it was |
 | Inbox Zero's Google sign-in says the app is blocked, or the address may not sign up | The address is not a test user of the consent screen, or not in `INBOX_ZERO_ALLOWED_EMAILS` (docs/02-install.md, section 7) |
@@ -425,7 +428,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | A LAN host other than the Pi reaches an app directly | `table inet personal` is not loaded: `make firewall-check`, then `make firewall` |
 | `make smoke` says a container opened published ports at the VM's own address | The loaded `table inet personal` lacks its drop of a DNAT'd connection that is not the Pi's, an older ruleset or one edited by hand: `make firewall-check`, then `make firewall` |
 | `make smoke` says a container reached its neighbour | Table inet personal_netns is not in the account's namespace, or its drop for that bridge is gone: `make validate` names a template without it. `make firewall` applies it to the namespace at once, and each unit applies it again as its container starts |
-| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1`, or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
+| `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force. The datacenter's firewall may be off, or `/etc/pve/firewall/<vmid>.fw` missing or without `enable: 1`. The VM's network device may have Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
 | `make smoke` says this VM could not open `PI_LAN_IP`:443 | The Pi or Traefik is down, the gateway's CrowdSec banned the VM's address, or the host's Proxmox file predates a change of `PI_LAN_IP`: `make proxmox-firewall`, and write it again |
 | `make smoke` says `VM_PERSONAL_HOST` is a DHCP lease | The VM took its address from the router. Proxmox's firewall passes no DHCP, so the lease would lapse. Fix the address in the VM (docs/01-proxmox.md, section 1) |
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6). The VM's **Firewall > Log** names what was dropped |

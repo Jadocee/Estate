@@ -69,7 +69,7 @@ gateway's checks, which read their siblings by path.
 | `README.md` | what the host runs, and how to install and run it | first |
 | `AGENTS.md` | the goal, the architecture, the invariants, the conventions and the deployment | in full, before any change |
 | `docs/0N-*.md` | the guides, one task or area each | for the task at hand |
-| `docs/decisions.md` | each decision in force: what, why, and what not to do | the sections a change touches |
+| `docs/decisions.md` | each decision in force: what, why and what not to do | the sections a change touches |
 | `docs/gaps.md` | the open gaps, numbered | the ones a change touches |
 | `docs/records.md` | the latest verification of each area that no check repeats | where a page cites it |
 
@@ -165,10 +165,10 @@ checkout reinstalls its units from the new one
   ([the specification](https://www.conventionalcommits.org/en/v1.0.0/)).
   - The type is `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`,
     `ci`, `chore` or `revert`.
-  - The scope is what the change is about: a directory (`gateway`,
-    `standby`, `media`, `apps`, `personal`, `renovate`), `tools`, `tests`,
-    `docs`, or `estate` for one across several. A pin's move is
-    `build(deps)` and an Action's `ci(deps)`, as Renovate writes them.
+  - The scope is what the change is about: a directory (`gateway`, `standby`,
+    `media`, `apps`, `personal`, `renovate`), `tools`, `tests`, `docs` or
+    `estate` for one across several. A pin's move is `build(deps)` and an
+    Action's `ci(deps)`, as Renovate writes them.
   - The summary is imperative and lower case with no full stop, and the
     subject line is at most 72 characters. The body says why.
   - A change a host cannot take by `make reload` alone, such as a new `.env`
@@ -179,14 +179,14 @@ checkout reinstalls its units from the new one
 - **Typography.** No em dash and no semicolon in any sentence a person reads:
   pages, comments, the messages a script prints, commit messages and pull
   requests. A spaced hyphen or en dash standing for a dash counts as one. Use a
-  full stop, a comma, a colon, brackets or a new sentence instead, in plain
-  and grammatical Australian English, with no Oxford comma.
-  `tools/estate.py check` fails a page whose prose or diagram labels break the
-  rule, an em dash in any other file, and a semicolon or a spaced dash in a
-  comment, a docstring or a message a script prints. In `gateway/`,
-  `standby/`, this page and `docs/`, `§` is allowed and lines wrap at 80. In
-  `media/`, `apps/`, `personal/` and `renovate/`, write "section N" for `§`,
-  and wrap lines at about 76 to 78.
+  full stop, a comma, a colon, brackets or a new sentence instead, in plain and
+  grammatical Australian English, with no Oxford comma. `tools/estate.py check`
+  fails a page whose prose or diagram labels break the rule and an em dash in
+  any other file. It also fails a semicolon or a spaced dash in a comment, a
+  docstring or a message a script prints. In `gateway/`, `standby/`, this page
+  and `docs/`, `§` is allowed and lines wrap at 80. In `media/`, `apps/`,
+  `personal/` and `renovate/`, write "section N" for `§` and wrap lines at about
+  76 to 78.
 - **Writing.** Pages are for reading, so keep each one short and plain.
   - One idea per sentence. Break a chain of commas into a list or more
     sentences.
@@ -198,12 +198,11 @@ checkout reinstalls its units from the new one
     git history, and the evidence in `docs/records.md`.
   - Exact names: every `make` target, script, path and variable a page names
     exists.
-- **Nobody is named as asking for a change or making it**, in a page, a
-  comment, a commit or a pull request. A page says what was decided, when and
-  why, and calls whoever runs the estate the operator. A commit carries no
-  co-author trailer, and nothing links to a chat session. Names that are facts
-  about a product, such as a test account's, a model's or an upstream file's,
-  stay.
+- **Nobody is named as asking for a change or making it**, in a page, a comment,
+  a commit or a pull request. A page says what was decided, when and why. It
+  calls whoever runs the estate the operator. A commit carries no co-author
+  trailer, and nothing links to a chat session. Names that are facts about a
+  product, such as a test account's, a model's or an upstream file's, stay.
 - **The pages that keep history are kept current.**
   - `docs/decisions.md`: one section per decision in force, headed with its
     title and date, then what, why and what not to do. A decision reversed is

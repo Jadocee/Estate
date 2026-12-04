@@ -326,9 +326,9 @@ directories.
     it also fails an application bound to anything but `personal` alone, a grant
     other than `authorization_code`, a redirect URI matched by anything but
     `strict`, or one that no `chain-personal` router takes. `personal` itself is
-    declared in `access.yaml`, is never the invitation's group, sits under no
-    group, and no group sits under it: a binding admits the members of the bound
-    group's descendants too, so either way round some group would pass the
+    declared in `access.yaml`, is never the invitation's group and sits under no
+    group. No group sits under it either: a binding admits the members of the
+    bound group's descendants too, so either way round some group would pass the
     other's bindings. A parent can be set in the UI, so `make smoke` names a
     parent `personal` has there and `personal` among the ancestors of
     `gateway-admins` or of any group a household binding or the invitation
@@ -729,8 +729,8 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 - **The standby, a Pi Zero 2 W,** runs the directory `standby/`, checked out
   wherever the operator puts it (§5). Its systemd units name that checkout by
   absolute path. Its scripts install these as root:
-  - `standby-watch.timer`, `standby-smoke.timer`, `standby-health.timer`
-    and `standby-alert@.service`, and `standby-heartbeat.timer` when its
+  - `standby-watch.timer`, `standby-smoke.timer`, `standby-health.timer` and
+    `standby-alert@.service`, plus `standby-heartbeat.timer` when its
     `HEARTBEAT_URL` is set.
   - keepalived, with `/etc/keepalived`.
   - an `/etc/nftables.conf` holding only `table inet standby`.

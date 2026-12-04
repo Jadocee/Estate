@@ -114,10 +114,10 @@ The \*arr sends what it picks to qBittorrent in its category, signed in by
 qBittorrent's API key, and qBittorrent files it under
 `/data/torrents/<category>` by automatic torrent management, all of it
 through gluetun's tunnel. The \*arr then imports it into its root folder in
-`/data/media`, by hardlink on the one filesystem, removes the torrent once
-qBittorrent stops it (seeding, below), and tells Jellyfin.
-`config/static/downloads/downloads.yaml` declares the whole chain, Seerr's
-end of it included, Profilarr's quality and Bazarr's subtitles, and
+`/data/media` by hardlink on the one filesystem. It removes the torrent once
+qBittorrent stops it (seeding, below) and tells Jellyfin.
+`config/static/downloads/downloads.yaml` declares the whole chain, including
+Seerr's end of it, Profilarr's quality and Bazarr's subtitles.
 `scripts/downloads.sh` holds it (docs/decisions.md). Prowlarr's own client
 sends what its search page grabs to qBittorrent in `manual`, which no \*arr
 imports.
@@ -162,16 +162,16 @@ for that indexer alone.
 
 **Seeding.** None, by the household's rule: `seeding: false` in
 `downloads.yaml`, which `make validate` holds to a `QBITTORRENT_SEED_RATIO`
-of 0, and which refuses a private indexer, since each requires seeding, and
-an indexer's seed limit. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent one
-share limit, a ratio of 0, with the action Stop, matched as any, its
-default, so each torrent stops the moment it completes. Sonarr and Radarr
-then find it complete and past its limit: they import it by moving the file,
-a rename on the one filesystem, and, with Remove Completed on as it is by
-default, remove the torrent and whatever is left of it. A ratio of 1 would
-seed each torrent until it had uploaded its own size. Empty seeds without
-limit. `make seeding` applies a change and `make smoke` compares it daily.
-On a running install, whatever was seeding stops within ten seconds, and the
+of 0. It also refuses a private indexer (since each requires seeding) and an
+indexer's seed limit. `QBITTORRENT_SEED_RATIO=0` gives qBittorrent one share
+limit, a ratio of 0, with the action Stop, matched as any, its default, so
+each torrent stops the moment it completes. Sonarr and Radarr then find it
+complete and past its limit: they import it by moving the file, a rename on
+the one filesystem, and, with Remove Completed on as it is by default,
+remove the torrent and whatever is left of it. A ratio of 1 would seed each
+torrent until it had uploaded its own size. Empty seeds without limit.
+`make seeding` applies a change and `make smoke` compares it daily. On a
+running install, whatever was seeding stops within ten seconds, and the
 \*arrs then remove the torrents they grabbed. The library keeps its
 hardlinked copies.
 
@@ -205,20 +205,20 @@ hardlinked copies.
   Seed Time only to Sonarr, for season packs, and Lidarr, for discographies,
   but nothing in an action says whether it takes packs, so the check holds
   every action to it, a film's too. With the `autobrr` profile on,
-  `make seeding` reads autobrr's enabled filters through
-  `AUTOBRR_API_KEY` (autobrr, Settings, API keys: `filters:read`,
-  `indexers:read` and `feeds:read`) and fails an action that
-  would stop a private tracker's torrent short of that Seed Ratio or Seed
-  Time, by its own limits or its category's, or, for a tracker Prowlarr does
-  not have, as it completes. A Category holding a template, such as
-  `{{ .Indexer }}`, is judged by the lowest limit any category, or the
-  global one, would give it. It finds the tracker in Prowlarr by its
-  address, or for a Torznab feed read through Prowlarr, by the indexer
-  number in the feed's URL. An action that hands the release to an \*arr
-  instead is noted, not judged: Sonarr applies the Seed Ratio of its indexer
-  named as the autobrr indexer's External Identifier, `<name> (Prowlarr)`
-  for one synced from Prowlarr, and with no such indexer, none. Radarr and
-  Lidarr were not read, and are presumed the same.
+  `make seeding` reads autobrr's enabled filters through `AUTOBRR_API_KEY`
+  (autobrr's **Settings > API keys**: `filters:read`, `indexers:read` and
+  `feeds:read`) and fails an action that would stop a private tracker's
+  torrent short of that Seed Ratio or Seed Time, by its own limits or its
+  category's, or, for a tracker Prowlarr does not have, as it completes. A
+  Category holding a template, such as `{{ .Indexer }}`, is judged by the
+  lowest limit any category, or the global one, would give it. It finds the
+  tracker in Prowlarr by its address, or for a Torznab feed read through
+  Prowlarr, by the indexer number in the feed's URL. An action that hands
+  the release to an \*arr instead is noted, not judged: Sonarr applies the
+  Seed Ratio of its indexer named as the autobrr indexer's External
+  Identifier, `<name> (Prowlarr)` for one synced from Prowlarr, and with no
+  such indexer, none. Radarr and Lidarr were not read, and are presumed the
+  same.
 - **A force-started torrent** ignores every share limit. Keep the \*arrs'
   qBittorrent client at Initial State "Started". The check fails while one
   seeds.
@@ -229,7 +229,7 @@ hardlinked copies.
 - Uploading while a torrent downloads is how BitTorrent trades pieces, not
   seeding. Capping it would slow every download.
 
-**qui**, with the `qui` profile, is autobrr's web interface for qBittorrent,
+**qui**, with the `qui` profile, is autobrr's web interface for qBittorrent
 and the household's frontend for it: the gateway's `qbit.${DOMAIN}` answers
 with qui while qui answers its health check, and with qBittorrent's own page
 otherwise. It is quicker than qBittorrent's own on a long list, with saved
@@ -499,7 +499,7 @@ this `.env`'s profiles, and refuses one it could not converge.
   and less motion a still field. Homarr puts it in every page, the sign-in
   page included, so everyone sees it. To change the look, edit the file and
   run `make dashboard`. `make validate` refuses a file Homarr would not keep
-  whole, over 16,384 characters, or one holding `</`, which could end its
+  whole (over 16,384 characters) or one holding `</`, which could end its
   `<style>` early. `make smoke` names a CSS changed in Homarr's settings by
   its length and the start of its SHA-256, which `sha256sum` prints for the
   file.

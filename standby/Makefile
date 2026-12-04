@@ -32,7 +32,7 @@ FIREWALL_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  fi; \
 	fi
 
-up: validate ## Start the containers, and restart any whose settings changed (refuses without the firewall loaded; FORCE=1 overrides)
+up: validate ## Start the containers, and restart any whose settings changed (refuses without the firewall loaded, which FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
 	$(STACK) up
 
@@ -57,11 +57,11 @@ VIP_GUARD = if [ "$(FORCE)" != 1 ]; then \
 	  fi; \
 	fi
 
-down: ## Stop the containers, leaving volumes intact (refuses while holding DNS_VIP; FORCE=1 overrides)
+down: ## Stop the containers, leaving volumes intact (refuses while holding DNS_VIP, which FORCE=1 overrides)
 	@$(VIP_GUARD)
 	$(STACK) down
 
-restart: ## Recreate the containers (refuses without the firewall, or while holding DNS_VIP; FORCE=1 overrides)
+restart: ## Recreate the containers (refuses without the firewall or while holding DNS_VIP, which FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
 	@$(VIP_GUARD)
 	$(STACK) install
@@ -85,7 +85,7 @@ failover: ## Install keepalived: take DNS_VIP whenever the Pi 4 cannot hold it
 schedule: ## Install the five-minute takeover watch, the daily smoke test, alerts and the heartbeat
 	@sudo ./scripts/schedule.sh
 
-adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and certificate (idempotent; RENEW=1 replaces the certificate)
+adguard: ## Close AdGuard's setup wizard, apply the standby's own settings and certificate (idempotent, and RENEW=1 replaces the certificate)
 	@./scripts/adguard-setup.sh
 
 status: ## keepalived's state, whether this standby holds DNS_VIP, and the containers
@@ -114,7 +114,7 @@ pull: ## Fetch the pinned images without applying them
 # Pins move on the standby first, then on the gateway, while the Pi 4 holds
 # DNS_VIP (docs/07-standby.md in the gateway repository). A moved pin changes
 # its unit, which up restarts.
-update: ## Pull and apply the pinned images, then prune (refuses without the firewall, or while holding DNS_VIP; FORCE=1 overrides)
+update: ## Pull and apply the pinned images, then prune (refuses without the firewall or while holding DNS_VIP, which FORCE=1 overrides)
 	@$(FIREWALL_GUARD)
 	@$(VIP_GUARD)
 	$(STACK) pull

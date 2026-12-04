@@ -76,10 +76,10 @@ VM's forward chain.
 
 1. **Every published port binds to `VM_APPS_HOST`**, and only the input
    chain decides who reaches it. `validate.sh` fails a port on any other
-   address or with no single port number, and a `VM_APPS_HOST` that is not a
-   private IPv4 address or is unspecified, loopback, link-local or reserved,
-   inside `APPS_CONTAINER_RANGE` or `ADMIN_SUBNET`, the Pi's, or one of
-   `DNS_SERVERS`.
+   address or with no single port number. It also fails a `VM_APPS_HOST`
+   that is not a private IPv4 address, or is unspecified, loopback,
+   link-local or reserved. So does one inside `APPS_CONTAINER_RANGE` or
+   `ADMIN_SUBNET`, the Pi's own or one of `DNS_SERVERS`.
 2. **A published port is the account's relay, admitted in `input` from the
    Pi alone.** Each is the account's own listener on `VM_APPS_HOST`, which
    relays it into its container inside the account's namespace, so the VM
@@ -115,9 +115,9 @@ VM's forward chain.
    (`EGRESS` in its invariants), and walks the rendered table, holding each
    declared network to its class in `smoke.sh`'s `EGRESS` and failing any
    flow to the home ranges, of any protocol, whatever `@private` holds.
-   `smoke.sh` fails `apps_direct` reaching 1.1.1.1's 53, an answer from
-   1.1.1.1 directly, or the Pi's 443 or 80, and `apps_ingress` reaching the
-   internet, the Pi, the resolvers or a name.
+   `smoke.sh` fails `apps_direct` reaching 1.1.1.1's 53 or the Pi's 443 or
+   80, or getting an answer from 1.1.1.1 directly. It also fails
+   `apps_ingress` reaching the internet, the Pi, the resolvers or a name.
 5. **Networks are external, declared once** in `APPS_NETWORKS` in
    `scripts/lib.sh`, with the bridge names the firewall template names.
    Every service declares its networks. The project's default network is an
@@ -160,13 +160,13 @@ VM's forward chain.
    a file of another owner, and a ConvertX whose `soffice` is not the
    wrapper.
 9. **The settings that keep each app closed are pinned in the resolved
-   model** (`PINS` and `ABSENT` in `validate.sh`): SearXNG's and
-   changedetection.io's bind address, changedetection.io's version check,
-   `file://` and reserved addresses, and ConvertX's registration,
-   unauthenticated use and sharing and plain HTTP, and no `PUID` or `PGID`
-   given to ConvertX, whose entrypoint would stop on them. `validate.sh`
-   fails each other value.
-10. **`.env` is never committed, never archived in plaintext**, and holds
+   model** (`PINS` and `ABSENT` in `validate.sh`). For SearXNG and
+   changedetection.io, that is the bind address. For changedetection.io, it
+   is also the version check, `file://` and reserved addresses. For
+   ConvertX, it is registration, unauthenticated use, sharing and plain
+   HTTP, with no `PUID` or `PGID` given, since its entrypoint would stop on
+   them. `validate.sh` fails each other value.
+10. **`.env` is never committed and never archived in plaintext**, and holds
     plain `KEY=value` lines only. `load_env` parses it literally, never by
     sourcing it, and `validate.sh` fails a line the stacks and the scripts
     would read differently.
@@ -201,14 +201,14 @@ VM's forward chain.
 15. **The input chain drops by default, and admits SSH from `@ssh_from`
     alone, on `LAN_IF`**: the Pi and `ADMIN_SUBNET`. Beyond SSH it accepts
     established connections, loopback, the ICMP types it lists and DHCP's
-    answer. Nothing else from the LAN, and nothing from a container,
-    reaches a service on the VM itself. `smoke.sh` cannot see this chain
-    from the VM, and `firewall.sh` checks only the Pi's accept, so
-    `validate.sh` walks it: it fails the chain's policy anything but drop,
-    and any flow from `LAN_IF`, over IPv4 or IPv6, or from a bridge, that
-    reaches the VM but SSH from those two and the ICMP types the chain
-    lists, which the walk holds fixed: another ICMP type, or another
-    protocol, accepted fails.
+    answer. Nothing else from the LAN, and nothing from a container, reaches
+    a service on the VM itself. `smoke.sh` cannot see this chain from the
+    VM, and `firewall.sh` checks only the Pi's accept, so `validate.sh`
+    walks it. It fails a chain policy other than drop. It also fails any
+    flow from `LAN_IF` (over IPv4 or IPv6) or from a bridge that reaches the
+    VM, other than SSH from those two and the ICMP types the chain lists.
+    The walk holds those types fixed, so accepting another ICMP type or
+    another protocol fails.
 
 ---
 
@@ -251,9 +251,9 @@ The contract, all of it:
   `tools`, `chef`, `paste`, `convert` and `watch`, each bound to no group,
   so anyone who can sign in passes, with the second factor the gateway's
   Authentik requires on every login. No OpenID client returns to this VM.
-- The `searxng` router writes no access log (`observability.accessLogs:
-  false`), since every search is in its URL (the gateway's
-  docs/decisions.md).
+- The `searxng` router writes no access log
+  (`observability.accessLogs: false`), since every search is in its URL (the
+  gateway's docs/decisions.md).
 - The gateway drops WireGuard peers' traffic to every private address,
   `VM_APPS_HOST` included, because from here a peer is indistinguishable
   from Traefik. A peer reaches the stack through Traefik alone.
@@ -290,9 +290,9 @@ same commit.
 ## 6. Conventions
 
 - **Comments** convey intent. No narration of what a line obviously does.
-- **Australian English** in prose, and the estate's typography (the root
-  AGENTS.md, section 5): no dash between clauses, a spaced hyphen
-  included, no semicolon, and "section N", never a section sign.
+- **Australian English** in prose, with the estate's typography (the root
+  AGENTS.md, section 5): no semicolon and no dash between clauses, a spaced
+  hyphen included. Write "section N", never a section sign.
 - **Pins** are exact releases. `make check-tags` reports drift, a dated
   tag by its date (section 5), the smoke test's probe included, which it
   reads from `scripts/smoke.sh`'s `PROBE=` line. A tag that names only a

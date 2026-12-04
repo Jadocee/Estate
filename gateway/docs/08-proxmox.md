@@ -1,7 +1,7 @@
 # The Proxmox VE host
 
-The Proxmox host runs the media, apps, personal and Renovate VMs, and the DMZ's
-hosts. Like the router (docs/05-router.md), it holds configuration this
+The Proxmox host runs the media, apps, personal and Renovate VMs as well as the
+DMZ's hosts. Like the router (docs/05-router.md), it holds configuration this
 repository cannot render or validate:
 
 - its address and its default route.
@@ -260,8 +260,8 @@ the router shows for that address. That is `vmbr0`'s MAC:
 Without a subscription, the enterprise repositories refuse updates. On the node
 (**pve** in the tree), go to **Updates > Repositories**:
 
-1. Select each repository marked *enterprise*, `pve-enterprise` and Ceph's,
-   and **Disable** it.
+1. Select each repository marked *enterprise* (`pve-enterprise` and Ceph's) and
+   **Disable** it.
 2. **Add**, choose Repository **No-Subscription**, then **Add**.
 
 Then, under **Updates**:
@@ -276,9 +276,9 @@ through the gateway's Squid, which caches Debian's and Proxmox's packages
 (docs/02-networking.md). The cost: while the Pi is down, the host downloads
 nothing.
 
-**Security updates, unattended, and SSH by key.** No script here runs on the
-host, so these are steps. `tools/host-baseline.sh` does the same for every
-other host from its `host-prep.sh`. In the Shell:
+**Unattended security updates and SSH by key.** No script here runs on the host,
+so these are steps. `tools/host-baseline.sh` does the same for every other host
+from its `host-prep.sh`. In the Shell:
 
 ```bash
 apt install unattended-upgrades

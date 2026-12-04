@@ -420,9 +420,9 @@ the gateway's forward authentication (section 8).
 So once the Pi's connections are accepted and the rest of the LAN's dropped,
 `ct status dnat counter drop` takes what is left, `podman0`'s included.
 Nothing here needs a published port from inside: every service is given
-another's name on `media_apps`, or loopback in gluetun's namespace, which
-the stack files, the templates, `dashboard.yaml` and docs/02-install.md use
-throughout, and docs/03-services.md lists whole.
+another's name on `media_apps`, or loopback in gluetun's namespace. The
+stack files, the templates, `dashboard.yaml` and docs/02-install.md use
+these throughout, and docs/03-services.md lists them whole.
 
 The VM's own connections (`smoke.sh`, `homarr.sh`, `jellyfin-sso.sh`, the
 health checks) never cross the forward chain. `firewall.sh` refuses to keep

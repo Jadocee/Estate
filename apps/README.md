@@ -83,16 +83,15 @@ where it keeps the LAN out:
   itself as the control.
 - **What does not fetch from the web cannot reach anything, and nothing
   reaches the LAN but the resolvers' 53.** Two declared networks with pinned
-  bridge names give two egress classes: the web, for SearXNG and
-  changedetection.io, and none. A bridge Podman makes for an undeclared
+  bridge names give two egress classes: the web (for SearXNG and
+  changedetection.io) and none. A bridge Podman makes for an undeclared
   network is dropped both ways, and what the account starts outside them, an
   ad hoc `podman run` or a build, leaves as its own sockets, which the VM's
-  output chain holds to the resolvers and the web, never home.
-  Proxmox holds the VM itself, root included, to the public internet, the
-  resolvers' 53 and the Pi's 443 and 3128 from outside it:
-  `make proxmox-firewall` prints a firewall for the host to keep at the VM's
-  network device, which root on the VM cannot rewrite, and `make smoke`
-  proves the host enforces it.
+  output chain holds to the resolvers and the web, never home. Proxmox holds
+  the VM itself, root included, to the public internet, the resolvers' 53
+  and the Pi's 443 and 3128 from outside it: `make proxmox-firewall` prints
+  a firewall for the host to keep at the VM's network device, which root on
+  the VM cannot rewrite, and `make smoke` proves the host enforces it.
 
 Three more carry what the household meets:
 
@@ -167,8 +166,8 @@ make check-tags      # report pins that have moved upstream. The Pi's dashboard 
 compose.yaml              includes stacks/*.yaml
 stacks/
   search.yaml             SearXNG
-  tools.yaml              BentoPDF, IT-Tools, CyberChef
-  extras.yaml             PrivateBin, ConvertX, changedetection.io, each behind a profile
+  tools.yaml              BentoPDF, IT-Tools and CyberChef
+  extras.yaml             PrivateBin, ConvertX and changedetection.io, each behind a profile
 config/
   static/searxng/         settings.yml, mounted read-only over SearXNG's own
   static/privatebin/      conf.php, mounted read-only
@@ -176,12 +175,15 @@ config/
   templates/nftables/     table inet apps, rendered by scripts/render.sh from .env
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
-  01-proxmox.md           the VM: its settings, memory and disk, IPv6, backups, Proxmox's firewall
+  01-proxmox.md           the VM: its settings, memory and disk, IPv6, backups and Proxmox's firewall
   02-install.md           installing, and each app's first run
-  03-services.md          every service, what it reaches, and what the browser fetches
-  04-security.md          the layers, what each stops, how to prove it
-  05-operations.md        updates, backups, the off-box copy, alerts, failure modes
-AGENTS.md                 decisions and invariants: read before changing anything
+  03-services.md          every service, what it reaches and what the browser fetches
+  04-security.md          the layers, what each stops and how to prove it
+  05-operations.md        updates, backups, the off-box copy, alerts and failure modes
+  decisions.md            each decision in force, why it stands and what a naive change would break
+  gaps.md                 the gaps still open
+  records.md              the latest run of each part no automated check repeats
+AGENTS.md                 the briefing: what the VM is and what must hold
 ```
 
 ## Relationship to the gateway

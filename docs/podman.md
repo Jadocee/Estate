@@ -195,9 +195,9 @@ run gives the same owners rather than mapping twice.
   owners.
 - Work from a wired machine on the LAN, not over WireGuard. The Pi's stacks
   carry WireGuard, and they stop for the move.
-- Move the Zero first, while the Pi holds `DNS_VIP`. Then move the VMs, in
-  any order, and the Pi last, with DNS handed to the standby. Without
-  failover, the LAN resolves nothing while the Pi moves.
+- Move the Zero first, while the Pi holds `DNS_VIP`. Then move the VMs in any
+  order, and the Pi last, with DNS handed to the standby. Without failover, the
+  LAN resolves nothing while the Pi moves.
 
 ### Each host
 

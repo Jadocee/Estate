@@ -459,10 +459,10 @@ local access log keeps it, and the copy shipped off the Pi blanks it.
 
 **Why.** CrowdSec reads that router's log for the sign-in page, so the
 router keeps its log. The token signs no one in, to Wallos or anywhere. It
-carries the partner's name, address and groups, and the local log is root's
-on the Pi, which holds Authentik's database with the same. Leaving the
-claims out of Wallos's ID token would want Wallos to read them from
-userinfo, which has not been tried.
+carries the partner's name, address and groups. The local log is root's on
+the Pi, which holds Authentik's database with the same. Leaving the claims
+out of Wallos's ID token would want Wallos to read them from userinfo, which
+has not been tried.
 
 **What a naive change would break.** Turning off the `authentik` router's
 log blinds CrowdSec to the sign-in page.
@@ -542,9 +542,9 @@ does all of it, and its couple model was run: an invitation joins the second
 partner to the first's account. It is also abandoned. 4.x's last commit is
 2024-05-04, and the 5.0 rewrite never left beta, whose social login creates
 users with sign-up off. On 2026-08-05 its maintainers announced a rebuild
-from scratch, due before the end of 2026, refusing changes meanwhile, and
-awesome-selfhosted delisted it on 2026-08-30. It runs Laravel 9.52.16, out
-of security support, and PHP 8.2, out of it on 2026-12-31.
+from scratch, due before the end of 2026, and refused changes meanwhile. The
+awesome-selfhosted list dropped it on 2026-08-30. It runs Laravel 9.52.16
+(out of security support) and PHP 8.2 (out of it on 2026-12-31).
 
 It is taken because it sits behind forward auth bound to the couple, with
 its holes closed. `APP_FORCE_URL=true` stops CVE-2026-26747's poisoned reset
@@ -1020,12 +1020,12 @@ The job runs as `PUID`, on `personal_apps` alone, through `stack_run`
 that `personal-actual` is running and healthy, reading its state before its
 health, and fails naming the state.
 
-**Why.** Started with its dependencies, a run would start Actual, or
-recreate it whenever `.env` changed, and a timer would then restart the
-budget server every fifteen minutes. A stopped container keeps the last
-health it had, hence the state first. A session token is checked against
-Actual's own database alone, so the job needs neither Traefik nor Authentik,
-nor any way out of the VM.
+**Why.** Started with its dependencies, a run would start Actual or recreate
+it whenever `.env` changed. A timer would then restart the budget server
+every fifteen minutes. A stopped container keeps the last health it had,
+hence the state first. A session token is checked against Actual's own
+database alone, so the job needs neither Traefik nor Authentik, nor any way
+out of the VM.
 
 **What a naive change would break.** A run that starts or recreates Actual
 takes the budgets down under whoever is using them.
@@ -1068,7 +1068,7 @@ install script, since npm would otherwise run node-gyp over its
 `binding.gyp`, which needs a Python the image lacks. Node 26 is an LTS line,
 and the API and `better-sqlite3` ask for 22 or later. An odd Node line is
 never taken. `setup.sh`'s stack step builds the image every run, since the
-tag names the server, not the job's code, and a cached build that nothing
+tag names the server and not the job's code. A cached build that nothing
 changed takes seconds.
 
 **What a naive change would break.** A server pin moved alone leaves the job
@@ -1338,11 +1338,11 @@ Nametag runs under the profile `circle`, shipped on, at `circle.${DOMAIN}`
 behind forward auth bound to `personal`, with its Postgres 18 beside it on
 `personal_circle`. Its image is upstream's, `ghcr.io/mattogodoy/nametag`, by
 tag and digest. It runs as the stack's account on a read-only root with no
-capability, `init` reaping what its entrypoint leaves, and the entrypoint
+capability, `init` reaping what its entrypoint leaves. The entrypoint
 migrates the database and seeds the relationship types at each start. It
-sits on `personal_ingress` from a fixed address, `172.29.2.16`, for its
-sign-in and its mail, and on `personal_circle`, internal, with its database
-alone.
+sits on `personal_ingress` from a fixed address (`172.29.2.16`) for its
+sign-in and its mail, and on the internal `personal_circle` with its
+database alone.
 
 **Why.** It keeps the people in each partner's life, how they know one
 another, their groups, the dates worth remembering and a reminder before
@@ -1367,17 +1367,18 @@ Nametag signs in by the gateway's OpenID client `nametag`, with
 `DISABLE_PASSWORD_LOGIN` and `DISABLE_REGISTRATION` true.
 
 **Why.** With OpenID configured and password sign-in off, no password
-provider is registered: `/api/auth/providers` lists `oidc` alone, a password
-posted through NextAuth's own sign-in is refused, and the sign-in page hides
-its password form once its script reads `/api/auth/available-providers`. Its
-password sign-up, reset and verification refuse. Each partner's first
-sign-in makes their account, keyed on their address, whatever registration's
-switch says, or links an account that address already holds. It refuses a
-sign-in whose `email_verified` is not `true` (`handleOAuthSignIn` in
-`lib/auth.ts`), which the gateway's `Personal email` scope sends only for an
-address an administrator vouched for, and the client admits `personal`
-alone. Its sessions are its own, signed with `NAMETAG_AUTH_SECRET` and kept
-30 days, and another value signs both partners out and loses nothing else.
+provider is registered: `/api/auth/providers` lists `oidc` alone and a
+password posted through NextAuth's own sign-in is refused. The sign-in page
+hides its password form once its script reads
+`/api/auth/available-providers`. Its password sign-up, reset and
+verification refuse. Whatever registration's switch says, each partner's
+first sign-in makes their account, keyed on their address, or links an
+account that address already holds. It refuses a sign-in whose
+`email_verified` is not `true` (`handleOAuthSignIn` in `lib/auth.ts`), which
+the gateway's `Personal email` scope sends only for an address an
+administrator vouched for, and the client admits `personal` alone. Its
+sessions are its own, signed with `NAMETAG_AUTH_SECRET` and kept 30 days.
+Another value signs both partners out and loses nothing else.
 
 **What a naive change would break.** Password sign-in on makes Nametag's own
 form a way round Authentik and its second factor. A scope that sends `true`
@@ -1462,7 +1463,7 @@ rest are named. Actual's image never switches account and writes only
 `/data`. Ghostfolio's runs as `node` and writes only `/tmp`. Postgres and
 MariaDB take `user:`, with their socket directories on tmpfs. Wallos's
 `startup.sh` must run as root: it renumbers www-data to `PUID` and `PGID`,
-chowns the web root and starts nginx, php-fpm and cron, so its files are
+chowns the web root and starts nginx, php-fpm and cron. So its files are
 `PUID`'s, and those six capabilities are what that needs. linkding's
 bootstrap chowns its data to www-data at every start and reads no `PUID`
 (`bootstrap.sh`), so its tree is 33's. The section on Monica's account above
@@ -1572,7 +1573,7 @@ behind the stack.
 ### MariaDB's dump is read inside its container, and the drill loads it into a throwaway server (2026-10-09)
 
 `mariadb-dump --single-transaction --routines --events --triggers` runs
-inside the database's container, its password from `MYSQL_PWD`, and the dump
+inside the database's container with its password from `MYSQL_PWD`. The dump
 must end with `-- Dump completed`. The drill loads each dump into a
 throwaway server of the stack's pin, made for the purpose (no network,
 read-only, as 999, every capability dropped).
@@ -1705,9 +1706,9 @@ the service account, its images and the packages stay.
 **Why.** Everything the install made comes back from `.env` and the
 checkout: the stack's units and environment, the schedule, its networks, its
 volumes and `CONFIG_ROOT`'s apps as on a first install. Only what the
-checkout cannot make again, or makes again at a cost, stays, and the
-firewall keeps SSH reachable. A run stopped part way is recorded, and the
-next goes on only from the archive the first took.
+checkout cannot make again, or makes again at a cost, stays. The firewall
+keeps SSH reachable. A run stopped part way is recorded, and the next goes
+on only from the archive the first took.
 
 **What a naive change would break.** Removing the account, the images or the
 firewall is slow, and SSH could go with the firewall. A reinstall that
@@ -1717,10 +1718,10 @@ backed up again after a failed one would archive what that one left.
 
 ### `validate.sh` pins each app's sign-in settings, capabilities and accounts in tables of its own (2026-10-09)
 
-`validate.sh` keeps `PINS`, `CAP_ADD` and `RUNS_AS` among its invariants,
-and holds each service to one profile at most, repository mounts read-only,
-nothing mounted from outside `CONFIG_ROOT` and the repository, and no named
-volume.
+`validate.sh` keeps `PINS`, `CAP_ADD` and `RUNS_AS` among its invariants. It
+holds each service to one profile at most, with repository mounts read-only,
+no named volume and nothing mounted from outside `CONFIG_ROOT` and the
+repository.
 
 **Why.** Each section above that fixes a setting is a check, not a comment:
 a stack file changed without it fails. The gateway's monitor for a service
@@ -1766,14 +1767,14 @@ nothing once the night's archive exists.
 
 **Why.** The VMs share the Proxmox host's SSD and the house's uplink. The
 apps VM's backup runs at about 02:40 and the media VM's at about 03:15, each
-with its own twenty minutes' delay, so this one, starting by 02:20, is clear
-of both. The push, at 03:50 to 04:10, starts once the apps VM's own push,
-03:30 to 03:50, which shares the uplink, and the media VM's backup, 03:15 to
-03:35, which reads the same disk, have each started. It waits for this VM's
-backup if that is still running, and takes the newest archive finished, so
-its place in the night is for the neighbours, not a guard. On the night the
-clocks go forward, where `TZ` keeps daylight saving, 02:00 does not come and
-systemd skips it, so 03:00 takes the backup.
+with its own twenty minutes' delay. So this one, starting by 02:20, is clear
+of both. The push (03:50 to 04:10) starts once two others have started: the
+apps VM's own push (03:30 to 03:50), which shares the uplink, and the media
+VM's backup (03:15 to 03:35), which reads the same disk. It waits for this
+VM's backup if that is still running, and takes the newest archive finished,
+so its place in the night is for the neighbours, not a guard. On the night
+the clocks go forward, where `TZ` keeps daylight saving, 02:00 does not come
+and systemd skips it, so 03:00 takes the backup.
 
 **What a naive change would break.** Two nightly backups at once read the
 same disk twice over. Two pushes at once share one uplink. Without the
@@ -1807,18 +1808,19 @@ else that image config's `created`.
 **Why.** The dashboard should show an update only once it has been out a few
 days. The newer releases are dated newest first, ten at most, and the first
 old enough is the update. A pin whose newer releases are all younger is
-reported as waiting, with the newest and its age, not behind, and one whose
-candidate has no date as unverified, so an undated release never shows as an
-update. `--json` prints one document and nothing else on stdout: `repo`,
-`checked`, `min_age_days` and an entry per line of the report, in its order,
-with `name`, `ref`, `pin`, `status` (`update`, `waiting`, `current`, `held`,
-`rebuilt` or `unverified`), `candidate`, `published`, `major` and `note`.
-The household lockstep is an entry of its own, `current` or `unverified`,
-and the job's own image, built here, takes its status. It exits 0 whatever
-it found, and non-zero only for a usage error, 2, or a crash. A hold still
-reports a newer release inside its line as `update` or `waiting`, and a
-`held` entry names the newest release beyond the line in its note, not as a
-candidate. With neither option the report and its exit status are as before.
+reported as waiting (not behind), with the newest and its age. One whose
+candidate has no date is reported as unverified, so an undated release never
+shows as an update. `--json` prints one document and nothing else on stdout:
+`repo`, `checked`, `min_age_days` and an entry per line of the report, in
+its order, with `name`, `ref`, `pin`, `status` (`update`, `waiting`,
+`current`, `held`, `rebuilt` or `unverified`), `candidate`, `published`,
+`major` and `note`. The household lockstep is an entry of its own, `current`
+or `unverified`, and the job's own image, built here, takes its status. It
+exits 0 whatever it found, and non-zero only for a usage error (2) or a
+crash. A hold still reports a newer release inside its line as `update` or
+`waiting`, and a `held` entry names the newest release beyond the line in
+its note, not as a candidate. With neither option the report and its exit
+status are as before.
 
 **What a naive change would break.** A release published an hour ago would
 show as one to take. A second document or a line of text on stdout breaks

@@ -51,20 +51,21 @@ data, and the editor's PDFium and Noto fonts), each npm's own package
 checked against a hash, served by its own nginx under `/npm/`. Its
 Content-Security-Policy no longer admits jsDelivr, so a browser would refuse
 anything that still asked it (images/bentopdf/Dockerfile). The Noto fonts
-its OCR and editors write text in, one for each script, which upstream's
-asks `rawcdn.githack.com` for, are in the image too, served under `/gh/`,
-and the policy admits githack no longer either. Its PDF editor's stylesheet
-names Google's fonts in an @import every browser ignores, so nothing asks
-Google for them: the import is dropped, and the policy admits no host but
-the site's own. Its OCR reads English alone: another language asks this VM
-for data it does not have, and fails. IT-Tools reads two files from
-`config/static/it-tools` as each browser opens it: the currency rates from
-the same dataset's Cloudflare copy, OCR languages from this VM, where only
-the image's English and Simplified Chinese are, so another language fails
-likewise, and the Short URL expander hidden, the one tool that sends what it
-fetches through a public CORS proxy, `cors.outils-libre.org`. My IP's
-country data comes from IT-Tools' own image (images/it-tools), a dated copy
-of the data upstream's would fetch from jsDelivr.
+its OCR and editors write text in, one for each script, are in the image
+too, served under `/gh/`. Upstream's image asks `rawcdn.githack.com` for
+them, and the policy no longer admits githack either. Its PDF editor's
+stylesheet names Google's fonts in an @import every browser ignores, so
+nothing asks Google for them: the import is dropped, and the policy admits
+no host but the site's own. Its OCR reads English alone: another language
+asks this VM for data it does not have, and fails. IT-Tools reads two files
+from `config/static/it-tools` as each browser opens it. They take the
+currency rates from the same dataset's Cloudflare copy and OCR languages
+from this VM, where only the image's English and Simplified Chinese are, so
+another language fails likewise. They also hide the Short URL expander, the
+one tool that sends what it fetches through a public CORS proxy,
+`cors.outils-libre.org`. My IP's country data comes from IT-Tools' own image
+(images/it-tools), a dated copy of the data upstream's would fetch from
+jsDelivr.
 
 Nor does a server here ask it for anything. SearXNG is built on this VM as
 well (images/searxng), with its tracker remover's rules asked of GitHub,
@@ -209,6 +210,6 @@ trust for the site's name is refused, and the watch says why
 itself, not proof of what the site says. It never reports its version, its
 install or its watch count to changedetection.io, and hides the referrer on
 links out of it. Notification URLs often carry a credential of wherever they
-notify, and are in every archive. Its API takes its key (Settings, API)
+notify, and are in every archive. Its API takes its key (**Settings > API**)
 while the access token check there is ticked, as it is on a new datastore.
 `make smoke` fails it unticked.

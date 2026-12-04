@@ -27,7 +27,7 @@ No name that state is kept under changes ([AGENTS.md](../AGENTS.md) §3).
   |---|---|
   | the Pi | the renderer, the three socket proxies, `security-txt`, Unbound, Authentik's worker, Dozzle, Homepage, CrowdSec |
   | the Zero | Unbound |
-  | the media VM | the renderer, qui, Dozzle's socket proxy, and gluetun, with every service in its namespace following it |
+  | the media VM | the renderer, qui, Dozzle's socket proxy and gluetun, with every service in its namespace following it |
   | the apps VM | PrivateBin, ConvertX, SearXNG, IT-Tools |
   | the personal VM | the household job, Monica and its scheduler |
 
@@ -52,7 +52,7 @@ The move copies what a checkout holds that git does not:
 - **Back up** each host and copy the backup off: `make backup`, then
   `make backup-push` where `BACKUP_OFFBOX_REMOTE` is set.
 - **Put your public key in `ADMIN_SSH_KEYS`** in each old checkout's `.env`:
-  Ed25519, ECDSA, or RSA of 3072 bits or more. The host step installs it, then
+  Ed25519, ECDSA or RSA of 3072 bits or more. The host step installs it, then
   holds SSH to keys alone. Without such a key there or in the account's
   `authorized_keys`, the move refuses to start.
 - **Run `make validate` in the old checkout.** A host that fails it there
@@ -64,13 +64,13 @@ The move copies what a checkout holds that git does not:
   now tracks this repository, so a pull would move every file under
   `gateway/` while its units still run the old paths.
 
-Move the Zero first, while the Pi holds `DNS_VIP`. Then move the VMs, in any
+Move the Zero first, while the Pi holds `DNS_VIP`. Then move the VMs in any
 order, and the Pi last, with DNS handed to the already-moved standby.
 
 **A host still running Docker's engine.** Every step from the new checkout
-refuses Docker's engine, so the move stops after it has copied the files.
-Then, from the new checkout, move the host to Podman ([podman.md](podman.md),
-"Each host"), and run the move again to finish.
+refuses Docker's engine, so the move stops after it has copied the files. Then,
+from the new checkout, move the host to Podman ([podman.md](podman.md),
+"Each host") and run the move again to finish.
 
 ## How the move runs
 
@@ -145,8 +145,8 @@ It copies `.env`, the three VMs' cut-down `.env` files and the standby's
 certificate, moving `STANDBY_ADGUARD_CERT` to the copy. Then, from
 `/opt/selfhost/gateway`:
 
-1. `make validate`, which should report `media`, `apps` and `personal`
-   compared, and `standby` with failover on, with no `parity NOT checked`.
+1. `make validate`, which should report `media`, `apps` and `personal` compared,
+   `standby` with failover on and no `parity NOT checked`.
 2. `make handover`, with failover on.
 3. `make reload`, for the containers, wg-easy, the firewall, keepalived and
    the units.

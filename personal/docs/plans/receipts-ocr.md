@@ -10,9 +10,9 @@ it is built. Section 11 gives the sources, read on 2026-10-24.
 ## 1. What it gives you
 
 - **At the till, in under half a minute.** Open the Receipts page on your
-  phone, installed to the home screen, photograph the receipt, check the
+  phone (installed to the home screen) and photograph the receipt. Check the
   merchant, date and total it read, and say whose it is: yours, shared,
-  theirs, or a mix. Nothing else to type.
+  theirs or a mix. Nothing else to type.
 - **The budget follows by itself.** When your next statement import brings
   the purchase, it is categorised as you said. Shared purchases are split by
   `HOUSEHOLD_SPLIT` as rule S would split them, `#theirs` ones go wholly to
@@ -22,10 +22,10 @@ it is built. Section 11 gives the sources, read on 2026-10-24.
 - **Mixed baskets.** Tick the items that are shared or theirs. The purchase
   is split by line, each part in its own category, and only those parts reach
   the IOU account.
-- **Receipts kept.** Each is linked from its transaction's notes (Actual makes
-  a link in notes clickable since 26.1.0), searchable by merchant, date,
-  amount and item, and backed up with everything else. It is seen by no one
-  but you, or by both of you when the purchase was shared.
+- **Receipts kept.** Each is linked from its transaction's notes (Actual
+  makes a link in notes clickable since 26.1.0) and backed up with
+  everything else. It is searchable by merchant, date, amount and item. It
+  is seen by no one but you, or by both of you when the purchase was shared.
 - **Nothing leaves the house.** Reading the receipt happens on your phone or
   on this VM. No receipt, and no line of one, goes to a cloud service.
 
@@ -46,7 +46,7 @@ What it cannot do today:
    amount. The receipt, with its items, GST and card, is thrown away, or
    photographed into a camera roll that nothing reads.
 2. **Categorise at the moment of purchase.** Categories are given at the
-   import, days later, from memory, or by Actual's merchant learning, which
+   import days later, from memory or by Actual's merchant learning, which
    then splits personal purchases at a shared merchant too (P11).
 3. **Split a mixed basket.** A purchase is wholly shared, wholly theirs or
    wholly yours: the job splits only whole purchases, and a split edited by
@@ -72,7 +72,7 @@ What it cannot do today:
 These rules come from the estate's own documents, and each one shapes the
 design:
 
-- **Forward auth bound to `personal`, then the app's own sign-in, and never
+- **Forward auth bound to `personal`, then the app's own sign-in, never
   header authentication** (AGENTS.md section 5). Every request reaches the
   VM from the Pi, so a header naming the user is anyone's to send. The
   Receipts page therefore signs each of you in through an OpenID client of
@@ -109,7 +109,7 @@ release named. Section 11 has the sources.
 
 | | Option | Verdict |
 |---|---|---|
-| A | **Receipt Wrangler** v7.2.0 (2026-10-16), with Tesseract or EasyOCR and a local model through Ollama | Left out. It keeps its own ledger of shares and owed amounts, beside the job's, and pushes nothing to Actual. Its image is about 2.1 GB, runs as root, and bundles nginx, PyTorch and Chromium, with Redis and a database beside it. Its OpenID support landed on 2026-10-12, and its own notes say it is untested against a real identity provider. Its phone app cannot pass forward auth. Essentially one maintainer. |
+| A | **Receipt Wrangler** v7.2.0 (2026-10-16), with Tesseract or EasyOCR and a local model through Ollama | Left out. It keeps its own ledger of shares and owed amounts, beside the job's, and pushes nothing to Actual. Its image is about 2.1 GB, runs as root and bundles nginx, PyTorch and Chromium, with Redis and a database beside it. Its OpenID support landed on 2026-10-12, and its own notes say it is untested against a real identity provider. Its phone app cannot pass forward auth. Essentially one maintainer. |
 | B | Receipt Wrangler as capture alone, bridged into the job | Kept as the fallback if a ready-made capture and review page matters more than one ledger: everything A costs, plus a bridge to keep in step with its API, and its shares ignored or mapped to splits. |
 | C | **A small intake of our own**: a capture page, a light reading fallback on the VM, and the household job applying each receipt | **Proposed.** Nothing leaves the house, and the job stays the only writer, splitting by the ledger's own rules. Every container can be non-root, with a read-only root, no capability and no egress. Its costs are building the parser and the review page, and keeping them. |
 | D | Reading on the phone: (i) in the capture page itself. (Ii) an iOS Shortcut or Android's HTTP Shortcuts posting text or a photo | **(i) proposed, with C.** It spares the VM and fits forward auth plus the page's own sign-in. (ii) left out: it needs a credential on the phone, or trust in a header (section 4). |
@@ -217,7 +217,7 @@ since the statement itself arrives days later.
 - **Parsing is deterministic and Australian.** None of the tools reviewed
   reads an Australian receipt as such. Their prompts ask for ISO dates.
   - The total: the amount beside `TOTAL`, `AMOUNT DUE`, `EFTPOS` or
-    `BALANCE`, checked against the items' sum, and against the GST line,
+    `BALANCE`, checked against the items' sum and against the GST line,
     which is about one eleventh of a GST-inclusive total.
   - The date and time, day before month.
   - The ABN: eleven digits that carry their own check sum.
@@ -252,13 +252,13 @@ receipt never creates a card purchase.
     the import has not happened, or the amounts differ (a tip, cash out).
 - **Applying a receipt** works as the job already does for a purchase
   categorised after its import, using the receipt's choices:
-  - the category, `#theirs`, or a split.
+  - the category, `#theirs` or a split.
   - a note with the receipt's link, `https://receipts.${DOMAIN}/r/<id>`.
   - the import IDs P5 needs.
   The mirror then copies the share as now, and its note carries the link.
 - **Cash.** Each budget that wants one gets a `Cash` account, listed in
   `HOUSEHOLD_<X>_ACCOUNTS`.
-  - There the receipt creates the purchase, with the import ID
+  - There the receipt creates the purchase with the import ID
     `receipt:<id>`, and nothing else writes in that account.
   - Actual skips its fuzzy matching of an import only when both rows carry
     an import ID. A statement row without one could still merge into the
@@ -300,10 +300,10 @@ receipt never creates a card purchase.
 ### 6.6 Storage, privacy and backups
 
 - **Where.** Each receipt is stored as
-  `CONFIG_ROOT/receipts/<partner>/<year>/<month>/<id>.webp`, with `<id>.json`
-  beside it: what was read, what you confirmed, and what the job did. A
-  SQLite index serves the search. The page's user owns the files, and the job
-  reads and writes the JSON alone.
+  `CONFIG_ROOT/receipts/<partner>/<year>/<month>/<id>.webp`, with
+  `<id>.json` beside it: what was read, what you confirmed and what the job
+  did. A SQLite index serves the search. The page's user owns the files, and
+  the job reads and writes the JSON alone.
 - **Who sees what.**
   - A receipt is its owner's.
   - Once its purchase is shared, the mirror's copy in the partner's budget
@@ -367,13 +367,13 @@ receipt never creates a card purchase.
 | A split corrupted (P3, P4, P5) | splits written only by the job, through the awaited batch, with every line stamped. The page never edits a transaction |
 | Receipts read badly | every field confirmed before saving. What the phone reads is a suggestion, never an entry |
 | The page compromised | it holds no Actual token, only receipts. It sits behind forward auth and its own sign-in, on no network with internet access |
-| Storage outgrowing the disk | photos reduced on the phone, archived monthly rather than nightly, and counted by `make smoke` against a threshold |
+| Storage outgrowing the disk | photos reduced on the phone, archived monthly rather than nightly and counted by `make smoke` against a threshold |
 | The phone losing a queued receipt | the page says how many wait to be sent, and sends them whenever it opens |
 | A reading library reaching outside | every WebAssembly and model file served by the page itself, and a content security policy that names no other host |
 
 ## 10. Decisions for the two of you
 
-1. **Phones:** iPhone, Android, or one of each? The page works on both, but
+1. **Phones:** iPhone, Android or one of each? The page works on both, but
    iOS's home-screen apps keep their own sign-in and may lose stored data
    after a week unused.
 2. **Shared receipts:** should a shared purchase's receipt be visible to

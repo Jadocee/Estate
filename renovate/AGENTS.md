@@ -80,14 +80,14 @@ memory measured on one (section 7, items 1 and 2).
      while another port there, the Pi and a resolver's 443 are refused.
 7. **Proxmox's firewall around the VM** is the other VMs' file with this
    VM's values. In: the Pi's SSH, and the admin range's SSH and ping. Out:
-   the resolvers, the Pi's 443 and its Squid, and the public internet,
-   listed. `validate.sh` checks its policies, its closing drops, what it
-   lets in, and that no range granted as the internet is home. `smoke.sh`
-   fails while the VM can open the Pi's 80.
+   the resolvers, the Pi's 443 with its Squid and the public internet,
+   listed. `validate.sh` checks its policies, its closing drops and what it
+   lets in. It also checks that no range granted as the internet is home.
+   `smoke.sh` fails while the VM can open the Pi's 80.
 8. **The estate's baseline, packages and resources check**, as every host
    has them ([../docs/decisions.md](../docs/decisions.md), "Hosts").
-   `host-prep.sh` runs `tools/host-baseline.sh`, setup's first step
-   `tools/host-packages.sh`, and `renovate-health.timer`
+   `host-prep.sh` runs `tools/host-baseline.sh`, setup's first step runs
+   `tools/host-packages.sh` and `renovate-health.timer` runs
    `tools/host-health.sh`. `smoke.sh` reads all three.
 9. **A move waits three days, names a digest and waits for a person.**
    `renovate.json5` sets `minimumReleaseAge` at its top, and no rule waits
@@ -137,9 +137,9 @@ updates that section in the same commit.
 ## 6. Conventions
 
 - **Comments** convey intent. No narration of what a line obviously does.
-- **Australian English**, and the estate's typography and writing rules
+- **Australian English**, with the estate's typography and writing rules
   (the estate's AGENTS.md, section 5). Write "section N", never a section
-  sign, and wrap lines at about 76 to 78.
+  sign. Wrap lines at about 76 to 78.
 - **The pin** is Renovate's image in `compose.yaml`, by tag and digest. No
   page of current state names its version (`../docs/facts.md` has it).
 - **Option names** are verified against the pinned release's source or

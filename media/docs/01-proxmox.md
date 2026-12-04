@@ -103,8 +103,8 @@ iface ens18 inet static
     gateway 192.168.0.1
 ```
 
-Its resolver, `nameserver` in `/etc/resolv.conf`, is the one the containers
-use, `DNS_SERVERS`: the Pi's AdGuard, `192.168.0.2`, or the gateway's
+Its resolver (`nameserver` in `/etc/resolv.conf`) is the one the containers
+use, `DNS_SERVERS`: the Pi's AdGuard (`192.168.0.2`) or the gateway's
 `DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS
 to those addresses and to no other at home. Reboot to apply both.
 `ip addr show ens18` then lists the address without the `dynamic` that marks
@@ -586,8 +586,8 @@ can rewrite it, and netavark's with it. Proxmox can hold a second
 firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma, Dozzle and its SSH,
-  and `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
+  Uptime Kuma, Dozzle and its SSH. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
   Squid, which refuses every destination at home, and the public IPv4
   internet, listed range by range. Every other address in the house,

@@ -1,6 +1,6 @@
 # 5. Decisions already made: do not silently revert
 
-Each section is a decision in force on this VM: what it is, why it stands,
+Each section is a decision in force on this VM: what it is, why it stands
 and what a naive change would break. The estate's own decisions are in
 [../../docs/decisions.md](../../docs/decisions.md).
 
@@ -34,7 +34,7 @@ on every VM here.
 
 **Do not** use an LXC container. It shares the host's kernel and nftables.
 
-### 1.5 GiB of memory, ballooning to 512 MiB, and an 8 GiB disk (2026-11-19)
+### An 8 GiB disk and 1.5 GiB of memory, ballooning to 512 MiB (2026-11-19)
 
 **Why.** Lookups of the whole repository peaked between 637 and 732 MiB in
 Renovate's container (docs/records.md), and Debian and Podman take some
@@ -94,7 +94,7 @@ account counts.
 `make run` starts `renovate-run.service`, not the script.
 
 **Why.** A run by hand is then the weekly run: the same environment, one at
-a time, and its failure reported the same way. systemd does not start a
+a time, with its failure reported the same way. systemd does not start a
 unit that is already starting.
 
 **Do not** run `scripts/run.sh` by hand beside the timer's run. That is two
@@ -164,13 +164,13 @@ Renovate's clone sits on a tmpfs of 256 MiB, mode 1777, at
 
 - The clone's remote carries the token (`lib/util/git/url.ts` at 45.12.1).
   Renovate deletes the clone as each run ends
-  (`lib/workers/repository/index.ts` L204-L210). So a run killed partway,
+  (`lib/workers/repository/index.ts`). So a run killed partway,
   by its unit's timeout, `systemctl stop` or a power cut, left it in the
   volume until the next run ended.
 - On a tmpfs the clone goes with the container. It reaches the disk only if
   the VM swaps it.
 - A blobless clone of `dev`, as Renovate makes one
-  (`lib/util/git/index.ts` L567-L572), was 12 MiB.
+  (`lib/util/git/index.ts`), was 12 MiB.
 - Without a mode, the tmpfs takes the mode of the mountpoint the engine
   left in the volume. Under Docker that was root's 755, and every run after
   the first was refused its clone (docs/records.md).
@@ -190,12 +190,12 @@ The output chain holds that account to `DNS_SERVERS`' 53, then refuses
 everything at home, then allows TCP 443 on the internet, then refuses the
 rest.
 
-**Why.** Everything Renovate asks, it asks over HTTPS: GitHub's API and
-git, the registries, the package indexes, PyPI and Go's proxy. Nothing at
-home is any business of a run's. Home is refused before the web is
-accepted, so a release of Renovate, or a script it runs after a move, that
-turned on the house reaches none of it. Rootless, the output chain sees the
-account by its UID, whatever address the container holds in its namespace.
+**Why.** Everything Renovate asks, it asks over HTTPS: GitHub's API and git,
+the registries, the package indexes, PyPI and Go's proxy. Nothing at home is
+any business of a run's. Home is refused before the web is accepted. A
+release of Renovate that turned on the house, or a script it runs after a
+move, reaches none of it. Rootless, the output chain sees the account by its
+UID, whatever address the container holds in its namespace.
 
 **Do not** put the container on the host's network, which gives it this
 VM's SSH and every port at home. Nor exempt the account from the output
@@ -287,11 +287,11 @@ the group the estate's SSH policy admits beside `sudo`.
 again.
 
 **Why.** Everything the install made comes back from `.env` and the
-checkout: the stack's units and environment, the schedule, the networks and
-volumes, and Renovate's cache, which the next run fills again. So all of it
+checkout: the stack's units and environment, the schedule, its networks, its
+volumes and Renovate's cache, which the next run fills again. So all of it
 goes. What the checkout cannot make again, or makes again only at a cost,
-stays: `.env`, the keys beside the stack's environment, the firewall, which
-keeps SSH reachable, the service account, its images and the packages. A
+stays: `.env`, the keys beside the stack's environment, the firewall (which
+keeps SSH reachable), the service account, its images and the packages. A
 run stopped part way is recorded, and the next goes on from there.
 
 **Do not:**

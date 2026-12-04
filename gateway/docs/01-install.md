@@ -1682,11 +1682,11 @@ ahead of the code.
    until `.env` sets it as `.env.example` describes. Whatever was made by hand
    outside the blueprints stays until it is deleted, since an apply never
    deletes what no blueprint declares: a provider, application or outpost under
-   Applications, and a flow under Flows and Stages, Flows. A flow made for an
-   outpost, such as an LDAP bind flow, matters most: it runs in any browser at
-   `https://auth.<domain>/if/flow/<slug>/` unless its Authentication setting
-   requires an outpost, and signs in whoever passes its stages, second factor or
-   not.
+   **Applications**, and a flow under **Flows and Stages > Flows**. A flow made
+   for an outpost, such as an LDAP bind flow, matters most: it runs in any
+   browser at `https://auth.<domain>/if/flow/<slug>/` unless its Authentication
+   setting requires an outpost, and signs in whoever passes its stages, second
+   factor or not.
 5. **Cloudflare token**: scoped to `Zone:DNS:Edit` and `Zone:Zone:Read` for
    `${DOMAIN}`'s zone only, the private one: the certificate is issued there,
    and nothing in the public zone needs one. DNS-01 needs no open port to issue

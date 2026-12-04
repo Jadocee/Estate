@@ -9,10 +9,10 @@ is a VM of its own, too, rather than more containers on the media or apps
 VM: the couple's finances share no kernel with a download client or with
 tools the whole household reaches (AGENTS.md section 5).
 
-The host itself is set up in the gateway's docs/08-proxmox.md: installing it,
-its address, gateway and resolver, the VLAN-aware bridge, and who may reach
-its web UI. Everything here is done in that web UI. The few steps that need a
-shell on the host use its **Shell** (the node, then Shell).
+The host itself is set up in the gateway's docs/08-proxmox.md: installing
+it, its address, gateway and resolver, the VLAN-aware bridge and who may
+reach its web UI. Everything here is done in that web UI. The few steps that
+need a shell on the host use its **Shell** (the node, then Shell).
 
 ## 1. Create the VM
 
@@ -28,8 +28,8 @@ gateway's docs/08-proxmox.md, section 10).
 |---|---|---|
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through to this VM, so it needs neither. They are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
 | CPU (CPU) | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments (a first start's migrations, the household job's run every fifteen minutes, the nightly backup) are short |
-| Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Podman, the page cache the three databases read through, and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB. Inbox Zero, under the profile `inbox`, adds about 0.6 GiB idle, measured on 2026-12-01: its server 491 MiB, its Postgres 55 MiB, and its Valkey, bridge and relay 44 MiB between them, and more while a model's answers are parsed. With it on, give the VM 4 GiB and a 3 GiB floor where the host's budget allows, or keep 3 GiB with less page cache for the databases |
-| OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, 5.3 GB with the household job's, `CONFIG_ROOT`, 222 MB after a first start, and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
+| Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Podman, the page cache the three databases read through and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB. Inbox Zero, under the profile `inbox`, adds about 0.6 GiB idle, measured on 2026-12-01: its server 491 MiB, its Postgres 55 MiB and its Valkey, bridge and relay 44 MiB between them. It takes more while a model's answers are parsed. With it on, give the VM 4 GiB and a 3 GiB floor where the host's budget allows, or keep 3 GiB with less page cache for the databases |
+| OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images (5.3 GB with the household job's), `CONFIG_ROOT` (222 MB after a first start) and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, the VM's address shown in the web UI, and the couple's apps back after the host restarts |
 
@@ -70,12 +70,12 @@ iface ens18 inet static
     gateway 192.168.0.1
 ```
 
-Its resolver, `nameserver` in `/etc/resolv.conf`, is the one the
-containers use, `DNS_SERVERS`: the Pi's AdGuard, `192.168.0.2`, or the
-gateway's `DNS_VIP` with its failover on. Proxmox's firewall around the VM
-admits DNS to those addresses and to no other at home. Reboot to apply
-both. `ip addr show ens18` then lists the address without the `dynamic`
-that marks a lease.
+Its resolver (`nameserver` in `/etc/resolv.conf`) is the one the containers
+use, `DNS_SERVERS`: the Pi's AdGuard at `192.168.0.2`, or the gateway's
+`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS
+to those addresses and to no other at home. Reboot to apply both.
+`ip addr show ens18` then lists the address without the `dynamic` that marks
+a lease.
 
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
@@ -89,8 +89,8 @@ through to it. The host's two HDDs are not this VM's: one is the media VM's
 whole, the other the operator's own (media/docs/01-proxmox.md,
 section 2).
 
-`CONFIG_ROOT`, `/srv/personal/config` by default, and `BACKUP_DEST`,
-`/srv/backup/personal`, are directories on that disk and need no filesystem
+`CONFIG_ROOT` (`/srv/personal/config` by default) and `BACKUP_DEST`
+(`/srv/backup/personal`) are directories on that disk and need no filesystem
 of their own. `host-prep.sh` makes the trees under `CONFIG_ROOT`, each owned
 by the account its container writes as. `backup.sh` makes `BACKUP_DEST` at
 0700, root's alone, since every archive holds the household's finances.
@@ -141,7 +141,7 @@ rather than rebuild it: the gateway's docs/08-proxmox.md, section 12, "After
 a lost SSD", then the newest archive over it for the nights since the dump,
 fetched and put in place as steps 3 and 4 below do, and restored by step 6.
 
-Without one, after a lost SSD, or this VM's disk alone, the newest archive
+Without one, after losing the SSD or only this VM's disk, the newest archive
 off the VM and this directory are everything the VM needs:
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).
@@ -174,10 +174,10 @@ off the VM and this directory are everything the VM needs:
    ```
 
    With `BACKUP_OFFBOX_REMOTE` set in that `.env`, the rclone remote it
-   names went with the old disk: `rclone.conf` is root's, on the VM, and in
-   no archive. Configure it again as root, which the push's timer runs as,
-   under the name before the colon in `BACKUP_OFFBOX_REMOTE`, with a key
-   that cannot delete (docs/05-operations.md, The copy off the VM):
+   names went with the old disk: `rclone.conf` is root's, lives on the VM
+   and is in no archive. Configure it again as root, which the push's timer
+   runs as, under the name before the colon in `BACKUP_OFFBOX_REMOTE`, with
+   a key that cannot delete (docs/05-operations.md, The copy off the VM):
 
    ```bash
    sudo rclone config
@@ -240,8 +240,8 @@ second firewall at the VM's network device, outside the VM, where nothing
 the VM runs reaches. `make proxmox-firewall` prints it from `.env`, exactly
 as media/ prints its own:
 
-- **In**: the Pi, which carries Traefik, Uptime Kuma and its SSH, and
-  `ADMIN_SUBNET`'s SSH and ping. No other LAN host reaches the VM at all.
+- **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
+  Uptime Kuma and its SSH. No other LAN host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 for Authentik and its 3128 for
   Squid, which refuses every destination at home, and the public IPv4
   internet, listed range by range. Every other address in the house,

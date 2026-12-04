@@ -57,7 +57,7 @@ Three facts shape every option:
 | | Option | Verdict |
 |---|---|---|
 | A | Actual's built-in bank sync | Left out: no provider serves an Australian bank, and Actual's network reaches no internet. |
-| B | **Open banking through an accredited app with an API: PocketSmith** | **Optional (section 5, decision 1).** It takes CommBank, ANZ and other Australian banks through the Consumer Data Right, Basiq for feeds made before August 2026 and Mastercard after, and gives each user developer keys for tools just for them. About A$120 a year for its Foundation plan, inferred from a 2025 promotion and not confirmed, for each of you who keeps your own. The data passes through PocketSmith, in New Zealand, and its data recipient, and consent is renewed yearly. |
+| B | **Open banking through an accredited app with an API: PocketSmith** | **Optional (section 5, decision 1).** It takes CommBank, ANZ and other Australian banks through the Consumer Data Right, Basiq for feeds made before August 2026 and Mastercard after, and gives each user developer keys for tools just for them. About A$120 a year for its Foundation plan, inferred from a 2025 promotion and not confirmed, for each of you who keeps your own. The data passes through PocketSmith (in New Zealand) and its data recipient, and consent is renewed yearly. |
 | C | Open-banking platforms directly: Basiq, Fiskil and the like | Left out. They serve accredited businesses and their representatives, and no production access for a person's own data was found. |
 | D | A script driving NetBank or ANZ Internet Banking with your password | Rejected: against CommBank's guidance and the terms of its protection, defeated by multi-factor authentication, and the practice the government means to ban. |
 | E | **Files, as now** | **Kept unless B is chosen**: OFX or QFX where offered, else QIF or CSV, weekly. |
@@ -67,10 +67,10 @@ Three facts shape every option:
 
 **Files, for now.** The weekly habit stays, each bank's route written down:
 
-- **CommBank:** NetBank in a browser, since the app exports nothing. The
-  account's transactions, **Export**, the dates since your last import, and
-  OFX if the list offers it, else QIF. CSV last, with the description mapped
-  to **Payee**.
+- **CommBank:** NetBank in a browser, since the app exports nothing. Open
+  the account's transactions, choose **Export** and the dates since your
+  last import, then OFX if the list offers it, else QIF. CSV last, with the
+  description mapped to **Payee**.
 - **ANZ Internet Banking:** the account's **Transactions** tab,
   **Download**, the period since your last import, and from the **Software
   package** list OFX or QIF if offered, else CSV.
@@ -99,8 +99,8 @@ the key revoked in PocketSmith.
 1. **CommBank and ANZ:** files as now (proposed until you say otherwise), or
    PocketSmith's open-banking feeds at about A$120 a year each, with your
    transactions held by PocketSmith and its data recipient.
-2. **ANZ Plus:** if either of you banks there, PocketSmith, a different ANZ
-   account, or typing its transactions in.
+2. **ANZ Plus:** if either of you banks there, use PocketSmith or a
+   different ANZ account, or type its transactions in.
 
 ## 6. Sources
 

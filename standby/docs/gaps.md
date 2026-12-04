@@ -21,9 +21,9 @@ About 320,000 rules against the Pi's millions, by design: nothing larger fits
 ### 7. The standby has not run under Podman on a Zero
 
 The whole install ran in a test host given the standby's address
-(docs/records.md). It has not run where the test host lacked the internet
-and cgroup v2's controllers: Unbound's health check, the blocklists, the
-memory limit, AdGuard's filter rebuild in 512 MB, an OOM kill restarted by
-systemd, keepalived handing back to the gateway, and the sync from the Pi.
-`make setup` then `make smoke` on the Zero, and the gateway's
-docs/07-standby.md drills, are the proof.
+(docs/records.md). It has not run where the test host lacked the internet and
+cgroup v2's controllers: Unbound's health check, the blocklists, the memory
+limit, AdGuard's filter rebuild in 512 MB, an OOM kill restarted by systemd,
+keepalived handing back to the gateway and the sync from the Pi. `make setup`
+then `make smoke` on the Zero, and the gateway's docs/07-standby.md drills, are
+the proof.

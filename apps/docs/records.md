@@ -99,20 +99,20 @@ Not run: on the VM, with its own bridges.
 
 ### A firewall file's own text held to its table (2026-11-30)
 
-A copy of the template given `table inet f2b-table`, then `delete table inet
-f2b-table`, which leaves the scratch namespace as it found it, failed
-`validate.sh` by the name, and the template passed.
+A copy of the template given `table inet f2b-table`, then
+`delete table inet f2b-table`, which leaves the scratch namespace as it
+found it, failed `validate.sh` by the name, and the template passed.
 
 ### The input chain's echo-reply line (2026-10-09)
 
-The template rendered by `render_trees` with a veth as `LAN_IF` passed `nft
--c`, and the table loaded whole in `unshare --net --mount` listed the line
-between `ct state established,related accept` and `ct state invalid drop`.
-With no IPv6 on the test host, its IPv4 analogue stood in: a raw-socket
-broadcast echo sent to a second namespace with a fresh identifier each time.
-The real table heard no broadcast reply and answered a unicast ping. The
-analogue inserted at the line's place heard the replies, and placed after
-the invalid drop, none.
+The template rendered by `render_trees` with a veth as `LAN_IF` passed
+`nft -c`, and the table loaded whole in `unshare --net --mount` listed the
+line between `ct state established,related accept` and
+`ct state invalid drop`. With no IPv6 on the test host, its IPv4 analogue
+stood in: a raw-socket broadcast echo sent to a second namespace with a
+fresh identifier each time. The real table heard no broadcast reply and
+answered a unicast ping. The analogue inserted at the line's place heard the
+replies, and placed after the invalid drop, none.
 
 Not run: with IPv6 (docs/gaps.md, item 25).
 
@@ -169,10 +169,10 @@ before, each started with the stack's flags as 2000:2000 on Docker 29.9.2.
 - In the image built here: `verify=True` twice and `verify=False` nowhere in
   the fetcher, a fresh datastore's own watches off, no jsDelivr in the app
   and both scripts in its `static/js`.
-- The pin before, from empty: healthy after 1 second, no watch, and `/` open
-  with no password. With a password set as Settings, General stores one, `/`
-  with no session went to `/login?redirect=/`, and a sign-in set two
-  cookies.
+- The pin before, from empty: healthy after 1 second, no watch and `/` open
+  with no password. With a password set as **Settings > General** stores
+  one, `/` with no session went to `/login?redirect=/`, and a sign-in set
+  two cookies.
 - The pin over that datastore: healthy after 9 seconds. It kept a copy of
   the datastore before each of updates 35 and 36, applied both, and made
   `notifications/`, every file 2000's. The older cookies went to
@@ -294,8 +294,8 @@ pins.
 
 - With no option, and with `--min-age 0`, each copy printed byte for byte
   what the script printed before the change, with the same exit status.
-- `--min-age 3` reported a five-hour-old SearXNG build as waiting, `~`, not
-  counted, and exited 0. Over an older pin, it passed the newest builds and
+- `--min-age 3` reported a five-hour-old SearXNG build as waiting (`~`, not
+  counted) and exited 0. Over an older pin, it passed the newest builds and
   took the first one old enough as the update. Images pushed again within
   the three days were waiting.
 - A hold covering the newest release was `held` at any age, and one short of

@@ -25,7 +25,7 @@ it. This VM's firewall does, and this directory declares it.
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
 | `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and Jellyfin's 443 to the Pi. Smoke test: a probe cannot open the Pi's port 80 |
-| `podman0`, the bridge of Podman's own network: `DNS_SERVERS` and the internet, as `media_direct`, and no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends. Run with `podman0` stood in for in scratch namespaces, not on the VM (docs/records.md) |
+| `podman0`, the bridge of Podman's own network: `DNS_SERVERS` and the internet, as `media_direct`, but no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends. Run with `podman0` stood in for in scratch namespaces, not on the VM (docs/records.md) |
 | Authentik's three ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's and qui's on `media_ingress` | any other container reaching Traefik. The exception drifting to a container Podman addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it (as an address, a prefix or a range short of the whole `/16`, not a raw payload match) to a service. Tested with the neighbours refused |
 | Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's. Another provider enabled in the plugin. A local `sso-` account an Authentik user would sign in as. An `sso-` account that takes a password, or a linked one an empty password. An Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test. The round trip in docs/records.md |
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's and qui's 443 to the Pi, each from its fixed address. Smoke test, one probe per network. On `media_ingress`, the Pi's 443 refused to any other address |
@@ -54,7 +54,7 @@ it. This VM's firewall does, and this directory declares it.
 | qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Podman's API, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind. Smoke test: the file root's, its group's and 0440, matching `.env`'s, older than the running qui and in no container's environment |
 | Control server on loopback, with a role file | any container stopping the tunnel or reading its exit address | `validate.sh`: the address, the file's path (mounted read-only from `config/static/gluetun/auth.toml`), its one role (which grants the version alone) and no default role. Smoke test: `gluetun:8000` refused on `media_apps` |
 | gluetun post-rules | FlareSolverr and Dispatcharr's Postgres, Valkey, uWSGI and Daphne, answering `media_apps` | smoke test, a probe per port, for each enabled profile |
-| `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr. Podman's defaults, which hold no `NET_RAW`, for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest, and `no-new-privileges` | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW` and one without `no-new-privileges`. It also fails one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL`, but for gluetun's `NET_ADMIN`. The linuxserver images passed their healthchecks under theirs |
+| `cap_drop: ALL` plus what an image's start needs, six for the linuxserver images and four for Homarr. Podman's defaults, which hold no `NET_RAW`, for Jellystat, Dispatcharr, Profilarr and Tdarr, whose own init keeps the rest. `no-new-privileges` on all | raw sockets, on a shared bridge or in the namespace, and privilege gained after start | `validate.sh` fails a service but gluetun that keeps `NET_RAW` and one without `no-new-privileges`. It also fails one that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL`, but for gluetun's `NET_ADMIN`. The linuxserver images passed their healthchecks under theirs |
 | qBittorrent, Unpackerr and qui see `torrents/`. Jellyfin reads `media/` | the download side and the most exposed service damaging the library | `validate.sh` requires those mounts, and fails any other of `DATA_ROOT` on qBittorrent and Unpackerr, and one on Jellyfin that is writable or beyond `media/` |
 | Unpackerr's web server off, and no history on disk | an API on `media_apps` that reads and rewrites its configuration, the \*arrs' keys with it, and a new password in its log at every start | `validate.sh` reads both in the rendered configuration |
 | Firewall compared live and at boot, not by file alone | a rule deleted from the running table reading as correct. A next boot that loads no table, or whose stop flushes netavark's | `firewall.sh --check`. Smoke test |
@@ -83,9 +83,9 @@ So the forward-auth layer is not the only lock, and the admin apps keep
 their own logins behind it: the gateway's peer drop closes the WireGuard
 half, but every container on the Pi still arrives as `PI_LAN_IP`. The \*arrs
 are fixed at Forms authentication, required for every address, by
-environment variable, and the setting cannot be relaxed in their UIs.
-Tdarr's authentication is switched on the same way, with its internal node
-given the API key it then needs.
+environment variable. The setting cannot be relaxed in their UIs. Tdarr's
+authentication is switched on the same way, with its internal node given the
+API key it then needs.
 
 With Forms required and no account, an \*arr's page admits no one, so
 `downloads.sh` gives Prowlarr and each \*arr the login `ARR_USER` before
@@ -148,25 +148,24 @@ requires a second factor on every login.
   first signs in, and after saving an account. A television or phone app
   signs in by Quick Connect: it shows a code, which its owner approves from
   a browser session Authentik opened.
-- **One local administrator stays.** The account made in Jellyfin's first-run
-  wizard keeps its password, for the day Authentik is down: devices already
-  signed in keep playing, but no new sign-in works until it is back. Make no
-  other local accounts: someone new joins through the gateway's
-  `make invite`, as an Authentik account that enrols a second factor first.
-  `make smoke` fails a second local account, one that is not an
-  administrator, and one without a password. Janitorr's, named in
+- **One local administrator stays.** The account made in Jellyfin's
+  first-run wizard keeps its password, for the day Authentik is down:
+  devices already signed in keep playing, but no new sign-in works until it
+  is back. Make no other local accounts: someone new joins through the
+  gateway's `make invite`, as an Authentik account that enrols a second
+  factor first. `make smoke` fails a second local account, one that is not
+  an administrator and one without a password. Janitorr's, named in
   `JANITORR_JELLYFIN_USER`, may be the second. Add no other provider on the
   plugin's page either: it would sign people in without Authentik, and
-  `make smoke` fails it.
-  Never name a local account `sso-` anything: single sign-on would sign the
-  Authentik user of that name in as it, and `make smoke` fails one. Nor link
-  the administrator to Authentik on the plugin's `/SSOViews/linking` page.
-  Its next sign-in through Authentik marks it as the plugin's, so Jellyfin
-  refuses its password, and sets its administrator right from that
-  Authentik identity's groups, as at every sign-in, so it is no longer an
-  administrator unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. The
-  API key gives both back (docs/05-operations.md, "Restoring the local
-  administrator").
+  `make smoke` fails it. Never name a local account `sso-` anything: single
+  sign-on would sign the Authentik user of that name in as it, and
+  `make smoke` fails one. Nor link the administrator to Authentik on the
+  plugin's `/SSOViews/linking` page. Its next sign-in through Authentik
+  marks it as the plugin's, so Jellyfin refuses its password, and sets its
+  administrator right from that Authentik identity's groups, as at every
+  sign-in, so it is no longer an administrator unless the identity is in
+  `JELLYFIN_SSO_ADMIN_GROUP`. The API key gives both back
+  (docs/05-operations.md, "Restoring the local administrator").
 - **Jellyfin talks to Authentik directly.** The browser only carries the
   redirect. The code is exchanged server to server. Jellyfin's fixed
   `172.30.1.96` may therefore reach the Pi's 443, and no other container on

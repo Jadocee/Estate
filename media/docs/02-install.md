@@ -223,23 +223,24 @@ Authentik session first and then for the app's own login.
    Profilarr syncs. It then turns Seerr's local sign-in off, so the household
    signs in with Jellyfin by Quick Connect and every account still comes from
    Authentik.
-7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET` into
-   `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as `homarr`) and
-   add `homarr` to `COMPOSE_PROFILES`, then run `make reload`. The `env` step
-   makes `HOMARR_SECRET_ENCRYPTION_KEY`. The `firewall` step loads Homarr's
-   exception, the Pi's 443 for Authentik, and waits for `keep`. The `stack`
-   step makes Homarr's only local account, `homarr-converge`, and its key,
-   `HOMARR_API_KEY`, on a one-off that publishes nothing, before Homarr serves
-   anyone from its database. The `dashboard` step declares the rest. On the
-   Pi, add `homarr` to the gateway's `MEDIA_PROFILES` and run `make reload`
-   there, so Uptime Kuma watches it. Then open `https://mediahub.${DOMAIN}`
-   from any LAN device or WireGuard peer. Authentik asks for the password and
-   the second factor, and Homarr opens on the media board for `jellyfin-users`
-   and on the admin board for `gateway-admins`. Authentik refuses anyone in
-   neither group. Each board opens under the household's banner, the image
-   beside the declaration that `header:` names. Nothing is set in Homarr's own
-   UI: edit `config/static/homarr/dashboard.yaml`, or `custom.css` beside it
-   for the look, then run `make dashboard` (docs/03-services.md, Homarr). Its
+7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET`
+   into `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as
+   `homarr`) and add `homarr` to `COMPOSE_PROFILES`, then run `make reload`.
+   The `env` step makes `HOMARR_SECRET_ENCRYPTION_KEY`. The `firewall` step
+   loads Homarr's exception (the Pi's 443 for Authentik) and waits for
+   `keep`. The `stack` step makes Homarr's only local account,
+   `homarr-converge`, and its key, `HOMARR_API_KEY`, on a one-off that
+   publishes nothing, before Homarr serves anyone from its database. The
+   `dashboard` step declares the rest. On the Pi, add `homarr` to the
+   gateway's `MEDIA_PROFILES` and run `make reload` there, so Uptime Kuma
+   watches it. Then open `https://mediahub.${DOMAIN}` from any LAN device or
+   WireGuard peer. Authentik asks for the password and the second factor,
+   and Homarr opens on the media board for `jellyfin-users` and on the admin
+   board for `gateway-admins`. Authentik refuses anyone in neither group.
+   Each board opens under the household's banner, the image beside the
+   declaration that `header:` names. Nothing is set in Homarr's own UI: edit
+   `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
+   look, then run `make dashboard` (docs/03-services.md, Homarr). Its
    `costs:` ship as `null`, so the media board's cost summary shows dashes
    until the household's figures are in. Jellyfin's, Seerr's, Jellystat's,
    autobrr's and Bazarr's widgets wait for their keys, which each app makes
@@ -276,14 +277,15 @@ Authentik session first and then for the app's own login.
     Pi, `qui` in the gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
 11. **The rest**, if enabled: set up Jellystat at `https://stats.${DOMAIN}`
     with Jellyfin at `http://jellyfin:8096`. autobrr and Dispatcharr each
-    answer at their route with a login of their own, and Profilarr signs in as
-    `ARR_USER`. docs/03-services.md lists every address one app is given for
-    another, always a name and never `VM_MEDIA_HOST`, whose ports the VM's
-    firewall keeps from every container. Once autobrr's account exists, make a
-    key in its Settings, API keys, with `filters:read`, `indexers:read` and
-    `feeds:read` and no more. Put it in `AUTOBRR_API_KEY` and run
-    `make seeding`: from then on the check fails without it, since it reads
-    each action's seeding limits (docs/03-services.md, seeding).
+    answer at their route with a login of their own, and Profilarr signs in
+    as `ARR_USER`. docs/03-services.md lists every address one app is given
+    for another, always a name and never `VM_MEDIA_HOST`, whose ports the
+    VM's firewall keeps from every container. Once autobrr's account exists,
+    make a key in its **Settings > API keys** with `filters:read`,
+    `indexers:read` and `feeds:read` and no more. Put it in
+    `AUTOBRR_API_KEY` and run `make seeding`: from then on the check fails
+    without it, since it reads each action's seeding limits
+    (docs/03-services.md, seeding).
 12. **Janitorr**, only once the tokens it needs exist: `JELLYFIN_API_KEY`, and
     `SEERR_API_KEY` and `JELLYSTAT_API_KEY` with those profiles on. Put a
     local Jellyfin account for it, a program's and the one other local

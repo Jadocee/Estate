@@ -188,33 +188,36 @@ make check-tags   # report pins that have moved upstream
 
 ```
 compose.yaml              includes stacks/*.yaml
-compose.gpu-intel.yaml    /dev/dri for Jellyfin, Tdarr, Dispatcharr
+compose.gpu-intel.yaml    /dev/dri for Jellyfin, Tdarr and Dispatcharr
 compose.gpu-nvidia.yaml   the NVIDIA Container Toolkit equivalent
 stacks/
   vpn.yaml                gluetun and the download side in its namespace
   library.yaml            Jellyfin
   requests.yaml           Seerr
-  automation.yaml         config-render, Unpackerr, Decluttarr, soularr, Profilarr, qui, Janitorr, Tdarr
+  automation.yaml         config-render, Unpackerr, Decluttarr, soularr, Profilarr, qui, Janitorr and Tdarr
   stats.yaml              Jellystat and its Postgres
   dashboard.yaml          Homarr
   logs.yaml               Dozzle's agent and its socket proxy
 config/
   static/downloads/       the download side's wiring, which scripts/downloads.sh converges
-  static/gluetun/         control-server roles, post-rules, port-forward hook
+  static/gluetun/         control-server roles, post-rules and the port-forward hook
   static/homarr/          the dashboard scripts/homarr.sh converges Homarr on
   static/prowlarr/        the Internet Archive definition with quality words
   static/qui/             qui's configuration file, read-only
   static/socket-proxy/    what Dozzle's agent may ask of Podman
   templates/              rendered by scripts/render.sh from .env
-images/                   the images built here: Bazarr, Dispatcharr, FlareSolverr, Homarr, Tdarr
+images/                   the images built here: Bazarr, Dispatcharr, FlareSolverr, Homarr and Tdarr
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
-  01-proxmox.md           the VM: disks, storage, GPU passthrough, backups
+  01-proxmox.md           the VM: disks, storage, GPU passthrough and backups
   02-install.md           installing, and each app's first run
   03-services.md          every service, and how they reach each other
-  04-security.md          the layers, what each stops, how to prove it
-  05-operations.md        updates, backups, recovery, failure modes, migration
-AGENTS.md                 decisions and invariants: read before changing anything
+  04-security.md          the layers, what each stops and how to prove it
+  05-operations.md        updates, backups, recovery, failure modes and migration
+  decisions.md            each decision in force, why it stands and what a naive change would break
+  gaps.md                 the gaps still open
+  records.md              the latest run of each part no automated check repeats
+AGENTS.md                 the briefing: what the VM is and what must hold
 ```
 
 ## Relationship to the gateway

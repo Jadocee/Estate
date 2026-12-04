@@ -48,7 +48,7 @@ result (docs/records.md). No calendar timer was left to fire at its time.
 ### 8. `nftables.service` has not loaded the firewall at a boot
 
 The whole install changed a Debian 13 test host itself: its account,
-Podman's settings, the firewall applied and kept, and the units (item 41).
+Podman's settings, the firewall (applied and kept) and the units (item 41).
 `nftables.service` has not loaded the file at a boot. Proxmox's firewall is
 item 12.
 

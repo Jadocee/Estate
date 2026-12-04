@@ -3,7 +3,7 @@
 One repository for the machines that serve the household:
 
 - a Raspberry Pi 4 at the boundary
-- three VMs on one Proxmox host, for media, apps and personal records, and a
+- three VMs on one Proxmox host (for media, apps and personal records) and a
   fourth VM for Renovate alone
 - if wanted, a Pi Zero 2 W that stands by for the Pi's DNS
 
@@ -99,6 +99,6 @@ person to read and merge ([renovate/](renovate/)).
 | [docs/podman.md](docs/podman.md) | how the stacks run under Podman, and moving a host from Docker |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI, pulled by the hosts that have their files |
 | [docs/sandbox.md](docs/sandbox.md) | each host as a box of Debian 13 under systemd, to install into, snapshot, break and restore |
-| [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it, and how to rotate it |
+| [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it and how to rotate it |
 | [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, and what would retire it |
 | [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving a host from its old repository's checkout to `/opt/selfhost` |

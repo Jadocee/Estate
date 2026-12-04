@@ -223,15 +223,16 @@ neither of you (Privacy, below).
 
    Run it again whenever you change one of the values above or the
    categories list. `make household-check` says whether everything above
-   still holds, and changes nothing. With `HOUSEHOLD_MIRROR=true`, `make
-   smoke` runs it daily and fails on what it reports. A rule the job made
-   and someone changed is put back, keeping its ID, as long as it is still
-   recognisably S, G or T. A rule that makes whole transactions transfers
-   with `IOU <partner>` and is not T as the model has it (T with a condition
-   deleted, its stage moved or an action added) is named by its ID instead:
-   beside a T, as a note, and with none, as a failure, the job making no
-   second T beside it, since the two would both take every settlement.
-   Delete it in Actual if it was T, then `make household`.
+   still holds, and changes nothing. With `HOUSEHOLD_MIRROR=true`,
+   `make smoke` runs it daily and fails on what it reports. A rule the job
+   made and someone changed is put back, keeping its ID, as long as it is
+   still recognisably S, G or T. A rule that makes whole transactions
+   transfers with `IOU <partner>` and is not T as the model has it (T with a
+   condition deleted, its stage moved or an action added) is named by its ID
+   instead. Beside a T it is named as a note. With no T it is named as a
+   failure, and the job makes no second T beside it, since the two would
+   both take every settlement. Delete it in Actual if it was T, then
+   `make household`.
 5. **The cut-over.** Set `HOUSEHOLD_SINCE` to the day you start. The check
    adds both IOU accounts whole, so anything already in them must agree
    between the two: accounts `make household` made start at 0. The first run
@@ -298,8 +299,8 @@ it by name and moves its copies' import IDs over at the next run, tested.
   hand is put back at the next run, and one deleted comes back. A copy whose
   category your budget lacks arrives uncategorised. The category you give it
   then stays.
-- **Edit a split in Actual's interface**, never by script (P4). If you change
-  a purchase's amount after the split appeared, fix both lines, with
+- **Edit a split in Actual's interface**, never by script (P4). If you
+  change a purchase's amount after the split appeared, fix both lines with
   **Distribute**, or delete it and enter it again (P3). The mirror follows
   the edited lines, tested.
 - The mirror adds the merchants it copies to the other budget's payees.
@@ -472,13 +473,13 @@ Going back a release is the same steps with the older version, and one more.
 Each release may add a migration to the budgets' own databases, and an older
 API refuses a copy a newer one has migrated: after 26.10.0, the 26.9.0 API
 failed with `out-of-sync-migrations` on the job's copy and opened the same
-budget from a fresh directory (run on 2026-10-10). So
+budget from a fresh directory (run on 2026-10-10). So run
 `sudo systemctl stop personal-household.timer`, remove
-`CONFIG_ROOT/household/budgets`, which no backup holds, and start the timer
-again: the next run downloads both budgets by name. A browser keeps a copy
-of its own, which may need the same, closed and opened again from the server
-(not run). The server's own data, `CONFIG_ROOT/actual`, went back to 26.9.0
-as it was.
+`CONFIG_ROOT/household/budgets` (which no backup holds) and start the timer
+again. The next run downloads both budgets by name. A browser keeps a copy
+of its own, which may need the same: close it and open it again from the
+server (not run). The server's own data, `CONFIG_ROOT/actual`, went back to
+26.9.0 as it was.
 
 Going back past 26.12.0 needs one more. Its two migrations of the server's
 own database, the first since 26.4.0, add three tables for its API keys, and
@@ -542,17 +543,17 @@ no such API. docs/plans/bank-feeds.md weighs open banking for them.
 
 **Two containers, by what each holds.** `up-fetch` runs on
 `personal_direct`, which reaches the internet and nothing at home, Actual
-included. It holds each fed partner's Up token and nothing of Actual's, and
+included. It holds each fed partner's Up token and nothing of Actual's. It
 asks `api.up.com.au`, with GET requests alone, for the accounts that partner
-names: their settled transactions from the last 30 days, once a day the last
-90, never before the partner's cut-over date, and every hold, for the
-balance check below. It writes one file per partner to
+names. It fetches their settled transactions from the last 30 days (once a
+day the last 90, never before the partner's cut-over date) and every hold,
+for the balance check below. It writes one file per partner to
 `CONFIG_ROOT/household/feeds/<A|B>`, mode 0600, and mounts nothing else.
 Then the job, on `personal_apps`, with Actual's token and no Up token,
 imports what the files hold into each partner's budget and deletes them.
-`scripts/household.sh` runs the two in that order, for `make feeds`, and for
-every mirror run while `HOUSEHOLD_UP=true`: the mirror then splits and copies
-what the feed brought, in the same run.
+`scripts/household.sh` runs the two in that order for `make feeds` and for
+every mirror run while `HOUSEHOLD_UP=true`. The mirror then splits and
+copies what the feed brought, in the same run.
 
 **What lands in your budget.** A row per settled Up transaction, imported as
 a statement's would be, so your own rules and rules S, G and T run on it:

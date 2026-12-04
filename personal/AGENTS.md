@@ -176,7 +176,7 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     `restart: "no"`, no ports. The job on internal networks alone, the
     fetch on `personal_direct` alone (invariant 18). `validate.sh` checks
     all four.
-12. **`.env` is never committed, never archived in plaintext**, and holds
+12. **`.env` is never committed and never archived in plaintext**, and holds
     plain `KEY=value` lines only. `load_env` parses it literally, never by
     sourcing it. Every archive carries it encrypted to
     `BACKUP_AGE_RECIPIENT`, which `validate.sh` requires. `backup.sh` fails
@@ -205,30 +205,30 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     complement of table inet personal's private set. `smoke.sh` fails while
     the host does not enforce it.
 16. **Both tables keep their model, which `validate.sh` walks** from the
-    rendered templates as nft lists them in a scratch namespace, where each
-    is the only table its file makes (invariant 13), every chain on a hook
-    seeing each new connection, as the kernel evaluates them. table inet
-    personal: the input chain drops by policy and accepts nothing but
-    replies, loopback, the listed ICMP, DHCP's answer, SSH on `LAN_IF` from
-    `@ssh_from`, which holds the Pi and `ADMIN_SUBNET` alone, and the Pi to
-    the published ports. Nothing is routed. The output chain holds the
-    account's UID to DNS through `@resolvers`, which is `DNS_SERVERS`, the
-    Pi's 443 and the internet, and nothing else at home. table inet
-    personal_netns: `personal_direct` to `DNS_SERVERS` and the internet, and
-    the Pi's 443 from the Authentik clients' addresses alone,
-    `personal_ingress` to its three exceptions alone, the internal networks
-    nothing out, no neighbour on an outward network, nothing across
-    networks, and an undeclared bridge, Podman's `podman0` among them,
-    nothing. Invariant 5 holds each exception's source. `firewall.sh
-    --check` compares the loaded tables with whatever the templates say and
-    `smoke.sh` cannot see the LAN's side from the VM, so without this an
-    edit that let the LAN or SSH in would pass every check here and meet
-    Proxmox's firewall alone.
+    rendered templates as nft lists them in a scratch namespace. There each
+    is the only table its file makes (invariant 13), and every chain on a
+    hook sees each new connection, as the kernel evaluates them. In table
+    inet personal, the input chain drops by policy. It accepts nothing but
+    replies, loopback, the listed ICMP, DHCP's answer, the Pi to the
+    published ports and SSH on `LAN_IF` from `@ssh_from`, which holds the Pi
+    and `ADMIN_SUBNET` alone. Nothing is routed. The output chain holds the
+    account's UID to the Pi's 443, the internet and DNS through `@resolvers`
+    (`DNS_SERVERS`), and nothing else at home. In table inet personal_netns,
+    `personal_direct` reaches `DNS_SERVERS` and the internet, and the Pi's
+    443 from the Authentik clients' addresses alone. `personal_ingress`
+    reaches its three exceptions alone, and the internal networks reach
+    nothing out. Nothing reaches a neighbour on an outward network or
+    crosses networks, and an undeclared bridge (Podman's `podman0` among
+    them) passes nothing. Invariant 5 holds each exception's source.
+    `firewall.sh --check` compares the loaded tables with whatever the
+    templates say and `smoke.sh` cannot see the LAN's side from the VM, so
+    without this an edit that let the LAN or SSH in would pass every check
+    here and meet Proxmox's firewall alone.
 17. **The household job changes no transaction but its own, and writes them
     only through the awaited `transactions-batch-update`.** Beside the model
     `make household` converges (the IOU account, the `Shared` group and
     rules S, G and T, the accounts `.env` names, made empty, the `Joint`
-    category and the joint budget's `Contributions`, and a budget a partner
+    category, the joint budget's `Contributions` and a budget a partner
     lacks, made and handed to them), it adds, changes and deletes, in an IOU
     account, only rows whose import ID starts `mirror:`, dated on or after
     `HOUSEHOLD_SINCE`. In the budget a share comes from, it writes only the
@@ -236,17 +236,17 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
     would have made of a whole purchase they never saw: on an account
     `HOUSEHOLD_<X>_ACCOUNTS` lists, dated on or after `HOUSEHOLD_SINCE`, in
     a `Shared` category without `#theirs` or tagged `#theirs`. Never a
-    split, a split's line, a transfer, a starting balance, a zero amount, or
+    split, a split's line, a transfer, a starting balance, a zero amount or
     a row in the IOU account. Never the API's `updateTransaction` on a
     split, which lost a line's transfer until 26.11.0
     (actualbudget/actual#9104). Up's feed imports into the accounts
     `HOUSEHOLD_<X>_UP_ACCOUNTS` maps, and the joint budget's, through
-    Actual's own import, which gives a row typed by hand, or a transfer's
-    far side, the matching transaction's ID, and stamps those accounts'
-    split lines (invariant 18), with a starting balance only in an account
-    that holds nothing yet. The harness in `tools/household/test` holds each
-    against actual-server 26.12.0, the rows it must leave alone among them
-    (section 5).
+    Actual's own import. That import gives a row typed by hand, or a
+    transfer's far side, the matching transaction's ID. It also stamps those
+    accounts' split lines (invariant 18), with a starting balance only in an
+    account that holds nothing yet. The harness in `tools/household/test`
+    holds each against actual-server 26.12.0, the rows it must leave alone
+    among them (section 5).
 18. **Up's feed is split by what each half holds, and `validate.sh` holds
     the split.** `up-fetch` is the household job's own image, never
     pulled, with `node /app/src/up-fetch.js` as its entrypoint, on
@@ -379,12 +379,12 @@ same commit.
   included, no semicolon and no section sign, with "section N" spelled
   out.
   Docs refer to docs as plain paths, `docs/01-proxmox.md, section 6`.
-- **Pins** are exact releases. `make check-tags` reports drift, including
-  across tag shapes, and the household lockstep. Holds live in `HELD` in
+- **Pins** are exact releases. `make check-tags` reports drift (across tag
+  shapes too) and the household lockstep. Holds live in `HELD` in
   `check-tags.sh`, within a release line, beside the pin and in section 5.
-  `validate.sh` refuses a tag that names less than a whole release, three
-  version parts or Postgres's two, an image without `docker.io/` or
-  `ghcr.io/`, and a household job built `FROM` anything less.
+  `validate.sh` refuses a tag that names less than a whole release (three
+  version parts, or Postgres's two). It also refuses an image without
+  `docker.io/` or `ghcr.io/` and a household job built `FROM` anything less.
 - **Option names** are verified against the pinned release's source, not
   memory. Each section of docs/decisions.md names the file or the run it
   came from.

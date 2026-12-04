@@ -1,8 +1,8 @@
 # 5. Decisions already made: do not silently revert
 
-Each section is a decision in force on the standby: what it is, why it
-stands, and what a naive change would break. The estate's own decisions are
-in [../../docs/decisions.md](../../docs/decisions.md), and the gateway's in
+Each section is a decision in force on the standby: what it is, why it stands
+and what a naive change would break. The estate's own decisions are in
+[../../docs/decisions.md](../../docs/decisions.md), and the gateway's in
 [its docs/decisions.md](../../gateway/docs/decisions.md).
 
 A change to behaviour a section describes updates that section in the same
@@ -15,18 +15,18 @@ records is in docs/records.md.
 
 ### Firewall before the stack, the reverse of the gateway's order (2026-09-26)
 
-`table inet standby` is loaded before AdGuard first listens, and the
-`adguard` step completes AdGuard's setup wizard straight after the stack
-starts. Every way of starting the stack checks the table first: `setup.sh`'s
-`stack` step, through `sudo`, and the Makefile's `FIREWALL_GUARD` on `up`,
+`table inet standby` is loaded before AdGuard first listens, and the `adguard`
+step completes AdGuard's setup wizard straight after the stack starts. Every way
+of starting the stack checks the table first. `setup.sh`'s `stack` step checks
+it through `sudo`, and the Makefile's `FIREWALL_GUARD` checks it on `up`,
 `restart` and `update`. `FORCE=1` overrides the Makefile's guard.
 
 **Why.** AdGuard registers its install handlers only on its first run, and
-`/control/install/configure` carries no authentication
-(`internal/home/web.go:281-288`, `controlinstall.go:674-689`). Whoever posts
-first creates the administrator and chooses the upstream. The gateway never
-publishes AdGuard's admin API, but this host must, for the sync. The table
-forwards nothing to port 3000, and 3443 from `PI_LAN_IP` alone.
+`/control/install/configure` carries no authentication (`internal/home/web.go`
+and `controlinstall.go`). Whoever posts first creates the administrator and
+chooses the upstream. The gateway never publishes AdGuard's admin API, but this
+host must, for the sync. The table forwards nothing to port 3000, and 3443 from
+`PI_LAN_IP` alone.
 
 **Do not** restore the gateway's order "for consistency". It publishes an
 unauthenticated wizard on `STANDBY_LAN_IP:3000` to the whole LAN until the
@@ -57,12 +57,12 @@ exists. The gateway now automates its own wizard the same way.
 
 ### `down`, `restart` and `update` refuse while this host holds `DNS_VIP` (2026-09-26)
 
-**Why.** This host is then the LAN's only resolver, so stopping or
-recreating AdGuard is an outage for every DHCP client, at the one time the
-standby matters. The Makefile reads `DNS_VIP` from `.env` as written, never
-sourcing it, and refuses when it cannot tell: a value that is not a dotted
-quad, or that `ip` cannot look up. `FORCE=1` overrides. `restart` and
-`update` check the firewall first.
+**Why.** This host is then the LAN's only resolver, so stopping or recreating
+AdGuard is an outage for every DHCP client, at the one time the standby matters.
+The Makefile reads `DNS_VIP` from `.env` as written and never sources it. It
+refuses when it cannot tell, on a value that is not a dotted quad or that `ip`
+cannot look up. `FORCE=1` overrides. `restart` and `update` check the firewall
+first.
 
 **Do not** remove the guard. Routine work on the standby would take out the
 LAN's DNS while the Pi is down.
@@ -104,28 +104,28 @@ A dead standby is rebuilt with `setup.sh`, then the gateway's
 
 `../tools/reinstall.sh` removes what the install made and installs it again.
 
-**Why.** Everything the install made comes back from `.env` and the
-checkout: the stack's units and environment, the schedule, the networks and
-volumes, and AdGuard's own settings, which the Pi's sync pushes again. So all
-of it goes. What the checkout cannot make again, or makes again only at a
-cost, stays: `.env`, the keys beside the stack's environment, the
-certificate in `tls/`, which the Pi's sync trusts, the firewall, which keeps
-SSH reachable, the images and the packages. A run stopped part way is
+**Why.** Everything the install made comes back from `.env` and the checkout.
+That covers the stack's units and environment, the schedule, the networks, the
+volumes and AdGuard's own settings, which the Pi's sync pushes again. So all of
+it goes. What the checkout cannot make again, or makes again only at a cost,
+stays. That is `.env`, the keys beside the stack's environment, the images and
+the packages. It also keeps the certificate in `tls/`, which the Pi's sync
+trusts, and the firewall, which keeps SSH reachable. A run stopped part way is
 recorded, and the next goes on from there.
 
-**Do not** remove the images or the firewall, which is slow, and SSH could go
-with the firewall. Nor keep the stack's units or the schedule: a reinstall
-would install onto what it meant to replace.
+**Do not** remove the images or the firewall. Pulling the images again is slow,
+and SSH could go with the firewall. Nor keep the stack's units or the schedule:
+a reinstall would install onto what it meant to replace.
 
 ## AdGuard
 
 ### The healthcheck fetches `/login.html` (2026-09-26)
 
-**Why.** Once `adguard-setup.sh` has made the account, `/control/status`
-answers an unauthenticated request with 401. A healthcheck on it passes only
-before setup. The login page needs no login and answers 200 both before
-setup, through the redirect to the wizard, and after. The gateway's
-healthcheck fetches the same page.
+**Why.** Once `adguard-setup.sh` has made the account, `/control/status` answers
+an unauthenticated request with 401. A healthcheck on it passes only before
+setup. The login page needs no login and answers 200 both before setup (through
+the redirect to the wizard) and after. The gateway's healthcheck fetches the
+same page.
 
 **Do not** return to `/control/status`, or another authenticated path,
 "because it proves more". The container is unhealthy from the first setup
@@ -136,31 +136,31 @@ on, and every smoke test fails.
 `host-prep.sh` makes `sb_adguard_work` 0700, and `compose.yaml` mounts it
 `nocopy`, as on the gateway.
 
-**Why.** AdGuard checks its work directory at every start and warns unless it
-is 0700 (`internal/permcheck/security_unix.go`). It tightens the mode only
-while migrating a configuration file whose mode is not 0600
-(`migrate_unix.go:18-33`), and it writes its own at 0600, so it warned at
-every start. The engine copies the image's 0755 directory over an empty
-volume at its first mount unless `nocopy` is set. AdGuard runs as root, so
-the root-owned directory stays writable (docs/records.md).
+**Why.** AdGuard checks its work directory at every start and warns unless it is
+0700 (`internal/permcheck/security_unix.go`). It tightens the mode only while
+migrating a configuration file whose mode is not 0600 (`migrate_unix.go`), and
+it writes its own at 0600, so it warned at every start. The engine copies the
+image's 0755 directory over an empty volume at its first mount unless `nocopy`
+is set. AdGuard runs as root, so the root-owned directory stays writable
+(docs/records.md).
 
 **Do not** drop `nocopy`, which brings the warning back on every fresh
 volume, or the `chmod`, which brings it back on every volume. `make validate`
 fails either. Recreate a volume through `host-prep.sh`, never a bare
 `podman volume create`.
 
-### Lean blocklists, owned here, and a budget of 380,000 rules (2026-10-16)
+### Lean blocklists owned here, with a budget of 380,000 rules (2026-10-16)
 
-HaGeZi Pro mini, TIF mini and the DoH/VPN/Tor/Proxy Bypass list, with
-AdGuard's default `filter_1` disabled: 318,975 rules in the builds of
-2026-10-16. `smoke.sh` fails above 380,000 rules, allowlists included, and
-`validate.sh` above five lists.
+HaGeZi Pro mini, TIF mini and the DoH/VPN/Tor/Proxy Bypass list, with AdGuard's
+default `filter_1` disabled: 318,975 rules in the builds of 2026-10-16.
+`smoke.sh` fails above 380,000 rules (allowlists included), and `validate.sh`
+above five lists.
 
 **Why.**
 
 - AdGuard builds a new filter engine beside the old one at every list
   refresh and every filtering write, and frees the old one only after the
-  swap (`internal/filtering/filtering.go` L749-L778).
+  swap (`internal/filtering/filtering.go`).
 - AdGuardHome PR #8498 measured a 2.10 M-rule list at 273 MiB of steady heap
   and 854 MiB at a rebuild. Issue #8491 records such an update OOM-killing
   AdGuard on a 1 GB router. The Pi's full TIF, 2.29 M rules, needs "at least
@@ -195,7 +195,7 @@ These are estimates, not measurements on a Zero (§7, item 4).
   ordinary swings.
 - Enable `filter_1` again. It spends the headroom a concurrent rebuild needs.
 
-### `GOGC=20`, a hard memory limit, and keepalived kept from the OOM killer (2026-09-26)
+### `GOGC=20`, a hard memory limit and keepalived kept from the OOM killer (2026-09-26)
 
 `sb-adguardhome` has `GOGC=20` and `mem_limit` = `memswap_limit` = 300m.
 `host-prep.sh` turns the memory cgroup on in `cmdline.txt`, and keepalived
@@ -237,9 +237,9 @@ during a takeover.
 - `scripts/dns-clients.sh` derives `DNS_CLIENTS` from the two, for
   `firewall-setup.sh` and `validate.sh`. It is kept out of `lib.sh`, which is
   the gateway's byte for byte.
-- `make validate` refuses a range that is not private, is longer than /30,
-  or overlaps `LAN_SUBNET`, `ADMIN_SUBNET` or `sb_dns`. It holds every DNS
-  grant to exactly the LAN and the segment.
+- `make validate` refuses a range that is not private or is longer than /30. It
+  also refuses one that overlaps `LAN_SUBNET`, `ADMIN_SUBNET` or `sb_dns`. It
+  holds every DNS grant to exactly the LAN and the segment.
 - The router's rules keep the segment from `STANDBY_LAN_IP`, so it reaches
   this AdGuard at `DNS_VIP` alone.
 
@@ -263,11 +263,10 @@ publishing an admin port.
   here is the gateway host or a container on `gw_dns`: the sync,
   `gw-adguardhome` and `gw-unbound`. Never a VPN peer, Traefik or
   Authentik.
-- AdGuard counts failed logins per source address before checking
-  credentials, and blocks the address for 15 minutes after five
-  (`internal/home/authhttp.go:552-574`, `config.go:246-247`). Every peer is
-  masqueraded to `PI_LAN_IP`, so any one of them guessing would lock the sync
-  out.
+- AdGuard counts failed logins per source address before checking credentials,
+  and blocks the address for 15 minutes after five (`internal/home/authhttp.go`
+  and `config.go`). Every peer is masqueraded to `PI_LAN_IP`, so any one of them
+  guessing would lock the sync out.
 - No credential crosses the LAN in clear. The password is this host's own,
   never the gateway's.
 
@@ -278,9 +277,9 @@ could also reach the wizard before `adguard-setup.sh` does.
 
 **Do not:**
 
-- Open 3443 or 3000 to `ADMIN_SUBNET` or the LAN "to use the UI". It
-  publishes the login, and the lockout, to every device there, and invites
-  edits the next sync erases (invariant 8).
+- Open 3443 or 3000 to `ADMIN_SUBNET` or the LAN "to use the UI". It publishes
+  the login and its lockout to every device there, and invites edits the next
+  sync erases (invariant 8).
 - Admit 3000 from `PI_LAN_IP` again. A sync pointed at plain HTTP would send
   the password in clear. The gateway refuses an `http://` sync URL and drops
   what it would forward to 3000, but this rule is the one that still holds
@@ -291,11 +290,10 @@ could also reach the wizard before `adguard-setup.sh` does.
 ### A self-signed certificate made here, pinned on the gateway (2026-10-03)
 
 HTTPS on 3443, with an ECDSA P-256 key and a two-year certificate whose only
-subject alternative name is `IP:STANDBY_LAN_IP`, `CA:FALSE` and
-`serverAuth`. No forced redirect, no DNS-over-TLS, QUIC or DNSCrypt, and no
-`server_name`. The key exists only in AdGuard's configuration, in
-`sb_adguard_conf` at 0600. Only the certificate is written out, to
-`tls/adguard.crt`, for the Pi to pin.
+subject alternative name is `IP:STANDBY_LAN_IP`, `CA:FALSE` and `serverAuth`. No
+forced redirect and no `server_name`, and no DNS-over-TLS, QUIC or DNSCrypt. The
+key exists only in AdGuard's configuration, in `sb_adguard_conf` at 0600. Only
+the certificate is written out, to `tls/adguard.crt`, for the Pi to pin.
 
 **Why.**
 
@@ -306,17 +304,16 @@ subject alternative name is `IP:STANDBY_LAN_IP`, `CA:FALSE` and
   configuration when the pair does not load. So `adguard-setup.sh` checks
   `valid_cert`, `valid_key` and `valid_pair`, then makes a handshake that
   trusts the served certificate alone.
-- Turning HTTPS on, or moving its port, is sent twice, disabled first. A
-  single call bound the old port, 443, on 2 of 26 fresh installs while
-  reporting 3443, since AdGuard writes the new port only after its restart
-  has begun (`web.go` L485-L498, L835-L839, L898-L906, `config.go`
-  L690-L692). The staged pair bound 3443 on 26 of 26.
-- A run makes a new pair when there is none, when the certificate names
-  anything else, in its last 30 days, or with `RENEW=1`. Otherwise it puts
-  drifted settings back with the same certificate.
+- Turning HTTPS on, or moving its port, is sent twice, disabled first. A single
+  call bound the old port, 443, on 2 of 26 fresh installs while reporting 3443,
+  since AdGuard writes the new port only after its restart has begun (`web.go`
+  and `config.go`). The staged pair bound 3443 on 26 of 26.
+- A run makes a new pair when there is none or the certificate names anything
+  else. It also makes one in the certificate's last 30 days, and with `RENEW=1`.
+  Otherwise it puts drifted settings back with the same certificate.
 - Pinned, it is accepted by Python 3.11, by Python 3.13 with
-  `VERIFY_X509_STRICT`, and by Go 1.27. Another certificate for the same
-  address is refused by all three.
+  `VERIFY_X509_STRICT` and by Go 1.27. Another certificate for the same address
+  is refused by all three.
 - `force_https` stays off. AdGuard's authentication wraps the redirect, so a
   request with Basic authentication over HTTP is checked, and a failure
   counted, before it is redirected, after the password has crossed.
@@ -342,9 +339,9 @@ subject alternative name is `IP:STANDBY_LAN_IP`, `CA:FALSE` and
 
 ### The gateway's file, included, then resized (2026-09-26)
 
-`gateway.conf` is the gateway's `unbound.conf`, byte for byte, and the
-gateway's `validate.sh` compares the two. `unbound.conf` includes it, then
-sets `num-threads 1`, the four slab counts to 1, `msg-cache-size 8m`,
+`gateway.conf` is the gateway's `unbound.conf` byte for byte, and the gateway's
+`validate.sh` compares the two. `unbound.conf` includes it, then sets
+`num-threads 1`, the four slab counts to 1, `msg-cache-size 8m`,
 `rrset-cache-size 16m` and `so-rcvbuf 0`.
 
 **Why.** The gateway's two threads, four slabs and 32m and 64m caches are
@@ -367,8 +364,8 @@ cache-poisoning side channel 1.26.2 fixes (CVE-2026-109125).
 
 ### Unbound by address, `172.28.1.53`, in the gateway's subnet (2026-09-26)
 
-`sb_dns` is 172.28.1.0/24, the gateway's `gw_dns` subnet, and `sb-unbound`
-has the gateway's fixed address.
+`sb_dns` is 172.28.1.0/24 (the gateway's `gw_dns` subnet), and `sb-unbound` has
+the gateway's fixed address.
 
 **Why.** AdGuard resolves an upstream hostname through its bootstrap
 servers, never through a network's name service, which none has. The sync
@@ -384,9 +381,9 @@ contains it.
 
 ### Both services drop `NET_RAW` (2026-11-16)
 
-`validate.sh` fails either service without it, without
-`no-new-privileges`, privileged, or adding a capability that reaches the
-network or the host.
+`validate.sh` fails either service that keeps `NET_RAW` or lacks
+`no-new-privileges`. It also fails one that is privileged or adds a capability
+that reaches the network or the host.
 
 **Why.** `NET_RAW` crafts packets on every network a container shares, and
 AdGuard publishes on the LAN. Neither service opens a raw socket: AdGuard
@@ -433,29 +430,28 @@ moved the host, and a `podman` no package owns.
 
 ### Podman's settings in a file of their own (2026-11-27)
 
-`host-prep.sh` writes `/etc/containers/containers.conf.d/50-selfhost.conf`
-whole, at the gateway's values, and only when it differs.
+`host-prep.sh` writes `/etc/containers/containers.conf.d/50-selfhost.conf` whole
+at the gateway's values, and only when it differs.
 
 **Why.** Podman reads every file in `containers.conf.d` in order, so the
-estate's keys need no file of the operator's, and the operator's own
-settings sit in files nothing here writes. The keys are the gateway's: the
-containers' resolvers, `ping_group_range` and the unprivileged port floor
-inside each container, the journal for logs, and netavark's nftables driver.
-Written only when it differs, it restarts nothing on a run that changes
-nothing, which would take this host's DNS down. A file of the operator's read
-after it could undo a key, and nothing refuses one (the gateway's
-docs/gaps.md).
+estate's keys need no file of the operator's, and the operator's own settings
+sit in files nothing here writes. The keys are the gateway's: the containers'
+resolvers, `ping_group_range` and the unprivileged port floor inside each
+container, the journal for logs and netavark's nftables driver. Written only
+when it differs, it restarts nothing on a run that changes nothing, which would
+take this host's DNS down. A file of the operator's read after it could undo a
+key, and nothing refuses one (the gateway's docs/gaps.md).
 
-**Do not** write the estate's keys into a file the operator edits, which
-loses one side's settings at the next run. Nor rewrite the file on every
-run, which restarts AdGuard, and the standby's DNS, at every `up`.
+**Do not** write the estate's keys into a file the operator edits, which loses
+one side's settings at the next run. Nor rewrite the file on every run, which
+restarts AdGuard and the standby's DNS with it at every `up`.
 
 ### No `check-tags.sh` here (2026-09-26)
 
-**Why.** The pins are the gateway's (invariant 7). The gateway's
-`check-tags.sh` already reports registry drift for both images, arm64
-included, and its `validate.sh` compares both pins with this directory. Pins
-move here first, then on the Pi, while the Pi holds `DNS_VIP`.
+**Why.** The pins are the gateway's (invariant 7). The gateway's `check-tags.sh`
+already reports registry drift for both images (arm64 included), and its
+`validate.sh` compares both pins with this directory. Pins move here first, then
+on the Pi, while the Pi holds `DNS_VIP`.
 
 **Do not** add one. It invites moving the standby on its own. The gateway's
 parity check then fails, and its sync fails on `Versions do not match` every
@@ -463,7 +459,7 @@ parity check then fails, and its sync fails on `Versions do not match` every
 
 ## Failover
 
-### Weights, never FAULT, and `adguard` costs 90 here (2026-09-26)
+### Weights, never FAULT: `adguard` costs 90 here (2026-09-26)
 
 Every probe has a weight. The `adguard` probe costs this node 90, where it
 costs the Pi 120. The template has no `preempt_delay` or `nopreempt`.
@@ -495,14 +491,14 @@ from the Pi's.
 leave `LAN_IF` alone, and cloud-init's network configuration is off.
 
 **Why.** `DNS_VIP` is an address keepalived adds, foreign to every network
-manager. systemd-networkd 257 deletes foreign addresses whenever it
-configures a link, unless `KeepConfiguration=` keeps them, and `static` keeps
-permanent ones, which the VIP is (`src/network/networkd-address.c`,
-`link_drop_unmanaged_addresses`). NetworkManager deletes external addresses
-on a reapply and on `nmcli con up` and `con down`. cloud-init writes a
-NetworkManager profile at every boot. keepalived re-adds a stripped VIP, but
-through a flap with a DNS gap of about half a second. `firewall-setup.sh`
-makes all of it inside its 120-second auto-revert.
+manager. systemd-networkd 257 deletes foreign addresses whenever it configures a
+link, unless `KeepConfiguration=` keeps them. Its `static` value keeps permanent
+ones, which the VIP is (`src/network/networkd-address.c`,
+`link_drop_unmanaged_addresses`). NetworkManager deletes external addresses on a
+reapply and on `nmcli con up` and `con down`. cloud-init writes a NetworkManager
+profile at every boot. keepalived re-adds a stripped VIP, but through a flap
+with a DNS gap of about half a second. `firewall-setup.sh` makes all of it
+inside its 120-second auto-revert.
 
 **Do not** leave NetworkManager on `LAN_IF`, or drop `KeepConfiguration`.
 Every package upgrade that restarts networkd, and every `nmcli` touch on the
@@ -544,9 +540,9 @@ sync.
 
 ### NTP by address (2026-09-26)
 
-timesyncd's `FallbackNTP=` is `162.159.200.1 162.159.200.123 216.239.35.0
-216.239.35.4`, time.cloudflare.com and time.google.com as resolved on
-2026-09-26.
+timesyncd's `FallbackNTP=` is
+`162.159.200.1 162.159.200.123 216.239.35.0 216.239.35.4`, time.cloudflare.com
+and time.google.com as resolved on 2026-09-26.
 
 **Why.** The Zero has no real-time clock, and trixie no longer ships
 fake-hwclock. After a long power-off the clock is behind, Unbound's DNSSEC
@@ -586,17 +582,17 @@ other destination, reading the port as nft does.
 ### `standby-watch.timer`, not keepalived's notify scripts (2026-09-26)
 
 `standby-watch.sh` runs as root every five minutes and fails while this host
-holds `DNS_VIP`, could not take it, or cannot watch it. `alert.sh` holds the
-first failure and reports the second in a row, so a takeover is reported 5
-to 10 minutes after it starts, then hourly while it lasts.
+holds `DNS_VIP`, could not take it or cannot watch it. `alert.sh` holds the
+first failure and reports the second in a row, so a takeover is reported 5 to 10
+minutes after it starts, then hourly while it lasts.
 
 **Why.**
 
 - keepalived 2.3.3 forks a notify script, never waits for it, gives it no
-  timeout, and has the kernel signal it when keepalived exits
-  (`lib/notify.c:161-247`). It runs as `keepalived_script`, which cannot read
-  the mode 600 `.env` holding `ALERT_URL`. A notification from inside
-  keepalived is lost exactly when keepalived stops.
+  timeout and has the kernel signal it when keepalived exits (`lib/notify.c`).
+  It runs as `keepalived_script`, which cannot read the mode 600 `.env` holding
+  `ALERT_URL`. A notification from inside keepalived is lost exactly when
+  keepalived stops.
 - Holding `DNS_VIP`, the watch says why. With the Pi's AdGuard silent, the Pi
   is down, unhealthy or handed over. It names "split-brain CONFIRMED" only
   when `arping -D` sees another host answer for `DNS_VIP`. It names the Pi's
@@ -608,8 +604,8 @@ to 10 minutes after it starts, then hourly while it lasts.
 
 **Do not:**
 
-- Move the alert into `notify_master`. It pages on every Pi maintenance,
-  loses the alert whenever keepalived stops, and cannot read `ALERT_URL`.
+- Move the alert into `notify_master`. It pages on every Pi maintenance, loses
+  the alert whenever keepalived stops and cannot read `ALERT_URL`.
 - Alert on the first failure, which pages on every Pi restart. A longer timer
   lengthens a real outage's silence.
 - Call every hold while the Pi answers a split-brain. That sends the operator
@@ -617,10 +613,9 @@ to 10 minutes after it starts, then hourly while it lasts.
 
 ### Split-brain is confirmed by iputils' `arping` alone (2026-11-30)
 
-`failover-setup.sh` installs it. Only a second ARP reply for `DNS_VIP`
-proves two holders. Without it, the watch says split-brain is not confirmed,
-and `make failover-status` on the Pi, or `ip addr` on both, tells them
-apart.
+`failover-setup.sh` installs it. Only a second ARP reply for `DNS_VIP` proves
+two holders. Without it, the watch says split-brain is not confirmed.
+`make failover-status` on the Pi or `ip addr` on both then tells them apart.
 
 **Do not** read another `arping`'s output as iputils'. It misreads the
 replies.
@@ -635,11 +630,10 @@ heartbeat decision, made for both hosts.
 anything, so this host off, a power cut and a WAN outage were silence. A
 check outside the house turns that silence into a page.
 
-- `heartbeat.sh` pings only while this host could take DNS over: AdGuard
-  answers keepalived's rewrite probe, Unbound answers `alive.gw-health`
-  behind it, and keepalived is active. Otherwise the reasons go to `/fail`,
-  after one run held at `/log`, so a sync that rebuilds the filters pages
-  nobody.
+- `heartbeat.sh` pings only while this host could take DNS over: AdGuard answers
+  keepalived's rewrite probe, Unbound answers `alive.gw-health` behind it and
+  keepalived is active. Otherwise the reasons go to `/fail`, after one run held
+  at `/log`, so a sync that rebuilds the filters pages nobody.
 - The unit fails only when the check could not be told, and `alert.sh`
   reports the second miss.
 - It runs at a minute past every fifth, clear of the watch and of the

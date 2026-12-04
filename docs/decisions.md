@@ -1,8 +1,8 @@
 # Decisions across the estate
 
-Each section is a decision in force for every host: what it is, why it
-stands, and what a naive change would break. Each directory's own decisions
-are in its `docs/decisions.md`.
+Each section is a decision in force for every host: what it is, why it stands
+and what a naive change would break. Each directory's own decisions are in its
+`docs/decisions.md`.
 
 A change to behaviour a section describes updates that section in the same
 commit. A decision that is reversed is replaced, with the reason, so the page
@@ -267,7 +267,7 @@ container is a systemd unit that Quadlet makes from the directory's
   where the firewall cannot tell them apart.
 - Install Podman from another repository than Debian's. The floors and the
   security updates would no longer cover it.
-- Leave a newer Podman, or a helper of its, under `/usr/local`, or point a
+- Leave a newer Podman (or a helper of its) under `/usr/local`, or point a
   `containers.conf` at one. Podman looks there for netavark and aardvark-dns
   first, and `make smoke` fails the host.
 
@@ -334,8 +334,8 @@ The baseline's SSH policy:
 - AES-GCM alone.
 - The Ed25519 host key, and an RSA one of 3072 bits or more where a host
   already has it.
-- Local forwarding alone. Three tries, 30 seconds to log in, and each login's
-  key in the journal.
+- Local forwarding alone. Three tries, 30 seconds to log in and each login's key
+  in the journal.
 
 A host with no SSH server gets Debian's, with the policy written before the
 package is unpacked. With no key in place, on a terminal, the step asks for
@@ -529,7 +529,7 @@ fallback. Placement is argued in renovate/docs/decisions.md.
   tags at their upstream release and `docs/facts.md` current. The hosted
   app's sandbox would not.
 - Its rules are the estate's: three days' age, the holds each `check-tags.sh`
-  keeps, shared pins moved in one request, and digests refreshed weekly.
+  keeps, shared pins moved in one request and digests refreshed weekly.
 - Its one secret, `RENOVATE_TOKEN`, pushes to the branch every host deploys.
   It lives in the `.env` of a VM that runs nothing else, handed to the
   container for one run.

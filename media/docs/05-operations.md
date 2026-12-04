@@ -159,25 +159,25 @@ docs/01-proxmox.md section 4 covers rebuilding the VM from the archive.
 
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
 archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
-Debian 13 holds in memory), verifies every checksum, runs `integrity_check` on
-every database, and has `pg_restore` read every dump to its end. It touches
-nothing live, which is why it can run unattended. Both refuse a corrupted
-database and a tampered archive. That was tested.
+Debian 13 holds in memory), verifies every checksum, runs `integrity_check`
+on every database and has `pg_restore` read every dump to its end. It
+touches nothing live, which is why it can run unattended. Both refuse a
+corrupted database and a tampered archive. That was tested.
 
 `media-backup-push.timer`, installed only with `BACKUP_OFFBOX_REMOTE` and
 `BACKUP_AGE_RECIPIENT` both set, runs `scripts/backup-push.sh` nightly at
 about 04:15: each archive since the last it pushed, encrypted to the
 recipient, copied with `rclone copyto` and its size checked on the remote,
-then a `.pushed` marker beside it, which the prune removes with its
-archive. It refuses to send anything in the clear, and fails when its key
-can delete. docs/01-proxmox.md section 4 says which key to give it and how
-to fetch a copy back. `media-offbox-verify.timer`, installed with it,
-reads the newest copy back on the 1st and the 15th of the month at about
-11:20 and fails unless every byte is what left (`make backup-verify` runs
-it now): an object expired, replaced or truncated, or a key that can no
-longer read, shows then and not on the day it is needed. `make smoke`
-fails when the newest archive is more than 27 hours old, and, with a
-remote set, when the newest copied off the VM is more than 28.
+then a `.pushed` marker beside it, which the prune removes with its archive.
+It refuses to send anything in the clear, and fails when its key can delete.
+docs/01-proxmox.md section 4 says which key to give it and how to fetch a
+copy back. `media-offbox-verify.timer`, installed with it, reads the newest
+copy back on the 1st and the 15th of the month at about 11:20 and fails
+unless every byte is what left (`make backup-verify` runs it now). So an
+expired, replaced or truncated object shows then and not on the day it is
+needed, as does a key that can no longer read. `make smoke` fails when the
+newest archive is more than 27 hours old, and, with a remote set, when the
+newest copied off the VM is more than 28.
 
 A backup, a drill and a restore take one lock,
 `/run/selfhost-media/backup.lock`, so that only one runs at a time. A backup
@@ -264,16 +264,16 @@ profile out of `COMPOSE_PROFILES`, stays stopped. A container no unit runs,
 one started by hand into gluetun's namespace, has nothing to restart it:
 heal leaves it and rejoins the rest, then fails naming it.
 
-`media-health.timer` runs `../tools/host-health.sh` every five minutes: each
-filesystem's space and inodes past `HEALTH_DISK_PCT`, which may give a mount
-its own figure, the memory available under `HEALTH_MEM_PCT` of the total and
-any container's tasks past `HEALTH_PIDS_PCT` of its PID limit, 85, 10 and 75
-unless `.env` says otherwise. Its first failure is held, since a library
-scan, an import or a transcode can cross a threshold for a moment. The
-second in a row is reported, naming what it crossed in sizes and per cents,
-and then a reminder hourly while it lasts. A success clears the count.
-`make smoke` reads the same figures, and fails while the timer is not
-running.
+`media-health.timer` runs `../tools/host-health.sh` every five minutes. It
+checks each filesystem's space and inodes against `HEALTH_DISK_PCT`, which
+may give a mount its own figure, and the memory available against
+`HEALTH_MEM_PCT` of the total. It also checks any container's tasks against
+`HEALTH_PIDS_PCT` of its PID limit. The figures are 85, 10 and 75 unless
+`.env` says otherwise. Its first failure is held, since a library scan, an
+import or a transcode can cross a threshold for a moment. The second in a
+row is reported, naming what it crossed in sizes and per cents, and then a
+reminder hourly while it lasts. A success clears the count. `make smoke`
+reads the same figures, and fails while the timer is not running.
 
 ## Alerts
 
@@ -317,7 +317,7 @@ stacks hang in their start.
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
-| An app given another at `VM_MEDIA_HOST` and its port times out, as Profilarr's Sonarr might | The VM's firewall drops a container's connection to a published port, which would otherwise reach the app round Authentik: give it the other's name, `http://sonarr:8989` and so on, or `localhost` inside gluetun's namespace (docs/03-services.md). `sudo nft list chain inet media forward` shows the count of "no container reaches a published port" rising |
+| An app given another at `VM_MEDIA_HOST` and its port times out, as Profilarr's Sonarr might | The VM's firewall drops a container's connection to a published port, which would otherwise reach the app round Authentik: give it the other's name (`http://sonarr:8989` and so on), or `localhost` inside gluetun's namespace (docs/03-services.md). `sudo nft list chain inet media forward` shows the count of "no container reaches a published port" rising |
 | `make smoke` says a container opened ports published at `VM_MEDIA_HOST` | That drop is not in force: `make firewall-check`, then `make firewall` |
 | An ad hoc `sudo podman run` reaches the internet but nothing at home, nor any container | `podman0`, the bridge of Podman's own network, is held to the internet and `DNS_SERVERS` by design. Run the container on the stack's network it means to test instead, `--network media_apps` say |
 | `make smoke` says `PI_LAN_IP`:80 answered this VM | Proxmox's firewall around the VM is not in force: the datacenter's firewall is off, `/etc/pve/firewall/<vmid>.fw` is missing or lacks `enable: 1` (as an empty one does) or the VM's network device has Firewall unticked, or ticked but pending until the VM is shut down and started from Proxmox (docs/01-proxmox.md, section 6) |
@@ -345,7 +345,7 @@ stacks hang in their start.
 | The plugin's `/SSOViews/linking` page links or unlinks nothing | Jellyfin 12 refuses the header its client sends, `X-Emby-Authorization`. Remove a link through the API, as "Restoring the local administrator" does |
 | Jellyfin's log warns that an `sso-` user has an invalid or missing authentication provider | Intended: the account names the SSO plugin as its provider, which Jellyfin does not have, so its own login refuses every password for it. Authentik and Quick Connect still sign it in |
 | `make sso` says Jellyfin cannot read Authentik's discovery document | The line names which. `auth.${DOMAIN}` may not resolve (`DNS_SERVERS`, or AdGuard's rewrite on the Pi), or nothing accepts a connection (the gateway is down). No answer may come within 10 seconds, because this VM's firewall drops the request when its exception for `172.30.1.96` is not loaded as `.env` renders it (`make firewall-check`), or because the gateway is slow. The certificate may not be trusted yet, or the gateway answers 502 to 504 while Authentik starts. A 404 means no route yet, or Authentik without the `jellyfin` application, which the gateway's `make reload` declares. A 403 is the gateway refusing this VM's address. Otherwise an issuer names another `DOMAIN` |
-| Every command that renders the stacks, `make up` and `make validate` among them, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` has no key for Homarr. `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
+| Every command that renders the stacks, `make up` and `make validate` among them, stops with `required variable HOMARR_SECRET_ENCRYPTION_KEY is missing a value` | `.env` has no key for Homarr. Run `make reload`, whose `env` step generates it, or `./scripts/setup.sh --only env` |
 | `make dashboard` or `make smoke` says Homarr refuses `HOMARR_API_KEY` | The key was deleted in Homarr, or `.env` lost it, or a restore brought back a database made with another key: after a lost disk, the install made a new key for the empty database it found. Put back the key the database was made with, or empty `HOMARR_API_KEY` and run `make dashboard`: it resets `homarr-converge`'s password through Homarr's own CLI, on a one-off, and makes a new key |
 | Homarr's check says it cannot read an integration's stored key | `HOMARR_SECRET_ENCRYPTION_KEY` is not the key Homarr stored it with, after a restore with another `.env`, say. `make dashboard` stores every key again |
 | The `env` step refuses because Homarr's database exists and `HOMARR_SECRET_ENCRYPTION_KEY` is empty | `.env` lost the key. Put the old value back, or set a new one (`openssl rand -hex 32`) and run `make dashboard`, which stores every secret Homarr keeps again. Its API key survives a new encryption key |
@@ -373,7 +373,7 @@ stacks hang in their start.
 | Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds by share limits of its own or its category's: its indexer's Seed Ratio, its autobrr action's Ratio limit or what is set in qBittorrent: a limit, an action of Enable super seeding or a time limit matched as all. With the ratio at 0, `make smoke` fails a public torrent that seeds so: stop it and clear the limit, an indexer's in Prowlarr. A private tracker's torrent is noted |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed. `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first. `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one. Radarr and Lidarr are presumed the same, not verified |
-| Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them, and Activity, Queue says why, or its download client has Remove Completed off |
+| Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them (**Activity > Queue** says why), or its download client has Remove Completed off |
 | `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `../tools/stack.sh . logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
 | `config-render` exited 1 | A template needs a token that is empty, usually Janitorr's. `../tools/stack.sh . logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |

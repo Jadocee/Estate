@@ -53,8 +53,8 @@ Not run: under Podman. Renovate cloning from GitHub (section 7, item 1).
 The host, firewall and schedule steps in Debian 13 under systemd, beside a
 stand-in for the Pi, its resolvers and GitHub's API.
 
-- The host step made `renovate-status`: password `*`, its home and `.ssh`
-  root's, and its one key root's, with `restrict` and the command
+- The host step made `renovate-status`: password `*`, its home, `.ssh` and
+  its one key root's, the key with `restrict` and the command
   `scripts/status.sh`.
 - `status.sh --refresh`, as root, kept the two pull requests of four on
   `renovate/` branches into `dev`, one marked `read-the-notes`, and the two
@@ -86,22 +86,22 @@ Not run: on this VM. Against GitHub.
 
 ### The firewall, walked (2026-11-30)
 
-`validate.sh` walks table inet renovate with `../tools/nftwalk.py` over
+`validate.sh` walks `table inet renovate` with `../tools/nftwalk.py` over
 29804 flows, as on the apps and personal VMs. Seven copies of the template,
 each broken once, each failed and named what it broke: SSH from anywhere,
 HTTPS accepted before home is refused, port 80 for the account, a second
-port in, the forward chain's policy `accept`, fail2ban's table made and
-deleted, and the account's IPv6 drop removed.
+port in, the forward chain's policy `accept`, the account's IPv6 drop
+removed and fail2ban's table made and deleted.
 
 Not run: on this VM.
 
 ### What `validate.sh` holds Renovate's settings to (2026-12-03)
 
-On a copy of the tree, through `../tests/validate.sh renovate`, nine
-copies, each broken once, each failed and named what it broke: the wait
-taken from the top, a wait of a day, a wait of 71 hours, a rule's wait of
-`null`, `docker:pinDigests` dropped, `helpers:pinGitHubActionDigests`
-dropped, `automerge: true` in a rule, the preset `:automergeDigest`, and
+On a copy of the tree, through `../tests/validate.sh renovate`, nine copies,
+each broken once, each failed and named what it broke: the wait taken from
+the top, a wait of a day, a wait of 71 hours, a rule's wait of `null`,
+`docker:pinDigests` dropped, `helpers:pinGitHubActionDigests` dropped,
+`automerge: true` in a rule, the preset `:automergeDigest` and
 `RENOVATE_EXPOSE_ALL_ENV` in `compose.yaml`. A wait of a week passed.
 
 Not run: on this VM.
