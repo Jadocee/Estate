@@ -559,13 +559,16 @@ with `--check` clean.
   back.
 - Not run: on the Pi, in Safari or against real targets.
 
-### Homepage v2.9.0 (2026-12-02)
+### Homepage v2.9.1 (2026-12-04)
 
-Beside v2.8.0 on the rendered configuration, v2.9.0 was healthy in a second,
+Beside v2.9.0 on the rendered configuration, v2.9.1 was healthy in 2 seconds,
 with "Gateway" the title after a start, a restart and a kill. A foreign `Host`
-was refused with 400, and the CrowdSec tile was served through the service
-proxy. v2.9.0 serves that JSON under
-`Content-Security-Policy: sandbox; default-src 'none'`.
+was refused with 400 on the page, `/api/healthcheck` and `/api/services`, and
+the CrowdSec tile was served through the service proxy under
+`Content-Security-Policy: sandbox; default-src 'none'`. The custom stylesheet
+was served whole, and Tailwind v4.3.3 still sets the cascade layers it relies
+on. The release's one change sends an icon dashboard-icons dropped to
+selfh.st's, through the same jsDelivr, and no tile here names an icon.
 
 - The liquid glass, on 2026-11-30 at v2.8.0, with stand-ins for every tile: in
   Chromium, light and dark, wide and as an iPhone 14, every pane drew in glass

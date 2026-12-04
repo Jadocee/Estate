@@ -5301,7 +5301,7 @@ profile, Jellyfin, SearXNG and Actual Budget, so its status means the VM is up
 rather than that an option is off. Actual Budget's link answers the group
 `personal` alone, which an administrator is not in unless added by hand, so from
 this dashboard it opens Authentik's refusal while its status is measured all the
-same. The latest run is in docs/records.md, under Homepage v2.9.0.
+same. The latest run is in docs/records.md, under Homepage v2.9.1.
 
 **What a naive change would break.** A tool's widget or a Proxmox token puts a
 credential where every administrator's browser reads it, and `make validate`
