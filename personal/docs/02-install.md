@@ -545,17 +545,25 @@ accident. Move each account's contacts first, while Monica still runs:
    ```
 
    It writes every contact of each Monica account as vCard 4.0 files, each
-   photo inside and each file under the 2 MB Nametag's import takes at once,
-   into `~/monica-export`, made at 0700 and yours, each file 0600. It prints
-   how many people it wrote and into which files, and names each contact it
-   could not export.
+   under the 2 MB Nametag's import takes at once, into `~/monica-export`,
+   made at 0700 and yours, each file 0600, in place of an earlier export's.
+   Each photo is taken from the file Monica stored, turned upright and at
+   most 1024 pixels on its longer side, and a card whose UID another card
+   holds takes its contact's own, so Nametag keeps both people. It reads
+   Monica's data and changes none of it. It prints how many people it wrote,
+   into which files and with how many photos, counts for each account what
+   no card carries, its relationships, tags, notes, reminders and the like,
+   and names each contact whose photo it could not read or that it could not
+   export.
 
 2. **Import**: copy the files to a computer with a browser, with `scp` from
    the VM, sign in to Nametag, then **Settings > Account > Import Data**,
    one file at a time. Monica's account was the couple's, and each Nametag
    account is one partner's own, so whoever is to keep those people imports
    them, or each of you does. Compare the count Nametag shows with the one
-   the export printed.
+   the export printed. A Monica tag can become a Nametag group, chosen for
+   the people of an import or given after it, and a relationship is set on a
+   person's page.
 
 3. **Retire it**: take `people` out of `COMPOSE_PROFILES` here and out of
    the gateway's `PERSONAL_PROFILES`, then `make reload` on both. Here it
@@ -568,6 +576,9 @@ accident. Move each account's contacts first, while Monica still runs:
    archive holds both trees as they lie, and the archives from before the
    retirement hold Monica's dump until they age out.
 
-If the export fails, Monica's data is still on disk: `git checkout` the
-commit before its retirement, put `people` back in `COMPOSE_PROFILES`,
-`make up`, then export again.
+If Monica no longer runs, its data is still on disk until step 4.
+`git checkout` the commit before its retirement, the parent of the one that
+removed `stacks/people.yaml`, put `people` back in `COMPOSE_PROFILES` and
+`make up`. Then `git checkout -` to come back, and export again while Monica
+runs: the script is this commit's.
+

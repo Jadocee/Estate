@@ -204,14 +204,3 @@ so the journal holds it. It lets its holder post a notification, which makes
 Inbox Zero read the mailbox again and nothing more, on `personal_inbox`
 alone, as the gateway refuses the path. The journal is root's and `adm`'s. A
 token passed another way needs a change upstream.
-
-### 48. Monica's export has not run against Monica
-
-`scripts/people-export.sh` was written from Monica 4.1.2's own export of a
-contact (`ContactsController::vCard`, `ExportVCard`), and `bash -n` and
-`shellcheck` passed. Not run: the export of every contact on the VM, its
-files' sizes against the 2 MB Nametag's import takes at once, and the import
-itself. Monica's data stays in `CONFIG_ROOT` until it is removed by hand, so
-an export that fails can run again with Monica back at the commit before its
-retirement (docs/02-install.md, section 8). The count Nametag shows after
-the import, against Monica's, is the proof.

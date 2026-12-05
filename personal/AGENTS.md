@@ -33,8 +33,7 @@ VM only encrypted.
 Still open: nothing has run on a Proxmox host or on the VM itself, no
 sign-in here has run through Authentik itself and neither of Up's feeds has
 run against Up (section 7, items 3, 38, 41 and 42). openGym's sign-in
-through Authentik and `make smoke`'s checks of it have not run, nor has
-Monica's export (items 39 and 48).
+through Authentik and `make smoke`'s checks of it have not run (item 39).
 
 ---
 

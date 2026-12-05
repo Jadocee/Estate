@@ -1360,24 +1360,36 @@ to import into Nametag in the browser (docs/02-install.md, section 8).
 5.0 rewrite never left beta, and it ran Laravel 9.52, out of security
 support, on PHP 8.2, out of it on 2026-12-31. It ran behind forward auth
 with its holes closed only until something maintained did its work, and
-Nametag keeps the same people, relationships, groups, dates and reminders,
-signing in through Authentik where Monica kept passwords of its own. The
-export asks Monica's own `ExportVCard`, which its download of one contact
-calls, for each contact of each account, partial contacts included, so what
-leaves is the card Monica itself would give, photos inside, in files each
-under the 2 MB Nametag's import takes at once. The import stays in the
-browser because Monica's one account was the couple's and each Nametag
-account is one partner's own, so whoever is to keep those people imports
-them. Refusing `people` stops the reload that brings the retirement from
-removing Monica's containers unnoticed, before the export has run. The trees
-stay, in each night's archive as they lie, so a failed export can run again
-from the commit before the retirement.
+Nametag does the same work, people with their relationships, groups, dates
+and reminders, signing in through Authentik where Monica kept passwords of
+its own. The export asks Monica's own `ExportVCard` for each contact of each
+account, partial contacts included, so what leaves is the card Monica itself
+would give, but for three things its first run showed (docs/records.md).
+Monica's photo is the stored file whole, from a phone too large for the 2 MB
+Nametag's import takes and on its side where the phone wrote its turn in
+EXIF, so the export takes the file itself, upright and at most 1024 pixels
+on its longer side. A UID two contacts share makes them one person in
+Nametag, so the second takes its contact's own. And links to Monica's
+avatars and to Gravatar would die with Monica or be fetched by each browser,
+so they stay behind. A card carries names, a photo, work, a birthday,
+addresses, emails, phones and links. Relationships, tags, notes, reminders
+and the rest stay in Monica's data, which the export counts for the couple
+to add by hand where wanted, since cards are all Nametag imports. The import
+stays in the browser because Monica's one account was the couple's and each
+Nametag account is one partner's own, so whoever is to keep those people
+imports them. Refusing `people` stops the reload that brings the retirement
+from removing Monica's containers unnoticed, before the export has run. The
+trees stay, in each night's archive as they lie, so a failed export can run
+again from the commit before the retirement.
 
 **What a naive change would break.** Taking `people` out before the export
 leaves the contacts in a MariaDB nothing runs, reached again only from that
 earlier commit. Removing the trees at the reload loses them for good on an
 install whose couple had not moved yet. An SQL dump of Monica's tables is
-nothing Nametag can import.
+nothing Nametag can import. Calling `ExportVCard::execute`, as Monica's
+download does, writes each card back into Monica's contacts and fails a
+contact whose photo file is gone, its catch missing Flysystem's own error,
+so the export calls the step beneath it.
 
 ### Nametag signs in through Authentik alone (2026-12-02)
 

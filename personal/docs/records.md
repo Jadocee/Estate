@@ -417,6 +417,54 @@ them, as the stack's account on a read-only root with no capability.
 Not run: the units under the account's own Podman. A sign-in through
 Authentik (docs/gaps.md, item 3). Mail.
 
+### Monica's export into Nametag (2026-12-05)
+
+`make people-export` from this tree, with the `.env` of an install that
+still ran Monica, against Monica 4.1.2 and its MariaDB from the commit
+before its retirement, holding two accounts and 43 contacts seeded through
+Monica's own services, then the files imported into Nametag 0.69.0 by the
+calls its import page makes. Both ran on their pinned images under the
+account's own Podman 5.4.2 in the sandbox's personal box, each started with
+the arguments its unit gives it but the pids limit, which the box's cgroup
+lacks. The seed held three partial relatives, a deceased person, names with
+a semicolon, a comma, a backslash and letters outside ASCII, a card imported
+in vCard 3.0, two contacts sharing one stored UID, a Gravatar picture and
+five photos: two small, one 4032 by 3024 from a phone and one the same with
+EXIF orientation 6.
+
+- Before the change, it wrote 43 people and Nametag held 40. The two phone
+  photos made cards of 7.7 and 4.2 MB, which Nametag refused with 413, and
+  the contacts sharing a UID became one person. Each contact without a photo
+  took a link to its Monica avatar, and Gravatar's link went too, both kept
+  by Nametag as they were. The 3.0 cards stayed 3.0, their link encoded as
+  an image, and the turned photo arrived on its side. Each run also wrote
+  every card back into Monica's contacts.
+- After it: 43 people in two files of 777 and 217 KB, every card vCard 4.0
+  with a UID of its own and none linking to Monica or Gravatar. Five photos
+  went, two made smaller and one turned upright. A new Nametag account
+  imported 43 of 43 with five photos, stored 256 pixels square, the turned
+  one red at the top and blue at the bottom as taken. Its 14 emails, 10
+  phones, 5 addresses, 19 birthdays and 5 companies matched Monica's. The
+  same files imported again added no one, 43 skipped, and three runs gave
+  the same UIDs. Each run left Monica's contacts as they were.
+- The summary counted what no card carries: 3 relationships, 1 tag and 1
+  date other than a birthday in one account, and 1 tag in the other.
+- The turn, in Monica's container: each of EXIF's eight orientations, in
+  both byte orders, at 60 by 40 and 3000 by 2000 pixels, came out upright,
+  the large ones at 1024 by 683. A PNG and a cut-off EXIF block were read as
+  upright.
+- Faults: with a photo's file gone from Monica's storage, Monica's own
+  export failed that contact, Flysystem's error passing its catch. Now the
+  card went without the photo, the summary naming its contact, with exit 0.
+  A run that made fewer files than the one before removed the earlier run's
+  extra files.
+- Nametag 0.69.0 unescapes a name before it splits it into its parts, so a
+  first name holding a semicolon became a first name and a middle name.
+
+Not run: on the VM, with the couple's contacts. Monica brought back by
+`make up` at that commit. The import page in a browser, whose calls these
+were.
+
 ## The household ledger
 
 ### The harness against Actual 26.12.0 (2026-12-02)
