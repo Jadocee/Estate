@@ -135,7 +135,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH included"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal: media, requests<br/>chain-household: mediahub<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal-sameorigin: media<br/>chain-internal: requests<br/>chain-household: mediahub<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
   DOZ["Dozzle on the Pi, from gw_dozzle"] -->|"${VM_MEDIA_HOST}:7007,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM: media/"]
@@ -157,7 +157,7 @@ flowchart TB
 
 | Concern | The gateway | media/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin on `chain-internal-sameorigin`, `chain-internal` framed by its own origin for its sign-in, Seerr on `chain-internal`, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, and Dozzle for the agent's 7007, each as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_MEDIA_HOST}` and SSH included | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel, and `media_direct` through `DNS_SERVERS`, the Pi's AdGuard by default. `media_ingress` and the internal networks resolve container names alone, so Homarr and qui pin `auth.${DOMAIN}` to `${PI_LAN_IP}` |
@@ -209,12 +209,12 @@ with the service it watches.
 ### Placement: resolved
 
 **The media VM stays on the LAN, reached from outside over WireGuard**, with
-Jellyfin and Seerr on `chain-internal`, Homarr on `chain-household` and every
-other UI on `chain-admin`. A media stack wants LAN storage, and the DMZ policy
-drops DMZ → LAN. Placing it in the DMZ would force storage onto a virtual disk
-or a passthrough controller to avoid punching an SMB/NFS hole through the
-boundary, and would publish nothing: the DMZ answers the LAN and WireGuard
-peers only, like every route.
+Jellyfin on `chain-internal-sameorigin`, Seerr on `chain-internal`, Homarr on
+`chain-household` and every other UI on `chain-admin`. A media stack wants LAN
+storage, and the DMZ policy drops DMZ → LAN. Placing it in the DMZ would force
+storage onto a virtual disk or a passthrough controller to avoid punching an
+SMB/NFS hole through the boundary, and would publish nothing: the DMZ answers
+the LAN and WireGuard peers only, like every route.
 
 Consequences, accepted deliberately:
 
@@ -226,7 +226,7 @@ Consequences, accepted deliberately:
   session list attribute every client to the Pi. The media VM's `seed` step
   sets it.
 - No router splits Jellyfin by path. An exempted prefix would exist only to let
-  non-browser clients past forward auth, and `chain-internal` has none to get
+  non-browser clients past forward auth, and Jellyfin's chain has none to get
   past. Each such prefix would be trusted to the application and liable to drift
   between releases.
 - Making Jellyfin public would reverse a decision, not edit one
@@ -275,8 +275,8 @@ BentoPDF asks for. SearXNG loses its OpenSearch one-click add and suggestions to
 forward auth, so add the engine by hand as
 `https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet calculator,
 which frames a page of its own, draws, since its route is on
-`chain-household-sameorigin`. That chain sends `X-Frame-Options: SAMEORIGIN`
-where every other route sends `DENY`.
+`chain-household-sameorigin`. That chain sends `X-Frame-Options: SAMEORIGIN`, as
+Jellyfin's does, where every other route sends `DENY`.
 
 ## The personal VM
 

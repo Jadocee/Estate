@@ -155,8 +155,8 @@ update a browser may show the old version until it reloads.
 
 **IT-Tools** is the maintained fork, sharevb's. Its visual subnet calculator
 shows a page of its own in a frame, which the gateway allows on IT-Tools'
-route alone: `X-Frame-Options: SAMEORIGIN` there, where every other route
-sends `DENY`.
+route alone of this VM's: `X-Frame-Options: SAMEORIGIN` there, where the
+others send `DENY`.
 
 **CyberChef** is GCHQ's own image, the only one it publishes.
 

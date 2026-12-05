@@ -56,7 +56,7 @@ protects no backend here: it yields alerts and decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal, chain-recovery,<br/>chain-admin, chain-status,<br/>chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal and<br/>chain-recovery"])
+  CH -->|"chain-internal,<br/>chain-internal-sameorigin,<br/>chain-recovery, chain-admin,<br/>chain-status, chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal, its<br/>variant and chain-recovery"])
   CH -->|"chain-authenticated,<br/>chain-identity or<br/>chain-identity-admin"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
@@ -93,10 +93,10 @@ succeeds ([failure-modes.md](failure-modes.md)). At Traefik's default, `false`,
 Traefik would log "Plugins are disabled" and keep running, and every router
 whose chain names `crowdsec` would fail to build and answer 404
 (`cmd/traefik/traefik.go` at the pinned release). The routes would break rather
-than serve without the bouncer. `chain-internal` and `chain-recovery`
-deliberately omit it: LAN and VPN sources are already constrained by
-`ipAllowList`, and banning yourself from the Traefik dashboard is an unpleasant
-way to learn about `crowdsecMode`.
+than serve without the bouncer. `chain-internal`, its variant for Jellyfin and
+`chain-recovery` deliberately omit it: LAN and VPN sources are already
+constrained by `ipAllowList`, and banning yourself from the Traefik dashboard is
+an unpleasant way to learn about `crowdsecMode`.
 
 `clientTrustedIPs` whitelists the LAN and VPN ranges at the bouncer so
 internal traffic is never evaluated against decisions.
@@ -1278,13 +1278,14 @@ workable answers, in order of preference:
 
 - **Native OIDC in the application.** Jellyfin's SSO plugin, and most modern
   apps, authenticate against Authentik directly as an OIDC provider. Traefik
-  then applies `chain-internal` only, and the application enforces identity for
-  every client type. This is the correct answer where it is available, and it is
-  this build's answer for Jellyfin. The media VM installs the plugin, and a
-  browser signs in through Authentik with its second factor. A television or
-  phone app signs in by Quick Connect, approved from that session. Homarr, used
-  only in a browser, has both: its own sign-in through Authentik, and forward
-  auth on `chain-household` in front of it.
+  then applies `chain-internal` only, or for Jellyfin its variant framed by its
+  own origin, and the application enforces identity for every client type. This
+  is the correct answer where it is available, and it is this build's answer for
+  Jellyfin. The media VM installs the plugin, and a browser signs in through
+  Authentik with its second factor. A television or phone app signs in by Quick
+  Connect, approved from that session. Homarr, used only in a browser, has both:
+  its own sign-in through Authentik, and forward auth on `chain-household` in
+  front of it.
 - **Reach it over WireGuard.** Clients on the VPN hold a key on the device,
   which is why nothing here is published at all. The tunnel is the way in to
   the routes, and nothing more. It does not replace the login.

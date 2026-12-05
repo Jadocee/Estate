@@ -81,8 +81,9 @@ Turning it on is the operator's. Prove a second way in first, a physical
 console, since no WireGuard peer reaches sshd. Then set the switch, apply it
 through `dmz-setup.sh` and log in afresh from `${ADMIN_SUBNET}` before typing
 `keep`. The gap closes when that has been done on the Pi. `chain-internal`
-cannot be narrowed while Jellyfin is on it, nor `chain-recovery` while the
-recovery property stands (docs/06-segments.md §2.1).
+cannot be narrowed while Seerr and Jellyfin's variant of it serve every LAN
+device, nor `chain-recovery` while the recovery property stands
+(docs/06-segments.md §2.1).
 
 ### 12. Router-side DNS enforcement has not been seen on the ER7206
 

@@ -202,8 +202,10 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 
-4. **Ten middleware chains, one per router, none open to the internet.**
+4. **Eleven middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
+   - `chain-internal-sameorigin`: `chain-internal` with the frame Jellyfin's
+     sign-in needs.
    - `chain-recovery`: the LAN alone, the VMs refused, for the tools that must
      work while Authentik is down and so ask for no second factor.
    - `chain-authenticated`: the LAN and VPN, with forward auth and a rate limit.

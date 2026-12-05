@@ -23,7 +23,7 @@ tunnel.
 | qBittorrent | core | tunnel | `qbit.${DOMAIN}`, chain-admin |
 | Prowlarr | core | tunnel | `prowlarr.${DOMAIN}`, chain-admin |
 | Sonarr, Radarr | core | tunnel | `sonarr`, `radarr`, chain-admin |
-| Jellyfin | core | direct: the internet, and Authentik on the Pi for sign-in | `media.${DOMAIN}`, chain-internal |
+| Jellyfin | core | direct: the internet, and Authentik on the Pi for sign-in | `media.${DOMAIN}`, chain-internal-sameorigin |
 | FlareSolverr | `flaresolverr` | tunnel | none: Prowlarr's, on loopback |
 | Bazarr | `subtitles` | tunnel | `bazarr.${DOMAIN}`, chain-admin |
 | Lidarr | `music` | tunnel | `lidarr.${DOMAIN}`, chain-admin |

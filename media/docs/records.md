@@ -379,37 +379,55 @@ and empty stand-ins for Sonarr and Radarr.
 Not run: these under the stack's units, Janitorr deleting anything, or this
 VM.
 
-### Jellyfin's sign-in through Authentik (2026-10-08)
+### Jellyfin's sign-in through Authentik (2026-12-05)
 
-Against Authentik 2026.8.3 with the gateway's MFA blueprint, and Jellyfin
-10.11.11.
+In the sandbox's media box: Jellyfin 12.4.0 under its unit, on Podman 5.4.2
+under systemd, behind the gateway's rendered routes on its Traefik, against
+Authentik 2026.11.0 with the gateway's blueprints, over TLS under the run's
+CA. CrowdSec's plugin and this VM's firewall were left out, and the plugin's
+release came from a copy, as the box has no internet.
 
-- `jellyfin-sso.sh` downloaded plugin 4.0.0.4, matched its SHA-256 and
-  installed it, restarting Jellyfin once. A second run and `--check` changed
-  nothing, and a rotated secret was reported, then applied with an account's
-  link kept.
-- A user in `jellyfin-admins` was made to enrol a second factor and came
-  back an administrator, and one in `jellyfin-users` an ordinary user. One
-  in neither was refused, and no account was made. A television's Quick
-  Connect code, approved from the ordinary user's session, signed it in.
-- On 12.2, against a stand-in provider over TLS, Jellyfin itself redeemed
-  the code and read the user and its roles from the provider, with the same
-  results.
-- The accounts the plugin makes refuse a password. A save on the dashboard's
-  user page, a rename, a local `sso-` account or a password set otherwise
-  each failed `--check`, and a converge set a random password where
-  Jellyfin's database held none and marked the account the plugin's. Where
-  `jellyfin.db` was missing, locked, a link, a pipe or a directory, both
-  failed and changed nothing. So they did with its `-wal` or `-shm` planted
-  as a link to a root-only file.
-- The plugin page's three "(Insecure)" switches, a second provider, a second
-  local administrator and a login page offering the button twice each failed
-  `--check`.
-- Jellyfin's fixed address opened the Pi's 443 through this VM's firewall. A
-  neighbour did not, nor did the Pi's 80 or another host's 443.
+- `jellyfin-sso.sh` matched the release's SHA-256, installed plugin 4.0.0.4,
+  set the provider and the button and read Authentik's discovery document
+  through the gateway, in 40 seconds. `--check` then changed nothing.
+- In Chromium, a member of `jellyfin-users` signed in through Authentik by
+  password and TOTP, and stopped on the plugin's page: the gateway's
+  `X-Frame-Options: DENY` refused the frame of Jellyfin's web client that the
+  page waits on. With Jellyfin's route framed by its own origin, the same
+  sign-in reached Jellyfin's home as `sso-quinn`, not an administrator (the
+  gateway's docs/decisions.md, Jellyfin is framed by its own origin).
+- That account held no password, was marked the plugin's and refused an empty
+  one, with one device. `systemctl start media-sso.service` gave it a random
+  password and signed its device out, the account still the plugin's.
+  `make smoke` then passed every Jellyfin line, and the member's next sign-in
+  reached the same account.
+- A member of `jellyfin-admins` came back an administrator, `sso-sam`. Fifteen
+  minutes after the run by hand, `media-sso.timer` started the service on its
+  own, which sealed `sso-sam` and signed its device out, and left the first
+  account and its new device as they were.
+- With Jellyfin's route put back on `chain-internal` for a run, `--check`
+  failed on the frame, naming the chain, and exited 1, and `make smoke` failed
+  its single sign-on line with it. On the variant both passed.
+- On 2026-10-08, against Authentik 2026.8.3 and Jellyfin 10.11.11: a second
+  run and `--check` changed nothing, and a rotated secret was reported, then
+  applied with an account's link kept. A user in neither group was refused,
+  and no account was made. A television's Quick Connect code, approved from an
+  ordinary user's session, signed it in.
+- On 2026-10-08, the accounts the plugin makes refused a password. A save on
+  the dashboard's user page, a rename, a local `sso-` account or a password
+  set otherwise each failed `--check`, and a converge set a random password
+  where Jellyfin's database held none and marked the account the plugin's.
+  Where `jellyfin.db` was missing, locked, a link, a pipe or a directory, both
+  failed and changed nothing. So they did with its `-wal` or `-shm` planted as
+  a link to a root-only file.
+- On 2026-10-08, the plugin page's three "(Insecure)" switches, a second
+  provider, a second local administrator and a login page offering the button
+  twice each failed `--check`. Jellyfin's fixed address opened the Pi's 443
+  through this VM's firewall. A neighbour did not, nor did the Pi's 80 or
+  another host's 443.
 
-Not run: through the Pi itself, or with TLS to Authentik on the pinned
-release (docs/gaps.md, items 18 and 6).
+Not run: Quick Connect, an account in neither group or a rotated secret on
+these releases, or any of it on this VM (docs/gaps.md, items 18 and 6).
 
 ### Jellyfin's plugins (2026-10-23)
 

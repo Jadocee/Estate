@@ -18,15 +18,15 @@ the real FFmpeg for all twelve names, and the tone-mapping filter's options
 were checked against it (docs/records.md). The card's own answers are first
 seen on the VM, by `make transcode` there.
 
-### 6. Single sign-on has not run with TLS to Authentik itself
+### 6. Seerr's Quick Connect has not run from a session Authentik opened
 
-The round trip pointed the plugin at Authentik over plain HTTP inside the
-test network, with the plugin's `DisableHttps`. A later run used TLS, but to
-a stand-in provider (docs/records.md). In the house the plugin reaches
-`https://auth.${DOMAIN}` through Traefik under the gateway's certificate,
-which `jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick
-Connect sign-in ran against Jellyfin directly, approved from a session
-signed in by password rather than through Authentik.
+The plugin's sign-in has run over TLS to the pinned Authentik, through the
+gateway's routes under the run's CA, with the plugin's three "(Insecure)"
+switches off (docs/records.md). In the house the plugin reaches
+`https://auth.${DOMAIN}` under the gateway's certificate, which
+`jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick Connect
+sign-in ran against Jellyfin directly, approved from a session signed in by
+password rather than through Authentik.
 
 ### 7. Intro Skipper's detection has not run on real episodes
 
@@ -37,15 +37,16 @@ run: real episodes, with their credits, recaps and previews.
 
 ### 18. Sign-in has not run through the Pi itself
 
-It ran against Authentik with the gateway's blueprints and embedded outpost,
-behind Traefik serving the gateway's rendered routes and middlewares
-(docs/records.md). That run differed from the house in five ways:
+It ran in the sandbox: Jellyfin under its unit, behind the gateway's rendered
+routes and middlewares on its Traefik, against the pinned Authentik with the
+gateway's blueprints (docs/records.md). That run differed from the house in
+five ways:
 
 - a test CA in place of Let's Encrypt's wildcard
-- one bridge standing for both the LAN and `media_ingress`
-- CrowdSec's plugin a no-op
-- no firewall of this VM in the path
-- stand-ins for Seerr and Jellyfin behind their routes.
+- a link between two boxes standing for the LAN
+- CrowdSec's plugin a stand-in
+- neither this VM's firewall nor Proxmox's in the path
+- Seerr not running behind its route.
 
 WireGuard was not in it.
 
@@ -178,12 +179,3 @@ The tunnel forwards it no port, and gluetun's one forwarded port, where a
 provider gives one, is qBittorrent's. slskd reaches peers that accept
 connections, and through Soulseek's server those that ask. A peer behind a
 firewall of its own is out of reach both ways.
-
-### 54. The fifteen-minute seal has not run against the plugin
-
-`jellyfin-sso.sh --seal`, which `media-sso.timer` runs, is the converge's
-account code with the rest skipped, and that code's run is recorded
-(docs/records.md). The seal itself, and the timer under systemd, have not
-met Jellyfin with the plugin. A member's first sign-in through Authentik on
-the VM, then `sudo systemctl start media-sso.service` and `make smoke`, is
-the proof.

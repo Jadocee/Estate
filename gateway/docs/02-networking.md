@@ -80,7 +80,7 @@ reaches AdGuard, Traefik and the internet alone).
 
 | Target | Works | Why |
 |---|---|---|
-| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
+| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
 | AdGuard at `${PI_LAN_IP}:53` | yes | a published port, so the split-horizon rewrite and the blocklists follow the device |
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
@@ -176,7 +176,8 @@ its way to Traefik.
 | Chain | Reachable from | For |
 |---|---|---|
 | `chain-recovery` | the LAN alone (`home-only`), and not the VMs, which `recovery-refused` answers 418 | the recovery tools, which must work while Authentik is down |
-| `chain-internal` | LAN and WireGuard (`lan-only`) | the household's media, the DMZ website |
+| `chain-internal` | LAN and WireGuard (`lan-only`) | Seerr, the DMZ website |
+| `chain-internal-sameorigin` | as `chain-internal` | Jellyfin, whose sign-in frames its own page |
 | `chain-authenticated` | LAN and WireGuard, after Authentik | the DMZ API |
 | `chain-identity` | LAN and WireGuard | Authentik itself |
 | `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, without Apple's script |
@@ -244,7 +245,7 @@ and eight rendered enumerations treat that as a credential:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821: `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `input` drops above it |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
-| `lan-only` | every `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
+| `lan-only` | every `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor: to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` and `chain-status` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
 | CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |

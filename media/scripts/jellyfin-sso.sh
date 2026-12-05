@@ -10,6 +10,9 @@
 #   the button     - "Sign in with Authentik" on Jellyfin's login page
 #   Quick Connect  - how a television or phone app signs in: it shows a code,
 #                    approved from a browser session Authentik opened
+#   the frame      - checked alone, as the gateway decides it: the plugin's page
+#                    after Authentik frames Jellyfin's web client to finish a
+#                    browser's sign-in, which a refused frame stops
 #
 #   sudo ./scripts/jellyfin-sso.sh           install and converge
 #   sudo ./scripts/jellyfin-sso.sh --check   report drift, change nothing
@@ -515,6 +518,41 @@ else
     echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m. make sso tries again"
   fi
   fail=1
+fi
+
+# --- The page after Authentik --------------------------------------------------------
+# The plugin's page frames this Jellyfin's web client at media.${DOMAIN} and
+# waits for it to write the session, so the gateway must let that origin frame
+# itself. Its jellyfin router's chain sends X-Frame-Options: SAMEORIGIN for it,
+# where every other route sends DENY, which would leave every browser's
+# sign-in on that page. Asked from Jellyfin, as discovery was, once Authentik
+# answers.
+if [[ "${result}" == ok ]]; then
+  frame_url="https://media.${DOMAIN}/web/index.html"
+  frame_rc=0
+  frame_out="$(timeout -k 10 30 podman exec media-jellyfin curl -sS -m 10 -o /dev/null -D - -w '%{http_code}' \
+               "${frame_url}" 2>&1)" || frame_rc=$?
+  frame_code="${frame_out##*$'\n'}"
+  frame_xfo="$(grep -i -m1 '^x-frame-options:' <<<"${frame_out}" | cut -d: -f2- | tr -d ' \r' | tr '[:lower:]' '[:upper:]' || true)"
+  frame_csp="$(grep -i -m1 '^content-security-policy:' <<<"${frame_out}" | grep -io "frame-ancestors[^;]*" | tr -d '\r' || true)"
+  frame_why=""
+  if [[ "${frame_xfo}" == *DENY* ]]; then
+    frame_why="X-Frame-Options: DENY"
+  elif [[ "${frame_csp,,}" == *"'none'"* ]]; then
+    frame_why="Content-Security-Policy: ${frame_csp}"
+  fi
+  if [[ ${frame_rc} -ne 0 ]]; then
+    echo "FAIL  Jellyfin could not ask ${frame_url}: $(grep -m1 -E '^curl: ' <<<"${frame_out}" || echo "exit ${frame_rc}")"
+    fail=1
+  elif [[ "${frame_code}" != 200 ]]; then
+    echo "FAIL  the gateway answered HTTP ${frame_code} to ${frame_url}"
+    fail=1
+  elif [[ -n "${frame_why}" ]]; then
+    echo "FAIL  the gateway refuses every frame of ${frame_url} (${frame_why}), so every browser's sign-in stops on the plugin's page after Authentik: its jellyfin router must be on chain-internal-sameorigin, which make reload on the Pi renders"
+    fail=1
+  else
+    echo "OK    the gateway lets the plugin's page frame Jellyfin at media.${DOMAIN}, as a browser's sign-in needs"
+  fi
 fi
 
 exit "${fail}"

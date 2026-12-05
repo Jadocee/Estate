@@ -1264,9 +1264,9 @@ address has failed five times, for `block_auth_min` (15 minutes by default).
 
 **What a naive change would break.** Going back to the public name ties every
 run on the Pi to Traefik and its certificate, and `make validate` fails a script
-that does. Widening `lan-only` to a bridge's address to make it work hands
-`chain-internal`, the recovery tools included, to every process on the Pi and
-every container in the host's network, wg-easy among them.
+that does. Widening `lan-only` to a bridge's address to make it work hands every
+route on it, Jellyfin's included, to every process on the Pi and every container
+in the host's network, wg-easy among them.
 
 ### AdGuard's work volume is 0700 and mounted `nocopy` (2026-10-03)
 
@@ -3243,9 +3243,11 @@ behind, which `make validate` refuses.
 
 ## The household's routes
 
-### Jellyfin stays on `chain-internal` and signs in by OIDC (2026-10-03)
+### Jellyfin stays off forward auth and signs in by OIDC (2026-10-03)
 
-Jellyfin signs in through Authentik by OpenID, not by forward auth.
+Jellyfin signs in through Authentik by OpenID, not by forward auth. Its router
+is on `chain-internal`'s middlewares with one header changed (Jellyfin is framed
+by its own origin).
 
 **Why.** Forward auth breaks clients that are not browsers. The media VM's SSO
 plugin takes the Authentik sign-in, second factor and all, in a browser, and a
@@ -3253,6 +3255,28 @@ television or phone app signs in by Quick Connect, approved from that session.
 
 **What a naive change would break.** On `chain-authenticated` or `chain-admin`,
 every television and mobile client breaks.
+
+### Jellyfin is framed by its own origin (2026-12-05)
+
+Its router is on `chain-internal-sameorigin`, `chain-internal`'s middlewares
+with `security-headers-sameorigin` in place of `security-headers`, as IT-Tools'
+is on `chain-household`'s (IT-Tools is framed by its own origin).
+
+**Why.** After Authentik, the page the SSO plugin serves at
+`/sso/OID/redirect/authentik` frames Jellyfin's own web client at
+`media.${DOMAIN}` and waits for it to write the session before it finishes the
+sign-in. Under `X-Frame-Options: DENY` the browser refuses that frame, and every
+browser's sign-in stopped on the plugin's page, though Authentik had signed the
+person in. In the sandbox on 2026-12-05 it stopped there on `chain-internal` and
+passed on the variant (media/docs/records.md). A television or phone app signs
+in by Quick Connect, which frames nothing. `SAMEORIGIN` lets `media.${DOMAIN}`
+frame itself and no other origin frame it, `requests.${DOMAIN}` included.
+
+**What a naive change would break.** Back on `chain-internal`, every browser's
+sign-in stops on the plugin's page. `make validate` fails Jellyfin on any chain
+but this one, the chain unless it is `chain-internal`'s with the variant in its
+place, and any router on it but `jellyfin`. The media VM's `make smoke` fails a
+gateway that refuses the frame.
 
 ### Homarr is behind forward auth as well as its own sign-in (2026-10-04)
 
@@ -3262,9 +3286,9 @@ Authentik. Its forward-auth application, `mediahub`, is unbound and hidden.
 
 **Why.** Homarr is used in a browser, and both layers are the same Authentik
 identity, second factor and all, so neither reason that keeps Jellyfin and Seerr
-on `chain-internal` applies. With forward auth, no board answers anyone
-Authentik has not signed in, whatever Homarr's settings or a release's defaults
-say. Homarr's anonymous procedures answer no one who reaches it through Traefik
+off forward auth applies. With forward auth, no board answers anyone Authentik
+has not signed in, whatever Homarr's settings or a release's defaults say.
+Homarr's anonymous procedures answer no one who reaches it through Traefik
 without signing in, and its MCP endpoints no one at all (Homarr's MCP endpoints
 and API-key requests are refused). The containers beside it on the media VM's
 `media_ingress` and `media_apps` reach them directly.
@@ -6553,8 +6577,8 @@ one.
 
 **What a naive change would break.** Moving it to a new subnet returns 403 on
 `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and
-`${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every
-`chain-internal` route at once, Jellyfin's among them. `chain-admin` is not
+`${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it
+Jellyfin's route and every `chain-internal` one at once. `chain-admin` is not
 among them (`chain-admin` uses `admin-only`, narrower than `chain-internal`'s).
 
 ### Rejected: commercial-VPN egress for the TV (2026-10-03)
@@ -6672,7 +6696,7 @@ grants):
 - `trusted_admin`'s sshd and wg-easy UI, unless `TRUSTED_ADMIN_NARROW=1` keys
   that set on `${ADMIN_SUBNET}`
 - the `lan_nets` accept into the DMZ
-- every `chain-internal` route
+- Jellyfin's route and every `chain-internal` one
 - the CrowdSec whitelist and `clientTrustedIPs`
 - Squid's `allow lan`.
 
@@ -6732,13 +6756,13 @@ routed boundary, and docs/09-iot.md §9). The TV stays on the LAN (The wired TV
 stays on the LAN, unsegmented).
 
 **What a naive change would break.** Adding the segment to `lan_nets` or
-`lan-only` to make something work hands it the DMZ and every `chain-internal`
-route. An access point left with its DHCP server or DNS relay on puts a second
-DHCP server in the segment, or hides every appliance behind one address. A
-household passphrase left unrotated after the move lets a hostile appliance
-rejoin the LAN at will. The rules themselves live on the router: a firmware
-update or a re-adoption can drop them silently, `make validate` cannot see them
-and docs/09-iot.md §10 is the only proof.
+`lan-only` to make something work hands it the DMZ, Jellyfin and every
+`chain-internal` route. An access point left with its DHCP server or DNS relay
+on puts a second DHCP server in the segment, or hides every appliance behind one
+address. A household passphrase left unrotated after the move lets a hostile
+appliance rejoin the LAN at will. The rules themselves live on the router: a
+firmware update or a re-adoption can drop them silently, `make validate` cannot
+see them and docs/09-iot.md §10 is the only proof.
 
 ### `IOT_SUBNET` names the IoT network and confines it on the Pi (2026-10-07)
 
@@ -6775,11 +6799,11 @@ segment. With failover on, the parity check here fails a standby checkout that
 cannot take the range.
 
 **What a naive change would break.** Adding the range to `lan_nets`, `lan-only`
-or any allowlist instead hands the segment the DMZ and every `chain-internal`
-route. Setting it on the Pi alone leaves the segment without DNS while the
-standby holds `${DNS_VIP}`: neither host reads the other's `.env`, so the Pi's
-validate reminds rather than proves. A range that is not the router's segment
-confines the wrong hosts, and nothing here sees the router.
+or any allowlist instead hands the segment the DMZ, Jellyfin and every
+`chain-internal` route. Setting it on the Pi alone leaves the segment without
+DNS while the standby holds `${DNS_VIP}`: neither host reads the other's `.env`,
+so the Pi's validate reminds rather than proves. A range that is not the
+router's segment confines the wrong hosts, and nothing here sees the router.
 
 ### The robot vacuum resolves Roborock's names and the time servers' alone (2026-11-20)
 

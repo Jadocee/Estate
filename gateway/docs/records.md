@@ -562,6 +562,12 @@ query:
 - Actual's and Ghostfolio's routers wrote no access-log line, a token in a
   sign-in's URL included, while `tools.` and `chef.` were logged. `tools.`
   answered `X-Frame-Options: SAMEORIGIN` and the rest `DENY` (2026-11-30).
+- In the sandbox, under this tree's render, `media.` answered
+  `X-Frame-Options: SAMEORIGIN` and `requests.` `DENY`, and Jellyfin's sign-in
+  passed the SSO plugin's page, where it had stopped under `DENY`
+  (media/docs/records.md). `make validate` failed Jellyfin back on
+  `chain-internal`, its chain without `compress` or with `security-headers`, and
+  Seerr on it (2026-12-05).
 - Not run: through Authentik, or `make smoke`'s probes on the Pi.
 
 ### The outpost's `rd` in the off-box log (2026-11-30)

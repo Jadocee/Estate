@@ -394,7 +394,7 @@ private, that overlaps another segment or that nft would read as another range.
 It also walks the chain: DNS to AdGuard must pass, and every other published
 port, the DMZ, the peers, sshd and wg-easy's API must stop. Never add the range
 to `lan-only`, `lan_nets` or any other allowlist to make something work: that
-hands the segment the DMZ and every `chain-internal` route.
+hands the segment the DMZ, Jellyfin and every `chain-internal` route.
 
 **Attribution survives**, because the router routes between the segments and
 translates nothing. AdGuard's query log and Top clients show each appliance's

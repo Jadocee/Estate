@@ -6672,8 +6672,11 @@ for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", 
                         "with it: observability.accessLogs false" % (name, carried))
 
 # security-headers-sameorigin is security-headers but for X-Frame-Options,
-# SAMEORIGIN for DENY, and IT-Tools' route alone takes it, through
-# chain-household-sameorigin, chain-household's composition but for it.
+# SAMEORIGIN for DENY. Two routes take it, each through a chain that is its
+# base chain's composition but for it: IT-Tools', whose subnet calculator
+# frames a page of its own, and Jellyfin's, whose SSO plugin frames Jellyfin's
+# web client to finish a sign-in, and must, or every browser's sign-in stops
+# on the plugin's page.
 base = (middlewares.get("security-headers") or {}).get("headers") or {}
 variant = (middlewares.get("security-headers-sameorigin") or {}).get("headers") or {}
 if variant:
@@ -6684,17 +6687,25 @@ if variant:
                         % ", ".join(sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))))
     if str(variant.get("customframeoptionsvalue", "")).upper() != "SAMEORIGIN" or variant.get("framedeny"):
         problems.append("security-headers-sameorigin does not send X-Frame-Options: SAMEORIGIN alone")
-    mine = [m.split("@")[0] for m in ((middlewares.get("chain-household-sameorigin") or {}).get("chain") or {})
-            .get("middlewares") or []]
-    theirs = [m.split("@")[0] for m in ((middlewares.get("chain-household") or {}).get("chain") or {})
-              .get("middlewares") or []]
-    if mine != ["security-headers-sameorigin" if m == "security-headers" else m for m in theirs]:
-        problems.append("chain-household-sameorigin is %s, not chain-household's composition with "
-                        "security-headers-sameorigin for security-headers" % (", ".join(mine) or "nothing"))
-    takers = sorted(n for n, c in chain_of.items() if "chain-household-sameorigin" in c)
-    if takers not in ([], ["it-tools"]):
-        problems.append("chain-household-sameorigin is taken by %s: IT-Tools alone frames a page of its own"
-                        % ", ".join(takers))
+SAMEORIGIN = (("chain-household-sameorigin", "chain-household", "it-tools", "IT-Tools"),
+              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"))
+for framed, plain, router, app in SAMEORIGIN:
+    mine = [m.split("@")[0] for m in ((middlewares.get(framed) or {}).get("chain") or {}).get("middlewares") or []]
+    theirs = [m.split("@")[0] for m in ((middlewares.get(plain) or {}).get("chain") or {}).get("middlewares") or []]
+    takers = sorted(n for n, c in chain_of.items() if framed in c)
+    if (mine or takers) and mine != ["security-headers-sameorigin" if m == "security-headers" else m for m in theirs]:
+        problems.append("%s is %s, not %s's composition with security-headers-sameorigin for security-headers"
+                        % (framed, ", ".join(mine) or "nothing", plain))
+    if takers not in ([], [router]):
+        problems.append("%s is taken by %s: %s alone frames a page of its own" % (framed, ", ".join(takers), app))
+if "jellyfin" in chain_of and chain_of["jellyfin"] != ["chain-internal-sameorigin"]:
+    problems.append("router jellyfin is on %s, not chain-internal-sameorigin alone: the SSO plugin's page frames "
+                    "Jellyfin's web client to finish a sign-in, which security-headers' X-Frame-Options: DENY refuses"
+                    % (", ".join(chain_of["jellyfin"]) or "no chain"))
+framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
+framed_said = ("%s alone may be framed, and by %s own origin alone"
+               % (" and ".join(framed_apps), "its" if len(framed_apps) == 1 else "each one's")
+               if framed_apps else "No route may be framed")
 
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here
 # reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
@@ -7159,12 +7170,12 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "and nothing else forwards to the personal VM but chain-admin. The personal group is no invitation's, sits under "
       "no group and holds none. Invitations name only marked groups, %s by default, which Jellyfin admits, outside "
       "gateway-admins, jellyfin-admins and personal, through a second factor. "
-      "%s. %s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
+      "%s. %s. %s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
       "links each reaching a route from %s, and each status asking what that route's monitor asks, or with none "
       "its backend%s"
       % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients,
          " and ".join(enrol["default_groups"]) or "none", homarr_said,
-         recovery_said, hardening_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
+         recovery_said, hardening_said, framed_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
          ". Providers waiting for the routes of a VM or Proxmox host whose address is not set yet: %d"
          % waiting_providers if waiting_providers else ""))
 ACCESSPY
