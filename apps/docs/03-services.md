@@ -214,4 +214,6 @@ notify, and are in every archive. Its password is `.env`'s, which it asks
 for from its first start, and its Settings can neither change nor remove it
 (docs/decisions.md). Its API takes its key (**Settings > API**) while the
 access token check there is ticked, as it is on a new datastore.
-`make smoke` fails it unticked.
+`make smoke` fails it unticked. A stop or restart during a check ends five
+seconds after the signal, and the check runs again when next due
+(docs/decisions.md).

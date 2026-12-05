@@ -192,6 +192,30 @@ before, each started with the stack's flags as 2000:2000 on Docker 29.9.2.
 Not run: a notification sent or retried, and its live updates in a browser
 across a password change, which were read. On this VM.
 
+### changedetection.io's stop (2026-12-05)
+
+At its pin, the image built here before and after its stop was bounded, each
+started as the stack starts it, as 2000:2000 with `SALTED_PASS` set. On
+Podman 4.9.3 `/tmp` was open to all, and on Podman 5.4.2, in the sandbox's
+media box, the pids limit was left off, as the box cannot set one. A watch,
+with `ALLOW_IANA_RESTRICTED_ADDRESSES` true for these starts alone, named a
+stand-in site that answered after 90 seconds.
+
+- Stopped with no check running, each ended within about a second, exit 0,
+  whether or not a WebSocket was held open, as a browser's tab holds one.
+- Stopped during a check of the stand-in, the image before ran its handler,
+  then waited until Podman killed it, as on 2026-12-04: after 10.2 and 10.5
+  seconds at the default timeout and 30.6 at 30, exit 137. A dump of its
+  threads while it waited showed Python, at exit, joining the thread whose
+  fetch was still reading the stand-in's answer.
+- The image now: 5.2 to 5.5 seconds, exit 0, its warning logged.
+- A title set through the API during a check, just before the stop, was in
+  the watch's file after the restart, under the kill and the timer alike.
+- The check left unfinished ran again at the next start. Once a save during
+  a check had stored its start time, it waited for its interval instead.
+
+Not run: a stop through the stack's units, or this VM.
+
 ### PrivateBin (2026-11-27)
 
 The pin's rebuild on PHP 8.5.13 beside the build before it, each as the
@@ -283,9 +307,6 @@ changedetection.io 0.71.1, the pinned digest, as the stack runs it:
   `/login`, a wrong password and the datastore's old one were each refused,
   and `.env`'s signed in. Settings showed no button that removes the
   password, and a restart kept the session.
-- Seen, not traced: under `init` it did not stop on SIGTERM within 10
-  seconds, nor within 30, and Podman killed it, in both runs (docs/gaps.md,
-  item 31).
 
 The env step, run as an operator who is not root, with a stand-in for
 sudo: from empty it set `household@<DOMAIN>`, generated both passwords and

@@ -62,11 +62,3 @@ and its drill passed, and so did `make smoke` (docs/records.md). BentoPDF,
 IT-Tools and PrivateBin did not run there, since their nginx stops at start
 without IPv6 (item 8), and `smoke.sh`'s egress probes want the internet the
 test host lacked. `make setup` then `make smoke` on the VM is the proof.
-
-### 31. changedetection.io does not stop on SIGTERM
-
-On 2026-12-04, at its pin and as the stack runs it, it did not stop on
-SIGTERM within 10 seconds, nor within 30, and Podman killed it, in both
-runs (docs/records.md). So every stop and restart waits out the stop
-timeout. Why it ignores the signal, and whether a change made just before
-the kill is kept, were not traced.

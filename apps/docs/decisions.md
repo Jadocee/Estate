@@ -996,7 +996,7 @@ egress network. The version check reports the household's watch count out.
 ### changedetection.io rebuilt here: certificates checked, no default watches, no jsDelivr (2026-11-03)
 
 `images/changedetection` builds `apps-changedetection` over upstream's
-image.
+image, whose stop it bounds as well (the next section).
 
 **Why.** Upstream's requests fetcher, the only one here, passes
 `verify=False` on each request and each redirect it follows
@@ -1016,6 +1016,31 @@ a page from whoever answers for its name, starts upstream's two watches on a
 fresh datastore and sends every browser that opens a diff to jsDelivr.
 `validate.sh` holds the tag to the Dockerfile's, `pull_policy` to never and
 each `ADD` to npm's registry with a sha256.
+
+### changedetection.io ends five seconds after SIGTERM at the latest (2026-12-05)
+
+`images/changedetection` adds a timer to the handler upstream runs on
+SIGTERM.
+
+**Why.** The handler stops the workers and calls `sys.exit()`, after which
+Python waits for every thread still running. A check's fetch runs on one,
+for up to 45 seconds a try with six retries (`sigshutdown_handler` in
+`changedetectionio/__init__.py` and `content_fetchers/requests.py` at
+0.71.1). So a stop or restart during a check waited out Podman's ten
+seconds, and Podman then killed it (docs/records.md). The timer, a daemon
+thread the handler starts, ends the process with status 0 five seconds after
+the signal if it has not ended by then, and logs that it did. A stop with no
+check running ends within about a second, as before. A check's result is
+dropped either way, as the workers that would record it have stopped, and
+the check runs again when next due. A change made in its pages is written as
+it is made, each file replaced whole (`store/file_saving_datastore.py`), and
+one made during a check was kept.
+
+**What a naive change would break.** Pulling upstream's image again makes
+every stop during a check wait for Podman's kill, exit 137. A longer
+`stop_grace_period` only waits longer, as a fetch with its retries can run
+for minutes. A timer of ten seconds or more is never reached before the
+kill.
 
 ## The install and backups
 
