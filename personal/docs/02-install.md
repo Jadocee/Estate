@@ -296,12 +296,14 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    A profile made by passkey before 2026-12-04 is linked to its owner's
    Authentik account once, before that partner first signs in through
    Authentik: name its account ID in `OPENGYM_ADMIN_UIDS` and `make reload`,
-   sign in by its passkey, then **Settings > Account > Link Authentik**,
-   which asks for the passkey again and then for Authentik. Then take the ID
-   out of `OPENGYM_ADMIN_UIDS`, unless that partner is to administer
-   openGym, and `make reload`. A first sign-in through Authentik before that
-   link makes a new, empty profile, and the earlier one can no longer be
-   linked to it.
+   sign in with **Admin? Use your passkey**, then **Settings > Account >
+   Sign in with Authentik > Confirm with a passkey**, which asks for the
+   passkey again and then for Authentik. Then take the ID out of
+   `OPENGYM_ADMIN_UIDS`, unless that partner is to administer openGym, and
+   `make reload`. A first sign-in through Authentik before that link makes a
+   new, empty profile, which holds that Authentik account: the link fails
+   until an administrator deletes the empty profile in the admin dashboard,
+   under **Settings > Account**.
 6. **The household ledger**, once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the

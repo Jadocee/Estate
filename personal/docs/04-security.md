@@ -46,9 +46,10 @@ repository does.
 
 Every check `validate.sh` and `smoke.sh` make in this table was made to fail
 on purpose (AGENTS.md section 3, invariant 14), but for `make smoke`'s
-checks of the sign-ins set up on 2026-12-04, Ghostfolio's, Wallos's and
-openGym's, which have not run against the apps (docs/gaps.md, items 39 and
-47). docs/records.md records what was run, against what, and what it showed.
+checks of Ghostfolio's and Wallos's sign-ins, set up on 2026-12-04, which
+have not run against the apps signing in through Authentik (docs/gaps.md,
+item 3). docs/records.md records what was run, against what, and what it
+showed.
 
 ## Why the apps keep their own sign-ins
 

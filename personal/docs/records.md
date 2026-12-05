@@ -320,19 +320,73 @@ search from a browser behind the gateway. On this VM.
 9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
 the password and refused without it.
 
-### openGym (2026-12-04)
+### openGym (2026-12-05)
 
-- The server 1.4.5 from empty, then 1.4.6 over its `/data`, as 2000 with a
-  read-only root and no capability: healthy in 6 seconds. With the stack's
-  settings, `GET /api/tokens`, `POST /api/tokens/revoke`, both OAuth
-  discovery documents and `POST /api/oauth/register` answered 404, and a
-  gzipped `PUT /api/data`, new at 1.4.6, was refused without a session, 401.
-  With 1.4.6's own defaults the two token routes answered 401, present and
-  asking for a session, and with `MCP` on as well the discovery documents
-  answered 200.
-- The web container 1.4.6 before the stack's server: `/api/health` and the
-  app answered 200 through nginx, and `/api/tokens` 404. Its new start step
-  found no IPv6 and left nginx on 8080 alone.
+openGym 1.4.6's server and web container on their pinned images under the
+account's own Podman 5.4.2 in the sandbox's personal box, each started with
+the arguments its unit gives it but the pids limit, which the box's cgroup
+lacks, the server also trusting the run's CA. In front of it, the sandbox's
+gateway box: Authentik 2026.11.0 with the gateway's blueprint, and the
+gateway's own rendered routes and forward authentication on its pinned
+Traefik, CrowdSec's plugin left out and a certificate from the run's CA in
+place of Let's Encrypt's. A link between the boxes stood in for the LAN, and
+the namespace's table was loaded as rendered. Chromium, on the gateway box's
+network, signed each account in by password and a code from its
+authenticator app, and made passkeys with a virtual authenticator.
+
+- A member of `personal` passed forward auth, and openGym offered **Sign in
+  with Authentik** and **Admin? Use your passkey**. The server made its code
+  exchange from its fixed address and made a profile at that first sign-in,
+  keyed on Authentik's issuer and hashed subject. It held no e-mail address,
+  as Authentik's mapping marks it unverified, and was no administrator. Its
+  session cookie was `__Host-gymsid`, secure and HTTP only, and a new
+  browser came back to the same profile.
+- An account outside `personal` was refused at forward auth and at openGym's
+  client asked directly. Let past Authentik by planted bindings, removed
+  after, it was refused by openGym itself, `group`, with no profile and no
+  session. With the server's address taken out of the namespace's exception
+  for the Pi's 443, a member's sign-in ended `provider` with no session, and
+  with it put back, signed in.
+- `make smoke`'s four checks of openGym passed, beside failures for the
+  services not running. With `OIDC_ONLY` off, its check of Authentik alone
+  failed, and with the exception taken out, its check of Authentik's
+  discovery. Its control probe could not reach the internet from the
+  isolated box, so there its check that the server cannot reach the internet
+  showed only the box's isolation.
+- Two profiles made by passkey as before 2026-12-04, with the sign-in
+  through Authentik off and sign-up open. Under the stack's settings with
+  both IDs in `OPENGYM_ADMIN_UIDS`, **Admin? Use your passkey** signed each
+  in as an administrator. **Settings > Account > Sign in with Authentik**,
+  then **Confirm with a passkey**, asked for the passkey and went to
+  Authentik.
+- Each link failed while its Authentik account held another profile: "That
+  Authentik account is already linked to another profile here." One account
+  held the profile made at its first sign-in above. The other held an empty
+  one, made by a stray first sign-in through Authentik, and once an
+  administrator had deleted it in the admin dashboard, the link went
+  through.
+- With the IDs taken out, the linked account signed in through Authentik to
+  its old profile, no longer an administrator, and its passkey was refused,
+  `oidc-only`. A passkey whose signature counter went back, a copy of its
+  key from before its last use, was refused as well.
+- `recover.js` in the server's container gave an administrator's profile
+  with no link a code, good once for a day, and signed it out everywhere.
+  The sign-in screen had no **Lost access?**: with Authentik the only way
+  in, it offers Authentik and an administrator's passkey alone.
+  `https://gym.home.fixture.test/?link=` and the code opened the code's
+  sheet, naming the profile, and **Create passkey** signed the device in
+  with a new passkey.
+- On 2026-12-04, the server 1.4.5 from empty, then 1.4.6 over its `/data`,
+  as 2000 with a read-only root and no capability: healthy in 6 seconds.
+  With the stack's settings, `GET /api/tokens`, `POST /api/tokens/revoke`,
+  both OAuth discovery documents and `POST /api/oauth/register` answered
+  404, and a gzipped `PUT /api/data`, new at 1.4.6, was refused without a
+  session, 401. With 1.4.6's own defaults the two token routes answered 401,
+  present and asking for a session, and with `MCP` on as well the discovery
+  documents answered 200.
+- On 2026-12-04, the web container 1.4.6 before the stack's server:
+  `/api/health` and the app answered 200 through nginx, and `/api/tokens`
+  404. Its new start step found no IPv6 and left nginx on 8080 alone.
 - In Chromium with a virtual passkey, on 2026-11-06: a profile made on
   1.4.3, a workout and a weigh-in saved, then both containers recreated on
   1.4.4. The records read back and `/api/me` answered 401 once signed out.
@@ -341,9 +395,9 @@ the password and refused without it.
   `EAI_AGAIN`. A made-up watch code answered 400, and with
   `OPENGYM_INVITE_ONLY=1` a profile with no code 403.
 
-Not run: openGym behind the gateway (docs/gaps.md, item 39). 1.4.6 with a
-passkey, or with IPv6 (docs/gaps.md, item 6). Its `recover.js`, backup and
-restore.
+Not run: openGym on the VM, behind the gateway's wildcard certificate and
+CrowdSec, or with IPv6 (docs/gaps.md, item 6). Its backup and restore, and
+its memory under use (docs/gaps.md, item 39).
 
 ### Inbox Zero (2026-12-02)
 

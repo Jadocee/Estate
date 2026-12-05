@@ -30,10 +30,10 @@ household's finances and their history, so a third concern runs through what
 follows: each app's own way round Authentik is shut, and the data leaves the
 VM only encrypted.
 
-Still open: nothing has run on a Proxmox host or on the VM itself, no
-sign-in here has run through Authentik itself and neither of Up's feeds has
-run against Up (section 7, items 3, 38, 41 and 42). openGym's sign-in
-through Authentik and `make smoke`'s checks of it have not run (item 39).
+Still open: nothing has run on a Proxmox host or on the VM itself, only
+openGym's sign-in here has run through Authentik itself and neither of Up's
+feeds has run against Up (section 7, items 3, 38, 41 and 42). openGym's
+backup and restore have not run, nor has its memory been measured (item 39).
 
 ---
 

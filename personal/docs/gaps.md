@@ -5,21 +5,21 @@ reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
 next number, 49.
 
-### 3. No sign-in here has run through Authentik itself
+### 3. Only openGym's sign-in here has run through Authentik itself
 
-A stand-in serving Authentik's paths over TLS under a test CA, its clients
-bound to `personal` as the gateway's blueprint binds them, signed both
-partners in to Actual, Ghostfolio, Wallos and linkding, each app making its
-code exchange from its own fixed address, and refused an account outside
-`personal`. The gateway's blueprint has since been applied to the pinned
-Authentik from empty and as an upgrade. Its `Personal email` and
-`Wallos household account` mappings ran for both partners and an account
-outside `personal`, and its `openGym household` for a member and an account
-outside it (the gateway's docs/records.md). Nametag's and openGym's sign-ins
-have run against neither. Not run: a sign-in through Authentik itself into
-any app here, with Traefik's forward authentication and wildcard certificate
-in front. Every sign-in was driven over HTTP by a script, never clicked in a
-browser.
+openGym's ran through the pinned Authentik behind the gateway's own forward
+authentication, clicked in Chromium (item 39). A stand-in serving
+Authentik's paths over TLS under a test CA, its clients bound to `personal`
+as the gateway's blueprint binds them, signed both partners in to Actual,
+Ghostfolio, Wallos and linkding, each app making its code exchange from its
+own fixed address, and refused an account outside `personal`. The gateway's
+blueprint has since been applied to the pinned Authentik from empty and as
+an upgrade. Its `Personal email` and `Wallos household account` mappings ran
+for both partners and an account outside `personal` (the gateway's
+docs/records.md). Nametag's sign-in has run against neither. Not run: a
+sign-in through Authentik itself into Actual, Ghostfolio, Wallos, linkding
+or Nametag, and any with the gateway's wildcard certificate in front. Each
+of theirs was driven over HTTP by a script, never clicked in a browser.
 
 ### 5. The household job's image has not been built on the VM
 
@@ -104,27 +104,19 @@ with a week of dry runs beside the statements imported by hand
 (docs/06-household.md, section 11, steps 4 and 5). Meanwhile the balance
 check notes any account where the stand-in was wrong.
 
-### 39. openGym has not run behind the gateway
+### 39. openGym's backup and restore have not run
 
-Both images ran under `stacks/gym.yaml` itself: nginx-unprivileged and the
-server as `PUID` on read-only roots, the server on an internal network with
-no way out, a passkey made and signed in with in Chromium and a profile's
-data carried across an upgrade (docs/records.md). Until 2026-12-04 it signed
-in by passkey alone. Its sign-in through Authentik since was written from
-its 1.4.6 code (`api/oidc`, `api/server.js`), and both `validate.sh`, this
-one and the gateway's, compare its settings with the client, but it has not
-run. `make smoke`'s checks of its passkeys ran against canned answers, and
-those of its sign-in through Authentik have not run. Not run:
+Its sign-in through Authentik, behind the gateway's own routes and forward
+authentication, ran in the sandbox: a member's first sign-in and a later
+one, the refusals of an account outside `personal`, an administrator's
+passkey, the link of a profile made before 2026-12-04, `recover.js` and
+`make smoke`'s checks, which failed on the faults planted for them
+(docs/records.md). Not run:
 
-- a sign-in through Authentik, its code exchange from the server's fixed
-  address on `personal_ingress`, and the refusal of an account outside
-  `personal`
-- an administrator's passkey ceremony behind the gateway, on `gym.${DOMAIN}`
-  with Authentik in front, and `OPENGYM_ADMIN_UIDS` linking a profile made
-  before the sign-in through Authentik
-- `recover.js` inside the container
 - the backup and restore of `CONFIG_ROOT/opengym`
-- the two containers' memory
+- the two containers' memory under use
+- any of it on the VM, with the gateway's wildcard certificate and CrowdSec
+  in front (item 41)
 
 ### 41. The stack has not run on the VM
 
