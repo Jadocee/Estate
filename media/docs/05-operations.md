@@ -103,14 +103,14 @@ down or an account refused, is named and changes nothing. After a failure
 Prowlarr holds an indexer back for a while, and each \*arr its copy, longer
 after each failure, so a search can come back empty until then.
 
-A change to a definition in `config/static/prowlarr` reaches Prowlarr at
-its next definition update, which `make downloads` asks for, or which
-Prowlarr runs daily and as it starts. A word added to an indexer's
-`must_not_contain` reaches each \*arr's release profile for it. Jellyfin's
-connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
-Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
-`make reload` adopts. Until then each says so, and `make smoke` passes.
-Bazarr's integration waits for its key in the same way.
+A change to a definition in `config/static/prowlarr` reaches Prowlarr at its
+next definition update, which `make downloads` asks for, or which Prowlarr
+runs daily and as it starts. A word added to an indexer's `must_not_contain`
+reaches each \*arr's release profile for it. Jellyfin's connection in Sonarr,
+Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and Seerr's Radarr and Sonarr
+for Seerr's setup and `SEERR_API_KEY`. Bazarr's integration waits for
+`BAZARR_API_KEY`. The `jellyfin` and `firstrun` steps make each before the
+`downloads` step, which otherwise says what it waits for.
 
 qui's instance, qBittorrent by its API key with Local Filesystem Access,
 and its orphan scan's grace and Auto-cleanup, are `make downloads`'s too,
@@ -332,7 +332,7 @@ stacks hang in their start.
 | The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
 | `make smoke` says `media-dozzle-socket-proxy` started from another policy than `config/static/socket-proxy/dozzle-agent.cfg` | The policy changed in the checkout since the proxy started, a pull among the ways, and a comment counts: nothing restarts a container when a file of the checkout it binds changes, and the proxy reads its policy only as it starts. `sudo ../tools/stack.sh . restart dozzle-socket-proxy`, as the message says |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
-| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. `make reload` adopts the key into `BAZARR_API_KEY`, and its `downloads` step gives Bazarr the login `ARR_USER` |
+| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. The `firstrun` step of `make reload` adopts the key into `BAZARR_API_KEY`, and the `downloads` step then gives Bazarr the login `ARR_USER` |
 | `make downloads` says an \*arr holds every declared indexer but one, which it refuses on its test | The \*arr tests an indexer by its latest releases in the \*arr's categories, and refuses one that gives none. Prowlarr offers it again at each sync, so it arrives once its feed holds one. LimeTorrents' never will for Radarr, Lidarr or Bookshelf: Prowlarr's definition files each of its latest releases but a series' under Other |
 | Radarr finds releases for a film and grabs none | Its quality profile is one Profilarr syncs, which asks a score only a release from a ranked group reaches, and refuses YTS's and a release naming no group. Radarr's Interactive Search shows each release's score. Give the film Radarr's own Any to take what it finds |
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
@@ -378,7 +378,7 @@ stacks hang in their start.
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed. `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first. `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one. Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them (**Activity > Queue** says why), or its download client has Remove Completed off |
 | `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `../tools/stack.sh . logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
-| `config-render` exited 1 | A template needs a token that is empty, usually Janitorr's. `../tools/stack.sh . logs config-render` names it |
+| `config-render` exited 1 | A template needs a token that is empty, usually one of the keys Janitorr reads, which `make firstrun` makes. `../tools/stack.sh . logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`. Check that AdGuard answers there |

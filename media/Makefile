@@ -4,7 +4,7 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding jellyfin plugins sso dashboard transcode \
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding jellyfin firstrun plugins sso dashboard transcode \
         tunnel-key
 
 help:
@@ -105,8 +105,11 @@ downloads: ## Converge the download side's wiring to config/static/downloads/dow
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
 
-jellyfin: ## Jellyfin's first run: its wizard, administrator, libraries and JELLYFIN_API_KEY
+jellyfin: ## Jellyfin's first run: its wizard, administrator, libraries, JELLYFIN_API_KEY and Janitorr's account
 	@sudo ./scripts/jellyfin-setup.sh
+
+firstrun: ## Seerr's, Jellystat's, Tdarr's and Dispatcharr's first runs, the keys Seerr, Bazarr and Jellystat make, then Janitorr
+	@sudo ./scripts/firstrun.sh
 
 plugins: ## Install and converge Jellyfin's pinned plugins: Intro Skipper
 	@sudo ./scripts/jellyfin-plugins.sh

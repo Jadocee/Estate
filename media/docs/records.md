@@ -39,6 +39,28 @@ Not run: the stack's own services on their units, heal's repair of a member
 stranded otherwise, the GPU and gluetun's tunnel with its health check
 (docs/gaps.md, item 48).
 
+### Renders and their readers (2026-12-05)
+
+`stack.sh up`'s restart of a reader whose render changed (`STACK_RENDERED`,
+tools/podman.sh), with `stack_stale` stubbed, then in the sandbox's media box
+on Podman 5.4.2 under systemd, built from this tree, with `unpack` on and the
+host step run.
+
+- Before it, a render changed at an `up` never restarted its reader:
+  Unpackerr, Decluttarr, slskd, soularr and Janitorr each kept its old
+  configuration until something else restarted it.
+- Stubbed: without the setting, nothing was counted. With it, only a read-only
+  bind of a directory under `rendered` holding a file newer than the start
+  was. `config-render`'s own read-write bind, an older render and a read-only
+  bind elsewhere were not.
+- In the box, two `up unpackerr` with nothing changed kept the render and
+  Unpackerr's start. A new `SONARR_API_KEY` restarted Unpackerr once, and the
+  next `up` nothing. With the setting removed from `lib.sh`, a new key rewrote
+  the render and left Unpackerr running on the old one. Put back, the next
+  `up` restarted it.
+
+Not run: the other readers under the stack's units, or this VM.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall`, by `../tools/reinstall.sh`, ran in the
@@ -265,26 +287,97 @@ with its chromaprint muxer.
 
 Not run: on this VM, its card or a library.
 
-### Jellyfin's first run (2026-12-04)
+### Jellyfin's first run (2026-12-05)
 
-`jellyfin-setup.sh`'s calls to Jellyfin, against Jellyfin 12.4.0 on its
-pinned image from an empty `/config`, on Podman 4.9.3 in a test container.
+`jellyfin-setup.sh` against Jellyfin 12.4.0 on its pinned image from an empty
+`/config`, with the `janitorr` profile on, on Podman 4.9.3 in a test container
+without systemd, its health checks run by hand.
 
-- Fresh, it generated a 32-character password for `admin`, set the metadata
-  to `en` and `AU`, added Movies, Shows and Music at their three paths,
-  completed the wizard and wrote a 32-character `JELLYFIN_API_KEY`.
-  Jellyfin's configuration then held `MetadataCountryCode` `AU`,
-  `PreferredMetadataLanguage` `en` and `IsStartupWizardCompleted` true.
-- Run again with `.env`'s values, it found the wizard complete, the key
-  accepted and the three libraries held, and changed nothing.
-- With the key refused and the administrator's password right, it made
-  another and revoked the two older keys named `estate`, leaving one. With
-  the password wrong too, it failed, naming the remedy, and exited 1.
-- Once the wizard was complete, `GET` and `POST /Startup/User` answered 401
+- It made the administrator `admin` with a generated password, set the
+  metadata to `en` and `US`, added Movies, Shows and Music, completed the
+  wizard and wrote `JELLYFIN_API_KEY`. It then made Janitorr's account
+  `janitorr` and set its policy, in 2 minutes 16 seconds, most of them waiting
+  for Jellyfin's health.
+- Signed in as Janitorr signs in, `janitorr` took a token and read `/Users/Me`
+  and `/Items`. A download was refused with 403, and a static stream answered
+  200: playback off makes `GetPlayAccess` None, which Jellyfin's apps honour
+  and no endpoint checks (`BaseItem.cs` at v12.4).
+- `DELETE /Items/{id}` as `janitorr` passed authorisation, removed the item
+  and then failed with 500 on its folder, which Jellyfin reads read-only. With
+  the folder gone first, as Radarr leaves it, the item went.
+- On 2026-12-04, without Janitorr: run again with `.env`'s values, it changed
+  nothing. With the key refused and the administrator's password right, it
+  made another and revoked the two older keys named `estate`, leaving one.
+  With the password wrong too, it failed, naming the remedy, and exited 1.
+  Once the wizard was complete, `GET` and `POST /Startup/User` answered 401
   without a session.
+- On 2026-12-05, as root under the stack's unit in the sandbox's media box, on
+  Podman 5.4.2 under systemd: from an empty `/config` with an earlier
+  install's key left in `.env`, it called that key accepted, since Jellyfin
+  answers anyone before its wizard completes, and completed the wizard holding
+  no key `.env` named. It now makes another in that case, and did, and a
+  second run changed nothing.
 
-Not run: the script's shell half, which finds the container and waits for
-its health, `make jellyfin` under the stack's units, or this VM.
+Not run: this VM.
+
+### The other apps' first runs (2026-12-05)
+
+`firstrun.sh` against Seerr v3.5.2, Jellystat 1.1.12 with its Postgres and
+Janitorr v1.8.0 on their pinned images, and Bazarr 1.6.2, Dispatcharr v0.34.1
+and Tdarr 3.11.00 on the upstream images the VM's builds start from, beside
+the Jellyfin above, with every key empty at the start. Podman 4.9.3 in a test
+container without systemd, with a stand-in for `stack.sh`'s `up` of Janitorr
+and empty stand-ins for Sonarr and Radarr.
+
+- Before it, the smoke test's new block failed Seerr (`initialized` false),
+  Jellystat (state 0) and Dispatcharr (`superuser_exists` false).
+- From empty, it exited 0. Seerr's setup was owned by `admin` with Movies and
+  Shows, and `SEERR_API_KEY` adopted. Jellystat took its account and Jellyfin
+  by the key Jellystat, and `JELLYSTAT_API_KEY` was made, named `estate`.
+  Dispatcharr's administrator was made, `BAZARR_API_KEY` adopted and Janitorr
+  started.
+- Read back from each API: Seerr's user 1 was `admin` with the administrator's
+  permission, its Jellyfin `jellyfin:8096` and both libraries enabled.
+  Jellyfin held the keys `estate`, Seerr and Jellystat. Each key and password
+  in `.env` was accepted, and a wrong one refused.
+- Jellystat's page, in Chromium: `JELLYSTAT_USER` with the password as typed
+  signed in, so the hash made with Jellystat's own crypto-js matched the
+  page's.
+- Tdarr, from an empty database, took Movies and Shows with the cache at
+  `/temp`. Each held every setting its page gives a new library, differing
+  only in name, folder, cache and time, and its page listed both, unscanned
+  and unwatched. A first run that sent `getAll` a null `docID` was refused
+  with 400, and now sends none.
+- Janitorr's render held the three keys and its account. It started, ran its
+  clean-up against the stand-ins and logged no error from Jellyfin, Seerr or
+  Jellystat.
+- Run again: every app OK, the render kept, Janitorr not restarted and `.env`
+  byte for byte the same. After it, the smoke block passed for all three.
+- Faults, each put back after. A refused `SEERR_API_KEY` or `BAZARR_API_KEY`
+  was noted and the app's own adopted, exit 0. A refused `JELLYSTAT_API_KEY`
+  was replaced, the older key `estate` removed and Janitorr restarted, its
+  render changed. With that key empty and `JELLYSTAT_PASSWORD` wrong, it
+  failed, and Janitorr waited. With `JELLYSTAT_PASSWORD` missing, it failed
+  before any app. Bazarr stopped failed at once.
+- A changed Dispatcharr password met its limit of three sign-ins a minute: the
+  step waited the 27 seconds Dispatcharr named, then noted that `.env`'s no
+  longer signed in, exit 0.
+- A fresh Seerr with the administrator's password wrong failed and was left
+  uninitialised. With it right, Seerr was set up, its old key noted and its
+  own adopted, and Janitorr restarted. A Seerr setup begun by hand, Jellyfin
+  named and not completed, was finished as `.env` says, with one user.
+- A Jellystat whose account another had made, with no Jellyfin, took
+  `JELLYSTAT_USER` in its place, and the other account's sign-in was then
+  refused. Jellystat started before its fresh database answered exited, as the
+  unit's restart covers on a host.
+- Three Jellyfin keys named Seerr, two left by resets and still valid, became
+  the one Seerr holds, and Seerr then listed Jellyfin's users by it.
+- Tdarr with a refused key failed with 401 and exit 1. With one library
+  removed, it noted the other folder and exited 0, and with both removed, the
+  smoke test noted it and the step added both again.
+
+Not run: these under the stack's units, Janitorr deleting anything, or this
+VM.
 
 ### Jellyfin's sign-in through Authentik (2026-10-08)
 

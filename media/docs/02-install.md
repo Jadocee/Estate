@@ -115,13 +115,14 @@ make setup
 |---|---|---|
 | `packages` | root | every package the VM runs outside its containers, Podman's among them, at or above its floor in `../tools/host-packages.txt`. It refuses a VM that still has Docker's engine, and runs again at each `make reload` |
 | `preflight` | you | the tools, and that `LAN_IF` really holds `VM_MEDIA_HOST`, then `/dev/net/tun` and the device or toolkit the GPU file needs |
-| `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration, Seerr's and Bazarr's from their settings once each has made one. It derives each sign-in secret that is empty from `SSO_SEED` (section 2), asking for the seed on a terminal while `.env` holds none. It never replaces one bound to existing state |
+| `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration. It derives each sign-in secret that is empty from `SSO_SEED` (section 2), asking for the seed on a terminal while `.env` holds none. It never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account, the trees, Podman's settings and API socket, the five networks, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml` and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy. With `usenet` on, SABnzbd's port and keys |
-| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key (steps 7, 10 and 11 below). Then it brings the units up, waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |
-| `jellyfin` | root | Jellyfin's first run (step 4 below): on a Jellyfin whose wizard is not complete, the administrator, the metadata's country and language and the libraries Movies, Shows and Music. Then `JELLYFIN_API_KEY`, made as the administrator where `.env` holds none or Jellyfin refuses it |
+| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key (steps 7, 10 and 11 below). Then it brings the units up, Janitorr's only once every key it reads is in `.env` (step 12 below), waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |
+| `jellyfin` | root | Jellyfin's first run (step 4 below): on a Jellyfin whose wizard is not complete, the administrator, the metadata's country and language and the libraries Movies, Shows and Music. Then `JELLYFIN_API_KEY`, made as the administrator where `.env` holds none, Jellyfin refuses it or the step has just completed the wizard, and with `janitorr` on, Janitorr's own Jellyfin account (step 12 below) |
+| `firstrun` | root | Seerr's setup and Jellystat's and Dispatcharr's first accounts, which would otherwise go to whoever opened each app first, and Tdarr's libraries (steps 6, 9 and 11 below). Then `SEERR_API_KEY`, `BAZARR_API_KEY` and `JELLYSTAT_API_KEY`, each adopted or made where `.env` holds none or the app refuses it, and Janitorr, started once every key it reads is in `.env` (step 12 below) |
 | `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder, client and release profiles, then Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved. Each \*arr's Jellyfin connection follows once `JELLYFIN_API_KEY` exists (step 3 below). With their profiles on, it wires Profilarr, Seerr once its setup is done (step 6 below), Bazarr (step 8 below), qui (step 10 below), SABnzbd and slskd as well |
 | `seeding` | you | sets qBittorrent's share limit through its API from `QBITTORRENT_SEED_RATIO`, by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding. With the limit at 0, it also fails a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, once `AUTOBRR_API_KEY` exists (step 11 below), it fails an autobrr action that would stop a private tracker's torrent short of that indexer's Seed Ratio or Seed Time, or of a longer Pack Seed Time |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
@@ -232,53 +233,57 @@ Authentik session first and then for the app's own login.
    makes each account with no password, and `media-sso.timer` gives it a
    random one within fifteen minutes of its first sign-in, as `make sso` does
    at once (docs/04-security.md).
-6. **Seerr** (`requests`) at `https://requests.${DOMAIN}`: set it up straight
-   after the install, since its setup answers anyone on the LAN until it is
-   done (docs/gaps.md, item 53), with Jellyfin at `http://jellyfin:8096` as
-   the local administrator, `JELLYFIN_ADMIN_USER` with
-   `JELLYFIN_ADMIN_PASSWORD` from `.env`. Then run `make reload`. The `env`
-   step adopts Seerr's key from its settings, and the `downloads` step adds
+6. **Seerr** (`requests`) at `https://requests.${DOMAIN}` needs nothing by
+   hand. Its setup answers anyone on the LAN until it is done, so the
+   `firstrun` step, or `make firstrun`, completes it straight after the
+   `jellyfin` step (docs/04-security.md). It signs in to Jellyfin at
+   `http://jellyfin:8096` as the local administrator, `JELLYFIN_ADMIN_USER`
+   with `JELLYFIN_ADMIN_PASSWORD`, which makes that account Seerr's owner. It
+   enables each film and series library Jellyfin holds, Movies and Shows, and
+   adopts Seerr's key into `SEERR_API_KEY`. The `downloads` step then adds
    Radarr and Sonarr to Seerr with their root folders and the quality profile
    `downloads.yaml` names under `requests:`, 1080p Balanced as shipped, which
    Profilarr syncs. It then turns Seerr's local sign-in off, so the household
    signs in with Jellyfin by Quick Connect and every account still comes from
-   Authentik.
+   Authentik. A Seerr set up by hand keeps its owner and settings.
 7. **Homarr** (`homarr`): add `homarr` to `COMPOSE_PROFILES`, then run
    `make reload`. The `env` step derives `HOMARR_SSO_CLIENT_SECRET` from
    `SSO_SEED` and makes `HOMARR_SECRET_ENCRYPTION_KEY`. The `firewall` step
-   loads Homarr's exception (the Pi's 443 for Authentik) and waits for
-   `keep`. The `stack` step makes Homarr's only local account,
-   `homarr-converge`, and its key, `HOMARR_API_KEY`, on a one-off that
-   publishes nothing, before Homarr serves anyone from its database. The
-   `dashboard` step declares the rest. On the Pi, add `homarr` to the
-   gateway's `MEDIA_PROFILES` and run `make reload` there, so Uptime Kuma
-   watches it. Then open `https://mediahub.${DOMAIN}` from any LAN device or
-   WireGuard peer. Authentik asks for the password and the second factor,
-   and Homarr opens on the media board for `jellyfin-users` and on the admin
-   board for `gateway-admins`. Authentik refuses anyone in neither group.
-   Each board opens under the household's banner, the image beside the
-   declaration that `header:` names. Nothing is set in Homarr's own UI: edit
+   loads Homarr's exception (the Pi's 443 for Authentik) and waits for `keep`.
+   The `stack` step makes Homarr's only local account, `homarr-converge`, and
+   its key, `HOMARR_API_KEY`, on a one-off that publishes nothing, before
+   Homarr serves anyone from its database. The `dashboard` step declares the
+   rest. On the Pi, add `homarr` to the gateway's `MEDIA_PROFILES` and run
+   `make reload` there, so Uptime Kuma watches it. Then open
+   `https://mediahub.${DOMAIN}` from any LAN device or WireGuard peer.
+   Authentik asks for the password and the second factor, and Homarr opens on
+   the media board for `jellyfin-users` and on the admin board for
+   `gateway-admins`. Authentik refuses anyone in neither group. Each board
+   opens under the household's banner, the image beside the declaration that
+   `header:` names. Nothing is set in Homarr's own UI: edit
    `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
-   look, then run `make dashboard` (docs/03-services.md, Homarr). Its
-   `costs:` ship as `null`, so the media board's cost summary shows dashes
-   until the household's figures are in. Jellyfin's and autobrr's widgets
-   read the keys `make reload` makes, and Seerr's and Bazarr's the keys it
-   adopts once each has started. Jellystat's waits for its key, which
-   Jellystat makes after its setup: `make validate` names each key that is
-   empty and where to get it. Put it in `.env`, then run `make dashboard`.
-8. **Bazarr** (`subtitles`) needs nothing by hand: `make reload` adopts its
-   key from its settings into `BAZARR_API_KEY`, and the `downloads` step then
-   gives it the login `ARR_USER` and connects Sonarr and Radarr. It also sets
-   the languages and providers `downloads.yaml` names, with a language profile
-   for each new series and film. Bazarr ships with no login, and with none
-   hands its key to anyone who opens it, which `make smoke` fails. Sign in at
-   `https://bazarr.${DOMAIN}` as `ARR_USER`.
-9. **Tdarr** (`tdarr`): open `https://tdarr.${DOMAIN}` and sign in as `admin`,
-   with `TDARR_API_KEY` from `.env` as the password: Tdarr makes that account
-   at its first start, and registers no one. Change the password in Tdarr if
-   you like. The key keeps its access to the API, which the internal node and
-   `make smoke` use. Add its libraries under `/data/media`, with the transcode
-   cache at `/temp`.
+   look, then run `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
+   ship as `null`, so the media board's cost summary shows dashes until the
+   household's figures are in. Its widgets for Jellyfin, Seerr, Jellystat,
+   Bazarr and autobrr read the keys the install puts in `.env`.
+8. **Bazarr** (`subtitles`) needs nothing by hand: the `firstrun` step adopts
+   its key from its settings into `BAZARR_API_KEY`, and the `downloads` step
+   then gives it the login `ARR_USER` and connects Sonarr and Radarr. It also
+   sets the languages and providers `downloads.yaml` names, with a language
+   profile for each new series and film. Bazarr ships with no login, and with
+   none hands its key to anyone who opens it, which `make smoke` fails. Sign
+   in at `https://bazarr.${DOMAIN}` as `ARR_USER`.
+9. **Tdarr** (`tdarr`): the `firstrun` step adds the libraries Movies and
+   Shows at `/data/media/movies` and `/data/media/tv`, with the transcode
+   cache at `/temp`, while Tdarr holds none. Each takes the settings Tdarr's
+   own page gives a new library, which neither scan nor watch it, so nothing
+   is transcoded until a library is scanned, and then by the plugins Tdarr
+   starts every library with. Choose each library's plugins or flow before its
+   first scan. Sign in at `https://tdarr.${DOMAIN}` as `admin`, with
+   `TDARR_API_KEY` from `.env` as the password: Tdarr makes that account at
+   its first start, and registers no one. Change the password in Tdarr if you
+   like. The key keeps its access to the API, which the internal node, the
+   `firstrun` step and `make smoke` use.
 10. **qui** (`qui`), qBittorrent's frontend at `https://qbit.${DOMAIN}`, needs
     nothing by hand. With `qui` in `COMPOSE_PROFILES`, as shipped, the `env`
     step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`. The `stack` step makes
@@ -291,32 +296,41 @@ Authentik session first and then for the app's own login.
     Unpackerr made is imported before a scan lists it (docs/03-services.md).
     With `SSO_SEED` in `.env`, the `env` step derives `QUI_SSO_CLIENT_SECRET`
     too, and qui signs administrators in through Authentik, with its password
-    form hidden. Without it, sign in with `QUI_USER` and `QUI_PASSWORD`. A password changed in qui stays, and
-    `make downloads` then leaves qui's instance as it is, saying so. On the
-    Pi, `qui` in the gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
-11. **The rest**, if enabled: set up Jellystat at `https://stats.${DOMAIN}`
-    with Jellyfin at `http://jellyfin:8096`. autobrr answers at its route
-    with its one account, `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, which the
-    `stack` step makes before autobrr first serves anyone, as its onboarding
-    would make it for whoever opened it first. The step then makes
-    `AUTOBRR_API_KEY` as that account, named `estate`, with `filters:read`,
-    `indexers:read`, `feeds:read` and `releases:read` and no more, and
-    replaces one autobrr refuses or that lacks a scope. `make seeding` reads
-    each action's seeding limits with it and fails without it
-    (docs/03-services.md, seeding), and Homarr's widget reads autobrr's
-    filters and release statistics. A password changed in autobrr stays, and
-    belongs in `.env` too, or the next key cannot be made. Dispatcharr answers
-    at its route with a login of its own, and Profilarr signs in as
-    `ARR_USER`. docs/03-services.md lists every address one app is given for
-    another, always a name and never `VM_MEDIA_HOST`, whose ports the VM's
-    firewall keeps from every container.
-12. **Janitorr**, only once the tokens it needs exist: `JELLYFIN_API_KEY`, and
-    `SEERR_API_KEY` and `JELLYSTAT_API_KEY` with those profiles on. Put a
-    local Jellyfin account for it, a program's and the one other local
-    account, in `JANITORR_JELLYFIN_USER` and `JANITORR_JELLYFIN_PASSWORD`.
-    Then add `janitorr` to `COMPOSE_PROFILES` and run `make reload`. It starts
-    in dry-run mode: read its log for a week before setting
-    `JANITORR_DRY_RUN=false`.
+    form hidden. Without it, sign in with `QUI_USER` and `QUI_PASSWORD`. A
+    password changed in qui stays, and `make downloads` then leaves qui's
+    instance as it is, saying so. On the Pi, `qui` in the gateway's
+    `MEDIA_PROFILES` has Uptime Kuma watch it.
+11. **The rest**, if enabled, needs nothing by hand either. Jellystat at
+    `https://stats.${DOMAIN}` and Dispatcharr at `https://iptv.${DOMAIN}`
+    would each give their first account to whoever opened them first, so the
+    `firstrun` step makes both. Jellystat's is `JELLYSTAT_USER` with
+    `JELLYSTAT_PASSWORD`, given Jellyfin at `http://jellyfin:8096` by a key of
+    its own, and `JELLYSTAT_API_KEY` is made as that account. Dispatcharr's
+    administrator is `DISPATCHARR_USER` with `DISPATCHARR_PASSWORD`. A
+    password changed in either app stays, and belongs in `.env` too:
+    `make firstrun` signs in with it. autobrr answers at its route with its
+    one account, `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, which the `stack`
+    step makes before autobrr first serves anyone, as its onboarding would
+    make it for whoever opened it first. The step then makes `AUTOBRR_API_KEY`
+    as that account, named `estate`, with `filters:read`, `indexers:read`,
+    `feeds:read` and `releases:read` and no more, and replaces one autobrr
+    refuses or that lacks a scope. `make seeding` reads each action's seeding
+    limits with it and fails without it (docs/03-services.md, seeding), and
+    Homarr's widget reads autobrr's filters and release statistics. A password
+    changed in autobrr stays, and belongs in `.env` too, or the next key
+    cannot be made. Profilarr signs in as `ARR_USER`. docs/03-services.md
+    lists every address one app is given for another, always a name and never
+    `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every container.
+12. **Janitorr** (`janitorr`) needs only its profile: add `janitorr` to
+    `COMPOSE_PROFILES` and run `make reload`. The `env` step names its
+    Jellyfin account `JANITORR_JELLYFIN_USER`, `janitorr` where empty, with a
+    generated `JANITORR_JELLYFIN_PASSWORD`, and the `jellyfin` step makes the
+    account, which may read and delete media and nothing more
+    (docs/04-security.md). Janitorr reads `JELLYFIN_API_KEY`, and
+    `SEERR_API_KEY` and `JELLYSTAT_API_KEY` with those profiles on, so the
+    `stack` step holds it back until each is in `.env`, and the `firstrun`
+    step then starts it. It starts in dry-run mode: read its log for a week
+    before setting `JANITORR_DRY_RUN=false`.
 
 Then run `make smoke`. From a LAN machine that is not the Pi, make the one
 check the VM cannot make of itself (docs/04-security.md):
@@ -338,8 +352,10 @@ After a `git pull` that raises a floor in `../tools/host-packages.txt`,
 `make reload` upgrades the package in its first step. Podman runs no daemon,
 so a move of its packages leaves the containers running.
 
-Every `up` that starts Unpackerr, Decluttarr or Janitorr also re-renders the
-profile-aware configurations, so switching a profile on or off updates
-Decluttarr's and Unpackerr's lists with it. A profile switched off has its
-units stopped and removed by the stack step of `make reload` or `make setup`,
-and by `make up`.
+Every `up` that starts Unpackerr, Decluttarr, Janitorr, slskd or soularr
+renders their configurations again, so switching a profile on or off updates
+Decluttarr's and Unpackerr's lists with it, and a key or password changed in
+`.env` reaches each that reads it. A reader whose configuration changed since
+it started is restarted, and one whose configuration did not keeps running. A
+profile switched off has its units stopped and removed by the stack step of
+`make reload` or `make setup`, and by `make up`.

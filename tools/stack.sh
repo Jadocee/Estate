@@ -6,11 +6,11 @@
 #   tools/stack.sh <dir> up [service...]    the units brought up to date, then the
 #                                           target started, or the services named,
 #                                           every running unit that changed, or
-#                                           started before Podman's settings or a
-#                                           secret file it binds did, restarted,
-#                                           and each waited for until it is
-#                                           healthy, as docker compose up -d
-#                                           --wait did
+#                                           started before Podman's settings, a
+#                                           secret file it binds or a render it
+#                                           reads did, restarted, and each
+#                                           waited for until it is healthy, as
+#                                           docker compose up -d --wait did
 #   tools/stack.sh <dir> down [service...]  stop the target, or the services named
 #   tools/stack.sh <dir> restart [service...]
 #   tools/stack.sh <dir> ps                 each unit's state and its container's

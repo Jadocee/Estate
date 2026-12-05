@@ -101,8 +101,16 @@ for tree in ${TREES}; do
       continue
     fi
 
-    # Renamed into place only once it passes, so a broken template never
+    # A render that changes nothing leaves the file as it was, so its time
+    # says when it last changed, which each up compares with its reader's
+    # start (STACK_RENDERED in ../../tools/podman.sh). Otherwise it is
+    # renamed into place only once it passes, so a broken template never
     # replaces a working file that something is reading.
+    if [ -f "${dest}" ] && cmp -s "${staged}" "${dest}"; then
+      rm -f "${staged}"
+      printf 'kept     %s (unchanged)\n' "${out_rel}"
+      continue
+    fi
     chmod 0600 "${staged}"
     mv -f "${staged}" "${dest}"
     printf 'rendered %s\n' "${out_rel}"

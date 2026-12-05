@@ -124,15 +124,15 @@ WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY", "PROWLARR_API_KEY",
            "QBITTORRENT_API_KEY", "SABNZBD_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY",
            "SEERR_API_KEY", "JELLYSTAT_API_KEY"}
-# The keys that exist only in each app, after its first start, and where to
-# get them. setup.sh generates the rest. While one is empty, its integration
-# waits for it, with every widget it leaves with none, and says so rather
-# than fails.
-LATER = {"BAZARR_API_KEY": "make reload adopts Bazarr's from its settings once Bazarr has started",
+# The keys that exist only in each app, after its first start, and what
+# puts each in .env. setup.sh generates the rest. While one is
+# empty, its integration waits for it, with every widget it leaves with none,
+# and says so rather than fails.
+LATER = {"BAZARR_API_KEY": "make firstrun adopts Bazarr's from its settings",
          "AUTOBRR_API_KEY": "make reload makes it as AUTOBRR_USER once autobrr serves",
          "JELLYFIN_API_KEY": "make reload's jellyfin step makes it as JELLYFIN_ADMIN_USER",
-         "SEERR_API_KEY": "make reload adopts Seerr's from its settings once Seerr has started",
-         "JELLYSTAT_API_KEY": "make one in Jellystat's Settings, API Keys"}
+         "SEERR_API_KEY": "make firstrun completes Seerr's setup and adopts its key",
+         "JELLYSTAT_API_KEY": "make firstrun makes it as JELLYSTAT_USER"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
 # other field is held to them. The analytics identity is Homarr's own, which
@@ -781,11 +781,11 @@ def load():
             by_board = {}
             for board, item in held:
                 by_board.setdefault(board, []).append(item)
-            out["waiting"].append("%s is empty, so Homarr's %s integration waits for it%s: %s, put it in .env, then"
-                                  " make dashboard" % (integrations[key]["secret"], integrations[key]["name"],
-                                                       ", with " + " and ".join("the %s board's %s" % (b, listed(ks))
-                                                                                for b, ks in sorted(by_board.items()))
-                                                       if by_board else "", LATER[integrations[key]["secret"]]))
+            out["waiting"].append("%s is empty, so Homarr's %s integration waits for it%s: %s, then make dashboard"
+                                  % (integrations[key]["secret"], integrations[key]["name"],
+                                     ", with " + " and ".join("the %s board's %s" % (b, listed(ks))
+                                                              for b, ks in sorted(by_board.items()))
+                                     if by_board else "", LATER[integrations[key]["secret"]]))
         return out
 
     # Positions are judged with every profile on and every key set, where the

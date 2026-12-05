@@ -310,7 +310,7 @@ if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
 for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD",
-          "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD"):
+          "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD", "JELLYSTAT_PASSWORD", "DISPATCHARR_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
@@ -338,13 +338,24 @@ for p in profiles:
         fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
 if "soulseek" in profiles and "music" not in profiles:
     fail("the soulseek profile needs music: soularr fetches only the albums Lidarr wants, and has Lidarr import them")
+# Janitorr's account is the jellyfin step's, from these. The keys it reads
+# are the jellyfin and firstrun steps', after this check in setup's run,
+# which says so (FIRSTRUN_AHEAD): the stack step holds Janitorr back until
+# each exists.
 if "janitorr" in profiles:
-    need = ["JELLYFIN_API_KEY", "JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD"]
-    need += ["SEERR_API_KEY"] if "requests" in profiles else []
-    need += ["JELLYSTAT_API_KEY"] if "stats" in profiles else []
-    lacking = [k for k in need if not env.get(k)]
+    lacking = [k for k in ("JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD") if not env.get(k)]
     if lacking:
-        fail("the janitorr profile needs " + ", ".join(lacking) + ": each is created in its app after a first start")
+        fail("the janitorr profile needs " + " and ".join(lacking) + ": the jellyfin step makes Janitorr's account"
+             " from them, and ./scripts/setup.sh --only env generates them")
+    need = ["JELLYFIN_API_KEY"] + (["SEERR_API_KEY"] if "requests" in profiles else [])
+    need += ["JELLYSTAT_API_KEY"] if "stats" in profiles else []
+    waiting = [k for k in need if not env.get(k)]
+    if waiting and os.environ.get("FIRSTRUN_AHEAD") == "1":
+        note("Janitorr waits for " + ", ".join(waiting) + ": the jellyfin and firstrun steps make each, and firstrun"
+             " starts it")
+    elif waiting:
+        fail("the janitorr profile needs " + ", ".join(waiting) + ": make reload's jellyfin and firstrun steps make"
+             " each")
     if env.get("JANITORR_DRY_RUN") == "false":
         note("Janitorr is live: it deletes media on the schedule in config/templates/janitorr")
 if env.get("AUTHENTIK_LDAP_TOKEN"):
@@ -435,6 +446,14 @@ if "autobrr" in profiles:
     if lacking:
         fail("the autobrr profile needs " + " and ".join(lacking) + ": autobrr-account.sh makes its account and"
              " key from them, and ./scripts/setup.sh --only env generates the password")
+# Jellystat's and Dispatcharr's first accounts are made from these by the
+# firstrun step, whose setups would give them to whoever came first.
+for profile, app, keys in (("stats", "Jellystat", ("JELLYSTAT_USER", "JELLYSTAT_PASSWORD")),
+                           ("iptv", "Dispatcharr", ("DISPATCHARR_USER", "DISPATCHARR_PASSWORD"))):
+    lacking = [k for k in keys if not env.get(k)]
+    if profile in profiles and lacking:
+        fail(f"the {profile} profile needs " + " and ".join(lacking) + f": the firstrun step makes {app}'s first"
+             " account from them, and ./scripts/setup.sh --only env generates the password")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 # The Dozzle agent's pair is the gateway's, copied: its scripts/dozzle-pair.sh

@@ -1506,10 +1506,10 @@ requests = decl.get("requests") or {}
 if requests and "requests" in profiles:
     try:
         if not (seerr("/settings/public", key=False) or {}).get("initialized"):
-            say("note", "Seerr's own setup is not done, so it sends requests nowhere yet: sign in to it with Jellyfin's"
-                " administrator (docs/02-install.md, section 4, step 6), then make reload")
+            say("note", "Seerr's own setup is not done, so it sends requests nowhere yet: make firstrun does it as"
+                " Jellyfin's administrator, or says why it cannot")
         elif not env.get("SEERR_API_KEY"):
-            say("note", "SEERR_API_KEY is not in .env, so Seerr is left as it is: make reload adopts it from Seerr's"
+            say("note", "SEERR_API_KEY is not in .env, so Seerr is left as it is: make firstrun adopts it from Seerr's"
                 " settings")
         else:
             seerr_servers(requests)
@@ -1607,7 +1607,7 @@ def bazarr_subtitles(subtitles):
 
 if decl.get("subtitles") and "subtitles" in profiles:
     if not env.get("BAZARR_API_KEY"):
-        say("note", "BAZARR_API_KEY is not in .env, so Bazarr is left as it is: make reload adopts it from Bazarr's"
+        say("note", "BAZARR_API_KEY is not in .env, so Bazarr is left as it is: make firstrun adopts it from Bazarr's"
             " settings")
     else:
         try:

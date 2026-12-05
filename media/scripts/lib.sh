@@ -21,9 +21,11 @@ load_env() {
 
 # The stacks run under root's Podman, each service a unit Quadlet makes from
 # the one tools/quadlet.py renders, its environment kept apart
-# (../tools/podman.sh).
+# (../tools/podman.sh). config-render's output, under CONFIG_ROOT/rendered,
+# is read by each reader as it starts, so a reader started before its
+# render last changed is restarted at the next up (STACK_RENDERED).
 # shellcheck disable=SC2034  # read by ../tools/podman.sh
-STACK_PROJECT=media STACK_ROOTLESS=0 STACK_ENV_DIR=/etc/selfhost-media/env
+STACK_PROJECT=media STACK_ROOTLESS=0 STACK_ENV_DIR=/etc/selfhost-media/env STACK_RENDERED=1
 # shellcheck source=../../tools/podman.sh
 source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
   echo "tools/ is not checked out beside this directory, and the stacks run through it:" >&2

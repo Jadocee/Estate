@@ -448,6 +448,30 @@ else
   grep -v '^OK' <<<"${downloads_out}" | sed 's/^/      /'
 fi
 
+# Each setup that goes to whoever opens its app first is done, as the
+# firstrun step leaves it: an open one hands the app to the first comer, and
+# Seerr's makes them its owner (scripts/firstrun.sh). Each answers its state
+# to anyone.
+field() {
+  curl -s -m 10 "$1" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get(sys.argv[1])))' "$2" 2>/dev/null
+}
+for app in requests stats iptv; do
+  profile_on "${app}" || continue
+  case "${app}" in
+    requests) name=Seerr url="http://${VM_MEDIA_HOST}:5055/api/v1/settings/public" key=initialized want=true ;;
+    stats) name=Jellystat url="http://${VM_MEDIA_HOST}:3000/auth/isConfigured" key=state want=2 ;;
+    iptv) name=Dispatcharr url="http://${VM_MEDIA_HOST}:9191/api/accounts/initialize-superuser/" key=superuser_exists want=true ;;
+  esac
+  got="$(field "${url}" "${key}")"
+  if [[ "${got}" == "${want}" ]]; then
+    pass "${name}'s setup is done, and open to no one"
+  elif [[ -z "${got}" ]]; then
+    bad "${name} did not answer its setup's state at ${url}"
+  else
+    bad "${name}'s setup is open to whoever opens it first (${key} ${got}): make firstrun"
+  fi
+done
+
 if profile_on tdarr; then
   tdarr_url="http://${VM_MEDIA_HOST}:8265/api/v2/cruddb"
   tdarr_body='{"data":{"collection":"NodeJSONDB","mode":"getAll"}}'
@@ -456,6 +480,10 @@ if profile_on tdarr; then
                    "${tdarr_url}" <<<"x-api-key: ${TDARR_API_KEY}")"
   if [[ "${tdarr_anon}" == "401" && "${tdarr_keyed}" == "200" ]]; then
     pass "Tdarr refuses anonymous API calls and takes the key from .env"
+    tdarr_libraries="$(curl -s -m 10 -H 'Content-Type: application/json' -H @- \
+                         -d '{"data":{"collection":"LibrarySettingsJSONDB","mode":"getAll"}}' "${tdarr_url}" \
+                         <<<"x-api-key: ${TDARR_API_KEY}" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null)"
+    [[ "${tdarr_libraries:-0}" != 0 ]] || note "Tdarr holds no library, so it transcodes nothing: make firstrun adds Movies and Shows"
   else
     bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
   fi

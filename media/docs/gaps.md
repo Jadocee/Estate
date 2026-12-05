@@ -179,17 +179,6 @@ provider gives one, is qBittorrent's. slskd reaches peers that accept
 connections, and through Soulseek's server those that ask. A peer behind a
 firewall of its own is out of reach both ways.
 
-### 53. Five first runs are still a person's
-
-Seerr's setup, Jellystat's setup and its key, Tdarr's libraries,
-Dispatcharr's first account and Janitorr's Jellyfin account are made by hand
-(docs/02-install.md, section 4). Seerr's route is on `chain-internal`, so
-until its setup is done, whoever opens it first on the LAN or over WireGuard
-can complete it as its owner. Jellystat's, Tdarr's and Dispatcharr's routes
-are on `chain-admin`. `.env` now holds what Seerr's and Jellystat's setups
-ask for, the password of Jellyfin's administrator, and Janitorr's account is
-one more local Jellyfin account the `jellyfin` step could make.
-
 ### 54. The fifteen-minute seal has not run against the plugin
 
 `jellyfin-sso.sh --seal`, which `media-sso.timer` runs, is the converge's

@@ -155,14 +155,14 @@ cp .env.example .env && chmod 600 .env && $EDITOR .env
 make setup
 ```
 
-`make setup` runs `scripts/setup.sh`, whose steps run in this order:
-Debian's packages, preflight, secrets, validation, host preparation, the
-firewall, seeds, the stack, the download side's wiring, qBittorrent's
-seeding, Jellyfin's sign-in and plugins, Homarr's dashboard, transcoding,
-the timers and the smoke test. The firewall reverts after 120 seconds unless
-you type `keep`. `./scripts/setup.sh --list` shows the steps, and
-`--from STEP` resumes. docs/02-install.md covers what each app still needs
-at its first run.
+`make setup` runs `scripts/setup.sh`, whose steps run in this order: Debian's
+packages, preflight, secrets, validation, host preparation, the firewall,
+seeds, the stack, Jellyfin's first run, the other apps' first runs, the
+download side's wiring, qBittorrent's seeding, Jellyfin's sign-in and plugins,
+Homarr's dashboard, transcoding, the timers and the smoke test. The firewall
+reverts after 120 seconds unless you type `keep`. `./scripts/setup.sh --list`
+shows the steps, and `--from STEP` resumes. docs/02-install.md, section 4,
+says what each app's first run does, and the little left by hand.
 
 ## Day to day
 
@@ -174,7 +174,8 @@ make update       # pull the pinned images and recreate what changed
 make downloads    # the download side as config/static/downloads/downloads.yaml declares it
 make seeding      # qBittorrent's share limit: by default, nothing is seeded
 make plugins      # Jellyfin's pinned plugins: Intro Skipper
-make jellyfin     # Jellyfin's first run: its wizard, administrator, libraries and API key
+make jellyfin     # Jellyfin's first run: wizard, administrator, libraries, API key, Janitorr's account
+make firstrun     # the other apps' first runs and the keys they make, then Janitorr
 make sso          # Jellyfin's sign-in through Authentik, once SSO_SEED gives .env its secret
 make dashboard    # Homarr as config/static/homarr/dashboard.yaml declares it
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it

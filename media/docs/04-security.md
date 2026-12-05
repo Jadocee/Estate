@@ -49,6 +49,7 @@ it. This VM's firewall does, and this directory declares it.
 | Lidarr's plugin folder an empty, read-only tmpfs | anything holding Lidarr's API key, Homarr, Unpackerr and Decluttarr among them, installing a plugin from GitHub that Lidarr would run, with the whole library writable, at its next start | `validate.sh` fails the tmpfs missing or writable |
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | a first registration that makes whoever reaches Tdarr first its administrator | smoke test: its data API refuses anonymous calls |
 | qui's account made by `qui-account.sh` before qui first serves anyone, through its own `create-user` on a one-off | its setup page making the one account for whoever opens it first: a container on `media_ingress` or `media_apps`, or anything on the Pi | smoke test: `/api/auth/check-setup` says none is required. Run with the page open, the script stopped qui and made the account, and setup was then refused |
+| Seerr's setup, Jellystat's account and Dispatcharr's first administrator made by `firstrun.sh` from `.env`, straight after the `jellyfin` step | each setup handing its app to whoever opens it first: Seerr's owner holds its administrator key, and Jellystat's one account its Jellyfin key | smoke test: each app answers that its setup is done. Run from empty, each was made as `.env` says, and a setup begun by hand was finished the same way (docs/records.md) |
 | qui's configuration the repository's, read-only, whose External Programs allow list names only a path under `/dev/null` | anyone signed in to qui, or an automation, starting any program in its container, which runs whatever path its settings name while the list is empty | `validate.sh` reads the file, the mount and the command. Run, a program was refused as it was made and as it was started, and ran under the control's empty list |
 | qui asks for nothing outside but Authentik, to sign people in: no release check, self-update, tracker icons or peer clients' logos, and a Host allowlist of `qbit.${DOMAIN}` and `VM_MEDIA_HOST`. Its one way out, the Pi's 443, is keyed to its fixed address on `media_ingress` | requests to api.autobrr.com, GitHub, raw.githubusercontent.com and each tracker's site. A page served under any other name, as a DNS rebinding needs | `validate.sh`. Run, another Host was answered 400, port or none, on `/health` as well |
 | qui's session secret as root's file, `/etc/selfhost-media/qui_session_secret`, 0440 to the stack's group, which `host-prep.sh` writes from `.env` and qui reads through `QUI__SESSION_SECRET_FILE` | the key to every credential qui stores, qBittorrent's API key among them, read from its environment by whatever reads Podman's API, the gateway's Dozzle among them | `validate.sh` fails the secret in any container's environment and requires the read-only bind. Smoke test: the file root's, its group's and 0440, matching `.env`'s, older than the running qui and in no container's environment |
@@ -91,19 +92,27 @@ With Forms required and no account, an \*arr's page admits no one, so
 `downloads.sh` gives Prowlarr and each \*arr the login `ARR_USER` before
 anyone opens them, and leaves alone one that exists. It does the same for
 Profilarr, whose first visitor would otherwise make its one account. Bazarr
-ships without a login, and with none hands its API key to anyone who opens
-it: `downloads.sh` gives it the same login once `make reload` has adopted
+ships without a login, and with none hands its API key to anyone who opens it:
+`downloads.sh` gives it the same login once the `firstrun` step has adopted
 that key, and `make smoke` fails until it is done.
 
 qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Dispatcharr and qui have
-logins of their own. autobrr's and qui's are made before either serves
-anyone, and Jellyfin's administrator as Jellyfin first starts. SABnzbd's is
-seeded before its first start, and slskd's comes from its rendered file, all
-from `.env`. Homarr signs its users in through Authentik itself, as qui does
-once its client's secret is derived here. The gateway closes the gap from
-its side as well, by refusing WireGuard peers everything on `VM_MEDIA_HOST`,
-SSH included, as on every other address at home, so they reach the stack
-through Traefik and nothing else.
+logins of their own, each made from `.env`. autobrr's and qui's are made
+before either serves anyone, SABnzbd's is seeded before its first start and
+slskd's comes from its rendered file. Jellyfin's administrator is made as
+Jellyfin first starts. Seerr's owner and Jellystat's and Dispatcharr's first
+accounts are made by the `firstrun` step, which follows the `jellyfin` step,
+since Seerr's setup signs in as Jellyfin's administrator and Jellystat's needs
+Jellyfin's key. Between the `stack` step and it, minutes on a first install,
+each of those setups answers whoever reaches it first. For Seerr that is
+anyone on the LAN or WireGuard, through `chain-internal`, and for Jellystat
+and Dispatcharr someone on an administrator's address signed in to Authentik,
+through `chain-admin`, as well as any container that reaches them.
+`make smoke` fails a setup still open. Homarr signs its users in through
+Authentik itself, as qui does once its client's secret is derived here. The
+gateway closes the gap from its side as well, by refusing WireGuard peers
+everything on `VM_MEDIA_HOST`, SSH included, as on every other address at
+home, so they reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -156,18 +165,22 @@ requires a second factor on every login.
   no new sign-in works until it is back. Make no other local accounts: someone
   new joins through the gateway's `make invite`, as an Authentik account that
   enrols a second factor first. `make smoke` fails a second local account, one
-  that is not an administrator and one without a password. Janitorr's, named
-  in `JANITORR_JELLYFIN_USER`, may be the second. Add no other provider on the
-  plugin's page either: it would sign people in without Authentik, and
-  `make smoke` fails it. Never name a local account `sso-` anything: single
-  sign-on would sign the Authentik user of that name in as it, and
-  `make smoke` fails one. Nor link the administrator to Authentik on the
-  plugin's `/SSOViews/linking` page. Its next sign-in through Authentik marks
-  it as the plugin's, so Jellyfin refuses its password, and sets its
-  administrator right from that Authentik identity's groups, as at every
-  sign-in, so it is no longer an administrator unless the identity is in
-  `JELLYFIN_SSO_ADMIN_GROUP`. The API key gives both back
-  (docs/05-operations.md, "Restoring the local administrator").
+  that is not an administrator and one without a password. Janitorr's,
+  `JANITORR_JELLYFIN_USER`, may be the second. The `jellyfin` step makes it
+  hidden, able to delete media and refused downloads, sharing, live TV and
+  control of other sessions. Its playback is off as well, which Jellyfin's
+  apps honour and its stream endpoints do not, so its generated password, in
+  `.env` and Janitorr's rendered configuration, guards the library as any
+  account's does. Add no other provider on the plugin's page either: it would
+  sign people in without Authentik, and `make smoke` fails it. Never name a
+  local account `sso-` anything: single sign-on would sign the Authentik user
+  of that name in as it, and `make smoke` fails one. Nor link the
+  administrator to Authentik on the plugin's `/SSOViews/linking` page. Its
+  next sign-in through Authentik marks it as the plugin's, so Jellyfin refuses
+  its password, and sets its administrator right from that Authentik
+  identity's groups, as at every sign-in, so it is no longer an administrator
+  unless the identity is in `JELLYFIN_SSO_ADMIN_GROUP`. The API key gives both
+  back (docs/05-operations.md, "Restoring the local administrator").
 - **Jellyfin talks to Authentik directly.** The browser only carries the
   redirect. The code is exchanged server to server. Jellyfin's fixed
   `172.30.1.96` may therefore reach the Pi's 443, and no other container on

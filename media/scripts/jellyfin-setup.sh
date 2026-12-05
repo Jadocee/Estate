@@ -17,9 +17,22 @@
 #                  completes the wizard. Afterwards each is only reported, so
 #                  one removed on purpose stays removed.
 #   the key        JELLYFIN_API_KEY, made as the administrator under the name
-#                  estate where .env holds none or Jellyfin refuses it, and
-#                  written into .env. Any older key named estate is revoked,
-#                  and the session signed out.
+#                  estate where .env holds none, Jellyfin refuses it or the
+#                  wizard ran in this run, which leaves an earlier install's
+#                  key in .env unknown to Jellyfin, and written into .env.
+#                  Any older key named estate is revoked, and the session
+#                  signed out.
+#   Janitorr's     with the janitorr profile on, the local account Janitorr
+#   account        deletes as (DELETE /Items/{id} in MediaServerUserClient.kt
+#                  at v1.8.0): JANITORR_JELLYFIN_USER with
+#                  JANITORR_JELLYFIN_PASSWORD, made where Jellyfin holds
+#                  none and given .env's password again where Jellyfin
+#                  refuses it. Hidden, not an administrator, able to delete
+#                  media and refused downloads (POLICY below). Its playback
+#                  is off as well, which Jellyfin's apps honour and its
+#                  stream endpoints do not (GetPlayAccess in BaseItem.cs at
+#                  v12.4), so the password guards the library as any
+#                  account's does.
 #
 #   sudo ./scripts/jellyfin-setup.sh
 #
@@ -45,6 +58,8 @@ jellyfin_wait_healthy
 API="http://${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096" ENV_FILE="${ROOT}/.env" \
   KEY="${JELLYFIN_API_KEY:-}" ADMIN="${JELLYFIN_ADMIN_USER:-}" PASSWORD="${JELLYFIN_ADMIN_PASSWORD:-}" \
   COUNTRY="${JELLYFIN_METADATA_COUNTRY:-}" LANGUAGE="${JELLYFIN_METADATA_LANGUAGE:-}" \
+  JANITORR="$(profile_on janitorr && echo yes || echo no)" J_USER="${JANITORR_JELLYFIN_USER:-}" \
+  J_PASSWORD="${JANITORR_JELLYFIN_PASSWORD:-}" \
   python3 -I - <<'PY'
 import json, os, secrets, string, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -53,6 +68,13 @@ failed = False
 CLIENT = 'MediaBrowser Client="estate", Device="media VM", DeviceId="estate-jellyfin-setup", Version="1.0"'
 LIBRARIES = (("Movies", "movies", "/data/media/movies"), ("Shows", "tvshows", "/data/media/tv"),
              ("Music", "music", "/data/media/music"))
+# Janitorr's account deletes what its schedules name, and needs no more.
+# EnableMediaPlayback only hides the play controls, and the rest refuse.
+POLICY = {"IsAdministrator": False, "IsHidden": True, "IsDisabled": False, "EnableAllFolders": True,
+          "EnableContentDeletion": True, "EnableMediaPlayback": False, "EnableContentDownloading": False,
+          "EnableLiveTvAccess": False, "EnableLiveTvManagement": False, "EnablePublicSharing": False,
+          "EnableSharedDeviceControl": False, "EnableRemoteControlOfOtherUsers": False,
+          "EnableCollectionManagement": False, "EnableSubtitleManagement": False}
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -164,6 +186,41 @@ def libraries(token, add):
             say("SET", "the library %s at %s" % (name, path))
 
 
+def janitorr(token):
+    name, password = env["J_USER"], env["J_PASSWORD"]
+    if not (name and password):
+        raise SystemExit("Janitorr's Jellyfin account needs JANITORR_JELLYFIN_USER and JANITORR_JELLYFIN_PASSWORD in"
+                         " .env: ./scripts/setup.sh --only env generates them")
+    if name.lower().startswith("sso-") or name.lower() == (env["ADMIN"] or "admin").lower():
+        raise SystemExit("JANITORR_JELLYFIN_USER names the administrator or begins sso-: give Janitorr a name of its own")
+    users = call("GET", "/Users", token=token) or []
+    user = next((u for u in users if (u.get("Name") or "").lower() == name.lower()), None)
+    if user is None:
+        user = call("POST", "/Users/New", {"Name": name, "Password": password}, token=token)
+        say("SET", "Janitorr's Jellyfin account %s" % name)
+    else:
+        try:
+            check = call("POST", "/Users/AuthenticateByName", {"Username": name, "Pw": password},
+                         auth=CLIENT.replace("estate-jellyfin-setup", "estate-janitorr-check"))
+            call("POST", "/Sessions/Logout", token=check["AccessToken"])
+            say("OK", "Janitorr's Jellyfin account %s signs in with JANITORR_JELLYFIN_PASSWORD" % name)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 401:
+                raise
+            # As an administrator's key, Jellyfin takes a new password without
+            # the old (UserController.cs, UpdateUserPassword).
+            call("POST", "/Users/%s/Password" % user["Id"], {"CurrentPw": "", "NewPw": password}, token=token)
+            say("SET", "Janitorr's Jellyfin account %s takes JANITORR_JELLYFIN_PASSWORD again" % name)
+    policy = (call("GET", "/Users/" + user["Id"], token=token) or {}).get("Policy") or {}
+    wrong = sorted(k for k, v in POLICY.items() if policy.get(k) != v)
+    if wrong:
+        policy.update(POLICY)
+        call("POST", "/Users/%s/Policy" % user["Id"], policy, token=token)
+        say("SET", "Janitorr's account %s may read and delete media, and nothing more: %s" % (name, ", ".join(wrong)))
+    else:
+        say("OK", "Janitorr's account %s may read and delete media, and nothing more" % name)
+
+
 try:
     info = call("GET", "/System/Info/Public") or {}
     fresh = info.get("StartupWizardCompleted") is not True
@@ -173,7 +230,14 @@ try:
         admin, password = env["ADMIN"], env["PASSWORD"]
         say("OK", "Jellyfin's wizard is complete, and its account and settings are left as they are")
     key = env["KEY"]
-    if key:
+    if key and fresh:
+        # Before its wizard completes, Jellyfin answers anyone, so any key
+        # would pass the check below, and it holds none yet: a key in .env
+        # is an earlier install's, as make reinstall leaves it.
+        key = ""
+        say("note", "JELLYFIN_API_KEY is an earlier install's, as this Jellyfin is new and holds no key,"
+            " so another is made in its place")
+    elif key:
         try:
             call("GET", "/System/Info", token=key)
             say("OK", "JELLYFIN_API_KEY is accepted")
@@ -209,6 +273,8 @@ try:
                 call("DELETE", "/Auth/Keys/" + urllib.parse.quote(old["AccessToken"], safe=""), token=session)
         if len(made) > 1:
             say("SET", "revoked %d older key(s) named estate" % (len(made) - 1))
+    if env["JANITORR"] == "yes":
+        janitorr(key)
     if session:
         call("POST", "/Sessions/Logout", token=session)
 except urllib.error.HTTPError as exc:
