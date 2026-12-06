@@ -3414,7 +3414,7 @@ partner could sign in as the other, around the account's own sign-in through
 Authentik, wherever a token was made. The other three routes make one. The
 anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
 token, and the two `access-token` routes issue an account a new one, its own
-and, for an administrator, any account's (`user.controller.ts` at 3.102.0).
+and, for an administrator, any account's (`user.controller.ts` at 3.103.0).
 Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
 account only while it is (personal/docs/decisions.md), so with the anonymous
 sign-up refused here, a first sign-in through Authentik is the one way an

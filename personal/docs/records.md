@@ -217,93 +217,105 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio (2026-12-04)
+### Ghostfolio 3.103.0 (2026-12-06)
 
-- 3.101.0 from empty on the stack's Postgres 18.7 and Valkey 9.2.1, then
-  3.102.0 over its database: healthy in 6 and 7 seconds, its 133 migrations
-  the same. With MCP off, `/mcp`, both OAuth discovery documents and the
-  token route new at 3.102.0 answered 404, and a made-up security token was
-  refused, 403.
-- `scripts/wealth.sh`, unchanged but for a stand-in `lib.sh`, against
-  3.102.0 under Podman 4.9.3, as 2000:2000 with a read-only root and no
-  capability, with `CURRENCY` AUD. Ghostfolio from empty gathered rates for
-  USD and USX alone. The first run added AUD and restarted it, and a second
-  changed and printed nothing.
-- Accounts made by the anonymous sign-up, which calls the same `createUser`
-  as a first sign-in through Authentik: each had no base currency, so USD,
-  and a first account in USD, and the first was an administrator. The script
-  gave each AUD as its base currency and moved its first account to AUD. It
-  left the account of a user holding a balance of 100, a user's two
+In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
+Ghostfolio, its Postgres 18.7 and its Valkey 9.2.1, the pin's build of
+2026-12-04, under their units with the stack's flags, each image loaded by
+name, as the box has no registry, and `scripts/wealth.sh` and `smoke.sh`'s
+Ghostfolio checks as the tree has them, with `CURRENCY` AUD. The box had no
+network.
+
+- 3.102.0 from empty, with 133 migrations: `wealth.sh` added AUD and
+  restarted Ghostfolio, and a second run changed and printed nothing. Two
+  accounts made by the anonymous sign-up, which calls the same `createUser`
+  as a first sign-in through Authentik, were given AUD as their base
+  currency and their first accounts moved to it. `smoke.sh`'s checks then
+  failed naming the 2 of 2 accounts holding a security token, which the
+  sign-up hands its maker, and passed once the remedy in
+  docs/05-operations.md cleared them.
+- 3.103.0 over that database: healthy after its unit's restart, with 134
+  migrations, the new one a column on `Access` for the hash of the refresh
+  token that MCP's OAuth issues. The accounts kept AUD and held no token,
+  `wealth.sh` changed nothing and the checks passed. An account the sign-up
+  made then was moved to AUD by the next run, and a second run changed
+  nothing.
+- With MCP off, `/mcp`, both OAuth discovery documents and the token route
+  answered 404, and a made-up security token was refused, 403.
+- 3.103.0 from an empty database: as 3.102.0 from empty, with 134
+  migrations.
+- On 2026-12-04, against 3.102.0 under Podman 4.9.3, as 2000:2000 with a
+  read-only root and no capability: Ghostfolio from empty gathered rates for
+  USD and USX alone. Each account the sign-up made had no base currency, so
+  USD, and a first account in USD, and the first was an administrator. The
+  script left the account of a user holding a balance of 100, a user's two
   accounts, an account with an activity and the base currency of a user who
   had chosen EUR. With `CURRENCY` USD, nothing moved and no currency was
   added.
-- With sign-up switched off in the admin page, `smoke.sh`'s check, run as it
-  holds it, failed naming it, and a sign-up was refused, 403. The script
-  turned it on. Ghostfolio refused sign-ups until it read its settings
-  again, then took one 65 seconds later, 201, and the check passed. With the
-  setting absent, as on a fresh install, the script left it absent and a
-  sign-up was taken.
-- With `CURRENCY` unset, or with the database stopped, it ended 1 with one
-  message naming each.
-- `smoke.sh`'s count of accounts holding a security token, run as it holds
-  it, found 15 of 15, each made by the anonymous sign-up, which hands its
-  maker one. On 2026-11-30, against 3.101.0's database, it found none of 2
-  OpenID accounts, "1 of 2" once a token was given to one and none of 2 once
-  the remedy in docs/05-operations.md cleared it. With the database stopped
-  it said NOT checked.
+- On 2026-12-04, with sign-up switched off in the admin page, `smoke.sh`'s
+  check failed naming it, and a sign-up was refused, 403. The script turned
+  it on. Ghostfolio refused sign-ups until it read its settings again, then
+  took one 65 seconds later, 201, and the check passed. With the setting
+  absent, as on a fresh install, the script left it absent and a sign-up was
+  taken. With `CURRENCY` unset, or with the database stopped, it ended 1
+  with one message naming each.
+- `smoke.sh`'s count of accounts holding a security token found 15 of 15 on
+  2026-12-04, each made by the anonymous sign-up. On 2026-11-30, against
+  3.101.0's database, it found none of 2 OpenID accounts, "1 of 2" once a
+  token was given to one and none of 2 once the remedy cleared it. With the
+  database stopped it said NOT checked.
 
-The run found three faults in the script, since fixed: it wrote the sign-up
-setting where none was, which Ghostfolio already reads as on, it did not say
-that Ghostfolio takes up to a minute to read the change, and with `CURRENCY`
-unset it blamed the database.
+The run of 2026-12-04 found three faults in the script, since fixed: it
+wrote the sign-up setting where none was, which Ghostfolio already reads as
+on, it did not say that Ghostfolio takes up to a minute to read the change,
+and with `CURRENCY` unset it blamed the database.
 
 Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
 runs the script. On this VM.
 
-### Wallos (2026-12-04)
+### Wallos 5.13.1 (2026-12-06)
 
-- `scripts/wallos.sh`, unchanged but for a stand-in `lib.sh`, against 5.13.0
-  as built here from `tools/wallos`, under Podman 4.9.3 with the stack's
-  settings and capabilities, as 2000, with no network: healthy in about 4
-  seconds. Before it ran, `smoke.sh`'s Wallos checks, lifted unchanged,
-  failed with no account yet. The script registered `household` in AUD and
-  keyed it to the claim, and the sign-in page and account checks then
-  passed. A second run changed nothing and printed its closing line alone.
-- The profile page, as the couple's session saw it, said the password is
-  managed by the identity provider and offered no password field. Without
-  the script's mark, as registration leaves an account, it asked for the
-  current password, which nobody holds.
-- An account registered first in a browser, in EUR: keyed and left as it
-  was, and the checks passed. A second account beside the couple's: named as
-  one no sign-in reaches, the script ending 0 while `smoke.sh` failed
-  counting two. Both keyed to the claim: it ended 1 naming both. The first
-  keyed to another claim: it ended 1 naming it, and once every key was
-  cleared with docs/05-operations.md's command, keyed it again.
-- It ended 1 without making an account, naming the fault each time, with
-  `CURRENCY` XYZ, the container stopped, Wallos's nginx stopped and its
+In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
+Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
+`smoke.sh`'s Wallos checks as each tree has them. Each image was built here
+from its tree's `tools/wallos`. The box had no network and no IPv6.
+
+- Both images passed their own build's checks: the logo search asks GitHub,
+  and no file of Wallos's but its tests names jsDelivr.
+- 5.13.0 from empty: `smoke.sh`'s checks failed with no account yet.
+  `wallos.sh` registered `household` in AUD and keyed it to the claim. A
+  second run changed nothing and printed its closing line alone, and the
+  checks then passed. 71 migrations, and 11 cron jobs with `crond` running.
+- 5.13.1 over that data: healthy after its unit's restart, with 73
+  migrations. 0073 rebuilt the user table with `AUTOINCREMENT`, so a deleted
+  account's id is never handed out again, and 0074 added a column for the
+  calendar feed's own token. The account kept its id, its key and its mark.
+  `wallos.sh` changed nothing, and the checks passed.
+- 5.13.1 from an empty database: as 5.13.0 from empty, with 73 migrations.
+- On 5.13.1, five passwords posted to `login.php` with password sign-in off
+  were each refused, none signed in, and its throttle counted none.
+- Each start moved nginx to IPv4 alone, which `startup.sh` does where the
+  kernel has no IPv6.
+- At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
+  couple's session saw it, said the password is managed by the identity
+  provider and offered no password field. Without the script's mark it asked
+  for the current password, which nobody holds. An account registered first
+  in a browser, in EUR, was keyed and left as it was. A second account
+  beside the couple's was named as one no sign-in reaches, the script ending
+  0 while `smoke.sh` failed counting two. Both keyed to the claim: it ended
+  1 naming both. The first keyed to another claim: it ended 1 naming it, and
+  once every key was cleared with docs/05-operations.md's command, keyed it
+  again. It ended 1 without making an account, naming the fault each time,
+  with `CURRENCY` XYZ, the container stopped, Wallos's nginx stopped and its
   database read-only to Wallos, whose registration then answered 200. With
   `CURRENCY` unset it ended 1 naming it.
-- The run found four faults in the script, since fixed: an unanswered
-  registration was reported as a refusal, a second account passed in silence
-  while `smoke.sh` sent the reader to the script, an account keyed to
-  another claim was named vaguely, and the account it registers was not
-  marked as one whose password the identity provider manages.
-- On 2026-11-29, 5.11.3 as built here from empty, then 5.13.0 over its
-  database and logos: healthy in 2 seconds each, 69 migrations then 71, the
-  database still the account's and the sign-in page with no password field.
-  The crontab was empty under 5.11.3 and held 11 jobs under 5.13.0, with
-  `crond` running.
-- `tools/wallos` takes jsDelivr off the list of catalogue hosts Wallos lets
-  past its own address checks, and its build fails on the name. The logo
-  search, run by PHP's command line in the image on 2026-11-03, took every
-  picture from `raw.githubusercontent.com`.
+- The logo search, run by PHP's command line in the image on 2026-11-03,
+  took every picture from `raw.githubusercontent.com`.
 - A subscription's name set in the database to
   `<img src=x onerror=alert(1)>`, as a payload stored past the form would
   be, ran in Chromium on 5.10.2's subscriptions page, and showed as text on
-  5.10.4's (2026-11-03). With password sign-in off, a posted password was
-  refused, and the list endpoint refused an anonymous request with a 401.
-- With no IPv6, Wallos's start rewrites `listen [::]:80 ipv6only=off;` to
-  `listen 80;`, read in 5.10.2 and run on 2026-10-23.
+  5.10.4's (2026-11-03). With password sign-in off, the list endpoint
+  refused an anonymous request with a 401.
 
 Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
 stand-in of 2026-10-09 covers. With IPv6 (docs/gaps.md, item 6). A logo

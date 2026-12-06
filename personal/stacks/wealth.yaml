@@ -7,7 +7,7 @@ x-hardening: &hardening
 services:
   ghostfolio:
     <<: *hardening
-    image: docker.io/ghostfolio/ghostfolio:3.102.0@sha256:1a4b3fb13239eea2f4866fcfaf62e70958cdf621d2b8c2116430c79e59d3afa8
+    image: docker.io/ghostfolio/ghostfolio:3.103.0@sha256:1c4609aa9f44d8fc7f0b41d5a7ecc462c257edc96c711e39060c60dc9ff16d89
     container_name: personal-ghostfolio
     # Its image runs as node (1000) and writes nothing outside /tmp, where
     # Node keeps its compile cache: migrations, seed and server all run as
@@ -16,7 +16,7 @@ services:
     # As upstream's own Compose file runs it: tini as PID 1 reaps whatever
     # the entrypoint's npx leaves and hands the stop signal on. From 3.79.0
     # Node also handles SIGTERM itself, letting open requests and the queue's
-    # running jobs finish (main.ts at 3.100.0). A minute for that, as upstream
+    # running jobs finish (main.ts at 3.103.0). A minute for that, as upstream
     # asks, where Podman's ten seconds would end a long job in SIGKILL.
     init: true
     stop_grace_period: 1m
@@ -48,7 +48,7 @@ services:
       # Sign-in through Authentik. The three endpoints are given, so nothing
       # is discovered: from the issuer alone, every release asks for
       # discovery at start and exits when the Pi does not answer (auth.module
-      # at 3.100.0), though since 3.75.0 it no longer doubles the issuer's
+      # at 3.103.0), though since 3.75.0 it no longer doubles the issuer's
       # trailing slash. OIDC_ISSUER is still needed: the ID token's iss must
       # equal it exactly, slash included.
       ENABLE_FEATURE_AUTH_OIDC: "true"
@@ -70,7 +70,7 @@ services:
       # service's paywall in front of this one.
       ENABLE_FEATURE_STATISTICS: "false"
       ENABLE_FEATURE_SUBSCRIPTION: "false"
-      # Off by default at 3.100.0, and written down because upstream means to
+      # Off by default at 3.103.0, and written down because upstream means to
       # turn it on once it leaves experimental (configuration.service.ts): on,
       # /mcp takes an access a member grants as a lasting key to the
       # portfolio.

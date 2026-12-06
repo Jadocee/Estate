@@ -6502,9 +6502,9 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.102.0),
+# with any account's token around Authentik (auth.controller.ts at 3.103.0),
 # and the anonymous sign-up and the two routes that issue a new token make
-# one (user.controller.ts at 3.102.0). NestJS on Express takes each route in
+# one (user.controller.ts at 3.103.0). NestJS on Express takes each route in
 # any case and with a trailing slash. Each request below must be taken on
 # wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
 # API and sign-in by none.

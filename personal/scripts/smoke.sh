@@ -567,7 +567,7 @@ print("; ".join(wrong) or "ok")' 2>/dev/null)"
   # ENABLE_FEATURE_AUTH_TOKEN hides the security-token sign-in, but POST
   # /api/v1/auth/anonymous still takes one from any account that holds one
   # (validateAnonymousLogin, apps/api/src/app/endpoints/auth/auth.service.ts
-  # at 3.102.0). An account made through Authentik holds none until one is
+  # at 3.103.0). An account made through Authentik holds none until one is
   # made in its settings, which docs/02-install.md says never to do.
   tokens="$(pm exec personal-ghostfolio-db psql -U ghostfolio -d ghostfolio -At -c \
     'SELECT count(*) FILTER (WHERE "accessToken" IS NOT NULL) || $$ of $$ || count(*) FROM "User"' 2>/dev/null)"
@@ -589,7 +589,7 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way. From 5.8.2, and
-# at 5.13.0, the setting that drops the field is the one that refuses a posted
+# at 5.13.1, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof.
 if url="$(app_url personal-wallos 80)"; then
