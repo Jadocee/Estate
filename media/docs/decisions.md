@@ -2463,7 +2463,7 @@ v2.7.0.5723, v3.0.2.5780 and v3.1.0.5799 alike), so the two switches go.
 Upstream's image loaded a page under a forged certificate, where this one
 refused it with `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7
 HIGH with fixes in it, none of them reached here. The floor is
-156.0.8078.114-1~deb12u1, on which a plain page and a trusted one loaded and
+156.0.8078.129-1~deb12u1, on which a plain page and a trusted one loaded and
 a forged certificate was refused (section 8). `check-tags.sh` names a newer
 Chromium in Debian's security archive, and moving the floor to it rebuilds
 the image.

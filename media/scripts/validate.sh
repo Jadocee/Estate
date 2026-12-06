@@ -1691,7 +1691,7 @@ except OSError as exc:
 else:
     if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
         fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
-             " 156.0.8078.114-1~deb12u1: its build and check-tags.sh read it")
+             " 156.0.8078.129-1~deb12u1: its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.

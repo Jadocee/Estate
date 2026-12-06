@@ -629,21 +629,25 @@ authentication, on a test host's Docker unless a line names Podman.
 
 Not run: against real indexers or a real library, nor through the tunnel.
 
-### FlareSolverr (2026-11-30)
+### FlareSolverr (2026-12-06)
 
-Built here over Debian's current packages, on a test host's Docker with the
-stack's flags.
+Built here over Debian's current packages with Podman 4.9.3, and run with the
+stack's flags on a network with no route out.
 
-- On 2026-11-16, upstream's image and this one side by side: upstream's
-  loaded a page under a forged certificate, and this one answered it with
-  Chromium's `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7 HIGH
-  with fixes, against upstream's 39 and 2,030, none of them reached here.
-- On Chromium and ChromeDriver 156.0.8078.114 it was ready in 2 seconds. A
-  plain page and a trusted one loaded and a forged certificate was refused.
-  Solving took 25 tasks at most.
+- On 2026-11-16, upstream's image and this one side by side: upstream's loaded
+  a page under a forged certificate, and this one answered it with Chromium's
+  `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7 HIGH with fixes,
+  against upstream's 39 and 2,030, none of them reached here.
+- On Chromium and ChromeDriver 156.0.8078.129 it was ready in a second, as
+  `flaresolverr` with no capability. A plain page loaded in 0.9 seconds and a
+  trusted one in 1.1, and a forged certificate was refused with
+  `ERR_CERT_AUTHORITY_INVALID` in 8.2, its page never served. Solving took 141
+  tasks at most. Run beside another test on the same machine, one request for
+  the forged page outran its 30-second limit and was answered 500, with no
+  page.
 
-Not run: in gluetun's namespace, or against a Cloudflare challenge through
-the tunnel.
+Not run: in gluetun's namespace, or against a Cloudflare challenge through the
+tunnel.
 
 ### Decluttarr, Bookshelf, Janitorr and Jellystat (2026-11-30)
 
