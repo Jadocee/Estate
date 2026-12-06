@@ -12,7 +12,7 @@
 # upstream names: move the two together.
 FROM ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc AS upstream
 
-FROM docker.io/valkey/valkey:9.2.1-trixie@sha256:169567d6288e5f08aa141847c0c3e0864a32e727682ca6f052a20567c7103ef8 AS valkey
+FROM docker.io/valkey/valkey:9.2.1-trixie@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70 AS valkey
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.

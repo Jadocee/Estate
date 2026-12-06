@@ -467,31 +467,34 @@ Authentik (docs/gaps.md, item 3). Mail.
 
 ## The household ledger
 
-### The harness against Actual 26.12.0 (2026-12-02)
+### The harness against Actual 26.12.0 (2026-12-06)
 
-Under Docker 29.9.2 in place of the account's Podman.
+Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
-- The lock, moved as docs/06-household.md, section 9, says, on Node 26.14.0:
-  `@actual-app/api` and `@actual-app/core` to 26.12.0, and
-  `@sqlite.org/sqlite-wasm` added, which core declares for the browser and
-  the API's Node bundle never names. 35 packages, each from
-  registry.npmjs.org with a sha512 integrity.
-- The image, from a copy of the Dockerfile differing only in its `npm ci`
-  line, which read that run's npm cache, `--offline`, with no network: Node
-  v26.14.0 on Alpine 3.24.4, `better-sqlite3` loading its prebuilt binary,
-  SQLite 3.54.1, no compiler and no npm cache. As 2000, read-only, with no
-  capability, the job answered with its usage and `up-fetch` refused for
-  want of tokens.
-- Through the image the harness first failed 3 of 63. The job there shares
-  the server's network namespace, so its requests count against that
-  namespace's loopback, which the harness's wait for Actual's limit of 500
-  requests a minute did not watch. The wait now asks the server's own
-  container too (`headroom()` in `test/household.test.mjs`).
-- P4 (docs/06-household.md, section 7) is a step of the harness: the API's
-  edit of a split's line changed that line and that field alone and kept its
-  transfer. Its edit and its deletion had each written when they answered.
-- The tree as committed: 64 of 64 from source in 108 s, and 64 of 64 in 135
-  s through its image, `/app` the tree's 18 files, file for file.
+- The image on node:26.14.0-alpine's new build, from a copy of the
+  Dockerfile differing only in its `npm ci` line, which read a cache filled
+  that day from npm's registry, `--offline`, with no network: Node v26.14.0
+  on Alpine 3.25.0, `better-sqlite3` loading its prebuilt binary, SQLite
+  3.54.1, no compiler and no npm cache, `/app` the tree's 18 files. As 2000,
+  read-only, with no capability, the job answered with its usage and
+  `up-fetch` refused for want of tokens.
+- The tree as committed: 64 of 64 in 153 s through that image.
+- On 2026-12-02, under Docker 29.9.2, the lock, moved as
+  docs/06-household.md, section 9, says, on Node 26.14.0: `@actual-app/api`
+  and `@actual-app/core` to 26.12.0, and `@sqlite.org/sqlite-wasm` added,
+  which core declares for the browser and the API's Node bundle never names.
+  35 packages, each from registry.npmjs.org with a sha512 integrity. The
+  tree then passed 64 of 64 from source in 108 s, and 64 of 64 in 135 s
+  through its image.
+- On 2026-12-02, through the image the harness first failed 3 of 63. The job
+  there shares the server's network namespace, so its requests count
+  against that namespace's loopback, which the harness's wait for Actual's
+  limit of 500 requests a minute did not watch. The wait now asks the
+  server's own container too (`headroom()` in `test/household.test.mjs`).
+- On 2026-12-02, P4 (docs/06-household.md, section 7) became a step of the
+  harness: the API's edit of a split's line changed that line and that field
+  alone and kept its transfer. Its edit and its deletion had each written
+  when they answered.
 
 Not run: the job through Podman against a running stack. The image built on
 the VM from npm's registry (docs/gaps.md, item 5). The P4 step against an

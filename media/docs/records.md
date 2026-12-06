@@ -546,23 +546,25 @@ Not run: Homarr's integrations against the real services and a sign-in
 through Authentik itself. Nor was the banner seen in another browser or
 through the gateway (docs/gaps.md, item 39).
 
-### Dispatcharr 0.34.1 (2026-11-30)
+### Dispatcharr 0.34.1 (2026-12-06)
 
-- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over
-  its `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations
-  recorded. Each time Postgres refused `secret` over TCP and took the
-  generated password.
-- Its image built with Valkey's server and client in place of Redis's: the
-  web answered in 15 seconds and the API 200. uWSGI started `valkey-server`
-  as `PUID`, both Celery workers answered and Valkey held 19 keys. No Redis
-  package was left.
-- Its recordings on the HDD: with `DATA_ROOT/recordings` at
-  `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it,
-  a file written there as `PUID` landed in it. Podman 5.4.2 mounted the two
-  in either order alike.
-- A dump from before a move: 0.32.0's, with an account and a channel, loaded
-  into 0.34.1's emptied schema, and after its restart 0.34.1 migrated it
-  with both kept. A dump cut in half failed and left the database as it was.
+- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over its
+  `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations recorded.
+  Each time Postgres refused `secret` over TCP and took the generated
+  password.
+- Its image built on Valkey 9.2.1's build of 2026-12-05, with Valkey's server
+  and client in place of Redis's, run under Podman 4.9.3 with the stack's
+  flags and no network: the web answered in 13 seconds and the API 200. uWSGI
+  started `valkey-server` as `PUID`, both Celery workers answered and Valkey
+  held 19 keys. No Redis package was left, and `PUID` owned all of `/data`.
+- On 2026-11-30, its recordings on the HDD: with `DATA_ROOT/recordings` at
+  `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it, a
+  file written there as `PUID` landed in it. Podman 5.4.2 mounted the two in
+  either order alike.
+- On 2026-11-30, a dump from before a move: 0.32.0's, with an account and a
+  channel, loaded into 0.34.1's emptied schema, and after its restart 0.34.1
+  migrated it with both kept. A dump cut in half failed and left the database
+  as it was.
 
 Not run: on this VM, a stream or a recording through Valkey's queue.
 
@@ -594,25 +596,29 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-04)
+### The \*arrs and qBittorrent (2026-12-06)
 
-Each from an empty `/config`, on a test host's Docker with the stack's
-capabilities, account and Forms authentication.
+Each from an empty `/config`, with the stack's capabilities, account and Forms
+authentication, on a test host's Docker unless a line names Podman.
 
-- Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new builds, which
-  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
-  Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the key or with
-  a wrong one they answered 401, and with it 200. A browser's `/` was sent
-  to `/login`, and an XHR without a session was answered 401. SABnzbd gave
-  its version in a second and refused its queue without a key and with a
+- On 2026-12-04, Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new
+  builds, which change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0
+  among them: Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the
+  key or with a wrong one they answered 401, and with it 200. A browser's `/`
+  was sent to `/login`, and an XHR without a session was answered 401. SABnzbd
+  gave its version in a second and refused its queue without a key and with a
   wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
   read-only plugins directory stayed empty.
-- Bazarr 1.6.2's new build, with the same package changes, under
-  `images/bazarr`'s rewrite: its page answered in 13 seconds, and its status
-  without a key 401.
+- On 2026-12-04, Bazarr 1.6.2's new build, with the same package changes,
+  under `images/bazarr`'s rewrite: its page answered in 13 seconds, and its
+  status without a key 401.
 - Radarr 7.0.3's new build on .NET 10.0.15, on 2026-12-02, answered as
-  Prowlarr did, in 15 seconds. Sonarr 4.0.20's and qBittorrent 5.3.1's new
-  builds, on 2026-11-29, were healthy in 17 and 2 seconds.
+  Prowlarr did, in 15 seconds. qBittorrent 5.3.1's new build, on 2026-11-29,
+  was healthy in 2 seconds.
+- Sonarr 4.0.20's build of 2026-12-05, under Podman 4.9.3 with no network,
+  answered `/ping` in 4 seconds. Its status was 401 without the key and with a
+  wrong one, and 200 with it, and `PUID` owned all of `/config`. It logged no
+  error.
 - On 2026-11-16, Radarr 7.0.3 over 6.4.4's `/config` applied migration 243,
   rewriting a file's media info into streams, and its API still gave the old
   fields. With `DisabledForLocalhost`, `/initialize.json` on loopback
