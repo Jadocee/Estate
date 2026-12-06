@@ -14,20 +14,26 @@
 #     only filters what the agent reads. The allowlist also refuses a ban by
 #     hand, drops the console's and the community blocklist's, and AppSec
 #     inspects none of its sources
+#   - enrolled in the household's CrowdSec console with CROWDSEC_ENROL_KEY,
+#     where .env sets one (enrol_key, below), and reloaded once the console
+#     accepts it
 #
-#   crowdsec-setup.sh                the three above: setup.sh's crowdsec
+#   crowdsec-setup.sh                the four above: setup.sh's crowdsec
 #                                    step, at every install and make reload
 #   crowdsec-setup.sh --hub          the same, then the hub's index and every
 #                                    item installed moved to the hub's newest,
 #                                    and CrowdSec reloaded when anything moved:
 #                                    daily, by gateway-crowdsec-hub.timer
 #   crowdsec-setup.sh --enrol [NAME] the same, then this instance enrolled in
-#                                    a CrowdSec console by a link, without a
-#                                    key (make crowdsec-enrol)
-#   crowdsec-setup.sh --check        say what differs from the three, and
-#                                    change nothing: 0 when nothing does, 1
-#                                    when something does, 2 when CrowdSec could
-#                                    not be asked (make smoke)
+#                                    a CrowdSec console: by CROWDSEC_ENROL_KEY
+#                                    where .env sets one, and by a link
+#                                    otherwise (make crowdsec-enrol)
+#   crowdsec-setup.sh --check        say what differs from the first three,
+#                                    and whether CrowdSec started without the
+#                                    internet (config/static/crowdsec/start.sh),
+#                                    and change nothing: 0 when nothing does,
+#                                    1 when something does, 2 when CrowdSec
+#                                    could not be asked (make smoke)
 #   crowdsec-setup.sh --want FILE    what the allowlist would hold, from the
 #                                    whitelist rendered at FILE, or why a value
 #                                    in .env will not do. Needs neither root
@@ -329,10 +335,143 @@ for key in sorted(set(b) | set(a)):
   RELOAD=1
 }
 
+# What start.sh left in config.yaml.local at a start that CrowdSec's hosts
+# failed: "hub", "capi", both or nothing, or "foreign" for a file it did not
+# write, which it leaves alone, so such a start fails as the image's would.
+offline_parts() {
+  local held parts=()
+  held="$(timeout 30 podman exec "${CS}" cat /etc/crowdsec/config.yaml.local </dev/null 2>/dev/null)" || return 0
+  if [[ "${held%%$'\n'*}" != "# start.sh: "* ]]; then
+    echo foreign
+    return 0
+  fi
+  if holds '^cscli:' "${held}"; then parts+=(hub); fi
+  if holds '^api:' "${held}"; then parts+=(capi); fi
+  echo "${parts[*]}"
+}
+
+# Whether the Central API counts this instance as enrolled in a console. The
+# login it takes saves a token where the LAPI looks for one
+# (cmd/crowdsec-cli/core/consolestatus at v1.8.2).
+enrolled() { holds 'enrolled in the console' "$(cs capi status 2>&1)"; }
+
+# Whether the LAPI said at its last start or reload that it is not enrolled
+# in a console (NewServer, pkg/apiserver/apiserver.go at v1.8.2). A line the
+# journal no longer holds counts as no: the Pi's journal is capped, and a
+# CrowdSec that has run for weeks would otherwise be reloaded every day.
+lapi_unenrolled() {
+  local since last
+  since="$(podman inspect -f '{{.State.StartedAt.Format "2006-01-02T15:04:05Z07:00"}}' "${CS}" 2>/dev/null)" || return 1
+  last="$(timeout 60 podman logs --since "${since}" "${CS}" 2>&1 |
+            grep -E 'Machine is (not )?enrolled in the console' | tail -n 1 || true)"
+  [[ "${last}" == *"Machine is not enrolled in the console"* ]]
+}
+
+# The LAPI takes up a console's acceptance, and starts the console's own
+# channel, only at a start or a reload, so one follows the first run to see
+# it, whenever the console accepted. Called once the console has.
+console_sync() {
+  lapi_unenrolled || return 0
+  echo "The console has accepted this instance, so CrowdSec reloads to take that up."
+  reload
+}
+
+# Enrols this instance with CROWDSEC_ENROL_KEY by the Central API's own two
+# calls, a login with the credentials CrowdSec registered and the enrolment,
+# as cscli console enroll makes them (cliconsole/console.go and
+# pkg/apiclient/auth_service.go at v1.8.2). Not cscli itself: it takes the key
+# on its command line, which every local account can read, and turns alert
+# context and bans by hand on. Here the key goes from .env to the request's
+# body through this process's environment, which only root can read. The
+# console holds the instance until it is accepted on its Security Engines page,
+# or at once where its Auto-enroll is on, so this waits up to WAIT seconds.
+# Returns 2 when the Central API could not be reached.
+#   enrol_key NAME WAIT
+enrol_key() {
+  local name="$1" wait="$2" creds hub ua out rc deadline
+  [[ "${name}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] ||
+    { echo "NAME=${name} will not do: letters, digits, dots, dashes and underscores, up to 64." >&2; return 1; }
+  if enrolled; then
+    echo "This instance is enrolled in a CrowdSec console already."
+    return 0
+  fi
+  creds="$(timeout 30 podman exec "${CS}" cat "${CREDS}" </dev/null 2>/dev/null)" ||
+    { echo "CrowdSec's Central API credentials could not be read." >&2; return 1; }
+  hub="$(cs hub list -o json 2>/dev/null)" || { echo "CrowdSec's hub items could not be listed." >&2; return 1; }
+  ua="$(cs version 2>/dev/null | sed -n 's/^User-Agent: //p')"
+  out="$(CAPI_CREDS="${creds}" HUB_ITEMS="${hub}" ENROL_KEY="${CROWDSEC_ENROL_KEY}" AGENT="${ua}" \
+           python3 -I - "${name}" <<'ENROL'
+import json, os, sys, urllib.error, urllib.request
+
+import yaml
+
+creds = yaml.safe_load(os.environ["CAPI_CREDS"]) or {}
+items = json.loads(os.environ["HUB_ITEMS"] or "{}") or {}
+names = [i["name"] for kind in ("scenarios", "appsec-rules") for i in items.get(kind) or [] if i.get("name")]
+base = str(creds.get("url") or "").rstrip("/") + "/v3/"
+
+
+def post(path, body, token=None):
+    head = {"Content-Type": "application/json", "User-Agent": os.environ.get("AGENT") or "crowdsec"}
+    if token:
+        head["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers=head, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def said(raw):
+    try:
+        return str((json.loads(raw) or {}).get("message") or "").strip() or "no reason given"
+    except ValueError:
+        return "no reason given"
+
+
+try:
+    code, raw = post("watchers/login", {"machine_id": creds.get("login"), "password": creds.get("password"),
+                                        "scenarios": names})
+    if code != 200:
+        print("The Central API refused this instance's login, %d: %s" % (code, said(raw)))
+        sys.exit(1)
+    token = json.loads(raw)["token"]
+    code, raw = post("watchers/enroll", {"attachment_key": os.environ["ENROL_KEY"], "name": sys.argv[1],
+                                         "tags": ["raspberry-pi", "gateway", "traefik"], "autoenroll": False},
+                     token)
+except (OSError, ValueError, KeyError, TypeError) as e:
+    print("The Central API could not be reached: %s" % e)
+    sys.exit(2)
+if 200 <= code < 300:
+    print("sent")
+    sys.exit(0)
+print("The console refused CROWDSEC_ENROL_KEY, %d: %s. Make a new key in the console and put it in .env." % (code, said(raw)))
+sys.exit(1)
+ENROL
+)"
+  rc=$?
+  if (( rc != 0 )); then
+    printf '%s\n' "${out}" >&2
+    return "${rc}"
+  fi
+  echo "Asked the CrowdSec console to enrol ${name}."
+  deadline=$(( $(date +%s) + wait ))
+  until enrolled; do
+    if (( $(date +%s) >= deadline )); then
+      echo "The console holds ${name} until it is accepted on its Security Engines page, or at once with its Auto-enroll on. Once it is, the next make reload or the daily upkeep reloads CrowdSec to take it up."
+      return 0
+    fi
+    sleep 15
+  done
+  echo "The console accepted ${name}."
+  console_sync
+}
+
 # Enrols this instance in a CrowdSec console by a link its owner opens while
 # signed in there. No key, so none reaches an argv that every local account can
-# read, and context sharing stays off (docs/decisions.md, `make
-# crowdsec-enrol` enrols by a link, with no key).
+# read, and context sharing stays off (docs/decisions.md, CrowdSec enrols by a
+# key from `.env`, never on a command line).
 # Upstream asks for a restart once the console accepts, which the reload is.
 enrol() {
   local name="${1:-$(hostname)}" out url deadline on
@@ -377,7 +516,7 @@ OPEN
 }
 
 check() {
-  local problems=() plan kind src values err on
+  local problems=() plan kind src values err on offline status
   cs lapi status >/dev/null 2>&1 || { echo "CrowdSec's LAPI does not answer, so nothing of it could be checked"; return 2; }
   if online_api_on && ! capi_registered; then
     problems+=("it holds no Central API credentials, so it neither shares its signals nor pulls the community blocklist")
@@ -388,6 +527,24 @@ check() {
     unknown) echo "CrowdSec's console options could not be read, so whether it sends alert context or bans by hand is unknown"; return 2 ;;
     *) problems+=("it sends the Central API and its console $(console_what "${on}" and)") ;;
   esac
+  offline="$(offline_parts)"
+  case " ${offline} " in
+    *" foreign "*) problems+=("its config.yaml.local is not start.sh's, which leaves it alone, so a start without the internet fails as the image's would") ;;
+    *" capi "*) problems+=("it runs without the Central API, whose login failed at its last start: start.sh returns it there within five minutes of one that succeeds") ;;
+  esac
+  case " ${offline} " in
+    *" hub "*) problems+=("cscli holds the hub branch start.sh fixed when the hub's version host did not answer at the last start") ;;
+  esac
+  # Asked of the Central API, so not while CrowdSec runs without it, and not
+  # when it does not answer: whether a console accepted it is then unknown.
+  if [[ -n "${CROWDSEC_ENROL_KEY:-}" && " ${offline} " != *" capi "* ]] && online_api_on && capi_registered &&
+     status="$(cs capi status 2>&1)"; then
+    if ! holds 'enrolled in the console' "${status}"; then
+      problems+=("CROWDSEC_ENROL_KEY is set, but no console has accepted it: make reload asks again, and the console's Security Engines page accepts it")
+    elif lapi_unenrolled; then
+      problems+=("a console accepted it, but CrowdSec has not reloaded since, so the console's decisions do not reach it yet: make reload takes that up")
+    fi
+  fi
   err="$(mktemp)"
   plan="$(allowlist_plan 2>"${err}")" ||
     { echo "CrowdSec's allowlist ${LIST} could not be compared: $(paste -sd ' ' "${err}")"; rm -f "${err}"; return 2; }
@@ -449,5 +606,37 @@ if (( capi_failed )); then
   echo "gateway-crowdsec-hub.timer tries the Central API again each day, and fails until it answers." >&2
 fi
 
-if [[ "${MODE}" == enrol ]]; then enrol "${NAME}"; fi
+# While start.sh holds CrowdSec off the Central API, cscli reads no credentials
+# and cannot say whether a console accepted this instance, so the console waits.
+capi_off=0
+case " $(offline_parts) " in
+  *" capi "*)
+    capi_off=1
+    echo "CrowdSec started without the Central API, whose login failed then: start.sh returns it there within five minutes of one that succeeds."
+    ;;
+esac
+
+if [[ "${MODE}" == enrol ]]; then
+  if (( capi_off )); then
+    echo "So this instance cannot be enrolled in a console until then. Run make crowdsec-enrol again after." >&2
+    exit 1
+  fi
+  if [[ -n "${CROWDSEC_ENROL_KEY:-}" ]]; then
+    enrol_key "${NAME:-$(hostname)}" 960 || exit 1
+  else
+    enrol "${NAME}" || exit 1
+  fi
+elif (( ! capi_off )) && online_api_on && capi_registered; then
+  if enrolled; then
+    console_sync
+  elif [[ -n "${CROWDSEC_ENROL_KEY:-}" ]]; then
+    # A refused key fails the step. The Central API out of reach is the daily
+    # run's to try again.
+    enrol_key "$(hostname)" 60 || {
+      rc=$?
+      (( rc == 2 )) || exit 1
+      echo "gateway-crowdsec-hub.timer asks the console again each day." >&2
+    }
+  fi
+fi
 exit 0

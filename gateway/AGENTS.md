@@ -111,8 +111,8 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    │                                             Homepage serves to itself, and
    │                                             the agent's own bans to ALERT_URL
    ├── gateway-crowdsec-hub.timer (host) ──► CrowdSec's hub items, Central API,
-   │                                         console options and allowlist,
-   │                                         each morning (crowdsec-setup.sh)
+   │                                         console and allowlist, each
+   │                                         morning (crowdsec-setup.sh)
    ├── gateway-updates-summary.timer (host) ──► gw_dashboard_updates, likewise,
    │                                            from each checkout's check-tags,
    │                                            and the Renovate VM's status.sh

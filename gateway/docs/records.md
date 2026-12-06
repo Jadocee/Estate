@@ -730,6 +730,37 @@ environment:
   the alert for the next run.
 - Not run: a real console's enrolment, or the Central API itself.
 
+### CrowdSec without the internet, and enrolment by key (2026-12-06)
+
+The image at the pin under Podman, with the estate's environment and
+acquisition, and stand-ins on loopback for the Central API and
+`version.crowdsec.net`, CrowdSec's hosts pointed at them:
+
+- Without `start.sh`, a start whose version host did not answer ended in the
+  entrypoint, at the hub branch's lookup. With the branch named, one whose saved
+  token had expired ended at the LAPI's login. Each restarted in a loop.
+- With `start.sh`, a start with both hosts refusing, and one with the Central
+  API holding its connection open, came up within 36 seconds: the LAPI
+  answered, AppSec answered a request without a key with 401, and a ban made
+  before the outage was served. The log named what failed with cscli's error,
+  "no answer within 30 seconds" for the held connection.
+- Once the hosts answered, the next try took out both parts and reloaded
+  CrowdSec, which logged in, pulled the stream and sent metrics, with no
+  restart. A start with both answering wrote nothing, and the LAPI took the
+  token the script's own try had saved, with no login of its own. A
+  `config.yaml.local` the script had not written was left as it was.
+- The first version timed its tries with BusyBox's `timeout`, and each left a
+  zombie under CrowdSec, six in fifteen minutes. The script's own timer left
+  none through rounds of failures and the recovery.
+- By key: a refused key failed the step with the console's reason. A console
+  that accepted at once was seen, and CrowdSec reloaded and started PAPI. One
+  that held the engine made the step wait a minute and say so, and `--check`
+  failed while it was held and again once accepted, until the next run reloaded
+  CrowdSec, once. A second run changed nothing. With the Central API down the
+  step went on, and with CrowdSec started without it, the step left the console
+  alone and `--enrol` refused.
+- Not run: the Central API and the console themselves, or a Pi.
+
 ## Backups and checks
 
 ### Alpine 3.25.0 (2026-12-04)

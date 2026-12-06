@@ -498,6 +498,7 @@ READ_RECORD="${ROOT}/config/rendered/.readers"
 # fails a file mounted from config/static missing here.
 STATIC_READS=(
   "crowdsec|crowdsec/acquis.yaml"
+  "crowdsec|crowdsec/start.sh"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
   "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
   "dozzle-socket-proxy|socket-proxy/dozzle.cfg"

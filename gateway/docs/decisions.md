@@ -4296,28 +4296,66 @@ failed run alerts on the second morning. `cscli hub list -o json` is the record
 of what runs, and the unit's journal the record of what moved.
 
 **What a naive change would break.** `NO_HUB_UPGRADE=true` pins nothing, since
-the `COLLECTIONS` install moves the same items. A real pin is a mounted
-`config.yaml.local` with `cscli.hub_branch` set to a hub commit and the internal
-`__hub_url_template__` pointed at
-`raw.githubusercontent.com/crowdsecurity/hub/%s/%s`, and it then stops new
-virtual patches until moved by hand. Detection and in-band AppSec blocking can
-change with no commit here to explain it, so read `cscli hub list -o json`
-before blaming a change.
+the `COLLECTIONS` install moves the same items. A real pin is `cscli.hub_branch`
+set to a hub commit and the internal `__hub_url_template__` pointed at
+`raw.githubusercontent.com/crowdsecurity/hub/%s/%s`, which stops new virtual
+patches until moved by hand. In a `config.yaml.local` of its own it costs the
+start without the internet, since `start.sh` leaves alone a file it did not
+write (CrowdSec starts without the internet). Detection and in-band AppSec
+blocking can change with no commit here to explain it, so read
+`cscli hub list -o json` before blaming a change.
+
+### CrowdSec starts without the internet (2026-12-06)
+
+CrowdSec starts through `config/static/crowdsec/start.sh`, which then runs the
+image's entrypoint. Where the hub's version host or the Central API's login
+fails at a start, it writes `config.yaml.local`: the hub branch cscli last
+chose, and the Central API's credentials read from `/dev/null`. Every five
+minutes it tries both again, takes out each part that succeeds and reloads
+CrowdSec once the login does.
+
+**Why.** CrowdSec did not start without the internet, so a Pi that rebooted in a
+WAN outage enforced no ban, in Traefik or in the kernel, until the WAN returned.
+Each `cscli` install the entrypoint runs asks `version.crowdsec.net` which hub
+branch to use and fails without an answer, which ends the entrypoint under its
+`set -e` (`cmd/crowdsec-cli/core/require/branch.go`). The LAPI logs in to the
+Central API unless the token it saved is still valid, and does not start when
+that login fails (`NewAPIC` in `pkg/apiserver/apic.go`). CrowdSec and cscli read
+`config.yaml.local` over `config.yaml`. A branch named there asks nothing, and
+credentials read from `/dev/null` are an engine never registered, which
+CrowdSec starts without the Central API, keeping every decision it holds. Both
+ran in the image at the pin, with CrowdSec's hosts pointed at loopback
+(docs/records.md). The branch is the one cscli chose when the host last
+answered, since cscli follows `master` while the pinned release is the newest,
+and the hub has no branch for it (CrowdSec's hub content floats). Each try runs
+on a copy of `config.yaml` with no `config.yaml.local` beside it, so its answer
+is the host's. The script stops each after 30 seconds itself: BusyBox's
+`timeout` leaves its timer to PID 1, and CrowdSec, as PID 1, never collects it,
+so a long outage would have filled the container's process limit with them.
+
+**What a naive change would break.** Starting the image's entrypoint directly
+brings back a CrowdSec that a reboot in an outage keeps down, with the host
+bouncer finding nothing on `127.0.0.1:808` and Traefik passing every request
+past an AppSec it cannot reach. `start.sh` leaves alone a `config.yaml.local` it
+did not write, so one mounted or written by hand costs the start without the
+internet, and `make smoke` fails on it. `timeout` in place of the script's own
+timer leaves a zombie at each try.
 
 ### CrowdSec's own state is converged (2026-12-02)
 
 `scripts/crowdsec-setup.sh` converges CrowdSec's own state at the install's
 `crowdsec` step, at every `make reload` and each morning. CrowdSec is registered
 with the Central API, sends out neither alert context nor bans made by hand, and
-holds the LAPI allowlist `gateway` as `.env` says. `make smoke` runs the
-script's `--check`.
+holds the LAPI allowlist `gateway` as `.env` says. Where `.env` gives a key, it
+is enrolled in the household's console. `make smoke` runs the script's
+`--check`.
 
 **Why.** Each was a hand step or nothing. A registration that a first start
 without egress left empty stayed empty, context sharing stayed on, and the
-allowlist asked for before enrolling was never made (`make crowdsec-enrol`
-enrols by a link, with no key). With the Central API answering 503, a setup step
-goes on with a warning and the daily run fails, which alerts. A value in `.env`
-that will not do is refused before anything changes.
+allowlist asked for before enrolling was never made (CrowdSec enrols by a key
+from `.env`, never on a command line). With the Central API answering 503, a
+setup step goes on with a warning and the daily run fails, which alerts. A value
+in `.env` that will not do is refused before anything changes.
 
 **What a naive change would break.** Leaving it to hand steps again leaves the
 registration empty with nothing saying so, and the next enrolment sends every
@@ -4543,17 +4581,31 @@ address for twenty. The restart lifts every kernel ban for the second it takes,
 so it runs only when the address is already in a set. A Central API refresh that
 lengthens an entry meets the same skip, and nothing restarts the bouncer for it.
 
-### `make crowdsec-enrol` enrols by a link, with no key (2026-12-02)
+### CrowdSec enrols by a key from `.env`, never on a command line (2026-12-06)
 
-Console enrolment is `make crowdsec-enrol`, by a link and with no key, made
-once, with context sharing and bans by hand off, after the allowlist is in
-place. Nothing passes `ENROLL_KEY`.
+Console enrolment takes `CROWDSEC_ENROL_KEY` from `.env`. The crowdsec step
+sends it itself, once, with context sharing and bans by hand off, after the
+allowlist is in place. Without a key, `make crowdsec-enrol` enrols by a link.
+Nothing passes `ENROLL_KEY`.
 
-**Why.** `cscli console enroll --quick` asks the console for a link that its
-owner opens while signed in, with no key at all (`cliconsole/console.go`).
-`crowdsec-setup.sh --enrol` waits for the acceptance, which shows as
-`organization_id` in the Central API's token, then reloads. A key on cscli's
-command line would be readable by every local account in `/proc` while it ran.
+**Why.** A key on cscli's command line would be readable by every local account
+in `/proc` while it ran. So `crowdsec-setup.sh` makes the Central API's own two
+calls, as `cscli console enroll` makes them: a login with the credentials
+CrowdSec registered, then the enrolment (`cliconsole/console.go` and
+`pkg/apiclient/auth_service.go`). The key goes from `.env`, which root alone
+reads, to the request's body through the environment of the step's own process.
+Unlike cscli, the calls leave CrowdSec's console options as they are. The
+console holds an engine enrolled by key until it is accepted on its Security
+Engines page, unless the account's Auto-enroll is on, so the step waits a
+minute, then says so and goes on. The acceptance shows as `organization_id` in
+the Central API's token. The LAPI takes it up, and starts the console's channel,
+PAPI, only at a start or a reload (`NewServer` in `pkg/apiserver/apiserver.go`),
+so the first run to see it reloads CrowdSec, whenever the console accepted. A
+run tells by the LAPI's own line at its last start or reload, and a line the
+Pi's capped journal no longer holds counts as taken up, or a CrowdSec that has
+run for weeks would reload every morning. Without a key,
+`cscli console enroll --quick` asks the console for a link that its owner opens
+while signed in.
 
 An enrolment turns on `manual`, which sends every decision added by hand to the
 Central API as the household's report (`shouldShareAlert` in `apic.go`), the
@@ -4577,11 +4629,13 @@ process. Give it a second factor, and put the trusted ranges in the LAPI
 allowlist before enrolling (The LAPI allowlist holds the whitelist's ranges and
 nothing else).
 
-**What a naive change would break.** Passing `ENROLL_KEY` again brings back a
-CrowdSec that a console refusal or outage keeps down at every start, with
-context on. `make smoke` fails while context sharing is on. Enrolling on a paid
-plan without the allowlist lets a console user, or a compromised console, drop
-the LAN, WireGuard or container range in the Pi's kernel.
+**What a naive change would break.** Handing the key to `cscli console enroll`
+puts it in an argv and turns context sharing on. Passing `ENROLL_KEY` again
+brings back a CrowdSec that a console refusal or outage keeps down at every
+start, with context on. `make smoke` fails while context sharing is on.
+Enrolling on a paid plan without the allowlist lets a console user, or a
+compromised console, drop the LAN, WireGuard or container range in the Pi's
+kernel.
 
 ### A ban the agent makes is told to `ALERT_URL` (2026-12-02)
 

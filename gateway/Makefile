@@ -192,10 +192,10 @@ schedule: ## Install log rotation, pruning, the nightly backup and its off-box c
 decisions: ## List active CrowdSec bans
 	$(STACK) exec crowdsec cscli decisions list
 
-crowdsec: ## Bring CrowdSec's Central API, console options and allowlist to .env now (HUB=1 moves its hub items too)
+crowdsec: ## Bring CrowdSec's Central API, console and allowlist to .env now (HUB=1 moves its hub items too)
 	@sudo ./scripts/crowdsec-setup.sh $(if $(filter 1,$(HUB)),--hub)
 
-crowdsec-enrol: ## Enrol CrowdSec in a console by a link, without a key [NAME=pi-gateway]
+crowdsec-enrol: ## Enrol CrowdSec in a console now, by CROWDSEC_ENROL_KEY or else a link [NAME=pi-gateway]
 	@sudo ./scripts/crowdsec-setup.sh --enrol $(NAME)
 
 # The engine's whitelist spares a source in the logs CrowdSec reads, never a

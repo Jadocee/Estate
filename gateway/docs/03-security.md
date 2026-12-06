@@ -158,20 +158,19 @@ a bouncer that has not pulled decisions in the last two minutes.
 the install's `crowdsec` step and every `make reload` run it, as does
 `make crowdsec` on demand. `gateway-crowdsec-hub.timer` runs it each morning
 with `--hub`. `make smoke` runs its `--check` and fails on anything it would
-change. It holds three things, and only reloads CrowdSec, with no restart's gap,
-when one of the first two changed:
+change. It holds four things, and reloads CrowdSec, with no restart's gap, only
+when one of the first two changed or a console accepted the Pi since CrowdSec
+last started:
 
 - **Registered with the Central API.** Without a console account the agent is
   still online. `DISABLE_ONLINE_API: "false"` registers the instance with
   CrowdSec's Central API on its first start, and from then on it sends the
   alerts its hub scenarios raise (scenario, source address, decision) and
   usage metrics, and pulls the community blocklist every two hours. The
-  list's size follows how much the instance contributes, not enrolment. The
-  agent never runs offline: every start asks `version.crowdsec.net` which hub
-  branch to use and exits when it cannot, so CrowdSec restarts in a loop until
-  the WAN returns. A first start that reached the hub but not the Central API
-  leaves `online_api_credentials.yaml` empty and the Central API off for good,
-  with CrowdSec otherwise running and nothing saying so. The script finds the
+  list's size follows how much the instance contributes, not enrolment. A
+  first start that reached the hub but not the Central API leaves
+  `online_api_credentials.yaml` empty and the Central API off for good, with
+  CrowdSec otherwise running and nothing saying so. The script finds the
   credentials empty and registers again (`cscli capi register`). The daily run
   fails, which alerts, for as long as the Central API does not answer.
 - **Neither alert context nor bans by hand sent out.** An enrolment turns both
@@ -193,6 +192,9 @@ when one of the first two changed:
   must never be banned goes in `CROWDSEC_ALLOWLIST`. `make validate` refuses one
   that is not an address or a range, one broader than a /8 and one in
   `DMZ_SUBNET`.
+- **Enrolled in the household's console**, where `.env` sets
+  `CROWDSEC_ENROL_KEY`: the enrolment sent, and CrowdSec reloaded once the
+  console accepts it (The console, below).
 
 With `--hub` it also moves the hub's index and every item installed to the hub's
 newest, which the entrypoint does only at a start whose index is a day old
@@ -201,25 +203,52 @@ arrive between restarts too. It prints what moved and reloads. The two items the
 estate taints, `crowdsecurity/linux` and `whitelist-good-actors`, stay as they
 are.
 
+**A start without the internet** brings CrowdSec up from what it holds: the
+LAPI, AppSec, every decision it held and the hub items it installed. The image
+alone would not start. Each `cscli` install its entrypoint runs asks
+`version.crowdsec.net` which hub branch to use and fails without an answer, and
+the LAPI does not start when its login to the Central API fails, unless the
+token it saved is still valid. So CrowdSec starts through
+`config/static/crowdsec/start.sh`, which tries both first, each for 30 seconds
+at most, and then runs the image's entrypoint. Where either fails, it writes
+`config.yaml.local`, which CrowdSec and cscli read over `config.yaml`: the hub
+branch cscli last chose, and the Central API's credentials read from
+`/dev/null`. CrowdSec then runs without the Central API, sending and pulling
+nothing, and the community blocklist's entries it holds last until each
+expires. Every five minutes the script tries again, takes out each part that
+succeeds and reloads CrowdSec once the login does. Its lines in CrowdSec's log
+start `start.sh:` and give cscli's error, and `make smoke` fails while CrowdSec
+runs without the Central API (docs/decisions.md, CrowdSec starts without the
+internet). A first start still needs the internet, to install the hub's items
+and register.
+
 **The console.** Enrolling attaches the instance to a CrowdSec console account,
 which adds the console, the blocklists subscribed there and, on a paid plan, the
 console's power to add and delete decisions on this LAPI (docs/decisions.md,
-`make crowdsec-enrol` enrols by a link, with no key). The allowlist above bounds
-that power: a console's ban of a household range is dropped. Give the console's
-account a second factor first. Then:
+CrowdSec enrols by a key from `.env`, never on a command line). The allowlist
+above bounds that power: a console's ban of a household range is dropped. Give
+the console's account a second factor first. Then make an enrolment key in the
+console, once, and put it in `.env` as `CROWDSEC_ENROL_KEY`. The crowdsec step,
+at the install or the next `make reload`, sends the enrolment, named after the
+Pi's host name and tagged `raspberry-pi`, `gateway` and `traefik`, and waits a
+minute for the console to accept it. The console holds a new engine until it is
+accepted on its **Security Engines** page, unless the account's Auto-enroll is
+on. The next `make reload`, or the morning's upkeep, then reloads CrowdSec to
+take it up, and `make smoke` fails until it has. To enrol at once, under another
+name if you like:
 
 ```bash
 make crowdsec-enrol NAME=pi-gateway
 ```
 
-It needs no key. `cscli console enroll --quick` gives a link, valid for fifteen
-minutes, that you open while signed in to the console. The script waits for the
-console to accept the instance, then reloads CrowdSec and makes sure neither
-option above was turned on. A key on the command line would sit in an argv every
-local account can read while cscli runs. Nor does it pass one through the
-environment. The image's entrypoint would enrol again at every start, under
-`set -e`, with context sharing on. A key the console refuses, or a console
-error, would then stop CrowdSec before its Local API and AppSec start.
+It waits up to sixteen minutes. Without a key it enrols by a link instead:
+`cscli console enroll --quick` gives one, valid for fifteen minutes, that you
+open while signed in to the console. Either way the script makes sure neither
+option above was turned on. The key reaches no command line, where every local
+account could read it while cscli ran, and not CrowdSec's environment: the
+image's entrypoint would enrol again at every start, under `set -e`, with
+context sharing on, and a key the console refuses, or a console error, would
+then stop CrowdSec before its Local API and AppSec start.
 
 **A ban the agent makes itself is told to `ALERT_URL`**, when it is set, by
 `gateway-crowdsec-summary.timer` within two minutes: the kind of source, a DMZ

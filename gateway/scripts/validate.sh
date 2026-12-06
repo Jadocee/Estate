@@ -1772,24 +1772,52 @@ else
   note "python3 absent: skipping the config-render variable coverage check"
 fi
 
-# CrowdSec's two loopback and whitelist facts (AGENTS.md §5). The host bouncer
-# runs as root and enforces whatever answers at its api_url, so the LAPI must be
-# published there, on loopback alone and below 1024, where no local account but
-# root can take the port while CrowdSec is down. And the DMZ must stay bannable:
-# neither the rendered whitelist nor the image's crowdsecurity/whitelists, which
-# spares every RFC 1918 address, may cover DMZ_SUBNET, and no caller may spare
-# itself by naming a crawler in its own PTR record (seo-bots-whitelist).
+# CrowdSec's loopback, whitelist and start facts (AGENTS.md §5). The host
+# bouncer runs as root and enforces whatever answers at its api_url, so the LAPI
+# must be published there, on loopback alone and below 1024, where no local
+# account but root can take the port while CrowdSec is down. The DMZ must stay
+# bannable: neither the rendered whitelist nor the image's
+# crowdsecurity/whitelists, which spares every RFC 1918 address, may cover
+# DMZ_SUBNET, and no caller may spare itself by naming a crawler in its own PTR
+# record (seo-bots-whitelist). And CrowdSec must start through start.sh,
+# mounted read-only, which then runs the image's own entrypoint, or a start
+# without the internet ends at the hub branch's lookup or the Central API's
+# login (config/static/crowdsec/start.sh).
 if command -v python3 >/dev/null; then
   crowdsec_problems="$(
     compose_json |
     DMZ_SUBNET="${DMZ_SUBNET:-}" python3 -c '
 import ipaddress, json, os, re, sys
-rendered, tmpl = sys.argv[1], sys.argv[2]
+rendered, tmpl, root = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     svc = json.load(sys.stdin)["services"]["crowdsec"]
 except (ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
 problems = []
+want = ["/bin/bash", "/estate/start.sh"]
+if svc.get("entrypoint") != want:
+    problems.append("crowdsec starts with %s, not %s, so a start without the internet ends at the hub branch\x27s "
+                    "lookup or the Central API\x27s login" % (json.dumps(svc.get("entrypoint")), json.dumps(want)))
+start = os.path.realpath(os.path.join(root, "config/static/crowdsec/start.sh"))
+mounts = [v for v in svc.get("volumes") or [] if v.get("target") == "/estate/start.sh"]
+if len(mounts) != 1 or mounts[0].get("type") != "bind" or os.path.realpath(mounts[0].get("source") or "") != start:
+    problems.append("crowdsec does not mount config/static/crowdsec/start.sh at /estate/start.sh, which its "
+                    "entrypoint runs")
+elif not mounts[0].get("read_only"):
+    problems.append("crowdsec mounts /estate/start.sh writable, and whatever is written there runs as its "
+                    "entrypoint at the next start")
+try:
+    m = re.search(r"^exec /bin/bash (/\S+) \"\$@\"$", open(start).read(), re.M)
+except OSError as exc:
+    m = None
+    problems.append("config/static/crowdsec/start.sh cannot be read: %s" % exc)
+else:
+    if not m:
+        problems.append("config/static/crowdsec/start.sh does not end by running the image\x27s own entrypoint "
+                        "with exec /bin/bash")
+    else:
+        print("image %s" % svc.get("image"))
+        print("entry %s" % m.group(1))
 m = re.search(r"^api_url: http://127\.0\.0\.1:(\d+)/$", open(tmpl).read(), re.M)
 api_port = int(m.group(1)) if m else None
 lapi = [p for p in svc.get("ports") or [] if str(p.get("target")) == "8080"]
@@ -1864,15 +1892,34 @@ else:
                 except ValueError:
                     problems.append("the CrowdSec whitelist entry %r is not an address range" % (entry,))
 print("\n".join(problems) or "CLEAN")
-' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
+' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl" "${ROOT}"
   )"
+  cs_image="$(sed -n 's/^image //p' <<<"${crowdsec_problems}")"
+  cs_entry="$(sed -n 's/^entry //p' <<<"${crowdsec_problems}")"
+  crowdsec_problems="$(sed '/^image /d; /^entry /d' <<<"${crowdsec_problems}")"
   case "${crowdsec_problems}" in
-    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision, whatever its reverse DNS says" ;;
-    UNREADABLE|"") bad "could not read crowdsec from the stacks' model: the LAPI's port and the DMZ's CrowdSec standing are unverified" ;;
+    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, the DMZ can earn a CrowdSec decision, whatever its reverse DNS says, and CrowdSec starts through start.sh, mounted read-only, so a start without the internet still serves its bans" ;;
+    UNREADABLE|"") bad "could not read crowdsec from the stacks' model: the LAPI's port, the DMZ's CrowdSec standing and CrowdSec's start are unverified" ;;
     *) while IFS= read -r line; do bad "${line}"; done <<<"${crowdsec_problems}" ;;
   esac
+  # start.sh ends by running the image's entrypoint by name. Where the image is
+  # at hand, ask it, so a release that renames its entrypoint fails here and
+  # not as a container that cannot start. Not pulled is said, not passed.
+  if [[ -z "${cs_image}" || -z "${cs_entry}" ]]; then
+    :
+  elif ! timeout 20 podman image exists "${cs_image}" </dev/null >/dev/null 2>&1; then
+    note "start.sh's last step was not compared with ${cs_image}'s entrypoint: not pulled into this user's storage, or Podman is not here"
+  elif cs_ep="$(timeout 20 podman image inspect -f '{{json .Config.Entrypoint}}' "${cs_image}" </dev/null 2>/dev/null)"; then
+    if [[ "${cs_ep}" == "[\"/bin/bash\",\"${cs_entry}\"]" ]]; then
+      pass "start.sh ends by running ${cs_entry}, the entrypoint of ${cs_image%%@*} itself"
+    else
+      bad "${cs_image%%@*} starts with ${cs_ep}, not /bin/bash ${cs_entry}, which start.sh runs: read the release's entrypoint and change start.sh's last line to match"
+    fi
+  else
+    note "could not read ${cs_image}'s entrypoint, so start.sh's last step was not compared with it"
+  fi
 else
-  note "python3 absent: skipping the LAPI port and CrowdSec whitelist checks"
+  note "python3 absent: skipping the LAPI port, CrowdSec whitelist and CrowdSec start checks"
 fi
 
 # The LAPI allowlist crowdsec-setup.sh keeps: the rendered whitelist's ranges

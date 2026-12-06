@@ -75,11 +75,12 @@ failover_env() {
   printf 'STANDBY_ADGUARD_CERT=%s\n' "${cert}" >>"${work}/gateway/.env"
 }
 
-# The gateway checks its socket proxy's template against the image's own copy
-# where the image is at hand, and notes it otherwise.
+# The gateway checks its socket proxy's template against the image's own copy,
+# and CrowdSec's start.sh against the image's entrypoint, where each image is at
+# hand, and notes it otherwise.
 if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
   python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile '*' --images |
-    grep -E '/docker-socket-proxy:' | sort -u | while IFS= read -r image; do
+    grep -E '/(docker-socket-proxy|crowdsec):' | sort -u | while IFS= read -r image; do
       podman pull -q "${image}" >/dev/null
     done
 fi

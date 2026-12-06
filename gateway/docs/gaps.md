@@ -5,7 +5,7 @@ The gaps still open on the Pi. Each keeps its number, so a reference such as
 and what closed it is described where it now lives: a decision in
 docs/decisions.md, a check in the scripts or a run in docs/records.md. The
 closed gaps are in this page's history up to commit 6e0eafe. A new gap takes the
-next number, 54.
+next number, 55.
 
 ### 2. IPv6 can come back on at the router unseen
 
@@ -298,3 +298,13 @@ migrations and a stand-in for `wg show`, in 11 cases. The drop of IPv6 from
 on the Pi, with the household's peers, is the proof of the check. The drop stays
 unproven against a real IPv6 packet, which the Pi, with IPv6 off end to end,
 should never see.
+
+### 54. CrowdSec's offline start and enrolment by key have met stand-ins alone
+
+`start.sh` and the enrolment by `CROWDSEC_ENROL_KEY` ran against stand-ins for
+the Central API, the console's two calls and `version.crowdsec.net`
+(docs/records.md, CrowdSec without the internet, and enrolment by key). The
+real console's answers, to a refused key, a held engine and an accepted one, and
+its Auto-enroll, have not been seen, nor a Pi rebooted with its WAN down. The
+first `make reload` on the Pi with the key set is the proof of the enrolment,
+and `make smoke` says whether the console accepted it.
