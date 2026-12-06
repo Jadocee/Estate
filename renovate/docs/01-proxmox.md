@@ -60,14 +60,14 @@ section 1), so that nothing else is given it. On Proxmox the virtio NIC is
 
 ## 2. Memory and disk
 
-What was measured, on a test host (docs/records.md): Renovate's lookups
-of the whole repository peaked between 637 and 732 MiB in its container.
-Its image is 2.01 GB. A run that clones the repository, makes branches and
-runs `tools/estate.py` after each move has not been measured, and may need
-more (section 7, item 2). Read the first one's peak where it
-shows whole: the VM's **Summary** in the web UI, its memory graph over the
-hour of the run. Renovate runs in a cgroup of the account's own session, not
-the unit's, so the unit's own count of its memory leaves the run out.
+What was measured, on a test host (docs/records.md): Renovate's lookups of
+the whole repository peaked at up to 732 MiB in its container, and its image
+takes 1.30 GB under Podman. A run that clones the repository, makes branches
+and runs `tools/estate.py` after each move has not been measured, and may
+need more (section 7, item 2). Read the first one's peak where it shows
+whole: the VM's **Summary** in the web UI, its memory graph over the hour of
+the run. Renovate runs in a cgroup of the account's own session, not the
+unit's, so the unit's own count of its memory leaves the run out.
 
 This VM's 1.5 GiB passes the host's 16 GB by more than the other guests'
 maxima already did, and ballooning carries it (the gateway's

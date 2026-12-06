@@ -11,7 +11,7 @@ services:
   renovate:
     # Moved by Renovate itself, like any other pin here, through
     # renovate.json5's docker-compose manager, which reads this file.
-    image: ghcr.io/renovatebot/renovate:45.14.1@sha256:31c4c39e707401b3ae8ac0e895040f551bb986c142221de2c472f891a95ce7a7
+    image: ghcr.io/renovatebot/renovate:45.16.1@sha256:78168e37a90aeb8f20fae8ac236b65fedcbbed22f939219989d05254f9098b4f
     profiles: [job]
     init: true
     # Rootless Podman's own network, pasta: no bridge on the VM, and every
@@ -41,16 +41,16 @@ services:
       # fetches only what changed. Nothing in it needs a backup.
       - cache:/tmp/renovate
       # Its clone of the repository, whose remote carries the token
-      # (lib/util/git/url.ts at 45.14.1), in memory alone: Renovate clones
-      # under repos/ (lib/workers/global/index.ts L97-L101) and deletes the
-      # clone as each run ends (lib/workers/repository/index.ts L204-L210),
-      # and a run killed partway, or a VM that loses power, takes it with
-      # the container rather than leaving the token on the disk. A blobless
-      # clone of dev, as Renovate makes one, was 12 MiB on 2026-11-19. Its
-      # mode is given: left out, the tmpfs took the mode of the root-owned
-      # mountpoint Docker left in the volume, and every run after the first
-      # was refused its clone (docs/records.md), as a mountpoint
-      # Podman leaves would refuse it.
+      # (lib/util/git/url.ts at 45.16.1), in memory alone: Renovate clones
+      # under repos/ (getRepositoryConfig, lib/workers/global/index.ts) and
+      # deletes the clone as each run ends (renovateRepository,
+      # lib/workers/repository/index.ts), and a run killed partway, or a VM
+      # that loses power, takes it with the container rather than leaving
+      # the token on the disk. A blobless clone of dev, as Renovate makes
+      # one, was 12 MiB on 2026-11-19. Its mode is given: left out, the
+      # tmpfs took the mode of the root-owned mountpoint Docker left in the
+      # volume, and every run after the first was refused its clone
+      # (docs/records.md), as a mountpoint Podman leaves would refuse it.
       - type: tmpfs
         target: /tmp/renovate/repos
         tmpfs:

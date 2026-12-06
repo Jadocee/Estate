@@ -71,19 +71,20 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.14.1 (2026-12-04)
+### Renovate at its pin, 45.16.1 (2026-12-06)
 
-Its 15 commits since 45.12.1 were read. One reaches a manager this
-configuration uses: GitHub Actions' now reads the tools that
-`taiki-e/install-action` installs, which no workflow here uses. The files
-cited here are byte for byte 45.12.1's. On a test host, under
-`compose.yaml`'s hardening, it validated `renovate.json5` strictly, as a
-global and as a repository configuration. Its lookup of this tree said "No
-config migration necessary" and exited 0 after 52 seconds, at most 615 MiB
-and 14 processes. It read 88 pins and proposed 5 moves, each a Postgres 19
-major the estate holds back. A lookup before it found Alpine 3.25.0's two
-pins behind their tag, pushed again that day, and they moved. Lookups since
-2026-11-19 peaked between 615 and 732 MiB.
+Its 31 commits since 45.14.1 were read. One reaches a manager this
+configuration uses: a regex manager now pins no digest its match cannot
+write back, and the three here look up a Go module, a Debian package and a
+PyPI package, which `docker:pinDigests` never pins. Another keeps a pull
+request's configuration and controls when a body too long for GitHub is
+cut. The files cited here are byte for byte 45.14.1's. Under Podman 4.9.3,
+with `compose.yaml`'s hardening, its image took 1.30 GB, and it validated
+`renovate.json5` strictly, as a global and as a repository configuration.
+Its lookup of this tree said "No config migration necessary" and exited 0
+after 51 seconds, at most 563 MiB and 14 processes. It read 86 pins and
+proposed 5 moves, each a Postgres 19 major the estate holds back. Lookups
+since 2026-11-19 peaked between 563 and 732 MiB, the lowest under Podman.
 
 Not run: on this VM. Against GitHub.
 

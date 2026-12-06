@@ -36,10 +36,11 @@ on every VM here.
 
 ### An 8 GiB disk and 1.5 GiB of memory, ballooning to 512 MiB (2026-11-19)
 
-**Why.** Lookups of the whole repository peaked between 637 and 732 MiB in
+**Why.** Lookups of the whole repository peaked at up to 732 MiB in
 Renovate's container (docs/records.md), and Debian and Podman take some
 300 MiB more. Idle, the VM needs a fraction of that, and the balloon gives
-the rest back. Its image is 2.01 GB, and its cache holds the lookups.
+the rest back. Its image takes 1.30 GB under Podman, and its cache holds
+the lookups.
 
 **Do not:**
 
@@ -162,7 +163,7 @@ Renovate's clone sits on a tmpfs of 256 MiB, mode 1777, at
 
 **Why.**
 
-- The clone's remote carries the token (`lib/util/git/url.ts` at 45.14.1).
+- The clone's remote carries the token (`lib/util/git/url.ts` at 45.16.1).
   Renovate deletes the clone as each run ends
   (`lib/workers/repository/index.ts`). So a run killed partway,
   by its unit's timeout, `systemctl stop` or a power cut, left it in the

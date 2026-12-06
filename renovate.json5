@@ -20,11 +20,12 @@
   // writes its own (AGENTS.md §5): build(deps) for a pin's move and ci(deps)
   // for an Action's, typed by the first two package rules. The action is
   // written in lower case and the line left as it is, since Renovate would
-  // otherwise lower all of it, a name's capitals too
-  // (lib/workers/repository/updates/generate.ts L117-L120 at 45.14.1). The
-  // scope is not a directory: a branch takes its scope from whichever move
-  // sorts first by its place in its own file (L411-L440), so a pin two
-  // directories share, AdGuard's or Postgres's, would carry either name.
+  // otherwise lower all of it, a name's capitals too (compileCommitMessage,
+  // lib/workers/repository/updates/generate.ts at 45.16.1). The scope is not
+  // a directory: a branch takes its scope from whichever move sorts first by
+  // its place in its own file (generateBranchConfig, in the same file), so a
+  // pin two directories share, AdGuard's or Postgres's, would carry either
+  // name.
   semanticCommits: "enabled",
   semanticCommitScope: "deps",
   commitMessageAction: "move",
@@ -82,7 +83,7 @@
     // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile,
     // nor Debian's floors in tools/host-packages.txt. Debian's security
     // archive publishes Packages.xz alone, and the deb datasource asks for
-    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.14.1), so
+    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.16.1), so
     // the media VM's check-tags.sh reports the first, and tools/estate.py
     // floors, on the dashboard, the rest.
   ],
