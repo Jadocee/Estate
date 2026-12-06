@@ -2640,9 +2640,9 @@ profile on stops before the steps that make them.
 
 ### The gateway's Dozzle reads this VM's containers through Dozzle's agent (2026-10-17)
 
-`media-dozzle-agent`, the `logs` profile's, publishes 7007 on
-`VM_MEDIA_HOST` from `media_ingress`. It runs the hub's release, v11.6.0,
-and refuses actions and the shell itself.
+`media-dozzle-agent`, the `logs` profile's, publishes 7007 on `VM_MEDIA_HOST`
+from `media_ingress`. It runs the hub's release and refuses actions and the
+shell itself.
 
 **Why.** The agent serves a hub the container list and each container's
 logs, stats, events and inspect, over gRPC with mutual TLS. Each end

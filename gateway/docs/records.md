@@ -614,23 +614,31 @@ Both builds under its tag, each with this Pi's file and the standby's:
 a client. Neither gave its version. Each ran as 101:102 with no effective
 capability and logged no error.
 
-### Dozzle v11.6.0 (2026-12-02)
+### Dozzle v11.6.1 (2026-12-06)
 
 The hub on this stack's networks with the mounted `dozzle.yml`, and the agent on
 the media VM's definition with the pair, each behind its own socket proxy,
-beside v11.5.0.
+beside v11.6.0, under Podman 4.9.3 in a test container.
 
-- Both releases were healthy, the agent connected and the setup window stayed
-  shut. Every setup route refused a JSON request with 403, and both hosts were
-  listed and read.
-- New at v11.6.0: a form posted to `agent-cert` or `restart` is refused with
-  415, and a removed container drops from the lists. Without the mounted
-  `dozzle.yml`, v11.6.0 opened the setup window, so the mount is what keeps it
-  shut.
+- Both releases were healthy, the agent connected and each host was listed with
+  nine containers. A container writing a line a second was read through each
+  host, and each of the hub's write routes for a container (restart, prune, exec
+  and attach) answered 404.
+- The setup window stayed shut: `GET /api/setup` answered 200, and every setup
+  route refused a JSON write with 403 and a form with 415.
+- Each socket proxy served the ping, version, info, the container list and a
+  container's inspect and logs, and refused the disk usage call with 403.
+  Neither log held a warning or an error.
+- New at v11.6.1: the page's settings add `enableCleanup`, false, and
+  `shellHostAllowed`, the shell's guard against DNS rebinding where no login is
+  asked. It read true for a request by address, and the shell stays off.
+- Kept from v11.6.0's run on 2026-12-02: a removed container dropped from the
+  lists, and without the mounted `dozzle.yml` the setup window opened, so the
+  mount is what keeps it shut.
 - Dozzle kept apart, on 2026-10-17: it was reached from `gw_logs` alone, its
   proxy served reads and refused writes, and its default route was by `gw_edge`.
   Each of 22 crafted breakages failed `make validate`.
-- Not run: on the Pi, or the agent on the VM itself.
+- Not run: on the Pi, the agent on the VM itself, or under Podman 5.4.2.
 
 ### Vector 0.63.0 (2026-12-02)
 

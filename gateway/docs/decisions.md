@@ -5009,7 +5009,7 @@ a hub's container actions and shell, since its own `DOZZLE_ENABLE_ACTIONS` and
 `DOZZLE_ENABLE_SHELL` are false. Dozzle Cloud linking stays open to anyone past
 `chain-admin`, which the `none` provider allows, though Dozzle's own bridge
 reaches no internet to link through. The latest run is in docs/records.md, under
-Dozzle v11.6.0.
+Dozzle v11.6.1.
 
 **What a naive change would break.** Removing the mount, or making it writable,
 opens the window at every restart, and no lock covers agents or the certificate.

@@ -1385,8 +1385,8 @@ So `/data` is never empty. `config/static/dozzle/dozzle.yml`, comments alone, is
 mounted read-only at `/data/dozzle.yml`. Dozzle takes a `/data` holding any file
 but a dotfile for an earlier install's, and opens no window for it. Every write
 to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Without
-the file the window opens at every start, and with it every setup route answers
-403 (docs/records.md, under Dozzle v11.6.0).
+the file the window opens at every start, and with it every setup route refuses
+a write with 403 (docs/records.md, under Dozzle v11.6.1).
 
 The window is not the only way in. The auto-update and clean-up schedules stay
 writable after it closes, with no login, while actions are on. The clean-up
