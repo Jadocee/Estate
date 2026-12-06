@@ -166,9 +166,9 @@ make setup
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret, never one bound to a database that already holds data, which it asks root to look for. Derives each client's empty secret from `SSO_SEED`, which it asks for on a terminal while it is empty too |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the seven networks in its Podman, removing a retired one that no container holds. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the seven networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
-| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it removes a retired network, makes Wallos's one account (`scripts/wallos.sh`) and sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it makes Wallos's one account (`scripts/wallos.sh`) and sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers, and Ghostfolio's every five minutes. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, the household mirror's with `HOUSEHOLD_MIRROR=true`, and Nametag's daily calls with `circle` on |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
@@ -473,8 +473,7 @@ gateway's OpenID client `nametag`, to an account of their own, keyed on
 their address: each of you keeps your own people, and neither sees the
 other's. Its password sign-in, sign-up and reset are off, so Authentik is
 the only way in, and its geocoding is off, so no address leaves for
-OpenStreetMap. It holds the contacts Monica held until 2026-12-04: an
-install that ran Monica moves them first (Moving from Monica, below).
+OpenStreetMap.
 
 1. **The gateway's client**, on the Pi:
 
@@ -530,57 +529,3 @@ it back as it was. Then `make nametag OFF=1` on the Pi, which stops Uptime
 Kuma watching it and keeps the client. Its phone apps' sign-in is refused at
 the gateway, and its CardDAV sync, which it always offers, reaches no
 server: the firewall drops it (docs/03-services.md).
-
-### Moving from Monica
-
-Monica held the people in your lives until 2026-12-04, when it was retired
-for Nametag (docs/decisions.md, "Nametag replaces Monica"). Its stack file
-is gone, so the reload after a `git pull` that brings the retirement would
-remove its containers while `people` is still in `COMPOSE_PROFILES`.
-`make validate` refuses `people` for that reason, so nothing is lost by
-accident. Move each account's contacts first, while Monica still runs:
-
-1. **Export**, on the VM, before anything else:
-
-   ```bash
-   sudo make people-export
-   ```
-
-   It writes every contact of each Monica account as vCard 4.0 files, each
-   under the 2 MB Nametag's import takes at once, into `~/monica-export`,
-   made at 0700 and yours, each file 0600, in place of an earlier export's.
-   Each photo is taken from the file Monica stored, turned upright and at
-   most 1024 pixels on its longer side, and a card whose UID another card
-   holds takes its contact's own, so Nametag keeps both people. It reads
-   Monica's data and changes none of it. It prints how many people it wrote,
-   into which files and with how many photos, counts for each account what
-   no card carries, its relationships, tags, notes, reminders and the like,
-   and names each contact whose photo it could not read or that it could not
-   export.
-
-2. **Import**: copy the files to a computer with a browser, with `scp` from
-   the VM, sign in to Nametag, then **Settings > Account > Import Data**,
-   one file at a time. Monica's account was the couple's, and each Nametag
-   account is one partner's own, so whoever is to keep those people imports
-   them, or each of you does. Compare the count Nametag shows with the one
-   the export printed. A Monica tag can become a Nametag group, chosen for
-   the people of an import or given after it, and a relationship is set on a
-   person's page.
-
-3. **Retire it**: take `people` out of `COMPOSE_PROFILES` here and out of
-   the gateway's `PERSONAL_PROFILES`, then `make reload` on both. Here it
-   stops Monica's containers and removes them and its network, and the
-   gateway removes its application, provider and route.
-
-4. **Remove its data** once the import is checked, which nothing does for
-   you: `CONFIG_ROOT/monica` and `CONFIG_ROOT/monica-db` on the VM, and
-   `~/monica-export` and its copies with them. Until then each night's
-   archive holds both trees as they lie, and the archives from before the
-   retirement hold Monica's dump until they age out.
-
-If Monica no longer runs, its data is still on disk until step 4.
-`git checkout` the commit before its retirement, the parent of the one that
-removed `stacks/people.yaml`, put `people` back in `COMPOSE_PROFILES` and
-`make up`. Then `git checkout -` to come back, and export again while Monica
-runs: the script is this commit's.
-

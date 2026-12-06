@@ -269,8 +269,6 @@ backup_lock() {
 #
 # validate.sh compares this list with the stacks, with each network Podman
 # holds and with both firewall templates. smoke.sh probes each by its class.
-# 172.29.5.0/24 was personal_people, Monica's, until 2026-12-04
-# (PERSONAL_RETIRED_NETWORKS below).
 # shellcheck disable=SC2034  # read by every script that sources this file
 PERSONAL_NETWORKS=(
   "personal_direct|172.29.1.0/24|172.29.1.128/25|false|pers-direct|false"
@@ -281,13 +279,6 @@ PERSONAL_NETWORKS=(
   "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
   "personal_circle|172.29.8.0/24|172.29.8.128/25|true|pers-circle|true"
 )
-
-# Networks the stacks used once and use no more, each removed where it
-# remains: by host-prep.sh while no container holds it, and on the reload
-# that retires it, by setup.sh's stack step, once stack up has stopped the
-# containers that did. validate.sh notes one the account still holds.
-# shellcheck disable=SC2034  # read by host-prep.sh, setup.sh and validate.sh
-PERSONAL_RETIRED_NETWORKS=(personal_people)
 
 # The fixed addresses: service | network | address. Each is below its
 # network's dynamic range, set by the service's ipv4_address, and named in

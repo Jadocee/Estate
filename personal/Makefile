@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall \
-        check-tags household household-check settle mirror feeds inbox inbox-google circle people-export
+        check-tags household household-check settle mirror feeds inbox inbox-google circle
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -120,9 +120,6 @@ inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 tur
 # keeps its data.
 circle: ## Turn Nametag on and reload, its sign-in secret derived from SSO_SEED (OFF=1 turns it off)
 	@./scripts/circle.sh $(if $(filter 1,$(OFF)),--off)
-
-people-export: ## Write Monica's contacts as vCard files for Nametag, once, while Monica still runs
-	@sudo ./scripts/people-export.sh
 
 # Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
 # made with gcloud in the household's Google project. Run where gcloud is

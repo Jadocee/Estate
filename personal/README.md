@@ -70,12 +70,6 @@ there: its two services are one-shots that `make household`, `make mirror`,
 when it ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses
 it in `COMPOSE_PROFILES`.
 
-Nametag holds the people in your lives. Monica held them until 2026-12-04, and
-is retired: a VM that ran it moves its contacts to Nametag once, by
-`make people-export`, before `people` leaves `COMPOSE_PROFILES`
-(docs/02-install.md, section 8), and `make validate` refuses `people` from
-then on.
-
 ## How it fits together
 
 ```mermaid

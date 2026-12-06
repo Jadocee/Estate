@@ -166,18 +166,6 @@ for entry in "${PERSONAL_NETWORKS[@]}"; do
   stack_network "${name}" "${subnet}" "${range}" "${internal}" "${bridge}" false \
     "$(stack_route_metric "${name}" "${names[@]}")"
 done
-# A retired network, removed while no container holds it. Podman refuses one
-# that a container does, and the stack step removes it once stack up has
-# stopped them (scripts/lib.sh, PERSONAL_RETIRED_NETWORKS).
-for name in "${PERSONAL_RETIRED_NETWORKS[@]}"; do
-  pm network exists "${name}" 2>/dev/null || continue
-  if pm network rm "${name}" >/dev/null 2>&1; then
-    echo "Removed network ${name}, which no stack uses now."
-  else
-    echo "note: network ${name} is retired and a container still holds it: make reload's stack step"
-    echo "      removes it once stack up has stopped that container."
-  fi
-done
 
 # --- the operating system ----------------------------------------------------
 # Security updates applied unattended, sudo-rs as sudo, and SSH installed if

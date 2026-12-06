@@ -9627,12 +9627,7 @@ elif yaml:
                          % (key, url.port, path, inner, name, key, health.group(1), health.group(2)))
     unknown = sorted(mine - used)
     if unknown:
-        # people was Monica's, retired on 2026-12-04. Its contacts leave by the
-        # VM's export, which needs Monica running there, so the hint says so.
-        retired = (": people was Monica's, retired for Nametag. Take it out here and from the VM's "
-                   "COMPOSE_PROFILES once sudo make people-export has run there (personal/docs/02-install.md, "
-                   "section 8)") if label == "personal" and "people" in unknown else ""
-        wrong.append("%s names %s, which no %s service runs under%s" % (profvar, ", ".join(unknown), name, retired))
+        wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))
     for w in wrong:
         print("FAIL " + w)
     if not wrong:

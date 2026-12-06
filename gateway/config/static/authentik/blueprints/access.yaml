@@ -871,20 +871,6 @@ entries:
       identifiers: {target: !KeyOf app-linkding, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # Until 2026-12-04 Monica held the couple's contacts at people.DOMAIN,
-    # behind this application and its forward-auth provider. Nametag holds
-    # them now, at circle.DOMAIN (personal/docs/decisions.md). The
-    # application goes first and takes its binding with it, then the
-    # provider. Where neither existed, this does nothing. Remove both entries
-    # before another application takes the slug people, or another provider
-    # the name Monica.
-    - model: authentik_core.application
-      identifiers: {slug: people}
-      state: absent
-    - model: authentik_providers_proxy.proxyprovider
-      identifiers: {name: Monica}
-      state: absent
-
     # Until 2026-12-04 openGym signed in by passkey alone, behind this
     # forward-auth provider under the name openGym, which the client below
     # takes. Authentik keeps a forward-auth provider as a client with more

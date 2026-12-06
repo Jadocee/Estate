@@ -267,18 +267,6 @@ step_stack() {
   # it is healthy (tools/stack.sh). A run of the household job is a one-off,
   # no unit's, and left to finish.
   as_root "${stack}" "${ROOT}" up
-  # A retired network, now that stack up has stopped the containers that
-  # held it (scripts/lib.sh, PERSONAL_RETIRED_NETWORKS).
-  local net
-  for net in "${PERSONAL_RETIRED_NETWORKS[@]}"; do
-    as_root "${stack}" "${ROOT}" podman network exists "${net}" 2>/dev/null || continue
-    as_root "${stack}" "${ROOT}" podman network rm "${net}" >/dev/null || {
-      echo "Network ${net} is retired, and a container no stack runs still holds it:" >&2
-      echo "  ../tools/stack.sh . podman ps -a --filter network=${net} names it." >&2
-      return 1
-    }
-    echo "Removed network ${net}, which no stack uses now."
-  done
   # What each app would otherwise ask its first visitor for: Wallos's one
   # account, and Ghostfolio's currency and sign-up (scripts/wallos.sh and
   # scripts/wealth.sh).

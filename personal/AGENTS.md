@@ -84,10 +84,7 @@ The seven rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
 addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 `VM_PERSONAL_HOST`, host to container, are Actual's 5006:5006, Ghostfolio's
 3333:3333, Wallos's 8282:80, linkding's 9090:9090, openGym's 8383:8080,
-Inbox Zero's 8484:3000 and Nametag's 8585:3000. `172.29.5.0/24` was
-`personal_people`, Monica's, which `PERSONAL_RETIRED_NETWORKS` there names
-so that `host-prep.sh` and `setup.sh`'s stack step remove it where it
-remains.
+Inbox Zero's 8484:3000 and Nametag's 8585:3000.
 
 ---
 

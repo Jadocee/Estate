@@ -552,11 +552,7 @@ for k in ("INBOX_ZERO_KV_TOKEN", "INBOX_ZERO_CRON_SECRET", "INBOX_ZERO_INTERNAL_
 known = set(os.environ["KNOWN_PROFILES"].split())
 run_only = set(os.environ["RUN_ONLY_PROFILES"].split())
 for p in profiles:
-    if p == "people":
-        fail("COMPOSE_PROFILES names 'people', Monica's, which was retired on 2026-12-04 and has no services now:"
-             " while Monica still runs, sudo make people-export writes its contacts for Nametag's import, then take"
-             " people out (docs/02-install.md, section 8)")
-    elif p in run_only:
+    if p in run_only:
         fail(f"COMPOSE_PROFILES names {p!r}, whose services are run, never started: up would start the household job"
              " with no command and up --wait fail as it exits: make household, make mirror and its timer run it")
     elif p not in known:
@@ -2096,10 +2092,6 @@ else
   done
   (( matched == 0 )) || pass "the ${matched} networks the account holds are made as PERSONAL_NETWORKS declares: bridge, subnet, range, internal, and no name service"
   (( ${#absent[@]} == 0 )) || note "the account holds no ${absent[*]} yet: host-prep.sh, setup's host step, makes them"
-  for name in "${PERSONAL_RETIRED_NETWORKS[@]}"; do
-    ! pm network exists "${name}" 2>/dev/null ||
-      note "the account still holds ${name}, which no stack uses now: make reload's stack step removes it"
-  done
 fi
 
 # --- scripts ----------------------------------------------------------------

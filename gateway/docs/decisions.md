@@ -2302,26 +2302,6 @@ gives it next.
 **What a naive change would break.** Leaving the entry out leaves the provider
 in Authentik, served by nothing, until it is deleted by hand.
 
-### Monica's route is retired, its application before its provider (2026-12-04)
-
-`access.yaml` declares Monica's application, slug `people`, absent, then its
-forward-auth provider, `Monica`. Its router and monitor are gone.
-
-**Why.** Nametag holds the couple's contacts from 2026-12-04, and Monica is
-retired on the personal VM after a one-off export (personal/docs/decisions.md).
-The application holds the provider, so it goes first and takes its binding to
-`personal` with it. Where neither existed, the two entries do nothing. In the
-sandbox, a gateway converged before the change lost both at the worker's
-restart, its outpost stopped serving Monica's host, and its next converge
-matched (docs/records.md, under The personal VM's clients, as an upgrade).
-`make validate` fails `people` in `PERSONAL_PROFILES`, and says to take it out
-once the VM's export has run, since the export needs Monica running there.
-
-**What a naive change would break.** Dropping the entries before every gateway
-has applied them leaves Monica's application and provider in Authentik, served
-by nothing. A new application with the slug `people`, or a provider named
-`Monica`, is deleted at every apply while the entries stand, so they go first.
-
 ### `actual-bot` is kept by a deactivated account (2026-12-01)
 
 `access.yaml` keeps the name `actual-bot` in Authentik with an account that is

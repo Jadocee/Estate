@@ -137,38 +137,32 @@ Not run: the rules loaded on a Proxmox host (docs/gaps.md, item 12).
 
 ### Memory and disk (2026-10-09)
 
-Idle with no data, two to four minutes after all nine services then in the
-stack were healthy:
+Idle with no data, two to four minutes after every service then in the
+stack was healthy:
 
-- 0.9 to 1.1 GiB together, each under 0.5% of a core.
 - Ghostfolio 400 to 436 MiB, Actual 48 to 240 MiB, linkding 151 to 178 MiB,
-  MariaDB 137 MiB, Monica 47 to 56 MiB, its scheduler 37 MiB, Postgres 39 to
-  45 MiB, Wallos 15 MiB and Valkey 4 MiB.
-- The nine images, the household job's included, took 5.3 GB. `CONFIG_ROOT`
-  after a first start took 222 MB, MariaDB's 172 MB and Postgres's 49 MB of
-  it.
+  Postgres 39 to 45 MiB, Wallos 15 MiB and Valkey 4 MiB, each under 0.5% of
+  a core.
+- After a first start, Postgres's tree under `CONFIG_ROOT` took 49 MB.
 
-Monica, its scheduler and MariaDB have since left the stack
-(docs/decisions.md, "Nametag replaces Monica"). Inbox Zero's are in its
-entry below. Not run: under Podman. openGym and Nametag. On the VM.
+Inbox Zero's are in its entry below. Not run: under Podman. openGym and
+Nametag. On the VM. The stack's total and its images' size as it stands
+now.
 
 ### Each container's account and limits (2026-11-16)
 
 - Read from each container's `/proc` on 2026-10-09: Actual, Ghostfolio, its
-  Postgres and Valkey and Monica's MariaDB ran as 2000 with no effective
-  capability. Monica and its scheduler ran as 33 with none. Wallos's nginx
-  master ran as root with its six capabilities and its php-fpm workers as
-  2000. linkding's supervisord ran as root with its five, and uWSGI and the
-  task worker as 33. Every read-only root took.
+  Postgres and Valkey ran as 2000 with no effective capability. Wallos's
+  nginx master ran as root with its six capabilities and its php-fpm workers
+  as 2000. linkding's supervisord ran as root with its five, and uWSGI and
+  the task worker as 33. Every read-only root took.
 - Each image's tasks, threads included, read six times over about half a
-  minute on a test host with 4 vCPUs: Ghostfolio 11 at rest, its Postgres 9,
-  its Valkey 8, Monica's MariaDB 13 and Monica 6, Apache's parent and five
-  children. Every service's limit is 2048 (docs/decisions.md). `validate.sh`
-  failed with the limit taken out of `wealth.yaml`'s `x-hardening`, naming
-  Ghostfolio, its Postgres and its Valkey.
+  minute on a test host with 4 vCPUs: Ghostfolio 11 at rest, its Postgres 9
+  and its Valkey 8. Every service's limit is 2048 (docs/decisions.md).
+  `validate.sh` failed with the limit taken out of `wealth.yaml`'s
+  `x-hardening`, naming Ghostfolio, its Postgres and its Valkey.
 
-Monica and its MariaDB have since left the stack. Not run: on this VM, or
-under load.
+Not run: on this VM, or under load.
 
 ### Each app's sign-in, without Authentik (2026-10-09)
 
@@ -471,54 +465,6 @@ them, as the stack's account on a read-only root with no capability.
 Not run: the units under the account's own Podman. A sign-in through
 Authentik (docs/gaps.md, item 3). Mail.
 
-### Monica's export into Nametag (2026-12-05)
-
-`make people-export` from this tree, with the `.env` of an install that
-still ran Monica, against Monica 4.1.2 and its MariaDB from the commit
-before its retirement, holding two accounts and 43 contacts seeded through
-Monica's own services, then the files imported into Nametag 0.69.0 by the
-calls its import page makes. Both ran on their pinned images under the
-account's own Podman 5.4.2 in the sandbox's personal box, each started with
-the arguments its unit gives it but the pids limit, which the box's cgroup
-lacks. The seed held three partial relatives, a deceased person, names with
-a semicolon, a comma, a backslash and letters outside ASCII, a card imported
-in vCard 3.0, two contacts sharing one stored UID, a Gravatar picture and
-five photos: two small, one 4032 by 3024 from a phone and one the same with
-EXIF orientation 6.
-
-- Before the change, it wrote 43 people and Nametag held 40. The two phone
-  photos made cards of 7.7 and 4.2 MB, which Nametag refused with 413, and
-  the contacts sharing a UID became one person. Each contact without a photo
-  took a link to its Monica avatar, and Gravatar's link went too, both kept
-  by Nametag as they were. The 3.0 cards stayed 3.0, their link encoded as
-  an image, and the turned photo arrived on its side. Each run also wrote
-  every card back into Monica's contacts.
-- After it: 43 people in two files of 777 and 217 KB, every card vCard 4.0
-  with a UID of its own and none linking to Monica or Gravatar. Five photos
-  went, two made smaller and one turned upright. A new Nametag account
-  imported 43 of 43 with five photos, stored 256 pixels square, the turned
-  one red at the top and blue at the bottom as taken. Its 14 emails, 10
-  phones, 5 addresses, 19 birthdays and 5 companies matched Monica's. The
-  same files imported again added no one, 43 skipped, and three runs gave
-  the same UIDs. Each run left Monica's contacts as they were.
-- The summary counted what no card carries: 3 relationships, 1 tag and 1
-  date other than a birthday in one account, and 1 tag in the other.
-- The turn, in Monica's container: each of EXIF's eight orientations, in
-  both byte orders, at 60 by 40 and 3000 by 2000 pixels, came out upright,
-  the large ones at 1024 by 683. A PNG and a cut-off EXIF block were read as
-  upright.
-- Faults: with a photo's file gone from Monica's storage, Monica's own
-  export failed that contact, Flysystem's error passing its catch. Now the
-  card went without the photo, the summary naming its contact, with exit 0.
-  A run that made fewer files than the one before removed the earlier run's
-  extra files.
-- Nametag 0.69.0 unescapes a name before it splits it into its parts, so a
-  first name holding a semicolon became a first name and a middle name.
-
-Not run: on the VM, with the couple's contacts. Monica brought back by
-`make up` at that commit. The import page in a browser, whose calls these
-were.
-
 ## The household ledger
 
 ### The harness against Actual 26.12.0 (2026-12-02)
@@ -670,25 +616,22 @@ docs/decisions.md. Why one run was cancelled whole is docs/gaps.md, item 37.
 On the real stack under Docker, with data seeded in each app. Under Podman,
 the install of 2026-11-28 ran a backup and its drill.
 
-- `backup.sh` took 1.3 s to write five SQLite databases, linkding's in WAL
-  mode among them, the dumps of Postgres and MariaDB, a `MANIFEST`, `OWNERS`
-  and `config.tar`, with numeric owners and no live database. Its `env.age`
-  decrypted with the test key.
-- It failed as designed with Ghostfolio's Postgres stopped, Monica's MariaDB
-  stopped with `people` on, `BACKUP_KEEP=0`, the restore marker present or
-  the recipient empty.
-- The drill passed in 15.7 s over 95 tables and 741 rows. Each of twelve
-  tamperings failed it: a `MANIFEST` mismatch, a corrupted page, an `OWNERS`
-  line (missing, extra or garbled), a truncated dump of either database, a
-  bad statement, an appended `DELETE`, a `DROP` with foreign keys off, every
-  `INSERT` removed, an archive with no database, the stacks pinning MariaDB
-  twice and an image that could not be pulled.
-- A restore, after data had changed in all four apps, finished in 88 s with
-  all nine services healthy, each app's data back and the owners and modes
-  of all 33 archived entries as before.
+- `backup.sh` wrote five SQLite databases, linkding's in WAL mode among
+  them, Postgres's dump, a `MANIFEST`, `OWNERS` and `config.tar`, with
+  numeric owners and no live database. Its `env.age` decrypted with the test
+  key.
+- It failed as designed with Ghostfolio's Postgres stopped, `BACKUP_KEEP=0`,
+  the restore marker present or the recipient empty.
+- The drill passed, and each of these tamperings failed it: a `MANIFEST`
+  mismatch, a corrupted page, an `OWNERS` line (missing, extra or garbled),
+  a truncated dump, a bad statement, an appended `DELETE`, a `DROP` with
+  foreign keys off, every `INSERT` removed, an archive with no database and
+  an image that could not be pulled.
+- A restore, after the apps' data had changed, brought each app's data back
+  with every service healthy and the owners and modes of every archived
+  entry as before.
 
-MariaDB's dump and its checks have since left with Monica. Not run: a
-restore under Podman (docs/gaps.md, item 28).
+Not run: a restore under Podman (docs/gaps.md, item 28).
 
 ### A file rewritten while it is archived (2026-11-30)
 

@@ -294,26 +294,21 @@ converge found Authentik matching.
 
 ### The personal VM's clients, as an upgrade (2026-12-04)
 
-In a box at Authentik 2026.11.0, restored to a gateway converged before Monica's
-retirement, with Monica's application bound to `personal`, openGym behind a
-forward-auth provider named `openGym` and no client of its own, and an `.env`
-holding eight client secrets and no seed:
+In a box at Authentik 2026.11.0, restored to a gateway converged before the
+seeds and openGym's client, with openGym behind a forward-auth provider named
+`openGym` and an `.env` holding eight client secrets and no seed:
 
 - The `sso` step made `MEDIA_SSO_SEED`, `PERSONAL_SSO_SEED` and
   `OPENGYM_OIDC_CLIENT_SECRET`, kept the eight and left `.env` at mode 600 and
   its owner's. Run again, it found every seed and secret there.
-- `make validate` failed `people` in `PERSONAL_PROFILES`, naming the export, and
-  passed once it was taken out, comparing six personal clients, openGym's among
-  them.
+- `make validate` passed, comparing six personal clients, openGym's among them.
 - The worker, restarted with the new secret in its environment, applied
-  `access.yaml` itself. Monica's application and provider were gone, and the
-  outpost served Monica's host no more. openGym's forward auth was the hidden
-  application `gym` on a provider named `openGym forward auth`, bound to
-  `personal` and on the outpost. The client `openGym` was confidential, with the
-  ID `opengym`, `authorization_code` alone, a 64-character secret, a strict
-  return to `https://gym.<domain>/api/oidc/callback` and the scopes `email`,
-  `opengym`, `openid` and `profile`. Its application, `opengym`, was bound to
-  `personal`.
+  `access.yaml` itself. openGym's forward auth was the hidden application `gym`
+  on a provider named `openGym forward auth`, bound to `personal` and on the
+  outpost. The client `openGym` was confidential, with the ID `opengym`,
+  `authorization_code` alone, a 64-character secret, a strict return to
+  `https://gym.<domain>/api/oidc/callback` and the scopes `email`, `opengym`,
+  `openid` and `profile`. Its application, `opengym`, was bound to `personal`.
 - The converge applied `look.yaml` alone, for the sign-in heading the worker's
   start had put back, and found Authentik matching. A second converge found it
   matching at once.

@@ -159,24 +159,6 @@ its sign-in alone.
 **What a naive change would break.** One network gives every container the
 egress of the most demanding one, and every database every app.
 
-### A retired network is removed where it remains (2026-12-04)
-
-`PERSONAL_RETIRED_NETWORKS` in `scripts/lib.sh` names each network the
-stacks no longer use, `personal_people`, Monica's, since 2026-12-04.
-`host-prep.sh` removes one that no container holds, and `setup.sh`'s stack
-step removes one on the reload that retires it, once `stack up` has stopped
-the containers that held it. `validate.sh` notes one the account still
-holds.
-
-**Why.** Podman refuses to remove a network a container holds, and the
-reload that retires one is the run that stops its last container. A network
-left behind keeps a bridge no network declares, which the namespace's table
-drops as undeclared, and a range a later network may want.
-
-**What a naive change would break.** Removing the network ahead of
-`stack up` fails while its container runs. Leaving it keeps a bridge nothing
-declares and a range nothing can reuse.
-
 ### No neighbour on `personal_direct` or `personal_ingress` (2026-11-27)
 
 Table inet personal_netns, inside the account's namespace, drops each
@@ -1334,62 +1316,17 @@ database alone.
 
 **Why.** It keeps the people in each partner's life, how they know one
 another, their groups, the dates worth remembering and a reminder before
-each, in Monica's place (the next section). Redis is optional for a
-self-hosted install, holding its sign-in throttle's counters for more than
-one instance (`lib/redis.ts`), so none is run, and one instance keeps them
-in memory. Traefik on the Pi is its one proxy and replaces
-`X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that header makes its
-sign-in throttle count each client, not the Pi (`lib/net/client-ip.ts`).
-Each account keeps its own people, so neither partner sees the other's.
+each. Redis is optional for a self-hosted install, holding its sign-in
+throttle's counters for more than one instance (`lib/redis.ts`), so none is
+run, and one instance keeps them in memory. Traefik on the Pi is its one
+proxy and replaces `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that
+header makes its sign-in throttle count each client, not the Pi
+(`lib/net/client-ip.ts`). Each account keeps its own people, so neither
+partner sees the other's.
 
 **What a naive change would break.** On `personal_direct`, a taken-over
 server would have the internet with both partners' people. Without the fixed
 address its sign-in and its mail fail at the firewall.
-
-### Nametag replaces Monica (2026-12-04)
-
-Monica, which held the couple's contacts under the profile `people`, is
-retired. Its stack file, its MariaDB, its network and the gateway's route
-and application for it are gone, and `validate.sh` refuses `people` in
-`COMPOSE_PROFILES`. `scripts/people-export.sh` (`make people-export`) writes
-every contact of each Monica account once, as vCard 4.0 files, for a partner
-to import into Nametag in the browser (docs/02-install.md, section 8).
-`CONFIG_ROOT/monica` and `CONFIG_ROOT/monica-db` stay until removed by hand.
-
-**Why.** Monica 4.x was abandoned: its last commit was on 2024-05-04, its
-5.0 rewrite never left beta, and it ran Laravel 9.52, out of security
-support, on PHP 8.2, out of it on 2026-12-31. It ran behind forward auth
-with its holes closed only until something maintained did its work, and
-Nametag does the same work, people with their relationships, groups, dates
-and reminders, signing in through Authentik where Monica kept passwords of
-its own. The export asks Monica's own `ExportVCard` for each contact of each
-account, partial contacts included, so what leaves is the card Monica itself
-would give, but for three things its first run showed (docs/records.md).
-Monica's photo is the stored file whole, from a phone too large for the 2 MB
-Nametag's import takes and on its side where the phone wrote its turn in
-EXIF, so the export takes the file itself, upright and at most 1024 pixels
-on its longer side. A UID two contacts share makes them one person in
-Nametag, so the second takes its contact's own. And links to Monica's
-avatars and to Gravatar would die with Monica or be fetched by each browser,
-so they stay behind. A card carries names, a photo, work, a birthday,
-addresses, emails, phones and links. Relationships, tags, notes, reminders
-and the rest stay in Monica's data, which the export counts for the couple
-to add by hand where wanted, since cards are all Nametag imports. The import
-stays in the browser because Monica's one account was the couple's and each
-Nametag account is one partner's own, so whoever is to keep those people
-imports them. Refusing `people` stops the reload that brings the retirement
-from removing Monica's containers unnoticed, before the export has run. The
-trees stay, in each night's archive as they lie, so a failed export can run
-again from the commit before the retirement.
-
-**What a naive change would break.** Taking `people` out before the export
-leaves the contacts in a MariaDB nothing runs, reached again only from that
-earlier commit. Removing the trees at the reload loses them for good on an
-install whose couple had not moved yet. An SQL dump of Monica's tables is
-nothing Nametag can import. Calling `ExportVCard::execute`, as Monica's
-download does, writes each card back into Monica's contacts and fails a
-contact whose photo file is gone, its catch missing Flysystem's own error,
-so the export calls the step beneath it.
 
 ### Nametag signs in through Authentik alone (2026-12-02)
 
