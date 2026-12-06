@@ -155,7 +155,7 @@ household's Omada EAP723 and the Omada switch, which holds both docks. Six are
 open, and the network is not built. Until the switch's VLANs are set, the docks
 are on VLAN 1 like every other port.
 
-### 44. Five security findings stay open on the Pi
+### 44. Six security findings stay open on the Pi
 
 - **No service on the Pi has a memory limit.** Every service has a PID limit,
   but a limit under a service's peak is an OOM kill of DNS, Authentik, Postgres
@@ -174,6 +174,11 @@ are on VLAN 1 like every other port.
   status page's files. Kuma's next release should carry the fixes.
 - **CrowdSec v1.8.2 carries a flaw in `x/net/html`**, a denial of service at
   worst, which its next release fixes.
+- **Twelve of the Pi's 17 images lack fixes upstream has not built.** Trivy
+  found them on 2026-12-06, each pin its tag's newest build of the newest
+  release, Uptime Kuma's and CrowdSec's among them. None lies on a path from
+  outside (../docs/estate-audit-2026-12-06.md, finding 6). Renovate moves each
+  fix in as upstream builds it.
 - **A branch that edits the images workflow** to ask for `packages: write` can
   publish under a reference a reviewed change will compute, and every host would
   pull its bytes. Only `main` publishes, and a branch's own `images.sh` cannot,
@@ -280,7 +285,7 @@ A token acts for the account that made it, so `RENOVATE_TOKEN`, made by an
 administrator, could push to `dev` past its rules, or open a pull request and
 merge it, which needs no approval (read from the rulesets, not tried). No host
 takes `dev` but at a person's `git pull`, which is what holds. The settings are
-GitHub's, not a file here. ../docs/estate-audit-2026-12-03.md, finding 7, weighs
+GitHub's, not a file here. ../docs/estate-audit-2026-12-06.md, finding 5, weighs
 naming CI's jobs as checks `main` requires and running Renovate as an account of
 its own.
 

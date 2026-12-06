@@ -94,7 +94,7 @@ person to read and merge ([renovate/](renovate/)).
 | [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
 | [docs/decisions.md](docs/decisions.md) | the decisions in force across the estate, and why |
 | [docs/operator-checklist.md](docs/operator-checklist.md) | what only the operator can do: settings outside the repository, values to choose, drills |
-| [docs/estate-audit-2026-12-03.md](docs/estate-audit-2026-12-03.md) | the latest audit of the whole estate |
+| [docs/estate-audit-2026-12-06.md](docs/estate-audit-2026-12-06.md) | the latest audit of the whole estate |
 | [docs/facts.md](docs/facts.md) | every image and host package, generated from the code |
 | [docs/podman.md](docs/podman.md) | how the stacks run under Podman, and moving a host from Docker |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI, pulled by the hosts that have their files |

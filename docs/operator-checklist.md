@@ -41,7 +41,7 @@ re-adoption.
   Homarr's and BentoPDF's images with it.
 - Name CI's jobs as checks that `main` requires. Today a pull request into
   `main` can merge with CI failing, and an administrator's token passes the
-  branch rules ([estate audit](estate-audit-2026-12-03.md), finding 7).
+  branch rules ([estate audit](estate-audit-2026-12-06.md), finding 5).
 - Archive the four repositories the estate came from, once every host has
   moved ([monorepo-migration.md](monorepo-migration.md)).
 - File the upstream requests in [upstream.md](upstream.md). Each one, once

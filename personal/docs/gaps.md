@@ -3,7 +3,7 @@
 The gaps still open on the personal VM. Each keeps its number, so a
 reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
-next number, 49.
+next number, 50.
 
 ### 3. Only openGym's sign-in here has run through Authentik itself
 
@@ -196,3 +196,17 @@ so the journal holds it. It lets its holder post a notification, which makes
 Inbox Zero read the mailbox again and nothing more, on `personal_inbox`
 alone, as the gateway refuses the path. The journal is root's and `adm`'s. A
 token passed another way needs a change upstream.
+
+### 49. Nametag's and Inbox Zero's Next.js lack upstream's fixes
+
+Nametag 0.69.0 runs Next.js 16.1.6 and Inbox Zero 2.30.0 runs 16.2.6, each
+the newest release of its app. Both carry flaws of code execution that
+Next.js 16.4.1 fixes: an AVIF image optimised through `sharp`'s `libheif`,
+a `use cache` function returning typed arrays and, in Inbox Zero,
+`next/og` given a visitor's values. `sharp`'s flaw on glibc does not
+apply, as both images are Alpine's. Each app is reached through the
+gateway's `chain-personal` alone, so by a member of `personal` signed in to
+Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
+their ports from the Pi alone (the estate's docs/estate-audit-2026-12-06.md,
+finding 6). Each closes with a release of its app on a fixed Next.js, which
+Renovate moves in. Inbox Zero's waits on a numbered release (item 44).

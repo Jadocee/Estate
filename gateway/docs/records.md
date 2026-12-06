@@ -778,21 +778,22 @@ as Debian 13 ships them.
   page.
 - Not run: AWS, a bucket with ACLs disabled, B2 or the hosts themselves.
 
-### The estate audited (2026-12-03)
+### The estate audited (2026-12-06)
 
-The audit is `../docs/estate-audit-2026-12-03.md`. What ran for it:
+The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
 
-- The workflows: each checkout now sets `persist-credentials: false`, and
-  `${{ }}` reaches a script through `env:`. `tools/estate.py workflows` refused
-  each of 13 plants and passed the workflows as they stand.
-- The containers, from each directory's model: 79 services, none privileged,
-  each with `no-new-privileges` and a PID limit, 76 pinned by digest or built
+- The containers, from each directory's model: 76 services, none privileged,
+  each with `no-new-privileges` and a PID limit, 73 pinned by digest or built
   here, and three running an image their stack builds.
-- Every `Authorization` the scripts send goes on Python's own request, curl's
-  standard input or a curl configuration file. No secret is on a command line.
-- GitHub's rulesets on `dev` and `main` refuse a deletion and a force-push, and
-  ask for a pull request. Each lets the administrator role past (docs/gaps.md,
-  item 52).
-- Trivy 0.76.2, on 2026-11-21, over the 58 pinned references: every image on the
-  boundary clean of HIGH and CRITICAL findings with a fix.
+- ShellCheck 0.11.0 at warning level over the 146 scripts, each from its own
+  directory as CI runs it: clean. `tools/estate.py check` passed.
+- No script hands curl an `Authorization` as an argument.
+- GitHub's rulesets on `dev` and `main`, read again, are as on 2026-12-03: each
+  refuses a deletion and a force-push, asks for a pull request and lets the
+  administrator role past (docs/gaps.md, item 52).
+- Trivy 0.76.2 over the 63 pinned references, the Pis' for arm64 and the rest
+  for amd64, each its tag's newest digest: on the Pi, 317 HIGH and 9 CRITICAL
+  findings with a fix in 12 of 17 images, none on a path from outside
+  (docs/gaps.md, item 44).
+- On 2026-12-03, `tools/estate.py workflows` refused each of 13 plants.
 - Not run: on any host.

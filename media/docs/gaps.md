@@ -3,7 +3,7 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-55.
+56.
 
 ### 5. No GPU has run here
 
@@ -179,3 +179,14 @@ The tunnel forwards it no port, and gluetun's one forwarded port, where a
 provider gives one, is qBittorrent's. slskd reaches peers that accept
 connections, and through Soulseek's server those that ask. A peer behind a
 firewall of its own is out of reach both ways.
+
+### 55. Bookshelf's and Janitorr's images are behind
+
+Bookshelf softcover-v0.4.21.182 runs on Alpine 3.21, which Trivy reports
+out of support, with curl, libxml2, libxslt and ImageSharp behind. Janitorr
+v1.8.0's Tomcat 10.1.44 and Spring 6.2.10 carry flaws of authentication
+bypass and code execution. Each is the newest release of its app (the
+estate's docs/estate-audit-2026-12-06.md, finding 6). Bookshelf sits behind
+`chain-admin`. Janitorr publishes no port and has no route, so only the
+containers on its networks reach it. Each closes with a release on current
+packages, which Renovate moves in.
