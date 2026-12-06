@@ -145,20 +145,25 @@ ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
 
 Not run: on this VM, or ConvertX converting.
 
-### SearXNG (2026-12-04)
+### SearXNG (2026-12-06)
 
-At its pin, built here in 8 seconds, with this stack's flags, `settings.yml`
-and `limiter.toml`, on Docker 29.9.2:
+At its pin, built here from this tree's Dockerfile and run in the sandbox's
+media box on Podman 5.4.2, with this stack's flags as `tools/quadlet.py`
+renders them, `settings.yml` and `limiter.toml`. The box has no network and
+cannot apply a PID limit, so neither was there.
 
-- The tracker list asked GitHub first. Python 3.14.8 on Void Linux.
-- Healthy after 3 seconds, the healthcheck as the stack runs it passing, 80
-  engines on of 258, and a search page 200 with no engine reachable. The one
-  engine new in `searx/settings.yml`, ecosystems, is off and not listed.
-- OpenStreetMap's labels read back after loading in 0.1 seconds, in German,
-  French and English, and `/tmp` held 8.4 MB of its 64.
-- At the build before, on 2026-11-29: the contact in Wikipedia's and
-  Wikidata's User-Agent alone, and without a contact those engines and
-  OpenStreetMap refused to load.
+- The tracker list asked GitHub first, then ClearURLs' two hosts. Python
+  3.14.8 on Void Linux.
+- The healthcheck as the stack runs it passed, and `/healthz` answered 10
+  seconds after a restart. 80 engines were on of 258, Wikipedia's,
+  Wikidata's and OpenStreetMap's among them, with the limiter off. A search
+  page was 200 in 3 seconds with no engine reachable. No engine is new in
+  `searx/settings.yml`.
+- OpenStreetMap's labels read back after loading in 0.09 seconds, in German,
+  French and English, and `/tmp` then held 3.4 MB of its 64.
+- At the build of 2026-11-29: the contact in Wikipedia's and Wikidata's
+  User-Agent alone, and without a contact those engines and OpenStreetMap
+  refused to load.
 
 Not run: a search that reaches an engine. On this VM.
 
