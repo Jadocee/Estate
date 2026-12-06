@@ -667,18 +667,25 @@ archived, the limit `docker_logs` has.
   repeat had written to again, which the old `find` kept.
 - Not run: on the Pi, or the service under Podman.
 
-### Uptime Kuma 2.5.13 (2026-12-02)
+### Uptime Kuma 2.5.13 (2026-12-06)
 
-Built as `images/uptime-kuma` builds it. 2.5.12 converged from empty with the
-fixture's 50 monitors in 8 groups and the page, then 2.5.13 ran over its volume
-with `--check` clean.
+Built as `images/uptime-kuma` builds it, under Podman 4.9.3, the image held no
+health check: upstream's declares `extra/healthcheck`, and a Podman build
+writes OCI's format, which holds none. With the stack's own declared again and
+run as the stack runs Kuma, read-only with every capability dropped, it was
+healthy once Kuma listened, the program logging a 200 from
+`http://127.0.0.1:3001`. With nothing listening, the program exited 1. The
+rendered unit carries the check at upstream's timings.
 
-- A monitor renamed and another deleted through the UI were named by `--check`
+- On 2026-12-02, 2.5.12 converged from empty with the fixture's 50 monitors in
+  8 groups and the page, then 2.5.13 ran over its volume with `--check` clean.
+  A monitor renamed and another deleted through the UI were named by `--check`
   and put back.
-- `--push` and `heartbeat.sh` read the newest beat. The page served its script
-  and its flag font itself, without jsDelivr.
-- Kuma waits past 24.8 days: its `setTimeout` is `unlimited-timeout`'s, and a
-  push monitor of 2,150,000 seconds logged no beat in 82 seconds.
+- On 2026-12-02, `--push` and `heartbeat.sh` read the newest beat. The page
+  served its script and its flag font itself, without jsDelivr.
+- On 2026-12-02, Kuma waited past 24.8 days: its `setTimeout` is
+  `unlimited-timeout`'s, and a push monitor of 2,150,000 seconds logged no beat
+  in 82 seconds.
 - The status page, on 2026-11-30 at 2.5.12: `--check` named its look and the
   converge set it. It drew in glass in Chromium, light and dark, wide and as an
   iPhone 14, degraded and with an incident. The logo was served with the

@@ -7788,7 +7788,9 @@ fi
 # font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
 # gw-<service>:<the release its Dockerfile's upstream stage builds from>,
 # never pulled, since a registry's image of that name is no one's here, and
-# fetching nothing. Every profile is read.
+# fetching nothing. Its health check is declared in the stack: a Podman build
+# writes OCI's format, which holds none, so the image loses upstream's. Every
+# profile is read.
 # ---------------------------------------------------------------------------
 if command -v python3 >/dev/null; then
   built_rc=0
@@ -7835,11 +7837,17 @@ for name, svc in sorted(services.items()):
     for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
         problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
                         % (BUILT[name], line.strip()[:90]))
+    hc = svc.get("healthcheck") or {}
+    test = hc.get("test") or []
+    first = str(test[0] if isinstance(test, list) else test).upper() if test else "NONE"
+    if hc.get("disable") or first == "NONE":
+        problems.append("%s declares no healthcheck: a Podman build writes OCI's format, which holds none, so "
+                        "gw-%s has lost the one upstream's image declares" % (name, name))
 print("\n".join("FAIL " + p for p in problems) if problems else "OK")
 BUILTPY
 )" || built_rc=$?
   case "${built_rc}:${built}" in
-    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing. No other service is built" ;;
+    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing, its health check declared in the stack. No other service is built" ;;
     0:UNREADABLE*) bad "could not read every service from the stacks' model: the images built here are unverified, not passed" ;;
     0:*FAIL*)
       while IFS= read -r line; do

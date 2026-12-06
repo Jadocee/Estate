@@ -5226,13 +5226,18 @@ so it builds on the Pi from the pull's base alone. `setup.sh`'s stack step and
 `make update` build it, and `check-tags.sh` reads its upstream from the
 Dockerfile, arm64 required as for every pin here. Each rebuild is checked to
 name jsDelivr nowhere, in none of the three encodings Kuma serves the script in
-(docs/records.md, under Uptime Kuma 2.5.13).
+(docs/records.md, under Uptime Kuma 2.5.13). A Podman build writes OCI's
+format, which holds no health check, so the image loses the `extra/healthcheck`
+upstream's declares, and `stacks/observability.yaml` declares it again at
+upstream's timings.
 
 **What a naive change would break.** Pulling upstream's image again leaves
 Windows browsers' flags as two letters, since the policy refuses the font from
-jsDelivr. `make validate` holds the tag to the Dockerfile's, `pull_policy` to
-never, the context to `images/uptime-kuma`, the Dockerfile to no `ADD` and every
-other service to no build.
+jsDelivr. Dropping the stack's health check leaves Kuma running unwatched,
+since `make smoke` and the stack's wait read only a check the container has.
+`make validate` holds the tag to the Dockerfile's, `pull_policy` to never, the
+context to `images/uptime-kuma`, the Dockerfile to no `ADD`, the service to a
+health check of its own and every other service to no build.
 
 ### Uptime Kuma is declared (2026-10-03)
 

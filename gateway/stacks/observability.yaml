@@ -210,6 +210,16 @@ services:
       - "security-txt:172.28.0.15"
       - "squid:172.28.0.16"
       - "dozzle:172.28.6.10"
+    # Upstream's own check, at its own timings. Its image declares it, and a
+    # Podman build drops it: the image it writes is OCI's, which holds no
+    # check. The program asks http://127.0.0.1:3001 and fails only when
+    # nothing answers there.
+    healthcheck:
+      test: ["CMD", "/app/extra/healthcheck"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 180s
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048
