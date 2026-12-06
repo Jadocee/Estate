@@ -910,14 +910,21 @@ fi
 # --- the gateway's recovery tools -----------------------------------------------
 # Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
 # is on the LAN their chain admits, so the gateway refuses it them by its
-# address, answering 418 itself (gateway/AGENTS.md section 5).
+# address, answering 418 itself (gateway/AGENTS.md section 5). The certificate
+# is checked, so a 418 counts only from what holds the gateway's for that name.
 refused=()
 for tool in traefik dns vpn; do
-  code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
-    "https://${tool}.${DOMAIN}/")"
+  rc=0
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
+    "https://${tool}.${DOMAIN}/")" || rc=$?
   case "${code}" in
     418) refused+=("${tool}.${DOMAIN}") ;;
-    000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
+    000)
+      if (( rc == 60 )); then
+        bad "${tool}.${DOMAIN} on ${PI_LAN_IP}:443 served this VM a certificate it does not trust for that name (curl exit 60), so what answered is not shown to be the gateway"
+      else
+        bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443 (curl exit ${rc}), so whether the gateway refuses it the recovery tools is unverified"
+      fi ;;
     *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_PERSONAL_HOST}, or the Pi has not run make reload since it was pulled (gateway/AGENTS.md section 8)" ;;
   esac
 done
