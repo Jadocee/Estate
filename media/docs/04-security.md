@@ -199,13 +199,13 @@ groups allow and so has to know who they are.
 - **Authentik alone.** `AUTH_PROVIDERS=oidc` leaves Homarr no password
   sign-in, and with it no invitation and no registration: Homarr refuses all
   three without its `credentials` provider
-  (`packages/api/src/router/invite/checks.ts` at v2.15.0). `validate.sh`
+  (`packages/api/src/router/invite/checks.ts` at v2.16.0). `validate.sh`
   fails any other value, and a `_FILE` variable that would replace it as
   Homarr starts.
 - **No board playground.** `validate.sh` fails `ENABLE_BOARD_DEBUG` set on,
   the switch that once served `/debug/board`, a page that replayed a board
-  snapshot outside Homarr's session guard. v2.15.0 has neither the page nor
-  the switch, and the check stays should a release bring them back.
+  snapshot outside Homarr's session guard. The pinned release has neither the
+  page nor the switch, and the check stays should a release bring them back.
 - **No assistant.** Homarr seeds its assistant at every start that finds
   none, on and asking Homarr's own hosted model provider at `homarr.dev`,
   whatever `NO_EXTERNAL_CONNECTION` says, and offers every signed-in user a
@@ -243,19 +243,19 @@ groups allow and so has to know who they are.
 - **No grant on an integration.** `homarr.sh` grants nothing on any
   integration and refuses a declaration that would. Homarr up to v2.6.0
   counted a group's grant on an integration as everyone's, which let a
-  household member pause every torrent through Homarr's API and a caller
-  with no session read the download list. At v2.15.0 a grant counts for its
-  group's members alone (#7243), as a run showed (docs/records.md), and the
-  global permission of `gateway-admins`, which counts only for its members,
-  is all the split needs. `homarr.sh` also refuses that permission for any
-  other group, and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a
-  board anyone else views: whoever may view a board may query each
-  integration on it through every widget Homarr has for its kind
+  household member pause every torrent through Homarr's API and a caller with
+  no session read the download list. Since #7243 a grant counts for its
+  group's members alone, as a run showed (docs/records.md), and the global
+  permission of `gateway-admins`, which counts only for its members, is all
+  the split needs. `homarr.sh` also refuses that permission for any other
+  group, and a widget on qBittorrent, Prowlarr, Jellyfin or Seerr on a board
+  anyone else views: whoever may view a board may query each integration on it
+  through every widget Homarr has for its kind
   (`integration-query-permissions.ts`), so Jellyfin's would show every media
   user what everyone watches, and Seerr's everyone's requests. No group may
   send a request of its own through an integration's key
-  (`integration.request`), which needs full access, held by
-  `homarr-converge` alone.
+  (`integration.request`), which needs full access, held by `homarr-converge`
+  alone.
 
 ## Dozzle's agent
 

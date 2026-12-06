@@ -487,34 +487,43 @@ Not run: a library's items migrated.
 
 Not run: TMDB, which the test network refused.
 
-### Homarr v2.15.0 (2026-11-30)
+### Homarr v2.16.0 (2026-12-06)
 
-On a test host's Docker with the stack's flags.
+In the sandbox's media box, on Podman 5.4.2 under systemd: Homarr under its
+unit with the stack's flags, `homarr.sh` as an install runs it, and
+stand-ins at the stack's pinned addresses for the five integrations the box's
+profiles keep, each checking its key, and for Authentik's discovery document
+under the run's CA. The box has no pids controller, so the run's override
+turned Homarr's PID limit off.
 
-- The real image, Debian 13's with nginx 1.30.7: healthy in 2 seconds by the
-  stack's check, with every process `PUID`'s and no capability left.
-  `/appdata` was `PUID`'s. Each `extra_hosts` name resolved to its pin. On a
-  one-off, `reset-password` as `PUID` gave a password that signed in, where
-  the first no longer did.
-- Valkey in Redis's place: Redis 8.8.4 wrote a dump of RDB format 14, and
-  Valkey 9.2.1 refused it and exited, so Homarr's Valkey writes
-  `valkey.rdb`. The image built with Valkey's server was healthy in 9
-  seconds, with `valkey-server` running as `PUID`. A planted Redis dump was
-  left unread. Another container got `DENIED` from its protected mode. A key
-  written, saved and the container restarted was still there.
-- Integration grants: `interact` on a qBittorrent stand-in granted to a
-  group holding alice and not bob. Bob's list and pause were refused 403,
-  and alice's both answered. With no session, the list was refused 403 and
-  the pause 401.
-- An SVG banner's attributes, through v2.15.0's own sanitiser: a clean
-  banner and an Inkscape one passed and were served whole. One with
-  attributes the sanitiser drops was refused at upload, as was one drawn
-  with `<use>`. A `javascript:` link was found gone from the served file.
-- The build of 2026-11-29 passed its own checks. Its rendered `nginx.conf`
-  held `proxy_temp_path`, and an icon was served from its own origin. No
-  file named jsDelivr.
+- Both images, v2.15.0 from the committed tree and v2.16.0 from this one,
+  built with the hosts' Podman and passed their own checks: no file named
+  jsDelivr, nginx's template passed `nginx -t`, and Valkey's server took
+  Redis's place.
+- v2.15.0 from empty: the converge made the account, the header, the
+  settings, five apps and their integrations, the groups and both boards,
+  and `--check` passed.
+- v2.16.0 over that data: healthy after its unit's restart, with migration
+  0056 applied, which remakes each integration's link to its app so that
+  deleting the app clears the link. Every integration kept its app. A check,
+  two converges and a check changed nothing.
+- v2.16.0 from an empty `/appdata`: the converge made everything in 39
+  seconds, and a second converge and a check changed nothing. The stand-ins
+  answered every test with its key, and Homarr read the discovery document.
+- Every process ran as `PUID` with no capability left, Valkey's among them,
+  and `/appdata` was `PUID`'s. An icon was served from Homarr's own origin. A
+  key Valkey saved was there after a restart.
+- v2.16.0 ships Redis 8.8.4 and DOMPurify 3.4.17, as v2.15.0 did. At v2.15.0
+  on 2026-11-30, on a test host's Docker: Redis's dump, RDB format 14, made
+  Valkey 9.2.1 exit, hence `valkey.rdb`. `interact` on a qBittorrent
+  stand-in, granted to a group holding alice and not bob: bob's list and
+  pause were refused 403, alice's answered, and with no session the list was
+  refused 403 and the pause 401. An SVG banner with attributes the sanitiser
+  drops, or drawn with `<use>`, was refused at upload, and a `javascript:`
+  link was gone from the served file. On a one-off, `reset-password` as
+  `PUID` gave a password that signed in.
 
-Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.
+Not run: on this VM, or against a real \*arr, Jellyfin, Seerr or Authentik.
 
 ### Homarr's declaration and sign-in (2026-11-16)
 

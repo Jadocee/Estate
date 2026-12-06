@@ -1596,10 +1596,10 @@ whenever the SSO pin moves, on the very version `sso` replaces (section 8).
 
 ## Homarr
 
-### Homarr v2.15.0, rebuilt here without jsDelivr (2026-11-29)
+### Homarr v2.16.0, rebuilt here without jsDelivr (2026-12-06)
 
-`media-homarr:v2.15.0`, built from `images/homarr` over
-`ghcr.io/homarr-labs/homarr:v2.15.0`, which is pinned by tag and digest.
+`media-homarr:v2.16.0`, built from `images/homarr` over
+`ghcr.io/homarr-labs/homarr:v2.16.0`, which is pinned by tag and digest.
 `setup.sh`'s stack step and `make build` build it in under 30 seconds, and
 it is never pulled.
 
@@ -1664,7 +1664,7 @@ and its dump is `valkey.rdb`.
 **Why.** The estate runs Valkey in Redis's place, as Dispatcharr's image
 here and the personal VM do. Homarr's image copies Redis's binaries in from
 the redis image and `run.sh` starts the server unless `REDIS_IS_EXTERNAL` is
-set (Dockerfile and `scripts/run.sh` at v2.15.0), so the swap keeps one
+set (Dockerfile and `scripts/run.sh` at v2.16.0), so the swap keeps one
 process, the same protected mode and the same directory. Homarr asks only
 what Valkey serves: strings, lists, publish and subscribe, transactions and
 scripts through `redis.call` (`packages/redis/src/lib/channel.ts`).
@@ -2025,7 +2025,7 @@ element and attribute outside the profiles' lists and writes what is left
 back as HTML. A banner drawn through `<use>`, as Illustrator's symbols,
 Figma's image fills and cairo's glyphs are, comes out as the empty fallback
 box, which a check of the Content-Type alone passes. The lists in
-`homarr.sh` are DOMPurify 3.4.17's, which Homarr v2.15.0's image ships, and
+`homarr.sh` are DOMPurify 3.4.17's, which Homarr v2.16.0's image ships, and
 refuse such a file before anything is uploaded.
 
 What is served is judged as well, because two files the lists pass came out
@@ -2200,7 +2200,7 @@ container beside Homarr.
 SABnzbd is an integration by its API key, on boards `gateway-admins` alone
 view, and slskd has its tile and status alone.
 
-**Why.** Homarr v2.15.0 tests an slskd integration's key on slskd's
+**Why.** Homarr v2.16.0 tests an slskd integration's key on slskd's
 `/api/v0/server`, which slskd 0.26.2 answers for an administrator's key
 alone (403 for a readwrite or readonly key, section 8), and a dashboard
 holds no administrator's key. SABnzbd's key runs its whole queue, so it goes
@@ -3299,7 +3299,7 @@ autobrr makes every key itself, replacing one a request supplies
 scoped, and takes none from its environment (`internal/config/config.go`).
 So only autobrr can make the key, for an account signed in, once it serves.
 The fourth scope is Homarr's: its autobrr widget reads release statistics
-(`packages/integrations/src/stats/providers/autobrr.ts` at Homarr v2.15.0),
+(`packages/integrations/src/stats/providers/autobrr.ts` at Homarr v2.16.0),
 which autobrr refuses a key with the other three alone (403).
 
 **What a naive change would break.** Leaving the account to autobrr's
