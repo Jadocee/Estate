@@ -1982,7 +1982,10 @@ costs a tag rather than a migration. Authentik documents PostgreSQL 14 to 18,
 and upstream develops against `postgres:18`, though its production compose ships
 16, so this is inside the supported range and ahead of the stock install.
 Authentik applies every migration to a fresh 18 cluster, and a 16 dump of that
-schema replays into 18 through `restore.sh --drill`.
+schema replays into 18 through `restore.sh --drill`. PostgreSQL 19.0 came out on
+2026-11-19, and Authentik 2026.11.0 still documents 14 to 18
+(website/docs/install-config/configuration/configuration.mdx), so the Pi stays
+at 18 while the VMs' databases run 19.
 
 The image changed its layout at 18. `PGDATA` is `/var/lib/postgresql/18/docker`,
 and the entrypoint refuses to start with anything mounted at

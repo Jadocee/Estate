@@ -43,9 +43,9 @@ fi
 [[ -f "${archive}" ]] || { echo "${archive} does not exist." >&2; exit 1; }
 
 # The image a stack file pins, so a dump is read by the server that wrote it
-# or a later one, and never by an older one that cannot: a drill pinned apart
-# from the stack fails every week from the day the stack moves a major. Taken
-# from the stack files rather than written here twice.
+# or a later one: pinned apart, the drill lags the stack, and an older
+# pg_restore refuses an archive format newer than it knows. Taken from the
+# stack files rather than written here twice.
 pinned() {
   local found
   found="$(grep -hoE "^[[:space:]]+image:[[:space:]]*${1//./\\.}:[^[:space:]#]+" "${ROOT}"/stacks/*.yaml |

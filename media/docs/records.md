@@ -684,9 +684,10 @@ the fixture's renders.
   served on the file's port, 8978, and called exactly the clients the file
   enables. With stand-ins answering them it was healthy in 4 seconds, as
   `PUID` with no capability.
-- Jellystat 1.1.12, without `NET_RAW`, made its 19 tables in its PostgreSQL
-  18.7, which ran as `PUID` with every capability dropped. On 2026-11-13,
-  Postgres 18.7 over 18.6's data kept Jellystat's 103 migrations.
+- Jellystat 1.1.12, without `NET_RAW`, from empty in PostgreSQL 19.0 beside
+  18.7 on 2026-12-07, each as `PUID` with every capability dropped: the same
+  19 tables and 103 migrations under both. Each Postgres logged one error,
+  `database "jfstat" already exists`, from Jellystat's own create at start.
 
 Not run: Decluttarr acting on a download, or Janitorr deleting anything.
 

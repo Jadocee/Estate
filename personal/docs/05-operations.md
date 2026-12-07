@@ -23,7 +23,7 @@ Two pins are held within a release line on purpose, each with its reason in
 `HELD` in `scripts/check-tags.sh`: a newer release in the line is reported as
 any other, and one beyond it is shown and not counted.
 
-- **Postgres at 18**: a major is a `pg_upgrade` once there is data, not a
+- **Postgres at 19**: a major is a `pg_upgrade` once there is data, not a
   tag.
 - **Node at 26**, an LTS line from 2026-10-28 and in maintenance from
   2027-10-20, which the household job is built and tested on.

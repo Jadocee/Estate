@@ -129,10 +129,10 @@ Compose file runs it, and has a minute to stop, as upstream asks: from
 Statistics and subscriptions are off: on, they poll third parties and put
 the hosted service's paywall in front.
 
-**Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
+**Ghostfolio's Postgres and Valkey.** Postgres 19 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can
 sit beside it. The backup dumps it with `pg_dump`, and never copies those
-files. It is held at 18 (docs/05-operations.md, Updating). Valkey holds
+files. It is held at 19 (docs/05-operations.md, Updating). Valkey holds
 Ghostfolio's cache and job queues and writes no file, so a restart starts it
 empty. It asks every client for its password, which reaches it through its
 environment rather than a command line any local account could read.
@@ -232,7 +232,7 @@ health at `/api/health` asks its database when the request carries
 gateway's monitor asks. docs/02-install.md, section 7, sets it up, and
 `make inbox OFF=1` turns it off.
 
-**Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 18 as the
+**Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 19 as the
 stack's account, its data in `CONFIG_ROOT/inbox-zero-db`, dumped nightly
 and never archived as files. Valkey holds caches, locks and counters, each
 a copy of the database or gone within hours, so it keeps no file and every
@@ -289,7 +289,7 @@ and keeps no access log of it (gateway/docs/decisions.md).
 docs/02-install.md, section 8, sets it up, and `make circle OFF=1` turns it
 off.
 
-**Nametag's Postgres.** As Ghostfolio's: Postgres 18 as the stack's account,
+**Nametag's Postgres.** As Ghostfolio's: Postgres 19 as the stack's account,
 at its fixed address on `personal_circle`, which reaches nothing, its data
 in `CONFIG_ROOT/nametag-db`, dumped nightly and never archived as files.
 

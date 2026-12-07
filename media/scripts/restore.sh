@@ -75,6 +75,15 @@ print(f"sqlite: {count} databases open and pass integrity_check")
 sys.exit(1 if bad or count == 0 else 0)
 CHECK
 
+# The image the stacks pin, so each dump is read by the release that wrote it.
+# Pinned apart, the drill lags the stack, and an older pg_restore refuses an
+# archive format newer than it knows.
+pg_image="$(grep -hoE '^[[:space:]]+image:[[:space:]]*docker\.io/library/postgres:[^[:space:]#]+' "${ROOT}"/stacks/*.yaml |
+            sed -E 's/^[[:space:]]+image:[[:space:]]*//' | sort -u || true)"
+if [[ -z "${pg_image}" || "${pg_image}" == *$'\n'* ]]; then
+  echo "FAIL the stacks pin docker.io/library/postgres $(grep -c . <<<"${pg_image}") times, not once: the dumps are unchecked" >&2
+  exit 1
+fi
 for dump in "${scratch}"/postgres/*.dump; do
   [[ -e "${dump}" ]] || continue
   # Writing the script it would run, pg_restore reads every block of the dump
@@ -84,7 +93,7 @@ for dump in "${scratch}"/postgres/*.dump; do
   # (podman-run(1), Exit Status). Any other status, pg_restore missing or
   # killed among them, leaves the dump unread.
   rc=0
-  pm run --rm -v "${dump}:/dump:ro" --network none docker.io/library/postgres:18.7-alpine \
+  pm run --rm -v "${dump}:/dump:ro" --network none "${pg_image}" \
     sh -c 'pg_restore --file=/dev/null /dump; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' || rc=$?
   case "${rc}" in
     0) echo "postgres: $(basename "${dump}") parses" ;;

@@ -346,6 +346,29 @@ search from a browser behind the gateway. On this VM.
 9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
 the password and refused without it.
 
+### PostgreSQL 19.0 (2026-12-07)
+
+19.0 beside 18.7, each from empty as the stacks run it, as uid 1000 with no
+capability and its volume on `/var/lib/postgresql`, with each app's pinned
+image against it under Podman 4.9.3.
+
+- Ghostfolio 3.103.0 applied 134 migrations, made 22 tables and answered its
+  health check under both.
+- Inbox Zero 2.30.0, upstream's image started as the estate's build starts
+  it, applied 213 migrations and made 65 tables and 224 indexes, their
+  columns alike under both. Its deep health check answered
+  `database: healthy`.
+- Nametag 0.69.0 applied 36 migrations, made 39 tables and was healthy in 10
+  seconds on 18.7 and 7 on 19.0. Each Postgres logged one error,
+  `relation "users" does not exist`, from a query Nametag makes before it
+  migrates.
+
+- A 19.0 dump, read as the drill reads it, parsed with 19.0's `pg_restore`
+  and with 18.7's: 19.0 writes archive format 1.16, as 18 does, and the
+  same opening settings.
+
+Not run: on the VM, or a dump from 18 restored into 19.
+
 ### openGym (2026-12-05)
 
 openGym 1.4.6's server and web container on their pinned images under the
