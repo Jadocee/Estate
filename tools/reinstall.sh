@@ -37,6 +37,8 @@ usage() { sed -n '7,13p' "${TOOLS}/reinstall.sh" | sed 's/^# \{0,1\}//'; }
 refuse() { printf '%s\n' "$@" >&2; exit 1; }
 say() { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 note() { printf '    %s\n' "$@"; }
+# count N NOUN: "1 volume", "2 volumes", "0 volumes".
+count() { if (( $1 == 1 )); then printf '1 %s' "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 
 [[ $# -ge 2 ]] || { usage >&2; exit 2; }
 ROOT="$(cd "$1" 2>/dev/null && pwd)" || refuse "No such directory: $1"
@@ -99,7 +101,7 @@ root_stop() {
   (( ${#timers[@]} == 0 )) || systemctl disable --now --quiet "${timers[@]}"
   (( ${#services[@]} == 0 )) || systemctl disable --quiet "${services[@]}" 2>/dev/null || true
   systemctl stop "${services[@]}" "${DIR}-alert@*.service" 2>/dev/null || true
-  note "${#timers[@]} timers and ${#services[@]} services stopped, none left to start at boot"
+  note "$(count "${#timers[@]}" timer) and $(count "${#services[@]}" service) stopped, none left to start at boot"
   # The target, stopped and disabled, which stops every unit in it. Then
   # whatever a timer or a script ran under the project's name, a one-off run
   # included, each removed with the anonymous volumes its image declared.
@@ -110,7 +112,7 @@ root_stop() {
     pm stop "${ids[@]}" >/dev/null 2>&1 || true
     pm rm -f -v "${ids[@]}" >/dev/null
   fi
-  note "${#ids[@]} containers stopped and removed"
+  note "$(count "${#ids[@]}" container) stopped and removed"
 }
 
 root_remove() {
@@ -120,7 +122,7 @@ root_remove() {
   (( ${#vols[@]} == 0 )) || pm volume rm -f "${vols[@]}" >/dev/null
   mapfile -t nets < <(pm network ls --format '{{.Name}}' 2>/dev/null | grep -E "^${VPREFIX}" || true)
   (( ${#nets[@]} == 0 )) || pm network rm -f "${nets[@]}" >/dev/null
-  note "${#vols[@]} volumes and ${#nets[@]} networks removed"
+  note "$(count "${#vols[@]}" volume) and $(count "${#nets[@]}" network) removed"
 
   # The stack's units, their environment and the target, which the stack
   # step writes again, each refused unless it is plainly this host's own. The
@@ -146,7 +148,7 @@ root_remove() {
   systemctl daemon-reload
   systemctl reset-failed "${DIR}-*" 2>/dev/null || true
   pm_ctl daemon-reload 2>/dev/null || true
-  note "${units} unit files removed, and the stack's units, environment files and target"
+  note "$(count "${units}" "unit file") removed, and the stack's units, environment files and target"
 
   # The host's failure counters and state, which its scripts make again.
   find /var/lib -mindepth 1 -maxdepth 1 -type d -name "${DIR}-*" -exec rm -rf -- {} +
