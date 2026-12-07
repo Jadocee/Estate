@@ -75,15 +75,25 @@ given, and runs these, each a step with a line of its own:
 1. `make purge YES=1`, on a box no install has touched.
 2. The setup steps packages, preflight, validate, host and firewall, or those
    `--steps` lists, comma separated.
-3. Where the steps include host, `tools/host-baseline.sh --check` and
+3. Where the steps include host, a login over SSH as the box's account from
+   inside the box, `tools/host-baseline.sh --check` and
    `tools/host-packages.sh --check`, then `make purge YES=1`, the host step
    again and the baseline's check again.
+
+The host step applies SSH's policy only once an account that can sudo holds a
+key, and leaves passwords on otherwise. So `fresh` makes a key for the run and
+sets it as `ADMIN_SSH_KEYS` over each fixture, under any `--env`, and the login
+uses it. The two checks exit 0 whatever they find, so a FAIL line from either
+fails its step, unless it names a setup step the run did not take, such as the
+gateway's bouncer step.
 
 Each step reads the answers it asks for and nothing else: `y` and `keep` for
 the standby's firewall, and `keep` for the other hosts'. A question with no
 answer ends the step rather than waiting. The gateway's firewall asks too
 whether a new SSH login from another host still gets in, which a box cannot
-know, so `fresh` skips that step and says so. Run it by hand.
+know, so `fresh` skips that step and says so. Run it by hand. On a kernel
+without IPv6, the apps VM's host step stops at its first check, so `fresh`
+skips it there, with the login and the checks that judge it, and says why.
 
 A step that fails shows the last lines of its output, and its box is kept to
 look into. Otherwise the box goes, or stays with `--keep`. Each step's output
@@ -196,10 +206,9 @@ not run.
 
 ## What it has not run
 
-A whole install of any host and the services that need the internet from a
-box on the LAN. On a kernel without IPv6, the apps VM's host step stops at its
-first check. Of the VMs' rootless stacks, only some of the personal VM's
-services, under its account's systemd: its
-[records](../personal/docs/records.md) give which. Nor has it run on a cgroup2
-machine, where every limit applies. Each host's `docs/records.md`, such as
-the [gateway's](../gateway/docs/records.md), gives what else it has run.
+A whole install of any host and the services that need the internet from a box
+on the LAN. The apps VM's host step on a kernel without IPv6. Of the VMs'
+rootless stacks, only some of the personal VM's services, under its account's
+systemd: its [records](../personal/docs/records.md) give which. Nor has it run
+on a cgroup2 machine, where every limit applies. Each host's `docs/records.md`,
+such as the [gateway's](../gateway/docs/records.md), gives what else it has run.

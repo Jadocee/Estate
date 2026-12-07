@@ -116,19 +116,30 @@ entry gives as far as the sandbox ran it.
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In sandbox boxes made fresh with `--isolated` (`../docs/sandbox.md`), on
-Debian 13 with OpenSSH 10.6p2 from the backports, Podman 5.4.2 and cgroup v1.
+In sandbox boxes made fresh with `--isolated` (`../docs/sandbox.md`), on Debian
+13 with OpenSSH 10.6p2 from the backports, Podman 5.4.2 and cgroup v1.
 
 - `setup.sh` ran packages, env, preflight, validate, host and firewall from
-  nothing, the firewall applied and kept. The host step put sudo-rs in place and
-  applied the SSH policy, and the operator logged in with an ML-DSA-44 key.
-- The stack step stopped after 10 minutes. AdGuard's memory limit fails on
-  cgroup v1, and Unbound never became healthy in a box with no internet.
+  nothing, the firewall applied and kept. The host step put sudo-rs in place.
+- The stack step stopped after 10 minutes on Unbound alone, which never became
+  healthy in a box with no internet. AdGuard's memory limit stopped it too until
+  the box lifted the limit, as it now does where its cgroups lack the memory
+  controller (`../docs/sandbox.md`). A rerun after that change passed every
+  other step as before, and AdGuard came up healthy.
 - `make purge YES=1` removed the container, 2 volumes and the network, and
   exited 0.
-- In a second box, `make purge YES=1` before any install found nothing and
-  exited 0. The host step then made the network and the 2 volumes, and
-  `host-baseline.sh --check` passed it. A purge and the host step again passed
-  the same way.
+- In a second box, by `tests/sandbox.sh fresh` with the fixture's `.env` and the
+  run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`, `make purge YES=1`
+  before any install found nothing and exited 0. Setup's packages, preflight,
+  validate, host and firewall steps passed. The host step made the network and
+  the 2 volumes, put sudo-rs in place and applied the SSH policy. `estate` then
+  logged in over SSH by the key, and `host-baseline.sh --check` and
+  `host-packages.sh --check` passed with no FAIL line. A purge removed the 2
+  volumes and the network, and the host step and the baseline's check passed
+  again.
+- Found and fixed in `fresh`: the fixture gives no key, so the host step had
+  left passwords on, and the checks' FAIL lines had gone unread. The entry this
+  replaces said the policy was applied, which it was not. `fresh` now gives each
+  box a key, logs in with it and fails a step on a FAIL line.
 - Not run: the stack and the steps after it, on a cgroup2 machine with the
   internet.

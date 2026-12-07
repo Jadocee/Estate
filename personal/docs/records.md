@@ -57,22 +57,29 @@ Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
-box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
-rootless, with the fixture's `.env` and nothing set over it.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
+with the fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
-  exited 0. Before the fix the Renovate VM's records give, it refused,
-  the service account not yet made.
+  exited 0. Before the fix the Renovate VM's records give, it refused, the
+  service account not yet made.
 - `setup.sh` ran packages, preflight, validate, host and firewall from
-  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
-  VM's address. The host step made the account, the trees and the 7
-  networks, put sudo-rs in place and applied the SSH policy, and
-  `host-baseline.sh --check` passed it. The firewall step applied
-  `table inet personal` and kept it.
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's
+  address. The host step made the account, the trees and the 7 networks, put
+  sudo-rs in place and applied the SSH policy. `estate` then logged in over
+  SSH by the key, and `host-baseline.sh --check` and
+  `host-packages.sh --check` passed with no FAIL line. The firewall step
+  applied `table inet personal` and kept it.
 - `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
-  exited 0. The host step ran again from there, and the check passed
-  again.
+  exited 0. The host step ran again from there, and the baseline's check
+  passed again.
+- Found and fixed in `fresh`: the fixture gives no key, so the host step had
+  left passwords on, and both checks exit 0, so their FAIL lines had gone
+  unread. The entry this replaces said the policy was applied, which it was
+  not. `fresh` now gives each box a key, logs in with it and fails a step on
+  a FAIL line.
 - Not run: the stack and the steps after it, which need the internet.
 
 ### A clean install (2026-12-01)

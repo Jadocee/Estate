@@ -63,21 +63,27 @@ Not run: the other readers under the stack's units, or this VM.
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
-box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
-with the fixture's `.env` and nothing set over it.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
+fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
   exited 0.
 - `setup.sh` ran packages, preflight, validate, host and firewall from
-  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
-  VM's address. The host step made the account, the trees, the 5
-  networks and the 3 secret files, put sudo-rs in place and applied the
-  SSH policy, and `host-baseline.sh --check` passed it. The firewall step
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's
+  address. The host step made the account, the trees, the 5 networks and the
+  secret files, put sudo-rs in place and applied the SSH policy. `estate`
+  then logged in over SSH by the key, and `host-baseline.sh --check` and
+  `host-packages.sh --check` passed with no FAIL line. The firewall step
   applied `table inet media` and kept it.
 - `make purge YES=1` then removed the 5 networks and `CONFIG_ROOT`, and
-  exited 0. The host step ran again from there, and the check passed
-  again.
+  exited 0. The host step ran again from there, and the baseline's check
+  passed again.
+- Found and fixed in `fresh`: the checks exit 0 whatever they find, and
+  their FAIL lines had gone unread. A FAIL line now fails its step. Of the
+  fixtures, this VM's alone gives a key, so its host step had applied the
+  SSH policy before. `fresh` now gives every box one.
 - Not run: the stack and the steps after it, which need the internet.
 
 ### A clean install (2026-12-01)

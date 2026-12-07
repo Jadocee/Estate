@@ -106,24 +106,35 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
 
 ### A purge and setup from nothing (2026-12-07)
 
-In a sandbox box made fresh with `--isolated` (`../docs/sandbox.md`), on
-Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box, on
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
+fixture's `.env` and the run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`.
 
-- `make purge YES=1` on a box no install had touched found nothing and exited
-  0.
+- `make purge YES=1` on a box no install had touched found nothing and exited 0.
 - `setup.sh` ran packages, preflight, validate and host from nothing. The host
   step made the 8 networks, 22 volumes and 4 secret files, put sudo-rs in place
-  and applied the SSH policy, and `host-baseline.sh --check` passed it.
+  and applied the SSH policy: keys alone, post-quantum key exchange alone and no
+  root. `estate` then logged in over SSH by the key. `host-baseline.sh --check`
+  passed, and `host-packages.sh --check` too, its one FAIL line naming the
+  bouncer step, which the run did not take.
 - `make purge YES=1` then removed 21 volumes and 8 networks and kept
-  `gw_traefik_acme`. The host step ran again over what was kept, and the check
-  passed again.
+  `gw_traefik_acme`. The host step ran again over what was kept, and the
+  baseline's check passed again.
+- Found and fixed in `fresh`: no fixture but the media VM's gives a key, so the
+  host step had left passwords on, and both checks exit 0, so their FAIL lines
+  had gone unread. The entry this replaces said the policy was applied, which it
+  was not. `fresh` now gives each box a key, logs in with it and fails a step on
+  a FAIL line.
 - Found and fixed: the purge's list of what it keeps ran past the terminal's
-  width and ended in a serial comma.
+  width and ended in a serial comma. Its summary joined what it kept with a
+  semicolon and counted "1 networks". It now brackets it and counts in the
+  singular.
 - A box on the sandbox's LAN network stopped the host step at
   `/etc/resolv.conf`, which Podman mounts into it, so the gateway's box is made
   `--isolated`, as the sandbox's page shows.
-- Not run: the stack and the steps after it, which need the internet. The whole
-  install of 2026-11-28 above ran them.
+- Not run: the firewall step, which asks whether a new login from another host
+  still gets in. The stack and the steps after it, which need the internet. The
+  whole install of 2026-11-28 above ran them.
 
 ### sudo-rs in sudo's place (2026-11-23)
 

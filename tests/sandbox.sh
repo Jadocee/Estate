@@ -628,25 +628,58 @@ answers() {
   esac
 }
 
+# The FAIL lines in a report's LOG, such as host-baseline.sh --check prints
+# and exits 0 after, but those a setup step this run did not take clears.
+report_fails() {
+  local line re="setup's ([a-z_]+) step"
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ${re} ]] && ! printf '%s\n' "${steps[@]}" | grep -qx "${BASH_REMATCH[1]}"; then
+      continue
+    fi
+    printf '%s\n' "${line}"
+  done < <(grep '^FAIL  ' "$1")
+}
+
 # One step of a fresh run: a line saying how it went, and its output's last
-# lines where it failed.
+# lines where it failed. With --report, a FAIL line report_fails keeps fails
+# it too.
 fresh_step() {
-  local host="$1" what="$2" log start rc
+  local report=0 host what log start rc fails=""
+  [[ "$1" == --report ]] && { report=1; shift; }
+  host="$1" what="$2"
   shift 2
   log="${logs}/${host}.$(printf '%02d' "${count}").${what}.log"
   count=$((count + 1))
   start=${SECONDS}
   "$@" >"${log}" 2>&1
   rc=$?
-  if ((rc == 0)); then
+  ((rc == 0 && report)) && fails="$(report_fails "${log}")"
+  if ((rc == 0)) && [[ -z "${fails}" ]]; then
     printf 'PASS  %s: %s (%ss)\n' "${host}" "${what}" $((SECONDS - start))
     passed=$((passed + 1))
+  elif ((rc == 0)); then
+    printf 'FAIL  %s: %s, %s FAIL line(s) (%ss)\n' "${host}" "${what}" "$(grep -c . <<<"${fails}")" $((SECONDS - start))
+    cut -c1-200 <<<"${fails}" | sed 's/^/      | /'
+    failed=$((failed + 1))
+    rc=1
   else
     printf 'FAIL  %s: %s, exit %s (%ss)\n' "${host}" "${what}" "${rc}" $((SECONDS - start))
     tail -n 12 "${log}" | sed 's/^/      | /'
     failed=$((failed + 1))
   fi
   return "${rc}"
+}
+
+# A login over SSH to HOST's box, as its account and by the key fresh gave
+# it, from inside the box, as the policy the host step applied lets it.
+fresh_login() {
+  local name
+  name="$(box "$1")"
+  podman cp "${keys}/id" "${name}:/tmp/estate-sandbox-key" &&
+    podman exec "${name}" chown "${OPERATOR}:${OPERATOR}" /tmp/estate-sandbox-key &&
+    "${SELF}" run "$1" ssh -i /tmp/estate-sandbox-key -o BatchMode=yes \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
+      "${OPERATOR}@127.0.0.1" 'echo "Logged in as $(id -un) by key, from $SSH_CLIENT"'
 }
 
 # CMD in HOST's box, given the answers STEP asks for and nothing else, so a
@@ -658,8 +691,8 @@ fresh_run() {
 }
 
 cmd_fresh() {
-  local hosts=() steps=(packages preflight validate host firewall) up=(--isolated) keep=0 logs="" host s
-  local passed=0 failed=0 count before
+  local hosts=() steps=(packages preflight validate host firewall) up=(--isolated) keep=0 logs="" host s noipv6
+  local passed=0 failed=0 count before keys
   while (($#)); do
     case "$1" in
       --steps) [[ -n "${2:-}" ]] || die "--steps needs a list."; IFS=, read -r -a steps <<<"$2"; shift ;;
@@ -687,6 +720,15 @@ cmd_fresh() {
     mkdir -p "${logs}" || die "Could not make ${logs}."
   fi
   echo "Each step's output is in ${logs}."
+  # A key for the box's account, set over each fixture's ADMIN_SSH_KEYS and
+  # under any --env, so the host step applies SSH's policy, as it does only
+  # once an account that can sudo holds a key.
+  keys="$(mktemp -d "${TMPDIR:-/tmp}/estate-sb-key.XXXXXX")" || die "Could not make a directory for the box's key."
+  # shellcheck disable=SC2064  # the path is known now, and the local is gone at exit
+  trap "rm -rf -- '${keys:?}'" EXIT
+  ssh-keygen -q -t ed25519 -N '' -C estate-sandbox -f "${keys}/id" || die "ssh-keygen could not make the box's key."
+  printf 'ADMIN_SSH_KEYS=%s\n' "$(cat "${keys}/id.pub")" >"${keys}/admin.env"
+  up=(--env "${keys}/admin.env" "${up[@]}")
   for host in "${hosts[@]}"; do
     echo "== ${host}"
     count=0
@@ -694,19 +736,31 @@ cmd_fresh() {
     "${SELF}" rm "${host}" >/dev/null
     fresh_step "${host}" up "${SELF}" up "${host}" "${up[@]}" || continue
     fresh_step "${host}" purge fresh_run "${host}" - make purge YES=1
+    noipv6=0
+    if [[ "${host}" == apps && ! -d /proc/sys/net/ipv6 ]]; then
+      noipv6=1
+    fi
     for s in "${steps[@]}"; do
       if [[ "${host}:${s}" == gateway:firewall ]]; then
         echo "SKIP  gateway: firewall, which asks whether a new SSH login from another host still gets in: tests/sandbox.sh run gateway ./scripts/setup.sh --only firewall, by hand"
         continue
       fi
+      if [[ "${s}" == host ]] && ((noipv6)); then
+        echo "SKIP  apps: host, which stops at its first check on this machine's kernel, built or started without IPv6"
+        continue
+      fi
       fresh_step "${host}" "${s}" fresh_run "${host}" "${s}" ./scripts/setup.sh --only "${s}"
     done
-    if printf '%s\n' "${steps[@]}" | grep -qx host; then
-      fresh_step "${host}" baseline fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
-      fresh_step "${host}" packages-check fresh_run "${host}" - --root ../tools/host-packages.sh . --check
+    if ((noipv6)) && printf '%s\n' "${steps[@]}" | grep -qx host; then
+      echo "SKIP  apps: login, baseline, packages-check and the steps again, which judge what the host step makes"
+      fresh_step "${host}" purge-again fresh_run "${host}" - make purge YES=1
+    elif printf '%s\n' "${steps[@]}" | grep -qx host; then
+      fresh_step "${host}" login fresh_login "${host}"
+      fresh_step --report "${host}" baseline fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
+      fresh_step --report "${host}" packages-check fresh_run "${host}" - --root ../tools/host-packages.sh . --check
       fresh_step "${host}" purge-again fresh_run "${host}" - make purge YES=1
       fresh_step "${host}" host-again fresh_run "${host}" host ./scripts/setup.sh --only host
-      fresh_step "${host}" baseline-again fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
+      fresh_step --report "${host}" baseline-again fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
     fi
     if ((keep)); then
       echo "Kept $(box "${host}"), as --keep asks."

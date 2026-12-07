@@ -178,25 +178,38 @@ to Proxmox's pool. The removal on a real Podman. Debian's installer on a
 
 ### A clean install (2026-12-07)
 
-In sandbox boxes made fresh (`../docs/sandbox.md`), Debian 13 with
-OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+In sandbox boxes made fresh (`../docs/sandbox.md`), Debian 13 with OpenSSH
+10.6p2 from the backports and Podman 5.4.2, rootless.
 
 - `setup.sh` ran packages, preflight, validate, host and firewall from
   nothing, the firewall applied and kept, and stopped at pull: the box
-  reaches no registry. `make purge YES=1` then exited 0, and `setup.sh`
-  ran the same five steps again from there.
+  reaches no registry. `make purge YES=1` then exited 0, and `setup.sh` ran
+  the same five steps again from there.
 - In a second box, made by `tests/sandbox.sh fresh` with the fixture's
-  `.env` and nothing set over it, `make purge YES=1` before any install
-  found nothing and exited 0. Preflight found `ens18`, the fixture's
-  `LAN_IF`, holding the VM's address. The host step made the account and
-  applied the SSH policy, `host-baseline.sh --check` passed it, and the
-  firewall step applied its table and kept it. A purge and the host
-  step again passed the same way.
+  `.env` and the run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`,
+  `make purge YES=1` before any install found nothing and exited 0.
+  Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's address.
+  The host step made the account, put sudo-rs in place and applied the SSH
+  policy. `estate` then logged in over SSH by the key, and
+  `host-baseline.sh --check` and `host-packages.sh --check` passed with no
+  FAIL line. The firewall step applied its table and kept it. A purge, the
+  host step again and the baseline's check again passed the same way.
+- Found and fixed: `host-packages.sh --check` took the account's UID from
+  `.env`'s `PUID` alone, which this VM's `.env` does not set, so its engine
+  check failed on every run, and `make smoke` with it. It now reads
+  `STACK_UID` from `scripts/lib.sh` first. In the same box the old script
+  printed `FAIL` for `podman info` and the new one `OK` for Debian's build,
+  as `renovate`.
+- Found and fixed in `fresh`: the fixture gives no key, so the host step had
+  left passwords on, and both checks exit 0, so their FAIL lines had gone
+  unread, the engine check's among them. The entry this replaces said the
+  policy was applied, which it was not. `fresh` now gives each box a key,
+  logs in with it and fails a step on a FAIL line.
 - Found and fixed: `make purge` on a VM whose install stopped before its
   host step made the service account refused to go on, asking for units
-  under an account that was not there. It now notes there are none yet.
-  Its check for what was left then ended in silence, the account's Podman
-  unable to answer, and now reads that as nothing left.
-- Not run: pull and the steps after it, which need a registry. The
-  same `../tools/reinstall.sh` ran on the personal VM's stack in its test
-  host (the personal VM's docs/records.md).
+  under an account that was not there. It now notes there are none yet. Its
+  check for what was left then ended in silence, the account's Podman unable
+  to answer, and now reads that as nothing left.
+- Not run: pull and the steps after it, which need a registry. The same
+  `../tools/reinstall.sh` ran on the personal VM's stack in its test host
+  (the personal VM's docs/records.md).

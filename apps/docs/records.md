@@ -50,21 +50,23 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 
 Not run: a calendar timer at its time. On the VM.
 
-### A purge before any install (2026-12-07)
+### Setup from nothing, as far as the test kernel allows (2026-12-07)
 
-By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
-box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
-rootless, with the fixture's `.env` and nothing set over it.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
+with the fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
-  exited 0. Before the fix the Renovate VM's records give, it refused,
-  the service account not yet made.
-- `setup.sh` ran packages, preflight and validate. Preflight found
-  `ens18`, the fixture's `LAN_IF`, holding the VM's address. The host
-  step stopped at its first check, the test kernel having no IPv6
-  (docs/gaps.md, item 8), so a purge after it found nothing either.
-- The firewall step, run on its own after that, applied
-  `table inet apps` and kept it.
+  exited 0. Before the fix the Renovate VM's records give, it refused, the
+  service account not yet made.
+- `setup.sh` ran packages, preflight, validate and firewall from nothing.
+  Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's address.
+  The firewall step applied `table inet apps` and kept it. A purge after
+  them exited 0.
+- `fresh` skipped the host step, which stops at its first check on a kernel
+  without IPv6 (docs/gaps.md, item 8), and with it the login and the checks
+  that judge it, and said why.
 - Not run: the host step and the steps after it.
 
 ### A clean install (2026-12-01)
