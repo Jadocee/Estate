@@ -49,8 +49,8 @@ holds for all of them.
 
 `tools/estate.py check` holds:
 
-- `docs/facts.md` current, and every image reference on a page of current
-  state at its pin
+- `docs/facts.md` and the image scan's list, `renovate/estate-images.txt`,
+  current, and every image reference on a page of current state at its pin
 - every pulled image pinned by digest, and the tags of images built here at
   their upstream release
 - every relative link, and the typography of pages, comments and messages
@@ -118,6 +118,8 @@ item 17" leads to the page through the briefing's stub.
   started by hand. Each run reads the root's `renovate.json5` from GitHub and
   runs `tools/estate.py` after a move. `renovate/`'s `validate.sh` holds the
   run's time to `renovate.json5`'s schedule, and the workflow to runs by hand.
+  The VM's weekly scan reads every directory's pins from
+  `renovate/estate-images.txt`, which `tools/estate.py facts --write` makes.
 
 A change to any of these is one commit that touches both sides.
 

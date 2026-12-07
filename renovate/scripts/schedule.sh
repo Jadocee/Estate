@@ -4,15 +4,17 @@
 # ALERT_URL is set.
 #
 #   renovate-run.timer     Monday 04:47 in Sydney  scripts/run.sh
+#   renovate-scan.timer    Monday 05:47 in Sydney  scripts/scan.sh
 #   renovate-status.timer  every 6 hours           scripts/status.sh --refresh
 #   renovate-health.timer  every 5 minutes         ../tools/host-health.sh
 #   renovate-smoke.timer   daily                   scripts/smoke.sh
 #
 # Renovate's time is lib.sh's RENOVATE_RUN_AT, written in Sydney's zone
 # whatever TZ says, since renovate.json5 reads its own schedule there, and
-# the smoke test's in TZ's. A zone in OnCalendar= has been systemd's since
-# 235. Nothing here is backed up (docs/01-proxmox.md, section 3), so there
-# is no backup, push or drill.
+# the scan's, RENOVATE_SCAN_AT, an hour later in the same zone. The smoke
+# test's is in TZ's. A zone in OnCalendar= has been systemd's since 235.
+# Nothing here is backed up (docs/01-proxmox.md, section 3), so there is no
+# backup, push or drill.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -91,6 +93,42 @@ UNIT
 timer renovate-run "Weekly Renovate run, Monday morning in Sydney" \
   "OnCalendar=${RENOVATE_RUN_AT}" "Persistent=true" "AccuracySec=1min"
 timers=(renovate-run)
+
+# The weekly scan of the estate's images. An hour after the run, and ordered
+# after it as well: a run that starts late, or the week a VM that slept
+# through Monday runs at its next boot, where Persistent= starts both at
+# once, keeps the scan waiting until the run ends, since the two together
+# would want more memory than the VM has (docs/decisions.md). The order is
+# one way alone, as a cycle of the two would have systemd drop a job: make
+# run refuses while a scan runs instead. The job's bound covers the hour the
+# run may hold it, the scan's own three hours and the fifteen minutes it may
+# wait for what it needs first. Trivy's databases go however the scan ends,
+# and fstrim then hands the blocks they held back to Proxmox's thin pool,
+# which this VM's disk, with Discard on, passes them to (docs/01-proxmox.md,
+# section 1). A scan that ended well leaves a stamp, which smoke.sh and
+# alert.sh read.
+install -T -m 0644 /dev/stdin "${units}/renovate-scan.service" <<UNIT
+[Unit]
+Description=Scan the estate's images for vulnerabilities a newer package fixes
+Wants=network-online.target
+After=network-online.target user@${uid}.service renovate-run.service
+Requires=user@${uid}.service
+JobTimeoutSec=4h 15min
+${on_failure}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3h
+WorkingDirectory=${ROOT}
+StateDirectory=selfhost-renovate
+ExecStart=${ROOT}/scripts/scan.sh
+ExecStartPost=/usr/bin/touch /var/lib/selfhost-renovate/scan/last-success
+ExecStopPost=-${ROOT}/scripts/scan.sh --clean
+ExecStopPost=-/usr/bin/systemctl --no-block start fstrim.service
+UNIT
+timer renovate-scan "Weekly scan of the estate's images, an hour after Renovate's run" \
+  "OnCalendar=${RENOVATE_SCAN_AT}" "Persistent=true" "AccuracySec=1min"
+timers+=(renovate-scan)
 
 # What Renovate proposes, refreshed from GitHub every six hours for the
 # gateway's dashboard, which reads it as often (status.sh). It holds no

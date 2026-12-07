@@ -68,6 +68,9 @@ re-adoption.
   `/opt/selfhost` with [monorepo-migration.md](monorepo-migration.md).
 - A host still running Docker's engine moves to Podman with
   [podman.md](podman.md).
+- A Renovate VM made with an 8 GiB disk is made again at 16 GiB, or its
+  weekly image scan refuses for want of room
+  (renovate/docs/01-proxmox.md, section 2).
 
 ## Runs only a real host can make
 

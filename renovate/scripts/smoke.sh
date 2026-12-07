@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Proves the VM is ready for its next run of Renovate, from the VM itself.
-# Daily, by renovate-smoke.timer: a token that expires, or a firewall or a
-# timer that changed, shows here days before the Monday it would fail on.
+# Proves the VM is ready for its next run of Renovate and its next scan of
+# the estate's images, from the VM itself. Daily, by renovate-smoke.timer: a
+# token that expires, a disk too full for the scan, or a firewall or a timer
+# that changed, shows here days before the Monday it would fail on.
 #
 # As on every VM, each "must not reach" probe is paired with a "must reach"
 # control run the same way, so a probe that could reach nothing at all
@@ -59,6 +60,7 @@ else
   fi
 fi
 
+podman_up="${podman_ok}"
 image="$(COMPOSE_PROFILES=job python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --images 2>/dev/null | head -n1)"
 if [[ -z "${image}" ]]; then
   bad "compose.yaml names no image that could be resolved, so Renovate cannot run (make validate says why)"
@@ -68,6 +70,14 @@ elif (( podman_ok )) && ! pm image exists "${image}" 2>/dev/null; then
   podman_ok=0
 elif (( podman_ok )); then
   pass "Renovate's image is here as compose.yaml pins it"
+fi
+trivy_image="$(COMPOSE_PROFILES=scan python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --images 2>/dev/null | head -n1)"
+if [[ -z "${trivy_image}" ]]; then
+  bad "compose.yaml names no image for Trivy that could be resolved, so no scan can run (make validate says why)"
+elif (( podman_up )) && ! pm image exists "${trivy_image}" 2>/dev/null; then
+  bad "Trivy's image ${trivy_image} is not pulled here: setup's pull step, or make reload"
+elif (( podman_up )); then
+  pass "Trivy's image is here as compose.yaml pins it"
 fi
 
 # --- the VM's firewall ----------------------------------------------------------
@@ -203,6 +213,43 @@ if [[ -f "${stamp}" ]]; then
   fi
 else
   note "no run of Renovate has ended well on this VM yet. make run starts one now"
+fi
+
+# --- the scan --------------------------------------------------------------------
+if [[ "$(systemctl is-enabled renovate-scan.timer 2>/dev/null)" == enabled &&
+      "$(systemctl is-active renovate-scan.timer 2>/dev/null)" == active ]]; then
+  next="$(systemctl show -p NextElapseUSecRealtime --value renovate-scan.timer 2>/dev/null)"
+  pass "renovate-scan.timer scans the estate's images next at ${next:-a time systemd did not give}"
+else
+  bad "renovate-scan.timer is not enabled and running, so the estate's images are never scanned: setup's schedule step installs it"
+fi
+scanning="$(systemctl show -p ActiveState --value renovate-scan.service 2>/dev/null)"
+if [[ "${scanning}" == failed ]]; then
+  bad "the last scan failed ($(systemctl show -p Result --value renovate-scan.service 2>/dev/null)): journalctl -u renovate-scan.service says why"
+fi
+stamp=/var/lib/selfhost-renovate/scan/last-success
+if [[ -f "${stamp}" ]]; then
+  age="$(( ($(date +%s) - $(stat -c %Y "${stamp}")) / 86400 ))"
+  if (( age > 8 )); then
+    bad "the image scan last ran to the end ${age} days ago: a week's scan was missed or failed"
+  else
+    pass "the image scan last ran to the end ${age} days ago"
+  fi
+else
+  note "no scan of the estate's images has ended well on this VM yet. make scan starts one now"
+fi
+if seen="$(python3 -I scripts/findings.py summary /var/lib/selfhost-renovate/scan 2>&1)"; then
+  note "${seen}"
+else
+  bad "the last scan's findings could not be read: ${seen}"
+fi
+# Room for the next scan's databases, unless a scan holds them now.
+if [[ "${scanning}" == activating ]]; then
+  note "a scan is running, so the room the next one needs was NOT checked"
+elif room="$(scan_room)"; then
+  pass "the disk has room for the next scan's databases, under HEALTH_DISK_PCT"
+else
+  bad "${room}"
 fi
 
 # --- the gateway's view -----------------------------------------------------------

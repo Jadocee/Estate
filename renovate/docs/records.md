@@ -110,6 +110,72 @@ the top, a wait of a day, a wait of 71 hours, a rule's wait of `null`,
 
 Not run: on this VM.
 
+### The image scan (2026-12-07)
+
+Trivy 0.77.0, the pin, and 0.76.2 under Podman 4.9.3 on a test host, then
+`scan.sh`, `findings.py` and the units in a Debian 13 box under systemd
+257.
+
+- **The databases.** The vulnerability database took 1.93 GB on disk,
+  fetched as 144 MiB in 11 to 16 seconds, and the Java index 1.6 GB,
+  fetched as 965 MiB in about 55 seconds: 3373 MiB together. Fetched from
+  nothing, the disk peaked at 3611 MiB with the Java index first and at
+  5277 MiB with it second. Fetched over last week's pair, it peaked at
+  about 5.3 GiB.
+- **The images.** Tdarr's, the largest, took 509 to 511 MiB of memory and
+  57 to 83 seconds. FlareSolverr's took about 250 MiB and 12 seconds,
+  Renovate's 218 to 246 MiB and 16 seconds, Janitorr's about 275 MiB and
+  6 seconds. Temporary files reached 242 MiB. What Trivy kept of four large
+  images' layers came to 7 MiB.
+- **The Java index.** Without it, every image holding jars failed. With
+  it, Janitorr's showed 16 findings in its system's packages and 35 in its
+  jars. The two releases gave the same findings for four images.
+- **The registries.** Docker Hub answered an anonymous pull with
+  `ratelimit-limit: 100;w=3600`. Run with the test host's whole
+  environment, Trivy was refused an image by ghcr.io with `DENIED`, and
+  pulled it with an empty one. Which of that environment's credentials it
+  sent was not established.
+- **The disk.** Debian 13's installer (`partman-auto` 177, read, not run)
+  gives a disk of 9.3 GB or more its "All files in one partition" recipe:
+  the EFI partition, root, then swap of up to the memory's size. With
+  1.5 GiB of memory, a 16 GiB disk gets a root of about 14.3 GiB and a
+  12 GiB disk one of about 10.6 GiB. An 8 GiB disk falls to its small-disk
+  recipe, with a root of about 6.6 GiB. Each root's room under 85% is
+  reckoned for ext4 with 5% reserved.
+- **`scan.sh` and `findings.py`**, against stand-ins for GitHub's contents
+  API, for Trivy (reports it had written of the 65 images) and for the
+  alert service:
+  - The first scan read 65 of 65 and took 6814 findings as known, with no
+    alert. A second found none new.
+  - A critical finding with a fix, planted in linkding's report, made one
+    alert, "Renovate VM: 1 new fixable vulnerability in 1 image". Its
+    siblings with no fix or a medium rating were left out. An image that
+    failed twice was named and the scan exited 1. One that failed once was
+    read on its retry.
+  - A move of linkding's tag and digest reported nothing new.
+  - An alert answered with 500 was not taken as known, and the next scan
+    sent it again.
+  - With GitHub answering 404, the checkout's list was read. Its unpinned
+    line and its line naming `--output=/etc/passwd` were refused and named.
+  - Databases refused, a disk past `HEALTH_DISK_PCT` and a corrupt record
+    of known findings each stopped the scan, named.
+- **In the box.** `systemd-analyze verify` passed the scan's service and
+  timer, and systemd read `JobTimeoutSec=4h 15min`, both `ExecStopPost=`
+  lines and the order after the run. The timer's next run was Monday
+  2026-12-14 at 05:47 AEDT, an hour after the run's. With no registry
+  reachable, the scan failed. The cleanup then found no image of Trivy's
+  and claimed nothing, and `alert.sh` posted "The image scan last ran to
+  the end: never on this VM." `smoke.sh` failed the scan and refused the
+  room the box's disk lacked.
+- **The pull step's removal** of images no pin names, against a stand-in
+  for Podman, removed the one image no pin named, left the one in use and
+  removed nothing when `compose.yaml` named no image.
+
+Not run: a scan on this VM, rootless as `renovate` through its firewall,
+or one of Trivy's own pulls under the account. fstrim handing blocks back
+to Proxmox's pool. The removal on a real Podman. Debian's installer on a
+16 GiB disk (section 7, item 3).
+
 ### A clean install (2026-12-01)
 
 Not run on this VM's stack. The personal VM's, by the same

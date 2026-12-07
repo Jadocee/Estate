@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Reports a failed unit to ALERT_URL. Called by renovate-alert@.service, which
 # is every scheduled unit's OnFailure= handler. The apps VM's, with the age of
-# Renovate's last good run in place of the newest backup's: this VM keeps no
-# backup.
+# Renovate's last good run in place of the newest backup's, or the scan's
+# for the scan's unit: this VM keeps no backup.
 #
-# The message names the unit, its result and when Renovate last ran to the
-# end, and never carries log output: Renovate's log names every dependency
-# and branch of the repository, which a notification service is a weaker
-# place to keep than this VM. A unit that never started is named so, with
-# how its start job ended and the state of each unit it needed that is not
-# active.
+# The message names the unit, its result and when Renovate, or the scan, last
+# ran to the end, and never carries log output: Renovate's log names every
+# dependency and branch of the repository, which a notification service is a
+# weaker place to keep than this VM. A unit that never started is named so,
+# with how its start job ended and the state of each unit it needed that is
+# not active.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -81,25 +81,19 @@ fi
 if [[ "${unit}" == renovate-health.service && -s /run/selfhost-health/renovate.breaches ]]; then
   what="crossed a threshold: $(paste -sd '|' /run/selfhost-health/renovate.breaches | sed 's/|/. /g')"
 fi
-# The stamp renovate-run.service leaves after a run that ended well.
-stamp=/var/lib/selfhost-renovate/last-success
+# The stamp renovate-run.service leaves after a run that ended well, or
+# renovate-scan.service after a scan.
+stamp=/var/lib/selfhost-renovate/last-success ran="Renovate last ran to the end"
+if [[ "${unit}" == renovate-scan.service ]]; then
+  stamp=/var/lib/selfhost-renovate/scan/last-success ran="The image scan last ran to the end"
+fi
 if [[ -f "${stamp}" ]]; then
   last_run="$(( ($(date +%s) - $(stat -c %Y "${stamp}")) / 86400 )) days ago"
 else
   last_run="never on this VM"
 fi
 
-# The URL goes in on stdin, not argv: an ntfy topic is the credential, and an
-# argument is readable from /proc/<pid>/cmdline by every local account while
-# curl runs. Every host's alert.sh does the same.
-code="$(printf 'url = "%s"\n' "${ALERT_URL}" |
-  curl -K - -fsS -m 20 -o /dev/null -w '%{http_code}' \
-    -H "Title: Renovate VM: ${unit} failed" \
-    -H "Tags: warning" \
-    -d "$(hostname): ${unit} ${what}. Renovate last ran to the end: ${last_run}.")" || exit
-# -f fails only 400 and above. A redirect, which curl does not follow here,
-# delivered nothing.
-[[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; exit 1; }
+send_alert "Renovate VM: ${unit} failed" "$(hostname): ${unit} ${what}. ${ran}: ${last_run}." || exit 1
 # Recorded only once delivered, so a send that failed is tried again at the
 # next failure rather than an hour later.
 [[ -z "${count:-}" ]] || date +%s > "${held}/${unit}.sent" 2>/dev/null || true

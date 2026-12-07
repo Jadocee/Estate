@@ -9,9 +9,10 @@
 #
 # The apps VM's checks of .env and of the firewall, where this VM keeps the
 # same guarantee, and what it adds: that Renovate's container holds no more
-# than a run needs, that its run falls where renovate.json5's schedule
-# expects it, that the workflow it replaces runs only by hand, and that the
-# token is in .env alone.
+# than a run needs, and Trivy's no more than a scan, that the run falls where
+# renovate.json5's schedule expects it and the scan an hour after it, that
+# the scan's list is one it can take, that the workflow it replaces runs only
+# by hand, and that the token is in .env alone.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -496,6 +497,75 @@ else
   printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
 fi
 
+# Trivy, the scan's job, as tightly: no capability, port, socket or file of
+# the host's, its own volume alone, for its databases and what it found in
+# each layer, and no setting but where that volume is. A credential in its
+# environment may make a registry refuse the anonymous pull every image here
+# takes (docs/decisions.md).
+if config="$(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --profile scan --format json 2>&1)"; then
+  scancheck="$(MODEL="${config}" python3 -I - <<'TRIVY'
+import json, os, re
+c = json.loads(os.environ["MODEL"])
+out = []
+svcs = c.get("services", {})
+if set(svcs) != {"trivy"}:
+    out.append("FAIL the scan profile holds %s, not Trivy alone" % ", ".join(sorted(svcs)))
+s = svcs.get("trivy", {})
+image = s.get("image", "")
+if not re.fullmatch(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}", image):
+    out.append("FAIL Trivy's image %r is not pinned as name:tag@sha256:<index digest>" % image)
+if s.get("profiles") != ["scan"]:
+    out.append("FAIL Trivy does not carry the scan profile alone, so a start of the stacks would start it")
+if s.get("network_mode") != "pasta":
+    out.append("FAIL Trivy is not on pasta, whose connections are the account's own, which the firewall polices")
+if "no-new-privileges:true" not in (s.get("security_opt") or []):
+    out.append("FAIL Trivy lacks no-new-privileges")
+if s.get("cap_drop") != ["ALL"] or s.get("cap_add"):
+    out.append("FAIL Trivy does not drop every capability, or adds one")
+if s.get("privileged"):
+    out.append("FAIL Trivy is privileged")
+if not isinstance(s.get("pids_limit"), int) or s.get("pids_limit", 0) <= 0:
+    out.append("FAIL Trivy has no PID limit, as every service in the estate has")
+if s.get("ports"):
+    out.append("FAIL Trivy publishes a port")
+for v in s.get("volumes") or []:
+    if not (v.get("type") == "volume" and v.get("source") == "trivy" and v.get("target") == "/cache"):
+        out.append("FAIL Trivy mounts %s at %s: its own volume at /cache is all it may hold"
+                   % (v.get("source") or v.get("type"), v.get("target")))
+if s.get("tmpfs"):
+    out.append("FAIL Trivy has tmpfs mounts, %s" % ", ".join(s["tmpfs"]))
+env = s.get("environment") or {}
+if env != {"TRIVY_CACHE_DIR": "/cache"}:
+    out.append("FAIL Trivy is given %s, where TRIVY_CACHE_DIR=/cache is all it takes"
+               % (", ".join(sorted(env)) or "nothing"))
+print("\n".join(out) if out else "OK compose.yaml runs Trivy alone in the scan profile, pinned, on pasta, with no "
+      "capability, port, socket, host file or credential, and its own volume for its cache")
+TRIVY
+)" || scancheck="FAIL the check of Trivy stopped on the error above"
+  report "the check of Trivy in compose.yaml" "${scancheck}"
+  if args="$(python3 -I "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" trivy --env-file /dev/null --rootless 2>&1 | tr '\0' ' ')" &&
+     [[ "${args}" == *"--network pasta "* && "${args}" == *"--volume renovate_trivy:/cache "* ]]; then
+    pass "scan.sh's podman run renders from compose.yaml, rootless, on pasta, with Trivy's volume"
+  else
+    bad "scan.sh's podman run does not render from compose.yaml: ${args:0:300}"
+  fi
+else
+  bad "compose.yaml's scan profile cannot be read with this .env:"
+  printf '%s\n' "${config}" | grep -v -i token | sed 's/^/      /' | head -5
+fi
+
+# The list scan.sh falls back on, which tools/estate.py makes with
+# docs/facts.md from every directory's stack files, none of which this
+# checkout holds: CI fails it stale. Here, each line as scan.sh takes it.
+if [[ ! -f estate-images.txt ]]; then
+  bad "estate-images.txt is missing, so a scan GitHub cannot serve has no list: python3 tools/estate.py facts --write makes it"
+elif listed="$(python3 -I scripts/findings.py plan estate-images.txt 2>&1)"; then
+  pass "estate-images.txt names $(grep -c $'\t' <<<"${listed}") images, each pinned by digest, on its host's platform"
+else
+  bad "estate-images.txt holds lines scan.sh cannot take:"
+  grep -v $'\t' <<<"${listed}" | sed 's/^/      /' | head -5
+fi
+
 # --- the schedule -----------------------------------------------------------
 # Monday's first six hours in Sydney are when renovate.json5 lets the week's
 # digest refresh be proposed. A run outside them never proposes it. The
@@ -532,15 +602,37 @@ SCHED
 )" || sched="FAIL the check of the run's time stopped on the error above"
   report "the check of the run's time" "${sched}"
 fi
+# The scan, on the run's day and in its zone, an hour after it at least: the
+# 45 minutes a run may take and the 15 its job may wait, so that the two
+# never hold the VM's memory at once.
+scanat="$(RUN_AT="${RENOVATE_RUN_AT}" SCAN_AT="${RENOVATE_SCAN_AT:-}" python3 -I - <<'SCANAT'
+import os, re
+def read(at):
+    m = re.fullmatch(r"Mon \*-\*-\* (\d{2}):(\d{2}):(\d{2}) (\S+)", at)
+    return (int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)), m.group(4)) if m else None
+run, scan = read(os.environ["RUN_AT"]), read(os.environ["SCAN_AT"])
+if not run or not scan:
+    print("FAIL RENOVATE_SCAN_AT in scripts/lib.sh is not Mon *-*-* HH:MM:SS <zone>, as the run's time is")
+elif scan[1] != run[1]:
+    print(f"FAIL the scan is at {scan[1]}'s time and the run at {run[1]}'s, so in one season the two could meet")
+elif scan[0] - run[0] < 3600:
+    print("FAIL the scan starts less than an hour after the run, inside what a run and its wait may take")
+else:
+    print(f"OK the scan starts {(scan[0] - run[0]) // 60} minutes after the run, on its day and in its zone")
+SCANAT
+)" || scanat="FAIL the check of the scan's time stopped on the error above"
+report "the check of the scan's time" "${scanat}"
 if command -v systemd-analyze >/dev/null; then
-  if next="$(systemd-analyze calendar "${RENOVATE_RUN_AT}" 2>&1)"; then
-    pass "systemd reads the run's time. Next: $(sed -n 's/^ *Next elapse: //p' <<<"${next}" | head -n1)"
-  else
-    bad "systemd cannot read the run's time '${RENOVATE_RUN_AT}':"
-    printf '%s\n' "${next}" | sed 's/^/      /' | head -3
-  fi
+  for at in "the run's time:${RENOVATE_RUN_AT}" "the scan's time:${RENOVATE_SCAN_AT:-}"; do
+    if next="$(systemd-analyze calendar "${at#*:}" 2>&1)"; then
+      pass "systemd reads ${at%%:*}. Next: $(sed -n 's/^ *Next elapse: //p' <<<"${next}" | head -n1)"
+    else
+      bad "systemd cannot read ${at%%:*} '${at#*:}':"
+      printf '%s\n' "${next}" | sed 's/^/      /' | head -3
+    fi
+  done
 else
-  note "systemd-analyze is not on this machine, so the run's time was read by its pattern only"
+  note "systemd-analyze is not on this machine, so the run's and the scan's times were read by their pattern only"
 fi
 
 # --- the workflow it replaces, and renovate.json5 ------------------------------
@@ -577,6 +669,12 @@ if os.path.isfile(sys.argv[2]):
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
         if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
+    # What facts --write makes must ride the move's branch, or the move
+    # leaves it stale and CI fails the pull request.
+    kept = re.search(r"fileFilters\s*:\s*\[([^\]]*)\]", j)
+    for made in ("docs/facts.md", "renovate/estate-images.txt"):
+        if not kept or f'"{made}"' not in kept.group(1):
+            out.append(f"FAIL renovate.json5 keeps {made} out of a move's branch, so a move leaves it stale")
     # What makes a move safe to take: a release three days old at least, so
     # one its publisher pulls back is never proposed, images and Actions
     # pinned by digest, and a person merging each one.
@@ -595,8 +693,8 @@ if os.path.isfile(sys.argv[2]):
     if re.search(r"""["']?automerge["']?\s*:\s*true|:automerge""", body, re.I):
         out.append("FAIL renovate.json5 merges a move by itself, where a person merges each one")
 print("\n".join(out) if out else "OK the workflow runs by hand alone, through run.sh and compose.yaml, and "
-      "renovate.json5 moves compose.yaml's pin, runs only the commands the run allows, waits three days for a "
-      "release, pins by digest and merges nothing")
+      "renovate.json5 moves compose.yaml's pin, runs only the commands the run allows, keeps what they make on "
+      "the move's branch, waits three days for a release, pins by digest and merges nothing")
 WF
 )" || wf="FAIL the check of the workflow stopped on the error above"
   report "the check of the workflow" "${wf}"
@@ -617,6 +715,11 @@ for f in scripts/*.sh; do
   if [[ "$(head -c 2 "${f}")" == '#!' ]] || [[ "${f}" == scripts/lib.sh ]]; then
     bash -n "${f}" || bad "${f} does not parse"
   fi
+done
+for f in scripts/*.py; do
+  [[ -e "${f}" ]] || continue
+  python3 -I -c 'import sys; compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")' "${f}" ||
+    bad "${f} does not parse"
 done
 if command -v shellcheck >/dev/null; then
   # One process a script, as many at once as there are processors: run as one,

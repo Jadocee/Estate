@@ -12,15 +12,17 @@ a week, on Monday morning in Sydney, it reads the repository's
 `renovate.json5` and opens or refreshes a pull request into `dev` for each
 pin with a release at least three days old. It merges nothing. A GitHub
 workflow, started by hand, is its fallback
-(`../.github/workflows/renovate.yml`).
+(`../.github/workflows/renovate.yml`). An hour after each run, Trivy scans
+every image the estate pins, and alerts on each high or critical
+vulnerability a newer package fixes that no scan before it found.
 
 What the VM holds is a token that pushes to the branch every host deploys.
-So nothing else runs here. Nothing reaches the VM but SSH from the Pi and
-the admin range. Renovate's container reaches the resolvers and HTTPS on
-the internet, and nothing at home.
+So nothing else runs here but the scan, which is given no secret. Nothing
+reaches the VM but SSH from the Pi and the admin range. Its containers
+reach the resolvers and HTTPS on the internet, and nothing at home.
 
-Still open: a run against GitHub with the operator's token, and the VM's
-memory measured on one (section 7, items 1 and 2).
+Still open: a run against GitHub with the operator's token, the VM's
+memory measured on one, and a scan on the VM (section 7, items 1 to 3).
 
 ## 2. Architecture
 
@@ -28,12 +30,18 @@ memory measured on one (section 7, items 1 and 2).
 
 - `setup.sh` is the install order: packages, preflight, validate, host,
   firewall, pull, schedule, smoke. `make reload` repeats all but the last,
-  after a changed `.env` or checkout.
+  after a changed `.env` or checkout. The pull step removes every image the
+  pins no longer name.
 - `renovate-run.timer` starts `scripts/run.sh`: one run of `compose.yaml`'s
   Renovate, rootless as the account `renovate`, its container removed when
   it ends.
+- `renovate-scan.timer` starts `scripts/scan.sh` an hour later: Trivy,
+  `compose.yaml`'s second job, once for each line of `estate-images.txt`.
+  `scripts/findings.py` keeps what it found in
+  `/var/lib/selfhost-renovate/scan`, and says what is new.
 - `renovate-alert@.service` runs `scripts/alert.sh` on the failure of the
-  run, the smoke test or the health check, while `ALERT_URL` is set.
+  run, the scan, the smoke test or the health check, while `ALERT_URL` is
+  set.
 
 ## 3. Invariants: do not break these
 
@@ -57,19 +65,20 @@ memory measured on one (section 7, items 1 and 2).
    `scripts/lib.sh` is the run's time. `schedule.sh` writes it into the
    timer. `validate.sh` holds it to `renovate.json5`'s timezone and its
    digest group's schedule, and checks it with `systemd-analyze` where it
-   can.
+   can. `RENOVATE_SCAN_AT`, the scan's, is held an hour or more after it,
+   in the same zone.
 4. **One Renovate at a time.** The workflow runs by hand alone, through
    `run.sh` on this `compose.yaml`. `validate.sh` fails it with a schedule,
    an image of its own or another script. `make run` starts the unit, which
    systemd never runs twice at once.
-5. **`compose.yaml` holds Renovate's one pin**, by tag and digest, moved by
-   `renovate.json5`'s docker-compose manager. `validate.sh` fails a manager
-   for `renovate.yml`, and a task after a move that
-   `RENOVATE_ALLOWED_COMMANDS` would refuse.
+5. **`compose.yaml` holds the VM's two pins**, Renovate's and Trivy's, by
+   tag and digest, moved by `renovate.json5`'s docker-compose manager.
+   `validate.sh` fails a manager for `renovate.yml`, and a task after a
+   move that `RENOVATE_ALLOWED_COMMANDS` would refuse.
 6. **The account reaches the resolvers' 53 and HTTPS on the internet, with
-   home refused first.** Renovate runs rootless, as `renovate`
-   (`STACK_UID`), through pasta, so what its container sends leaves on the
-   account's own sockets.
+   home refused first.** Renovate and Trivy run rootless, as `renovate`
+   (`STACK_UID`), through pasta, so what their containers send leaves on
+   the account's own sockets.
    - The output chain holds that UID to the resolvers' 53, then refuses
      IPv6 and every private address, this VM's loopback among them, then
      allows HTTPS.
@@ -96,12 +105,28 @@ memory measured on one (section 7, items 1 and 2).
    `validate.sh` fails each. It also fails any setting of Renovate's in
    `compose.yaml` beyond those it holds, since `RENOVATE_EXPOSE_ALL_ENV`
    would hand the token to the commands a move runs.
+10. **Trivy's container holds nothing it does not need**: `cap_drop: ALL`,
+    `no-new-privileges`, a PID limit, no port, privilege or credential, and
+    its own volume alone. It is in the profile `scan` alone, so nothing
+    but `scan.sh` starts it. `validate.sh` fails each.
+11. **The run and the scan keep apart.** The scan's unit is ordered after
+    the run's, and `make run` refuses while a scan runs: together they
+    would want more memory than the VM has.
+12. **The scan's list is the estate's pins.** `../tools/estate.py` makes
+    `estate-images.txt` with `docs/facts.md`, each image on its host's
+    platform. Renovate's moves carry it, CI fails it stale, and
+    `validate.sh` fails a line `scan.sh` cannot take.
+13. **A finding is reported once.** The first scan is taken as known,
+    silently. A later one alerts on what is new, and that becomes known
+    only once the alert is delivered.
 
 ## 4. Relationship to the estate
 
 - **The repository.** Renovate reads `renovate.json5` from GitHub, not from
-  this checkout, and runs `tools/estate.py` there after each move. The
-  checkout supplies what runs it: `compose.yaml`, the scripts and the units.
+  this checkout, and runs `tools/estate.py` there after each move. The scan
+  reads `estate-images.txt` from GitHub's default branch too, and this
+  checkout's copy when GitHub does not answer. The checkout supplies what
+  runs them: `compose.yaml`, the scripts and the units.
   It is a sparse clone of this directory and `tools/`, with the root's
   files, as every VM's is.
 - **The workflow** runs the same `run.sh` on GitHub's runner, by hand, with
@@ -120,7 +145,8 @@ memory measured on one (section 7, items 1 and 2).
     show the last run, the next, and the pull requests open, refreshed from
     GitHub every six hours by `renovate-status.timer`.
   - The dashboard's Updates group reads no `check-tags.sh` report from
-    here: the one pin is Renovate's own, which Renovate proposes itself.
+    here: the pins are Renovate's and Trivy's, which Renovate proposes
+    itself.
   - The VM resolves through the Pi's DNS, as every LAN host does, and may
     use its Squid for its own packages.
 - **Proxmox** holds it as a guest beside the three others (the gateway's
@@ -140,8 +166,9 @@ updates that section in the same commit.
 - **Australian English**, with the estate's typography and writing rules
   (the estate's AGENTS.md, section 5). Write "section N", never a section
   sign. Wrap lines at about 76 to 78.
-- **The pin** is Renovate's image in `compose.yaml`, by tag and digest. No
-  page of current state names its version (`../docs/facts.md` has it).
+- **The pins** are Renovate's and Trivy's images in `compose.yaml`, by tag
+  and digest. No page of current state names their versions
+  (`../docs/facts.md` has them).
 - **Option names** are verified against the pinned release's source or
   documentation, not memory: the token's permissions against Renovate's own
   list at its pin (docs/02-install.md, section 2).

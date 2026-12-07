@@ -178,7 +178,9 @@ are on VLAN 1 like every other port.
   found them on 2026-12-06, each pin its tag's newest build of the newest
   release, Uptime Kuma's and CrowdSec's among them. None lies on a path from
   outside (../docs/estate-audit-2026-12-06.md, finding 6). Renovate moves each
-  fix in as upstream builds it.
+  fix in as upstream builds it, and the Renovate VM's weekly scan reports each
+  fixable finding that appears after its first (renovate/docs/decisions.md,
+  "The estate's images are scanned here weekly").
 - **A branch that edits the images workflow** to ask for `packages: write` can
   publish under a reference a reviewed change will compute, and every host would
   pull its bytes. Only `main` publishes, and a branch's own `images.sh` cannot,

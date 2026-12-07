@@ -44,13 +44,18 @@
 
   // Each image built here is named for the release it builds from. Every
   // validate.sh holds the two together, and this moves the name with the pin.
-  // docs/facts.md is generated from the files, and CI fails it stale.
+  // docs/facts.md and the image scan's list, renovate/estate-images.txt, are
+  // generated from the files, and CI fails either stale.
   postUpgradeTasks: {
     commands: [
       "python3 tools/estate.py sync-local-tags",
       "python3 tools/estate.py facts --write",
     ],
-    fileFilters: ["**/stacks/*.yaml", "docs/facts.md"],
+    fileFilters: [
+      "**/stacks/*.yaml",
+      "docs/facts.md",
+      "renovate/estate-images.txt",
+    ],
     executionMode: "branch",
   },
 

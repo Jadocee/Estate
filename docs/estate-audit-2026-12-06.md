@@ -38,7 +38,7 @@ VM's 49.
 | 3 | None | tests | A box running a VM's rootless account needed `/dev/net/tun` and `modprobe` seen to by hand | **Fixed**: `boot.sh` sees to both |
 | 4 | None | personal | The household package named a version nothing reads | **Fixed**: removed |
 | 5 | Low | GitHub | The rulesets let an administrator's token past them, and `main` requires no check | **Open**: GitHub's settings |
-| 6 | Low | every host | Upstream's images lack fixes their makers have not built | **Open**: upstream's, and Renovate's to move |
+| 6 | Low | every host | Upstream's images lack fixes their makers have not built | **Open**: upstream's, and Renovate's to move. Renovate's VM now scans every image weekly and reports each new fixable finding |
 | 7 | None | every directory | Containers, secrets, backups, SSH, firewalls, scripts, schedules and pins | **Held** |
 
 ### 1. Uptime Kuma's health check

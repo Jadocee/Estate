@@ -1,10 +1,12 @@
-# Renovate, the one service this VM runs, as a job rather than a daemon: once
-# a week renovate-run.timer starts it through scripts/run.sh, and `make run`
-# starts that same unit by hand. Its profile keeps it out of every unit the
-# stacks render to, run.sh hands it its token for the length of one run, and
-# the container is removed when the run ends. The GitHub workflow's manual
-# fallback runs this same file through the same script
-# (../.github/workflows/renovate.yml), so the two cannot drift apart.
+# Renovate, the service this VM exists for, as a job rather than a daemon:
+# once a week renovate-run.timer starts it through scripts/run.sh, and `make
+# run` starts that same unit by hand. Its profile keeps it out of every unit
+# the stacks render to, run.sh hands it its token for the length of one run,
+# and the container is removed when the run ends. The GitHub workflow's
+# manual fallback runs this same file through the same script
+# (../.github/workflows/renovate.yml), so the two cannot drift apart. Trivy,
+# the second job, scans the estate's images an hour after each week's run
+# (scripts/scan.sh).
 name: renovate
 
 services:
@@ -57,5 +59,34 @@ services:
           size: 268435456
           mode: 0o1777
 
+  trivy:
+    # Moved by Renovate as its own pin is, through the same manager. scan.sh
+    # runs it once for each line of estate-images.txt, and once each to
+    # fetch and to remove its databases.
+    image: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    profiles: [scan]
+    init: true
+    # Its connections are the account's own, as Renovate's are: the
+    # resolvers' 53 and HTTPS on the internet, where the registries and
+    # its databases are, and nothing at home.
+    network_mode: pasta
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    # No credential of any kind, since every image here is public: run on
+    # the test host with that host's whole environment, Trivy was refused
+    # an image by ghcr.io that an empty environment let it pull, and which
+    # credential it had found there was not established (docs/records.md).
+    # TRIVY_CACHE_DIR is where it keeps its databases while a scan runs,
+    # and what it found in each layer, so that a week's scan reads only the
+    # layers a move brought.
+    environment:
+      TRIVY_CACHE_DIR: /cache
+    volumes:
+      - trivy:/cache
+
 volumes:
   cache:
+  trivy:
