@@ -28,7 +28,7 @@ python3 -c 'import sqlite3' 2>/dev/null || { echo "python3 with sqlite3 is requi
 # A recipient asks for .env in every archive. Without age, each would leave it
 # out and the run would still succeed, so nothing would report it.
 [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || command -v age >/dev/null ||
-  { echo "BACKUP_AGE_RECIPIENT is set, and age is required to encrypt .env to it: apt install age." >&2; exit 1; }
+  { echo "BACKUP_AGE_RECIPIENT is set, and age is required to encrypt .env to it: make packages builds it." >&2; exit 1; }
 # Waits for the run before it, a drill or a person's backup taking minutes:
 # refused, the night would have no archive. An hour is half the unit's
 # TimeoutStartSec (schedule.sh), and the stamp is taken once it has the lock.
@@ -216,7 +216,7 @@ if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]] || ${env_refused}; then
   grep -oE '^[A-Za-z_][A-Za-z0-9_]*' "${ROOT}/.env" > "${stage}/env.names"
 fi
 [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] ||
-  echo "note: .env NOT included. Set BACKUP_AGE_RECIPIENT (and install age) to encrypt it in"
+  echo "note: .env NOT included. Set BACKUP_AGE_RECIPIENT, with age from make packages, to encrypt it into each archive."
 
 (cd "${stage}" && find . -type f ! -name MANIFEST -print0 | sort -z | xargs -0 sha256sum > MANIFEST)
 tar -C "${stage}" -czf "${archive}.partial" .

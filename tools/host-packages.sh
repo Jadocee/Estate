@@ -5,6 +5,8 @@
 # Debian's own, Podman's among them, at or above a floor, which
 # unattended-upgrades keeps them above (tools/host-baseline.sh). OpenSSH's
 # come from Debian's backports for the release, the rest from the release.
+# age is built from its Go module's source at an exact version
+# (tools/go/Containerfile).
 #
 #   tools/host-packages.sh <dir>                  apply. Each setup.sh's packages step
 #   tools/host-packages.sh <dir> --check          report. Each smoke.sh reads it
@@ -34,6 +36,9 @@
 #     each under its floor upgraded, without the packages they only
 #     recommend.
 #   - the vendors' packages at their pins, in one transaction, then held.
+#   - each command from a Go module not at its pin, built in a throwaway
+#     container by tools/go/Containerfile and installed in /usr/local/bin,
+#     which comes before /usr/bin on every PATH the hosts' scripts run with.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
 #   the network.
@@ -79,8 +84,9 @@ list_error() {
   exit 2
 }
 
-# This host's lines, as source|package|relation|version|step, in order, and
-# the source packages its backports lines name, which the pin opens.
+# This host's lines, as source|package|relation|version|step|module, in
+# order, and the source packages its backports lines name, which the pin
+# opens.
 entries=()
 backports=()
 n=0
@@ -95,7 +101,7 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in crowdsec | debian | backports) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
@@ -105,16 +111,25 @@ while read -r src pkg ver hosts extra; do
   [[ "${src}" == debian || "${src}" == backports ]] && floor=1
   [[ "${floor}" == 1 && "${rel}" == ge || "${floor}" == 0 && "${rel}" == eq ]] ||
     list_error "${n}" "${src}'s packages take $( (( floor )) && echo 'a floor, >=' || echo 'an exact version, =')"
-  when="" by="" srcpkg=""
+  when="" by="" srcpkg="" mod=""
   read -ra kvs <<<"${extra}"
   for kv in "${kvs[@]}"; do
     case "${kv}" in
       when=?*) when="${kv#when=}" ;;
       by=?*) by="${kv#by=}" ;;
       src=?*) srcpkg="${kv#src=}" ;;
-      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step> and src=<source package>" ;;
+      mod=?*) mod="${kv#mod=}" ;;
+      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step>, src=<source package> and mod=<module>" ;;
     esac
   done
+  if [[ "${src}" == go ]]; then
+    [[ "${mod}" =~ ^[a-z0-9.-]+\.[a-z]+(/[A-Za-z0-9._-]+)*$ ]] ||
+      list_error "${n}" "a command from Go names its module, mod=<module>, whose cmd/${pkg} is built"
+    [[ "${ver}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || list_error "${n}" "a Go module's version is v<major>.<minor>.<patch>"
+    [[ -z "${by}" ]] || list_error "${n}" "a command from Go is built at the packages step, so by= is not for it"
+  elif [[ -n "${mod}" ]]; then
+    list_error "${n}" "mod= is for go's lines alone"
+  fi
   if [[ "${src}" == backports ]]; then
     [[ "${srcpkg}" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] ||
       list_error "${n}" "a package from backports names its source package, src=<name>, which the pin opens"
@@ -129,7 +144,7 @@ while read -r src pkg ver hosts extra; do
     exit 0
   fi
   [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
-  entries+=("${src}|${pkg}|${rel}|${ver}|${by}")
+  entries+=("${src}|${pkg}|${rel}|${ver}|${by}|${mod}")
   [[ "${src}" != backports || " ${backports[*]} " == *" ${srcpkg} "* ]] || backports+=("${srcpkg}")
 done <"${LIST}"
 if [[ "${mode}" == --pin ]]; then
@@ -149,6 +164,37 @@ pkg_state() {
   [[ "${st:1:2}" == "i " ]] && have="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null)"
   [[ "${st:0:1}" == h ]] && held=1
   return 0
+}
+
+# The version a command built from a Go module reports, as go install
+# stamps it, or nothing while it is not built.
+GO_BIN=/usr/local/bin
+go_version() { "${GO_BIN}/$1" --version 2>/dev/null | head -n 1; return 0; }
+
+# Builds <module>/cmd/<command>@<version>, each argument one, in a throwaway
+# container of tools/go/Containerfile, on the host's own network, as the
+# Pi's firewall forwards nothing for a build, and installs the commands in
+# GO_BIN. What the build pulled and made is removed after it.
+go_build() {
+  local out log iid base had=1 rc=0 f
+  command -v podman >/dev/null || { echo "Podman is missing, and $* is built in a container of it." >&2; return 1; }
+  base="$(sed -n 's/^FROM \([^ ]*\) AS build$/\1/p' "${TOOLS}/go/Containerfile")"
+  podman image exists "${base}" || had=0
+  out="$(mktemp -d)" log="$(mktemp)" iid="$(mktemp)"
+  podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=$*" \
+    -f "${TOOLS}/go/Containerfile" -o "type=local,dest=${out}" "${TOOLS}/go" >"${log}" 2>&1 || rc=$?
+  [[ -s "${iid}" ]] && podman rmi -f "$(cat "${iid}")" >/dev/null 2>&1
+  (( had )) || podman rmi -f "${base}" >/dev/null 2>&1
+  if (( rc == 0 )); then
+    for f in "${out}"/*; do
+      install -m 0755 -o root -g root "${f}" "${GO_BIN}/.${f##*/}.new" && mv -f "${GO_BIN}/.${f##*/}.new" "${GO_BIN}/${f##*/}" || rc=1
+    done
+  else
+    echo "The build of $* failed. podman build's last lines:" >&2
+    tail -n 15 "${log}" | sed 's/^/  /' >&2
+  fi
+  rm -rf -- "${out:?}" "${log:?}" "${iid:?}"
+  return "${rc}"
 }
 
 # A vendor's repository, by the names its own instructions give its files.
@@ -315,7 +361,8 @@ for r in rows:
 vendors=()
 for e in "${entries[@]}"; do
   src="${e%%|*}"
-  [[ "${src}" == debian || "${src}" == backports || " ${vendors[*]} " == *" ${src} "* ]] || vendors+=("${src}")
+  [[ "${src}" == debian || "${src}" == backports || "${src}" == go || " ${vendors[*]} " == *" ${src} "* ]] ||
+    vendors+=("${src}")
 done
 
 if [[ "${mode}" == --check ]]; then
@@ -352,7 +399,18 @@ if [[ "${mode}" == --check ]]; then
 
   floors=0
   for e in "${entries[@]}"; do
-    IFS='|' read -r src pkg rel ver by <<<"${e}"
+    IFS='|' read -r src pkg rel ver by mod <<<"${e}"
+    if [[ "${src}" == go ]]; then
+      have="$(go_version "${pkg}")"
+      if [[ "${have}" == "${ver}" ]]; then
+        ok "${pkg} at its pin, ${ver}, built from ${mod}"
+      elif [[ -z "${have}" ]]; then
+        bad "${pkg} is not in ${GO_BIN}, and tools/host-packages.txt pins it at ${ver}: make packages builds it from ${mod}"
+      else
+        bad "${pkg} is ${have}, and tools/host-packages.txt pins it at ${ver}: make packages builds it from ${mod}"
+      fi
+      continue
+    fi
     pkg_state "${pkg}"
     if [[ "${rel}" == ge ]]; then
       if [[ -z "${have}" ]]; then
@@ -485,9 +543,16 @@ fi
 # Each Debian package missing or under its floor, and each vendor package not
 # at its pin. A pin a package has moved past is refused before anything runs.
 declare -A floor=()
-debian_want=() vendor_want=() moves=() newer=() hold=()
+debian_want=() vendor_want=() go_want=() moves=() newer=() hold=()
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
+  if [[ "${src}" == go ]]; then
+    have="$(go_version "${pkg}")"
+    [[ "${have}" == "${ver}" ]] && continue
+    go_want+=("${mod}/cmd/${pkg}@${ver}")
+    moves+=("${pkg} ${have:-(not built)} -> ${ver}")
+    continue
+  fi
   pkg_state "${pkg}"
   if [[ "${rel}" == ge ]]; then
     [[ -n "${have}" ]] && dpkg --compare-versions "${have}" ge "${ver}" && continue
@@ -558,11 +623,22 @@ if (( ${#vendor_want[@]} )); then
 fi
 (( ${#hold[@]} )) && apt-mark hold "${hold[@]}" >/dev/null
 
-# What the list asks of this host, read back from dpkg.
+if (( ${#go_want[@]} )); then
+  echo "Built from source, in a container of Podman: ${go_want[*]}"
+  go_build "${go_want[@]}" || { echo "Nothing built was installed in ${GO_BIN}." >&2; exit 1; }
+fi
+
+# What the list asks of this host, read back from dpkg, and from each built
+# command's own --version.
 short=()
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
   [[ -z "${by}" ]] || continue
+  if [[ "${src}" == go ]]; then
+    have="$(go_version "${pkg}")"
+    [[ "${have}" == "${ver}" ]] || short+=("${pkg} ${have:-not built}, wanted ${ver} from ${mod}")
+    continue
+  fi
   pkg_state "${pkg}"
   if [[ "${rel}" == ge ]]; then
     [[ -n "${have}" ]] && dpkg --compare-versions "${have}" ge "${ver}" && continue
@@ -581,10 +657,14 @@ if (( ${#moves[@]} )); then
   echo "Moved:"
   printf '  %s\n' "${moves[@]}"
 fi
-pins=0 floors=0
+pins=0 floors=0 built=0
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
   [[ -n "${by}" ]] && continue
-  if [[ "${rel}" == eq ]]; then pins=$((pins + 1)); else floors=$((floors + 1)); fi
+  if [[ "${src}" == go ]]; then built=$((built + 1))
+  elif [[ "${rel}" == eq ]]; then pins=$((pins + 1))
+  else floors=$((floors + 1)); fi
 done
-echo "Packages: ${pins} at their pins and held, ${floors} at or above their floors (tools/host-packages.txt)."
+summary="Packages: ${pins} at their pins and held, ${floors} at or above their floors"
+(( built )) && summary+=", ${built} built from source at their pins"
+echo "${summary} (tools/host-packages.txt)."

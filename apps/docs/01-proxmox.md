@@ -145,9 +145,11 @@ rebuild, with the newest archive over it for the nights since the dump.
 **Setting up the off-box copy:**
 
 1. **A key pair, its private half off the VM.** On a machine of your own,
-   `age-keygen -o apps.key`. Keep `apps.key` in your password manager, and
-   put the public key it prints, `age1...`, in `BACKUP_AGE_RECIPIENT`. The
-   VM has `age` and `rclone` once setup's packages step has run.
+   with age 1.4 or later, or 1.3 with `-pq`, `age-keygen -o apps.key`. Keep
+   `apps.key` in your password manager, and put the post-quantum public key
+   it prints, `age1pq1...`, in `BACKUP_AGE_RECIPIENT`. `make validate`
+   refuses any other kind (the estate's docs/decisions.md). The VM has `age`
+   and `rclone` once setup's packages step has run.
 2. **A remote, named in root's configuration**: `sudo rclone config`, as the
    push runs as root. `BACKUP_OFFBOX_REMOTE` is that name and a path,
    `b2:house-backups/apps` say. A connection string written into the value

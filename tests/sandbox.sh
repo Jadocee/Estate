@@ -86,7 +86,8 @@ image_label() { podman image inspect -f "{{index .Labels \"$2\"}}" "$1" 2>/dev/n
 # a change to them.
 source_id() {
   cat "${SANDBOX}/Containerfile" "${SANDBOX}/init.sh" "${SANDBOX}/boot.sh" \
-    "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" "${ROOT}/tools/host-packages.sh" |
+    "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" "${ROOT}/tools/host-packages.sh" \
+    "${ROOT}/tools/go/Containerfile" |
     sha256sum | cut -c1-16
 }
 
@@ -219,13 +220,23 @@ write_env() {
 }
 
 cmd_build() {
-  local packages backports
+  local packages backports gopkgs gobin iid rc=0
   packages="$(awk '$1 == "debian" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
   backports="$(awk '$1 == "backports" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
-  podman build --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
-    --build-context "tools=${ROOT}/tools" --label "estate.sandbox.source=$(source_id)" \
-    -t "${IMAGE}" "${SANDBOX}" || die "The box image did not build."
-  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them."
+  gopkgs="$(awk '$1 == "go" { for (i = 5; i <= NF; i++) if ($i ~ /^mod=/) print substr($i, 5) "/cmd/" $2 "@" substr($3, 2) }' \
+    "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
+  gobin="$(mktemp -d)" iid="$(mktemp)"
+  if [[ -n "${gopkgs}" ]]; then
+    podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=${gopkgs}" \
+      -f "${ROOT}/tools/go/Containerfile" -o "type=local,dest=${gobin}" "${ROOT}/tools/go" || rc=$?
+    [[ -s "${iid}" ]] && podman rmi -f "$(cat "${iid}")" >/dev/null 2>&1
+  fi
+  (( rc == 0 )) && podman build --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
+    --build-context "tools=${ROOT}/tools" --build-context "gobin=${gobin}" \
+    --label "estate.sandbox.source=$(source_id)" -t "${IMAGE}" "${SANDBOX}" || rc=1
+  rm -rf -- "${gobin:?}" "${iid:?}"
+  (( rc == 0 )) || die "The box image did not build."
+  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them, and its Go commands built at their pins."
 }
 
 cmd_up() {

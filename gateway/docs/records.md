@@ -178,6 +178,27 @@ writes: 123 of 123 checks.
   `ssh-mldsa44-ed25519` host key.
 - Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
 
+### age built from source (2026-12-07)
+
+`tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
+pin, v1.4.0, through Debian's golang-1.27-go 1.27.4-1~bpo13+1 from
+trixie-backports, Go's module proxy and its checksum database: 17 of 17.
+
+- The result held the two commands and nothing else, each static.
+  `age --version` said v1.4.0, as `tools/host-packages.sh` reads it.
+- age-keygen made a post-quantum key by default, `age1pq1` and 1952 more, which
+  `tools/age_recipient.py` took. An archive encrypted to it had one header
+  stanza, `mlkem768x25519`, and opened again with the key.
+- `tools/age_recipient.py` refused an X25519 recipient, a post-quantum one with
+  a character changed or its last one gone, a private key's line and a plugin's
+  recipient, each with its reason.
+- `tools/host-packages.sh media --check` in Debian 13 failed age missing and age
+  at v1.3.0, naming `make packages` and the module, and passed the build in
+  `/usr/local/bin`.
+- Not run: `make packages` building it on a host. The test machine reached Go's
+  module proxy through a proxy of its own, whose certificate its Podman settings
+  gave the build.
+
 ### Debian's floors (2026-12-04)
 
 `tools/estate.py floors` against trixie, its point updates and its security

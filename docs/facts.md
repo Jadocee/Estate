@@ -103,7 +103,8 @@ Outside the containers, from `tools/host-packages.txt`, which
 `make smoke` holds each host to: a version given as `=` exactly, held
 there with apt-mark. One given as `>=` at least, newer as
 unattended-upgrades brings it. `backports` is Debian's trixie-backports,
-pinned to the packages taken from it alone.
+pinned to the packages taken from it alone. `go` is a command built
+from its Go module's source at that version, in `/usr/local/bin`.
 
 | Package | From | Version | Hosts | Installed by |
 |---|---|---|---|---|
@@ -147,7 +148,7 @@ pinned to the packages taken from it alone.
 | keepalived | debian | `>=1:2.3.3-1` | gateway (while `DNS_VIP` is set) | packages step |
 | iputils-arping | debian | `>=3:20240905-3` | standby | packages step |
 | iputils-arping | debian | `>=3:20240905-3` | gateway (while `DNS_VIP` is set) | packages step |
-| age | debian | `>=1.2.1-1` | gateway, media, apps, personal | packages step |
+| age | go, `filippo.io/age` | `=v1.4.0` | gateway, media, apps, personal | packages step |
 | rclone | debian | `>=1.60.1+dfsg-4` | gateway, media, apps, personal | packages step |
 | qemu-guest-agent | debian | `>=1:10.0.13+ds-0+deb13u1` | media, apps, personal, renovate | packages step |
 | kmod | debian | `>=34.2-2` | gateway, apps, personal | packages step |

@@ -312,16 +312,6 @@ its Auto-enroll, have not been seen, nor a Pi rebooted with its WAN down. The
 first `make reload` on the Pi with the key set is the proof of the enrolment,
 and `make smoke` says whether the console accepted it.
 
-### 55. Off-box backups are encrypted to X25519 alone
-
-Every off-box copy is encrypted with age to `BACKUP_AGE_RECIPIENT`, an X25519
-recipient, as Debian's age, 1.2.1, has no post-quantum one. A copy taken from
-the bucket today could be opened by whoever breaks X25519 later, where SSH,
-TLS and WireGuard already hold against that. Neither trixie nor its backports
-carry an age with a post-quantum recipient (2026-12-07). When one does, take it
-as OpenSSH is taken ([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)),
-make a post-quantum key and recipient, and let `validate.sh` take its shape.
-
 ### 56. proxmox-vm.sh has not run on a Proxmox host
 
 `tests/proxmox-vm.sh` booted the script's own cloud-init files on the pinned

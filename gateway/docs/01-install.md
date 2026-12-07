@@ -1022,14 +1022,21 @@ its integrity, its tables, a closed setup wizard and a real server key.
 **`.env` is not archived in plaintext.** It holds the Cloudflare token, the
 Postgres password and the Authentik secret key, and a backup directory is a
 weaker place to keep those than the gateway. Set `BACKUP_AGE_RECIPIENT` to a
-public key and install `age`, and it is included encrypted. Otherwise only the
-list of variable names is recorded and the script says so.
+post-quantum public key, and it is included encrypted by the `age` the
+`packages` step builds. Otherwise only the list of variable names is recorded
+and the script says so.
 
 ```bash
 age-keygen -o ~/.age/gateway.key      # keep the private key OFF the Pi
-# BACKUP_AGE_RECIPIENT=age1...        # the public half goes in .env
+# BACKUP_AGE_RECIPIENT=age1pq1...     # the public half goes in .env
 (umask 077; age -d -i ~/.age/gateway.key -o .env env.age)   # when restoring
 ```
+
+Make the key, and open an archive, on a machine of your own with age 1.4 or
+later, whose `age-keygen` makes a post-quantum key by default, or 1.3 with
+`age-keygen -pq`. `make validate` refuses an X25519 recipient, `age1` and 58
+more, as an older `age-keygen` prints
+([../../docs/decisions.md](../../docs/decisions.md#backups-encrypted-to-post-quantum-age-alone-2026-12-07)).
 
 The drill is the part that matters. It verifies the checksums, checks every
 volume archive is readable, then replays the Authentik dump into a throwaway
@@ -1177,7 +1184,7 @@ which encrypts each night's backup and copies it off at 03:45:
 
 ```bash
 # .env
-BACKUP_AGE_RECIPIENT=age1...              # the public half, see above
+BACKUP_AGE_RECIPIENT=age1pq1...           # the public half, see above
 BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
 ```
 

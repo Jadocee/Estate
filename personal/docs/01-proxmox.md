@@ -105,10 +105,11 @@ the portfolio and the address book, and `.env` inside it holds the single
 sign-on seed and secrets and the keys that open Ghostfolio's and Inbox
 Zero's data, so `.env` goes in only encrypted to it, and `make validate`
 fails while it is empty. Make the key away from this VM and keep its private
-half there:
+half there, with age 1.4 or later, or 1.3 with `-pq`, as `make validate`
+takes a post-quantum recipient alone (the estate's docs/decisions.md):
 
 ```bash
-age-keygen -o ~/.age/personal.key     # on your own machine, printing the public key, age1...
+age-keygen -o ~/.age/personal.key     # on your own machine, printing the public key, age1pq1...
 ```
 
 **The host's weekly dump takes this VM only to the host's own USB disk**,

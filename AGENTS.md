@@ -28,6 +28,7 @@ holds for all of them.
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
 | `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host | when the script or openssh-server's floor changes |
 | `tests/proxmox-vm.sh` | `gateway/scripts/proxmox-vm.sh` against a stand-in for Proxmox, booting the pinned cloud image under QEMU and logging in over SSH. `--quick` checks its refusals and cloud-init's files alone | when the script, its image or openssh-server's floor changes |
+| `tests/age.sh` | age built at its pin by `tools/go/Containerfile`, a post-quantum key and an archive to it, `tools/age_recipient.py`'s refusals and `tools/host-packages.sh --check` on the build | when age's pin, the Containerfile or the recipient check changes |
 
 **Shared tools.**
 
@@ -37,7 +38,8 @@ holds for all of them.
 | `tools/quadlet.py` | renders a directory's `compose.yaml` and `.env` as one Quadlet unit per service. `config` prints the model | `tools/stack.sh` and every `validate.sh` |
 | `tools/podman.sh`, `tools/stack.sh` | run a host's stacks under Podman, as root or as its service account ([docs/podman.md](docs/podman.md)) | every Makefile and `setup.sh`, and every script through its `lib.sh` |
 | `tools/images.sh` | pulls the images made here where CI built them from the same files, and builds them otherwise | when an image is made |
-| `tools/host-packages.sh` | installs the host's packages at the versions `tools/host-packages.txt` gives, with Debian's backports as a source pinned to what the list takes from it. `--check` reports them, `--sources` writes the sources alone | each `setup.sh`'s first step and every `make reload`. Each `smoke.sh` reads it. `tests/ssh.sh` and the sandbox's image run `--sources` |
+| `tools/host-packages.sh` | installs the host's packages at the versions `tools/host-packages.txt` gives, with Debian's backports as a source pinned to what the list takes from it, and builds its Go commands, age, at their pins with `tools/go/Containerfile`. `--check` reports them, `--sources` writes the sources alone | each `setup.sh`'s first step and every `make reload`. Each `smoke.sh` reads it. `tests/ssh.sh` and the sandbox's image run `--sources` |
+| `tools/age_recipient.py` | holds `BACKUP_AGE_RECIPIENT` to age's post-quantum recipient, checked to its checksum, and says why another is refused | each `validate.sh` that backs up |
 | `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
 | `tools/sudo-rs.sh` | puts sudo-rs in sudo's place, and the original back at any failure | `tools/host-baseline.sh` |
 | `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env` | each `<host>-health.timer`, every five minutes |

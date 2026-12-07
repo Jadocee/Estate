@@ -51,7 +51,7 @@ env_left_out=""
 if [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   env_left_out="BACKUP_AGE_RECIPIENT is empty"
 elif ! command -v age >/dev/null; then
-  env_left_out="age is not installed (apt install age)"
+  env_left_out="age is not installed (make packages builds it)"
 fi
 # Waits for the run before it, a drill or a person's backup taking minutes:
 # refused, the night would have no archive. An hour is half the unit's
@@ -294,6 +294,6 @@ done < <(find "${BACKUP_DEST}" -maxdepth 1 -name 'personal-*.tar.gz.pushed' -pri
 
 if [[ -n "${env_left_out}" ]]; then
   echo "FAIL .env is NOT in ${archive##*/}, only its variable names: ${env_left_out}." >&2
-  echo "     A restore from it needs .env from elsewhere. Set a valid BACKUP_AGE_RECIPIENT and install age." >&2
+  echo "     A restore from it needs .env from elsewhere. Set a valid BACKUP_AGE_RECIPIENT and run make packages." >&2
   exit 1
 fi

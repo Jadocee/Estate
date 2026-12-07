@@ -2,10 +2,11 @@
 # Podman's stack, and every Debian package tools/host-packages.txt names for
 # any host, so a box starts where a host stands after its packages step and a
 # run of that step finds little to do. tests/sandbox.sh builds it, passing
-# that list's packages as PACKAGES and BACKPORTS and the estate's tools/ as
-# the build context tools, which the build needs either way, and runs it:
-# docs/sandbox.md. Built with neither list, it is the same box with only
-# Podman's stack and systemd.
+# that list's packages as PACKAGES and BACKPORTS, the estate's tools/ as the
+# build context tools and the list's Go commands, built at their pins by
+# tools/go/Containerfile, as the build context gobin, which the build needs
+# either way, empty or not, and runs it: docs/sandbox.md. Built with neither
+# list, it is the same box with only Podman's stack and systemd.
 FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 
 ARG PACKAGES=""
@@ -35,6 +36,9 @@ RUN if [ -n "${BACKPORTS}" ]; then \
       rm -f /usr/sbin/policy-rc.d /etc/ssh/ssh_host_*key*; \
     fi && \
     rm -rf /tmp/estate-tools /tmp/estate-host && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# The commands tools/host-packages.sh builds from source, where it puts them.
+COPY --from=gobin . /usr/local/bin/
 
 COPY init.sh /usr/local/sbin/estate-sandbox-init
 COPY boot.sh /usr/local/sbin/estate-sandbox-boot

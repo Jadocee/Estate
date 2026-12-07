@@ -13,7 +13,7 @@ help:
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
 
-packages: ## Podman and Debian's other packages at their floors
+packages: ## Podman and Debian's other packages at their floors, and age built at its pin
 	@./scripts/setup.sh --only packages
 
 reload: ## Apply a changed .env: secrets, host, firewall, containers, timers

@@ -235,6 +235,9 @@ reads them.
   newest build when last raised. `tools/estate.py floors` and the
   dashboard's Host packages tile report a newer build, and
   `floors --write` raises the floors (2026-11-20).
+- **age**, where Debian builds no release the estate needs, is built from
+  its Go module's source at an exact version and installed in
+  `/usr/local/bin` (2026-12-07). Renovate proposes each release.
 
 **Why.**
 
@@ -521,6 +524,48 @@ that drill stays the operator's
 
 - Read back monthly. A bad copy could go unseen for a month.
 - Decrypt on the host. The private key would sit beside what it protects.
+
+### Backups encrypted to post-quantum age alone (2026-12-07)
+
+Each host that backs up encrypts `.env`, and every off-box copy, with age to
+`BACKUP_AGE_RECIPIENT`, and that recipient is age's post-quantum one alone:
+ML-KEM-768 joined to X25519, `age1pq1` and 1952 more characters. Each
+`validate.sh` asks `tools/age_recipient.py`, which refuses an X25519
+recipient, a plugin's, a private key and a mistyped one by its checksum. The
+`packages` step builds age at v1.4.0 from its module's source
+(`tools/host-packages.txt`, `tools/go/Containerfile`), and age alone: keys are
+made on a machine of the operator's own, never on a host.
+
+**Why.**
+
+- An archive copied from the bucket today could be opened by whoever breaks
+  X25519 later, and the archives hold every credential the hosts have. SSH,
+  TLS and WireGuard already hold against that.
+- Debian's age, 1.2.1, in trixie and its backports alike, has no
+  post-quantum recipient. age 1.3 added it, and 1.4 makes it age-keygen's
+  default.
+- The build trusts little beyond Debian: Debian's Go from trixie-backports,
+  signed by the archive's key, fetches the module through Go's proxy and
+  checks it against Go's checksum database, a log kept apart from the
+  module's host, so a release changed after publication fails the build. It
+  runs in a throwaway container, and only the static binary leaves it.
+
+**Weighed and set aside:**
+
+- age's release archives. Their checksums come from the same page as the
+  archives.
+- An X25519 recipient beside the post-quantum one. age encrypts to each, so
+  the X25519 one would still open every archive.
+- Debian's age until a release of it carries 1.3. Every archive made before
+  then stays exposed.
+
+**Do not:**
+
+- Encrypt to anything but the one post-quantum recipient.
+- Keep the private key on a host. It opens every archive and every `.env`.
+- Merge a move of age's pin before `tests/sandbox.sh build` has built it. A
+  release whose `go.mod` asks for a newer Go than trixie-backports carries
+  fails there first.
 
 ### Every timer keeps `TZ`'s time (2026-11-28)
 

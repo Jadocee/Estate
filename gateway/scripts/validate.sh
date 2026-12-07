@@ -8199,6 +8199,16 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# A post-quantum age recipient, checked to its checksum, as a mistyped one
+# would fail only when backup.sh encrypts .env or backup-push.sh an archive
+# (../tools/age_recipient.py).
+# ---------------------------------------------------------------------------
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]] &&
+   ! why="$(python3 -I "${STACK_TOOLS}/age_recipient.py" "${BACKUP_AGE_RECIPIENT}")"; then
+  bad "BACKUP_AGE_RECIPIENT ${why}"
+fi
+
+# ---------------------------------------------------------------------------
 # The off-box copy is guarded on two variables, and half-configured is the
 # dangerous state: schedule.sh installs nothing, so the operator believes there
 # is a copy off the device and there is not. This check says which half is

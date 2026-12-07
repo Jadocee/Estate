@@ -100,6 +100,8 @@ PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "
           "libseccomp2", "libsqlite3-0", "libsubid5")
 ROOTLESS = ("passt", "uidmap", "dbus-user-session")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
+GO_VERSION = re.compile(r"v\d+\.\d+\.\d+")
+GO_MODULE = re.compile(r"[a-z0-9.-]+\.[a-z]+(/[A-Za-z0-9._-]+)*")
 # What the hosts' Debian packages come from: trixie as its last point release
 # left it, its point updates, and its security suite, each on the two
 # architectures the hosts run, the Pis' arm64 and the VMs' amd64. Raspberry
@@ -357,7 +359,8 @@ def facts_text():
         "`make smoke` holds each host to: a version given as `=` exactly, held",
         "there with apt-mark. One given as `>=` at least, newer as",
         "unattended-upgrades brings it. `backports` is Debian's trixie-backports,",
-        "pinned to the packages taken from it alone.",
+        "pinned to the packages taken from it alone. `go` is a command built",
+        "from its Go module's source at that version, in `/usr/local/bin`.",
         "",
         "| Package | From | Version | Hosts | Installed by |",
         "|---|---|---|---|---|",
@@ -366,8 +369,9 @@ def facts_text():
         hosts = "all" if e["hosts"] == DIRS else ", ".join(e["hosts"])
         if e["when"]:
             hosts += " (while `%s` is set)" % e["when"]
+        origin = "go, `%s`" % e["module"] if e["src"] == "go" else e["src"]
         lines.append("| %s | %s | `%s%s` | %s | %s step |" % (
-            e["pkg"], e["src"], e["rel"], cell(e["ver"]), hosts, e["by"] or "packages"))
+            e["pkg"], origin, e["rel"], cell(e["ver"]), hosts, e["by"] or "packages"))
     counts = {d: sum(1 for s in pulled if s["dir"] == d) for d in DIRS}
     local = {d: sum(1 for s in built if s["dir"] == d) for d in DIRS}
     lines += [
@@ -808,14 +812,17 @@ def host_packages():
             continue
         if len(f) < 4:
             report("error", rel, n, "a line is <source> <package> <version> <hosts> [when=<VAR>] [by=<step>] "
-                   "[src=<source package>]")
+                   "[src=<source package>] [mod=<module>]")
             continue
         src, pkg, ver, hosts = f[:4]
         problems_before = len(problems)
-        if src not in ("crowdsec", "debian", "backports"):
+        if src not in ("crowdsec", "debian", "backports", "go"):
             report("error", rel, n, "no source is called '%s'" % src)
         m = re.fullmatch(r"(>=|=)(.+)", ver)
-        if not m or not DEB_VERSION.fullmatch(m.group(2)):
+        if src == "go" and not (m and m.group(1) == "=" and GO_VERSION.fullmatch(m.group(2))):
+            report("error", rel, n, "'%s' is not =v<major>.<minor>.<patch>, the exact version of a Go module" % ver)
+            m = None
+        elif src != "go" and (not m or not DEB_VERSION.fullmatch(m.group(2))):
             report("error", rel, n, "'%s' is neither =<version> nor >=<version>, as dpkg spells one" % ver)
         elif (src in FLOOR_SOURCES) != (m.group(1) == ">="):
             report("error", rel, n, "%s's packages take %s" % (
@@ -827,9 +834,16 @@ def host_packages():
         extra = {}
         for kv in f[4:]:
             k, _, v = kv.partition("=")
-            if k not in ("when", "by", "src") or not v:
-                report("error", rel, n, "'%s' is none of when=<VAR>, by=<step> and src=<source package>" % kv)
+            if k not in ("when", "by", "src", "mod") or not v:
+                report("error", rel, n, "'%s' is none of when=<VAR>, by=<step>, src=<source package> and "
+                       "mod=<module>" % kv)
             extra[k] = v
+        if src == "go" and not GO_MODULE.fullmatch(extra.get("mod", "")):
+            report("error", rel, n, "a command from Go names its module, mod=<module>, whose cmd/%s is built" % pkg)
+        elif src != "go" and "mod" in extra:
+            report("error", rel, n, "mod= is for go's lines alone")
+        if src == "go" and "by" in extra:
+            report("error", rel, n, "a command from Go is built at the packages step, so by= is not for it")
         if src == "backports" and not re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", extra.get("src", "")):
             report("error", rel, n, "a package from backports names its source package, src=<name>, which the "
                    "hosts' pin opens")
@@ -839,7 +853,8 @@ def host_packages():
             continue
         out.append({"line": n, "src": src, "pkg": pkg, "rel": m.group(1), "ver": m.group(2),
                     "hosts": DIRS if "all" in named else tuple(named),
-                    "when": extra.get("when"), "by": extra.get("by"), "source": extra.get("src")})
+                    "when": extra.get("when"), "by": extra.get("by"), "source": extra.get("src"),
+                    "module": extra.get("mod")})
     return out
 
 
@@ -913,7 +928,7 @@ def cmd_packages():
         if lack:
             report("error", rel, 1, "%s runs its stacks %s under Podman, and nothing installs %s there" % (
                 host, "rootless" if host in rootless else "as root", ", ".join(lack)))
-    sources = {e["src"] for e in entries if e["src"] not in FLOOR_SOURCES}
+    sources = {e["src"] for e in entries if e["src"] not in FLOOR_SOURCES and e["src"] != "go"}
     for src in sorted(sources | set(KEY_FINGERPRINTS)):
         path = APT_KEYS / ("%s.asc" % src)
         where = path.relative_to(ROOT).as_posix()
