@@ -175,8 +175,9 @@ controllers cgroup v1 has not claimed, often none, so:
   says so as it starts. A one-off `stack.sh run` of a service with one still
   passes it to Podman, which no setting overrides, and fails there: a test's
   own override with `pids_limit: 0` lets it start.
-- **Memory limits fail.** A service with one, the standby's AdGuard, does not
-  start.
+- **Memory limits are off** in every unit. The standby's AdGuard is the one
+  unit that sets one. The box's set-up adds `--memory=0` after the unit's
+  own, and says so as it starts.
 - The host step's `net.core.rmem_max` and `net.core.wmem_max` belong to the
   machine and are refused. Without a WireGuard module, wg-easy's tunnel does
   not come up. The host step names each and goes on.

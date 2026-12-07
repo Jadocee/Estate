@@ -20,6 +20,9 @@
 #   - the PID limits each service sets, switched off where the box's cgroups
 #     lack the pids controller and say so, since Podman cannot apply them
 #     there. A cgroup2 machine gives the controller, and nothing is changed.
+#   - the memory limits each unit sets, the standby's AdGuard's, lifted by a
+#     later --memory=0 where the box's cgroups lack the memory controller,
+#     since crun refuses to start a container it cannot limit there.
 #   - /dev/net/tun open to every account, as udev leaves it on a host, since a
 #     rootless account's network, pasta, opens it. The box's /dev is its own,
 #     so the machine's device keeps its mode.
@@ -69,6 +72,16 @@ else
   printf '[containers]\npids_limit = 0\n' >"${pids[0]}"
   printf '[Container]\nPidsLimit=0\n' | tee "${pids[1]}" >"${pids[2]}"
   echo "This machine's cgroups give the box no pids controller: every service's PID limit is off here."
+fi
+
+memory=(/etc/containers/systemd/container.d/91-estate-sandbox-memory.conf
+  /etc/containers/systemd/users/container.d/91-estate-sandbox-memory.conf)
+if grep -qw memory /sys/fs/cgroup/cgroup.controllers; then
+  rm -f "${memory[@]}"
+else
+  mkdir -p "${memory[0]%/*}" "${memory[1]%/*}"
+  printf '[Container]\nPodmanArgs=--memory=0 --memory-swap=0\n' | tee "${memory[0]}" >"${memory[1]}"
+  echo "This machine's cgroups give the box no memory controller: every unit's memory limit is off here."
 fi
 
 [[ -c /dev/net/tun ]] && chmod 0666 /dev/net/tun
