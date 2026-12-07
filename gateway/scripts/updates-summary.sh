@@ -392,9 +392,10 @@ if [[ -n "${renovate_host}" && -n "${renovate_hostkey}" && -n "${renovate_key}" 
   ( umask 077; printf '%s' "${renovate_key}" | base64 -d >"${work}/renovate.key" ) 2>/dev/null || true
   printf '%s %s\n' "${renovate_host}" "${renovate_hostkey}" >"${work}/renovate.known_hosts"
   # -F /dev/null: no ssh_config of root's or the system's decides any of it.
+  # The host signs with the one key trusted, post-quantum where it is.
   timeout 60 ssh -F /dev/null -n -T -i "${work}/renovate.key" -o IdentitiesOnly=yes -o BatchMode=yes \
     -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${work}/renovate.known_hosts" \
-    -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o ClearAllForwardings=yes \
+    -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms="${renovate_hostkey%% *}" -o ClearAllForwardings=yes \
     -o ForwardAgent=no -o ForwardX11=no -o PermitLocalCommand=no -o ControlPath=none -o LogLevel=ERROR \
     "renovate-status@${renovate_host}" 2>"${work}/renovate.err" </dev/null |
     head -c 65536 >"${work}/renovate.json" && rc="${PIPESTATUS[0]}" || rc="${PIPESTATUS[0]}"

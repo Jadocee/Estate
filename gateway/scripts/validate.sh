@@ -162,8 +162,8 @@ if [[ -n "${RENOVATE_STATUS_KEY:-}" ]] && ! renovate_public="$(scripts/renovate-
   renovate_public=""
 fi
 if [[ -n "${RENOVATE_HOST_KEY:-}" ]] &&
-   [[ ! "${RENOVATE_HOST_KEY}" =~ ^ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48}(\ [^[:space:]]+)?$ ]]; then
-  bad "RENOVATE_HOST_KEY is not one Ed25519 host key, as the Renovate VM's /etc/ssh/ssh_host_ed25519_key.pub begins: ssh-ed25519 AAAA..."
+   [[ ! "${RENOVATE_HOST_KEY}" =~ ^(ssh-mldsa44-ed25519\ AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA[A-Za-z0-9+/]{1792}|ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48})(\ [^[:space:]]+)?$ ]]; then
+  bad "RENOVATE_HOST_KEY is not one host key of ML-DSA-44 with Ed25519, or of Ed25519, as the Renovate VM's /etc/ssh/ssh_host_mldsa44_ed25519_key.pub begins: ssh-mldsa44-ed25519 AAAA..."
 fi
 if [[ -z "${VM_RENOVATE_HOST:-}" ]]; then
   [[ -z "${RENOVATE_HOST_KEY:-}${RENOVATE_STATUS_KEY:-}" ]] ||

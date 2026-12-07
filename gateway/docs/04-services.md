@@ -388,9 +388,9 @@ rest of the group, reads them from the VM over SSH:
 
 | Part | Where | What it holds |
 |---|---|---|
-| `RENOVATE_STATUS_KEY` | this `.env`, made by `make renovate-key` | an Ed25519 key, the base64 of its OpenSSH file. The backup carries it encrypted with `.env` |
+| `RENOVATE_STATUS_KEY` | this `.env`, made by `make renovate-key` | an ML-DSA-44 key joined to Ed25519, post-quantum, or an Ed25519 key made before OpenSSH here had that, the base64 of its OpenSSH file. The backup carries it encrypted with `.env` |
 | `GATEWAY_STATUS_KEY` | the VM's `.env`, from `make renovate-key SHOW=1` | its public half, which the VM's host step gives the account `renovate-status` with `restrict` and the command `scripts/status.sh`: no terminal, forwarding or agent. Whatever is asked, that script runs |
-| `RENOVATE_HOST_KEY` | this `.env` | the VM's `/etc/ssh/ssh_host_ed25519_key.pub`, its first two words: the only host key ssh trusts there, from a file of the run's own |
+| `RENOVATE_HOST_KEY` | this `.env` | the VM's `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, post-quantum, or its `ssh_host_ed25519_key.pub`, the first two words: the only host key ssh trusts there and asks for, from a file of the run's own |
 | `scripts/status.sh` | the VM | prints one JSON document, which holds no secret: the run's state and times from systemd, its next run and the proposals `status.sh --refresh` kept |
 | `renovate-status.timer` | the VM | `status.sh --refresh`, as root, every six hours and after each run: the open pull requests on Renovate's branches into `dev`, and the unticked approvals on its dashboard issue, asked of GitHub with `RENOVATE_TOKEN` in a header, as Renovate asks |
 
@@ -414,7 +414,9 @@ To turn it on:
 
 Rebuilt, the VM has a new host key, and the tiles say so until
 `RENOVATE_HOST_KEY` is the new one. A new key here, `make renovate-key RENEW=1`,
-needs its public half on the VM again.
+needs its public half on the VM again. A link set up with Ed25519 keys keeps
+working: `make renovate-key RENEW=1` and the VM's post-quantum host key in
+`RENOVATE_HOST_KEY` move it to ML-DSA-44.
 
 ## Each VM against its checkout
 

@@ -100,12 +100,12 @@ $EDITOR .env
 Fill in the addresses, the paths, `COMPOSE_PROFILES` and
 `SEARXNG_CONTACT_URL`, and, if you want a copy off the VM, the backup
 section (docs/01-proxmox.md, section 4). Put your public key in
-`ADMIN_SSH_KEYS` as your `.pub` file holds it, Ed25519, ECDSA or RSA of
-3072 bits or more: the `host` step adds it to your `authorized_keys`, then
-holds SSH to the estate's policy, keys alone among it (the gateway's
-docs/03-security.md, SSH on every host). Without a key there, password
-logins stay on and `make smoke` fails. Leave the two
-secrets empty: the `env` step generates each one.
+`ADMIN_SSH_KEYS` as your `.pub` file holds it, ML-DSA-44 with Ed25519,
+Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step adds it to your
+`authorized_keys`, then holds SSH to the estate's policy, keys alone among
+it (the gateway's docs/03-security.md, SSH on every host). Without a key
+there, password logins stay on and `make smoke` fails. Leave the two secrets
+empty: the `env` step generates each one.
 
 ```bash
 make setup

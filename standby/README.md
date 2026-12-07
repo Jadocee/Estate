@@ -170,12 +170,12 @@ Leave the advertised DNS server alone until the end.
    which pages when this host goes quiet (the gateway's docs/07-standby.md
    §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`. Or
    put a read-write key of the project in `HEALTHCHECKS_API_KEY`, and the
-   `heartbeat` step makes the check and stores its URL itself. Put
-   your SSH public key in `ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072
-   bits or more: the `host` step adds it to your `authorized_keys`, then
-   holds SSH to the estate's policy, keys alone among it (the gateway's
-   docs/03-security.md, SSH on every host). Without a key there, password
-   logins stay on and `make smoke` fails.
+   `heartbeat` step makes the check and stores its URL itself. Put your SSH
+   public key in `ADMIN_SSH_KEYS`, ML-DSA-44 with Ed25519, Ed25519, ECDSA or
+   RSA of 3072 bits or more: the `host` step adds it to your
+   `authorized_keys`, then holds SSH to the estate's policy, keys alone
+   among it (the gateway's docs/03-security.md, SSH on every host). Without
+   a key there, password logins stay on and `make smoke` fails.
 5. **Check the packages.** The first run's packages step installed Podman
    and its parts from Debian's archive, at or above the floors
    `../tools/host-packages.txt` gives them, with keepalived, dig, arping and

@@ -45,12 +45,12 @@ root, and every later command as you could not read it.
 The first run stops after `env`, because the values only you know (domain,
 addresses, Cloudflare token, WireGuard host, the security contact) cannot be
 generated. Fill them in and resume, with your SSH public key in
-`ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step
-adds it to your `authorized_keys`, then holds SSH to the estate's policy, keys
-alone among it. Left empty, on a terminal, it asks you to paste one. Without a
-key there, password logins stay on and `make smoke` fails. Your SSH client
-must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the post-quantum key
-exchange the policy alone offers
+`ADMIN_SSH_KEYS`, ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or
+more: the `host` step adds it to your `authorized_keys`, then holds SSH to the
+estate's policy, keys alone among it. Left empty, on a terminal, it asks you to
+paste one. Without a key there, password logins stay on and `make smoke` fails.
+Your SSH client must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the
+post-quantum key exchange the policy alone offers
 ([03-security.md](03-security.md#ssh-on-every-host)).
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer

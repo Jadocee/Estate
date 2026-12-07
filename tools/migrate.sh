@@ -79,13 +79,13 @@ env_value() {
 }
 
 # The host step holds SSH to keys alone only once a key the estate's policy
-# takes is in place (tools/host-baseline.sh): Ed25519, ECDSA or RSA of 3072
-# bits or more, and not behind a forced command, which runs that alone. The
-# smoke test fails until then, so a host with none would move and then fail
-# its last step.
+# takes is in place (tools/host-baseline.sh): ML-DSA-44, Ed25519, ECDSA or
+# RSA of 3072 bits or more, and not behind a forced command, which runs that
+# alone. The smoke test fails until then, so a host with none would move and
+# then fail its last step.
 key_in_place() {
   local file="${HOME}/.ssh/authorized_keys" line key prefix out
-  local re='(^|[[:blank:]])((ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:blank:]]+AAAA[0-9A-Za-z+/]+=*)([[:blank:]]|$)'
+  local re='(^|[[:blank:]])((ssh-ed25519|ssh-mldsa44-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:blank:]]+AAAA[0-9A-Za-z+/]+=*)([[:blank:]]|$)'
   [[ -f "${file}" && ! -L "${file}" ]] || return 1
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ "${line}" =~ ^[[:space:]]*(#|$) ]] && continue
@@ -95,7 +95,7 @@ key_in_place() {
     [[ "${prefix,,}" == *command=* ]] && continue
     out="$(ssh-keygen -l -f /dev/stdin <<<"${key}" 2>/dev/null)" || continue
     case "${out##*(}" in
-      "ED25519)" | "ED25519-SK)" | "ECDSA)" | "ECDSA-SK)") return 0 ;;
+      "ED25519)" | "ED25519-SK)" | "ECDSA)" | "ECDSA-SK)" | "MLDSA44-ED25519)") return 0 ;;
       "RSA)") [[ "${out%% *}" =~ ^[0-9]+$ ]] && (( ${out%% *} >= 3072 )) && return 0 ;;
     esac
   done <"${file}"
@@ -106,7 +106,7 @@ if [[ -z "${keys//[[:space:]|]/}" ]] && ! key_in_place; then
   edit="${ENV_NEW}"
   [[ -f "${edit}" ]] || edit="${ENV_OLD}"
   die "ADMIN_SSH_KEYS is empty, and ${HOME}/.ssh/authorized_keys holds no key SSH's policy takes" \
-      "(Ed25519, ECDSA or RSA of 3072 bits or more): the host step would leave SSH as it is," \
+      "(ML-DSA-44, Ed25519, ECDSA or RSA of 3072 bits or more): the host step would leave SSH as it is," \
       "and the move would end on a failing smoke test. Put your public key in ADMIN_SSH_KEYS" \
       "in ${edit}, then run this again."
 fi

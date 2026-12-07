@@ -146,15 +146,16 @@ $EDITOR .env
 
 Fill in the addresses, `DOMAIN`, `CURRENCY`, the paths, `COMPOSE_PROFILES`,
 `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) and `ADMIN_SSH_KEYS`,
-your public key as your `.pub` file holds it, Ed25519, ECDSA or RSA of 3072
-bits or more, which the `host` step adds to your `authorized_keys` before it
-holds SSH to the estate's policy, keys alone among it (the gateway's
-docs/03-security.md, SSH on every host). Copy the gateway's
-`PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the `env` step to
-ask for it on the terminal, without echo. The `<APP>_SSO_CLIENT_ID` values
-ship filled and must stay as they are. Leave the other secrets empty: the
-`env` step generates each one, and derives each client's secret from
-`SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for now (section 5).
+your public key as your `.pub` file holds it, ML-DSA-44 with Ed25519,
+Ed25519, ECDSA or RSA of 3072 bits or more, which the `host` step adds to
+your `authorized_keys` before it holds SSH to the estate's policy, keys
+alone among it (the gateway's docs/03-security.md, SSH on every host). Copy
+the gateway's `PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the
+`env` step to ask for it on the terminal, without echo. The
+`<APP>_SSO_CLIENT_ID` values ship filled and must stay as they are. Leave
+the other secrets empty: the `env` step generates each one, and derives each
+client's secret from `SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for
+now (section 5).
 
 ```bash
 make setup

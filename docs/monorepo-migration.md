@@ -52,9 +52,9 @@ The move copies what a checkout holds that git does not:
 - **Back up** each host and copy the backup off: `make backup`, then
   `make backup-push` where `BACKUP_OFFBOX_REMOTE` is set.
 - **Put your public key in `ADMIN_SSH_KEYS`** in each old checkout's `.env`:
-  Ed25519, ECDSA or RSA of 3072 bits or more. The host step installs it, then
-  holds SSH to keys alone. Without such a key there or in the account's
-  `authorized_keys`, the move refuses to start.
+  ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or more. The host
+  step installs it, then holds SSH to keys alone. Without such a key there or in
+  the account's `authorized_keys`, the move refuses to start.
 - **Run `make validate` in the old checkout.** A host that fails it there
   will fail it here.
 - **Work from a wired machine on the LAN**, not over WireGuard. The Pi's steps

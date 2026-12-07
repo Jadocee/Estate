@@ -327,14 +327,14 @@ the standby's `make setup`.
 
 The baseline's SSH policy:
 
-- Keys alone: Ed25519 and ECDSA, in a file or on a FIDO key, and RSA from
-  3072 bits, read from `~/.ssh/authorized_keys` alone.
+- Keys alone: ML-DSA-44 with Ed25519, Ed25519 or ECDSA in a file or on a
+  FIDO key and RSA from 3072 bits, read from `~/.ssh/authorized_keys` alone.
 - Logins for the groups `sudo` and `ssh-users` alone. `renovate-status` is in
   the second.
 - Post-quantum key exchange alone: ML-KEM and sntrup761, each with X25519.
-- AES-GCM alone.
-- The Ed25519 host key, and an RSA one of 3072 bits or more where a host
-  already has it.
+- AES-GCM alone, and no compression.
+- The post-quantum host key, ML-DSA-44 with Ed25519, first, then Ed25519 and
+  an RSA one of 3072 bits or more where a host already has it.
 - Local forwarding alone. Three tries, 30 seconds to log in and each login's key
   in the journal.
 
@@ -355,6 +355,9 @@ works, and is put back otherwise or at a hang-up
 - AES-GCM is out of the Terrapin attack's reach (CVE-2023-48795) whatever the
   client. ChaCha20-Poly1305 needs strict key exchange at both ends, which
   OpenSSH added in 9.6.
+- Compression shares one dictionary across a session's channels, which
+  OpenSSH 10.6 shows leaks one channel's secrets to another. A LAN link gains
+  nothing from it.
 - RSA under 3072 bits falls short of NIST's 128-bit strength.
 - `AllowGroups` makes the group the grant, so a service account given a key
   by mistake logs in nowhere.
@@ -381,6 +384,48 @@ works, and is put back otherwise or at a hang-up
   standby's AdGuard need local forwarding.
 - Write the policy without the key check, or keep a changed one unconfirmed
   from an SSH session.
+
+### OpenSSH from Debian's backports, pinned to it alone (2026-12-07)
+
+Every host takes OpenSSH from trixie-backports, 10.6 or later, where trixie
+itself has 10.0. The `packages` step writes the suite as an apt source and
+pins `src:openssh` to it at 990 (`tools/host-packages.sh`), so OpenSSH's
+packages come from there and nothing else does. Its floors are the suite's
+newest build, which `python3 tools/estate.py floors` checks with the
+release's, and unattended-upgrades takes the suite's OpenSSH as it does the
+security suite.
+
+**Why.**
+
+- 10.6 signs with ML-DSA-44 joined to Ed25519, so a host's identity and a
+  login key outlast a quantum computer as the key exchange already does.
+  10.0 refuses the algorithm by name.
+- 10.6 has fixes 10.0 lacks: compression's side channel between channels,
+  usernames that reach a shell through `ProxyCommand` and a pattern matcher
+  that no longer takes exponential time.
+- Debian's own OpenSSH maintainers upload the backport, built from the same
+  packaging as the release's, and the suite is signed by the archive's key.
+- The pin names one source package. The suite's `NotAutomatic` keeps
+  everything else in it out of apt's reach even so.
+
+**Weighed and set aside:**
+
+- trixie's 10.0 with the hardening it can take. It has no post-quantum
+  signature.
+- OpenSSH built from source, or Debian's unstable package. Neither has a
+  maintainer's security updates for trixie.
+- Every package from trixie-backports. The suite is outside the security
+  suite, so only what needs its newer build comes from it.
+
+**Do not:**
+
+- Pin more than OpenSSH to the suite, or raise the pin above 1000, which
+  would downgrade a package newer than the suite's.
+- Leave the policy naming the post-quantum host key under an older sshd. The
+  baseline leaves it out there, and `make smoke` fails until the `packages`
+  step has run.
+- Make ML-DSA-44 the only host key. Clients before OpenSSH 10.6 know Ed25519
+  alone.
 
 ### Resources checked every five minutes on every host (2026-11-06)
 
