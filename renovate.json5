@@ -35,6 +35,11 @@
     title: "Pins: what Renovate proposes, and what waits",
   },
 
+  // config:recommended skips every path under tests/, and with it the tests'
+  // Debian and the sandbox's Containerfile, which run the hosts' own pins.
+  // Only what is never committed is skipped here.
+  ignorePaths: ["**/node_modules/**"],
+
   // The stacks are included by each directory's compose.yaml, and named for
   // their concern, not compose*.yaml. Renovate's own image is
   // renovate/compose.yaml's, so it moves itself like any other pin.
@@ -129,6 +134,12 @@
       description: "Images built here are on no registry. Their upstream stages are pinned in their Dockerfiles.",
       matchDatasources: ["docker"],
       matchPackageNames: ["/^(gw|sb|media|apps|personal)-/"],
+      enabled: false,
+    },
+    {
+      description: "Not images: the sandbox's build contexts, which its Containerfile copies from by name (tests/sandbox.sh).",
+      matchFileNames: ["tests/sandbox/Containerfile"],
+      matchDepNames: ["tools", "gobin"],
       enabled: false,
     },
     {
