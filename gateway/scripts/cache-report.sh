@@ -119,7 +119,7 @@ echo
 echo "Cache on disk (limit ${SQUID_CACHE_MB} MB, largest cacheable object ${SQUID_MAX_OBJECT_MB} MB):"
 # The image is chiselled and carries no du, so the volume is measured from a
 # throwaway container instead: read-only, and with no network.
-if usage="$(pm run --rm --network none -v gw_squid_cache:/cache:ro docker.io/library/alpine:3.25 du -sh /cache 2>/dev/null)"; then
+if usage="$(pm run --rm --network none -v gw_squid_cache:/cache:ro "${HELPER_IMAGE}" du -sh /cache 2>/dev/null)"; then
   printf '  %s\n' "${usage}"
 else
   echo "  (could not read the cache volume)"

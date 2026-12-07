@@ -278,6 +278,29 @@ def inventory():
     return pulled, built
 
 
+# The images a script, a test, a workflow or a shared build runs by name,
+# outside every stack: the smoke tests' probes, the gateway's copier, the
+# tests' Debian, the image build's binfmt and the Go build's base. Renovate's
+# helper manager moves each (renovate.json5), which finds one only with its
+# digest beside it.
+HELPER_FILES = ("*/scripts/*.sh", "tests/*.sh", "tools/*.sh", "tools/*/Containerfile", ".github/workflows/*.yml")
+HELPER_REF = re.compile(r"(?<![\w./-])((?:[a-z0-9-]+\.)+[a-z]{2,}/[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*"
+                        r"(?:@sha256:[0-9a-f]+)?)")
+# A message's example of a tag's shape, not a pin.
+PLACEHOLDER = re.compile(r"v?X\.Y\.Z")
+
+
+def helpers():
+    """Each helper image's reference, with its file and line."""
+    out = []
+    for f in sorted({p for pattern in HELPER_FILES for p in tracked(pattern)}):
+        for n, line in enumerate((ROOT / f).read_text(encoding="utf-8").split("\n"), 1):
+            for m in HELPER_REF.finditer(line):
+                if not PLACEHOLDER.fullmatch(split_ref(m.group(1))[1]):
+                    out.append((m.group(1), f, n))
+    return out
+
+
 def pins():
     """Every pinned image name, with each tag it is pinned at and where."""
     pulled, built = inventory()
@@ -289,6 +312,9 @@ def pins():
         for ref, f, n in s["bases"]:
             name, tag, _ = split_ref(ref)
             out.setdefault(name, set()).add((tag, "%s:%d" % (f, n)))
+    for ref, f, n in helpers():
+        name, tag, _ = split_ref(ref)
+        out.setdefault(name, set()).add((tag, "%s:%d" % (f, n)))
     return out
 
 
@@ -737,6 +763,7 @@ def cmd_digests():
     pulled, built = inventory()
     refs = [(s["image"], s["file"], s["image_line"]) for s in pulled]
     refs += [b for s in built for b in s["bases"]]
+    refs += helpers()
     seen = set()
     for ref, f, n in refs:
         if (f, n) in seen:

@@ -54,8 +54,9 @@ holds for all of them.
 
 - `docs/facts.md` and the image scan's list, `renovate/estate-images.txt`,
   current, and every image reference on a page of current state at its pin
-- every pulled image pinned by digest, and the tags of images built here at
-  their upstream release
+- every pulled image pinned by digest, the helper images that scripts, tests
+  and workflows run among them, and the tags of images built here at their
+  upstream release
 - every relative link, and the typography of pages, comments and messages
 - the copies kept in several directories, and the diagrams
 - the host packages' list and keys, and every timer's zone
