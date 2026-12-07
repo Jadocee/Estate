@@ -68,7 +68,7 @@ so it is never stale.
 | personal | nametag-db | `docker.io/library/postgres` | `18.7-alpine` | `sha256:0115267ab5a5` | circle | personal/stacks/circle.yaml:117 |
 | personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:115 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:15 |
-| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.16.1` | `sha256:78168e37a90a` | job | renovate/compose.yaml:16 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.17.1` | `sha256:036709d766e6` | job | renovate/compose.yaml:16 |
 | renovate | trivy | `docker.io/aquasec/trivy` | `0.77.0` | `sha256:6c905f47039c` | scan | renovate/compose.yaml:66 |
 
 ## Images built here

@@ -71,20 +71,18 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.16.1 (2026-12-06)
+### Renovate at its pin, 45.17.1 (2026-12-07)
 
-Its 31 commits since 45.14.1 were read. One reaches a manager this
-configuration uses: a regex manager now pins no digest its match cannot
-write back, and the three here look up a Go module, a Debian package and a
-PyPI package, which `docker:pinDigests` never pins. Another keeps a pull
-request's configuration and controls when a body too long for GitHub is
-cut. The files cited here are byte for byte 45.14.1's. Under Podman 4.9.3,
-with `compose.yaml`'s hardening, its image took 1.30 GB, and it validated
-`renovate.json5` strictly, as a global and as a repository configuration.
-Its lookup of this tree said "No config migration necessary" and exited 0
-after 51 seconds, at most 563 MiB and 14 processes. It read 86 pins and
-proposed 5 moves, each a Postgres 19 major the estate holds back. Lookups
-since 2026-11-19 peaked between 563 and 732 MiB, the lowest under Podman.
+Its 8 commits since 45.16.1 were read: a newer base image, two library
+patches and documentation, none in a file this configuration reaches. The
+files cited here are byte for byte 45.16.1's. It was taken before the three
+days the estate waits for a release. Under Podman 4.9.3 its image took 1.3
+GB, and it validated `renovate.json5` strictly, as a global and as a
+repository configuration. Its lookup of this tree said "No config migration
+necessary" and exited 0 after 59 seconds, at most 585 MiB and 13 processes,
+sampled each second. It read 101 dependencies, looked up 89 and returned no
+branch: its one proposed move is the gateway's Postgres 19 major, which the
+estate holds back. Lookups since 2026-11-19 peaked between 563 and 732 MiB.
 
 Not run: on this VM. Against GitHub.
 
