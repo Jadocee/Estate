@@ -289,7 +289,8 @@ merge it, which needs no approval (read from the rulesets, not tried). No host
 takes `dev` but at a person's `git pull`, which is what holds. The settings are
 GitHub's, not a file here. ../docs/estate-audit-2026-12-06.md, finding 5, weighs
 naming CI's jobs as checks `main` requires and running Renovate as an account of
-its own.
+its own. ../docs/operator-checklist.md, On GitHub, gives the steps for the
+first.
 
 ### 53. The check of the sources `wg0` takes has run on stand-ins alone
 

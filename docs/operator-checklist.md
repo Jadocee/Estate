@@ -40,9 +40,16 @@ re-adoption.
 
 - Set the repository variable `ESTATE_DOMAIN`. The Images workflow builds
   Homarr's and BentoPDF's images with it.
-- Name CI's jobs as checks that `main` requires. Today a pull request into
-  `main` can merge with CI failing, and an administrator's token passes the
-  branch rules ([estate audit](estate-audit-2026-12-06.md), finding 5).
+- Name CI's jobs as checks that `main` requires. Its ruleset, `protect-main`,
+  holds *Require status checks to pass* with no check named, so a pull request
+  into `main` can merge with CI failing. Add the checks such a pull request
+  reports, `ShellCheck and the estate's checks` and `validate` with each run of
+  `.github/workflows/ci.yml`'s matrix, each from GitHub Actions alone, so that
+  nothing else can report a pass by that name. The rule's
+  *Require branches to be up to date*, already on, then holds each release
+  after the first until `dev` has `main`'s last merge, which the pull request's
+  *Update branch* adds. An administrator's token still passes the rules
+  ([estate audit](estate-audit-2026-12-06.md), finding 5).
 - Archive the four repositories the estate came from, once every host has
   moved ([monorepo-migration.md](monorepo-migration.md)).
 - File the upstream requests in [upstream.md](upstream.md). Each one, once
