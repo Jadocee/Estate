@@ -756,13 +756,23 @@ with the fixture's `.env` and Authentik's own blueprints alone:
 
 ## Traefik and the routes
 
-### Traefik v3.8.0 (2026-11-27)
+### Traefik v3.8.1 (2026-12-07)
 
-Beside v3.7.19, on the rendered configuration, it built the same 45 routers, 39
-services and 20 middlewares, each enabled. It loaded the plugin from its
-registry and answered every ban, AppSec refusal, forwarded header and path
-alike. SearXNG's router still wrote no access-log line. Every later run here
-used v3.8.0.
+Beside v3.8.0, on the rendered configuration with the test's own routes, it
+built the same 56 routers, 46 services and 26 middlewares, each enabled. It
+loaded the plugin from its registry and answered every ban, AppSec refusal,
+forwarded header, path and compression alike. SearXNG's router still wrote no
+access-log line. Its fix for TLS options shared across routers changes nothing
+here, where one set serves every router. Every later run here used v3.8.1.
+
+- Its one new log line warned that the failover behind AdGuard's theme held
+  each request body in memory with no limit. v3.8.0 did the same in silence.
+- With `maxRequestBodyBytes: 0`, under both, the theme answered a `GET` with
+  200, and a 10-byte `POST` and a chunked one of 1 MiB with 413. The warning
+  went.
+- `validate.sh` fails a failover that falls back on a status with no limit. The
+  template without the line failed it, and the message named the service.
+- Not run: HTTP/3, or the Pi.
 
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 

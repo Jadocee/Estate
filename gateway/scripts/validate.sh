@@ -5320,6 +5320,42 @@ else
   note "Traefik's middlewares were not read (see above): no plugin middleware's forwarded-header options were checked"
 fi
 
+# A failover service that falls back on a response's status holds each
+# request's body in memory to send it again, and by default with no limit
+# (pkg/server/service/loadbalancer/failover/failover.go at v3.8.1, which says
+# so in its log). Each such service names the most it holds.
+if [[ -s "${TRAEFIK_MODEL}" ]]; then
+  failover_body="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'FAILOVERPY'
+import json, sys
+
+for key, svc in sorted(json.load(open(sys.argv[1]))["http"]["services"].items()):
+    failover = svc.get("failover") if isinstance(svc.get("failover"), dict) else {}
+    errors = failover.get("errors") if isinstance(failover.get("errors"), dict) else {}
+    if not errors.get("status"):
+        continue
+    limit = errors.get("maxrequestbodybytes")
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        print("SVC %s %s %s" % (key, "unset" if limit is None else limit, svc.get("source")))
+print("CLEAN")
+FAILOVERPY
+)"
+  if [[ "${failover_body}" == CLEAN ]]; then
+    pass "every failover that falls back on a status caps the request body it holds"
+  elif [[ "${failover_body}" =~ ^(SVC [^$'\n']+$'\n')+CLEAN$ ]]; then
+    while read -r _ name limit source; do
+      [[ -n "${name}" ]] || continue
+      bad "service ${name} (${source}) falls back on a status with maxRequestBodyBytes ${limit}: Traefik holds"
+      printf '      each request body in memory, all of it, so set errors.maxRequestBodyBytes to the\n'
+      printf '      most the route needs, 0 where it takes no body\n'
+    done <<<"${failover_body%CLEAN}"
+  else
+    bad "the failover services' body check itself failed:"
+    printf '%s\n' "${failover_body}" | sed 's/^/      /'
+  fi
+else
+  note "Traefik's services were not read (see above): no failover's request body limit was checked"
+fi
+
 # ---------------------------------------------------------------------------
 # Invariant 2: every router carries exactly one chain. A router with no
 # middlewares is an unprotected route, whatever it points at, and one on a bare
