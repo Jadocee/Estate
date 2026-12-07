@@ -59,7 +59,7 @@ linux/arm64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f2
 linux/arm64 docker.io/crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4 gateway/crowdsec
 linux/arm64 docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb gateway/cloudflare-ddns
 linux/arm64 docker.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e gateway/homepage
-linux/arm64 docker.io/klutchell/unbound:1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4 gateway/unbound, standby/unbound
+linux/arm64 docker.io/klutchell/unbound:1.26.2@sha256:8443262fa41fd22c18c6d98c25b350076fec05eb57bd1583f0f3bb7098419e47 gateway/unbound, standby/unbound
 linux/arm64 docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc gateway/config-render
 linux/arm64 docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 gateway/adguard-theme, gateway/security-txt
 linux/arm64 docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 gateway/authentik-postgres

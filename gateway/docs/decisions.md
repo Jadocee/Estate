@@ -3962,7 +3962,7 @@ route.
 ### The CrowdSec plugin is `maxlerebourg`'s (2026-10-03)
 
 Traefik's CrowdSec plugin is
-`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.2.
+`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.3.
 
 **Why.** It is upstream's own module. A similar path once pinned here,
 `maxlanternier/...`, does not exist: it is 404 on the Go module proxy and absent
@@ -3973,7 +3973,10 @@ replaced within one poll by one of another type, a captcha raised to a ban say,
 was dropped, leaving the address unbanned for the new decision's whole term
 (#406). A decision of an unknown type let the address through (#403). Under
 Yaegi, the stream poll could wait up to twenty minutes behind the metrics ticker
-(#399). The latest run is in docs/records.md, under CrowdSec v1.8.2.
+(#399). v1.8.3 fixes two more, latent here too: a client's own
+`X-Crowdsec-Appsec-*` headers reached AppSec beside the plugin's (#456), and an
+`allow` decision refused its address. The latest run is in docs/records.md,
+under The CrowdSec plugin v1.8.3.
 
 **What a naive change would break.** "Correcting" the spelling back stops
 Traefik at start (§8, `failed to create plugin builder`). Pinning a fork that
