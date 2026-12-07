@@ -190,11 +190,8 @@ services:
       GHOSTFOLIO_OIDC_CLIENT_SECRET: ${GHOSTFOLIO_OIDC_CLIENT_SECRET:?GHOSTFOLIO_OIDC_CLIENT_SECRET must be set in .env}
       WALLOS_OIDC_CLIENT_SECRET: ${WALLOS_OIDC_CLIENT_SECRET:?WALLOS_OIDC_CLIENT_SECRET must be set in .env}
       LINKDING_OIDC_CLIENT_SECRET: ${LINKDING_OIDC_CLIENT_SECRET:?LINKDING_OIDC_CLIENT_SECRET must be set in .env}
-      # Nametag's and openGym's alone may be empty: each client applies only
-      # while its secret is set (access.yaml), so an .env from before them
-      # starts as it did.
-      NAMETAG_OIDC_CLIENT_SECRET: ${NAMETAG_OIDC_CLIENT_SECRET:-}
-      OPENGYM_OIDC_CLIENT_SECRET: ${OPENGYM_OIDC_CLIENT_SECRET:-}
+      NAMETAG_OIDC_CLIENT_SECRET: ${NAMETAG_OIDC_CLIENT_SECRET:?NAMETAG_OIDC_CLIENT_SECRET must be set in .env}
+      OPENGYM_OIDC_CLIENT_SECRET: ${OPENGYM_OIDC_CLIENT_SECRET:?OPENGYM_OIDC_CLIENT_SECRET must be set in .env}
       # Sign in with Google, Apple and GitHub, each applied only while all of
       # its values are set (sources.yaml), so these may all be empty.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

@@ -133,8 +133,6 @@ def read(host, work):
         if not isinstance(pins, list):
             raise ValueError
     except (ValueError, KeyError, TypeError):
-        if out and not out.startswith("{"):
-            return None, "no --json option", "its check-tags.sh printed text: it predates --json"
         err = (text(".err").splitlines() or ["exit status " + (rc or "unknown")])[-1]
         return None, "check failed", "check-tags.sh failed: " + err[:200]
     if doc.get("min_age_days") != min_age:

@@ -576,8 +576,7 @@ def declared():
     first = lambda model: next(e for e in enrol if e["model"] == model)
     flow, invitation = first("authentik_flows.flow"), first("authentik_stages_invitation.invitationstage")
     write = first("authentik_stages_user_write.userwritestage")
-    # A binding the file removes, as one from before the invitation moved,
-    # is no stage of the flow.
+    # A binding the file removes is no stage of the flow.
     bound = [e for e in enrol if e["model"] == "authentik_flows.flowstagebinding" and e["state"] != "absent"]
     stages = sorted((e["identifiers"]["order"], label(e["identifiers"]["stage"], by_id)) for e in bound)
     # Policies on the flow or one of its stages, which decide whether it runs:

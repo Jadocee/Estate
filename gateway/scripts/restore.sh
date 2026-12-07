@@ -151,9 +151,8 @@ else
 fi
 
 # A volume name is a path component below and a volume or bind source to
-# Podman, so only one backup.sh writes is taken, or gw_authentik_db, which
-# backups before 2026-08-30 listed. Read from backup.sh's own list, not
-# restated. A pattern alone passed gw_authentik_db_prerestore, so a forged
+# Podman, so only one backup.sh writes is taken. Read from backup.sh's own
+# list, not restated. A pattern alone passed gw_authentik_db_prerestore, so a forged
 # MANIFEST could overwrite the copy a restore keeps as its way back (shown with
 # one). '/etc' would have bound the host's /etc and emptied it.
 mapfile -t BACKED_UP < <(sed -n '/^VOLUMES=(/,/^)/s/^[[:space:]]*\(gw_[a-z0-9_]*\)[[:space:]]*$/\1/p' \
@@ -161,7 +160,7 @@ mapfile -t BACKED_UP < <(sed -n '/^VOLUMES=(/,/^)/s/^[[:space:]]*\(gw_[a-z0-9_]*
 [[ ${#BACKED_UP[@]} -gt 0 ]] || err "cannot read the volume list from scripts/backup.sh, so no volume is taken"
 known_volume() {
   local v
-  for v in "${BACKED_UP[@]}" gw_authentik_db; do [[ "$1" == "${v}" ]] && return 0; done
+  for v in "${BACKED_UP[@]}"; do [[ "$1" == "${v}" ]] && return 0; done
   return 1
 }
 
@@ -198,12 +197,6 @@ for vol in "${VOLUMES[@]}"; do
     ok "${vol}: ${entries}+ entries"
   fi
 
-  # An older backup listed the Postgres data directory. Its archive is torn by
-  # construction, so it is checked as a file and never restored: the dump is.
-  if [[ "${vol}" == gw_authentik_db ]]; then
-    note "${vol}: never restored from an archive. The dump below replaces it"
-    continue
-  fi
   RESTORE_VOLUMES+=("${vol}")
 
   # backup.sh excludes each live SQLite database from its archive and snapshots
@@ -237,8 +230,7 @@ done
 step "Checking the CrowdSec database snapshot"
 manifest_db="$(manifest crowdsec_db)"
 if [[ -z "${manifest_db}" ]]; then
-  err "MANIFEST has no crowdsec_db line: this backup predates the snapshot and"
-  printf '      its gw_crowdsec_data archive contains an unverifiable hot copy\n'
+  err "MANIFEST has no crowdsec_db line, which backup.sh always writes: the backup is damaged"
 elif [[ "${manifest_db}" == absent* ]]; then
   ok "no CrowdSec database existed when this backup was taken"
 elif [[ ! -f "${FROM}/crowdsec.db" ]]; then
@@ -294,7 +286,7 @@ fi
 step "Checking the wg-easy database snapshot"
 manifest_wg="$(manifest wg_easy_db)"
 if [[ -z "${manifest_wg}" ]]; then
-  ok "no wg_easy_db line: this backup predates wg-easy 15, whose state was a JSON file in the archive"
+  err "MANIFEST has no wg_easy_db line, which backup.sh always writes: the backup is damaged"
 elif [[ "${manifest_wg}" == absent* ]]; then
   ok "no wg-easy database existed when this backup was taken"
 elif [[ ! -f "${FROM}/wg-easy.db" ]]; then
@@ -339,8 +331,7 @@ else
 fi
 
 # .env's half cannot be opened here, the age key is not on the Pi, so what can
-# be proved is that env.age is the file backup.sh wrote. A backup taken before it
-# was checksummed says so rather than passing in silence.
+# be proved is that env.age is the file backup.sh wrote.
 step "Checking the .env half of the backup"
 manifest_env="$(manifest env)"
 if [[ "${manifest_env}" == encrypted* ]]; then
@@ -349,7 +340,7 @@ if [[ "${manifest_env}" == encrypted* ]]; then
   elif grep -q '  \./env\.age$' "${FROM}/SHA256SUMS"; then
     ok "env.age, ${manifest_env}, matches SHA256SUMS"
   else
-    note "env.age is outside SHA256SUMS: this backup predates its checksum, so damage to it goes unseen"
+    err "env.age is outside SHA256SUMS, where backup.sh puts it: the backup is damaged"
   fi
 else
   note ".env is not in this backup (${manifest_env:-no env line}). Keep it somewhere deliberately"

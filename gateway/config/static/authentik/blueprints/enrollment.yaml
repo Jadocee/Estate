@@ -24,8 +24,7 @@
 # as the flow starts, taken as the last step before the account is written,
 # and the second factor follows. Checked first and taken last, because a
 # provider's round trip leaves this flow and starts it again: taken at the
-# start, as it was before 2026-12-02, it would be gone by the time the
-# provider sent the person back.
+# start, it would be gone by the time the provider sent the person back.
 version: 1
 metadata:
   name: Gateway - Household enrollment
@@ -267,10 +266,10 @@ entries:
   # attributes, and neither it nor any group above it is personal,
   # gateway-admins, jellyfin-admins or a superuser group, whoever set the
   # mark. An invitation with no household_groups in its fixed data, as one
-  # made in Authentik's own pages has, gives jellyfin-users, as every link
-  # did before 2026-12-03. make invite runs this same policy on each link it
-  # makes. Never cached: Authentik caches no policy for someone not signed in
-  # (policies/types.py at 2026.11.0), and nobody here is.
+  # made in Authentik's own pages has, gives jellyfin-users. make invite runs
+  # this same policy on each link it makes. Never cached: Authentik caches no
+  # policy for someone not signed in (policies/types.py at 2026.11.0), and
+  # nobody here is.
   - model: authentik_policies_expression.expressionpolicy
     id: invited
     identifiers:
@@ -350,17 +349,6 @@ entries:
     identifiers:
       name: household-enrollment-login
 
-  # The invitation's binding from before 2026-12-02, first in the flow, which
-  # an apply removes from a gateway that has it, and only while there is one:
-  # for an absent entry that finds nothing, Authentik builds an unsaved
-  # binding to delete, whose own key is set as it is built, and the delete
-  # fails the whole apply (blueprints/v1/importer.py at 2026.11.0, observed in
-  # the sandbox).
-  - model: authentik_flows.flowstagebinding
-    state: absent
-    conditions:
-      - !Find [authentik_flows.flowstagebinding, [target, !KeyOf flow], [stage, !KeyOf invitation], [order, 10]]
-    identifiers: {target: !KeyOf flow, stage: !KeyOf invitation, order: 10}
   - model: authentik_flows.flowstagebinding
     id: prompt-binding
     identifiers: {target: !KeyOf flow, stage: !KeyOf prompt, order: 20}

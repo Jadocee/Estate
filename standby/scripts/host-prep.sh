@@ -26,13 +26,7 @@ reboot_needed=()
 # --- Podman, and where it came from -------------------------------------------
 # Debian's, from the host's own archive at the floors ../tools/host-packages.txt
 # gives, which setup's packages step installs. A podman no package owns, a
-# static build or a hand install, is refused, and so is Docker beside it,
-# whose rules would filter the containers' traffic beside Podman's.
-if command -v dockerd >/dev/null; then
-  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its volumes" >&2
-  echo "to Podman and removes it (../docs/podman.md)." >&2
-  exit 1
-fi
+# static build or a hand install, is refused.
 if ! command -v podman >/dev/null; then
   echo "Podman is not installed. setup.sh's first step installs it from the host's archive:" >&2
   echo "  ./scripts/setup.sh --only packages" >&2
@@ -252,10 +246,10 @@ for vol in "${VOLUMES[@]}"; do
 done
 
 # AdGuard checks its work directory at every start and warns unless it is 0700
-# (v1.0.1 internal/permcheck), but never tightens it on a fresh install.
-# compose.yaml mounts the volume with nocopy so that this survives the first
-# start. On a volume made before that, this is the repair. The gateway's
-# host-prep.sh does the same for gw_adguard_work.
+# (v1.0.1 internal/permcheck), but never tightens it on a fresh install, so
+# this does. compose.yaml mounts the volume with nocopy so that it survives
+# the first start. The gateway's host-prep.sh does the same for
+# gw_adguard_work.
 chmod 0700 "$(volume_path sb_adguard_work)"
 
 # --- the operating system ----------------------------------------------------

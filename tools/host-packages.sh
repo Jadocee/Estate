@@ -38,10 +38,10 @@
 #   in the lists apt already holds, so a run with nothing to move stays off
 #   the network.
 #
-# Refused: a host that still runs Docker's engine, which would filter and
-# forward its containers' traffic beside Podman's, until tools/from-docker.sh
-# retires it and runs this step itself, and a pinned package that is newer
-# than its pin, which wants the pin moved, not a downgrade nobody chose.
+# Refused: a host with Docker's engine, which would filter and forward its
+# containers' traffic beside Podman's, as the estate installs on a clean
+# Debian alone, and a pinned package that is newer than its pin, which wants
+# the pin moved, not a downgrade nobody chose.
 #
 # --check prints OK, FAIL and note lines, as the smoke tests do, and needs no
 # root. As root, as smoke runs it, it also asks podman info, as the stacks
@@ -210,8 +210,7 @@ other_sources() {
   return 0
 }
 
-# Docker's engine, from its own repository or Debian's, which a host keeps
-# until tools/from-docker.sh moves its data to Podman and removes it.
+# Docker's engine, from its own repository or Debian's.
 docker_left() {
   local pkg st
   for pkg in docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
@@ -349,7 +348,7 @@ if [[ "${mode}" == --check ]]; then
 
   left="$(docker_left | paste -sd ' ')"
   [[ -z "${left}" ]] ||
-    bad "Docker's engine is still installed (${left}): sudo tools/from-docker.sh ${dir} moves its data to Podman and removes it"
+    bad "Docker's engine is installed (${left}): the estate runs on Podman alone, on a clean Debian"
 
   floors=0
   for e in "${entries[@]}"; do
@@ -390,13 +389,11 @@ export DEBIAN_FRONTEND=noninteractive
 APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 # Podman is never installed beside Docker: the host would have two engines,
-# each filtering the other's traffic. tools/from-docker.sh removes Docker's,
-# then runs this step itself.
+# each filtering the other's traffic.
 left="$(docker_left | paste -sd ' ')"
 if [[ "${mode}" == apply && -n "${left}" ]]; then
-  echo "Docker's engine is still installed (${left}), and the estate now runs on Podman." >&2
-  echo "sudo tools/from-docker.sh ${dir} stops its containers, removes it, installs" >&2
-  echo "Podman, then moves their volumes to Podman's storage (docs/podman.md)." >&2
+  echo "Docker's engine is installed (${left}). The estate runs on Podman alone and" >&2
+  echo "installs on a clean Debian 13: install this host again from nothing." >&2
   exit 1
 fi
 

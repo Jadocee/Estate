@@ -2092,18 +2092,17 @@ else
   fi
 fi
 
-# Docker's engine set iptables' FORWARD policy to DROP when it turned
-# forwarding on, and a host moved to Podman keeps it until a reboot or
-# ../tools/from-docker.sh removes Docker's tables. The chain comes after
-# gateway.nft's forward chain, so that DROP takes what gateway.nft accepts:
-# the DMZ's traffic to the internet, and the LAN's to the DMZ. iptables-nft
-# keeps it in table ip filter, which nft reads with no iptables installed.
+# Anything that sets iptables' FORWARD policy to DROP, as Docker's engine
+# does when it turns forwarding on, puts a chain after gateway.nft's forward
+# chain, and that DROP takes what gateway.nft accepts: the DMZ's traffic to
+# the internet, and the LAN's to the DMZ. iptables-nft keeps it in table ip
+# filter, which nft reads with no iptables installed.
 if ! need nft; then
   skip "iptables' FORWARD policy: nft is not installed"
 elif ! fwd_chain="$(nft list chain ip filter FORWARD 2>/dev/null)"; then
   pass "no iptables FORWARD chain is loaded, so what gateway.nft's forward chain accepts is forwarded"
 elif grep -q 'hook forward .*policy drop;' <<<"${fwd_chain}"; then
-  bad "iptables' FORWARD policy is DROP, as Docker's engine left it: DMZ hosts reach no internet, and the LAN no DMZ host. sudo ../tools/from-docker.sh removes Docker's tables, or sudo ./scripts/dmz-setup.sh sets ACCEPT once its ruleset is kept"
+  bad "iptables' FORWARD policy is DROP: DMZ hosts reach no internet, and the LAN no DMZ host. Remove what set it, then sudo iptables -P FORWARD ACCEPT"
 else
   pass "iptables' FORWARD policy is not DROP, so what gateway.nft's forward chain accepts is forwarded"
 fi

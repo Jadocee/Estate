@@ -180,12 +180,11 @@ Leave the advertised DNS server alone until the end.
    and its parts from Debian's archive, at or above the floors
    `../tools/host-packages.txt` gives them, with keepalived, dig, arping and
    the rest of what this host runs. The estate's
-   [docs/facts.md](../docs/facts.md) lists them. A Zero that still has
-   Docker's engine is refused, and moves with `../tools/from-docker.sh`
-   ([docs/podman.md](../docs/podman.md)). `make setup` runs the step again,
-   so a floor raised in the repository reaches this host at its next run, the
-   standby before the Pi. The stacks are root's Podman's, so the steps that
-   touch them ask sudo for root.
+   [docs/facts.md](../docs/facts.md) lists them. A Zero with Docker's engine
+   is refused. `make setup` runs the step again, so a floor raised in the
+   repository reaches this host at its next run, the standby before the Pi.
+   The stacks are root's Podman's, so the steps that touch them ask sudo for
+   root.
 6. **Run the rest:** `./scripts/setup.sh --from preflight`.
 
 `scripts/setup.sh` is the install order, and the only place it exists

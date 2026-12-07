@@ -53,8 +53,8 @@ required=(
   AUTHENTIK_SECRET_KEY PG_PASS JELLYFIN_OIDC_CLIENT_SECRET
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
   ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-  LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET
-  SECURITY_CONTACT SECURITY_EXPIRES
+  LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
+  OPENGYM_OIDC_CLIENT_SECRET SECURITY_CONTACT SECURITY_EXPIRES
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -70,18 +70,13 @@ if [[ -n "${dupes}" ]]; then
   bad ".env defines ${dupes% } more than once: the stacks and the scripts read the last line alone, so an earlier one changes nothing. Keep one"
 fi
 
-# Authentik's pin is stacks/identity.yaml's since 2026-11-06, as every other
-# image's is. A .env from before still says AUTHENTIK_TAG, which nothing
-# reads: left in, it reads as the version that runs when it may not be.
+# Authentik's pin is stacks/identity.yaml's, as every other image's is.
 authentik_pins="$(sed -nE 's#^[[:space:]]+image:[[:space:]]+ghcr\.io/goauthentik/server:([^@[:space:]]+).*#\1#p' \
                   stacks/identity.yaml | sort -u)"
 if [[ -z "${authentik_pins}" || "${authentik_pins}" == *$'\n'* ]]; then
   bad "Authentik's server and worker run different pins, or stacks/identity.yaml names none: ${authentik_pins//$'\n'/, }"
 else
   pass "Authentik's server and worker run one pin, ${authentik_pins}, which backup.sh records and restore.sh holds a dump to"
-fi
-if grep -qE '^AUTHENTIK_TAG=' .env; then
-  note "AUTHENTIK_TAG in .env is read by nothing, as stacks/identity.yaml pins Authentik at ${authentik_pins%%$'\n'*}. Remove the line"
 fi
 
 # Every image pulled is pinned by its tag and by the digest of the index that
@@ -162,8 +157,8 @@ if [[ -n "${RENOVATE_STATUS_KEY:-}" ]] && ! renovate_public="$(scripts/renovate-
   renovate_public=""
 fi
 if [[ -n "${RENOVATE_HOST_KEY:-}" ]] &&
-   [[ ! "${RENOVATE_HOST_KEY}" =~ ^(ssh-mldsa44-ed25519\ AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA[A-Za-z0-9+/]{1792}|ssh-ed25519\ AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48})(\ [^[:space:]]+)?$ ]]; then
-  bad "RENOVATE_HOST_KEY is not one host key of ML-DSA-44 with Ed25519, or of Ed25519, as the Renovate VM's /etc/ssh/ssh_host_mldsa44_ed25519_key.pub begins: ssh-mldsa44-ed25519 AAAA..."
+   [[ ! "${RENOVATE_HOST_KEY}" =~ ^ssh-mldsa44-ed25519\ AAAAE3NzaC1tbGRzYTQ0LWVkMjU1MTkAAAVA[A-Za-z0-9+/]{1792}(\ [^[:space:]]+)?$ ]]; then
+  bad "RENOVATE_HOST_KEY is not one host key of ML-DSA-44 with Ed25519, as the Renovate VM's /etc/ssh/ssh_host_mldsa44_ed25519_key.pub begins: ssh-mldsa44-ed25519 AAAA..."
 fi
 if [[ -z "${VM_RENOVATE_HOST:-}" ]]; then
   [[ -z "${RENOVATE_HOST_KEY:-}${RENOVATE_STATUS_KEY:-}" ]] ||
@@ -355,23 +350,10 @@ if [[ "${kumapw}" == *'$'* ]]; then
 fi
 # Uptime Kuma watches a VM's optional service only while its profile is in
 # that VM's variable here, each read for its own monitor group alone
-# (uptime-kuma.sh). Absent, which is how an .env from before that VM reads,
-# none of that VM's optional services is watched.
+# (uptime-kuma.sh). Absent, none of that VM's optional services is watched.
 for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; do
   if ! grep -qE "^[[:space:]]*${pair%%:*}=" .env; then
     note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
-  fi
-done
-# Nametag's and openGym's clients apply only while their secret is set
-# (access.yaml), so an .env from before them reloads as it did. The personal
-# VM's Nametag, its profile circle, and its openGym, its profile gym, cannot
-# sign in without theirs, which make reload derives from PERSONAL_SSO_SEED.
-for pair in circle:NAMETAG gym:OPENGYM; do
-  key="${pair#*:}_OIDC_CLIENT_SECRET"
-  if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*${pair%%:*}[[:space:]]*, && -z "${!key:-}" ]]; then
-    bad "PERSONAL_PROFILES names ${pair%%:*} and ${key} is empty, so Authentik has no client for it to sign in through: make reload derives it"
-  elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${!key:-}" ]]; then
-    note "${key} is empty, so Authentik holds no client for the personal VM's ${pair%%:*} profile: make reload derives it"
   fi
 done
 # Sign in with Google, with Apple and with GitHub, each applied only while

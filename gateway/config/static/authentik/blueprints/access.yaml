@@ -912,15 +912,10 @@ entries:
     # sends its secret by HTTP Basic, and accepts an ID token only from the
     # issuer its discovery document names, exactly (api/oidc at 1.4.6). It
     # keys a profile on iss and sub, and makes one at a first sign-in only
-    # for someone the claim above places in personal. The three entries
-    # apply only while .env holds OPENGYM_OIDC_CLIENT_SECRET, which the sso
-    # step of make reload derives from PERSONAL_SSO_SEED, so a gateway from
-    # before it reloads as it did until then.
+    # for someone the claim above places in personal.
     - model: authentik_providers_oauth2.oauth2provider
       id: provider-opengym
       identifiers: {name: openGym}
-      conditions:
-        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
       attrs:
         <<: *provider-flows
         client_type: confidential
@@ -939,13 +934,9 @@ entries:
     - model: authentik_core.application
       id: app-opengym
       identifiers: {slug: opengym}
-      conditions:
-        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
       attrs: {name: openGym, group: Personal, provider: !KeyOf provider-opengym, meta_icon: fa://fa-dumbbell}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-opengym, group: !KeyOf personal}
-      conditions:
-        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
       attrs: {order: 0}
 
     # Inbox Zero signs in through Google, the same consent that grants the
@@ -983,15 +974,10 @@ entries:
     # address, making one where none has it, whatever its registration switch
     # says (handleOAuthSignIn in lib/auth.ts at 0.69.0): the binding to
     # personal, and an address an administrator has vouched for, decide who
-    # has one. The three entries apply only while .env holds
-    # NAMETAG_OIDC_CLIENT_SECRET, which the sso step of make reload derives
-    # from PERSONAL_SSO_SEED, so a gateway from before Nametag reloads as it
-    # did until then.
+    # has one.
     - model: authentik_providers_oauth2.oauth2provider
       id: provider-nametag
       identifiers: {name: Nametag}
-      conditions:
-        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
       attrs:
         <<: *provider-flows
         client_type: confidential
@@ -1009,13 +995,9 @@ entries:
     - model: authentik_core.application
       id: app-nametag
       identifiers: {slug: nametag}
-      conditions:
-        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
       attrs: {name: Nametag, group: Personal, provider: !KeyOf provider-nametag, meta_icon: fa://fa-user-friends}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
-      conditions:
-        - !Env [NAMETAG_OIDC_CLIENT_SECRET, ""]
       attrs: {order: 0}
 
   outpost:

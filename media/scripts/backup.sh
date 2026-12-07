@@ -55,8 +55,7 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 # it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed at
 # v0.34.1 (apps/channels/tasks.py): media, like the library, and growing while
 # a recording runs. DATA_ROOT/recordings is mounted there, so on this side of
-# the mount dispatcharr/recordings is an empty mount point, or what was
-# recorded before 2026-11-30.
+# the mount dispatcharr/recordings is an empty mount point.
 EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
           dispatcharr/recordings homarr/redis)
 

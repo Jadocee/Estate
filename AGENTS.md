@@ -35,7 +35,6 @@ holds for all of them.
 | `tools/estate.py` | `check`: the checks across directories, listed below. `floors`: Debian's archive against the hosts' floors, `--write` to raise them | `check` before every push. `floors` when the dashboard's Host packages tile names a package |
 | `tools/quadlet.py` | renders a directory's `compose.yaml` and `.env` as one Quadlet unit per service. `config` prints the model | `tools/stack.sh` and every `validate.sh` |
 | `tools/podman.sh`, `tools/stack.sh` | run a host's stacks under Podman, as root or as its service account ([docs/podman.md](docs/podman.md)) | every Makefile and `setup.sh`, and every script through its `lib.sh` |
-| `tools/from-docker.sh` | moves a host from Docker's engine to Podman, keeping every volume | once per host |
 | `tools/images.sh` | pulls the images made here where CI built them from the same files, and builds them otherwise | when an image is made |
 | `tools/host-packages.sh` | installs the host's packages at the versions `tools/host-packages.txt` gives, with Debian's backports as a source pinned to what the list takes from it. `--check` reports them, `--sources` writes the sources alone | each `setup.sh`'s first step and every `make reload`. Each `smoke.sh` reads it. `tests/ssh.sh` and the sandbox's image run `--sources` |
 | `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
@@ -45,7 +44,6 @@ holds for all of them.
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
 | `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
 | `tools/healthchecks.py` | makes a host's heartbeat check on healthchecks.io from `HEALTHCHECKS_API_KEY`, or finds it by its name, then stores its ping URL as `HEARTBEAT_URL` and empties the key | the gateway's and the standby's `heartbeat` step |
-| `tools/migrate.sh` | moves a host from its old checkout to its directory here | once per host ([docs/monorepo-migration.md](docs/monorepo-migration.md)) |
 | `tools/reinstall.sh` | removes a host's install (`purge`) and makes it again (`reinstall`) | `make purge` and `make reinstall` on the standby and the VMs |
 
 `tools/estate.py check` holds:
@@ -136,8 +134,7 @@ no change of layout renames it:
 - the `# BEGIN selfhost-gateway` markers that installed hosts carry
 
 A unit names the path of the checkout it runs from, so a host that moves its
-checkout reinstalls its units from the new one
-([docs/monorepo-migration.md](docs/monorepo-migration.md)).
+checkout reinstalls its units from the new one.
 
 ## 4. Workflow
 

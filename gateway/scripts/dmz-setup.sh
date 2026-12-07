@@ -390,19 +390,6 @@ if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make 
   rm -rf "${BACKUP}"
   echo "Ruleset persisted to /etc/nftables.conf, and nftables.service stops on it alone."
   echo "Network units kept."
-  # Docker's engine set iptables' FORWARD policy to DROP when it turned
-  # forwarding on itself, and on a host moved to Podman that policy outlives
-  # it until a reboot. Its chain comes after the forward chain just kept, so
-  # the DROP takes what that chain accepts and nothing of Docker's is left to
-  # accept. Only here, behind a kept ruleset: never in the revert.
-  forward="$(iptables -S FORWARD 2>/dev/null)" || forward=""
-  if grep -qx -- '-P FORWARD DROP' <<<"${forward}"; then
-    echo "iptables' FORWARD policy is DROP, left by Docker's engine, and it drops the"
-    echo "DMZ's traffic to the internet and the LAN's to the DMZ, which gateway.nft admits. Setting ACCEPT,"
-    echo "as after a reboot: gateway.nft's forward chain, now kept, decides what this host forwards."
-    iptables -P FORWARD ACCEPT ||
-      echo "WARNING: the FORWARD policy is still DROP, so the DMZ reaches no internet until a reboot." >&2
-  fi
   # The load declared geo_allow as every address again. A list that cannot be
   # put back leaves WireGuard as it was, which is no reason to undo the rest.
   if [[ -n "${GEO_ALLOW:-}" ]]; then

@@ -14,9 +14,7 @@ curl, sudo, the guest agent, age, rclone and the rest. All are Debian's own,
 each at least the release the list names and newer as unattended-upgrades
 brings it. `make reload` runs the step again, so a floor raised in the
 repository reaches the VM at its next reload, and `make smoke` fails a package
-below its floor. A VM that still has Docker's engine is refused:
-`../tools/from-docker.sh` moves it to Podman
-([docs/podman.md](../../docs/podman.md)).
+below its floor. A VM with Docker's engine is refused.
 
 The operator, the account that runs `setup.sh` and owns `.env`, needs sudo:
 the stacks run under root's Podman, as systemd units, and each step that
@@ -96,17 +94,15 @@ $EDITOR .env
 ```
 
 Fill in the addresses, the paths, `COMPOSE_PROFILES` and the VPN section.
-Put your public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it,
-ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or more. The
-`host` step adds it to your `authorized_keys`, then holds SSH to the
-estate's policy, which admits keys alone (the gateway's docs/03-security.md,
-SSH on every host). Without a key there, password logins stay on and
-`make smoke` fails. Leave the secrets empty: the `env` step generates each
-one, and adopts the key an \*arr already holds if you are bringing an old
-configuration across (docs/05-operations.md, migrating). For the VPN, take
-the WireGuard private key and address from your provider's configuration
-generator. For Mullvad, that is the account page's WireGuard configuration,
-for one device.
+Put your public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it, ML-
+DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or more. The `host`
+step adds it to your `authorized_keys`, then holds SSH to the estate's
+policy, which admits keys alone (the gateway's docs/03-security.md, SSH on
+every host). Without a key there, password logins stay on and `make smoke`
+fails. Leave the secrets empty: the `env` step generates each one. For the
+VPN, take the WireGuard private key and address from your provider's
+configuration generator. For Mullvad, that is the account page's WireGuard
+configuration, for one device.
 
 ```bash
 make setup

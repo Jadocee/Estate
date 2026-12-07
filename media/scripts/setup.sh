@@ -294,12 +294,11 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # Only the first password of qui's account: qui-account.sh leaves one that
   # exists alone.
   [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
-  # The same for autobrr's account (autobrr-account.sh). A .env from before
-  # it gets admin.
+  # The same for autobrr's account (autobrr-account.sh), whose name is admin.
   [[ -n "${AUTOBRR_USER:-}" ]] || { put AUTOBRR_USER admin; echo "set AUTOBRR_USER to admin"; }
   [[ -n "${AUTOBRR_PASSWORD:-}" ]] || { put AUTOBRR_PASSWORD "$(gen 24)"; echo "generated AUTOBRR_PASSWORD"; }
   # Only the first login downloads.sh gives Prowlarr and each *arr that has
-  # none: one that exists is left alone. A .env from before it gets admin.
+  # none: one that exists is left alone. Its name is admin.
   [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
   # Only the first passwords of Jellystat's and Dispatcharr's accounts, which

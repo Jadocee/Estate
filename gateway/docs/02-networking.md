@@ -599,11 +599,7 @@ drops invalid packets, accepts replies into each network and anything out
 of one, and takes nothing else (observed on Podman 5.4.2). So nothing of
 netavark's drops what this table accepts, and nothing of netavark's keeps
 one network from another: this table's drops between bridges do
-(docs/03-security.md). Until 2026-11-27 Docker's iptables-nft tables sat
-here, whose `FORWARD` policy dockerd set to DROP when it turned forwarding
-on itself. `tools/from-docker.sh` deletes those tables where every rule in
-them is Docker's, and `dmz-setup.sh` sets a DROP that outlives the move back
-to ACCEPT, behind a kept ruleset, as a reboot would.
+(docs/03-security.md).
 
 **A published container port is filtered in `forward`, not in `input`.** This is
 the single most important thing to understand about this ruleset, and an earlier

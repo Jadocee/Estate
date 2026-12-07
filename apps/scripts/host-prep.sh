@@ -43,11 +43,6 @@ fi
 # that already has PUID is the one used, whatever its name, and gains a home
 # for its containers (../tools/podman.sh). Its home sits under the VM's own
 # state, which stays root's.
-if command -v dockerd >/dev/null; then
-  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
-  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
-  exit 1
-fi
 # --system only inside the system range, where it is meant.
 sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
 if ! getent group "${PGID}" >/dev/null; then

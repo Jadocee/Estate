@@ -31,9 +31,8 @@ curl, sudo, iproute2, kmod, procps, the guest agent, age, rclone and the
 rest. All are Debian's own, each at least the release the list names and
 newer as unattended-upgrades brings it. `make reload` runs the step again,
 so a floor raised in the repository reaches the VM at its next reload, and
-`make smoke` fails a package below its floor. A VM that still has Docker's
-engine is refused: `../tools/from-docker.sh` moves it to Podman
-([docs/podman.md](../../docs/podman.md)).
+`make smoke` fails a package below its floor. A VM with Docker's engine is
+refused.
 
 Of Debian's, each has its use. `nft` loads the firewall. `python3-yaml` lets
 `make validate` refuse a key given twice in SearXNG's settings, which SearXNG
@@ -171,9 +170,7 @@ most of these, nothing more.
 4. **changedetection.io** (`watch`): add `watch` the same way, then
    `https://watch.${DOMAIN}`:
    - It starts with no watches: the image built here leaves out the two
-     upstream adds to a fresh datastore (`images/changedetection`). One
-     made before 2026-11-06 may still hold them, on `news.ycombinator.com`
-     and changedetection.io's `CHANGELOG.txt`: delete both.
+     upstream adds to a fresh datastore (`images/changedetection`).
    - Its password is `CHANGEDETECTION_PASSWORD` in `.env`, which it asks
      for from its first start: keep it in the password manager. To change
      it, change it there, then `make reload`, which signs everyone out. Its

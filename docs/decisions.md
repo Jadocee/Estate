@@ -206,8 +206,9 @@ reads them.
   check. `tools/estate.py` reads trixie, its point updates and its security
   suite, which Renovate's deb datasource cannot. It counts a build only once
   amd64 and arm64 both have it.
-- A package newer than its pin is refused, not downgraded. A host that still
-  has Docker's engine is refused, for `tools/from-docker.sh` to retire.
+- A package newer than its pin is refused, not downgraded. A host with
+  Docker's engine is refused, as its rules would filter the containers'
+  traffic beside Podman's.
 
 **Do not:**
 

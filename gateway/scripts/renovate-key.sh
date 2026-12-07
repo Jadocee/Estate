@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # The key this Pi reads the Renovate VM's state with, for the dashboard's
-# Updates group (docs/04-services.md, "Renovate on the dashboard"): an
-# ML-DSA-44 key joined to Ed25519, OpenSSH 10.6's post-quantum signature, or
-# Ed25519 where ssh-keygen predates it, whose public half the Renovate VM's
-# .env holds as GATEWAY_STATUS_KEY, and which that VM binds to its
-# scripts/status.sh and nothing else. A key made before, Ed25519, still
-# serves, and --renew replaces it with a post-quantum one. It lives in .env
-# as RENOVATE_STATUS_KEY, the base64 of the private key's OpenSSH file on one
-# line, which the backup carries, encrypted, with .env. Whoever holds it
-# learns what the dashboard shows, the runs' times and what Renovate
-# proposes, and never Renovate's token.
+# Updates group (docs/04-services.md, "Renovate on the dashboard"): an ML-DSA-44
+# key joined to Ed25519, OpenSSH 10.6's post-quantum signature, whose public
+# half the Renovate VM's .env holds as GATEWAY_STATUS_KEY, and which that VM
+# binds to its scripts/status.sh and nothing else. It lives in .env as
+# RENOVATE_STATUS_KEY, the base64 of the private key's OpenSSH file on one line,
+# which the backup carries, encrypted, with .env. Whoever holds it learns what
+# the dashboard shows, the runs' times and what Renovate proposes, and never
+# Renovate's token.
 #
 #   renovate-key.sh          make a key where .env holds none. Leave one alone
 #   renovate-key.sh --show   print the public half, for the VM's .env
@@ -41,7 +39,7 @@ COMMENT=gateway-renovate-status
 # The public half of the key given on standard input, base64 as .env holds it,
 # printed as an authorized_keys line takes it. Exit 1, saying why, for
 # anything but an unencrypted OpenSSH key of ML-DSA-44 with Ed25519, whose
-# public key is ML-DSA-44's 1312 bytes and Ed25519's 32, or of Ed25519.
+# public key is ML-DSA-44's 1312 bytes and Ed25519's 32.
 public_half() {
   python3 -I -c '
 import base64, binascii, re, struct, sys
@@ -74,9 +72,8 @@ try:
         raise ValueError("it holds %d keys, not one" % count)
     (public,), _ = strings(blob, pos + 4, 1)
     (kind, point), _ = strings(public, 0, 2)
-    sizes = {b"ssh-mldsa44-ed25519": 1344, b"ssh-ed25519": 32}
-    if sizes.get(kind) != len(point):
-        raise ValueError("its key is %s, neither ssh-mldsa44-ed25519 nor ssh-ed25519" % kind.decode(errors="replace"))
+    if kind != b"ssh-mldsa44-ed25519" or len(point) != 1344:
+        raise ValueError("its key is %s, not ssh-mldsa44-ed25519" % kind.decode(errors="replace"))
 except (ValueError, binascii.Error, UnicodeDecodeError, struct.error) as e:
     print("RENOVATE_STATUS_KEY cannot be read: %s" % e, file=sys.stderr)
     sys.exit(1)
@@ -96,10 +93,11 @@ if [[ "${MODE}" == make && -n "${key}" ]]; then
 fi
 command -v ssh-keygen >/dev/null || { echo "ssh-keygen is missing: sudo apt install openssh-client" >&2; exit 1; }
 
-# Post-quantum where OpenSSH has it, as 10.6 from Debian's backports does
+# Post-quantum, as OpenSSH 10.6 from Debian's backports makes it
 # (../tools/host-packages.txt).
-type=ed25519
-ssh -Q key 2>/dev/null | grep -qx ssh-mldsa44-ed25519 && type=mldsa44-ed25519
+ssh -Q key 2>/dev/null | grep -qx ssh-mldsa44-ed25519 ||
+  { echo "This OpenSSH makes no ML-DSA-44 key: make packages installs 10.6 from Debian's backports." >&2; exit 1; }
+type=mldsa44-ed25519
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 ( umask 077

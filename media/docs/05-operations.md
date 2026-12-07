@@ -303,7 +303,7 @@ stacks hang in their start.
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine is refused, and the VM is installed again from a clean image. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
 | `make downloads` notes that SABnzbd's news server waits for its host | `.env` names no news provider. Set `SABNZBD_SERVER_HOST`, `SABNZBD_SERVER_USERNAME`, `SABNZBD_SERVER_PASSWORD` and the port and connections the plan allows, then `make reload` |
 | SABnzbd's news server fails its test, naming an untrusted certificate or a hostname mismatch | The provider's certificate names another host than `SABNZBD_SERVER_HOST`, or no public authority signed it. Use the host name the provider's own guide gives for TLS, which its certificate names. Lowering the check is not the fix: the account's password crosses that connection |
@@ -434,46 +434,3 @@ curl -fsS -H @"${hdr}" "${api}/sso/OID/Get" \
   | curl -fsS -H @"${hdr}" -H 'Content-Type: application/json' -d @- "${api}/sso/OID/Add/authentik"
 rm -f "${hdr}"
 ```
-
-## Migrating from the old stack
-
-The household's old Compose stack kept each app's state in
-`/srv/docker/data/media/<app>/config` and mounted `/mnt/hdd1/media` at
-`/data` for the \*arrs and at `/media` for Jellyfin.
-
-1. **Stop the old stack**, and back up both trees.
-2. **Library.** Mount the old disk at `DATA_ROOT`, without formatting it
-   (docs/01-proxmox.md, 2a), and
-   move its contents into `torrents/` and `media/`. On one filesystem, `mv`
-   is instant. Then `sudo chown -R PUID:PGID` the tree, or set `PUID` and
-   `PGID` to the old owner's IDs.
-3. **State.** Copy each app's old `config` directory to `CONFIG_ROOT/<app>`:
-   `sonarr`, `radarr`, `lidarr`, `prowlarr`, `bazarr`, `jellyfin`, `autobrr`,
-   `profilarr`, `tdarr` and `dispatcharr`. Copy the old `readarr` to
-   `bookshelf`, and the old `jellyseerr` to `seerr`, which migrates it in
-   place. `chown` each to the stack's account.
-4. **Secrets.** Leave the \*arr keys empty in `.env`: the `env` step adopts
-   each one from its `config.xml`, so every consumer configured with the old
-   keys keeps working. Put qBittorrent's existing account into
-   `QBITTORRENT_USER` and `QBITTORRENT_PASSWORD`, leave `QBITTORRENT_API_KEY`
-   empty, and run `./scripts/setup.sh --only env`: it adopts the key
-   qBittorrent's configuration holds, or makes one. Then, with qBittorrent
-   stopped, `sudo ./scripts/seed.sh --converge` writes the account and the key
-   into that configuration.
-5. **Paths.** In each \*arr, move the root folders to `/data/media/...`
-   (Mass Editor, and "No, I'll move the files myself") and the download
-   client's category paths to `/data/torrents/...`. In qBittorrent, point
-   existing torrents at their new location. In Jellyfin, replace each
-   library's `/media/...` folder with `/data/media/...`. Watched state is kept
-   by provider ID for matched items, so back up first all the same.
-6. **Jellystat.** Dump the old database (`jfstat`, owned by `jfstat_admin`)
-   and load it into the new one: `pg_restore --no-owner -U jfstat -d jfstat`
-   inside `media-jellystat-db`.
-7. `make setup`, then `make smoke`.
-
-Two things from the old stack are gone on purpose: Dragonfly, because
-Dispatcharr's all-in-one image runs its own cache, and Wizarr, whose
-invitations made local Jellyfin accounts outside Authentik. The gateway's
-`make invite` replaces it, and the old `wizarr` directory is not copied. The
-accounts it made are local, with no second factor: once their owners can
-sign in through Authentik, delete them in Jellyfin's Dashboard, Users.
