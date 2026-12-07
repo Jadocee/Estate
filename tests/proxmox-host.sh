@@ -208,5 +208,62 @@ expect "... the policy as before the fault" cmp -s "${DROPIN}" /tmp/policy.befor
 out="$(login -o HostKeyAlgorithms=ssh-mldsa44-ed25519)"
 expect "... and root logs in" test -z "${out}"
 
+section "7. update notices and ALERT_URL"
+# What the earlier runs left: the notice on, and no target to ALERT_URL.
+expect "the daily update job's notice on" grep -qx 'notify: package-updates=always' /etc/pve/datacenter.cfg
+out="$(apply -- --check)"
+expect "--check notes the missing target" has "${out}" "NOTE  no target sends Proxmox's notifications to ALERT_URL"
+printf 'keyboard: en-us\nnotify: package-updates=never,fencing=always\n' >/etc/pve/datacenter.cfg
+out="$(apply -- --check)"; rc=$?
+expect "the notice off again: exit 1" test "${rc}" -eq 1
+expect "... naming the line" has "${out}" "does not say package-updates=always"
+# The operator's own target and matcher, which the script must keep.
+cat >/etc/pve/notifications.cfg <<'EOF'
+gotify: phone
+	server https://gotify.example
+
+matcher: default-matcher
+	comment Route all notifications to mail-to-root
+	mode all
+	target mail-to-root
+EOF
+printf 'gotify: phone\n\ttoken dG9rZW4=\n' >/etc/pve/priv/notifications.cfg
+url='https://ntfy.example/topic-'"$(head -c 12 /dev/urandom | base64 | tr -d '/+=')"'?auth=x'
+# As the admin machine sends it: the URL ahead of the script, on stdin.
+with_url() { { printf 'ALERT_URL=%q\n' "$1"; cat "${S}"; } | bash -s "${@:2}" 2>&1; }
+out="$(with_url 'http://ntfy.example/topic')"; rc=$?
+expect "an ALERT_URL over http: exit 1" test "${rc}" -eq 1
+expect "... saying why" has "${out}" "the form Proxmox's webhook takes"
+expect "... nothing changed" grep -qx 'notify: package-updates=never,fencing=always' /etc/pve/datacenter.cfg
+out="$(with_url "${url}")"; rc=$?
+expect "with ALERT_URL: exit 0" test "${rc}" -eq 0
+expect "... the notice on, the line's other key kept" grep -qx 'notify: fencing=always,package-updates=always' /etc/pve/datacenter.cfg
+expect "... and the file's other lines" grep -qx 'keyboard: en-us' /etc/pve/datacenter.cfg
+expect "... the webhook to the URL's host, the path a secret" grep -qxF $'\turl https://ntfy.example/{{ secrets.path }}' /etc/pve/notifications.cfg
+expect "... the URL's path nowhere in the public file" lacks "$(cat /etc/pve/notifications.cfg)" "topic-"
+secret="$(awk '/^webhook: selfhost-alert$/{p=1; next} p && /secret name=path,value=/{sub(/.*value=/, ""); print; exit}' /etc/pve/priv/notifications.cfg)"
+expect "... the secret the path and query, in base64" test "$(base64 -d <<<"${secret}")" = "${url#https://ntfy.example/}"
+expect "... the title and message as the body and header" test "$(grep -c 'e3sgbWVzc2FnZSB9fQ==\|name=Title,value=e3sgdGl0bGUgfX0=' /etc/pve/notifications.cfg)" -eq 2
+expect "... a matcher with no rules, to the target" test "$(awk '/^matcher: selfhost-alert-every$/{p=1; next} /^$/{p=0} p' /etc/pve/notifications.cfg | tr -d '\t' | paste -sd '|')" = "comment Written by gateway/scripts/proxmox-host.sh: every notification to ALERT_URL|mode all|target selfhost-alert"
+expect "... the operator's target and matcher kept" test "$(grep -c $'^gotify: phone$\\|^matcher: default-matcher$\\|^\ttarget mail-to-root$' /etc/pve/notifications.cfg)" -eq 3
+expect "... and the operator's secret" grep -qxF $'\ttoken dG9rZW4=' /etc/pve/priv/notifications.cfg
+before="$(sha256sum /etc/pve/datacenter.cfg /etc/pve/notifications.cfg /etc/pve/priv/notifications.cfg)"
+out="$(with_url "${url}")"; rc=$?
+expect "again: nothing to change" has "${out}" "Nothing to change"
+expect "... each file as it was" test "${before}" = "$(sha256sum /etc/pve/datacenter.cfg /etc/pve/notifications.cfg /etc/pve/priv/notifications.cfg)"
+out="$(apply)"; rc=$?
+expect "without ALERT_URL: exit 0" test "${rc}" -eq 0
+expect "... the target kept" grep -qx 'webhook: selfhost-alert' /etc/pve/notifications.cfg
+out="$(apply -- --check)"; rc=$?
+expect "--check: exit 0" test "${rc}" -eq 0
+expect "... the target found" has "${out}" "OK    every notification goes to the webhook target selfhost-alert"
+out="$(with_url "${url}" -- --check)"; rc=$?
+expect "--check with the URL: exit 0, compared to it" has "${out}" "OK    every notification goes to ALERT_URL"
+out="$(with_url 'https://ntfy.example/another' -- --check)"; rc=$?
+expect "--check with another URL: exit 1" test "${rc}" -eq 1
+out="$(with_url 'https://ntfy.example/another')"
+expect "a new URL replaces the secret" test "$(base64 -d <<<"$(sed -n 's/.*secret name=path,value=//p' /etc/pve/priv/notifications.cfg)")" = another
+expect "... one target and one matcher still" test "$(grep -c '^webhook: selfhost-alert$\|^matcher: selfhost-alert-every$' /etc/pve/notifications.cfg)" -eq 2
+
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

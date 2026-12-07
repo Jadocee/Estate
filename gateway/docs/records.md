@@ -394,7 +394,7 @@ with CNAMEs for AWS load balancers.
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -410,8 +410,21 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
   repository turned back on, a file read first allowing passwords and root's
   key gone, each by name. `sshd -t` refusing a change put the earlier policy
   back.
-- Not run: on a Proxmox host. `pveversion` was a stand-in and `/etc/pve` an
-  ordinary directory.
+- The first run set `notify: package-updates=always` in `datacenter.cfg`.
+  Set back to `never` beside `fencing=always`, `--check` failed it, and the
+  next run set `always` and kept `fencing=always` and the file's other lines.
+- An `ALERT_URL` over http was refused, with nothing changed. A good one sent
+  ahead of the script on stdin wrote the webhook to the URL's host, with its
+  path and query as a secret in `priv/notifications.cfg`, in base64, and in
+  no public file. Beside it went a matcher with no rules, naming the target.
+  An existing gotify target, its secret and `default-matcher` were kept. A
+  second run changed nothing, a run without the URL kept the target, and
+  `--check` found it. Given another URL, `--check` failed and a run replaced
+  the secret alone.
+- Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
+  ordinary directory and `pvesh` absent, so no test notification was sent.
+  The files follow Proxmox's own writer (proxmox-section-config), which
+  writes each property as a tab, its name and its value, in order of name.
 
 ### The LAN VMs' script (2026-12-07)
 
