@@ -24,7 +24,7 @@ so it is never stale.
 | gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:377 |
 | gateway | homepage | `docker.io/gethomepage/homepage` | `v2.9.1` | `sha256:62d91aa40aaa` | always | gateway/stacks/observability.yaml:256 |
 | gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:214 |
-| gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:73e666d45856` | always | gateway/stacks/access.yaml:71 |
+| gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:5c111d4efdde` | always | gateway/stacks/access.yaml:71 |
 | gateway | traefik | `docker.io/library/traefik` | `v3.8.0` | `sha256:00c9734983e7` | always | gateway/stacks/core.yaml:129 |
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:de8e624f8433` | always | gateway/stacks/dns.yaml:6 |
 | gateway | vector | `docker.io/timberio/vector` | `0.63.0-alpine` | `sha256:de96ff111a4a` | always | gateway/stacks/observability.yaml:135 |
@@ -45,9 +45,9 @@ so it is never stale.
 | media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:3f8b3852b29b` | music | media/stacks/vpn.yaml:352 |
 | media | profilarr | `docker.io/santiagosayshey/profilarr` | `v1.1.5` | `sha256:8033e9c6d699` | profilarr | media/stacks/automation.yaml:204 |
 | media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:5411875d6011` | always | media/stacks/vpn.yaml:261 |
-| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:bed7ec2b4268` | always | media/stacks/vpn.yaml:175 |
+| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:d8a89f6696f8` | always | media/stacks/vpn.yaml:175 |
 | media | qui | `ghcr.io/autobrr/qui` | `v1.37.0` | `sha256:73e662791712` | qui | media/stacks/automation.yaml:235 |
-| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:77dff080a459` | always | media/stacks/vpn.yaml:333 |
+| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:aadd795db4c3` | always | media/stacks/vpn.yaml:333 |
 | media | sabnzbd | `ghcr.io/linuxserver/sabnzbd` | `5.1.3` | `sha256:a3f7aef32b8c` | usenet | media/stacks/vpn.yaml:194 |
 | media | seerr | `ghcr.io/seerr-team/seerr` | `v3.5.2` | `sha256:aadee014b40e` | requests | media/stacks/requests.yaml:12 |
 | media | slskd | `ghcr.io/slskd/slskd` | `0.26.2` | `sha256:d0963a3e5b16` | soulseek | media/stacks/vpn.yaml:218 |

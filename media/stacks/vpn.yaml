@@ -172,7 +172,7 @@ services:
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:bed7ec2b4268d7a904c864440a78c18ecc53e6b7e054413e9d1c99afb8c7f163
+    image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a
     container_name: media-qbittorrent
     environment:
       <<: *lsio-env
@@ -330,7 +330,7 @@ services:
 
   radarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/radarr:7.0.3@sha256:77dff080a4596fc5d13ed3af0753aa34747d7b600b8d7b831b6f5bb9e1cbeb9b
+    image: ghcr.io/linuxserver/radarr:7.0.3@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda
     container_name: media-radarr
     environment:
       <<: *lsio-env

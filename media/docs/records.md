@@ -615,7 +615,7 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-06)
+### The \*arrs and qBittorrent (2026-12-07)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
@@ -631,9 +631,12 @@ authentication, on a test host's Docker unless a line names Podman.
 - On 2026-12-04, Bazarr 1.6.2's new build, with the same package changes,
   under `images/bazarr`'s rewrite: its page answered in 13 seconds, and its
   status without a key 401.
-- Radarr 7.0.3's new build on .NET 10.0.15, on 2026-12-02, answered as
-  Prowlarr did, in 15 seconds. qBittorrent 5.3.1's new build, on 2026-11-29,
-  was healthy in 2 seconds.
+- On 2026-12-07, Radarr 7.0.3's and qBittorrent 5.3.1's builds of
+  2026-12-06, under Podman 4.9.3 with no network, which change Alpine's
+  packages alone: OpenSSL 3.5.10, apk-tools 3.0.11, BusyBox 1.37.0-r32 and
+  xz 5.8.5. Radarr answered `/ping` in 5 seconds. Its status was 401
+  without the key and with a wrong one, and 200 with it, and `PUID` owned
+  all of `/config`. qBittorrent's web interface answered 200 in 3 seconds.
 - Sonarr 4.0.20's build of 2026-12-05, under Podman 4.9.3 with no network,
   answered `/ping` in 4 seconds. Its status was 401 without the key and with a
   wrong one, and 200 with it, and `PUID` owned all of `/config`. It logged no
