@@ -280,6 +280,16 @@ runs there. Put your key on the host first, from the admin machine:
 ssh root@${PROXMOX_HOST} bash -s < scripts/proxmox-host.sh
 ```
 
+To send the host's notifications where the gateway's alerts go, give it the
+gateway's `ALERT_URL` as well (§9). Paste the URL at the silent prompt. It
+travels ahead of the script on the same stdin, so neither machine's process
+list shows it:
+
+```bash
+read -rs ALERT_URL
+{ printf 'ALERT_URL=%q\n' "${ALERT_URL}"; cat scripts/proxmox-host.sh; } | ssh root@${PROXMOX_HOST} bash -s
+```
+
 Each run changes only what differs, and the same with `bash -s -- --check`
 compares alone, exiting 1 on any difference. It:
 
@@ -294,7 +304,9 @@ compares alone, exiting 1 on any difference. It:
    them. An upgrade of `pve-manager`, QEMU or the kernel stays **Updates >
    Upgrade**, done by hand when the guests can stop. So does every reboot,
    which stops all of them.
-4. Makes the post-quantum host key and writes the estate's SSH policy
+4. Has the daily update job tell of pending updates, as §9 sets out, and
+   with `ALERT_URL` sends every notification there.
+5. Makes the post-quantum host key and writes the estate's SSH policy
    ([03-security.md](03-security.md#ssh-on-every-host)) as
    `/etc/ssh/sshd_config.d/00-selfhost.conf`, with `PermitRootLogin
    prohibit-password` rather than the other hosts' `no`, because root is the
@@ -308,6 +320,9 @@ afresh from another terminal before closing this one, as a reload spares the
 session it runs in. The machine's console and the web UI's **Shell** stay the
 way in if the key is lost. `tests/proxmox-host.sh` runs the script in a
 container dressed as a fresh Proxmox VE 9 host (records.md).
+
+`--check` also notes, without failing, the upgrades that wait and a kernel
+installed but not yet booted.
 
 Then, under **Updates**:
 
@@ -391,30 +406,31 @@ kernel starts (§2). A mistake made then, at a re-check after an upgrade (§11)
 say, has no console. Bring the screen back for one boot with the media VM's GRUB
 edit (media/docs/01-proxmox.md §3), and correct the firewall there.
 
-## 9. Notifications, optional
+## 9. Notifications
 
 Proxmox reports failed backups, available updates and the system's own mail,
 the disk monitors' included, through its notification system. By default that
 is mail to the installer's address, which a home connection usually cannot
 deliver.
 
-To send them where the gateway's alerts go (`ALERT_URL`, an ntfy topic), use
-**Datacenter > Notifications > Add > Webhook**:
+**Pending updates.** The daily update job, `pveupdate`, tells of new pending
+updates only from a host with a subscription unless `datacenter.cfg` says
+otherwise. `scripts/proxmox-host.sh` sets `notify: package-updates=always`
+there, so this host tells of each new update once, Proxmox's own among them,
+and `--check` fails while it is not set.
 
-| Field | Value |
-|---|---|
-| Endpoint Name | `ntfy` |
-| Method/URL | `POST`, `https://ntfy.sh/{{ secrets.channel }}` |
-| Headers | `Markdown` = `yes` |
-| Body | `{{ message }}` |
-| Secrets | `channel` = the topic: the gateway's, or one of its own |
+**Where they go.** Given the gateway's `ALERT_URL` (§6), the script adds a
+webhook target, `selfhost-alert`, that posts each notification there as plain
+text with its title in a `Title` header, as the gateway's alerts are sent. The
+URL's host stays in the target. Its path, the topic or token, is a secret,
+which Proxmox keeps in `/etc/pve/priv/notifications.cfg` where root alone reads
+it. A matcher with no rules, `selfhost-alert-every`, sends every notification
+to the target, beside `default-matcher`, which the script leaves alone. Proxmox
+then sends a test notification. A run without the URL keeps a target written
+before, and a run with a new one replaces the secret.
 
-A secret is stored where only root can read it. That matters, because the
-topic is the credential.
-
-1. **Test** sends one notification.
-2. Edit the matcher `default-matcher`, and tick `ntfy` among the targets it
-   notifies.
+**Datacenter > Notifications** shows both. Change them through the script, as
+its next run given the URL puts back what it writes.
 
 ## 10. Then the guests
 
@@ -576,6 +592,7 @@ sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitr
                                      # no, no, without-password (prohibit-password's other name),
                                      # then ML-KEM and sntrup761 alone, and AES-GCM alone
 systemctl is-enabled apt-daily-upgrade.timer   # enabled
+grep '^notify:' /etc/pve/datacenter.cfg        # notify: package-updates=always
 ```
 
 From the admin machine:
@@ -583,7 +600,8 @@ From the admin machine:
 - `https://${PROXMOX_HOST}:8006` reaches the login.
 - `https://pve.${DOMAIN}` reaches it too, after Authentik.
 
-On the gateway, Uptime Kuma's *Proxmox VE* monitor is up.
+On the gateway, Uptime Kuma's *Proxmox VE* monitor is up. With `ALERT_URL`
+given, **Datacenter > Notifications > selfhost-alert > Test** arrives there.
 
 Re-check §5 and §8 after a reinstall or a major upgrade:
 

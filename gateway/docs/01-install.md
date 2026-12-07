@@ -1084,7 +1084,7 @@ go back first too.
 
 ```bash
 make down
-sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.25 \
+sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.25.0 \
   sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
 sudo rm -f /var/lib/gateway-restore/unfinished
 make up
@@ -1516,7 +1516,7 @@ ahead of the code.
    rather than retrying, since AdGuard refuses this Pi for 15 minutes after five
    failed logins. A forgotten password is set anew in AdGuard's own file, which
    keeps each account as a name and a bcrypt hash (`users` in
-   `AdGuardHome.yaml`, `internal/home/auth.go` at v1.0.1):
+   `AdGuardHome.yaml`, `internal/home/auth.go` at v1.0.2):
 
    ```bash
    sudo apt install apache2-utils      # for htpasswd

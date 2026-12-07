@@ -51,10 +51,20 @@
                                       Fail one the archive cannot meet. --json
                                       is the dashboard's, and --cache keeps
                                       each index to ask again only whether it
-                                      changed. It asks the network, so check
-                                      does not run it
-    tools/estate.py check             every check above but sync-local-tags
-                                      and floors, as CI runs them
+                                      changed. A Debian release after trixie
+                                      is named too. It asks the network, so
+                                      check does not run it
+    tools/estate.py vm-image [--write]
+                                      the Debian cloud image each VM is made
+                                      from, gateway/scripts/proxmox-vm.sh's
+                                      IMAGE_URL: its IMAGE_SHA512 against the
+                                      SHA512SUMS beside it, or with --write
+                                      set from it, and a newer weekly build
+                                      named. Renovate runs it with --write
+                                      after moving IMAGE_URL. It asks the
+                                      network, so check does not run it
+    tools/estate.py check             every check above but sync-local-tags,
+                                      floors and vm-image, as CI runs them
 
 Standard library only. Under GitHub Actions each failure is also printed as an
 annotation on its line. A warning is printed in the log alone.
@@ -117,6 +127,15 @@ BACKPORTS_SUITES = (
     ("trixie-backports", "https://deb.debian.org/debian/dists/trixie-backports/main/binary-%s/Packages.xz"),
 )
 FLOOR_SOURCES = {"debian": DEBIAN_SUITES, "backports": BACKPORTS_SUITES}
+# The cloud image each VM is made from, and its sum (proxmox-vm.sh).
+VM_IMAGE = re.compile(r'^IMAGE_URL="(https://cloud\.debian\.org/images/cloud/([a-z]+)/(\d{8}-\d+)/'
+                      r'([A-Za-z0-9._-]+\.qcow2))"$', re.M)
+VM_SUM = re.compile(r'^IMAGE_SHA512="([0-9a-f]{128})"$', re.M)
+# The release the hosts run, and where Debian names its stable release. When
+# the two differ, the floors say so: docs/decisions.md sets when the estate
+# follows.
+DEBIAN_RELEASE = DEBIAN_SUITES[0][0]
+DEBIAN_STABLE = "https://deb.debian.org/debian/dists/stable/Release"
 DEBIAN_ARCHES = ("amd64", "arm64")
 ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
@@ -278,6 +297,29 @@ def inventory():
     return pulled, built
 
 
+# The images a script, a test, a workflow or a shared build runs by name,
+# outside every stack: the smoke tests' probes, the gateway's copier, the
+# tests' Debian, the image build's binfmt and the Go build's base. Renovate's
+# helper manager moves each (renovate.json5), which finds one only with its
+# digest beside it.
+HELPER_FILES = ("*/scripts/*.sh", "tests/*.sh", "tools/*.sh", "tools/*/Containerfile", ".github/workflows/*.yml")
+HELPER_REF = re.compile(r"(?<![\w./-])((?:[a-z0-9-]+\.)+[a-z]{2,}/[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*"
+                        r"(?:@sha256:[0-9a-f]+)?)")
+# A message's example of a tag's shape, not a pin.
+PLACEHOLDER = re.compile(r"v?X\.Y\.Z")
+
+
+def helpers():
+    """Each helper image's reference, with its file and line."""
+    out = []
+    for f in sorted({p for pattern in HELPER_FILES for p in tracked(pattern)}):
+        for n, line in enumerate((ROOT / f).read_text(encoding="utf-8").split("\n"), 1):
+            for m in HELPER_REF.finditer(line):
+                if not PLACEHOLDER.fullmatch(split_ref(m.group(1))[1]):
+                    out.append((m.group(1), f, n))
+    return out
+
+
 def pins():
     """Every pinned image name, with each tag it is pinned at and where."""
     pulled, built = inventory()
@@ -289,6 +331,9 @@ def pins():
         for ref, f, n in s["bases"]:
             name, tag, _ = split_ref(ref)
             out.setdefault(name, set()).add((tag, "%s:%d" % (f, n)))
+    for ref, f, n in helpers():
+        name, tag, _ = split_ref(ref)
+        out.setdefault(name, set()).add((tag, "%s:%d" % (f, n)))
     return out
 
 
@@ -737,6 +782,7 @@ def cmd_digests():
     pulled, built = inventory()
     refs = [(s["image"], s["file"], s["image_line"]) for s in pulled]
     refs += [b for s in built for b in s["bases"]]
+    refs += helpers()
     seen = set()
     for ref, f, n in refs:
         if (f, n) in seen:
@@ -1211,6 +1257,62 @@ def archive_newest(wanted, cache, suites=DEBIAN_SUITES):
     return out
 
 
+def debian_stable():
+    """Debian's stable release, its codename and version, from the head of
+    the archive's Release file."""
+    head = fetch_text(DEBIAN_STABLE, 4096)
+    fields = dict(line.split(": ", 1) for line in head.split("\n")[:24] if ": " in line)
+    codename, version = (fields.get(k, "").strip() for k in ("Codename", "Version"))
+    if not re.fullmatch(r"[a-z]+", codename) or not re.fullmatch(r"\d+(\.\d+)*", version):
+        raise ValueError("%s names no Codename and Version" % DEBIAN_STABLE)
+    return {"codename": codename, "version": version}
+
+
+def fetch_text(url, limit=1024 * 1024):
+    req = urllib.request.Request(url, headers={"User-Agent": "selfhost-estate-floors/1"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read(limit).decode("utf-8", "replace")
+
+
+def build_key(build):
+    """A cloud image build's order: its date, then its serial."""
+    return tuple(int(n) for n in build.split("-"))
+
+
+def cmd_vm_image(write):
+    rel = "gateway/scripts/proxmox-vm.sh"
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    url, have = VM_IMAGE.search(text), VM_SUM.search(text)
+    if not url or not have:
+        report("error", rel, 1, "names no IMAGE_URL in Debian's cloud images with an IMAGE_SHA512 beside it")
+        return
+    at = text[:have.start()].count("\n") + 1
+    base, name, build = url.group(1).rsplit("/", 1)[0], url.group(4), url.group(3)
+    try:
+        sums = fetch_text(base + "/SHA512SUMS")
+        listing = "" if write else fetch_text("https://cloud.debian.org/images/cloud/%s/" % url.group(2))
+    except (OSError, ValueError) as exc:
+        report("error", rel, at, "Debian's cloud images were not read: %s" % exc)
+        return
+    want = next((f[0] for f in (line.split() for line in sums.splitlines())
+                 if f[1:] == [name] and re.fullmatch(r"[0-9a-f]{128}", f[0])), None)
+    if want is None:
+        report("error", rel, at, "%s/SHA512SUMS names no %s" % (base, name))
+    elif want == have.group(1):
+        print("OK    %s: IMAGE_SHA512 is %s's in Debian's SHA512SUMS" % (rel, name))
+    elif write:
+        (ROOT / rel).write_text(text[:have.start(1)] + want + text[have.end(1):], encoding="utf-8")
+        print("OK    %s: IMAGE_SHA512 set to %s's from Debian's SHA512SUMS" % (rel, name))
+    else:
+        report("error", rel, at, "IMAGE_SHA512 is not %s's in %s/SHA512SUMS, which gives %s...: "
+               "python3 tools/estate.py vm-image --write sets it" % (name, base, want[:16]))
+    builds = re.findall(r'href="(\d{8}-\d+)/"', listing)
+    newest = max(builds, key=build_key) if builds else build
+    if build_key(newest) > build_key(build):
+        report("warning", rel, at - 1, "Debian's newest %s cloud image is %s and IMAGE_URL names %s: Renovate "
+               "proposes it in a month's first week" % (url.group(2), newest, build))
+
+
 def cmd_floors(write, as_json, cache):
     rel = "tools/host-packages.txt"
     floors = [e for e in host_packages() if e["src"] in FLOOR_SOURCES]
@@ -1223,6 +1325,7 @@ def cmd_floors(write, as_json, cache):
         for src, suites in FLOOR_SOURCES.items():
             newest.update({(src, k): v for k, v in
                            archive_newest({e["pkg"] for e in floors if e["src"] == src}, cache, suites).items()})
+        stable = debian_stable()
     except (OSError, ValueError, lzma.LZMAError) as exc:
         if as_json:
             print(json.dumps({"version": 1, "checked": now, "error": "the archive was not read: %s" % exc}))
@@ -1251,8 +1354,11 @@ def cmd_floors(write, as_json, cache):
         print(json.dumps({"version": 1, "checked": now, "error": None, "floors": len({e["pkg"] for e in floors}),
                           "behind": [{"package": n, "floor": next(b["ver"] for b in behind if b["pkg"] == n),
                                       "archive": newest[n]} for n in names],
-                          "above": above}, sort_keys=True))
+                          "above": above, "release": DEBIAN_RELEASE, "stable": stable}, sort_keys=True))
         return
+    if stable["codename"] != DEBIAN_RELEASE:
+        report("warning", rel, 1, "Debian %s, %s, is Debian's stable release and the hosts run %s: "
+               "docs/decisions.md sets when the estate moves" % (stable["version"], stable["codename"], DEBIAN_RELEASE))
     if write and behind:
         lines = PACKAGES.read_text(encoding="utf-8").split("\n")
         for b in behind:
@@ -1280,7 +1386,8 @@ def cmd_floors(write, as_json, cache):
 
 def main(argv):
     if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "schedules", "workflows", "sync-local-tags", "floors", "check"):
+                                   "packages", "schedules", "workflows", "sync-local-tags", "floors", "vm-image",
+                                   "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1312,6 +1419,8 @@ def main(argv):
         cmd_floors("--write" in args, "--json" in args, cache)
         if "--json" in args:
             return 0
+    if cmd == "vm-image":
+        cmd_vm_image("--write" in argv[1:])
     for w in warnings:
         print("WARN  " + w)
     for p in problems:

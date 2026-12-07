@@ -106,24 +106,35 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
 
 ### A purge and setup from nothing (2026-12-07)
 
-In a sandbox box made fresh with `--isolated` (`../docs/sandbox.md`), on
-Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box, on
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
+fixture's `.env` and the run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`.
 
-- `make purge YES=1` on a box no install had touched found nothing and exited
-  0.
+- `make purge YES=1` on a box no install had touched found nothing and exited 0.
 - `setup.sh` ran packages, preflight, validate and host from nothing. The host
   step made the 8 networks, 22 volumes and 4 secret files, put sudo-rs in place
-  and applied the SSH policy, and `host-baseline.sh --check` passed it.
+  and applied the SSH policy: keys alone, post-quantum key exchange alone and no
+  root. `estate` then logged in over SSH by the key. `host-baseline.sh --check`
+  passed, and `host-packages.sh --check` too, its one FAIL line naming the
+  bouncer step, which the run did not take.
 - `make purge YES=1` then removed 21 volumes and 8 networks and kept
-  `gw_traefik_acme`. The host step ran again over what was kept, and the check
-  passed again.
+  `gw_traefik_acme`. The host step ran again over what was kept, and the
+  baseline's check passed again.
+- Found and fixed in `fresh`: no fixture but the media VM's gives a key, so the
+  host step had left passwords on, and both checks exit 0, so their FAIL lines
+  had gone unread. The entry this replaces said the policy was applied, which it
+  was not. `fresh` now gives each box a key, logs in with it and fails a step on
+  a FAIL line.
 - Found and fixed: the purge's list of what it keeps ran past the terminal's
-  width and ended in a serial comma.
+  width and ended in a serial comma. Its summary joined what it kept with a
+  semicolon and counted "1 networks". It now brackets it and counts in the
+  singular.
 - A box on the sandbox's LAN network stopped the host step at
   `/etc/resolv.conf`, which Podman mounts into it, so the gateway's box is made
   `--isolated`, as the sandbox's page shows.
-- Not run: the stack and the steps after it, which need the internet. The whole
-  install of 2026-11-28 above ran them.
+- Not run: the firewall step, which asks whether a new login from another host
+  still gets in. The stack and the steps after it, which need the internet. The
+  whole install of 2026-11-28 above ran them.
 
 ### sudo-rs in sudo's place (2026-11-23)
 
@@ -394,7 +405,7 @@ with CNAMEs for AWS load balancers.
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -410,8 +421,21 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
   repository turned back on, a file read first allowing passwords and root's
   key gone, each by name. `sshd -t` refusing a change put the earlier policy
   back.
-- Not run: on a Proxmox host. `pveversion` was a stand-in and `/etc/pve` an
-  ordinary directory.
+- The first run set `notify: package-updates=always` in `datacenter.cfg`.
+  Set back to `never` beside `fencing=always`, `--check` failed it, and the
+  next run set `always` and kept `fencing=always` and the file's other lines.
+- An `ALERT_URL` over http was refused, with nothing changed. A good one sent
+  ahead of the script on stdin wrote the webhook to the URL's host, with its
+  path and query as a secret in `priv/notifications.cfg`, in base64, and in
+  no public file. Beside it went a matcher with no rules, naming the target.
+  An existing gotify target, its secret and `default-matcher` were kept. A
+  second run changed nothing, a run without the URL kept the target, and
+  `--check` found it. Given another URL, `--check` failed and a run replaced
+  the secret alone.
+- Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
+  ordinary directory and `pvesh` absent, so no test notification was sent.
+  The files follow Proxmox's own writer (proxmox-section-config), which
+  writes each property as a tab, its name and its value, in order of name.
 
 ### The LAN VMs' script (2026-12-07)
 
@@ -743,13 +767,23 @@ with the fixture's `.env` and Authentik's own blueprints alone:
 
 ## Traefik and the routes
 
-### Traefik v3.8.0 (2026-11-27)
+### Traefik v3.8.1 (2026-12-07)
 
-Beside v3.7.19, on the rendered configuration, it built the same 45 routers, 39
-services and 20 middlewares, each enabled. It loaded the plugin from its
-registry and answered every ban, AppSec refusal, forwarded header and path
-alike. SearXNG's router still wrote no access-log line. Every later run here
-used v3.8.0.
+Beside v3.8.0, on the rendered configuration with the test's own routes, it
+built the same 56 routers, 46 services and 26 middlewares, each enabled. It
+loaded the plugin from its registry and answered every ban, AppSec refusal,
+forwarded header, path and compression alike. SearXNG's router still wrote no
+access-log line. Its fix for TLS options shared across routers changes nothing
+here, where one set serves every router. Every later run here used v3.8.1.
+
+- Its one new log line warned that the failover behind AdGuard's theme held
+  each request body in memory with no limit. v3.8.0 did the same in silence.
+- With `maxRequestBodyBytes: 0`, under both, the theme answered a `GET` with
+  200, and a 10-byte `POST` and a chunked one of 1 MiB with 413. The warning
+  went.
+- `validate.sh` fails a failover that falls back on a status with no limit. The
+  template without the line failed it, and the message named the service.
+- Not run: HTTP/3, or the Pi.
 
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 
@@ -822,13 +856,20 @@ state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
 
 ## The services
 
-### AdGuard Home v1.0.1 (2026-12-02)
+### AdGuard Home v1.0.2 (2026-12-07)
 
-Read against v1.0.0 for every endpoint the scripts on both hosts call: the query
-log reads `limit` and `offset` as numbers, and naming either lifts its scan's
-limit. Answers under `/control/` carry `no-store`. A `clients` block needs
-`runtime_sources`. In a test host, the Pi's AdGuard and the standby's ran side
-by side, each set up by its own scripts.
+A security release, taken the day it came out. It fixes panics in the library
+AdGuard Home builds on (GHSA-8xv2-p3c9-j63f), the statistics of parallel
+requests answered `SERVFAIL` and the TLS handshake timeout HTTPS upstreams left
+unset. Of the eight files changed since v1.0.1, none is an endpoint, a client or
+a file the scripts on either host cite, and the schema stays 35. So what v1.0.1
+showed below holds. The standby's docs/records.md holds its run at v1.0.2.
+
+At v1.0.1 (2026-12-02), read against v1.0.0 for every endpoint the scripts on
+both hosts call: the query log reads `limit` and `offset` as numbers, and naming
+either lifts its scan's limit. Answers under `/control/` carry `no-store`. A
+`clients` block needs `runtime_sources`. In a test host, the Pi's AdGuard and
+the standby's ran side by side, each set up by its own scripts.
 
 - From nothing at v1.0.0, `adguard-setup.sh` completed the wizard and set the
   account, upstream, rate limit and rewrite. It wrote the theme as well.

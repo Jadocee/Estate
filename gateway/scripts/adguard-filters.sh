@@ -59,7 +59,7 @@ NAMES="${ROOT}/config/static/adguard/vacuum.txt"
 [[ -f "${LISTS}" ]] || { echo "Missing ${LISTS}" >&2; exit 1; }
 [[ -f "${NAMES}" ]] || { echo "Missing ${NAMES}" >&2; exit 1; }
 
-# The vacuum's block, its reading back, and its report. AdGuard v1.0.1's
+# The vacuum's block, its reading back, and its report. AdGuard v1.0.2's
 # urlfilter (v0.23.4) decides among the rules that match a name by
 # $important first, then by exception over block (rules/network.go
 # L440-L495), so the block refuses the vacuum everything, ahead of any
@@ -315,7 +315,7 @@ if rules:
 fi
 
 # The AdGuard DNS filter at two addresses: as filter_1, which AdGuard's setup
-# wizard enables (v1.0.1 internal/home/config.go L311-L316), and at its
+# wizard enables (v1.0.2 internal/home/config.go L311-L316), and at its
 # source address, which filters.tsv named until October 2026. HostlistsRegistry
 # compiles filter_1 from that source alone (its
 # filters/general/filter_1_DnsFilter/configuration.json), and both held the
@@ -395,7 +395,7 @@ read_status() {
 }
 
 # AdGuard's blocklist status, read from argv[2], or exit 1 for anything but the
-# JSON v1.0.1 serves. The AdGuard DNS filter is present at either address,
+# JSON v1.0.2 serves. The AdGuard DNS filter is present at either address,
 # enabled or not, so "urls" names filter_1 whenever AdGuard holds either: a
 # filter_1 deleted beside a copy at the source address, or that copy turned
 # off, is not added back. "twice" gives the set_url payload and a label for
@@ -449,7 +449,7 @@ PY
 listed_urls() {
   read_status || return 1
   python3 -c "${STATUS_PY}" urls "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v1.0.1 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v1.0.2 serves." >&2; return 1; }
 }
 
 # Each enabled copy of the AdGuard DNS filter at its source address while
@@ -458,7 +458,7 @@ listed_urls() {
 dns_filter_twice() {
   read_status || return 1
   python3 -c "${STATUS_PY}" twice "${BODY}" "${FILTER_1}" "${DNS_FILTER_SOURCE}" ||
-    { echo "AdGuard's blocklist status is not the JSON v1.0.1 serves." >&2; return 1; }
+    { echo "AdGuard's blocklist status is not the JSON v1.0.2 serves." >&2; return 1; }
 }
 
 # The credentials travel through the environment and a pipe, never argv, where
@@ -470,7 +470,7 @@ print(json.dumps({"name": os.environ["ADGUARD_USER"], "password": os.environ["AD
     -H 'Content-Type: application/json' --data-binary @- \
     "${ADGUARD_URL}/control/login" 2>/dev/null)"
 
-# AdGuard v1.0.1 answers a login four ways: 302 before its setup wizard, when
+# AdGuard v1.0.2 answers a login four ways: 302 before its setup wizard, when
 # every path but the wizard's redirects to it, 403 for a wrong name or password,
 # 429 once an address has failed five times, for block_auth_min (15 minutes by
 # default), and 200 with a session cookie.
@@ -514,7 +514,7 @@ decides() {  # decides NAME CLIENT EXPECT RULE
   [[ -n "$2" ]] && q+="&client=$2"
   code="$(api GET "/control/filtering/check_host?${q}")"
   [[ "${code}" == 200 ]] || { echo "HTTP ${code} from check_host"; return 0; }
-  python3 -I -c "${RULES_PY}" judge "${BODY}" "$3" "$4" 2>/dev/null || echo "an answer that is not v1.0.1's JSON"
+  python3 -I -c "${RULES_PY}" judge "${BODY}" "$3" "$4" 2>/dev/null || echo "an answer that is not v1.0.2's JSON"
 }
 
 # AdGuard rebuilds its engine after a write in the background
@@ -568,7 +568,7 @@ if [[ "${MODE}" == check ]]; then
   case $? in
     0) [[ -n "${verdict}" ]] && printf '%s\n' "${verdict}" ;;
     3) checked FAIL "${verdict}" ;;
-    1) [[ -n "${verdict}" ]] || verdict="FAIL  AdGuard's rules are not the JSON v1.0.1 serves"
+    1) [[ -n "${verdict}" ]] || verdict="FAIL  AdGuard's rules are not the JSON v1.0.2 serves"
        printf '%s\n' "${verdict}"
        exit 0 ;;
   esac
@@ -629,7 +629,7 @@ converge_rules() {
   case ${rc} in
     0) ;;
     3) printf '  FAILED   the vacuum'"'"'s rules: %s\n' "${plan}" >&2; return 1 ;;
-    *) echo "  FAILED   the vacuum's rules: AdGuard's rules are not the JSON v1.0.1 serves" >&2; return 1 ;;
+    *) echo "  FAILED   the vacuum's rules: AdGuard's rules are not the JSON v1.0.2 serves" >&2; return 1 ;;
   esac
   case "${plan}" in
     none) printf '  none     the vacuum'"'"'s rules: IOT_VACUUM_HOST is empty\n'; return 0 ;;
@@ -679,7 +679,7 @@ while IFS=$'\t' read -r name url; do
 
   payload="$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"url":sys.argv[2],"whitelist":False}))' \
              "${name}" "${url}")"
-  # AdGuard v1.0.1 downloads the list inside this request, with a client
+  # AdGuard v1.0.2 downloads the list inside this request, with a client
   # that gives up after five minutes, and answers 200 "OK <n> rules" only once
   # it holds the list. Every refusal is a 400 carrying the reason
   # (internal/filtering/http.go L66-L183, internal/home/httpclient.go L74-L78

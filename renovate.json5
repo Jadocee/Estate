@@ -21,7 +21,7 @@
   // for an Action's, typed by the first two package rules. The action is
   // written in lower case and the line left as it is, since Renovate would
   // otherwise lower all of it, a name's capitals too (compileCommitMessage,
-  // lib/workers/repository/updates/generate.ts at 45.17.1). The scope is not
+  // lib/workers/repository/updates/generate.ts at 45.20.1). The scope is not
   // a directory: a branch takes its scope from whichever move sorts first by
   // its place in its own file (generateBranchConfig, in the same file), so a
   // pin two directories share, AdGuard's or Postgres's, would carry either
@@ -34,6 +34,11 @@
   dependencyDashboard: {
     title: "Pins: what Renovate proposes, and what waits",
   },
+
+  // config:recommended skips every path under tests/, and with it the tests'
+  // Debian and the sandbox's Containerfile, which run the hosts' own pins.
+  // Only what is never committed is skipped here.
+  ignorePaths: ["**/node_modules/**"],
 
   // The stacks are included by each directory's compose.yaml, and named for
   // their concern, not compose*.yaml. Renovate's own image is
@@ -57,6 +62,17 @@
       "renovate/estate-images.txt",
     ],
     executionMode: "branch",
+  },
+
+  // Debian's cloud images, a directory for each weekly build of a release,
+  // which Renovate reads as a page of links. Only the dated builds are kept:
+  // latest/ and daily/ move under one name.
+  customDatasources: {
+    "debian-cloud": {
+      defaultRegistryUrlTemplate: "https://cloud.debian.org/images/cloud/{{packageName}}/",
+      format: "html",
+      transformTemplates: ["{\"releases\": [releases.{\"version\": $substringBefore(version, \"/\")}[$contains(version, /^[0-9]{8}-[0-9]+$/)]]}"],
+    },
   },
 
   customManagers: [
@@ -88,6 +104,28 @@
       datasourceTemplate: "go",
     },
     {
+      // The images a script, a test or a workflow runs by name, outside every
+      // stack: the smoke tests' probes, the gateway's throwaway container in
+      // scripts/lib.sh, the tests' Debian and the image build's binfmt. Each is
+      // written name:tag@sha256:<index digest>, which tools/estate.py check
+      // holds them to, so a reference without its digest is never matched and
+      // a message's example of a tag's shape is never moved.
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)scripts/[^/]+\\.sh$/", "/^tests/[^/]+\\.sh$/", "/^tools/[^/]+\\.sh$/", "/^\\.github/workflows/[^/]+\\.yml$/"],
+      matchStrings: ["(?<depName>(?:[a-z0-9-]+\\.)+[a-z]{2,}/[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      datasourceTemplate: "docker",
+    },
+    {
+      // The Debian cloud image each VM is made from. The build is in its
+      // directory and its file name, and both move.
+      customType: "regex",
+      managerFilePatterns: ["/^gateway/scripts/proxmox-vm\\.sh$/"],
+      matchStrings: ["IMAGE_URL=\"https://cloud\\.debian\\.org/images/cloud/(?<packageName>[a-z]+)/(?<currentValue>\\d{8}-\\d+)/debian-\\d+-generic-amd64-\\d{8}-\\d+\\.qcow2\""],
+      depNameTemplate: "debian-cloud-image",
+      datasourceTemplate: "custom.debian-cloud",
+      versioningTemplate: "regex:^(?<major>\\d{8})-(?<minor>\\d+)$",
+    },
+    {
       // The ShellCheck CI runs, the version the scripts were last checked with.
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/ci\\.yml$/"],
@@ -97,7 +135,7 @@
     // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile,
     // nor Debian's floors in tools/host-packages.txt. Debian's security
     // archive publishes Packages.xz alone, and the deb datasource asks for
-    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.17.1), so
+    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.20.1), so
     // the media VM's check-tags.sh reports the first, and tools/estate.py
     // floors, on the dashboard, the rest.
   ],
@@ -118,6 +156,18 @@
       matchDatasources: ["docker"],
       matchPackageNames: ["/^(gw|sb|media|apps|personal)-/"],
       enabled: false,
+    },
+    {
+      description: "Not images: the sandbox's build contexts, which its Containerfile copies from by name (tests/sandbox.sh).",
+      matchFileNames: ["tests/sandbox/Containerfile"],
+      matchDepNames: ["tools", "gobin"],
+      enabled: false,
+    },
+    {
+      description: "binfmt's tags name the QEMU release they carry after a prefix, which Docker's versioning cannot read.",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["docker.io/tonistiigi/binfmt"],
+      versioning: "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
     },
     {
       description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning Renovate's VM runs it.",
@@ -249,6 +299,21 @@
       description: "Held at Node 26, the LTS line the household job is built and tested on.",
       matchPackageNames: ["docker.io/library/node"],
       allowedVersions: "/^26\\./",
+    },
+    {
+      // Last, so that no rule above takes it back: its every build reads as
+      // a major, and the listing dates none.
+      description: "Debian's cloud image, built weekly: the newest proposed in a month's first week, since each VM upgrades its packages on its first boot. The move's IMAGE_SHA512 is set from Debian's SHA512SUMS beside it.",
+      matchDepNames: ["debian-cloud-image"],
+      schedule: ["* 0-5 1-7 * 1"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+      dependencyDashboardApproval: false,
+      postUpgradeTasks: {
+        commands: ["python3 tools/estate.py vm-image --write"],
+        fileFilters: ["gateway/scripts/proxmox-vm.sh"],
+        executionMode: "branch",
+      },
+      prBodyNotes: ["tests/proxmox-vm.sh boots this image under QEMU: run it before merging. A VM made already keeps its disk, so the move reaches only the next one made."],
     },
   ],
 }

@@ -33,7 +33,7 @@ note() { printf 'note  %s\n' "$1"; }
 
 # Named in no stack file, so check-tags.sh reads its pin from this line. A
 # probe holds no capability, NET_RAW included.
-PROBE=docker.io/library/alpine:3.25.0
+PROBE=docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.

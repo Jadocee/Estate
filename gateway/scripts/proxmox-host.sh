@@ -6,6 +6,13 @@
 #   ssh root@<host> bash -s < gateway/scripts/proxmox-host.sh
 #   ssh root@<host> bash -s -- --check < gateway/scripts/proxmox-host.sh
 #
+# The gateway's ALERT_URL goes ahead of the script on the same stdin, never
+# in argv, where any process on either machine could read it:
+#
+#   read -rs ALERT_URL
+#   { printf 'ALERT_URL=%q\n' "${ALERT_URL}"; cat gateway/scripts/proxmox-host.sh; } |
+#     ssh root@<host> bash -s
+#
 # Each run changes only what differs from this, and --check compares alone:
 # - Proxmox's enterprise repositories off, as they refuse a host without a
 #   subscription, and its no-subscription repository on.
@@ -15,9 +22,16 @@
 # - unattended-upgrades for Debian's security suite, its point releases and
 #   the backports' OpenSSH. Proxmox's own packages stay an upgrade by hand, as
 #   one stops the guests.
+# - The daily update job's notice of pending updates, which pveupdate sends
+#   by default only from a host with a subscription.
+# - With ALERT_URL, a webhook target that sends every notification there,
+#   the topic or path kept in the secrets only root reads. Without it, a
+#   target written before stays as it is.
 # - The estate's SSH policy, with root's logins by key alone, written only
 #   while root's authorized_keys holds a key it takes, and taken back if
 #   sshd -t refuses it.
+# --check also notes, without failing, the upgrades waiting and a kernel
+# installed that has not booted.
 set -euo pipefail
 
 mode=apply
@@ -51,11 +65,28 @@ ED_KEY=/etc/ssh/ssh_host_ed25519_key
 RSA_KEY=/etc/ssh/ssh_host_rsa_key
 RSA_MIN=3072
 KEX=mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+DCCFG=/etc/pve/datacenter.cfg
+NOTIFY_CFG=/etc/pve/notifications.cfg
+NOTIFY_PRIV=/etc/pve/priv/notifications.cfg
+# Two names, as a target and a matcher share one namespace in the file.
+TARGET=selfhost-alert
+MATCHER=selfhost-alert-every
 export DEBIAN_FRONTEND=noninteractive
+
+# Proxmox's webhook takes a URL of https://<host>, then anything, so the
+# path, which holds an ntfy topic or a token, becomes the secret.
+alert_base="" alert_path=""
+if [[ -n "${ALERT_URL:-}" ]]; then
+  [[ "${ALERT_URL}" =~ ^(https://[^/@?#[:space:]]+)/([^[:space:]]+)$ ]] ||
+    { echo "ALERT_URL is not https://<host>/<topic or path>, the form Proxmox's webhook takes. Nothing was changed." >&2; exit 1; }
+  alert_base="${BASH_REMATCH[1]}"
+  alert_path="${BASH_REMATCH[2]}"
+fi
 
 failed=0
 ok() { printf 'OK    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; failed=1; }
+note() { printf 'NOTE  %s\n' "$*"; }
 
 debian_keyring() {
   local k=/usr/share/keyrings/debian-archive-keyring
@@ -213,6 +244,97 @@ openssh_version() { dpkg-query -W -f='${Version}' openssh-server 2>/dev/null || 
 
 effective() { sshd -T 2>/dev/null | sed 's/^[^ ]*/\L&/'; }
 
+# /etc/pve is Proxmox's cluster file system, which sets each file's mode
+# itself and refuses a chmod, so a file there is written and renamed alone.
+put_pve() {
+  local path="$1" text="$2" tmp
+  same "${path}" "${text}" && return 1
+  tmp="${path}.tmp.$$"
+  (umask 077 && printf '%s\n' "${text}" >"${tmp}")
+  mv -f "${tmp}" "${path}"
+  echo "Wrote ${path}."
+}
+
+# datacenter.cfg with package-updates=always in its notify line, the rest of
+# that line and of the file as they were. pveupdate's default, auto, sends the
+# notice only from a host with a subscription.
+dc_text() {
+  { cat "${DCCFG}" 2>/dev/null || true; } | awk '
+    /^notify:/ {
+      seen = 1; v = $0; sub(/^notify:[ \t]*/, "", v); out = ""
+      n = split(v, kv, ",")
+      for (i = 1; i <= n; i++) if (kv[i] != "" && kv[i] !~ /^package-updates=/) out = out kv[i] ","
+      print "notify: " out "package-updates=always"
+      next
+    }
+    { print }
+    END { if (!seen) print "notify: package-updates=always" }'
+}
+
+# A notifications file less this script's sections and its trailing blank
+# lines, so that the sections appended to it make the same file at each run.
+without_ours() {
+  [[ -f "$1" ]] || return 0
+  awk -v a="${TARGET}" -v b="${MATCHER}" '
+    /^[^ \t#][^ \t:]*:[ \t]*[^ \t]+[ \t]*$/ {
+      id = $0; sub(/^[^:]*:[ \t]*/, "", id); sub(/[ \t]+$/, "", id); skip = (id == a || id == b)
+    }
+    !skip { line[++n] = $0 }
+    END { while (n > 0 && line[n] ~ /^[ \t]*$/) n--; for (i = 1; i <= n; i++) print line[i] }' "$1"
+}
+
+b64() { printf '%s' "$1" | base64 -w0; }
+
+# Written as Proxmox writes the file, its properties in order of name, so a
+# save from the web UI leaves the sections as they are.
+notify_text() {
+  local rest
+  rest="$(without_ours "${NOTIFY_CFG}")"
+  [[ -z "${rest}" ]] || printf '%s\n\n' "${rest}"
+  printf 'webhook: %s\n' "${TARGET}"
+  printf '\tbody %s\n' "$(b64 '{{ message }}')"
+  printf '\tcomment Written by gateway/scripts/proxmox-host.sh: ALERT_URL\n'
+  printf '\theader name=Title,value=%s\n' "$(b64 '{{ title }}')"
+  printf '\tmethod post\n'
+  printf '\turl %s/{{ secrets.path }}\n\n' "${alert_base}"
+  printf 'matcher: %s\n' "${MATCHER}"
+  printf '\tcomment Written by gateway/scripts/proxmox-host.sh: every notification to ALERT_URL\n'
+  printf '\tmode all\n'
+  printf '\ttarget %s\n' "${TARGET}"
+}
+
+priv_text() {
+  local rest
+  rest="$(without_ours "${NOTIFY_PRIV}")"
+  [[ -z "${rest}" ]] || printf '%s\n\n' "${rest}"
+  printf 'webhook: %s\n\tsecret name=path,value=%s\n' "${TARGET}" "$(b64 "${alert_path}")"
+}
+
+dc_notify() { grep -qE '^notify:[[:space:]]*([^[:space:]]*,)?package-updates=always(,|[[:space:]]*$)' "${DCCFG}" 2>/dev/null; }
+
+section_in() { grep -qxE "$2:[[:space:]]+$3[[:space:]]*" "$1" 2>/dev/null; }
+alert_on() {
+  section_in "${NOTIFY_CFG}" webhook "${TARGET}" && section_in "${NOTIFY_PRIV}" webhook "${TARGET}" &&
+    section_in "${NOTIFY_CFG}" matcher "${MATCHER}"
+}
+
+# The upgrades apt would make now, from the lists pveupdate refreshes daily.
+waiting() { apt-get -s -o Debug::NoLocking=true dist-upgrade 2>/dev/null | awk '/^Inst /{print $2}'; }
+
+# The newest kernel installed, when it is not the one running.
+kernel_waiting() {
+  local f k newest=""
+  for f in /boot/vmlinuz-*; do
+    [[ -e "${f}" ]] || continue
+    k="${f#/boot/vmlinuz-}"
+    if [[ -z "${newest}" ]] || [[ "$(printf '%s\n%s\n' "${newest}" "${k}" | sort -V | tail -n1)" == "${k}" ]]; then
+      newest="${k}"
+    fi
+  done
+  [[ -n "${newest}" && "${newest}" != "$(uname -r)" ]] && echo "${newest}"
+  return 0
+}
+
 if [[ "${mode}" == check ]]; then
   left="$(enterprise_on | sort -u | tr '\n' ' ')"
   if [[ -n "${left}" ]]; then bad "Proxmox's enterprise repositories are on in ${left% }: without a subscription they refuse every update"
@@ -247,6 +369,27 @@ if [[ "${mode}" == check ]]; then
     bad "sshd -T does not say permitrootlogin prohibit-password"
   if (( $(root_keys) == 0 )); then bad "root's ${AUTH_KEYS} holds no key the policy takes, so nobody can log in over SSH"; fi
   (( failed == 0 )) && ok "SSH holds the estate's policy (sshd -T)"
+  if dc_notify; then ok "the daily update job tells of pending updates (${DCCFG}: package-updates=always)"
+  else bad "${DCCFG} does not say package-updates=always, so a host without a subscription is told of no update"; fi
+  if [[ -n "${alert_base}" ]]; then
+    if same "${NOTIFY_CFG}" "$(notify_text)" && same "${NOTIFY_PRIV}" "$(priv_text)"; then
+      ok "every notification goes to ALERT_URL, through the target ${TARGET}"
+    else
+      bad "the target ${TARGET} or the matcher ${MATCHER} is not as this script writes it for this ALERT_URL"
+    fi
+  elif alert_on; then
+    ok "every notification goes to the webhook target ${TARGET}"
+  else
+    note "no target sends Proxmox's notifications to ALERT_URL, so they reach root's mail alone (docs/08-proxmox.md §9)"
+  fi
+  mapfile -t pending < <(waiting)
+  if (( ${#pending[@]} > 0 )); then
+    more=""
+    (( ${#pending[@]} > 8 )) && more=" and more"
+    note "${#pending[@]} upgrades wait for Updates > Upgrade: $(printf '%s\n' "${pending[@]:0:8}" | paste -sd ',' | sed 's/,/, /g')${more}"
+  fi
+  k="$(kernel_waiting)"
+  [[ -z "${k}" ]] || note "kernel ${k} is installed and $(uname -r) runs: reboot the node when the guests can stop"
   exit "${failed}"
 fi
 
@@ -281,6 +424,30 @@ if ! nosub_on; then put_file "${NOSUB}" "$(nosub_text)" && changed=1; fi
 put_file "${BP_SOURCE}" "$(backports_text)" && changed=1
 put_file "${BP_PIN}" "$(pin_text)" && changed=1
 put_file "${UUCONF}" "$(uu_text)" && changed=1
+if ! dc_notify; then
+  put_pve "${DCCFG}" "$(dc_text)"
+  echo "The daily update job now tells of pending updates, as it does by default only with a subscription."
+  changed=1
+fi
+if [[ -n "${alert_base}" ]]; then
+  target_changed=0
+  # The secret first, so that the target never names one Proxmox lacks.
+  put_pve "${NOTIFY_PRIV}" "$(priv_text)" && target_changed=1
+  put_pve "${NOTIFY_CFG}" "$(notify_text)" && target_changed=1
+  if (( target_changed )); then
+    changed=1
+    if command -v pvesh >/dev/null; then
+      if out="$(pvesh create "/cluster/notifications/targets/${TARGET}/test" 2>&1)"; then
+        echo "Proxmox sent a test notification to ALERT_URL: look for it there."
+      else
+        echo "Proxmox could not send a test notification to ALERT_URL. What it said:" >&2
+        printf '%s\n' "${out}" | sed 's/^/  /' >&2
+      fi
+    fi
+  fi
+elif ! alert_on; then
+  echo "ALERT_URL was not given, so Proxmox's notifications reach root's mail alone (docs/08-proxmox.md §9)."
+fi
 
 apt-get update -qq || { echo "apt-get update failed: the sources above are as written, and nothing was installed." >&2; exit 1; }
 have="$(openssh_version)"

@@ -77,6 +77,8 @@ done
 refuse() { printf '%s\n' "$@" >&2; exit 1; }
 say()    { printf '\n\033[1m==> %s\033[0m\n' "$1"; }
 note()   { printf '    %s\n' "$@"; }
+# count N NOUN: "1 volume", "2 volumes", "0 volumes".
+count()  { if (( $1 == 1 )); then printf '1 %s' "$2"; else printf '%s %ss' "$1" "$2"; fi; }
 
 if [[ "${ACTION}" != reinstall ]] && [[ ${RESTORE} -eq 1 || ${NO_BACKUP} -eq 1 || -n "${FROM}" ]]; then
   refuse "--restore, --from and --no-backup belong to reinstall."
@@ -225,7 +227,7 @@ do_stop() {
   if [[ ${#services[@]} -gt 0 ]]; then
     as_root systemctl stop "${services[@]}" 'gateway-alert@*.service'
   fi
-  note "${#timers[@]} timers and ${#services[@]} services stopped, none of them left to start at boot"
+  note "$(count "${#timers[@]}" timer) and $(count "${#services[@]}" service) stopped, none of them left to start at boot"
 
   # The stack's target, stopped and disabled, which stops every unit in it and
   # keeps them down through a reboot: start's stack step enables it again.
@@ -303,8 +305,8 @@ remove_all() {
   if [[ ${#nets[@]} -gt 0 ]]; then
     podman_root network rm "${nets[@]}" >/dev/null
   fi
-  note "${#ids[@]} containers, ${#vols[@]} volumes and ${#nets[@]} networks removed$(
-        [[ ${ACME} -eq 1 ]] || echo "; gw_traefik_acme kept")"
+  note "$(count "${#ids[@]}" container), $(count "${#vols[@]}" volume) and $(count "${#nets[@]}" network) removed$(
+        [[ ${ACME} -eq 1 ]] || echo " (gw_traefik_acme kept)")"
 
   # Every gateway-* unit is schedule.sh's, and it writes each again.
   say "Removing the schedule's units, the failure counters and the rendered files"
@@ -320,7 +322,7 @@ remove_all() {
     /var/lib/gateway-adguard-theme
   as_root find "${ROOT}/config/rendered" -mindepth 1 ! -type d ! -name .gitkeep -delete
   as_root find "${ROOT}/config/rendered" -mindepth 1 -type d -empty -delete
-  note "${units} unit files and links removed"
+  note "$(count "${units}" "unit file") and links removed"
 
   leftovers || refuse "" "Not everything was removed (above)."
 }

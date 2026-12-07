@@ -35,7 +35,7 @@ holds for all of them.
 
 | Script | What it does | Run by |
 |---|---|---|
-| `tools/estate.py` | `check`: the checks across directories, listed below. `floors`: Debian's archive against the hosts' floors, `--write` to raise them | `check` before every push. `floors` when the dashboard's Host packages tile names a package |
+| `tools/estate.py` | `check`: the checks across directories, listed below. `floors`: Debian's archive against the hosts' floors, `--write` to raise them. `vm-image`: the VMs' cloud image against Debian's sums, `--write` to set them | `check` before every push. `floors` when the dashboard's Host packages tile names a package. Renovate runs `vm-image --write` when it moves the image |
 | `tools/quadlet.py` | renders a directory's `compose.yaml` and `.env` as one Quadlet unit per service. `config` prints the model | `tools/stack.sh` and every `validate.sh` |
 | `tools/podman.sh`, `tools/stack.sh` | run a host's stacks under Podman, as root or as its service account ([docs/podman.md](docs/podman.md)) | every Makefile and `setup.sh`, and every script through its `lib.sh` |
 | `tools/images.sh` | pulls the images made here where CI built them from the same files, and builds them otherwise | when an image is made |
@@ -54,8 +54,9 @@ holds for all of them.
 
 - `docs/facts.md` and the image scan's list, `renovate/estate-images.txt`,
   current, and every image reference on a page of current state at its pin
-- every pulled image pinned by digest, and the tags of images built here at
-  their upstream release
+- every pulled image pinned by digest, the helper images that scripts, tests
+  and workflows run among them, and the tags of images built here at their
+  upstream release
 - every relative link, and the typography of pages, comments and messages
 - the copies kept in several directories, and the diagrams
 - the host packages' list and keys, and every timer's zone

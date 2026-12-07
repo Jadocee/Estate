@@ -51,6 +51,12 @@ while (( $# > 0 )); do
   shift
 done
 
+# The smoke test's probe is named in no stack file, so its pin is read from
+# the line scripts/smoke.sh keeps it on, as apps/ reads its own. Without that
+# line, the probe is reported as unverified rather than left out unseen.
+probe="$(sed -n 's/^PROBE=//p' scripts/smoke.sh 2>/dev/null)"
+# shellcheck disable=SC2016  # the name itself, printed as a pin it cannot check
+[[ -n "${probe}" ]] || probe='${PROBE}, no longer in scripts/smoke.sh'
 # An image built here (images/, media-<service>:<tag> in its stack) is
 # checked by the release its Dockerfile's upstream stage builds from, which
 # validate.sh holds its tag to, and by any other stage it takes from a
@@ -60,6 +66,7 @@ done
     sed -E 's/^[[:space:]]+image:[[:space:]]*//; s/[[:space:]]+(#.*)?$//' |
     grep -vE '^media-[a-z0-9-]+:'
   sed -nE 's#^FROM[[:space:]]+((docker\.io|ghcr\.io)/[^[:space:]]+)[[:space:]]+AS[[:space:]]+[a-z0-9-]+[[:space:]]*$#\1#p' images/*/Dockerfile 2>/dev/null
+  printf '%s\n' "${probe}"
 } |
   sort -u |
 python3 -c '

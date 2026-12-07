@@ -50,21 +50,23 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 
 Not run: a calendar timer at its time. On the VM.
 
-### A purge before any install (2026-12-07)
+### Setup from nothing, as far as the test kernel allows (2026-12-07)
 
-By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
-box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
-rootless, with the fixture's `.env` and nothing set over it.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
+with the fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
-  exited 0. Before the fix the Renovate VM's records give, it refused,
-  the service account not yet made.
-- `setup.sh` ran packages, preflight and validate. Preflight found
-  `ens18`, the fixture's `LAN_IF`, holding the VM's address. The host
-  step stopped at its first check, the test kernel having no IPv6
-  (docs/gaps.md, item 8), so a purge after it found nothing either.
-- The firewall step, run on its own after that, applied
-  `table inet apps` and kept it.
+  exited 0. Before the fix the Renovate VM's records give, it refused, the
+  service account not yet made.
+- `setup.sh` ran packages, preflight, validate and firewall from nothing.
+  Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's address.
+  The firewall step applied `table inet apps` and kept it. A purge after
+  them exited 0.
+- `fresh` skipped the host step, which stops at its first check on a kernel
+  without IPv6 (docs/gaps.md, item 8), and with it the login and the checks
+  that judge it, and said why.
 - Not run: the host step and the steps after it.
 
 ### A clean install (2026-12-01)
@@ -238,17 +240,17 @@ stand-in site that answered after 90 seconds.
 
 Not run: a stop through the stack's units, or this VM.
 
-### PrivateBin (2026-11-27)
+### PrivateBin (2026-12-07)
 
-The pin's rebuild on PHP 8.5.13 beside the build before it, each as the
-stack runs it on a copy of its nginx file without the `[::]` listen the test
-kernel lacks: healthy in 2 seconds, a paste written as the stack's account,
-the same client's next refused for ten seconds, and no error. Trivy, HIGH
-and CRITICAL with a fix: none CRITICAL and 6 HIGH, libxml2's, which
-PrivateBin's own code never calls.
+The pin's rebuild of 2.1.1 moved its base from Alpine 3.24.4 to 3.25.0,
+with OpenSSL 3.5.10 and nginx 1.30.8, and kept PHP 8.5.13. As the stack
+runs it, on a copy of its nginx file without the `[::]` listen the test
+kernel lacks: serving in 1 second, the healthcheck as the stack runs it
+passing, a paste written as the stack's account with its five files owned
+2000:2000, the same client's next refused for ten seconds, and no error.
 
 Not run: on its own nginx file (docs/gaps.md, item 8). A paste read back in
-a browser. On this VM.
+a browser. Trivy, which the weekly scan runs. On this VM.
 
 ### IT-Tools (2026-11-23)
 
@@ -261,12 +263,17 @@ nginx stopped at start for want of IPv6.
 
 Not run: its tools in a browser. On this VM.
 
-### CyberChef (2026-11-21)
+### CyberChef (2026-12-07)
 
-At its pin, its own image pulled from GHCR: its page served, 200, under the
-read-only root and dropped capabilities, with no error logged.
+11.7.0, read in its changelog: dependency updates, many dependencies'
+CVEs removed by updates and overrides, vendored code in place of a fix-up
+and `font-display: swap` for its icons. It was taken before the three days
+the estate waits for a release. Its own image, pulled from GHCR, under the
+read-only root, dropped capabilities and the stack's account: its page
+served, 200 and 74,908 bytes, the healthcheck as the stack runs it passing,
+and no error logged.
 
-Not run: on this VM.
+Not run: its operations in a browser. On this VM.
 
 ### BentoPDF (2026-11-19)
 

@@ -24,15 +24,22 @@ passing.
 
 Not run: on the Zero, arm64 or Raspberry Pi OS. What §7, item 7, lists.
 
-### AdGuard Home at its pin, v1.0.1 (2026-12-02)
+### AdGuard Home at its pin, v1.0.2 (2026-12-07)
 
-The standby moved first. The gateway's sync failed on the version difference
-alone until the Pi moved, then matched. The setup found everything in place,
-with its certificate served on 3443 as before. A standby rebuilt at v1.0.1
-matched without `FORCE`. The code `adguard-setup.sh` cites was read again at
-v1.0.1, and the schema stays 35.
+In a box set up from nothing, after the stack step, `adguard-setup.sh` closed
+the wizard with the account and set the upstream, rate limit, cache, rewrite,
+query log and statistics as on the gateway. It made the certificate, and AdGuard
+served it on 3443. Only the three blocklists failed, for want of the internet.
+`make smoke` then passed every AdGuard check but the blocklists', and failed on
+what a box lacks: the internet, NTP, the memory controller and keepalived, whose
+step was not run. None of the eight files v1.0.2 changed is code
+`adguard-setup.sh` cites, and the schema stays 35.
 
-Not run: on the Zero, or on arm64.
+At v1.0.1 (2026-12-02), the standby moved first. The gateway's sync failed on
+the version difference alone until the Pi moved, then matched. A standby rebuilt
+at v1.0.1 matched without `FORCE`.
+
+Not run: on the Zero, or on arm64. A sync between two v1.0.2s.
 
 ### openssl 3.5.10 (2026-12-04)
 
@@ -109,19 +116,30 @@ entry gives as far as the sandbox ran it.
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In sandbox boxes made fresh with `--isolated` (`../docs/sandbox.md`), on
-Debian 13 with OpenSSH 10.6p2 from the backports, Podman 5.4.2 and cgroup v1.
+In sandbox boxes made fresh with `--isolated` (`../docs/sandbox.md`), on Debian
+13 with OpenSSH 10.6p2 from the backports, Podman 5.4.2 and cgroup v1.
 
 - `setup.sh` ran packages, env, preflight, validate, host and firewall from
-  nothing, the firewall applied and kept. The host step put sudo-rs in place and
-  applied the SSH policy, and the operator logged in with an ML-DSA-44 key.
-- The stack step stopped after 10 minutes. AdGuard's memory limit fails on
-  cgroup v1, and Unbound never became healthy in a box with no internet.
+  nothing, the firewall applied and kept. The host step put sudo-rs in place.
+- The stack step stopped after 10 minutes on Unbound alone, which never became
+  healthy in a box with no internet. AdGuard's memory limit stopped it too until
+  the box lifted the limit, as it now does where its cgroups lack the memory
+  controller (`../docs/sandbox.md`). A rerun after that change passed every
+  other step as before, and AdGuard came up healthy.
 - `make purge YES=1` removed the container, 2 volumes and the network, and
   exited 0.
-- In a second box, `make purge YES=1` before any install found nothing and
-  exited 0. The host step then made the network and the 2 volumes, and
-  `host-baseline.sh --check` passed it. A purge and the host step again passed
-  the same way.
+- In a second box, by `tests/sandbox.sh fresh` with the fixture's `.env` and the
+  run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`, `make purge YES=1`
+  before any install found nothing and exited 0. Setup's packages, preflight,
+  validate, host and firewall steps passed. The host step made the network and
+  the 2 volumes, put sudo-rs in place and applied the SSH policy. `estate` then
+  logged in over SSH by the key, and `host-baseline.sh --check` and
+  `host-packages.sh --check` passed with no FAIL line. A purge removed the 2
+  volumes and the network, and the host step and the baseline's check passed
+  again.
+- Found and fixed in `fresh`: the fixture gives no key, so the host step had
+  left passwords on, and the checks' FAIL lines had gone unread. The entry this
+  replaces said the policy was applied, which it was not. `fresh` now gives each
+  box a key, logs in with it and fails a step on a FAIL line.
 - Not run: the stack and the steps after it, on a cgroup2 machine with the
   internet.

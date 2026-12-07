@@ -60,7 +60,8 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
 # with a check-tags.sh of its own.
 # An image built here (images/, gw-<service>:<tag> in its stack) is checked by
 # the release its Dockerfile's upstream stage builds from, which validate.sh
-# holds its tag to. It runs on the Pi like the rest.
+# holds its tag to. It runs on the Pi like the rest, and so does the scripts'
+# throwaway container, whose image scripts/lib.sh names.
 {
   grep -rHE '^[[:space:]]+image:[[:space:]]*' stacks/*.yaml |
     sed -E 's/:[[:space:]]*image:[[:space:]]*/\t/; s/[[:space:]]+$//' |
@@ -68,6 +69,7 @@ command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
   for f in images/*/Dockerfile; do
     [[ -f "${f}" ]] && sed -nE "s#^FROM[[:space:]]+([^[:space:]]+)[[:space:]]+AS[[:space:]]+upstream[[:space:]]*\$#${f}\t\1#p" "${f}"
   done
+  sed -nE 's#^HELPER_IMAGE=([^[:space:]]+)$#scripts/lib.sh\t\1#p' scripts/lib.sh
 } |
   sort -u |
 CT_JSON="${JSON}" CT_MIN_AGE="${MIN_AGE}" python3 -c '
@@ -392,7 +394,7 @@ for line in sys.stdin:
     source, _, image = line.strip().partition("\t")
     if not image:
         continue
-    pi = source.startswith(("stacks/", "images/"))
+    pi = source.startswith(("stacks/", "images/", "scripts/"))
     image = re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::[?+-][^}]*)?\}",
                    lambda m: env.get(m.group(1), m.group(0)), image)
     image, _, digest = image.partition("@")
