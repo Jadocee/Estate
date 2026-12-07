@@ -18,7 +18,7 @@ linux/amd64 docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989
 linux/amd64 docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb personal/household's build, personal/up-fetch's build
 linux/amd64 docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f media/jellystat-db, personal/ghostfolio-db, personal/inbox-zero-db, personal/nametag-db
 linux/amd64 docker.io/mrusse08/soularr:v1.2.3@sha256:e448d49d0ca6091a35653ff9198ebb4a3acf42abfc2f2056490a9a0f0cffd210 media/soularr
-linux/amd64 docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:2e2674fa2f8b18a263fe5577841a6959c5954cd09b9a5476d80a422c277f5a1a apps/privatebin
+linux/amd64 docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:432163f3560adcb2179a2d73a4f94c9665fa17d8e2f73ea98e895bd5a459c83d apps/privatebin
 linux/amd64 docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f media/profilarr
 linux/amd64 docker.io/searxng/searxng:2026.12.6-8db8dcca1@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583 apps/searxng's build
 linux/amd64 docker.io/sharevb/it-tools:2026.11.22@sha256:bcbb29086ca71f1ff23c7dc061f8c9b6e50f1267b4dc704327bb29ba55a8b87d apps/it-tools's build
@@ -33,7 +33,7 @@ linux/amd64 ghcr.io/duartesantos8/opengym-api:1.4.6@sha256:1913df42d97a3187a0228
 linux/amd64 ghcr.io/duartesantos8/opengym-web:1.4.6@sha256:0090133859add25df7e53d707176071d10654bac4611ab57924430b76f6b0d53 personal/opengym
 linux/amd64 ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc personal/inbox-zero's build, personal/inbox-zero-kv's build, personal/inbox-zero-relay's build
 linux/amd64 ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767 media/flaresolverr's build
-linux/amd64 ghcr.io/gchq/cyberchef:11.6.0@sha256:847b3a20804815014babe9cfa628a1fd1980d92f98240f48cfc6c8e2f5ff7a14 apps/cyberchef
+linux/amd64 ghcr.io/gchq/cyberchef:11.7.0@sha256:a9a35401a497fa2319d920e06b9e9bfeecb19b99fc9331ce21a5eefc61256c87 apps/cyberchef
 linux/amd64 ghcr.io/haveagitgat/tdarr:3.11.00@sha256:c6af95b1f9392d0590fbc7a0ff97f6c208ca1f3e5cc770d0c6fec5785c23caf9 media/tdarr's build
 linux/amd64 ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc media/homarr's build
 linux/amd64 ghcr.io/linuxserver/bazarr:1.6.2@sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6 media/bazarr's build

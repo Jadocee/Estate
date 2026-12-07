@@ -55,8 +55,8 @@ so it is never stale.
 | media | soularr | `docker.io/mrusse08/soularr` | `v1.2.3` | `sha256:e448d49d0ca6` | soulseek | media/stacks/automation.yaml:163 |
 | media | unpackerr | `ghcr.io/unpackerr/unpackerr` | `1.1.0` | `sha256:36c5d4a0ecb6` | unpack | media/stacks/automation.yaml:92 |
 | apps | convertx | `docker.io/c4illin/convertx` | `v0.20.0` | `sha256:6259e0c1e063` | convert | apps/stacks/extras.yaml:60 |
-| apps | cyberchef | `ghcr.io/gchq/cyberchef` | `11.6.0` | `sha256:847b3a208048` | always | apps/stacks/tools.yaml:104 |
-| apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:2e2674fa2f8b` | paste | apps/stacks/extras.yaml:16 |
+| apps | cyberchef | `ghcr.io/gchq/cyberchef` | `11.7.0` | `sha256:a9a35401a497` | always | apps/stacks/tools.yaml:104 |
+| apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:432163f3560a` | paste | apps/stacks/extras.yaml:16 |
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.12.0` | `sha256:8d54b6672b0f` | always | personal/stacks/budget.yaml:10 |
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.103.0` | `sha256:1c4609aa9f44` | always | personal/stacks/wealth.yaml:10 |
 | personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.1-alpine` | `sha256:89a978dab433` | always | personal/stacks/wealth.yaml:156 |
