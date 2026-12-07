@@ -26,6 +26,7 @@ holds for all of them.
 | `tests/sandbox.sh check` | `tests/validate.sh --strict` in a box | where this machine's Podman is older than the hosts' |
 | `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, in a Debian 13 container | when the script or sudo-rs's floor changes |
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
+| `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host | when the script or openssh-server's floor changes |
 
 **Shared tools.**
 

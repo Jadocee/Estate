@@ -351,6 +351,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── crowdsec-summary.sh   CrowdSec's last day and active decisions, every 2 minutes, for the dashboard's Security group
 │   ├── updates-summary.sh    every checkout's pins with a release 3 days old, every 6 hours, for the dashboard's Updates group
 │   ├── renovate-key.sh       the key this Pi reads the Renovate VM's state with, for the dashboard
+│   ├── proxmox-host.sh       the Proxmox host's repositories, OpenSSH, updates and SSH policy, sent over SSH
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves

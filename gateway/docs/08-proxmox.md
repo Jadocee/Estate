@@ -255,14 +255,44 @@ without passing the Pi.
 the router shows for that address. That is `vmbr0`'s MAC:
 `ip -br link show vmbr0` in the Shell prints it.
 
-## 6. Packages
+## 6. Packages and SSH
 
-Without a subscription, the enterprise repositories refuse updates. On the node
-(**pve** in the tree), go to **Updates > Repositories**:
+`scripts/proxmox-host.sh` sets up what the host itself needs, as no checkout
+runs there. Put your key on the host first, from the admin machine:
+`ssh-copy-id root@${PROXMOX_HOST}`. Then, from the checkout's `gateway/`:
 
-1. Select each repository marked *enterprise* (`pve-enterprise` and Ceph's) and
-   **Disable** it.
-2. **Add**, choose Repository **No-Subscription**, then **Add**.
+```bash
+ssh root@${PROXMOX_HOST} bash -s < scripts/proxmox-host.sh
+```
+
+Each run changes only what differs, and the same with `bash -s -- --check`
+compares alone, exiting 1 on any difference. It:
+
+1. Turns Proxmox's enterprise repositories off (`Enabled: no`), which refuse
+   a host without a subscription, and its no-subscription repository on, as
+   **Updates > Repositories** would.
+2. Adds Debian's backports, pinned to OpenSSH alone, and installs OpenSSH 10.6
+   or later from there, as `../tools/host-packages.sh` does on every other
+   host ([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)).
+3. Installs unattended-upgrades for Debian's security suite, its point
+   releases and the backports' OpenSSH. Proxmox's repository is not among
+   them. An upgrade of `pve-manager`, QEMU or the kernel stays **Updates >
+   Upgrade**, done by hand when the guests can stop. So does every reboot,
+   which stops all of them.
+4. Makes the post-quantum host key and writes the estate's SSH policy
+   ([03-security.md](03-security.md#ssh-on-every-host)) as
+   `/etc/ssh/sshd_config.d/00-selfhost.conf`, with `PermitRootLogin
+   prohibit-password` rather than the other hosts' `no`, because root is the
+   host's only account and the VMs' pages copy their firewall files with
+   `ssh root@`. It writes the policy only while root's `authorized_keys`
+   holds a key the policy takes, and takes it back if `sshd -t` refuses it.
+   Forwarding is left as Debian has it and no group is named.
+
+It ends by printing the host keys as a `known_hosts` file takes them. Log in
+afresh from another terminal before closing this one, as a reload spares the
+session it runs in. The machine's console and the web UI's **Shell** stay the
+way in if the key is lost. `tests/proxmox-host.sh` runs the script in a
+container dressed as a fresh Proxmox VE 9 host (records.md).
 
 Then, under **Updates**:
 
@@ -275,57 +305,6 @@ HTTP proxy** to `http://${PI_LAN_IP}:3128`. The host's downloads then go
 through the gateway's Squid, which caches Debian's and Proxmox's packages
 (docs/02-networking.md). The cost: while the Pi is down, the host downloads
 nothing.
-
-**Unattended security updates and SSH by key.** No script here runs on the host,
-so these are steps. `tools/host-baseline.sh` does the same for every other host
-from its `host-prep.sh`. In the Shell:
-
-```bash
-apt install unattended-upgrades
-cat >/etc/apt/apt.conf.d/52selfhost-unattended-upgrades <<'UU'
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Automatic-Reboot "false";
-UU
-unattended-upgrade --dry-run --debug 2>&1 | grep 'Allowed origins'
-```
-
-It takes Debian's own origins: the security suite and the release's point
-updates. Proxmox's repository is not among them. An upgrade of `pve-manager`,
-QEMU or the kernel stays **Updates > Upgrade** above, done by hand when the
-guests can stop. So does every reboot, which stops all of them.
-
-For SSH, put your key on the host first, `ssh-copy-id root@${PROXMOX_HOST}`
-from the admin machine, and log in with it once. Then:
-
-```bash
-cat >/etc/ssh/sshd_config.d/00-selfhost.conf <<'SSHD'
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password
-AuthenticationMethods publickey
-KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
-Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com
-MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
-HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
-RequiredRSASize 3072
-X11Forwarding no
-MaxAuthTries 3
-LoginGraceTime 30
-LogLevel VERBOSE
-SSHD
-sshd -t && systemctl reload ssh
-```
-
-It sets `prohibit-password` rather than the other hosts' `no`, because root is
-the host's only account, and the VMs' pages copy their firewall files with
-`ssh root@`. The key exchange, ciphers and host keys are the other hosts'
-([03-security.md](03-security.md#ssh-on-every-host)), so the admin machine needs
-OpenSSH 9.0 or later here too, and an RSA key of 3072 bits or more. Forwarding
-is left as Debian has it and no group is named, as root is the one account. Log
-in afresh from another terminal before closing this one: a reload spares the
-session it runs in. The machine's console and the web UI's **Shell** stay the
-way in if the key is lost.
 
 ## 7. Accounts and the second factor
 
