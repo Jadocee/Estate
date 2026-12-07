@@ -71,18 +71,20 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.17.1 (2026-12-07)
+### Renovate at its pin, 45.20.1 (2026-12-07)
 
-Its 8 commits since 45.16.1 were read: a newer base image, two library
-patches and documentation, none in a file this configuration reaches. The
-files cited here are byte for byte 45.16.1's. It was taken before the three
-days the estate waits for a release. Under Podman 4.9.3 its image took 1.3
-GB, and it validated `renovate.json5` strictly, as a global and as a
-repository configuration. Its lookup of this tree said "No config migration
-necessary" and exited 0 after 59 seconds, at most 585 MiB and 13 processes,
-sampled each second. It read 101 dependencies, looked up 89 and returned no
-branch: its one proposed move is the gateway's Postgres 19 major, which the
-estate holds back. Lookups since 2026-11-19 peaked between 563 and 732 MiB.
+Its 21 commits since 45.17.1 were read: two newer base images, library
+updates and documentation, with fixes for Gerrit, automerge, npm, mise,
+Packagist, PEP 440 and vulnerability alerts, none of which this
+configuration uses. The three files cited here are byte for byte
+45.17.1's. It was taken before the three days the estate waits for a
+release. Under Podman 4.9.3 its image took 1.3 GB, and it validated
+`renovate.json5` strictly, as a global and as a repository configuration.
+Its lookup of this tree said "No config migration necessary" and exited 0
+after 74 seconds, at most 612 MiB and 13 processes, sampled each second.
+It read 116 dependencies in 61 files and returned no branch: its one
+proposed move is the gateway's Postgres 19 major, which the estate holds
+back. Lookups since 2026-11-19 peaked between 563 and 732 MiB.
 
 Not run: on this VM. Against GitHub.
 
