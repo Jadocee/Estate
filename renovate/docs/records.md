@@ -185,9 +185,12 @@ OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
   nothing, the firewall applied and kept, and stopped at pull: the box
   reaches no registry. `make purge YES=1` then exited 0, and `setup.sh`
   ran the same five steps again from there.
-- In a second box, `make purge YES=1` before any install found nothing
-  and exited 0. The host step then made the account and applied the SSH
-  policy, and `host-baseline.sh --check` passed it. A purge and the host
+- In a second box, made by `tests/sandbox.sh fresh` with the fixture's
+  `.env` and nothing set over it, `make purge YES=1` before any install
+  found nothing and exited 0. Preflight found `ens18`, the fixture's
+  `LAN_IF`, holding the VM's address. The host step made the account and
+  applied the SSH policy, `host-baseline.sh --check` passed it, and the
+  firewall step applied its table and kept it. A purge and the host
   step again passed the same way.
 - Found and fixed: `make purge` on a VM whose install stopped before its
   host step made the service account refused to go on, asking for units

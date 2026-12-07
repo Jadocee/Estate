@@ -718,9 +718,10 @@ is the branch `dev` is released to, so every check is kept there.
 `tests/sandbox.sh` makes each host a box: Debian 13 with systemd as PID 1,
 every package `tools/host-packages.txt` names, and Podman inside, root's or
 the host's account's as on the host. A box holds the synced working tree and
-the host's fixture as `.env`. It is kept, snapshotted and restored with its
-volumes. `check` runs `tests/validate.sh --strict` in a box of its own
-([sandbox.md](sandbox.md)).
+the host's fixture as `.env`. Its LAN interface has the name the host's
+`LAN_IF` gives. It is kept, snapshotted and restored with its volumes. `check`
+runs `tests/validate.sh --strict` in a box of its own, and `fresh` installs
+hosts from nothing, a line for each step ([sandbox.md](sandbox.md)).
 
 **Why.** Each round of testing built its test host by hand, and the next round
 could not start where one left off. A box runs a host's own `setup.sh`, units
@@ -735,6 +736,11 @@ minute.
   `conmon` when they end.
 - Point `--env` at a real `.env`. A box is not a host, and its values are
   copied into it.
+- Answer the gateway's firewall step for the operator in `fresh`. It asks
+  whether a new SSH login from another host still gets in, and only someone
+  who made one can say.
+- Set `LAN_IF` over a fixture to suit a box. The box takes the fixture's name,
+  so a preflight that fails there fails on a host too.
 
 ### The installers' progress bar prints whole lines (2026-11-19)
 

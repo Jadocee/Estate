@@ -19,7 +19,7 @@ as Podman inside one needs.
 
 | Command | What it does |
 |---|---|
-| `tests/sandbox.sh build` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names, OpenSSH from the backports through the source and pin `tools/host-packages.sh --sources` writes, and age built at its pin by `tools/go/Containerfile` in `/usr/local/bin`. A box starts where a host stands after its packages step |
+| `tests/sandbox.sh build [--ca FILE]` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names, OpenSSH from the backports through the source and pin `tools/host-packages.sh --sources` writes, and age built at its pin by `tools/go/Containerfile` in `/usr/local/bin`. A box starts where a host stands after its packages step. The image it replaces goes, unless a box or a snapshot still runs it. `--ca` trusts FILE's certificate in the build, where a proxy on the way to Go's module proxy signs its own |
 | `tests/sandbox.sh up HOST [--isolated] [--images] [--env FILE]...` | Makes HOST's box and starts it, or starts it again. The account `estate` has sudo with no password. Each `--env` file's values are set over the box's `.env`, in order |
 | `tests/sandbox.sh sync HOST` | Copies the working tree in again. A file gone from the tree is removed. The `.env`, and what the host's runs wrote, stay |
 | `tests/sandbox.sh run HOST [--root] CMD...` | Runs CMD in the box's checkout, as `estate` or as root |
@@ -31,7 +31,10 @@ as Podman inside one needs.
 | `tests/sandbox.sh ls` | Lists the image, whether its files have changed since it was built, the boxes and the snapshots |
 | `tests/sandbox.sh down HOST` | Stops the box, keeping everything |
 | `tests/sandbox.sh rm HOST` | Removes the box and its volumes, keeping its snapshots |
-| `tests/sandbox.sh check [RUN...]` | Runs `tests/validate.sh --strict`, or the runs named, in a box of its own with every tool CI has |
+| `tests/sandbox.sh check [--env FILE]... [--patch FILE]... [RUN...]` | Runs `tests/validate.sh --strict`, or the runs named, in a box of its own with every tool CI has. `--env` and `--patch` plant a fault, as [below](#planting-a-fault) |
+| `tests/sandbox.sh fresh HOST... [OPTION...]` | Installs each HOST from nothing in a new box, a line for each step, as [below](#installing-from-nothing) |
+| `tests/sandbox.sh link HOST HOST` | Joins two boxes with a cable of their own, so that isolated boxes reach each other, until either stops |
+| `tests/sandbox.sh serve HOST URL FILE` | Answers the box's `curl` for URL with FILE. `serve HOST --off` puts `curl` back |
 
 ## A round of testing
 
@@ -58,17 +61,73 @@ answers from there: `printf 'keep\n' | sudo tests/sandbox.sh run renovate
 ./scripts/setup.sh --only firewall`. Give a run from a script an empty input,
 `printf ''`, so that a question nobody answers ends it rather than waiting.
 
+## Installing from nothing
+
+`fresh` runs a host's install from nothing, one host after another:
+
+```sh
+sudo tests/sandbox.sh fresh media apps personal renovate standby gateway
+```
+
+For each host it removes the box, makes a new one, isolated unless `--lan` is
+given, and runs these, each a step with a line of its own:
+
+1. `make purge YES=1`, on a box no install has touched.
+2. The setup steps packages, preflight, validate, host and firewall, or those
+   `--steps` lists, comma separated.
+3. Where the steps include host, `tools/host-baseline.sh --check` and
+   `tools/host-packages.sh --check`, then `make purge YES=1`, the host step
+   again and the baseline's check again.
+
+Each step reads the answers it asks for and nothing else: `y` and `keep` for
+the standby's firewall, and `keep` for the other hosts'. A question with no
+answer ends the step rather than waiting. The gateway's firewall asks too
+whether a new SSH login from another host still gets in, which a box cannot
+know, so `fresh` skips that step and says so. Run it by hand.
+
+A step that fails shows the last lines of its output, and its box is kept to
+look into. Otherwise the box goes, or stays with `--keep`. Each step's output
+is in the directory `fresh` names, or the one `--logs` gives. It exits 1 if
+any step failed. `--images` and `--env` make the box as `up` does.
+
+## Planting a fault
+
+A check is proved by making it fail on what it guards against.
+`tests/validate.sh` plants the fault in its scratch copy, never in the tree:
+
+- `--env FILE` sets FILE's `KEY=value` lines over each run's `.env`.
+- `--patch FILE` applies FILE, a diff from the tree's root, to the copy.
+
+`tests/sandbox.sh check` passes both on, with each file mounted into its box.
+
 ## The box
 
 **Networks.** Without `--isolated`, a box sits on `estate-sb-lan`, a Podman
 network on the fixtures' LAN, `192.168.0.0/24`, at its host's address. Boxes
 reach each other as the hosts do, and the internet through this machine.
 Podman refuses that network on a machine already on the subnet, so use
-`--isolated` there. An isolated box has no network, only an `eth0` with its
-host's address and a default route, so what reads the host's own address
-finds it. The gateway's and the standby's host steps replace
-`/etc/resolv.conf`, which Podman keeps mounted in a box on the network, so
-make their boxes `--isolated`.
+`--isolated` there. An isolated box has no network, only its LAN interface
+with its host's address and a default route, so what reads the host's own
+address finds it. Its lookups fail at once, since each nameserver beyond the
+router is unreachable, so a step that fetches goes on with what it has rather
+than waiting out the resolver. Either way the interface has the name the
+host's `.env` gives `LAN_IF`, `eth0` on the Pis and `ens18` on the VMs, so
+each preflight finds it as on the host. The gateway's and the standby's host
+steps replace `/etc/resolv.conf`, which Podman keeps mounted in a box on the
+network, so make their boxes `--isolated`.
+
+`link` joins two running boxes with a cable: a veth pair with an end in each,
+named for the box at its other end, and a route over it to that box's address
+alone. Isolated boxes reach each other over it, as the hosts do. It goes when
+either box stops.
+
+**Downloads.** An isolated box cannot fetch what a step downloads, such as a
+Jellyfin plugin's archive. `serve` answers a URL from a file fetched and
+checked outside the box. The box's `curl` becomes
+[curl.sh](../tests/sandbox/curl.sh), which answers each URL it was given a
+file for, logs the answer to `/var/log/estate-sandbox-served.log` and passes
+every other call to `curl`. A step that checks the download's checksum checks
+the file too, so serve the file at the pin.
 
 **Images.** With `--images`, a box also reads this machine's image store,
 read-only. Images pulled once here serve every box, and an isolated box needs

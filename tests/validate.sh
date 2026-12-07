@@ -10,6 +10,14 @@
 #                                        tool or a sibling, as CI runs it
 #   tests/validate.sh --pull gateway     first pull the images the gateway's
 #                                        validate.sh compares its copies with
+#   tests/validate.sh --env FILE media   FILE's KEY=value lines set over each
+#                                        run's own .env, again if given again
+#   tests/validate.sh --patch FILE apps  FILE, a diff from the tree's root,
+#                                        applied to the copy, again if given
+#                                        again
+#
+# --env and --patch plant a fault without touching the tree, so a check can be
+# shown to fail on what it guards against while the tree is being changed.
 #
 # The copy holds what git tracks and any new file it does not ignore, so a
 # change is validated before it is committed. Every fixture is installed,
@@ -32,13 +40,24 @@ ALL=(standby media apps personal renovate gateway gateway-failover gateway-pi)
 strict=0
 pull=0
 runs=()
-for arg in "$@"; do
-  case "${arg}" in
+envs=()
+patches=()
+usage() {
+  echo "usage: $0 [--strict] [--pull] [--env FILE]... [--patch FILE]... [gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate ...]" >&2
+  exit 2
+}
+while (($#)); do
+  case "$1" in
     --strict) strict=1 ;;
     --pull) pull=1 ;;
-    gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate) runs+=("${arg}") ;;
-    *) echo "usage: $0 [--strict] [--pull] [gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate ...]" >&2; exit 2 ;;
+    --env | --patch)
+      [[ -f "${2:-}" ]] || { echo "$1 needs a file." >&2; usage; }
+      if [[ "$1" == --env ]]; then envs+=("$(realpath "$2")"); else patches+=("$(realpath "$2")"); fi
+      shift ;;
+    gateway|gateway-failover|gateway-pi|standby|media|apps|personal|renovate) runs+=("$1") ;;
+    *) usage ;;
   esac
+  shift
 done
 [[ ${#runs[@]} -gt 0 ]] || runs=("${ALL[@]}")
 
@@ -56,21 +75,32 @@ trap 'rm -rf "${work:?}"' EXIT
 for d in "${DIRS[@]}"; do
   install -m 600 "${ROOT}/tests/fixtures/${d}.env" "${work}/${d}/.env"
 done
+for patch in "${patches[@]}"; do
+  (cd "${work}" && git apply --whitespace=nowarn "${patch}") ||
+    { echo "${patch} does not apply to the tree as it is." >&2; exit 2; }
+  echo "== planted: ${patch}"
+done
+
+# Each KEY= line of a file set over an .env's, in place of the line it had.
+overlay_env() {
+  local line key
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    [[ "${line}" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
+    key="${BASH_REMATCH[1]}"
+    sed -i "/^${key}=/d" "$1"
+    printf '%s\n' "${line}" >>"$1"
+  done <"$2"
+}
 
 failover_env() {
-  local cert="${work}/standby-adguard.crt" line key
+  local cert="${work}/standby-adguard.crt"
   openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 400 \
     -subj "/CN=standby AdGuard 192.168.0.3" -keyout "${work}/standby-adguard.key" -out "${cert}" \
     -addext "subjectAltName=IP:192.168.0.3" -addext "basicConstraints=critical,CA:FALSE" \
     -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
   chmod 644 "${cert}"
   install -m 600 "${ROOT}/tests/fixtures/gateway.env" "${work}/gateway/.env"
-  while IFS= read -r line; do
-    [[ "${line}" =~ ^([A-Z0-9_]+)= ]] || continue
-    key="${BASH_REMATCH[1]}"
-    sed -i "/^${key}=/d" "${work}/gateway/.env"
-    printf '%s\n' "${line}" >>"${work}/gateway/.env"
-  done <"${ROOT}/tests/fixtures/gateway-failover.env"
+  overlay_env "${work}/gateway/.env" "${ROOT}/tests/fixtures/gateway-failover.env"
   sed -i '/^STANDBY_ADGUARD_CERT=/d' "${work}/gateway/.env"
   printf 'STANDBY_ADGUARD_CERT=%s\n' "${cert}" >>"${work}/gateway/.env"
 }
@@ -100,7 +130,9 @@ for run in "${runs[@]}"; do
       mv "${work}/standby" "${work}/.standby-aside"
     fi
   fi
+  for f in "${envs[@]}"; do overlay_env "${work}/${d}/.env" "${f}"; done
   echo "== ${run}"
+  ((${#envs[@]})) && echo "== planted: ${envs[*]} over ${d}/.env"
   out="${work}/${run}.out"
   rc=0
   (cd "${work}/${d}" && env -u MEDIA_REPO -u APPS_REPO -u PERSONAL_REPO -u STANDBY_REPO -u RENOVATE_REPO \

@@ -63,15 +63,18 @@ Not run: the other readers under the stack's units, or this VM.
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
-OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
+box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
+with the fixture's `.env` and nothing set over it.
 
 - `make purge YES=1` on a box no install had touched found nothing and
   exited 0.
-- `setup.sh` ran packages, preflight, validate and host from nothing. The
-  host step made the account, the trees, the 5 networks and the 3 secret
-  files, put sudo-rs in place and applied the SSH policy, and
-  `host-baseline.sh --check` passed it.
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
+  VM's address. The host step made the account, the trees, the 5
+  networks and the 3 secret files, put sudo-rs in place and applied the
+  SSH policy, and `host-baseline.sh --check` passed it. The firewall step
+  applied `table inet media` and kept it.
 - `make purge YES=1` then removed the 5 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the check passed
   again.

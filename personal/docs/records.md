@@ -57,16 +57,19 @@ Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
-OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
+box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
+rootless, with the fixture's `.env` and nothing set over it.
 
 - `make purge YES=1` on a box no install had touched found nothing and
   exited 0. Before the fix the Renovate VM's records give, it refused,
   the service account not yet made.
-- `setup.sh` ran packages, preflight, validate and host from nothing. The
-  host step made the account, the trees and the 7 networks, put sudo-rs
-  in place and applied the SSH policy, and `host-baseline.sh --check`
-  passed it.
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
+  VM's address. The host step made the account, the trees and the 7
+  networks, put sudo-rs in place and applied the SSH policy, and
+  `host-baseline.sh --check` passed it. The firewall step applied
+  `table inet personal` and kept it.
 - `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the check passed
   again.

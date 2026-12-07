@@ -21,9 +21,10 @@ holds for all of them.
 
 | Script | What it runs | When |
 |---|---|---|
-| `tests/validate.sh` | every directory's `validate.sh` against `tests/fixtures/`, on a scratch copy | before every push |
+| `tests/validate.sh` | every directory's `validate.sh` against `tests/fixtures/`, on a scratch copy. `--env` and `--patch` plant a fault in the copy | before every push |
 | `tests/sandbox.sh` | each host as a box of Debian 13 under systemd, with Podman inside ([docs/sandbox.md](docs/sandbox.md)) | to run a change on a host's stacks before a host does |
 | `tests/sandbox.sh check` | `tests/validate.sh --strict` in a box | where this machine's Podman is older than the hosts' |
+| `tests/sandbox.sh fresh` | each host's install from nothing in a new box, a line for each step | when a setup step, a purge or the baseline changes |
 | `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, in a Debian 13 container | when the script or sudo-rs's floor changes |
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
 | `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host | when the script or openssh-server's floor changes |

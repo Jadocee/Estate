@@ -12,10 +12,21 @@
 #
 #   tests/age.sh             needs Podman, and Debian's archive and Go's
 #                            module proxy
+#   tests/age.sh --ca FILE   and trusts FILE's certificate in the build, where
+#                            a proxy on the way to Go's module proxy signs its
+#                            own
 #
 # The build runs on the host's network, as on a host, so that a proxy the
 # caller's environment names is reachable.
 set -uo pipefail
+
+ca=()
+case "${1:-}" in
+  "") ;;
+  --ca) [[ -f "${2:-}" ]] || { echo "--ca needs a certificate's file." >&2; exit 2; }
+    ca=(-v "$(realpath "$2"):/etc/pki/tls/certs/estate-build-ca.pem:ro") ;;
+  *) echo "usage: $0 [--ca FILE]" >&2; exit 2 ;;
+esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONTAINERFILE="${ROOT}/tools/go/Containerfile"
@@ -59,7 +70,7 @@ read -r pkg ver mod < <(awk '$1 == "go" && $2 == "age" { for (i = 5; i <= NF; i+
 
 section "1. the build"
 start=${SECONDS}
-out="$(podman build --network host --layers=false --iidfile "${iid}" \
+out="$(podman build --network host --layers=false --iidfile "${iid}" "${ca[@]}" \
   --build-arg "GO_PACKAGES=${mod}/cmd/${pkg}@${ver} ${mod}/cmd/age-keygen@${ver}" \
   -f "${CONTAINERFILE}" -o "type=local,dest=${work}/bin" "${ROOT}/tools/go" 2>&1)"
 expect "tools/go/Containerfile built ${mod} at ${ver}" test -x "${work}/bin/age" -a -x "${work}/bin/age-keygen"
