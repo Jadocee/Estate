@@ -6,9 +6,11 @@
 # logins tried against it, what it admits and what it refuses, and the
 # earlier policy put back when a fresh login fails. Each case states what it
 # expects, and the run exits 1 if any does not hold. The packages come from
-# Debian's archive as it is that day, so a run tests what the hosts would
-# install. Run it when the baseline's SSH part changes or openssh-server's
-# floor moves (the estate's AGENTS.md, section 6).
+# Debian's archive as it is that day, OpenSSH's from its backports through the
+# source and pin tools/host-packages.sh writes, so a run tests what the hosts
+# would install. The last section takes OpenSSH back to trixie's own build,
+# as a host stands before its packages step. Run it when the baseline's SSH
+# part changes or OpenSSH's floor moves (the estate's AGENTS.md, section 6).
 #
 #   tests/ssh.sh             needs Podman, or Docker, and Debian's archive
 #                            over HTTP
@@ -92,6 +94,8 @@ HOOK
 chmod 0755 /usr/local/sbin/policy-before-dpkg
 printf 'DPkg::Pre-Install-Pkgs { "/usr/local/sbin/policy-before-dpkg"; };\n' >/etc/apt/apt.conf.d/99policy-before-dpkg
 apt-get update -qq >/dev/null 2>&1 || { echo "apt-get update failed: is Debian's archive reachable?"; exit 2; }
+/tree/tools/host-packages.sh /tree/media --sources >/dev/null ||
+  { echo "tools/host-packages.sh --sources could not write Debian's backports and their pin"; exit 2; }
 apt-get install -y -qq --no-install-recommends sudo openssh-client iproute2 expect bsdutils >/dev/null 2>&1 ||
   { echo "apt-get could not install the test's tools"; exit 2; }
 rm -f /tmp/policy-before-dpkg
@@ -101,6 +105,7 @@ useradd --system --home-dir /var/lib/status --no-create-home -s /bin/sh status
 usermod -p '*' status
 install -d -m 0700 /keys
 for k in owner guest status stranger; do ssh-keygen -q -t ed25519 -N '' -C "${k}@test" -f "/keys/${k}"; done
+ssh-keygen -q -t mldsa44-ed25519 -N '' -C mldsa@test -f /keys/mldsa
 ssh-keygen -q -t ecdsa -b 256 -N '' -C ecdsa@test -f /keys/ecdsa
 ssh-keygen -q -t rsa -b 3072 -N '' -C rsa3072@test -f /keys/rsa3072
 ssh-keygen -q -t rsa -b 2048 -N '' -C rsa2048@test -f /keys/rsa2048
@@ -150,17 +155,22 @@ expect "exit 0" test $? -eq 0
 expect "openssh-server installed by the step" test "$(dpkg-query -W -f '${db:Status-Abbrev}' openssh-server 2>/dev/null)" = "ii "
 echo "openssh-server $(dpkg-query -W -f '${Version}' openssh-server), openssh-client $(dpkg-query -W -f '${Version}' openssh-client)"
 expect "the policy was in place before dpkg unpacked the server" test "$(cat /tmp/policy-before-dpkg 2>/dev/null)" = yes
+expect "openssh-server from backports, 10.6 or later" matches "$(dpkg-query -W -f '${Version}' openssh-server)" '^1:10\.([6-9]|[1-9][0-9])'
 expect "... post-quantum key exchange alone" grep -qx 'KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com' "${DROPIN}"
-expect "... the Ed25519 host key alone" bash -c "grep -qx 'HostKey /etc/ssh/ssh_host_ed25519_key' ${DROPIN} && ! grep -q ssh_host_rsa_key ${DROPIN}"
-expect "... and the package made that one alone, as the policy names no other" bash -c '[[ -s /etc/ssh/ssh_host_ed25519_key && ! -e /etc/ssh/ssh_host_rsa_key && ! -e /etc/ssh/ssh_host_ecdsa_key ]]'
+expect "... no compression" grep -qx 'Compression no' "${DROPIN}"
+expect "... the post-quantum host key signing first" grep -qx 'HostKeyAlgorithms ssh-mldsa44-ed25519,ssh-ed25519,rsa-sha2-512,rsa-sha2-256' "${DROPIN}"
+expect "... the post-quantum and Ed25519 host keys alone" bash -c "grep -qx 'HostKey /etc/ssh/ssh_host_mldsa44_ed25519_key' ${DROPIN} && grep -qx 'HostKey /etc/ssh/ssh_host_ed25519_key' ${DROPIN} && ! grep -q ssh_host_rsa_key ${DROPIN}"
+expect "... and the package made those two alone, as the policy names no other" bash -c '[[ -s /etc/ssh/ssh_host_mldsa44_ed25519_key && -s /etc/ssh/ssh_host_ed25519_key && ! -e /etc/ssh/ssh_host_rsa_key && ! -e /etc/ssh/ssh_host_ecdsa_key ]]'
 expect "started on it" up
 expect "... and says so" has "${out}" "SSH: started on the estate's policy, and at each boot."
 expect "... and that nobody holds a key yet" has "${out}" "no account that can sudo holds one yet"
 expect "... with the host keys' fingerprints" matches "${out}" '256 SHA256:[^ ]+ .*\(ED25519\)'
+expect "... the post-quantum one's too" matches "${out}" 'SHA256:[^ ]+ .*\(MLDSA44-ED25519\)'
 expect "the group ssh-users exists" bash -c 'getent group ssh-users >/dev/null'
 out="$(check)"
 expect "--check: keys alone" has "${out}" "OK    SSH takes keys alone"
-expect "--check: the policy holds" has "${out}" "OK    SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, the Ed25519 host key alone"
+expect "--check: the policy holds" has "${out}" "OK    SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, no compression, host keys ML-DSA-44 with Ed25519, then Ed25519, logins"
+expect "--check: no FAIL for the post-quantum host key" lacks "${out}" "has no post-quantum host key"
 expect "--check: fails as nobody can log in" has "${out}" "FAIL  nobody can log in over SSH"
 out="$(login 2 owner owner 'id -un')"
 expect "a login is refused, as owner holds no key" has "${out}" "Permission denied (publickey)"
@@ -170,19 +180,19 @@ section "2. keys from ADMIN_SSH_KEYS"
 env_set ADMIN_SSH_KEYS "$(cat /keys/rsa2048.pub)"
 out="$(apply)"
 expect "RSA of 2048 bits: exit 1" test $? -eq 1
-expect "... saying why" has "${out}" "That key is RSA, of 2048 bits, and SSH here takes Ed25519, ECDSA and RSA from 3072 bits"
+expect "... saying why" has "${out}" "That key is RSA, of 2048 bits, and SSH here takes ML-DSA-44, Ed25519, ECDSA and RSA from 3072 bits"
 expect "... and nothing added" test ! -e /home/owner/.ssh/authorized_keys
 env_set ADMIN_SSH_KEYS "ssh-ed25519 AAAAnotakey"
 out="$(apply)"
 expect "what ssh-keygen cannot read: exit 1" test $? -eq 1
 expect "... saying so" has "${out}" "ssh-keygen cannot read"
-env_set ADMIN_SSH_KEYS "$(cat /keys/owner.pub)|$(cat /keys/ecdsa.pub)| $(cat /keys/rsa3072.pub) "
+env_set ADMIN_SSH_KEYS "$(cat /keys/owner.pub)|$(cat /keys/ecdsa.pub)| $(cat /keys/rsa3072.pub) |$(cat /keys/mldsa.pub)"
 out="$(apply)"
-expect "Ed25519, ECDSA and RSA of 3072 bits: exit 0" test $? -eq 0
-expect "... all three added" has "${out}" "ADMIN_SSH_KEYS: 3 of 3 key(s) added to owner's authorized_keys"
+expect "Ed25519, ECDSA, RSA of 3072 bits and ML-DSA-44 with Ed25519: exit 0" test $? -eq 0
+expect "... all four added" has "${out}" "ADMIN_SSH_KEYS: 4 of 4 key(s) added to owner's authorized_keys"
 expect "... at 600, owner's" test "$(stat -c '%a %U' /home/owner/.ssh/authorized_keys)" = "600 owner"
 out="$(apply)"
-expect "again: none added twice" has "${out}" "ADMIN_SSH_KEYS: 0 of 3 key(s) added"
+expect "again: none added twice" has "${out}" "ADMIN_SSH_KEYS: 0 of 4 key(s) added"
 expect "... and the policy as before" has "${out}" "SSH: the estate's policy, as before (owner holds a key)."
 out="$(check)"
 expect "--check: no FAIL for SSH" lacks "$(grep -i ssh <<<"${out}")" "FAIL"
@@ -196,6 +206,14 @@ out="$(login 4 owner ecdsa 'id -un')"
 expect "owner, by ECDSA" said "${out}" owner
 out="$(login 5 owner rsa3072 'id -un')"
 expect "owner, by RSA of 3072 bits" said "${out}" owner
+out="$(login 23 owner mldsa 'id -un')"
+expect "owner, by ML-DSA-44 with Ed25519" said "${out}" owner
+expect "... and the log names it" grep -qE 'Accepted publickey for owner from 127\.0\.0\.23 .*MLDSA44-ED25519 SHA256:' "${LOG}"
+out="$(login 24 owner owner 'id -un' -v -o HostKeyAlgorithms=ssh-mldsa44-ed25519)"
+expect "the host signs with ML-DSA-44 and Ed25519 for a client that asks" has "${out}" "kex: host key algorithm: ssh-mldsa44-ed25519"
+out="$(login 25 owner owner 'id -un' -v -o HostKeyAlgorithms=ssh-ed25519 -o Compression=yes)"
+expect "... and with Ed25519 for one that knows only that, as OpenSSH before 10.6" has "${out}" "kex: host key algorithm: ssh-ed25519"
+expect "a client that asks for compression gets none" has "${out}" "compression: none"
 out="$(login 6 owner owner 'id -un' -o KexAlgorithms=sntrup761x25519-sha512@openssh.com)"
 expect "sntrup761, as OpenSSH 9.0 to 9.8 would" said "${out}" owner
 expect "each login's key in the log" grep -qE 'Accepted publickey for owner from 127\.0\.0\.3 .*ED25519 SHA256:' "${LOG}"
@@ -256,7 +274,13 @@ ssh-agent -k >/dev/null 2>&1
 section "6. host keys"
 out="$(ssh-keyscan -T 10 -t ed25519,rsa,ecdsa -p 22422 127.0.0.1 2>&1)"
 expect "Ed25519 offered" has "${out}" "ssh-ed25519"
-expect "... alone" bash -c "! grep -qE 'ssh-rsa|ecdsa-sha2' <<<'${out}'"
+expect "... and neither RSA nor ECDSA" bash -c "! grep -qE 'ssh-rsa|ecdsa-sha2' <<<'${out}'"
+out="$(ssh-keyscan -T 10 -t mldsa44-ed25519 -p 22422 127.0.0.1 2>&1)"
+expect "ML-DSA-44 with Ed25519 offered" has "${out}" "ssh-mldsa44-ed25519 AAAA"
+rm -f /etc/ssh/ssh_host_mldsa44_ed25519_key /etc/ssh/ssh_host_mldsa44_ed25519_key.pub
+out="$(apply)"
+expect "a post-quantum host key gone: made again" has "${out}" "Made the post-quantum host key, /etc/ssh/ssh_host_mldsa44_ed25519_key."
+expect "... and readable" bash -c "ssh-keygen -l -f /etc/ssh/ssh_host_mldsa44_ed25519_key.pub | grep -q '(MLDSA44-ED25519)'"
 # An RSA host key as an older host holds one, which its clients know it by.
 ssh-keygen -q -t rsa -b 3072 -N '' -f /etc/ssh/ssh_host_rsa_key
 out="$(apply)"
@@ -275,12 +299,12 @@ out="$(ssh-keyscan -T 10 -t ed25519,rsa -p 22422 127.0.0.1 2>&1)"
 expect "... and not offered" lacks "${out}" "ssh-rsa"
 out="$(check)"
 expect "... --check notes it" has "${out}" "note  the RSA host key is 2048 bits, under 3072"
-expect "... and passes the policy" has "${out}" "OK    SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, the Ed25519 host key alone"
+expect "... and passes the policy" has "${out}" "OK    SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, no compression, host keys ML-DSA-44 with Ed25519, then Ed25519, logins"
 mv /tmp/rsa_key /etc/ssh/ssh_host_rsa_key
 mv /tmp/rsa_key.pub /etc/ssh/ssh_host_rsa_key.pub
 out="$(apply)"
 expect "the one of 3072 bits back in the policy" grep -qx "HostKey /etc/ssh/ssh_host_rsa_key" "${DROPIN}"
-expect "... and --check names it" has "$(check)" "host keys Ed25519 and RSA of 3072 bits"
+expect "... and --check names it" has "$(check)" "host keys ML-DSA-44 with Ed25519, then Ed25519 and RSA of 3072 bits"
 
 section "7. a forced command, as renovate-status holds"
 install -d -m 0755 /var/lib/status /var/lib/status/.ssh
@@ -412,10 +436,13 @@ out="$(runuser -u guest -- "${B}" "${H}" --keys 2>&1)"
 expect "runs as any account" test $? -eq 0
 host="$(hostname)"
 expect "Ed25519, as known_hosts takes it" matches "${out}" "(^|,)${host} ssh-ed25519 AAAA"
+expect "ML-DSA-44 with Ed25519 first" test "$(grep -v '^#' <<<"${out}" | head -n 1 | cut -d' ' -f2)" = ssh-mldsa44-ed25519
 expect "RSA too" matches "${out}" "(^|,)${host} ssh-rsa AAAA"
 grep -v '^#' <<<"${out}" >/tmp/known_hosts
 out="$(login 33 owner owner 'id -un' -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/known_hosts -o HostKeyAlias="${host}")"
 expect "a client trusts the host by them" said "${out}" owner
+out="$(login 34 owner owner 'id -un' -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/known_hosts -o HostKeyAlias="${host}" -o HostKeyAlgorithms=ssh-mldsa44-ed25519)"
+expect "... by the post-quantum one alone too" said "${out}" owner
 
 section "14. stopped, then masked"
 kill "$(cat /run/sshd.pid)"
@@ -435,6 +462,20 @@ out="$(check)"
 expect "... --check notes it" has "${out}" "note  ssh.service is masked, so SSH is off here by choice"
 expect "... and does not fail for it" lacks "${out}" "FAIL  SSH is not running"
 systemctl unmask ssh.service >/dev/null 2>&1
+
+section "15. OpenSSH as trixie has it, before the packages step"
+release="$(apt-cache policy openssh-server | awk '/^ +[0-9]+:10\.0p/ { print $1; exit }')"
+apt-get install -y -qq --no-install-recommends --allow-downgrades "openssh-server=${release}" \
+  "openssh-client=${release}" "openssh-sftp-server=${release}" >/dev/null 2>&1
+expect "trixie's ${release:-build} in place" test "$(dpkg-query -W -f '${Version}' openssh-server)" = "${release}"
+out="$(apply)"
+expect "the step: exit 0" test $? -eq 0
+expect "... the policy without the post-quantum host key, which this sshd refuses by name" bash -c "grep -qx 'HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256' ${DROPIN} && ! grep -q mldsa ${DROPIN}"
+expect "... which sshd -t takes" /usr/sbin/sshd -t
+out="$(check)"
+expect "... --check fails, naming 10.6" has "${out}" "has no post-quantum host key, which 10.6 from Debian's backports brings"
+out="$(login 35 owner owner 'id -un')"
+expect "... and owner still logs in" said "${out}" owner
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

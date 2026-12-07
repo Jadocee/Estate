@@ -5,7 +5,7 @@ The gaps still open on the Pi. Each keeps its number, so a reference such as
 and what closed it is described where it now lives: a decision in
 docs/decisions.md, a check in the scripts or a run in docs/records.md. The
 closed gaps are in this page's history up to commit 6e0eafe. A new gap takes the
-next number, 55.
+next number, 56.
 
 ### 2. IPv6 can come back on at the router unseen
 
@@ -311,3 +311,15 @@ real console's answers, to a refused key, a held engine and an accepted one, and
 its Auto-enroll, have not been seen, nor a Pi rebooted with its WAN down. The
 first `make reload` on the Pi with the key set is the proof of the enrolment,
 and `make smoke` says whether the console accepted it.
+
+### 56. proxmox-vm.sh has not run on a Proxmox host
+
+`tests/proxmox-vm.sh` booted the script's own cloud-init files on the pinned
+image under QEMU, on Proxmox's q35 layout with OVMF and Secure Boot, and
+logged in over SSH by the post-quantum host key (docs/records.md, the LAN VMs'
+script). Its `qm`, `pvesh` and `pvesm` were stand-ins, so Proxmox VE 9's own
+`qm create` with `import-from`, the cloud-init drive it builds from the
+snippets, `qm guest exec` and `qm disk resize` have not been seen taking these
+arguments. The first VM made on the host is the proof: the script ends with
+its host keys and passwords, or names what failed and leaves the VM to look
+into (docs/08-proxmox.md §10).

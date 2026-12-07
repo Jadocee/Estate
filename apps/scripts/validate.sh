@@ -114,7 +114,7 @@ have_age=no; command -v age >/dev/null && have_age=yes
 have_rclone=no; command -v rclone >/dev/null && have_rclone=yes
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" \
           APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" HAVE_AGE="${have_age}" HAVE_RCLONE="${have_rclone}" \
-          python3 -I - .env .env.example <<'VALUES'
+          STACK_TOOLS="${STACK_TOOLS}" python3 -I -B - .env .env.example <<'VALUES'
 import base64, hashlib, hmac, ipaddress, os, re, sys
 
 env = {}
@@ -259,26 +259,16 @@ if held:
 # state: schedule.sh installs no push without both, so the operator would believe
 # there is a copy off the VM and there is none. The remote's value is never
 # repeated: an inline connection string carries its key.
-CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-def bech32(text):
-    hrp, _, data = text.rpartition("1")
-    if not hrp or len(data) < 6 or any(c not in CHARSET for c in data):
-        return False
-    check = 1
-    for v in [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + [CHARSET.index(c) for c in data]:
-        top, check = check >> 25, (check & 0x1ffffff) << 5 ^ v
-        for i, g in enumerate((0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)):
-            check ^= g if (top >> i) & 1 else 0
-    return check == 1
+sys.path.insert(0, os.environ["STACK_TOOLS"])
+from age_recipient import reason as age_reason
 recipient, remote = env.get("BACKUP_AGE_RECIPIENT", ""), env.get("BACKUP_OFFBOX_REMOTE", "")
-# The form age-keygen prints after 'public key:': the one age reads with no
-# plugin, checked to its checksum, since a mistyped one fails every night's
-# backup until someone reads the alert.
-if recipient and not (re.fullmatch(r"age1[%s]{58}" % CHARSET, recipient) and bech32(recipient)):
-    fail("BACKUP_AGE_RECIPIENT is not an age recipient as age-keygen prints it after 'public key:'. age1 and 58"
-         " more letters and digits, whose last six check the rest")
+# A post-quantum recipient, checked to its checksum, since a mistyped one
+# fails every night's backup until someone reads the alert
+# (../tools/age_recipient.py).
+if recipient and age_reason(recipient):
+    fail("BACKUP_AGE_RECIPIENT " + age_reason(recipient))
 elif recipient and os.environ["HAVE_AGE"] != "yes":
-    note("BACKUP_AGE_RECIPIENT is set, and age is not installed here: backup.sh refuses to run without it: sudo apt install age")
+    note("BACKUP_AGE_RECIPIENT is set, and age is not in /usr/local/bin: backup.sh refuses to run without it: make packages")
 if remote:
     name, colon, _ = remote.partition(":")
     if not recipient:

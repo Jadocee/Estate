@@ -1,0 +1,24 @@
+# The commands tools/host-packages.txt takes from a Go module, built from
+# source: Debian's Go from trixie-backports, signed by Debian's archive key,
+# every module checked against Go's checksum database, static, and nothing
+# but the commands in the result. tools/host-packages.sh builds it with
+# podman build --output on each host whose lines name one, and
+# tests/sandbox.sh into its box image. GO_PACKAGES lists each as
+# <module>/cmd/<command>@<version>.
+FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 AS build
+
+ARG GO_PACKAGES=""
+
+RUN test -n "${GO_PACKAGES}" && \
+    printf '%s\n' "Types: deb" "URIs: http://deb.debian.org/debian" "Suites: trixie-backports" \
+      "Components: main" "Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp" \
+      >/etc/apt/sources.list.d/backports.sources && \
+    apt-get update -qq && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      -t trixie-backports golang-1.27-go ca-certificates && \
+    mkdir /out && cd /tmp && \
+    HOME=/tmp CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
+      GOFLAGS=-trimpath GOBIN=/out /usr/lib/go-1.27/bin/go install ${GO_PACKAGES}
+
+FROM scratch
+COPY --from=build /out/ /

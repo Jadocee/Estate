@@ -50,8 +50,7 @@ re-adoption.
   after the first until `dev` has `main`'s last merge, which the pull request's
   *Update branch* adds. An administrator's token still passes the rules
   ([estate audit](estate-audit-2026-12-06.md), finding 5).
-- Archive the four repositories the estate came from, once every host has
-  moved ([monorepo-migration.md](monorepo-migration.md)).
+- Archive the four repositories the estate came from.
 - File the upstream requests in [upstream.md](upstream.md). Each one, once
   accepted, retires a patch.
 
@@ -68,16 +67,6 @@ re-adoption.
   (gateway/docs/01-install.md, "A cold spare").
 - **The standby, if wanted.** Build the Zero and run its acceptance drills
   (gateway/docs/07-standby.md §8 and §11).
-
-## Moves a running host may still need
-
-- A host still running from one of the old repositories moves to
-  `/opt/selfhost` with [monorepo-migration.md](monorepo-migration.md).
-- A host still running Docker's engine moves to Podman with
-  [podman.md](podman.md).
-- A Renovate VM made with an 8 GiB disk is made again at 16 GiB, or its
-  weekly image scan refuses for want of room
-  (renovate/docs/01-proxmox.md, section 2).
 
 ## Runs only a real host can make
 

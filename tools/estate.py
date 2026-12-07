@@ -100,6 +100,8 @@ PODMAN = ("podman", "netavark", "aardvark-dns", "crun", "conmon", "catatonit", "
           "libseccomp2", "libsqlite3-0", "libsubid5")
 ROOTLESS = ("passt", "uidmap", "dbus-user-session")
 DEB_VERSION = re.compile(r"(\d+:)?\d[A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?")
+GO_VERSION = re.compile(r"v\d+\.\d+\.\d+")
+GO_MODULE = re.compile(r"[a-z0-9.-]+\.[a-z]+(/[A-Za-z0-9._-]+)*")
 # What the hosts' Debian packages come from: trixie as its last point release
 # left it, its point updates, and its security suite, each on the two
 # architectures the hosts run, the Pis' arm64 and the VMs' amd64. Raspberry
@@ -109,6 +111,12 @@ DEBIAN_SUITES = (
     ("trixie-updates", "https://deb.debian.org/debian/dists/trixie-updates/main/binary-%s/Packages.xz"),
     ("trixie-security", "https://deb.debian.org/debian-security/dists/trixie-security/main/binary-%s/Packages.xz"),
 )
+# What a backports line comes from: the release's backports suite alone, whose
+# pin on the hosts takes its builds over the release's.
+BACKPORTS_SUITES = (
+    ("trixie-backports", "https://deb.debian.org/debian/dists/trixie-backports/main/binary-%s/Packages.xz"),
+)
+FLOOR_SOURCES = {"debian": DEBIAN_SUITES, "backports": BACKPORTS_SUITES}
 DEBIAN_ARCHES = ("amd64", "arm64")
 ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
@@ -350,7 +358,9 @@ def facts_text():
         "`tools/host-packages.sh` installs in each host's packages step and",
         "`make smoke` holds each host to: a version given as `=` exactly, held",
         "there with apt-mark. One given as `>=` at least, newer as",
-        "unattended-upgrades brings it.",
+        "unattended-upgrades brings it. `backports` is Debian's trixie-backports,",
+        "pinned to the packages taken from it alone. `go` is a command built",
+        "from its Go module's source at that version, in `/usr/local/bin`.",
         "",
         "| Package | From | Version | Hosts | Installed by |",
         "|---|---|---|---|---|",
@@ -359,8 +369,9 @@ def facts_text():
         hosts = "all" if e["hosts"] == DIRS else ", ".join(e["hosts"])
         if e["when"]:
             hosts += " (while `%s` is set)" % e["when"]
+        origin = "go, `%s`" % e["module"] if e["src"] == "go" else e["src"]
         lines.append("| %s | %s | `%s%s` | %s | %s step |" % (
-            e["pkg"], e["src"], e["rel"], cell(e["ver"]), hosts, e["by"] or "packages"))
+            e["pkg"], origin, e["rel"], cell(e["ver"]), hosts, e["by"] or "packages"))
     counts = {d: sum(1 for s in pulled if s["dir"] == d) for d in DIRS}
     local = {d: sum(1 for s in built if s["dir"] == d) for d in DIRS}
     lines += [
@@ -800,18 +811,22 @@ def host_packages():
         if not f or f[0].startswith("#"):
             continue
         if len(f) < 4:
-            report("error", rel, n, "a line is <source> <package> <version> <hosts> [when=<VAR>] [by=<step>]")
+            report("error", rel, n, "a line is <source> <package> <version> <hosts> [when=<VAR>] [by=<step>] "
+                   "[src=<source package>] [mod=<module>]")
             continue
         src, pkg, ver, hosts = f[:4]
         problems_before = len(problems)
-        if src not in ("crowdsec", "debian"):
+        if src not in ("crowdsec", "debian", "backports", "go"):
             report("error", rel, n, "no source is called '%s'" % src)
         m = re.fullmatch(r"(>=|=)(.+)", ver)
-        if not m or not DEB_VERSION.fullmatch(m.group(2)):
+        if src == "go" and not (m and m.group(1) == "=" and GO_VERSION.fullmatch(m.group(2))):
+            report("error", rel, n, "'%s' is not =v<major>.<minor>.<patch>, the exact version of a Go module" % ver)
+            m = None
+        elif src != "go" and (not m or not DEB_VERSION.fullmatch(m.group(2))):
             report("error", rel, n, "'%s' is neither =<version> nor >=<version>, as dpkg spells one" % ver)
-        elif (src == "debian") != (m.group(1) == ">="):
+        elif (src in FLOOR_SOURCES) != (m.group(1) == ">="):
             report("error", rel, n, "%s's packages take %s" % (
-                src, "a floor, >=" if src == "debian" else "an exact version, ="))
+                src, "a floor, >=" if src in FLOOR_SOURCES else "an exact version, ="))
         named = hosts.split(",")
         for h in named:
             if h != "all" and h not in DIRS:
@@ -819,14 +834,27 @@ def host_packages():
         extra = {}
         for kv in f[4:]:
             k, _, v = kv.partition("=")
-            if k not in ("when", "by") or not v:
-                report("error", rel, n, "'%s' is neither when=<VAR> nor by=<step>" % kv)
+            if k not in ("when", "by", "src", "mod") or not v:
+                report("error", rel, n, "'%s' is none of when=<VAR>, by=<step>, src=<source package> and "
+                       "mod=<module>" % kv)
             extra[k] = v
+        if src == "go" and not GO_MODULE.fullmatch(extra.get("mod", "")):
+            report("error", rel, n, "a command from Go names its module, mod=<module>, whose cmd/%s is built" % pkg)
+        elif src != "go" and "mod" in extra:
+            report("error", rel, n, "mod= is for go's lines alone")
+        if src == "go" and "by" in extra:
+            report("error", rel, n, "a command from Go is built at the packages step, so by= is not for it")
+        if src == "backports" and not re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", extra.get("src", "")):
+            report("error", rel, n, "a package from backports names its source package, src=<name>, which the "
+                   "hosts' pin opens")
+        elif src != "backports" and "src" in extra:
+            report("error", rel, n, "src= is for backports' lines alone")
         if len(problems) > problems_before:
             continue
         out.append({"line": n, "src": src, "pkg": pkg, "rel": m.group(1), "ver": m.group(2),
                     "hosts": DIRS if "all" in named else tuple(named),
-                    "when": extra.get("when"), "by": extra.get("by")})
+                    "when": extra.get("when"), "by": extra.get("by"), "source": extra.get("src"),
+                    "module": extra.get("mod")})
     return out
 
 
@@ -900,7 +928,7 @@ def cmd_packages():
         if lack:
             report("error", rel, 1, "%s runs its stacks %s under Podman, and nothing installs %s there" % (
                 host, "rootless" if host in rootless else "as root", ", ".join(lack)))
-    sources = {e["src"] for e in entries if e["src"] != "debian"}
+    sources = {e["src"] for e in entries if e["src"] not in FLOOR_SOURCES and e["src"] != "go"}
     for src in sorted(sources | set(KEY_FINGERPRINTS)):
         path = APT_KEYS / ("%s.asc" % src)
         where = path.relative_to(ROOT).as_posix()
@@ -1157,13 +1185,13 @@ def fetch_index(url, cache):
     return data.decode("utf-8", "replace")
 
 
-def archive_newest(wanted, cache):
-    """Each wanted package's newest build in DEBIAN_SUITES that every one of
+def archive_newest(wanted, cache, suites=DEBIAN_SUITES):
+    """Each wanted package's newest build in suites that every one of
     DEBIAN_ARCHES has, without a rebuild's +bN: what a floor can be raised to
     with every host still able to meet it."""
     per_arch = {a: {} for a in DEBIAN_ARCHES}
     for arch in DEBIAN_ARCHES:
-        for _, url in DEBIAN_SUITES:
+        for _, url in suites:
             pkg = None
             for line in fetch_index(url % arch, cache).split("\n"):
                 if line.startswith("Package: "):
@@ -1185,13 +1213,16 @@ def archive_newest(wanted, cache):
 
 def cmd_floors(write, as_json, cache):
     rel = "tools/host-packages.txt"
-    floors = [e for e in host_packages() if e["src"] == "debian"]
+    floors = [e for e in host_packages() if e["src"] in FLOOR_SOURCES]
     if cache:
         cache = pathlib.Path(cache)
         cache.mkdir(parents=True, exist_ok=True)
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     try:
-        newest = archive_newest({e["pkg"] for e in floors}, cache)
+        newest = {}
+        for src, suites in FLOOR_SOURCES.items():
+            newest.update({(src, k): v for k, v in
+                           archive_newest({e["pkg"] for e in floors if e["src"] == src}, cache, suites).items()})
     except (OSError, ValueError, lzma.LZMAError) as exc:
         if as_json:
             print(json.dumps({"version": 1, "checked": now, "error": "the archive was not read: %s" % exc}))
@@ -1199,10 +1230,10 @@ def cmd_floors(write, as_json, cache):
         return
     behind, above, current = [], [], 0
     for e in floors:
-        have = newest.get(e["pkg"])
+        have = newest.get((e["src"], e["pkg"]))
         if have is None:
             report("error", rel, e["line"], "%s is in no index of %s for %s" % (
-                e["pkg"], ", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES)))
+                e["pkg"], ", ".join(s for s, _ in FLOOR_SOURCES[e["src"]]), " and ".join(DEBIAN_ARCHES)))
             above.append({"package": e["pkg"], "floor": e["ver"], "archive": None})
         elif deb_compare(e["ver"], have) > 0:
             report("error", rel, e["line"], "%s's floor, %s, is above the archive's newest build on every "
@@ -1210,6 +1241,7 @@ def cmd_floors(write, as_json, cache):
             above.append({"package": e["pkg"], "floor": e["ver"], "archive": have})
         elif deb_compare(e["ver"], have) < 0:
             behind.append(dict(e, archive=have))
+            newest[e["pkg"]] = have
         else:
             current += 1
     # One package listed for two sets of hosts, keepalived's way, is one
@@ -1233,7 +1265,8 @@ def cmd_floors(write, as_json, cache):
     for n in names:
         b = next(x for x in behind if x["pkg"] == n)
         print("%-6s  %-18s %s -> %s" % ("raised" if write else "behind", n, b["ver"], b["archive"]))
-    where = "%s on %s" % (", ".join(s for s, _ in DEBIAN_SUITES), " and ".join(DEBIAN_ARCHES))
+    where = "%s on %s" % (", ".join(s for suites in FLOOR_SOURCES.values() for s, _ in suites),
+                          " and ".join(DEBIAN_ARCHES))
     if write and behind:
         print("OK    %s: %d floors raised to the archive's newest build in %s. make reload on each host "
               "installs them" % (rel, len(names), where))

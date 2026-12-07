@@ -103,10 +103,9 @@ then do nothing, unnoticed.
 
 ### Debian 13 (trixie) on every host (2026-11-23)
 
-- **The VMs** run Debian's netinst image at its newest point release. Root
-  has a password that only the console takes. The operator is the first
-  account and a member of `sudo`. Nothing is chosen but the SSH server and
-  the standard utilities (each VM's `docs/01-proxmox.md`, section 1).
+- **The VMs** run Debian 13's generic cloud image, which a script on the
+  Proxmox host installs (the next decision). Root has a password that only
+  the console takes. The operator is a member of `sudo`.
 - **The Pis** run 64-bit Raspberry Pi OS Lite, which is Debian 13 with the
   Pi's own archive beside it.
 - `tools/host-baseline.sh --check` fails a host on any other system.
@@ -129,17 +128,63 @@ password is the way back in through Proxmox's console when sudo or SSH fails.
   the units.
 - Proxmox's containers instead of VMs: they share the host's kernel and need
   a container engine nested inside.
-- Debian's cloud images: cloud-init and the cloud kernel, for VMs that are
-  each installed once.
 
 **Do not:**
 
-- Install a VM from another system or image. The floors and the baseline are
-  trixie's, and `--check` fails it.
+- Install a VM from another system. The floors and the baseline are trixie's,
+  and `--check` fails it.
 - Move one host to Debian 14 alone. The floors are read for one codename at a
   time.
 - Give the media VM a kernel from trixie-backports. The 550 module does not
   build against it (media/docs/01-proxmox.md, section 3).
+
+### The LAN VMs made by script from Debian's cloud image (2026-12-07)
+
+- `gateway/scripts/proxmox-vm.sh` makes each of the four LAN VMs on the
+  Proxmox host, from Debian 13's generic cloud image pinned by URL and
+  SHA-512 (the gateway's docs/08-proxmox.md §10).
+- cloud-init runs the first boot alone, from two files the script writes as
+  snippets: the address on `ens18`, the operator with keys and a password,
+  root's password, OpenSSH from trixie-backports and what `make setup` needs.
+  The script checks the result through the guest agent, then turns cloud-init
+  off for good and removes its drive.
+- The generic image, not `genericcloud`, for Debian's full kernel.
+- The network is the image's own: netplan, systemd-networkd and
+  systemd-resolved. IPv6 keeps its link-local address and takes no router
+  advertisement.
+- Secure Boot is on, with Microsoft's keys enrolled in the EFI disk, as
+  Proxmox's wizard sets it.
+
+**Why.** The clean install is run again and again until the estate is stable,
+and the installer was the part of it done at a console by hand, a screen at a
+time. The image needs no console. The script holds the settings each VM's
+page sets out, so a VM is one command, and `tests/proxmox-vm.sh` boots the
+script's own files on the pinned image under QEMU. With cloud-init off after
+the first boot, nothing rewrites the VM at boot, as nothing did after the
+installer.
+
+**Weighed and set aside:**
+
+- The netinst installer with a preseed file: the installer's boot line edited
+  at the console or a remastered ISO, and the whole installer run each time.
+- Proxmox's own cloud-init fields (`ciuser`, `ipconfig0`, `sshkeys`): they
+  name the NIC `eth0` where the estate's pages and checks expect `ens18`, and
+  cannot pin OpenSSH, install the agent or give root a password of its own.
+- A template VM, cloned for each: a fifth disk to keep current, with one
+  machine ID and one set of host keys in every clone until each is reset.
+- `genericcloud`: its kernel is Debian's cloud flavour, cut down to virtual
+  hardware, and the media VM holds a real card.
+- cloud-init left on: it would look for a datasource at every boot, and a
+  drive put back later with a new instance ID would rewrite the network and
+  the accounts.
+
+**Do not:**
+
+- Leave the cloud-init drive or `cicustom` on a VM once it is made.
+- Write a password into the snippets in the clear. They hold SHA-512 crypt
+  hashes, and the passwords are shown once, at the end.
+- Hand a VM over without the agent's check. A first boot that half failed
+  would leave one with no operator, no agent or OpenSSH below its floor.
 
 ### One operating-system baseline for every host (2026-11-06)
 
@@ -190,6 +235,9 @@ reads them.
   newest build when last raised. `tools/estate.py floors` and the
   dashboard's Host packages tile report a newer build, and
   `floors --write` raises the floors (2026-11-20).
+- **age**, where Debian builds no release the estate needs, is built from
+  its Go module's source at an exact version and installed in
+  `/usr/local/bin` (2026-12-07). Renovate proposes each release.
 
 **Why.**
 
@@ -206,8 +254,9 @@ reads them.
   check. `tools/estate.py` reads trixie, its point updates and its security
   suite, which Renovate's deb datasource cannot. It counts a build only once
   amd64 and arm64 both have it.
-- A package newer than its pin is refused, not downgraded. A host that still
-  has Docker's engine is refused, for `tools/from-docker.sh` to retire.
+- A package newer than its pin is refused, not downgraded. A host with
+  Docker's engine is refused, as its rules would filter the containers'
+  traffic beside Podman's.
 
 **Do not:**
 
@@ -327,14 +376,14 @@ the standby's `make setup`.
 
 The baseline's SSH policy:
 
-- Keys alone: Ed25519 and ECDSA, in a file or on a FIDO key, and RSA from
-  3072 bits, read from `~/.ssh/authorized_keys` alone.
+- Keys alone: ML-DSA-44 with Ed25519, Ed25519 or ECDSA in a file or on a
+  FIDO key and RSA from 3072 bits, read from `~/.ssh/authorized_keys` alone.
 - Logins for the groups `sudo` and `ssh-users` alone. `renovate-status` is in
   the second.
 - Post-quantum key exchange alone: ML-KEM and sntrup761, each with X25519.
-- AES-GCM alone.
-- The Ed25519 host key, and an RSA one of 3072 bits or more where a host
-  already has it.
+- AES-GCM alone, and no compression.
+- The post-quantum host key, ML-DSA-44 with Ed25519, first, then Ed25519 and
+  an RSA one of 3072 bits or more where a host already has it.
 - Local forwarding alone. Three tries, 30 seconds to log in and each login's key
   in the journal.
 
@@ -355,6 +404,9 @@ works, and is put back otherwise or at a hang-up
 - AES-GCM is out of the Terrapin attack's reach (CVE-2023-48795) whatever the
   client. ChaCha20-Poly1305 needs strict key exchange at both ends, which
   OpenSSH added in 9.6.
+- Compression shares one dictionary across a session's channels, which
+  OpenSSH 10.6 shows leaks one channel's secrets to another. A LAN link gains
+  nothing from it.
 - RSA under 3072 bits falls short of NIST's 128-bit strength.
 - `AllowGroups` makes the group the grant, so a service account given a key
   by mistake logs in nowhere.
@@ -381,6 +433,48 @@ works, and is put back otherwise or at a hang-up
   standby's AdGuard need local forwarding.
 - Write the policy without the key check, or keep a changed one unconfirmed
   from an SSH session.
+
+### OpenSSH from Debian's backports, pinned to it alone (2026-12-07)
+
+Every host takes OpenSSH from trixie-backports, 10.6 or later, where trixie
+itself has 10.0. The `packages` step writes the suite as an apt source and
+pins `src:openssh` to it at 990 (`tools/host-packages.sh`), so OpenSSH's
+packages come from there and nothing else does. Its floors are the suite's
+newest build, which `python3 tools/estate.py floors` checks with the
+release's, and unattended-upgrades takes the suite's OpenSSH as it does the
+security suite.
+
+**Why.**
+
+- 10.6 signs with ML-DSA-44 joined to Ed25519, so a host's identity and a
+  login key outlast a quantum computer as the key exchange already does.
+  10.0 refuses the algorithm by name.
+- 10.6 has fixes 10.0 lacks: compression's side channel between channels,
+  usernames that reach a shell through `ProxyCommand` and a pattern matcher
+  that no longer takes exponential time.
+- Debian's own OpenSSH maintainers upload the backport, built from the same
+  packaging as the release's, and the suite is signed by the archive's key.
+- The pin names one source package. The suite's `NotAutomatic` keeps
+  everything else in it out of apt's reach even so.
+
+**Weighed and set aside:**
+
+- trixie's 10.0 with the hardening it can take. It has no post-quantum
+  signature.
+- OpenSSH built from source, or Debian's unstable package. Neither has a
+  maintainer's security updates for trixie.
+- Every package from trixie-backports. The suite is outside the security
+  suite, so only what needs its newer build comes from it.
+
+**Do not:**
+
+- Pin more than OpenSSH to the suite, or raise the pin above 1000, which
+  would downgrade a package newer than the suite's.
+- Leave the policy naming the post-quantum host key under an older sshd. The
+  baseline leaves it out there, and `make smoke` fails until the `packages`
+  step has run.
+- Make ML-DSA-44 the only host key. Clients before OpenSSH 10.6 know Ed25519
+  alone.
 
 ### Resources checked every five minutes on every host (2026-11-06)
 
@@ -430,6 +524,48 @@ that drill stays the operator's
 
 - Read back monthly. A bad copy could go unseen for a month.
 - Decrypt on the host. The private key would sit beside what it protects.
+
+### Backups encrypted to post-quantum age alone (2026-12-07)
+
+Each host that backs up encrypts `.env`, and every off-box copy, with age to
+`BACKUP_AGE_RECIPIENT`, and that recipient is age's post-quantum one alone:
+ML-KEM-768 joined to X25519, `age1pq1` and 1952 more characters. Each
+`validate.sh` asks `tools/age_recipient.py`, which refuses an X25519
+recipient, a plugin's, a private key and a mistyped one by its checksum. The
+`packages` step builds age at v1.4.0 from its module's source
+(`tools/host-packages.txt`, `tools/go/Containerfile`), and age alone: keys are
+made on a machine of the operator's own, never on a host.
+
+**Why.**
+
+- An archive copied from the bucket today could be opened by whoever breaks
+  X25519 later, and the archives hold every credential the hosts have. SSH,
+  TLS and WireGuard already hold against that.
+- Debian's age, 1.2.1, in trixie and its backports alike, has no
+  post-quantum recipient. age 1.3 added it, and 1.4 makes it age-keygen's
+  default.
+- The build trusts little beyond Debian: Debian's Go from trixie-backports,
+  signed by the archive's key, fetches the module through Go's proxy and
+  checks it against Go's checksum database, a log kept apart from the
+  module's host, so a release changed after publication fails the build. It
+  runs in a throwaway container, and only the static binary leaves it.
+
+**Weighed and set aside:**
+
+- age's release archives. Their checksums come from the same page as the
+  archives.
+- An X25519 recipient beside the post-quantum one. age encrypts to each, so
+  the X25519 one would still open every archive.
+- Debian's age until a release of it carries 1.3. Every archive made before
+  then stays exposed.
+
+**Do not:**
+
+- Encrypt to anything but the one post-quantum recipient.
+- Keep the private key on a host. It opens every archive and every `.env`.
+- Merge a move of age's pin before `tests/sandbox.sh build` has built it. A
+  release whose `go.mod` asks for a newer Go than trixie-backports carries
+  fails there first.
 
 ### Every timer keeps `TZ`'s time (2026-11-28)
 

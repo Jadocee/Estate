@@ -1168,25 +1168,34 @@ Apple, Google and GitHub).
 ## SSH on every host
 
 Each host's `host` step sets up its SSH server through
-`../tools/host-baseline.sh`, and each `make reload` holds it there. A host
-without one gets Debian's `openssh-server`, with the policy written before the
-package is unpacked, so the server never runs on Debian's defaults. The
-policy, `/etc/ssh/sshd_config.d/00-selfhost.conf`, first of the files sshd
-reads:
+`../tools/host-baseline.sh`, and each `make reload` holds it there. OpenSSH is
+10.6 or later on every host, from Debian's backports, which the `packages` step
+adds and pins to OpenSSH alone (`../tools/host-packages.txt`), for its
+post-quantum host key
+([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)).
+A host without a server gets one, with the policy written before the package
+is unpacked, so the server never runs on Debian's defaults. The policy,
+`/etc/ssh/sshd_config.d/00-selfhost.conf`, first of the files sshd reads:
 
 | Part | What it holds |
 |---|---|
-| Keys alone | no passwords, no keyboard-interactive logins and no root. Ed25519 and ECDSA keys, in a file or on a FIDO key, and RSA of 3072 bits or more, read from `~/.ssh/authorized_keys` alone |
+| Keys alone | no passwords, no keyboard-interactive logins and no root. It takes ML-DSA-44 with Ed25519, which is post-quantum, Ed25519 or ECDSA keys in a file or on a FIDO key and RSA keys of 3072 bits or more, read from `~/.ssh/authorized_keys` alone |
 | Who | the groups `sudo` and `ssh-users` (`AllowGroups`). An account in neither is refused whatever key it holds. `renovate-status`, the dashboard's reader on Renovate's VM, is in `ssh-users` |
 | Key exchange | post-quantum alone: ML-KEM with X25519 (OpenSSH's default since 10.0) and sntrup761 with X25519 (which OpenSSH 9.0 and PuTTY 0.78 speak). A session recorded today is not opened by a quantum computer later |
 | Ciphers | AES-GCM alone, which the Terrapin attack (CVE-2023-48795) does not reach whatever the client. ChaCha20-Poly1305 is out, as clients before OpenSSH 9.6 lack the strict key exchange that guards it |
-| Host keys | Ed25519, and an RSA one of 3072 bits or more where the host has it already, which its clients may know it by. ECDSA is never offered. A host new to SSH has the Ed25519 key alone, as Debian's package makes only the keys the policy names |
+| Host keys | ML-DSA-44 with Ed25519 first, post-quantum, then Ed25519 and an RSA one of 3072 bits or more where the host has it already, which its clients may know it by. ECDSA is never offered. A host new to SSH has the first two alone, as Debian's package makes only the keys the policy names. Under OpenSSH before 10.6, which refuses the first by name, the policy leaves it out and `make smoke` fails until the `packages` step has run |
+| Compression | none, whatever the client asks: OpenSSH 10.6 names a side channel through the compression one session's channels share |
 | Forwarding | local alone: `ssh -L` and `ssh -J` work, the standby's AdGuard UI and the jump through the Pi among them. Remote forwarding (`ssh -R`), agent forwarding (`ssh -A`), X11, Unix sockets and tunnels are refused |
 | Limits | three tries a connection, 30 seconds to log in, a client that stops answering dropped after six minutes and each login's key in the journal (`LogLevel VERBOSE`) |
 
 A client older than OpenSSH 9.0 or PuTTY 0.78 is refused with
 `no matching key exchange method found`. Windows 10's own OpenSSH, 8.1, is one:
-install a newer OpenSSH for Windows, or use WSL's.
+install a newer OpenSSH for Windows, or use WSL's. A client of OpenSSH 10.6 or
+later still asks for the Ed25519 host key before the post-quantum one, and
+other clients know Ed25519 alone. To hold a host to its post-quantum key, add
+`HostKeyAlgorithms ^ssh-mldsa44-ed25519` to `~/.ssh/config` and trust the key
+`--keys` prints, below. `ssh-keygen -t mldsa44-ed25519` makes a post-quantum
+login key, which `ADMIN_SSH_KEYS` takes.
 
 The step never locks its operator out. It writes the policy only while an
 account that can sudo holds a key the policy takes, in an `authorized_keys` only
@@ -1207,7 +1216,11 @@ log in to. A masked `ssh.service` is a choice it notes and leaves off.
 `../tools/host-baseline.sh <dir> --keys`, as any account, prints the host keys
 as a computer's `known_hosts` takes them, so a first login need not take the
 host on trust. The Proxmox host gets the same key exchange, ciphers and host
-keys as steps ([08-proxmox.md](08-proxmox.md) §6).
+keys through `scripts/proxmox-host.sh` ([08-proxmox.md](08-proxmox.md) §6). A
+LAN VM made by `scripts/proxmox-vm.sh` has OpenSSH at its floor and no password
+logins from its first boot, before setup writes the policy. The script prints
+its host keys too, read through the guest agent rather than over the network
+([08-proxmox.md](08-proxmox.md) §10).
 
 ## Capabilities
 

@@ -3701,38 +3701,18 @@ household group, adding `refresh_token` or returning by `regex` fails
 and issuer URLs fails every sign-in, which `make validate` names with personal/
 beside.
 
-### Nametag's and openGym's clients apply only while `.env` holds their secret (2026-12-02)
+### Every OpenID client's secret is required (2026-12-07)
 
-Nametag's provider, application and binding in `access.yaml` each carry
-`conditions: [!Env [NAMETAG_OIDC_CLIENT_SECRET, ""]]`, and openGym's the same on
-`OPENGYM_OIDC_CLIENT_SECRET`. The `sso` step of `make reload` derives each where
-`.env` holds none. `make nametag` adds `circle` to `PERSONAL_PROFILES` and
-reloads, and `make nametag OFF=1` takes it out again.
+Nametag's and openGym's secrets are required, as the other personal clients'
+are, and their provider, application and binding in `access.yaml` carry no
+conditions. Every install is a clean one, whose env step derives each secret
+from its VM's seed, so no gateway runs without them. `make nametag` adds
+`circle` to `PERSONAL_PROFILES` and reloads, and `make nametag OFF=1` takes it
+out again, the client staying.
 
-**Why.** A gateway installed before Nametag, or before openGym's client, holds
-no secret for it until its next `make reload`. Required, as the other four
-personal clients' secrets are, it would stop every Compose command on such a
-gateway from the update until that reload. Authentik applies a blueprint entry
-only when every condition resolves true, and `!Env [KEY, default]` resolves to
-the variable or, failing that, the default, so an empty or missing secret skips
-the three entries.
-
-An entry that names a skipped one by `!KeyOf` fails the whole file, so the three
-carry the same conditions. `authentik-blueprints.sh` refuses a file that breaks
-that rule, or a condition reading a variable the worker is not given, and judges
-each condition as Authentik does: `--expected` declares each client only while
-its secret is set and lists it as unapplied otherwise. Without the secret,
-`make validate` notes that the app cannot sign in yet, and fails `circle` or
-`gym` in `PERSONAL_PROFILES`, naming `make reload` as the remedy.
-
-A secret emptied after an apply leaves the client in Authentik, since no apply
-removes it, and `make smoke` names it. The next reload derives the same value
-again from the seed, so the client and the VM's copy still agree.
-
-**What a naive change would break.** A further required secret stops every
-Compose command on a gateway without it. Dropping the conditions from one of the
-three entries fails the whole of `access.yaml` on such a gateway, every other
-client and route with it.
+**What a naive change would break.** A condition on one entry, and not on
+another that names it by `!KeyOf`, fails the whole of `access.yaml`, every
+other client and route with it.
 
 ### SearXNG's router writes no access log (2026-10-09)
 

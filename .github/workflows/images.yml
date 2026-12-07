@@ -13,7 +13,7 @@
 # request starts it, since Actions minutes are counted (2026-11-17,
 # AGENTS.md §6). A build can be started by hand on any other branch.
 # The hosts deploy dev, so a host whose files main has not published since
-# builds that image itself, as before 2026-11-06.
+# builds that image itself.
 #
 # Homarr's, BentoPDF's and Inbox Zero's images carry the household's own
 # origin, so they are published only once the repository variable

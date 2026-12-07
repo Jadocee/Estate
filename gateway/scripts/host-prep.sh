@@ -7,11 +7,6 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
-if command -v dockerd >/dev/null; then
-  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
-  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
-  exit 1
-fi
 command -v podman >/dev/null || { echo "Podman is missing: the packages step installs it." >&2; exit 1; }
 
 # name | subnet | dynamic range | internal | bridge interface name
@@ -115,19 +110,17 @@ for vol in "${VOLUMES[@]}"; do
 done
 
 # AdGuard checks its work directory at every start and warns unless it is 0700
-# (v1.0.1 internal/permcheck), but never tightens it on a fresh install.
-# stacks/dns.yaml mounts the volume with nocopy so that this survives the
-# first start. On a volume made before that, this is the repair.
+# (v1.0.1 internal/permcheck), but never tightens it on a fresh install, so
+# this does. stacks/dns.yaml mounts the volume with nocopy so that it survives
+# the first start.
 chmod 0700 "$(volume_path gw_adguard_work)"
 
 # Authentik keeps uploads below /data/media, and its image links that to /media
 # (2026.11.0's lifecycle/container/Dockerfile), outside the volume.
 # stacks/identity.yaml mounts gw_authentik_media nocopy so the link is never
 # copied in, which also leaves the volume's root to root: it is given to the
-# image's user, 1000, which creates /data/media itself. A link an earlier copy
-# left is removed, or uploads would still land in the container's own layer.
+# image's user, 1000, which creates /data/media itself.
 authentik_media="$(volume_path gw_authentik_media)"
-[[ -L "${authentik_media}/media" ]] && rm -f "${authentik_media}/media"
 chown 1000:1000 "${authentik_media}"
 
 # The admin dashboard's Security group reads a summary of CrowdSec that

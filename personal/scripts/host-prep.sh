@@ -32,11 +32,6 @@ fi
 # state, which stays root's. Nobody logs in as it, and the operator needs no
 # membership of its group: nothing here is edited by hand, and what the
 # containers keep is read through them or the backup.
-if command -v dockerd >/dev/null; then
-  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
-  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
-  exit 1
-fi
 # --system only inside the system range, where it is meant.
 sys_group=(); (( PGID < 1000 )) && sys_group=(--system)
 if ! getent group "${PGID}" >/dev/null; then

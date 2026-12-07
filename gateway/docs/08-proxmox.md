@@ -65,18 +65,33 @@ and stops it being handed to anything else. With DNS failover on,
 A VM's address is set in the guest as well as reserved, never left to a lease.
 Each VM's Proxmox firewall passes no DHCP, so a lease taken at install is never
 renewed once that firewall is in force. Each VM's `make smoke` fails an address
-held by lease. In a Debian guest, choose *Configure network manually* in the
-installer, or write `/etc/network/interfaces` afterwards. For the apps VM:
+held by lease. `scripts/proxmox-vm.sh` (§10) writes it into the guest's
+`/etc/netplan/50-cloud-init.yaml` on the first boot, and cloud-init is off for
+good after it. To move a VM, edit that file and run `sudo netplan apply` from
+its Console. For the apps VM, the script hands cloud-init this:
 
-```text
-auto ens18
-iface ens18 inet static
-    address 192.168.0.21/24
-    gateway 192.168.0.1
+```yaml
+network:
+  version: 2
+  ethernets:
+    lan:
+      match:
+        macaddress: 'bc:24:11:xx:xx:xx'
+      set-name: ens18
+      addresses: [192.168.0.21/24]
+      routes:
+        - to: default
+          via: 192.168.0.1
+      nameservers:
+        addresses: [192.168.0.2]
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
 ```
 
-Its resolver, `nameserver` in `/etc/resolv.conf`, is the same as the VM's own
-`DNS_SERVERS`: `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on. Proxmox's
+Its resolver is the same as the VM's own `DNS_SERVERS`: `${PI_LAN_IP}`, or
+`${DNS_VIP}` with failover on, which the script takes as `--dns`.
+systemd-resolved holds it, and `resolvectl dns ens18` shows it. Proxmox's
 firewall around the VM admits DNS to those and to no other address at home.
 
 ## 2. Before installing
@@ -184,10 +199,10 @@ From a machine in `${ADMIN_SUBNET}`, open `https://${PROXMOX_HOST}:8006`.
   under the gateway's certificate.
 - It answers `${ADMIN_SUBNET}`, and over WireGuard `WG_ADMIN_SUBNET` alone
   (`chain-admin`). It needs the gateway installed.
-- Large uploads, such as an ISO, go through the direct address or by **Download
-  from URL** (§10). Over HTTP/3, Traefik cuts off a request that takes more than
-  a minute to arrive
-  ([failure-modes.md](failure-modes.md#traefik-and-the-routes)).
+- Large uploads, such as an ISO, go through the direct address, or by storage
+  **local**'s **ISO Images > Download from URL**, which the host fetches
+  itself. Over HTTP/3, Traefik cuts off a request that takes more than a
+  minute to arrive ([failure-modes.md](failure-modes.md#traefik-and-the-routes)).
 
 ## 5. The host's own settings
 
@@ -255,14 +270,44 @@ without passing the Pi.
 the router shows for that address. That is `vmbr0`'s MAC:
 `ip -br link show vmbr0` in the Shell prints it.
 
-## 6. Packages
+## 6. Packages and SSH
 
-Without a subscription, the enterprise repositories refuse updates. On the node
-(**pve** in the tree), go to **Updates > Repositories**:
+`scripts/proxmox-host.sh` sets up what the host itself needs, as no checkout
+runs there. Put your key on the host first, from the admin machine:
+`ssh-copy-id root@${PROXMOX_HOST}`. Then, from the checkout's `gateway/`:
 
-1. Select each repository marked *enterprise* (`pve-enterprise` and Ceph's) and
-   **Disable** it.
-2. **Add**, choose Repository **No-Subscription**, then **Add**.
+```bash
+ssh root@${PROXMOX_HOST} bash -s < scripts/proxmox-host.sh
+```
+
+Each run changes only what differs, and the same with `bash -s -- --check`
+compares alone, exiting 1 on any difference. It:
+
+1. Turns Proxmox's enterprise repositories off (`Enabled: no`), which refuse
+   a host without a subscription, and its no-subscription repository on, as
+   **Updates > Repositories** would.
+2. Adds Debian's backports, pinned to OpenSSH alone, and installs OpenSSH 10.6
+   or later from there, as `../tools/host-packages.sh` does on every other
+   host ([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)).
+3. Installs unattended-upgrades for Debian's security suite, its point
+   releases and the backports' OpenSSH. Proxmox's repository is not among
+   them. An upgrade of `pve-manager`, QEMU or the kernel stays **Updates >
+   Upgrade**, done by hand when the guests can stop. So does every reboot,
+   which stops all of them.
+4. Makes the post-quantum host key and writes the estate's SSH policy
+   ([03-security.md](03-security.md#ssh-on-every-host)) as
+   `/etc/ssh/sshd_config.d/00-selfhost.conf`, with `PermitRootLogin
+   prohibit-password` rather than the other hosts' `no`, because root is the
+   host's only account and the VMs' pages copy their firewall files with
+   `ssh root@`. It writes the policy only while root's `authorized_keys`
+   holds a key the policy takes, and takes it back if `sshd -t` refuses it.
+   Forwarding is left as Debian has it and no group is named.
+
+It ends by printing the host keys as a `known_hosts` file takes them. Log in
+afresh from another terminal before closing this one, as a reload spares the
+session it runs in. The machine's console and the web UI's **Shell** stay the
+way in if the key is lost. `tests/proxmox-host.sh` runs the script in a
+container dressed as a fresh Proxmox VE 9 host (records.md).
 
 Then, under **Updates**:
 
@@ -275,57 +320,6 @@ HTTP proxy** to `http://${PI_LAN_IP}:3128`. The host's downloads then go
 through the gateway's Squid, which caches Debian's and Proxmox's packages
 (docs/02-networking.md). The cost: while the Pi is down, the host downloads
 nothing.
-
-**Unattended security updates and SSH by key.** No script here runs on the host,
-so these are steps. `tools/host-baseline.sh` does the same for every other host
-from its `host-prep.sh`. In the Shell:
-
-```bash
-apt install unattended-upgrades
-cat >/etc/apt/apt.conf.d/52selfhost-unattended-upgrades <<'UU'
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Automatic-Reboot "false";
-UU
-unattended-upgrade --dry-run --debug 2>&1 | grep 'Allowed origins'
-```
-
-It takes Debian's own origins: the security suite and the release's point
-updates. Proxmox's repository is not among them. An upgrade of `pve-manager`,
-QEMU or the kernel stays **Updates > Upgrade** above, done by hand when the
-guests can stop. So does every reboot, which stops all of them.
-
-For SSH, put your key on the host first, `ssh-copy-id root@${PROXMOX_HOST}`
-from the admin machine, and log in with it once. Then:
-
-```bash
-cat >/etc/ssh/sshd_config.d/00-selfhost.conf <<'SSHD'
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin prohibit-password
-AuthenticationMethods publickey
-KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
-Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com
-MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
-HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
-RequiredRSASize 3072
-X11Forwarding no
-MaxAuthTries 3
-LoginGraceTime 30
-LogLevel VERBOSE
-SSHD
-sshd -t && systemctl reload ssh
-```
-
-It sets `prohibit-password` rather than the other hosts' `no`, because root is
-the host's only account, and the VMs' pages copy their firewall files with
-`ssh root@`. The key exchange, ciphers and host keys are the other hosts'
-([03-security.md](03-security.md#ssh-on-every-host)), so the admin machine needs
-OpenSSH 9.0 or later here too, and an RSA key of 3072 bits or more. Forwarding
-is left as Debian has it and no group is named, as root is the one account. Log
-in afresh from another terminal before closing this one: a reload spares the
-session it runs in. The machine's console and the web UI's **Shell** stay the
-way in if the key is lost.
 
 ## 7. Accounts and the second factor
 
@@ -483,36 +477,88 @@ whole system: two 16 GB modules, or two more 8 GB ones where the board has free
 slots. It gives the media VM back the 8 GiB its Tdarr and IPTV profiles want,
 gives the personal VM 4 GiB and leaves room for ZFS's mirror (§3).
 
-- **ISO images.** On storage **local**, open **ISO Images > Download from URL**.
-  Paste the image's URL and, under the advanced options, its SHA-256. The host
-  downloads it itself, so nothing is uploaded through Traefik. The VMs install
-  from Debian's netinst image: the newest point release's
-  `debian-13.<n>.0-amd64-netinst.iso` under
-  `https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/`. Its SHA-256 is
-  that file's line of `SHA256SUMS` in the same directory, signed beside it as
-  `SHA256SUMS.sign`.
-- **The media VM.** Follow media/docs/01-proxmox.md:
-  - **Create VM** with the settings in its §1.
-  - the data disk of its §2.
-  - the GTX 1070 Ti of its §3.
-  - once it runs, Proxmox's firewall around it, its §6, which needs §8 here.
-- **The apps VM, the personal VM and the Renovate VM.** Each runs a directory of
-  its own: apps/ at `${VM_APPS_HOST}`, personal/ at `${VM_PERSONAL_HOST}` and
-  renovate/ at `${VM_RENOVATE_HOST}`. Each one's docs/01-proxmox.md gives the
-  VM's settings on the media VM's model, with reasons of its own. Each is a
-  Debian 13 guest on `vmbr0` with VLAN Tag 1 (§5) and the Firewall box ticked,
-  with no passthrough and no data disk. Its address is fixed outside the DHCP
-  pool and reserved on the router (docs/05-router.md §1). Once it runs, its
-  `make proxmox-firewall` prints Proxmox's firewall around it, for
-  `/etc/pve/firewall/<vmid>.fw`, which needs §8 here as the media VM's does.
-  What the gateway expects of each is in docs/04-services.md.
-- **The DMZ's VMs.** On `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
-  docs/05-router.md §4, step 6, says.
-- **Start at boot.** Set each VM's **Options > Start at boot** to Yes, so it
-  returns with the host after a power cut. Set the media VM's only once its card
-  has been passed through and the host has come back from a reboot with it
-  (media/docs/01-proxmox.md §3). Set to start sooner, a VM that hangs the host
-  as it takes the card hangs it at every boot.
+**Making a LAN VM.** `scripts/proxmox-vm.sh` makes each of the four LAN VMs
+from nothing. Like `proxmox-host.sh` (§6) it travels over SSH from the admin
+machine's checkout and runs on the host as root. From the checkout's
+`gateway/`, for the apps VM:
+
+```bash
+ssh root@${PROXMOX_HOST} bash -s -- apps ${VM_APPS_HOST} <you> --dns ${PI_LAN_IP} < scripts/proxmox-vm.sh
+```
+
+The first argument names the VM, `media`, `apps`, `personal` or `renovate`,
+and so its size in the table above. The second is its address from §1, with
+vmbr0's prefix unless one is given. The third is the operator's account, any
+name but `root` and `debian`. The options:
+
+- `--dns <ip>` is the VM's `DNS_SERVERS`: `${PI_LAN_IP}`, or `${DNS_VIP}` with
+  failover on. Without it, the host's own first resolver.
+- `--gateway <ip>` is its default route, the host's own by default.
+- `--key '<public key>'`, once per key, gives the operator's SSH keys. Without
+  it, root's `authorized_keys` on the host less the host's own keys. RSA keys
+  under 3072 bits are refused.
+- `--vmid <n>` and `--storage <id>` set what is otherwise the next free ID and
+  `local-lvm`.
+- `--convert` gives the apps VM its `convert` profile's memory.
+
+It:
+
+1. Refuses a name Proxmox already holds and an address that answers ping, so
+   that a second run never makes a second VM.
+2. Downloads Debian 13's generic cloud image, pinned by URL and checked by its
+   SHA-512, into `/var/lib/vz/import`, and removes one it pinned before. It
+   gives storage `local` the snippets content type if it lacks it.
+3. Creates the VM with its own docs/01-proxmox.md §1 settings: that image as
+   its OS disk, grown to its size, an EFI disk with Microsoft's keys enrolled,
+   so that Secure Boot is on as the wizard would set it, and a cloud-init
+   drive.
+4. Writes cloud-init's files as snippets: the address (§1), the host's name and
+   time zone, the operator in group `sudo` with the keys, a random password
+   for the operator and another for root, no password logins over SSH, an
+   upgrade of everything with OpenSSH from trixie-backports, pinned as
+   `../tools/host-packages.sh` pins it, and what `make setup` needs to start:
+   `qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`.
+5. Starts the VM and waits up to 20 minutes for that first boot, reading
+   cloud-init's status through the guest agent.
+6. Checks the guest through the agent: the operator in `sudo`, each package
+   installed, OpenSSH at 10.6 or later, and the address and route on `ens18`.
+7. Turns cloud-init off for good, shuts the VM down, removes the cloud-init
+   drive and the snippets, sets **Start at boot** and starts the VM again.
+
+It ends by printing the VM's host keys as `known_hosts` takes them, then two
+passwords, shown this once: the operator's, which sudo asks for, and root's,
+which opens the VM's Console alone, the way back in should sudo or SSH ever
+fail. Keep both in the password manager. Then log in as the operator, clone
+the repository and follow the VM's docs/02-install.md. Once it runs, its
+`make proxmox-firewall` prints Proxmox's firewall around it, for
+`/etc/pve/firewall/<vmid>.fw`, which needs §8 here. What the gateway expects of
+each VM is in docs/04-services.md.
+
+**The media VM** takes three steps by hand after the script, from
+media/docs/01-proxmox.md: the data disk of its §2, the GTX 1070 Ti of its §3,
+and **Options > Start at boot**, which the script leaves off for it alone. Set
+it only once the card has been passed through and the host has come back from
+a reboot with it. Set to start sooner, a VM that hangs the host as it takes the
+card hangs it at every boot.
+
+**When the first boot fails**, the script stops and leaves the VM as it is, to
+look into from its Console, and prints how to remove it. A first boot that
+cannot start the guest agent, most often one that never reached Debian's
+mirror, powers itself off: check the gateway, the resolver and VLAN 1 from its
+address, then start it from the web UI and read
+`/var/log/cloud-init-output.log` at its Console. Then remove it and run the
+script again:
+
+```bash
+qm stop <vmid>; qm destroy <vmid> --purge; rm -f /var/lib/vz/snippets/estate-<vm>-*.yaml
+```
+
+`tests/proxmox-vm.sh` boots the script's own files on the pinned image under
+QEMU, on Proxmox's machine type with a stand-in for `qm`, and logs in over SSH
+by the post-quantum host key (records.md).
+
+**The DMZ's VMs** are on `vmbr0` with VLAN Tag `${DMZ_VLAN_ID}`, addressed as
+docs/05-router.md §4, step 6, says. Nothing here makes them.
 
 ## 11. Verify
 

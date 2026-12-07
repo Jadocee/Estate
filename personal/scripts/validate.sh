@@ -109,7 +109,7 @@ fi
 fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET and DNS_SERVERS were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" RUN_ONLY_PROFILES="${RUN_ONLY_PROFILES}" \
-          PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" python3 - .env <<'VALUES'
+          PERSONAL_RANGE="${PERSONAL_RANGE}" REPO="${ROOT}" STACK_TOOLS="${STACK_TOOLS}" python3 -B - .env <<'VALUES'
 import datetime, ipaddress, os, re, sys
 
 env = {}
@@ -445,28 +445,17 @@ if up == "true":
         note("HOUSEHOLD_UP is true and HOUSEHOLD_MIRROR is false: the feed runs only by hand, make feeds")
 
 # --- backups --------------------------------------------------------------------
-# An age recipient is bech32: a mistyped character fails its checksum, which
-# age would otherwise refuse only at night, failing that night's backup.
-def bech32_hrp(s):
-    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-    hrp, _, data = s.rpartition("1")
-    if not hrp or len(data) < 6 or any(c not in charset for c in data):
-        return None
-    chk = 1
-    for v in [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + [charset.index(c) for c in data]:
-        top, chk = chk >> 25, (chk & 0x1ffffff) << 5 ^ v
-        for i, g in enumerate((0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)):
-            chk ^= g if (top >> i) & 1 else 0
-    return hrp if chk == 1 else None
+# A post-quantum age recipient, checked to its checksum, as a mistyped one
+# would fail only at night, failing that night's backup
+# (../tools/age_recipient.py).
+sys.path.insert(0, os.environ["STACK_TOOLS"])
+from age_recipient import reason as age_reason
 recipient = env.get("BACKUP_AGE_RECIPIENT", "")
 if not recipient:
     fail("BACKUP_AGE_RECIPIENT is empty, and it is required: each archive holds the household's finances and .env,"
          " sign-in secrets and all: age-keygen -o ~/.age/personal.key, keep the key off this VM, and put its public half here")
-else:
-    hrp = bech32_hrp(recipient)
-    if not (hrp == "age" and len(recipient) == 62 or hrp and hrp.startswith("age1")):
-        fail("BACKUP_AGE_RECIPIENT is not an age recipient (age1 and 58 more, as age-keygen prints it):"
-             " a character is wrong, or it is the private key's line")
+elif age_reason(recipient):
+    fail("BACKUP_AGE_RECIPIENT " + age_reason(recipient))
 remote = env.get("BACKUP_OFFBOX_REMOTE", "")
 if remote:
     # Not echoed: an inline connection string is the credential itself.

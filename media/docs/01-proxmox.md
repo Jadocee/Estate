@@ -24,19 +24,20 @@ is also the card the host boots on. Its memory sets this VM's, below, and
 its lack of integrated graphics sets how the card is handed over (section
 3).
 
-In the web UI, **Create VM** (top right) asks for these settings tab by tab.
-Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
-choose the Debian 13 netinst ISO, which the host downloads for itself (the
-gateway's docs/08-proxmox.md, section 10).
+The gateway's `scripts/proxmox-vm.sh` creates the VM on the Proxmox host
+with these settings and installs Debian on it (the gateway's
+docs/08-proxmox.md, section 10). The web UI shows them under the VM's
+**Hardware** and **Options**. Sections 2 and 3 then add the data disk and the
+card by hand.
 
-| Setting (wizard tab) | Value | Why |
+| Setting | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | PCIe passthrough, section 3, needs both |
-| CPU (CPU) | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 + 1 for the four LAN VMs, with the DMZ's, fit the host's 12 threads |
-| Memory (Memory) | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
-| OS disk (System, then Disks) | 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** in the VM's Options left off until section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing), then yes | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
+| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | PCIe passthrough, section 3, needs both |
+| CPU | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 + 1 for the four LAN VMs, with the DMZ's, fit the host's 12 threads |
+| Memory | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
+| OS disk | Debian 13's cloud image, grown to 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
+| Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options | Qemu Agent on. **Start at boot** left off by the script, and set by hand in the VM's Options once section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing) | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
 
 **Memory.** This VM gets 6 GiB, and once the card is passed through all of
 it is pinned for the card's use, so none of it goes back to the host while
@@ -67,48 +68,33 @@ The cheapest change in the whole system is the host's memory. 32 GB of DDR4,
 two 16 GB modules or two more 8 GB ones where the board has free slots,
 gives this VM 8 GiB and the personal VM 4 GiB, with room to spare.
 
-In Debian's installer, give root a password, kept in your password
-manager. SSH refuses root once the OS baseline holds it to keys, so the
-password opens the VM's console alone, the way back in should sudo or SSH
-ever fail (section 5). Make your own account the first user: it is the
-operator. Under *Software selection*, tick *SSH server* and *standard
-system utilities* and untick the rest, so that no desktop is installed.
-
-Then, as root on the VM's console:
+From the admin machine's checkout, in `gateway/`:
 
 ```bash
-apt install qemu-guest-agent sudo git make ca-certificates
-usermod -aG sudo <you>            # setup's root steps run through sudo
-# a static unit, never enabled: udev starts it at each boot while the
-# VM's Qemu Agent option is on
-systemctl start qemu-guest-agent
+ssh root@<the Proxmox host> bash -s -- media 192.168.0.22 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
 ```
 
-Those clone the repository and run `make setup`, whose first step installs
-the rest, Podman included (docs/02-install.md, section 1).
+`<you>` is your own account, the operator. The script gives it your SSH keys
+and a password for sudo, and gives root a password that opens the VM's
+console alone, the way back in should sudo or SSH ever fail (section 5).
+It prints both once: keep them in your password manager. It also installs
+`qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`, enough to
+clone the repository and run `make setup`, whose first step installs the
+rest, Podman included (docs/02-install.md, section 1).
 
-Give the VM a fixed address: `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
+The VM's fixed address is `VM_MEDIA_HOST`, `192.168.0.22` in the examples.
 The gateway expects it there (its `.env` carries the same value), and the
 router reserves it outside its DHCP pool, as the gateway's docs/08-proxmox.md
-section 1 and docs/05-router.md section 1 set out. Set it in the VM itself as
-well, rather than leaving a lease to be renewed: Proxmox's firewall passes no
-DHCP (section 6), so a lease would lapse, and `make smoke` fails one. On
-Proxmox the virtio NIC is `ens18`. That is `LAN_IF`. Choose *Configure network
-manually* in the installer, or write `/etc/network/interfaces` afterwards:
+section 1 and docs/05-router.md section 1 set out. The script sets it in the
+VM itself as well, rather than leaving a lease to be renewed: Proxmox's
+firewall passes no DHCP (section 6), so a lease would lapse, and `make smoke`
+fails one. On Proxmox the virtio NIC is `ens18`. That is `LAN_IF`.
 
-```text
-auto ens18
-iface ens18 inet static
-    address 192.168.0.22/24
-    gateway 192.168.0.1
-```
-
-Its resolver (`nameserver` in `/etc/resolv.conf`) is the one the containers
-use, `DNS_SERVERS`: the Pi's AdGuard (`192.168.0.2`) or the gateway's
-`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS
-to those addresses and to no other at home. Reboot to apply both.
-`ip addr show ens18` then lists the address without the `dynamic` that marks
-a lease.
+`--dns` is the VM's resolver, the one the containers use, `DNS_SERVERS`: the
+Pi's AdGuard at `192.168.0.2`, or the gateway's `DNS_VIP` with its failover
+on. Proxmox's firewall around the VM admits DNS to those addresses and to no
+other at home. `ip addr show ens18` lists the address without the `dynamic`
+that marks a lease.
 
 ## 2. Storage for DATA_ROOT
 

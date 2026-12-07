@@ -61,6 +61,22 @@ host step run.
 
 Not run: the other readers under the stack's units, or this VM.
 
+### Setup from nothing, and after a purge (2026-12-07)
+
+In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
+OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+
+- `make purge YES=1` on a box no install had touched found nothing and
+  exited 0.
+- `setup.sh` ran packages, preflight, validate and host from nothing. The
+  host step made the account, the trees, the 5 networks and the 3 secret
+  files, put sudo-rs in place and applied the SSH policy, and
+  `host-baseline.sh --check` passed it.
+- `make purge YES=1` then removed the 5 networks and `CONFIG_ROOT`, and
+  exited 0. The host step ran again from there, and the check passed
+  again.
+- Not run: the stack and the steps after it, which need the internet.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall`, by `../tools/reinstall.sh`, ran in the
@@ -74,7 +90,7 @@ planted.
 - `CONFIG_ROOT` set to `/srv` was refused as too near the root. Set to
   `/srv/media`, which holds `DATA_ROOT`, it was refused, naming it.
 
-Not run: this VM's `setup.sh` after a purge.
+Not run: the whole of this VM's `setup.sh` after a purge.
 
 ### The Proxmox VM's page (2026-11-07)
 

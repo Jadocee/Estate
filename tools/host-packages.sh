@@ -3,11 +3,18 @@
 # tools/host-packages.txt gives them: the gateway's CrowdSec firewall bouncer
 # at an exact version from its vendor's repository and held there, and
 # Debian's own, Podman's among them, at or above a floor, which
-# unattended-upgrades keeps them above (tools/host-baseline.sh).
+# unattended-upgrades keeps them above (tools/host-baseline.sh). OpenSSH's
+# come from Debian's backports for the release, the rest from the release.
+# age is built from its Go module's source at an exact version
+# (tools/go/Containerfile).
 #
 #   tools/host-packages.sh <dir>                  apply. Each setup.sh's packages step
 #   tools/host-packages.sh <dir> --check          report. Each smoke.sh reads it
 #   tools/host-packages.sh <dir> --pin <package>  print the version it is pinned at
+#   tools/host-packages.sh <dir> --sources        write the sources and the pin
+#                                                 alone, installing nothing:
+#                                                 tests/ssh.sh and the sandbox's
+#                                                 image run it
 #
 # <dir> is a host's directory: its name, gateway, standby, media, apps or
 # personal, chooses its lines, and its .env decides those with when=.
@@ -18,17 +25,28 @@
 #     nothing fetched decides what is trusted. Any other source for the same
 #     repository, as an install by hand left, is moved to
 #     /var/backups/selfhost-apt: apt refuses one repository under two keys.
-#   - Debian's packages: each one missing installed, each under its floor
-#     upgraded, without the packages they only recommend.
+#   - while the list names a package from backports for this host, Debian's
+#     backports suite for the release, trixie-backports, signed by Debian's
+#     own archive key, and a pin at 990 for the source packages those lines
+#     name. The suite's NotAutomatic keeps every other package of it out of
+#     reach, and its ButAutomaticUpgrades, with the origin
+#     tools/host-baseline.sh gives unattended-upgrades, keeps the pinned ones
+#     moving. A host the list names none for has both taken away.
+#   - Debian's packages, backports' among them: each one missing installed,
+#     each under its floor upgraded, without the packages they only
+#     recommend.
 #   - the vendors' packages at their pins, in one transaction, then held.
+#   - each command from a Go module not at its pin, built in a throwaway
+#     container by tools/go/Containerfile and installed in /usr/local/bin,
+#     which comes before /usr/bin on every PATH the hosts' scripts run with.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
 #   the network.
 #
-# Refused: a host that still runs Docker's engine, which would filter and
-# forward its containers' traffic beside Podman's, until tools/from-docker.sh
-# retires it and runs this step itself, and a pinned package that is newer
-# than its pin, which wants the pin moved, not a downgrade nobody chose.
+# Refused: a host with Docker's engine, which would filter and forward its
+# containers' traffic beside Podman's, as the estate installs on a clean
+# Debian alone, and a pinned package that is newer than its pin, which wants
+# the pin moved, not a downgrade nobody chose.
 #
 # --check prints OK, FAIL and note lines, as the smoke tests do, and needs no
 # root. As root, as smoke runs it, it also asks podman info, as the stacks
@@ -41,14 +59,14 @@ KEYS="${TOOLS}/apt-keys"
 BACKUPS=/var/backups/selfhost-apt
 
 usage() {
-  echo "usage: tools/host-packages.sh <dir> [--check | --pin <package>]" >&2
+  echo "usage: tools/host-packages.sh <dir> [--check | --pin <package> | --sources]" >&2
   exit 2
 }
 [[ $# -ge 1 ]] || usage
 dir="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such directory: $1" >&2; exit 2; }
 mode="${2:-apply}"
 case "${mode}" in
-  apply | --check) [[ $# -le 2 ]] || usage ;;
+  apply | --check | --sources) [[ $# -le 2 ]] || usage ;;
   --pin) [[ $# -eq 3 ]] || usage ;;
   *) usage ;;
 esac
@@ -66,8 +84,11 @@ list_error() {
   exit 2
 }
 
-# This host's lines, as source|package|relation|version|step, in order.
+# This host's lines, as source|package|relation|version|step|module, in
+# order, and the source packages its backports lines name, which the pin
+# opens.
 entries=()
+backports=()
 n=0
 while read -r src pkg ver hosts extra; do
   n=$((n + 1))
@@ -80,24 +101,42 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in crowdsec | debian) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
     *) list_error "${n}" "'${ver}' is neither =<version> nor >=<version>" ;;
   esac
-  [[ "${src}" == debian && "${rel}" == ge || "${src}" != debian && "${rel}" == eq ]] ||
-    list_error "${n}" "${src}'s packages take $([[ "${src}" == debian ]] && echo 'a floor, >=' || echo 'an exact version, =')"
-  [[ "${hosts}" == all || ",${hosts}," == *",${host},"* ]] || continue
-  when="" by=""
+  floor=0
+  [[ "${src}" == debian || "${src}" == backports ]] && floor=1
+  [[ "${floor}" == 1 && "${rel}" == ge || "${floor}" == 0 && "${rel}" == eq ]] ||
+    list_error "${n}" "${src}'s packages take $( (( floor )) && echo 'a floor, >=' || echo 'an exact version, =')"
+  when="" by="" srcpkg="" mod=""
   read -ra kvs <<<"${extra}"
   for kv in "${kvs[@]}"; do
     case "${kv}" in
       when=?*) when="${kv#when=}" ;;
       by=?*) by="${kv#by=}" ;;
-      *) list_error "${n}" "'${kv}' is neither when=<VAR> nor by=<step>" ;;
+      src=?*) srcpkg="${kv#src=}" ;;
+      mod=?*) mod="${kv#mod=}" ;;
+      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step>, src=<source package> and mod=<module>" ;;
     esac
   done
+  if [[ "${src}" == go ]]; then
+    [[ "${mod}" =~ ^[a-z0-9.-]+\.[a-z]+(/[A-Za-z0-9._-]+)*$ ]] ||
+      list_error "${n}" "a command from Go names its module, mod=<module>, whose cmd/${pkg} is built"
+    [[ "${ver}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || list_error "${n}" "a Go module's version is v<major>.<minor>.<patch>"
+    [[ -z "${by}" ]] || list_error "${n}" "a command from Go is built at the packages step, so by= is not for it"
+  elif [[ -n "${mod}" ]]; then
+    list_error "${n}" "mod= is for go's lines alone"
+  fi
+  if [[ "${src}" == backports ]]; then
+    [[ "${srcpkg}" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] ||
+      list_error "${n}" "a package from backports names its source package, src=<name>, which the pin opens"
+  elif [[ -n "${srcpkg}" ]]; then
+    list_error "${n}" "src= is for backports' lines alone"
+  fi
+  [[ "${hosts}" == all || ",${hosts}," == *",${host},"* ]] || continue
   if [[ "${mode}" == --pin ]]; then
     [[ "${pkg}" == "$3" ]] || continue
     [[ "${rel}" == eq ]] || { echo "$3 has a floor on ${host}, not a pin: ${ver}" >&2; exit 1; }
@@ -105,7 +144,8 @@ while read -r src pkg ver hosts extra; do
     exit 0
   fi
   [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
-  entries+=("${src}|${pkg}|${rel}|${ver}|${by}")
+  entries+=("${src}|${pkg}|${rel}|${ver}|${by}|${mod}")
+  [[ "${src}" != backports || " ${backports[*]} " == *" ${srcpkg} "* ]] || backports+=("${srcpkg}")
 done <"${LIST}"
 if [[ "${mode}" == --pin ]]; then
   echo "tools/host-packages.txt pins no $3 for ${host}." >&2
@@ -124,6 +164,37 @@ pkg_state() {
   [[ "${st:1:2}" == "i " ]] && have="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null)"
   [[ "${st:0:1}" == h ]] && held=1
   return 0
+}
+
+# The version a command built from a Go module reports, as go install
+# stamps it, or nothing while it is not built.
+GO_BIN=/usr/local/bin
+go_version() { "${GO_BIN}/$1" --version 2>/dev/null | head -n 1; return 0; }
+
+# Builds <module>/cmd/<command>@<version>, each argument one, in a throwaway
+# container of tools/go/Containerfile, on the host's own network, as the
+# Pi's firewall forwards nothing for a build, and installs the commands in
+# GO_BIN. What the build pulled and made is removed after it.
+go_build() {
+  local out log iid base had=1 rc=0 f
+  command -v podman >/dev/null || { echo "Podman is missing, and $* is built in a container of it." >&2; return 1; }
+  base="$(sed -n 's/^FROM \([^ ]*\) AS build$/\1/p' "${TOOLS}/go/Containerfile")"
+  podman image exists "${base}" || had=0
+  out="$(mktemp -d)" log="$(mktemp)" iid="$(mktemp)"
+  podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=$*" \
+    -f "${TOOLS}/go/Containerfile" -o "type=local,dest=${out}" "${TOOLS}/go" >"${log}" 2>&1 || rc=$?
+  [[ -s "${iid}" ]] && podman rmi -f "$(cat "${iid}")" >/dev/null 2>&1
+  (( had )) || podman rmi -f "${base}" >/dev/null 2>&1
+  if (( rc == 0 )); then
+    for f in "${out}"/*; do
+      install -m 0755 -o root -g root "${f}" "${GO_BIN}/.${f##*/}.new" && mv -f "${GO_BIN}/.${f##*/}.new" "${GO_BIN}/${f##*/}" || rc=1
+    done
+  else
+    echo "The build of $* failed. podman build's last lines:" >&2
+    tail -n 15 "${log}" | sed 's/^/  /' >&2
+  fi
+  rm -rf -- "${out:?}" "${log:?}" "${iid:?}"
+  return "${rc}"
 }
 
 # A vendor's repository, by the names its own instructions give its files.
@@ -146,6 +217,35 @@ source_text() {
     "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}" "Components: ${COMPONENT}" \
     "Architectures: ${arch}" "Signed-By: ${KEYRING}"
 }
+# Debian's backports for the release, as Debian's own sources name its
+# archive: over HTTP, whose indexes apt checks against Debian's archive key,
+# as it does the release's. Their pin, and the key that signs them, which
+# debian-archive-keyring installs as .pgp since trixie, and as .gpg before.
+BP_SOURCE=/etc/apt/sources.list.d/debian-backports.sources
+BP_PIN=/etc/apt/preferences.d/selfhost-backports
+debian_keyring() {
+  local k=/usr/share/keyrings/debian-archive-keyring
+  if [[ -e "${k}.pgp" || ! -e "${k}.gpg" ]]; then echo "${k}.pgp"; else echo "${k}.gpg"; fi
+}
+backports_text() {
+  printf '%s\n' \
+    "# Written by tools/host-packages.sh at each run of setup's packages step:" \
+    "# Debian's backports for this release, from which ${BP_PIN}" \
+    "# lets apt take what tools/host-packages.txt names, and nothing else." \
+    "Types: deb" "URIs: http://deb.debian.org/debian/" "Suites: ${codename}-backports" \
+    "Components: main" "Signed-By: $(debian_keyring)"
+}
+pin_text() {
+  local names=() s
+  for s in "${backports[@]}"; do names+=("src:${s}"); done
+  printf '%s\n' \
+    "# Written by tools/host-packages.sh at each run of setup's packages step:" \
+    "# the source packages tools/host-packages.txt takes from ${codename}-backports," \
+    "# at 990, which every build of theirs newer than the release's wins." \
+    "# The suite's NotAutomatic keeps the rest of it out of apt's reach." \
+    "Package: ${names[*]}" "Pin: release n=${codename}-backports" "Pin-Priority: 990"
+}
+
 # Every other file that names the repository on a line not commented out.
 other_sources() {
   local f
@@ -156,8 +256,7 @@ other_sources() {
   return 0
 }
 
-# Docker's engine, from its own repository or Debian's, which a host keeps
-# until tools/from-docker.sh moves its data to Podman and removes it.
+# Docker's engine, from its own repository or Debian's.
 docker_left() {
   local pkg st
   for pkg in docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
@@ -262,7 +361,8 @@ for r in rows:
 vendors=()
 for e in "${entries[@]}"; do
   src="${e%%|*}"
-  [[ "${src}" == debian || " ${vendors[*]} " == *" ${src} "* ]] || vendors+=("${src}")
+  [[ "${src}" == debian || "${src}" == backports || "${src}" == go || " ${vendors[*]} " == *" ${src} "* ]] ||
+    vendors+=("${src}")
 done
 
 if [[ "${mode}" == --check ]]; then
@@ -283,13 +383,34 @@ if [[ "${mode}" == --check ]]; then
     done < <(other_sources)
   done
 
+  if (( ${#backports[@]} )); then
+    if ! cmp -s <(backports_text) "${BP_SOURCE}"; then
+      bad "${BP_SOURCE} is not the source tools/host-packages.sh writes for Debian's backports, from which ${backports[*]} come: make packages writes it"
+    elif ! cmp -s <(pin_text) "${BP_PIN}"; then
+      bad "${BP_PIN} is not the pin tools/host-packages.sh writes, so apt does not take ${backports[*]} from ${codename}-backports: make packages writes it"
+    fi
+  elif [[ -e "${BP_SOURCE}" || -e "${BP_PIN}" ]]; then
+    bad "${BP_SOURCE} or ${BP_PIN} is still here, and tools/host-packages.txt takes nothing from backports for ${host}: make packages takes them away"
+  fi
+
   left="$(docker_left | paste -sd ' ')"
   [[ -z "${left}" ]] ||
-    bad "Docker's engine is still installed (${left}): sudo tools/from-docker.sh ${dir} moves its data to Podman and removes it"
+    bad "Docker's engine is installed (${left}): the estate runs on Podman alone, on a clean Debian"
 
   floors=0
   for e in "${entries[@]}"; do
-    IFS='|' read -r src pkg rel ver by <<<"${e}"
+    IFS='|' read -r src pkg rel ver by mod <<<"${e}"
+    if [[ "${src}" == go ]]; then
+      have="$(go_version "${pkg}")"
+      if [[ "${have}" == "${ver}" ]]; then
+        ok "${pkg} at its pin, ${ver}, built from ${mod}"
+      elif [[ -z "${have}" ]]; then
+        bad "${pkg} is not in ${GO_BIN}, and tools/host-packages.txt pins it at ${ver}: make packages builds it from ${mod}"
+      else
+        bad "${pkg} is ${have}, and tools/host-packages.txt pins it at ${ver}: make packages builds it from ${mod}"
+      fi
+      continue
+    fi
     pkg_state "${pkg}"
     if [[ "${rel}" == ge ]]; then
       if [[ -z "${have}" ]]; then
@@ -326,13 +447,11 @@ export DEBIAN_FRONTEND=noninteractive
 APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 # Podman is never installed beside Docker: the host would have two engines,
-# each filtering the other's traffic. tools/from-docker.sh removes Docker's,
-# then runs this step itself.
+# each filtering the other's traffic.
 left="$(docker_left | paste -sd ' ')"
-if [[ -n "${left}" ]]; then
-  echo "Docker's engine is still installed (${left}), and the estate now runs on Podman." >&2
-  echo "sudo tools/from-docker.sh ${dir} stops its containers, removes it, installs" >&2
-  echo "Podman, then moves their volumes to Podman's storage (docs/podman.md)." >&2
+if [[ "${mode}" == apply && -n "${left}" ]]; then
+  echo "Docker's engine is installed (${left}). The estate runs on Podman alone and" >&2
+  echo "installs on a clean Debian 13: install this host again from nothing." >&2
   exit 1
 fi
 
@@ -371,6 +490,37 @@ for src in "${vendors[@]}"; do
   fi
 done
 
+# Debian's backports and their pin, while the list names a package from them
+# for this host, and neither while it names none.
+put_file() {
+  local tmp
+  tmp="$(mktemp "${1%/*}/.selfhost-apt.XXXXXX")"
+  cat >"${tmp}"
+  chmod 0644 "${tmp}"
+  mv -f "${tmp}" "$1"
+  echo "Wrote $1."
+}
+if (( ${#backports[@]} )); then
+  [[ -s "$(debian_keyring)" ]] ||
+    { echo "$(debian_keyring), Debian's archive key, is missing: apt-get install debian-archive-keyring" >&2; exit 1; }
+  if ! cmp -s <(backports_text) "${BP_SOURCE}"; then
+    backports_text | put_file "${BP_SOURCE}"
+    need_update=1
+  fi
+  if ! cmp -s <(pin_text) "${BP_PIN}"; then
+    install -d -m 0755 "${BP_PIN%/*}"
+    pin_text | put_file "${BP_PIN}"
+    need_update=1
+  fi
+else
+  for f in "${BP_SOURCE}" "${BP_PIN}"; do
+    [[ -e "${f}" ]] || continue
+    rm -f -- "${f}"
+    echo "Took away ${f}: tools/host-packages.txt takes nothing from backports for ${host}."
+    need_update=1
+  done
+fi
+
 updated=0
 update_lists() {
   (( updated )) && return 0
@@ -385,13 +535,24 @@ update_lists() {
   rm -f "${log}"
 }
 (( need_update )) && update_lists
+if [[ "${mode}" == --sources ]]; then
+  echo "Sources: written, and nothing installed (--sources)."
+  exit 0
+fi
 
 # Each Debian package missing or under its floor, and each vendor package not
 # at its pin. A pin a package has moved past is refused before anything runs.
 declare -A floor=()
-debian_want=() vendor_want=() moves=() newer=() hold=()
+debian_want=() vendor_want=() go_want=() moves=() newer=() hold=()
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
+  if [[ "${src}" == go ]]; then
+    have="$(go_version "${pkg}")"
+    [[ "${have}" == "${ver}" ]] && continue
+    go_want+=("${mod}/cmd/${pkg}@${ver}")
+    moves+=("${pkg} ${have:-(not built)} -> ${ver}")
+    continue
+  fi
   pkg_state "${pkg}"
   if [[ "${rel}" == ge ]]; then
     [[ -n "${have}" ]] && dpkg --compare-versions "${have}" ge "${ver}" && continue
@@ -449,7 +610,7 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
 fi
 
 if (( ${#debian_want[@]} )); then
-  echo "From the Debian archive: ${debian_want[*]}"
+  echo "From the Debian archive and its backports: ${debian_want[*]}"
   "${APT[@]}" install --no-install-recommends "${debian_want[@]}" ||
     { echo "apt-get could not install ${debian_want[*]}. Its output above says why." >&2; exit 1; }
 fi
@@ -462,11 +623,22 @@ if (( ${#vendor_want[@]} )); then
 fi
 (( ${#hold[@]} )) && apt-mark hold "${hold[@]}" >/dev/null
 
-# What the list asks of this host, read back from dpkg.
+if (( ${#go_want[@]} )); then
+  echo "Built from source, in a container of Podman: ${go_want[*]}"
+  go_build "${go_want[@]}" || { echo "Nothing built was installed in ${GO_BIN}." >&2; exit 1; }
+fi
+
+# What the list asks of this host, read back from dpkg, and from each built
+# command's own --version.
 short=()
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
   [[ -z "${by}" ]] || continue
+  if [[ "${src}" == go ]]; then
+    have="$(go_version "${pkg}")"
+    [[ "${have}" == "${ver}" ]] || short+=("${pkg} ${have:-not built}, wanted ${ver} from ${mod}")
+    continue
+  fi
   pkg_state "${pkg}"
   if [[ "${rel}" == ge ]]; then
     [[ -n "${have}" ]] && dpkg --compare-versions "${have}" ge "${ver}" && continue
@@ -485,10 +657,14 @@ if (( ${#moves[@]} )); then
   echo "Moved:"
   printf '  %s\n' "${moves[@]}"
 fi
-pins=0 floors=0
+pins=0 floors=0 built=0
 for e in "${entries[@]}"; do
-  IFS='|' read -r src pkg rel ver by <<<"${e}"
+  IFS='|' read -r src pkg rel ver by mod <<<"${e}"
   [[ -n "${by}" ]] && continue
-  if [[ "${rel}" == eq ]]; then pins=$((pins + 1)); else floors=$((floors + 1)); fi
+  if [[ "${src}" == go ]]; then built=$((built + 1))
+  elif [[ "${rel}" == eq ]]; then pins=$((pins + 1))
+  else floors=$((floors + 1)); fi
 done
-echo "Packages: ${pins} at their pins and held, ${floors} at or above their floors (tools/host-packages.txt)."
+summary="Packages: ${pins} at their pins and held, ${floors} at or above their floors"
+(( built )) && summary+=", ${built} built from source at their pins"
+echo "${summary} (tools/host-packages.txt)."

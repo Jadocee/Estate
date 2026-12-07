@@ -1130,15 +1130,11 @@ terminal while `.env` holds none. A secret already set is kept.
 
 **Why.** The gateway derives its copy of each client's secret from the same
 seed, as its decisions page says, so the seed is the one value copied to
-this VM, once, however many clients it serves. Keeping a secret already set
-lets an install from before the seed go on with the ones copied by hand.
-Without the seed nothing here needs the gateway to start: Jellyfin and qui
+this VM, once, however many clients it serves. Without the seed nothing here needs the gateway to start: Jellyfin and qui
 keep their own logins, and Homarr has none until it is set.
 
-**What a naive change would break.** Deriving over a secret already set
-breaks every sign-in through that client wherever the gateway kept one
-copied by hand. Failing the `env` step without the seed fails an install
-made before the gateway's.
+**What a naive change would break.** Failing the `env` step without the
+seed fails a VM installed before the gateway.
 
 ### Jellyfin signs in through Authentik by the SSO plugin, and devices by Quick Connect (2026-10-08)
 

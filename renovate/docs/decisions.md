@@ -45,10 +45,10 @@ on every VM here.
 - The disk holds Debian, Podman, the two pinned images and Renovate's
   cache, some 5 GB. Each scan adds Trivy's databases, 3.5 GiB at their
   peak, and starts only with 4.5 GiB to spare under `HEALTH_DISK_PCT`.
-- Debian 13's guided install gives root about 14.3 GiB of a 16 GiB disk,
-  so a scan may start with up to about 6.7 GiB already used. Of 12 GiB it
-  gives about 10.6 GiB, which leaves about 3.8 GiB, less than the VM holds
-  (docs/records.md).
+- Debian 13's cloud image gives root all of a 16 GiB disk but its first
+  128 MiB, about 15.9 GiB, so a scan may start with up to about 7.9 GiB
+  already used. Of 12 GiB it would leave about 4.8 GiB, scarcely more than
+  the VM holds (docs/records.md).
 - The disk is thin. What it takes from the pool is what the VM writes,
   and the scan's unit has fstrim hand the databases' blocks back when it
   ends.
@@ -187,8 +187,8 @@ Renovate's clone sits on a tmpfs of 256 MiB, mode 1777, at
   (`lib/workers/repository/index.ts`). So a run killed partway,
   by its unit's timeout, `systemctl stop` or a power cut, left it in the
   volume until the next run ended.
-- On a tmpfs the clone goes with the container. It reaches the disk only if
-  the VM swaps it.
+- On a tmpfs the clone goes with the container. It never reaches the disk,
+  as Debian's cloud image gives the VM no swap.
 - A blobless clone of `dev`, as Renovate makes one
   (`lib/util/git/index.ts`), was 12 MiB.
 - Without a mode, the tmpfs takes the mode of the mountpoint the engine

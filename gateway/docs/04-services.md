@@ -329,9 +329,9 @@ route:
 | `ghostfolio` | `wealth.${DOMAIN}` | `3333:3333` | `/api/v1/health` | none | client `ghostfolio`, returning to `/api/auth/oidc/callback` |
 | `wallos` | `subs.${DOMAIN}` | `8282:80` | `/health.php` | none | client `wallos`, returning to `/index.php` |
 | `linkding` | `links.${DOMAIN}` | `9090:9090` | `/health` | none | client `linkding`, returning to `/oidc/callback/` |
-| `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | client `opengym`, returning to `/api/oidc/callback`, declared only while this `.env` holds `OPENGYM_OIDC_CLIENT_SECRET` |
+| `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | client `opengym`, returning to `/api/oidc/callback` |
 | `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | none: Inbox Zero signs in through Google, the consent that grants the mailbox, for the addresses the VM's `.env` lists |
-| `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc`, declared only while this `.env` holds `NAMETAG_OIDC_CLIENT_SECRET` |
+| `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc` |
 
 Wallos's `/health.php` is the image's own healthcheck. openGym's `/api/health`
 passes through its nginx to its server, which answers 503 while it cannot write
@@ -348,7 +348,7 @@ the people the couple knows.
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
-| OpenID clients | `access.yaml` declares six, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Nametag's and openGym's provider, application and binding carry a condition on its secret, so with it empty Authentik skips the three | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
+| OpenID clients | `access.yaml` declares six, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Each secret is required | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
 | Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal`, and openGym's maps `opengym`, whose `opengym_groups` lists `personal` for its members | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account. openGym asks for `opengym` too, and makes a profile only for whom `opengym_groups` places in `personal` |
 | The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
 | Monitoring | each service at its published port, on the path its healthcheck asks. openGym is asked only while `gym` is in `PERSONAL_PROFILES` and Nametag while `circle` is, as both ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=gym,circle`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
@@ -388,9 +388,9 @@ rest of the group, reads them from the VM over SSH:
 
 | Part | Where | What it holds |
 |---|---|---|
-| `RENOVATE_STATUS_KEY` | this `.env`, made by `make renovate-key` | an Ed25519 key, the base64 of its OpenSSH file. The backup carries it encrypted with `.env` |
+| `RENOVATE_STATUS_KEY` | this `.env`, made by `make renovate-key` | an ML-DSA-44 key joined to Ed25519, post-quantum, the base64 of its OpenSSH file. The backup carries it encrypted with `.env` |
 | `GATEWAY_STATUS_KEY` | the VM's `.env`, from `make renovate-key SHOW=1` | its public half, which the VM's host step gives the account `renovate-status` with `restrict` and the command `scripts/status.sh`: no terminal, forwarding or agent. Whatever is asked, that script runs |
-| `RENOVATE_HOST_KEY` | this `.env` | the VM's `/etc/ssh/ssh_host_ed25519_key.pub`, its first two words: the only host key ssh trusts there, from a file of the run's own |
+| `RENOVATE_HOST_KEY` | this `.env` | the VM's `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, post-quantum, or its `ssh_host_ed25519_key.pub`, the first two words: the only host key ssh trusts there and asks for, from a file of the run's own |
 | `scripts/status.sh` | the VM | prints one JSON document, which holds no secret: the run's state and times from systemd, its next run and the proposals `status.sh --refresh` kept |
 | `renovate-status.timer` | the VM | `status.sh --refresh`, as root, every six hours and after each run: the open pull requests on Renovate's branches into `dev`, and the unticked approvals on its dashboard issue, asked of GitHub with `RENOVATE_TOKEN` in a header, as Renovate asks |
 
@@ -414,7 +414,9 @@ To turn it on:
 
 Rebuilt, the VM has a new host key, and the tiles say so until
 `RENOVATE_HOST_KEY` is the new one. A new key here, `make renovate-key RENEW=1`,
-needs its public half on the VM again.
+needs its public half on the VM again. A link set up with Ed25519 keys keeps
+working: `make renovate-key RENEW=1` and the VM's post-quantum host key in
+`RENOVATE_HOST_KEY` move it to ML-DSA-44.
 
 ## Each VM against its checkout
 

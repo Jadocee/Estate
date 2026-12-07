@@ -18,47 +18,48 @@ Debian 13 (trixie) is what the scripts are written for, and what the
 estate runs on every host
 ([../../docs/decisions.md](../../docs/decisions.md) says why).
 
-In the web UI, **Create VM** (top right), with *Advanced* ticked at the foot
-of the wizard. On the OS tab, the Debian 13 netinst ISO the host downloaded
-for itself (the gateway's docs/08-proxmox.md, section 10).
+The gateway's `scripts/proxmox-vm.sh` creates the VM on the Proxmox host
+with these settings and installs Debian on it (the gateway's
+docs/08-proxmox.md, section 10). The web UI shows them under the VM's
+**Hardware** and **Options**.
 
-| Setting (wizard tab) | Value | Why |
+| Setting | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | the other VMs', so the host has one kind of guest and one procedure |
-| CPU (CPU) | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
-| Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | lookups of the whole repository peaked at up to 732 MiB in Renovate's container, and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
-| OS disk (System, then Disks) | 16 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, the two pinned images and Renovate's cache, and for each weekly scan Trivy's databases. Discard hands their blocks back when the scan ends. Section 2 |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday |
+| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | the other VMs', so the host has one kind of guest and one procedure |
+| CPU | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
+| Memory | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | lookups of the whole repository peaked at up to 732 MiB in Renovate's container, and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
+| OS disk | Debian 13's cloud image, grown to 16 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, the two pinned images and Renovate's cache, and for each weekly scan Trivy's databases. Discard hands their blocks back when the scan ends. Section 2 |
+| Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
+| Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday |
 
-In Debian's installer, give root a password, kept in your password
-manager. SSH refuses root once the OS baseline holds it to keys, so the
-password opens the VM's console alone, the way back in should sudo or SSH
-ever fail (section 4). Make your own account the first user: it is the
-operator. Under *Software selection*, tick *SSH server* and *standard
-system utilities* and untick the rest, so that no desktop is installed.
-Partition with *Guided, use entire disk* and *All files in one
-partition*, the installer's default, which section 2's figures assume.
-
-Then, as root on the VM's console:
+From the admin machine's checkout, in `gateway/`:
 
 ```bash
-apt install qemu-guest-agent sudo git make ca-certificates
-usermod -aG sudo <you>            # setup's root steps run through sudo
-systemctl start qemu-guest-agent
+ssh root@<the Proxmox host> bash -s -- renovate 192.168.0.24 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
 ```
 
-Those clone the repository and run `make setup`, whose first step installs
-the rest, Podman included (docs/02-install.md, section 1).
+`<you>` is your own account, the operator. The script gives it your SSH keys
+and a password for sudo, and gives root a password that opens the VM's
+console alone, the way back in should sudo or SSH ever fail (section 4).
+It prints both once: keep them in your password manager. It also installs
+`qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`, enough to
+clone the repository and run `make setup`, whose first step installs the
+rest, Podman included (docs/02-install.md, section 1).
 
-Give the VM a fixed address (`VM_RENOVATE_HOST`, `192.168.0.24` in the
-examples) outside the router's DHCP pool. Set it in the VM itself, in
-`/etc/network/interfaces` on a netinst install, because section 5's firewall
-passes no DHCP. The gateway's `.env` names the same address as
+The VM's fixed address is `VM_RENOVATE_HOST`, `192.168.0.24` in the
+examples, outside the router's DHCP pool. The script sets it in the VM
+itself, because section 5's firewall passes no DHCP. The gateway's `.env`
+names the same address as
 `VM_RENOVATE_HOST`, for its monitor, its dashboard's Updates group and its
 firewall. Reserve it on the router too (the gateway's docs/05-router.md,
 section 1), so that nothing else is given it. On Proxmox the virtio NIC is
 `ens18`. That is `LAN_IF`.
+
+`--dns` is the VM's resolver, the one the containers use, `DNS_SERVERS`: the
+Pi's AdGuard at `192.168.0.2`, or the gateway's `DNS_VIP` with its failover
+on. Proxmox's firewall around the VM admits DNS to those addresses and to no
+other at home. `ip addr show ens18` lists the address without the `dynamic`
+that marks a lease.
 
 ## 2. Memory and disk
 
@@ -80,20 +81,15 @@ most for one image.
 
 The disk is 16 GiB for the weekly scan. Its databases peak at 3.5 GiB, and
 it starts only with 4.5 GiB to spare under `HEALTH_DISK_PCT`, 85% by
-default. Debian's default partitioning gives root about 14.3 GiB of 16, so
-a scan may start with up to about 6.7 GiB already used, where the VM holds
-some 5 GB. Of 12 GiB, root would get about 10.6 GiB, too little
-(docs/records.md and docs/decisions.md). `make smoke` checks the room daily.
+default. Root is the disk after its first 128 MiB, which hold the EFI
+partition, about 15.9 GiB of 16, so a scan may start with up to about
+7.9 GiB already used, where the VM holds some 5 GB. Of 12 GiB, root would
+leave about 4.8 GiB, too little to count on (docs/records.md and
+docs/decisions.md). `make smoke` checks the room daily.
 
 The disk is thin on `local-lvm`, like every guest's: what it takes from the
 pool is what it writes. That is some 5 GB, and 3.5 GiB more while a scan
 runs, which fstrim hands back when it ends.
-
-**A VM made with 8 GiB** fails the room check, and every scan with it.
-Debian's default partitioning put swap after root, so root cannot simply
-grow. Make it again at 16 GiB as section 3 says, since nothing on it needs
-keeping. Its new host key goes into the Pi's `RENOVATE_HOST_KEY`
-(docs/02-install.md, section 5).
 
 ## 3. Nothing to back up, and rebuilding the VM
 

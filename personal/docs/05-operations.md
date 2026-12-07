@@ -197,7 +197,7 @@ below):
 
 ```bash
 # .env
-BACKUP_AGE_RECIPIENT=age1...                     # the public half (docs/01-proxmox.md, section 3)
+BACKUP_AGE_RECIPIENT=age1pq1...                  # the public half (docs/01-proxmox.md, section 3)
 BACKUP_OFFBOX_REMOTE=b2:house-backups/personal   # a remote named in root's rclone.conf, and a path
 ```
 
@@ -366,7 +366,7 @@ reminder at most hourly until a run succeeds, which clears the count
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine still installed is refused until `tools/from-docker.sh` has moved it (the estate's docs/podman.md). `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine is refused, and the VM is installed again from a clean image. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | `make smoke` says Actual is not bootstrapped, or its account database holds no sign-in method | Actual's first start could not reach Authentik, and whoever reaches it first could set a password and own it. docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database has no tables | `account.sqlite` was removed and `CONFIG_ROOT/actual/.migrate` kept, so Actual ran no migration to make them again: every sign-in fails while its health check passes. Start it afresh with both removed, docs/02-install.md, section 4, step 1 |
 | `make smoke` says Actual's account database holds `password` | Actual ran with a password once, and sessions it made still sign in: docs/02-install.md, section 4, step 1, with the budgets exported first |
@@ -404,7 +404,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says Inbox Zero's bridge failed its round trip | `inbox-zero-kv` or `inbox-zero-cache` is down, or their password differs: `../tools/stack.sh . logs inbox-zero-kv`. Inbox Zero cannot link a mailbox meanwhile |
 | `make validate` says `NAMETAG_SSO_CLIENT_SECRET` and `SSO_SEED` are both empty | `make circle` derives it once `SSO_SEED` is set, asking for the seed on a terminal while it is empty (docs/02-install.md, section 8) |
 | Nametag sends a partner back to its sign-in page after Authentik, and its log says `OIDC login rejected: provider did not verify email` | Authentik sent `email_verified` other than `true`: an administrator sets the partner's account attribute `email_verified` to `true` once the address is known to be theirs (docs/02-install.md, section 2) |
-| Nametag's sign-in page offers Authentik and the gateway answers it with an error, or `circle.${DOMAIN}` answers 404 | The gateway holds no client for it, or does not route it: its `.env` lacks `NAMETAG_OIDC_CLIENT_SECRET`, or its `PERSONAL_PROFILES` lacks `circle`. `make nametag` on the Pi sets both, and its `make validate` names which is missing |
+| Nametag's sign-in page offers Authentik and the gateway answers it with an error | The VM's `NAMETAG_SSO_CLIENT_SECRET` is not the gateway's `NAMETAG_OIDC_CLIENT_SECRET`, as its `SSO_SEED` is not the gateway's `PERSONAL_SSO_SEED`. Copy the seed again, empty the secret and run `make reload` on the VM |
 | `make smoke` says Nametag's daily calls last ended failed | `journalctl -u personal-circle.service` names the call. Reminders that failed are named in `../tools/stack.sh . logs nametag`, most often the mail server refusing the account. `sudo scripts/circle.sh --run` tries again |
 | Nametag's reminders never arrive | `NAMETAG_MAIL_HOST` is empty, and each waits for it, which `make validate` notes, or the reminder is set to a channel other than mail, which the firewall stops (docs/03-services.md) |
 | `make smoke` says Nametag's database lacks migrations, or Nametag restarts at every start | Its entrypoint migrates at every start and stops at a failure: `../tools/stack.sh . logs nametag` names it. `make backup` keeps the dump of the database as it was |

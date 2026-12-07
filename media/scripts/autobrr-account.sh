@@ -147,8 +147,8 @@ def sign_in(why):
         response, _ = call("POST", "/auth/login", {"username": env["ACCOUNT"], "password": env["PASSWORD"]})
     except urllib.error.HTTPError as exc:
         if exc.code == 403:
-            say("note", "%s, and autobrr refused AUTOBRR_USER with AUTOBRR_PASSWORD, as it does where its account"
-                " was made before them, so no key was made: put that account's own in .env and make reload, or"
+            say("note", "%s, and autobrr refused AUTOBRR_USER with AUTOBRR_PASSWORD, as it does where its password"
+                " was changed in autobrr, so no key was made: put that account's own in .env and make reload, or"
                 " make a key in autobrr's Settings, API keys with %s and put it in AUTOBRR_API_KEY" % (why, LISTED))
             return None
         if exc.code == 429:

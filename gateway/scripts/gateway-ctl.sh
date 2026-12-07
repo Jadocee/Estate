@@ -26,7 +26,7 @@
 # Let's Encrypt issues the same names five times a week. The firewall and the
 # network units, which keep SSH reachable. The standby sync's record of what
 # the standby holds. The LAN inventory's baseline. The geoblock's list. The
-# images, and the packages. The rest of what the install made goes: every gw-
+# images and the packages. The rest of what the install made goes: every gw-
 # container, gw_ volume and gw_ network, the stack's units and environment
 # files, the schedule's units, the failure counters and the rendered
 # configuration.
@@ -346,9 +346,9 @@ REMOVED_LIST="every gw- container and gw_ network, every gw_ volume not kept
             below, the stack's units, the schedule's units, the failure
             counters, the rendered configuration and AdGuard's theme"
 KEPT_LIST=".env, the backups in ${DEST}, $([[ ${ACME} -eq 1 ]] || echo "gw_traefik_acme, ")the
-            firewall and the network units, the standby sync's record with the LAN
-            inventory's baseline and the geoblock's list, the images, and the
-            packages, with the host bouncer and keepalived disabled"
+            firewall and the network units, the standby sync's record with
+            the LAN inventory's baseline and the geoblock's list, the images
+            and the packages, with the host bouncer and keepalived disabled"
 LOST_LIST="WireGuard's peers, so each device needs a new configuration.
             Authentik's accounts, so a new install gives each person a new
             identity in every app that signs in through it. AdGuard's

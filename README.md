@@ -64,11 +64,9 @@ git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt
 git -C /opt/selfhost sparse-checkout set <dir> tools
 ```
 
-Each directory's install page takes it from there. A host still running from
-one of the old repositories moves with
-[docs/monorepo-migration.md](docs/monorepo-migration.md). A host still running
-Docker's engine moves to Podman with [docs/podman.md](docs/podman.md). Both
-keep every volume.
+Each directory's install page takes it from there, on a clean Debian 13. A
+host is never moved in place: it is installed again from nothing, and its
+backup restored where it holds anything worth keeping.
 
 ## Changing it
 
@@ -96,9 +94,8 @@ person to read and merge ([renovate/](renovate/)).
 | [docs/operator-checklist.md](docs/operator-checklist.md) | what only the operator can do: settings outside the repository, values to choose, drills |
 | [docs/estate-audit-2026-12-06.md](docs/estate-audit-2026-12-06.md) | the latest audit of the whole estate |
 | [docs/facts.md](docs/facts.md) | every image and host package, generated from the code |
-| [docs/podman.md](docs/podman.md) | how the stacks run under Podman, and moving a host from Docker |
+| [docs/podman.md](docs/podman.md) | how the stacks run under Podman |
 | [docs/registry.md](docs/registry.md) | the images made here: built once by CI, pulled by the hosts that have their files |
 | [docs/sandbox.md](docs/sandbox.md) | each host as a box of Debian 13 under systemd, to install into, snapshot, break and restore |
 | [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it and how to rotate it |
 | [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, and what would retire it |
-| [docs/monorepo-migration.md](docs/monorepo-migration.md) | moving a host from its old repository's checkout to `/opt/selfhost` |

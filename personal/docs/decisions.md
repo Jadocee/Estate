@@ -105,7 +105,8 @@ the host, the cheapest change in it, gives this VM 4 GiB.
 **What a naive change would break.** A fixed 4 GiB beside a pinned media VM
 leaves the host short as soon as the DMZ's VMs run, and Proxmox then starts
 no further guest. A floor below 2 GiB lets the balloon squeeze the databases
-into swap at the moment the host is busiest.
+until the kernel kills one, as the VM has no swap, at the moment the host
+is busiest.
 
 ## Access and the firewall
 

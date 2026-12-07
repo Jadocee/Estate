@@ -3,7 +3,8 @@
 # step, its first and also a step of make reload, and each smoke.sh fails a
 # host that is not at them.
 #
-#   <source> <package> <version> <hosts> [when=<VAR>] [by=<step>]
+#   <source> <package> <version> <hosts> [when=<VAR>] [by=<step>] [src=<name>]
+#                                         [mod=<module>]
 #
 # source   crowdsec: that vendor's apt repository, which host-packages.sh
 #          adds with the key committed beside this file in apt-keys/. The
@@ -20,10 +21,30 @@
 #          and make smoke fails one. python3 tools/estate.py floors names
 #          each the archive has passed, as the dashboard's Host packages tile
 #          does, and with --write raises them.
+#          backports: Debian's backports suite for the release,
+#          trixie-backports, which host-packages.sh adds signed by Debian's
+#          archive key, with a pin that opens to apt the source packages src=
+#          names and nothing else of the suite. A floor (>=), as debian's, at
+#          the suite's newest build on amd64 and arm64, which
+#          unattended-upgrades follows once tools/host-baseline.sh gives it
+#          the suite's origin. Taken where the release's own build lacks what
+#          the estate needs: OpenSSH's, for its post-quantum host keys
+#          (docs/decisions.md).
+#          go: a command built from its Go module's source at an exact
+#          version (=), as go install takes it, checked against Go's
+#          checksum database, by Debian's Go from trixie-backports in a
+#          throwaway container (tools/go/Containerfile), and installed in
+#          /usr/local/bin. Taken where Debian builds no release the estate
+#          needs: age's, for its post-quantum recipients
+#          (docs/decisions.md). Renovate proposes each move.
 # hosts    the directories that run it, comma-separated, or all
 # when     only while that variable is set in the host's .env
 # by       installed by that step of setup.sh, not the packages step, which
 #          adds its source; --check holds it to its version all the same
+# src      backports' lines alone: the source package that builds it, whose
+#          every build the pin then takes from backports, so that they move
+#          together
+# mod      go's lines alone: the module whose cmd/<package> is built
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
 
@@ -37,9 +58,11 @@ debian   nftables                            >=1.1.3-1                      all
 debian   python3                             >=3.13.5-1                     all
 debian   sudo                                >=1.9.16p2-3+deb13u5           all
 debian   sudo-rs                             >=0.2.5-5+deb13u1              all
-debian   openssh-server                      >=1:10.0p1-7+deb13u4           all
 debian   unattended-upgrades                 >=2.12                         all
 debian   util-linux                          >=2.41.5-0+deb13u1             all
+backports openssh-server                     >=1:10.6p2-1~bpo13+1           all  src=openssh
+backports openssh-client                     >=1:10.6p2-1~bpo13+1           all  src=openssh
+backports openssh-sftp-server                >=1:10.6p2-1~bpo13+1           all  src=openssh
 debian   podman                              >=5.4.2+ds1-2                  all
 debian   netavark                            >=1.14.0-2                     all
 debian   aardvark-dns                        >=1.14.0-3                     all
@@ -69,7 +92,7 @@ debian   keepalived                          >=1:2.3.3-1                    stan
 debian   keepalived                          >=1:2.3.3-1                    gateway  when=DNS_VIP
 debian   iputils-arping                      >=3:20240905-3                 standby
 debian   iputils-arping                      >=3:20240905-3                 gateway  when=DNS_VIP
-debian   age                                 >=1.2.1-1                      gateway,media,apps,personal
+go       age                                 =v1.4.0                        gateway,media,apps,personal  mod=filippo.io/age
 debian   rclone                              >=1.60.1+dfsg-4                gateway,media,apps,personal
 debian   qemu-guest-agent                    >=1:10.0.13+ds-0+deb13u1       media,apps,personal,renovate
 debian   kmod                                >=34.2-2                       gateway,apps,personal

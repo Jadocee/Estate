@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
 # Nametag, the personal VM's people app under its profile circle, on this
-# side: its OpenID client, which access.yaml applies only while .env holds
-# NAMETAG_OIDC_CLIENT_SECRET, and its monitor, which Uptime Kuma keeps only
-# while PERSONAL_PROFILES names circle (personal/docs/02-install.md,
-# section 8).
+# side: its monitor, which Uptime Kuma keeps only while PERSONAL_PROFILES
+# names circle (personal/docs/02-install.md, section 8). Its route and its
+# OpenID client are there from the install, as every other one is.
 #
-#   nametag.sh        add circle to PERSONAL_PROFILES, then make reload,
-#                     whose sso step derives the secret from
-#                     PERSONAL_SSO_SEED where .env holds none, and which puts
-#                     the client into Authentik and the monitor into Uptime
-#                     Kuma
+#   nametag.sh        add circle to PERSONAL_PROFILES, then make reload
 #   nametag.sh --off  take circle out of PERSONAL_PROFILES, then make reload.
-#                     The secret and the client stay, so the VM's Nametag
-#                     signs in as before when it is turned on again
+#                     The client stays, so the VM's Nametag signs in as
+#                     before when it is turned on again
 #
-# No secret passes through here: the reload's sso step writes it
-# (../tools/sso-secret.py). Run as the user who owns the checkout, as
+# No secret passes through here. Run as the user who owns the checkout, as
 # setup.sh is.
 set -euo pipefail
 
@@ -48,22 +42,18 @@ changed=0
 if [[ ${OFF} -eq 1 ]]; then
   if [[ ",$(current PERSONAL_PROFILES)," == *,circle,* ]]; then
     env_put .env PERSONAL_PROFILES "$(profiles -)"
-    echo "Took circle out of PERSONAL_PROFILES. NAMETAG_OIDC_CLIENT_SECRET and the client stay."
+    echo "Took circle out of PERSONAL_PROFILES. The client stays."
     changed=1
   else
     echo "PERSONAL_PROFILES does not name circle already."
   fi
 else
-  if [[ "$(current NAMETAG_OIDC_CLIENT_SECRET)" =~ ^(generate-with.*)?$ ]]; then
-    echo "NAMETAG_OIDC_CLIENT_SECRET is empty, so the reload's sso step derives it from PERSONAL_SSO_SEED."
-    changed=1
-  else
-    echo ".env already holds NAMETAG_OIDC_CLIENT_SECRET."
-  fi
   if [[ ",$(current PERSONAL_PROFILES)," != *,circle,* ]]; then
     env_put .env PERSONAL_PROFILES "$(profiles +)"
     echo "Added circle to PERSONAL_PROFILES."
     changed=1
+  else
+    echo "PERSONAL_PROFILES names circle already."
   fi
 fi
 

@@ -10,7 +10,7 @@ covers what the two hosts share, such as packages and SSH.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `make smoke` fails a package, or setup's packages step stops | A package installed past its pin by hand, a version no source offers or Docker's engine still installed | Follow the step's message. `make packages` runs the step alone. A Docker host moves with `tools/from-docker.sh` ([the estate's docs/podman.md](../../docs/podman.md)) |
+| `make smoke` fails a package, or setup's packages step stops | A package installed past its pin by hand, a version no source offers or Docker's engine installed | Follow the step's message. `make packages` runs the step alone. A host with Docker's engine is installed again from a clean image |
 | `make smoke` says the memory cgroup is enabled but "reboot pending" | `host-prep.sh` edited `cmdline.txt`, and the 300 MB limit is not enforced until the reboot | Reboot, then `./scripts/setup.sh --from firewall` |
 | `firewall-setup.sh` reverts: `LAN_IF` "did not take static" within 20 seconds | Another `.network` file for `LAN_IF` wins (netplan's among them), or the link is down | Remove the other file or bring the link up, then run `make firewall` |
 | `make up`, `restart` or `update` refuse: "table inet standby is not loaded, or could not be checked" | The firewall is not loaded, or `nft` could not run as root | `make firewall`, or `sudo -v` and again. `FORCE=1` opens the wizard to the LAN on a fresh volume |

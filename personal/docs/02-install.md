@@ -43,9 +43,7 @@ kmod, procps, the guest agent, age, rclone and the rest. All are Debian's
 own, each at least the release the list names and newer as
 unattended-upgrades brings it. `make reload` runs the step again, so a floor
 raised in the repository reaches the VM at its next reload, and `make smoke`
-fails a package below its floor. A VM that still has Docker's engine is
-refused: `../tools/from-docker.sh` moves it to Podman
-([docs/podman.md](../../docs/podman.md)).
+fails a package below its floor. A VM with Docker's engine is refused.
 
 `age` is required: every archive carries `.env` encrypted with it, and
 `setup.sh`'s preflight stops without it. `shellcheck`, where installed, is
@@ -146,15 +144,16 @@ $EDITOR .env
 
 Fill in the addresses, `DOMAIN`, `CURRENCY`, the paths, `COMPOSE_PROFILES`,
 `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) and `ADMIN_SSH_KEYS`,
-your public key as your `.pub` file holds it, Ed25519, ECDSA or RSA of 3072
-bits or more, which the `host` step adds to your `authorized_keys` before it
-holds SSH to the estate's policy, keys alone among it (the gateway's
-docs/03-security.md, SSH on every host). Copy the gateway's
-`PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the `env` step to
-ask for it on the terminal, without echo. The `<APP>_SSO_CLIENT_ID` values
-ship filled and must stay as they are. Leave the other secrets empty: the
-`env` step generates each one, and derives each client's secret from
-`SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for now (section 5).
+your public key as your `.pub` file holds it, ML-DSA-44 with Ed25519,
+Ed25519, ECDSA or RSA of 3072 bits or more, which the `host` step adds to
+your `authorized_keys` before it holds SSH to the estate's policy, keys
+alone among it (the gateway's docs/03-security.md, SSH on every host). Copy
+the gateway's `PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the
+`env` step to ask for it on the terminal, without echo. The
+`<APP>_SSO_CLIENT_ID` values ship filled and must stay as they are. Leave
+the other secrets empty: the `env` step generates each one, and derives each
+client's secret from `SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for
+now (section 5).
 
 ```bash
 make setup
@@ -293,17 +292,6 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    administrator's device that loses its passkey is given a recovery code on
    the VM (docs/05-operations.md).
 
-   A profile made by passkey before 2026-12-04 is linked to its owner's
-   Authentik account once, before that partner first signs in through
-   Authentik: name its account ID in `OPENGYM_ADMIN_UIDS` and `make reload`,
-   sign in with **Admin? Use your passkey**, then **Settings > Account >
-   Sign in with Authentik > Confirm with a passkey**, which asks for the
-   passkey again and then for Authentik. Then take the ID out of
-   `OPENGYM_ADMIN_UIDS`, unless that partner is to administer openGym, and
-   `make reload`. A first sign-in through Authentik before that link makes a
-   new, empty profile, which holds that Authentik account: the link fails
-   until an administrator deletes the empty profile in the admin dashboard,
-   under **Settings > Account**.
 6. **The household ledger**, once both partners have their budgets in
    Actual: docs/06-household.md, section 3, makes the job's account and its
    session, takes the account out of `personal` again, fills the
@@ -482,9 +470,8 @@ OpenStreetMap.
    ```
 
    It adds `circle` to `PERSONAL_PROFILES` and runs `make reload` there,
-   whose `sso` step derives `NAMETAG_OIDC_CLIENT_SECRET` from
-   `PERSONAL_SSO_SEED` where the gateway's `.env` holds none, and which puts
-   the client into Authentik and Nametag's monitor into Uptime Kuma.
+   which puts Nametag's monitor into Uptime Kuma. The gateway's route and
+   client for it are there from its install.
 
 2. **Turn it on**, on the VM:
 

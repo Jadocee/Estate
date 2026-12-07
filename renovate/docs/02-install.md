@@ -111,7 +111,8 @@ proposes, read over SSH every six hours (the gateway's docs/04-services.md,
    `scripts/status.sh` and nothing else.
 3. On the Pi, set `VM_RENOVATE_HOST` to this VM's address and
    `RENOVATE_HOST_KEY` to the first two words of this VM's
-   `/etc/ssh/ssh_host_ed25519_key.pub`, then run `make reload` there.
+   `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, its post-quantum host key,
+   then run `make reload` there.
 
 `sudo make smoke` here proves the account and the document it prints, and
 the gateway's `make smoke` that the Pi reads it. A VM rebuilt has a new host

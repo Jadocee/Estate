@@ -79,6 +79,15 @@
       registryUrlTemplate: "https://packagecloud.io/crowdsec/crowdsec/any?suite=any&components=main&binaryArch=arm64",
     },
     {
+      // The commands the hosts build from a Go module's source:
+      // tools/host-packages.sh builds each at the version given, at the next
+      // make reload.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\ngo[ \\t]+[a-z0-9.+-]+[ \\t]+=(?<currentValue>v[^ \\t\\n]+)[^\\n]*[ \\t]mod=(?<depName>[^ \\t\\n]+)"],
+      datasourceTemplate: "go",
+    },
+    {
       // The ShellCheck CI runs, the version the scripts were last checked with.
       customType: "regex",
       managerFilePatterns: ["/^\\.github/workflows/ci\\.yml$/"],
@@ -126,6 +135,12 @@
       matchPackageNames: ["crowdsec-firewall-bouncer-nftables"],
       labels: ["pins", "read-the-notes"],
       prBodyNotes: ["The gateway's validate.sh holds the bouncer's template to the keys one release reads: read this release's source against config/templates/bouncer/ before merging. The bouncer step installs the pin at the next make reload."],
+    },
+    {
+      matchDatasources: ["go"],
+      matchPackageNames: ["filippo.io/age"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["Every host's backups are encrypted with it: read this release's notes for its recipients and its format before merging. tools/go/Containerfile builds it with Debian's Go from trixie-backports, so a release whose go.mod asks for a newer Go than that package fails the build until the Containerfile names it. Each host builds the pin at its next make reload, and tests/sandbox.sh build proves it first."],
     },
     {
       description: "A major release is asked for on the dashboard before it is proposed.",

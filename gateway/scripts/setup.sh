@@ -262,7 +262,7 @@ p.write_text(s)
     written=0
   fi
   # And the pair Dozzle and its agents authenticate each other with, by the
-  # script that makes one for an older .env too.
+  # script make dozzle-pair runs.
   if [[ ${written} -eq 1 ]] && ! ./scripts/dozzle-pair.sh >/dev/null; then
     written=0
   fi
@@ -701,8 +701,7 @@ firewall_current() {
       fi
     done
     # Without nftables.service's own stop, an nftables upgrade flushes
-    # netavark's table and every ban. An install from before dmz-setup.sh
-    # wrote it lacks it.
+    # netavark's table and every ban, so a stop that differs is applied too.
     for f in "gateway-stop.nft|/etc/nftables-gateway-stop.nft" \
              "nftables.service.d/gateway.conf|/etc/systemd/system/nftables.service.d/gateway.conf"; do
       if ! cmp -s "${ROOT}/config/static/nftables/${f%%|*}" "${f#*|}"; then

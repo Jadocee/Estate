@@ -417,9 +417,9 @@ netavark uses its nftables driver.
 **Why.** They move with Debian's updates as the host's other packages do. No
 daemon holds the containers, so an upgrade restarts no AdGuard. `standby.nft`
 is written against netavark's one table, `inet netavark`, with this host's
-`forward` chain at `filter - 10`, ahead of netavark's. `host-prep.sh` refuses
-a Docker engine still installed beside it until `tools/from-docker.sh` has
-moved the host, and a `podman` no package owns.
+`forward` chain at `filter - 10`, ahead of netavark's. The packages step
+refuses a Docker engine beside it, and `host-prep.sh` a `podman` no package
+owns.
 
 **Do not:**
 

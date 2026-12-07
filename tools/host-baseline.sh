@@ -12,10 +12,12 @@
 #
 # Applied:
 #   - unattended-upgrades, installed if it is not, with Debian's own origins:
-#     the security suite and the stable release's point updates. On Raspberry
-#     Pi OS, the Raspberry Pi archive as well, which alone carries the Pi's
-#     kernel and firmware. Docker's packages are in none of them: an upgrade
-#     of the engine restarts every container, so it waits for a person.
+#     the security suite and the stable release's point updates. Debian's
+#     backports as well, from which apt takes only what
+#     tools/host-packages.sh pins there, OpenSSH. On Raspberry Pi OS, the
+#     Raspberry Pi archive too, which alone carries the Pi's kernel and
+#     firmware. Docker's packages are in none of them: an upgrade of the
+#     engine restarts every container, so it waits for a person.
 #   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
 #     (HH:MM, local time). Empty, the host waits for a person, and --check
 #     says so, and fails once a week has passed. A .env with no such line at
@@ -32,9 +34,10 @@
 #     With none in either, on a terminal, it asks for one to add.
 #   - /etc/ssh/sshd_config.d/00-selfhost.conf, the policy: keys alone, for the
 #     groups sudo and ssh-users, never root. Post-quantum key exchange alone,
-#     AES-GCM, the Ed25519 host key, and an RSA one of 3072 bits or more where
-#     the host has it already, and RSA logins from 3072 bits. Local forwarding
-#     alone, which ssh -L and ssh -J use.
+#     AES-GCM, no compression, the post-quantum ML-DSA-44 and Ed25519 host
+#     key first where OpenSSH has it (10.6), then the Ed25519 one and an RSA
+#     one of 3072 bits or more where the host has it already. RSA logins from
+#     3072 bits. Local forwarding alone, which ssh -L and ssh -J use.
 #     Three tries, 30 seconds to log in, and each login's key in the log.
 #     Written only while an account that can sudo holds a key it takes, so it
 #     never locks its own operator out, or while no SSH server runs, when
@@ -65,18 +68,34 @@ SSHD=/usr/sbin/sshd
 # Every key exchange is a hybrid of a post-quantum one with X25519: ML-KEM,
 # OpenSSH's default since 10.0, and sntrup761, which OpenSSH 9.0 and PuTTY
 # 0.78 already speak. AES-GCM alone, which the Terrapin attack does not
-# reach, whatever the client.
+# reach, whatever the client. The host signs first with ML-DSA-44 joined to
+# Ed25519, OpenSSH 10.6's post-quantum signature, which a client that knows
+# it can ask for, and every other client passes over for Ed25519.
 SSH_GROUP=ssh-users
 SSH_KEX=mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
 SSH_CIPHERS=aes256-gcm@openssh.com,aes128-gcm@openssh.com
 SSH_MACS=hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
-SSH_HOSTKEY_ALGS=ssh-ed25519,rsa-sha2-512,rsa-sha2-256
+SSH_PQ_ALG=ssh-mldsa44-ed25519
 RSA_MIN=3072
+PQ_KEY=/etc/ssh/ssh_host_mldsa44_ed25519_key
 ED_KEY=/etc/ssh/ssh_host_ed25519_key
 RSA_KEY=/etc/ssh/ssh_host_rsa_key
 # A public key as authorized_keys and a .pub file hold it: its type, then its
 # base64.
-KEY_RE='(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:blank:]]+AAAA[0-9A-Za-z+/]+=*'
+KEY_RE='(ssh-ed25519|ssh-mldsa44-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:blank:]]+AAAA[0-9A-Za-z+/]+=*'
+
+# Whether this OpenSSH signs with the post-quantum host key: 10.6 or later,
+# from Debian's backports (tools/host-packages.txt). An older one refuses
+# the algorithm's name, so the policy leaves it out until the packages step
+# has run.
+pq_host_key() { ssh -Q HostKeyAlgorithms 2>/dev/null | grep -qx "${SSH_PQ_ALG}"; }
+hostkey_algs() {
+  if pq_host_key; then
+    echo "${SSH_PQ_ALG},ssh-ed25519,rsa-sha2-512,rsa-sha2-256"
+  else
+    echo "ssh-ed25519,rsa-sha2-512,rsa-sha2-256"
+  fi
+}
 
 # A source line, one-line or deb822, that is not commented out.
 raspberry_pi_os() {
@@ -109,7 +128,7 @@ key_kind() {
   kind="${kind%)}"
   printf '%s %s\n' "${bits}" "${kind}"
   case "${kind}" in
-    ED25519 | ED25519-SK | ECDSA | ECDSA-SK) return 0 ;;
+    ED25519 | ED25519-SK | ECDSA | ECDSA-SK | MLDSA44-ED25519) return 0 ;;
     RSA) [[ "${bits}" =~ ^[0-9]+$ ]] && (( bits >= RSA_MIN )) && return 0 ;;
   esac
   return 2
@@ -127,7 +146,7 @@ usable_key() {
   rc=$?
   case "${rc}" in
     0) return 0 ;;
-    2) echo "That key is ${kind#* }, of ${kind%% *} bits, and SSH here takes Ed25519, ECDSA and RSA from ${RSA_MIN} bits: ssh-keygen -t ed25519 makes an Ed25519 pair." >&2 ;;
+    2) echo "That key is ${kind#* }, of ${kind%% *} bits, and SSH here takes ML-DSA-44, Ed25519, ECDSA and RSA from ${RSA_MIN} bits: ssh-keygen -t ed25519 makes an Ed25519 pair." >&2 ;;
     *) echo "ssh-keygen cannot read '${key:0:40}...' as a public key." >&2 ;;
   esac
   return 1
@@ -197,8 +216,16 @@ AllowGroups sudo ${SSH_GROUP}
 KexAlgorithms ${SSH_KEX}
 Ciphers ${SSH_CIPHERS}
 MACs ${SSH_MACS}
-HostKeyAlgorithms ${SSH_HOSTKEY_ALGS}
+# No compression, whose dictionary, shared by every channel, can leak one
+# channel's secrets to another (OpenSSH 10.6's release notes).
+Compression no
+HostKeyAlgorithms $(hostkey_algs)
 RequiredRSASize ${RSA_MIN}
+SSHD
+  if pq_host_key; then
+    echo "HostKey ${PQ_KEY}"
+  fi
+  cat <<SSHD
 HostKey ${ED_KEY}
 SSHD
   if rsa_offered; then
@@ -262,8 +289,9 @@ host_keys() {
   local pub names fp
   names="$(host_address)"
   names="${names:+${names},}$(hostname 2>/dev/null)"
-  for pub in "${ED_KEY}.pub" "${RSA_KEY}.pub"; do
-    [[ "${pub}" == "${ED_KEY}.pub" ]] || rsa_offered || continue
+  for pub in "${PQ_KEY}.pub" "${ED_KEY}.pub" "${RSA_KEY}.pub"; do
+    [[ "${pub}" != "${PQ_KEY}.pub" ]] || pq_host_key || continue
+    [[ "${pub}" != "${RSA_KEY}.pub" ]] || rsa_offered || continue
     [[ -r "${pub}" ]] || continue
     if [[ "${1:-}" == lines ]]; then
       printf '%s %s\n' "${names}" "$(cut -d' ' -f1-2 "${pub}")"
@@ -313,9 +341,11 @@ if [[ "${mode}" == --check ]]; then
     bad "this host runs ${os_name:-a system /etc/os-release does not name}, where every host in the estate runs Debian 13 (trixie), whose packages, floors and Docker repository the scripts hold it to"
   fi
 
+  # sshd -T's keywords in lower case, as it printed them before OpenSSH 10.6,
+  # which prints them as sshd_config(5) spells them.
   if [[ ! -x "${SSHD}" ]]; then
     bad "no SSH server here: setup's host step installs one, with the estate's policy in place before it starts"
-  elif ! effective="$("${SSHD}" -T 2>/dev/null)"; then
+  elif ! effective="$(set -o pipefail; "${SSHD}" -T 2>/dev/null | sed 's/^[^ ]*/\L&/')"; then
     bad "sshd -T could not read the SSH server's configuration, so how it lets anyone in is unknown: sshd -t says why"
   else
     account="$(keyed_account)" || account=""
@@ -340,12 +370,15 @@ if [[ "${mode}" == --check ]]; then
     if (( keys_alone )); then
       ok "SSH takes keys alone: no passwords, no keyboard-interactive logins and no root (sshd -T)"
       [[ -n "${account}" ]] ||
-        bad "nobody can log in over SSH: no account that can sudo holds a key the policy takes. Put yours (Ed25519, ECDSA or RSA of ${RSA_MIN} bits or more) in ADMIN_SSH_KEYS in .env, then run make reload"
+        bad "nobody can log in over SSH: no account that can sudo holds a key the policy takes. Put yours (ML-DSA-44, Ed25519, ECDSA or RSA of ${RSA_MIN} bits or more) in ADMIN_SSH_KEYS in .env, then run make reload"
     fi
     if [[ -z "${differ}" ]]; then
-      keys="the Ed25519 host key alone"
-      rsa_offered && keys="host keys Ed25519 and RSA of $(rsa_host_bits) bits"
-      ok "SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, ${keys}, logins for the groups sudo and ${SSH_GROUP}, local forwarding alone, three tries and each login's key logged (sshd -T)"
+      keys="Ed25519"
+      pq_host_key && keys="ML-DSA-44 with Ed25519, then Ed25519"
+      rsa_offered && keys+=" and RSA of $(rsa_host_bits) bits"
+      ok "SSH holds the estate's policy: post-quantum key exchange alone, AES-GCM, no compression, host keys ${keys}, logins for the groups sudo and ${SSH_GROUP}, local forwarding alone, three tries and each login's key logged (sshd -T)"
+      pq_host_key ||
+        bad "OpenSSH here, $("${SSHD}" -V 2>&1 | sed -n '1s/,.*//p'), has no post-quantum host key, which 10.6 from Debian's backports brings: make packages installs it, then make reload"
     else
       # Five settings by name, as sshd -T has them, and the rest counted.
       found=""
@@ -361,7 +394,7 @@ if [[ "${mode}" == --check ]]; then
       (( count > 5 )) && found+=" and $((count - 5)) other settings"
       found="SSH takes ${found}, not the estate's policy"
       if [[ -z "${account}" ]] && (( ! keys_alone )); then
-        bad "${found}: no account that can sudo holds a key it takes, so the host step leaves passwords on. Put yours (Ed25519, ECDSA or RSA of ${RSA_MIN} bits or more) in ADMIN_SSH_KEYS in .env, then run make reload"
+        bad "${found}: no account that can sudo holds a key it takes, so the host step leaves passwords on. Put yours (ML-DSA-44, Ed25519, ECDSA or RSA of ${RSA_MIN} bits or more) in ADMIN_SSH_KEYS in .env, then run make reload"
       elif cmp -s <(policy) "${DROPIN}"; then
         bad "${found}: another line under /etc/ssh decides it, which grep -rniE '$(paste -sd'|' <<<"${differ}")' /etc/ssh finds"
       elif [[ -z "${account}" ]]; then
@@ -444,11 +477,17 @@ tmp="$(mktemp "${UUCONF}.XXXXXX")"
   echo 'APT::Periodic::Unattended-Upgrade "1";'
   echo "Unattended-Upgrade::Automatic-Reboot \"${reboot}\";"
   [[ -z "${reboot_at}" ]] || echo "Unattended-Upgrade::Automatic-Reboot-Time \"${reboot_at}\";"
+  echo "// Debian's backports, from which apt takes only what tools/host-packages.sh"
+  echo "// pins there."
+  raspberry_pi_os && echo "// The Raspberry Pi archive alone carries the Pi's kernel and firmware."
+  echo 'Unattended-Upgrade::Origins-Pattern {'
+  # shellcheck disable=SC2016  # expanded by unattended-upgrades, not here
+  echo '  "origin=Debian Backports,codename=${distro_codename}-backports,label=Debian Backports";'
   if raspberry_pi_os; then
-    echo '// The Raspberry Pi archive alone carries the kernel and the firmware.'
-    # shellcheck disable=SC2016  # expanded by unattended-upgrades, not here
-    echo 'Unattended-Upgrade::Origins-Pattern { "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation"; };'
+    # shellcheck disable=SC2016
+    echo '  "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";'
   fi
+  echo '};'
 } >"${tmp}"
 chmod 0644 "${tmp}"
 mv -f "${tmp}" "${UUCONF}"
@@ -492,6 +531,13 @@ fi
 if [[ ! -s "${ED_KEY}" ]]; then
   rm -f "${ED_KEY}" "${ED_KEY}.pub"
   ssh-keygen -q -t ed25519 -N '' -f "${ED_KEY}" </dev/null
+fi
+# OpenSSH 10.6's package makes the post-quantum one at its upgrade. One that
+# is missing, or that an earlier, experimental build left, is made here.
+if pq_host_key && ! ssh-keygen -l -f "${PQ_KEY}.pub" 2>/dev/null | grep -q '(MLDSA44-ED25519)$'; then
+  rm -f "${PQ_KEY}" "${PQ_KEY}.pub"
+  ssh-keygen -q -t mldsa44-ed25519 -N '' -f "${PQ_KEY}" </dev/null
+  echo "Made the post-quantum host key, ${PQ_KEY}."
 fi
 
 # ADMIN_SSH_KEYS, for the account that ran this through sudo. With none there
@@ -571,7 +617,7 @@ account="$(keyed_account)" || account=""
 if [[ -z "${account}" ]] && (( was_on )); then
   echo "WARNING: no account that can sudo has an SSH key the policy takes, in a" >&2
   echo "         ~/.ssh/authorized_keys that only it can write. Put your public key in" >&2
-  echo "         ADMIN_SSH_KEYS in .env, an Ed25519, ECDSA or RSA key of ${RSA_MIN} bits or more," >&2
+  echo "         ADMIN_SSH_KEYS in .env, an ML-DSA-44, Ed25519, ECDSA or RSA key of ${RSA_MIN} bits or more," >&2
   echo "         or ssh-copy-id it, then make reload. make smoke fails until then." >&2
   if [[ -e "${DROPIN}" ]]; then
     echo "         SSH's policy stays as it was rather than lock you out, as the new one refuses" >&2

@@ -19,12 +19,12 @@ as Podman inside one needs.
 
 | Command | What it does |
 |---|---|
-| `tests/sandbox.sh build` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names. A box starts where a host stands after its packages step |
+| `tests/sandbox.sh build` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names, OpenSSH from the backports through the source and pin `tools/host-packages.sh --sources` writes, and age built at its pin by `tools/go/Containerfile` in `/usr/local/bin`. A box starts where a host stands after its packages step |
 | `tests/sandbox.sh up HOST [--isolated] [--images] [--env FILE]...` | Makes HOST's box and starts it, or starts it again. The account `estate` has sudo with no password. Each `--env` file's values are set over the box's `.env`, in order |
 | `tests/sandbox.sh sync HOST` | Copies the working tree in again. A file gone from the tree is removed. The `.env`, and what the host's runs wrote, stay |
 | `tests/sandbox.sh run HOST [--root] CMD...` | Runs CMD in the box's checkout, as `estate` or as root |
 | `tests/sandbox.sh shell HOST [--root]` | Opens a shell there |
-| `tests/sandbox.sh pull HOST` | Pulls the images HOST's stacks run into this machine's store, for a box made with `--images` |
+| `tests/sandbox.sh pull HOST` | Pulls the images HOST's stacks run into this machine's store, for a box made with `--images`. It reads them from the box's `.env`, so the box must be up |
 | `tests/sandbox.sh snapshot HOST NAME` | Keeps the box as it stands, with its volumes |
 | `tests/sandbox.sh restore HOST NAME` | Puts the box back as that snapshot left it |
 | `tests/sandbox.sh forget HOST NAME` | Drops that snapshot |
@@ -37,8 +37,8 @@ as Podman inside one needs.
 
 ```sh
 sudo tests/sandbox.sh build
-sudo tests/sandbox.sh pull gateway
 sudo tests/sandbox.sh up gateway --isolated --images
+sudo tests/sandbox.sh pull gateway
 sudo tests/sandbox.sh run gateway ./scripts/setup.sh
 sudo tests/sandbox.sh snapshot gateway installed
 # change the tree, then
@@ -53,6 +53,11 @@ what was synced. A box holds no real `.env` unless an `--env` file puts values
 there, such as stand-ins for a provider's credentials kept outside the tree.
 The values go in on standard input, never on a command line.
 
+`run` passes its standard input to the command, so a step that asks reads its
+answers from there: `printf 'keep\n' | sudo tests/sandbox.sh run renovate
+./scripts/setup.sh --only firewall`. Give a run from a script an empty input,
+`printf ''`, so that a question nobody answers ends it rather than waiting.
+
 ## The box
 
 **Networks.** Without `--isolated`, a box sits on `estate-sb-lan`, a Podman
@@ -61,7 +66,9 @@ reach each other as the hosts do, and the internet through this machine.
 Podman refuses that network on a machine already on the subnet, so use
 `--isolated` there. An isolated box has no network, only an `eth0` with its
 host's address and a default route, so what reads the host's own address
-finds it.
+finds it. The gateway's and the standby's host steps replace
+`/etc/resolv.conf`, which Podman keeps mounted in a box on the network, so
+make their boxes `--isolated`.
 
 **Images.** With `--images`, a box also reads this machine's image store,
 read-only. Images pulled once here serve every box, and an isolated box needs
@@ -130,8 +137,9 @@ not run.
 ## What it has not run
 
 A whole install of any host and the services that need the internet from a
-box on the LAN. Of the VMs' rootless stacks, only some of the personal VM's
+box on the LAN. On a kernel without IPv6, the apps VM's host step stops at its
+first check. Of the VMs' rootless stacks, only some of the personal VM's
 services, under its account's systemd: its
 [records](../personal/docs/records.md) give which. Nor has it run on a cgroup2
-machine, where every limit applies. The gateway's
-[records](../gateway/docs/records.md) give what else it has run.
+machine, where every limit applies. Each host's `docs/records.md`, such as
+the [gateway's](../gateway/docs/records.md), gives what else it has run.

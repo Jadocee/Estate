@@ -223,8 +223,9 @@ else
   sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "${ROOT}/.env" > "${OUT}/env.variables"
   EXTRA_ARTEFACTS+=(./env.variables)
   env_state="omitted: only variable names recorded"
-  echo "WARNING: .env was not archived. Set BACKUP_AGE_RECIPIENT (and install age)" >&2
-  echo "         to include it encrypted, or keep .env safe somewhere deliberately." >&2
+  echo "WARNING: .env was not archived. Set BACKUP_AGE_RECIPIENT, with age built by" >&2
+  echo "         make packages, to include it encrypted, or keep .env safe somewhere" >&2
+  echo "         deliberately." >&2
 fi
 
 # The router's configuration lives on the router, and only its own UI exports

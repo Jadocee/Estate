@@ -23,7 +23,7 @@ root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host with Docker's engine |
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
@@ -45,12 +45,12 @@ root, and every later command as you could not read it.
 The first run stops after `env`, because the values only you know (domain,
 addresses, Cloudflare token, WireGuard host, the security contact) cannot be
 generated. Fill them in and resume, with your SSH public key in
-`ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step
-adds it to your `authorized_keys`, then holds SSH to the estate's policy, keys
-alone among it. Left empty, on a terminal, it asks you to paste one. Without a
-key there, password logins stay on and `make smoke` fails. Your SSH client
-must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the post-quantum key
-exchange the policy alone offers
+`ADMIN_SSH_KEYS`, ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or
+more: the `host` step adds it to your `authorized_keys`, then holds SSH to the
+estate's policy, keys alone among it. Left empty, on a terminal, it asks you to
+paste one. Without a key there, password logins stay on and `make smoke` fails.
+Your SSH client must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the
+post-quantum key exchange the policy alone offers
 ([03-security.md](03-security.md#ssh-on-every-host)).
 
 **`ADMIN_SUBNET` is the one people miss.** It is the range you administer
@@ -714,8 +714,6 @@ a new seed and derives them again. Then copy the seed to the VM, empty its
 secrets there and run its `make reload`. Jellyfin's takes `make sso` on the
 media VM in place of its reload.
 
-Nametag's and openGym's secrets may stay empty, and `access.yaml` then declares
-no client for either. The `sso` step derives them as it does the rest.
 `make nametag` adds `circle` to `PERSONAL_PROFILES` and reloads, and
 `make nametag OFF=1` takes the profile out again, keeping the client.
 
@@ -1024,14 +1022,21 @@ its integrity, its tables, a closed setup wizard and a real server key.
 **`.env` is not archived in plaintext.** It holds the Cloudflare token, the
 Postgres password and the Authentik secret key, and a backup directory is a
 weaker place to keep those than the gateway. Set `BACKUP_AGE_RECIPIENT` to a
-public key and install `age`, and it is included encrypted. Otherwise only the
-list of variable names is recorded and the script says so.
+post-quantum public key, and it is included encrypted by the `age` the
+`packages` step builds. Otherwise only the list of variable names is recorded
+and the script says so.
 
 ```bash
 age-keygen -o ~/.age/gateway.key      # keep the private key OFF the Pi
-# BACKUP_AGE_RECIPIENT=age1...        # the public half goes in .env
+# BACKUP_AGE_RECIPIENT=age1pq1...     # the public half goes in .env
 (umask 077; age -d -i ~/.age/gateway.key -o .env env.age)   # when restoring
 ```
+
+Make the key, and open an archive, on a machine of your own with age 1.4 or
+later, whose `age-keygen` makes a post-quantum key by default, or 1.3 with
+`age-keygen -pq`. `make validate` refuses an X25519 recipient, `age1` and 58
+more, as an older `age-keygen` prints
+([../../docs/decisions.md](../../docs/decisions.md#backups-encrypted-to-post-quantum-age-alone-2026-12-07)).
 
 The drill is the part that matters. It verifies the checksums, checks every
 volume archive is readable, then replays the Authentik dump into a throwaway
@@ -1179,7 +1184,7 @@ which encrypts each night's backup and copies it off at 03:45:
 
 ```bash
 # .env
-BACKUP_AGE_RECIPIENT=age1...              # the public half, see above
+BACKUP_AGE_RECIPIENT=age1pq1...           # the public half, see above
 BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
 ```
 

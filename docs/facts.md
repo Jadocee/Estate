@@ -102,7 +102,9 @@ Outside the containers, from `tools/host-packages.txt`, which
 `tools/host-packages.sh` installs in each host's packages step and
 `make smoke` holds each host to: a version given as `=` exactly, held
 there with apt-mark. One given as `>=` at least, newer as
-unattended-upgrades brings it.
+unattended-upgrades brings it. `backports` is Debian's trixie-backports,
+pinned to the packages taken from it alone. `go` is a command built
+from its Go module's source at that version, in `/usr/local/bin`.
 
 | Package | From | Version | Hosts | Installed by |
 |---|---|---|---|---|
@@ -117,9 +119,11 @@ unattended-upgrades brings it.
 | python3 | debian | `>=3.13.5-1` | all | packages step |
 | sudo | debian | `>=1.9.16p2-3+deb13u5` | all | packages step |
 | sudo-rs | debian | `>=0.2.5-5+deb13u1` | all | packages step |
-| openssh-server | debian | `>=1:10.0p1-7+deb13u4` | all | packages step |
 | unattended-upgrades | debian | `>=2.12` | all | packages step |
 | util-linux | debian | `>=2.41.5-0+deb13u1` | all | packages step |
+| openssh-server | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
+| openssh-client | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
+| openssh-sftp-server | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
 | podman | debian | `>=5.4.2+ds1-2` | all | packages step |
 | netavark | debian | `>=1.14.0-2` | all | packages step |
 | aardvark-dns | debian | `>=1.14.0-3` | all | packages step |
@@ -144,7 +148,7 @@ unattended-upgrades brings it.
 | keepalived | debian | `>=1:2.3.3-1` | gateway (while `DNS_VIP` is set) | packages step |
 | iputils-arping | debian | `>=3:20240905-3` | standby | packages step |
 | iputils-arping | debian | `>=3:20240905-3` | gateway (while `DNS_VIP` is set) | packages step |
-| age | debian | `>=1.2.1-1` | gateway, media, apps, personal | packages step |
+| age | go, `filippo.io/age` | `=v1.4.0` | gateway, media, apps, personal | packages step |
 | rclone | debian | `>=1.60.1+dfsg-4` | gateway, media, apps, personal | packages step |
 | qemu-guest-agent | debian | `>=1:10.0.13+ds-0+deb13u1` | media, apps, personal, renovate | packages step |
 | kmod | debian | `>=34.2-2` | gateway, apps, personal | packages step |

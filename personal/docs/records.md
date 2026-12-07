@@ -55,6 +55,23 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
 `backup.sh --nightly`.
 
+### Setup from nothing, and after a purge (2026-12-07)
+
+In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
+OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+
+- `make purge YES=1` on a box no install had touched found nothing and
+  exited 0. Before the fix the Renovate VM's records give, it refused,
+  the service account not yet made.
+- `setup.sh` ran packages, preflight, validate and host from nothing. The
+  host step made the account, the trees and the 7 networks, put sudo-rs
+  in place and applied the SSH policy, and `host-baseline.sh --check`
+  passed it.
+- `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
+  exited 0. The host step ran again from there, and the check passed
+  again.
+- Not run: the stack and the steps after it, which need the internet.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall` ran in a Debian 13.8 test host under
@@ -88,8 +105,8 @@ for, the kernel there having no module files.
   `RESTORE=1` with `NO_BACKUP=1` and no archive was refused, and so was
   `make purge RESTORE=1`. The account's Podman answered throughout.
 
-Not run: a host's own `setup.sh` after a purge, and a real backup and
-restore.
+Not run: the whole of a host's own `setup.sh` after a purge, and a real
+backup and restore.
 
 ### The Proxmox VM's page (2026-11-07)
 

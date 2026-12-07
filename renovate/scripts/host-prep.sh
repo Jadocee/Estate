@@ -11,11 +11,6 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
-if command -v dockerd >/dev/null; then
-  echo "Docker's engine is still installed. sudo ../tools/from-docker.sh ${ROOT} moves its" >&2
-  echo "containers' data to Podman and removes it (../docs/podman.md)." >&2
-  exit 1
-fi
 
 for tool in podman nft python3 loginctl; do
   command -v "${tool}" >/dev/null || { echo "${tool} is missing (docs/02-install.md, section 1)." >&2; exit 1; }
