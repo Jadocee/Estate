@@ -14,12 +14,12 @@
 #
 # purge removes every container, volume and network of the host's project,
 # the stack's units, their environment files and target, the schedule's
-# units, the host's failure counters and state, and CONFIG_ROOT, which holds
+# units, the host's failure counters and state and CONFIG_ROOT, which holds
 # every app's data. It keeps what the checkout cannot make again, or makes
 # again at a cost: .env, BACKUP_DEST, the media VM's DATA_ROOT, the keys under
 # /etc/selfhost-<dir> beside the stack's environment, such as the VPN's and
 # Dozzle's pairing, the standby's certificate, which the Pi's sync trusts, the
-# firewall, the service account and its images, and the packages.
+# packages, the firewall and the service account with its images.
 #
 # reinstall takes a backup and drills it before it stops anything, on the
 # hosts that keep backups, so that what it removes can come back. One stopped
@@ -125,15 +125,22 @@ root_remove() {
   # The stack's units, their environment and the target, which the stack
   # step writes again, each refused unless it is plainly this host's own. The
   # schedule's units, which schedule.sh writes again.
-  local unit_dir target_dir
-  unit_dir="$(stack_unit_dir)"
-  [[ "${unit_dir}" =~ ^/etc/containers/systemd/(users/[0-9]+|${STACK_PROJECT})$ ]] ||
-    refuse "The stack's units would be removed from ${unit_dir}, which is not this host's own: nothing removed there."
+  local unit_dir target_dir uid
   [[ "${STACK_ENV_DIR:-}" == "/etc/selfhost-${DIR}/env" ]] ||
     refuse "The stack's environment would be removed from ${STACK_ENV_DIR:-nowhere}, which is not /etc/selfhost-${DIR}/env."
-  rm -rf -- "${unit_dir:?}" "${STACK_ENV_DIR:?}"
-  target_dir="$(stack_target_dir)"
-  rm -f -- "${target_dir:?}/${STACK_PROJECT:?}.target"
+  # A rootless VM whose install stopped before its host step has no service
+  # account, and so no units of its stack to remove.
+  if [[ "${STACK_ROOTLESS:-0}" == 1 ]] && { ! uid="$(stack_uid 2>/dev/null)" || ! getent passwd "${uid}" >/dev/null; }; then
+    note "no service account yet, so no units of the stack"
+  else
+    unit_dir="$(stack_unit_dir)"
+    [[ "${unit_dir}" =~ ^/etc/containers/systemd/(users/[0-9]+|${STACK_PROJECT})$ ]] ||
+      refuse "The stack's units would be removed from ${unit_dir}, which is not this host's own: nothing removed there."
+    rm -rf -- "${unit_dir:?}"
+    target_dir="$(stack_target_dir)"
+    rm -f -- "${target_dir:?}/${STACK_PROJECT:?}.target"
+  fi
+  rm -rf -- "${STACK_ENV_DIR:?}"
   units="$(find /etc/systemd/system -maxdepth 1 -name "${DIR}-*" \( -type l -o -type f \) -print -delete | wc -l)"
   find /etc/systemd/system -mindepth 2 -maxdepth 2 -name "${DIR}-*" \( -type l -o -type f \) -delete
   systemctl daemon-reload
@@ -154,9 +161,9 @@ root_remove() {
 
 # What of the install is left: nothing but what is kept.
 root_leftovers() {
-  local left=() names config
+  local left=() names config unit_dir
   config="$(config_root)"
-  names="$(pm ps -a --filter "name=^${CPREFIX}" --format '{{.Names}}' 2>/dev/null | xargs)"
+  names="$(pm ps -a --filter "name=^${CPREFIX}" --format '{{.Names}}' 2>/dev/null | xargs || true)"
   [[ -z "${names}" ]] || left+=("containers: ${names}")
   names="$(pm volume ls -q 2>/dev/null | grep -E "^${VPREFIX}" | xargs || true)"
   [[ -z "${names}" ]] || left+=("volumes: ${names}")
@@ -164,7 +171,9 @@ root_leftovers() {
   [[ -z "${names}" ]] || left+=("networks: ${names}")
   names="$(schedule_units | xargs)"
   [[ -z "${names}" ]] || left+=("units: ${names}")
-  [[ ! -e "$(stack_unit_dir)" ]] || left+=("units: $(stack_unit_dir)")
+  unit_dir="$(stack_unit_dir 2>/dev/null)"
+  [[ ! "${unit_dir}" =~ ^/etc/containers/systemd/(users/[0-9]+|${STACK_PROJECT})$ || ! -e "${unit_dir}" ]] ||
+    left+=("units: ${unit_dir}")
   [[ -z "${config}" || ! -e "${config}" ]] || left+=("data: ${config}")
   (( ${#left[@]} == 0 )) && return 0
   printf 'still present  %s\n' "${left[@]}" >&2
@@ -265,14 +274,14 @@ DATA="$(env_get DATA_ROOT)"
 # The plan's two lists, each wrapped beside its label.
 listed() { fold -s -w 64 <<<"$1" | sed '1!s/^/            /'; }
 removed_data=""
-[[ -z "${CONFIG}" ]] || removed_data=", and ${CONFIG}, every app's data"
+[[ -z "${CONFIG}" ]] || removed_data="${CONFIG} with every app's data, "
 kept_extra=""
 [[ "${DIR}" != standby ]] || kept_extra=", the certificate in tls/ that the Pi's sync trusts"
 images="the images"
 [[ "$(source "${ROOT}/scripts/lib.sh" >/dev/null 2>&1; printf '%s' "${STACK_ROOTLESS:-0}")" != 1 ]] ||
-  images="the service account and its images"
-REMOVED="$(listed "every ${CPREFIX} container and ${VPREFIX} volume and network, the stack's units, environment files and target, the schedule's units, the failure counters and state${removed_data}")"
-KEPT="$(listed ".env${DEST:+, the backups in ${DEST}}${DATA:+, the media in ${DATA}}, the keys in /etc/selfhost-${DIR} beside the stack's environment${kept_extra}, the firewall, ${images}, and the packages")"
+  images="the service account with its images"
+REMOVED="$(listed "${removed_data}every ${CPREFIX} container and ${VPREFIX} volume and network, the stack's units, environment files and target, the schedule's units, the failure counters and state")"
+KEPT="$(listed ".env${DEST:+, the backups in ${DEST}}${DATA:+, the media in ${DATA}}, the keys in /etc/selfhost-${DIR} beside the stack's environment${kept_extra}, the packages, the firewall and ${images}")"
 
 do_stop_and_remove() {
   say "Stopping ${DIR}"
