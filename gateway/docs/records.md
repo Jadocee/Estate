@@ -751,6 +751,26 @@ registry and answered every ban, AppSec refusal, forwarded header and path
 alike. SearXNG's router still wrote no access-log line. Every later run here
 used v3.8.0.
 
+### The CrowdSec plugin v1.8.3 (2026-12-07)
+
+Beside v1.8.2, each fetched from Traefik's catalogue by Traefik v3.8.0 with the
+rendered `crowdsec` middleware, against stand-ins for the LAPI, AppSec and a
+backend that logged what reached them. It was taken before the three days the
+estate waits for a release.
+
+- Both refused the LAPI's ban, a decision of an unknown type and `/.env`
+  through AppSec with 403, and let a trusted address through uninspected. A
+  `DELETE` over h2 with no `Content-Length` reached AppSec with its headers
+  alone under both.
+- An `allow` decision let its address through, where v1.8.2 refused it.
+- A client's `X-Crowdsec-Appsec-Transaction-Id` no longer reached AppSec, as
+  it did under v1.8.2. A client's `X-Crowdsec-Appsec-Ip` was replaced under
+  both.
+- An h2 `POST` with no `Content-Length` passed empty and at 100 KiB, of which
+  AppSec was sent the first 65536 bytes and the backend all 102400. v1.8.2
+  refused both. A gRPC one was refused under both.
+- Not run: HTTP/3, or the Pi.
+
 ### Capabilities dropped (2026-11-16)
 
 - Traefik v3.7.19 with every capability dropped but `NET_BIND_SERVICE` answered
@@ -835,12 +855,16 @@ check: v0.10.1 sent the blocked services' schedule on every pass over a standby
 already matching, and v0.10.2 sent nothing. To a standby rebuilt from nothing it
 sent all five settings, then nothing again. A wrong password failed the check.
 
-### Unbound 1.26.2 (2026-11-20)
+### Unbound 1.26.2 (2026-12-07)
 
-Both builds under its tag, each with this Pi's file and the standby's:
-`unbound-checkconf` passed, and `alive.gw-health` answered from inside and from
-a client. Neither gave its version. Each ran as 101:102 with no effective
-capability and logged no error.
+The tag's rebuild beside the build it replaced, each with this Pi's file and the
+standby's. The rebuild carries OpenSSL 3.5.10 in 3.5.9's place, with the same
+Unbound and configure line. `unbound-checkconf` passed, and `alive.gw-health`
+answered from inside and from a client. Neither gave its version. Each ran as
+101:102 with no effective capability and logged no error. The health check
+failed once, on the rebuild with the standby's file, at its first lookup with no
+upstream, then passed six times in six on each build. It was taken before the
+three days the estate waits for a release.
 
 ### Dozzle v11.6.1 (2026-12-06)
 
@@ -881,12 +905,13 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-06)
+### Squid (2026-12-07)
 
-- The tag's build of 2026-12-05 against the pin's of 2026-12-01, under Podman
-  4.9.3: 75 packages each and Squid 7.7 in both, with Ubuntu's security updates
-  to OpenSSL, Perl and libtdb. `squid-gnutls -k parse` read the rendered
-  `gateway.conf` alike in each.
+- The tag's build of 2026-12-07 against the pin's of 2026-12-05, under Podman
+  4.9.3: Squid 7.7 in both, the chisel manifest the same byte for byte, and
+  every one of the 5,352 paths alike but `.rock/metadata.yaml`, which carries
+  the build's date. `squid-gnutls -k parse` read the rendered `gateway.conf`
+  alike in each.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.

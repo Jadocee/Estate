@@ -825,7 +825,7 @@ undated release shown as an update defeats the three days.
 
 ### `check-tags.sh` holds within a release line (2026-11-13)
 
-Postgres is held at 18 and Profilarr at v1.
+Postgres is held at 19 and Profilarr at v1.
 
 **Why.** As on the personal VM, a hold keeps a pin within its line: a
 release in it is reported, and one beyond it is named as held, with the
@@ -2472,18 +2472,23 @@ before its pin moves. `validate.sh` holds the tag to the Dockerfile's,
 Debian release of Chromium. `make smoke` fails a browser below the floor or
 ignoring certificate errors.
 
-### Postgres 18 for Jellystat, as the stack's account (2026-10-08)
+### Postgres 19 for Jellystat, as the stack's account (2026-12-07)
 
-`postgres:18.7-alpine`, pinned by digest.
+`postgres:19.0-alpine`, pinned by digest.
 
-**Why.** The gateway runs 18 as well, and nothing here held data to upgrade
-when it was chosen. Jellystat 1.1.12 runs against it. The user is named
-`jfstat` like its database, because Jellystat first connects to a database
-named after its user. The image keeps its socket in `/run/postgresql`, which
-`/var/run` links to.
+**Why.** As on the personal VM, the major moved while nothing held data, the
+one time it costs a tag rather than a migration, and the gateway stays at 18
+for Authentik. Jellystat 1.1.12 ran on 19.0 from empty as on 18.7, with the
+same tables and migrations (docs/records.md). None of 19's incompatibilities
+reaches it. The user is named `jfstat` like its database, because Jellystat
+first connects to a database named after its user. The image keeps its
+socket in `/run/postgresql`, which `/var/run` links to. The drill reads each
+dump with the image the stacks pin, so the two cannot drift.
 
 **What a naive change would break.** Naming the user differently logs an
-error at every start.
+error at every start. Putting 18 back starts an empty cluster under
+`18/docker` beside this one's `19/docker`, silently, and Jellystat migrates
+it from nothing.
 
 ### Profilarr V1, Seerr in Jellyseerr's place and Bookshelf in Readarr's (2026-10-08)
 

@@ -1306,7 +1306,7 @@ database writes what the next release cannot read.
 ### Nametag on this VM, under the profile `circle` (2026-12-02)
 
 Nametag runs under the profile `circle`, shipped on, at `circle.${DOMAIN}`
-behind forward auth bound to `personal`, with its Postgres 18 beside it on
+behind forward auth bound to `personal`, with its Postgres 19 beside it on
 `personal_circle`. Its image is upstream's, `ghcr.io/mattogodoy/nametag`, by
 tag and digest. It runs as the stack's account on a read-only root with no
 capability, `init` reaping what its entrypoint leaves. The entrypoint
@@ -1523,8 +1523,29 @@ exactly once, so a dump is read by the server that wrote it or a later one,
 never an older one that cannot.
 
 **What a naive change would break.** A drill pinned apart from the stack
-fails every week from the day the stack moves a major. `--list` in its place
-passes a dump cut short.
+lags it, and fails every week from the day the stack moves to an archive
+format its `pg_restore` does not know. `--list` in its place passes a dump
+cut short.
+
+### Postgres 19 for Ghostfolio, Inbox Zero and Nametag (2026-12-07)
+
+Each database runs `postgres:19.0-alpine`, pinned by digest, with its volume
+on `/var/lib/postgresql`.
+
+**Why.** The major moved while nothing held data, the one time it costs a
+tag rather than a migration. From empty, each app ran on 19.0 as on 18.7:
+the same migrations, tables and health, and no error that 18.7 did not log
+as well (docs/records.md, PostgreSQL 19.0). None of 19's incompatibilities
+reaches them: no RADIUS, MD5 password, `btree_gist` index on `inet` or
+`standard_conforming_strings` off. 19.0 came out on 2026-11-19, and
+upstream's schedule puts 19.1 in February 2027, which `check-tags.sh`
+reports within the held line. The gateway stays at 18, because Authentik
+documents 14 to 18 (gateway/docs/decisions.md, Postgres at 18), so the
+estate runs two majors, each inside its software's range.
+
+**What a naive change would break.** The image keeps its data under
+`19/docker` below the mount. Putting 18 back starts an empty cluster under
+`18/docker` beside it, silently, and each app migrates it from nothing.
 
 ### A restore puts every file's owner and mode back as recorded, never `chown -R` (2026-10-09)
 
@@ -1713,7 +1734,7 @@ second time, the night the clocks go forward has no backup.
 
 ### `check-tags.sh` holds within a release line (2026-10-09)
 
-`check-tags.sh` holds Postgres at 18 and Node at 26, and checks the
+`check-tags.sh` holds Postgres at 19 and Node at 26, and checks the
 household lockstep.
 
 **Why.** A hold keeps a pin within its line rather than at its tag, so a

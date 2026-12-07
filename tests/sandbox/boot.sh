@@ -3,10 +3,14 @@
 # /etc/estate-sandbox/box.env, which tests/sandbox.sh writes when it makes
 # the box:
 #
-#   - an isolated box's LAN: eth0, a dummy interface, or one end of a veth
-#     pair where the kernel has no dummy driver, given the host's address and
-#     a default route through the router's, as the host's own LAN has. A box
-#     on the sandbox's LAN has both from Podman already.
+#   - an isolated box's LAN: the interface LAN_IF names in the host's .env,
+#     eth0 or ens18, a dummy interface, or one end of a veth pair where the
+#     kernel has no dummy driver, given the host's address and a default
+#     route through the router's, as the host's own LAN has. A box on the
+#     sandbox's LAN has all three from Podman already. Each nameserver the
+#     box was given that lies beyond the router is unreachable, so a lookup
+#     fails at once rather than after the resolver's timeouts: 25 seconds a
+#     name, which held the gateway's packages step for six minutes.
 #   - SSH host keys of the box's own, made once. The image carries none.
 #   - this machine's image store as one root's Podman here reads images from,
 #     where tests/sandbox.sh mounted it: images pulled there are used here as
@@ -29,13 +33,17 @@ set -uo pipefail
 # shellcheck source=/dev/null
 source /etc/estate-sandbox/box.env
 
-if [[ "${BOX_NETWORK}" == isolated ]] && ! ip link show dev eth0 >/dev/null 2>&1; then
-  if ! ip link add eth0 type dummy 2>/dev/null; then
-    ip link add eth0 type veth peer name eth0-peer && ip link set eth0-peer up
+nic="${BOX_NIC:-eth0}"
+if [[ "${BOX_NETWORK}" == isolated ]] && ! ip link show dev "${nic}" >/dev/null 2>&1; then
+  if ! ip link add "${nic}" type dummy 2>/dev/null; then
+    ip link add "${nic}" type veth peer name "${nic:0:10}-peer" && ip link set "${nic:0:10}-peer" up
   fi
-  ip address add "${BOX_ADDRESS}" dev eth0
-  ip link set eth0 up
-  ip route replace default via "${BOX_ROUTER}" dev eth0 onlink
+  ip address add "${BOX_ADDRESS}" dev "${nic}"
+  ip link set "${nic}" up
+  ip route replace default via "${BOX_ROUTER}" dev "${nic}" onlink
+  awk '$1 == "nameserver" && $2 !~ /:/ { print $2 }' /etc/resolv.conf | while read -r ns; do
+    ip route get "${ns}" 2>/dev/null | grep -q " via " && ip route replace unreachable "${ns}/32"
+  done
 fi
 
 if command -v ssh-keygen >/dev/null && ! compgen -G '/etc/ssh/ssh_host_*_key' >/dev/null; then

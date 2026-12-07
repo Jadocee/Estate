@@ -160,7 +160,8 @@ docs/01-proxmox.md section 4 covers rebuilding the VM from the archive.
 `media-drill.timer` runs `restore.sh --drill` weekly: it unpacks the newest
 archive into a scratch directory in `BACKUP_DEST` (never `/tmp`, which
 Debian 13 holds in memory), verifies every checksum, runs `integrity_check`
-on every database and has `pg_restore` read every dump to its end. It
+on every database and has `pg_restore`, in the Postgres image the stacks
+pin, read every dump to its end. It
 touches nothing live, which is why it can run unattended. Both refuse a
 corrupted database and a tampered archive. That was tested.
 
@@ -313,7 +314,7 @@ stacks hang in their start.
 | soularr fetches an album Lidarr then refuses | Lidarr's profile for music does not take that format: soularr's `allowed_filetypes` must follow it (docs/03-services.md, soularr). The album waits in `/data/soulseek/downloads/failed_imports`, and soularr skips it next time |
 | `media-heal` fails with "no unit runs them to restart" | A container no unit of the stacks runs, one started by hand into gluetun's namespace, was stranded when gluetun restarted. The members have rejoined. `sudo podman rm -f` the container it names |
 | `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
-| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull `postgres:18.7-alpine`, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
+| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image `stacks/stats.yaml` pins, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |

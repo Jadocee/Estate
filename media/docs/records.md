@@ -63,15 +63,18 @@ Not run: the other readers under the stack's units, or this VM.
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
-OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
+box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
+with the fixture's `.env` and nothing set over it.
 
 - `make purge YES=1` on a box no install had touched found nothing and
   exited 0.
-- `setup.sh` ran packages, preflight, validate and host from nothing. The
-  host step made the account, the trees, the 5 networks and the 3 secret
-  files, put sudo-rs in place and applied the SSH policy, and
-  `host-baseline.sh --check` passed it.
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
+  VM's address. The host step made the account, the trees, the 5
+  networks and the 3 secret files, put sudo-rs in place and applied the
+  SSH policy, and `host-baseline.sh --check` passed it. The firewall step
+  applied `table inet media` and kept it.
 - `make purge YES=1` then removed the 5 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the check passed
   again.
@@ -612,7 +615,7 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-06)
+### The \*arrs and qBittorrent (2026-12-07)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
@@ -628,9 +631,12 @@ authentication, on a test host's Docker unless a line names Podman.
 - On 2026-12-04, Bazarr 1.6.2's new build, with the same package changes,
   under `images/bazarr`'s rewrite: its page answered in 13 seconds, and its
   status without a key 401.
-- Radarr 7.0.3's new build on .NET 10.0.15, on 2026-12-02, answered as
-  Prowlarr did, in 15 seconds. qBittorrent 5.3.1's new build, on 2026-11-29,
-  was healthy in 2 seconds.
+- On 2026-12-07, Radarr 7.0.3's and qBittorrent 5.3.1's builds of
+  2026-12-06, under Podman 4.9.3 with no network, which change Alpine's
+  packages alone: OpenSSL 3.5.10, apk-tools 3.0.11, BusyBox 1.37.0-r32 and
+  xz 5.8.5. Radarr answered `/ping` in 5 seconds. Its status was 401
+  without the key and with a wrong one, and 200 with it, and `PUID` owned
+  all of `/config`. qBittorrent's web interface answered 200 in 3 seconds.
 - Sonarr 4.0.20's build of 2026-12-05, under Podman 4.9.3 with no network,
   answered `/ping` in 4 seconds. Its status was 401 without the key and with a
   wrong one, and 200 with it, and `PUID` owned all of `/config`. It logged no
@@ -678,9 +684,10 @@ the fixture's renders.
   served on the file's port, 8978, and called exactly the clients the file
   enables. With stand-ins answering them it was healthy in 4 seconds, as
   `PUID` with no capability.
-- Jellystat 1.1.12, without `NET_RAW`, made its 19 tables in its PostgreSQL
-  18.7, which ran as `PUID` with every capability dropped. On 2026-11-13,
-  Postgres 18.7 over 18.6's data kept Jellystat's 103 migrations.
+- Jellystat 1.1.12, without `NET_RAW`, from empty in PostgreSQL 19.0 beside
+  18.7 on 2026-12-07, each as `PUID` with every capability dropped: the same
+  19 tables and 103 migrations under both. Each Postgres logged one error,
+  `database "jfstat" already exists`, from Jellystat's own create at start.
 
 Not run: Decluttarr acting on a download, or Janitorr deleting anything.
 

@@ -117,7 +117,7 @@ services:
     <<: *hardening
     # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
     # there is data, not a tag.
-    image: docker.io/library/postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    image: docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     container_name: personal-ghostfolio-db
     # The data directory belongs to the stack's account like every other
     # tree, so the backup and a restore need no second owner. As that
@@ -135,8 +135,8 @@ services:
       POSTGRES_PASSWORD: ${GHOSTFOLIO_DB_PASSWORD}
       POSTGRES_DB: ghostfolio
     volumes:
-      # Postgres 18 keeps its data under a versioned subdirectory of this
-      # path, so a later major upgrade can sit beside it.
+      # Postgres keeps its data under a versioned subdirectory of this
+      # path, so a later major can sit beside it.
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/ghostfolio-db:/var/lib/postgresql
     # Fixed, where Ghostfolio's extra_hosts finds it.
     networks:

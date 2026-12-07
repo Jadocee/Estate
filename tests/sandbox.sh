@@ -4,11 +4,16 @@
 # tests/sandbox/, to install into, break and put back as often as a change
 # needs. docs/sandbox.md is its page.
 #
-#   tests/sandbox.sh build                  the box image, from tests/sandbox/
+#   tests/sandbox.sh build [--ca FILE]      the box image, from tests/sandbox/,
+#                                           the one it replaces removed where
+#                                           nothing runs it
+#     --ca FILE                             trust FILE's certificate in the
+#                                           build, where a proxy on the way to
+#                                           Go's module proxy signs its own
 #   tests/sandbox.sh up HOST [OPTION...]    make HOST's box and start it, or
 #                                           start it again
-#     --isolated                            no network: eth0 alone, with the
-#                                           host's address
+#     --isolated                            no network: the LAN interface
+#                                           alone, with the host's address
 #     --images                              read images from this machine's
 #                                           store too (gateway, standby, media)
 #     --env FILE                            set FILE's values over the box's
@@ -24,8 +29,30 @@
 #   tests/sandbox.sh ls                     the image, the boxes and snapshots
 #   tests/sandbox.sh down HOST              stop the box, keeping everything
 #   tests/sandbox.sh rm HOST                remove the box, its snapshots kept
-#   tests/sandbox.sh check [RUN...]         tests/validate.sh --strict in a new
+#   tests/sandbox.sh check [OPTION...] [RUN...]
+#                                           tests/validate.sh --strict in a new
 #                                           box, every tool CI has at hand
+#     --env FILE, --patch FILE              passed on to tests/validate.sh
+#   tests/sandbox.sh fresh HOST... [OPTION...]
+#                                           each HOST installed from nothing in
+#                                           a new box, a line for each step:
+#                                           purge, the steps, the host's checks,
+#                                           purge, the host step and the checks
+#                                           again. The box goes unless a step
+#                                           failed
+#     --steps LIST                          these setup steps, comma separated,
+#                                           in place of packages, preflight,
+#                                           validate, host and firewall
+#     --lan, --images, --env FILE           a box made as up makes it, isolated
+#                                           without --lan
+#     --keep                                keep every box
+#     --logs DIR                            each step's output in DIR
+#   tests/sandbox.sh link HOST HOST         a cable between two boxes, so
+#                                           isolated ones reach each other,
+#                                           until either stops
+#   tests/sandbox.sh serve HOST URL FILE    FILE as the box's curl's answer for
+#                                           URL, a download the box cannot make
+#   tests/sandbox.sh serve HOST --off       the box's own curl again
 #
 # HOST is gateway, standby, media, apps, personal or renovate. A new box holds
 # the working tree at /opt/selfhost, owned by its account estate, who has
@@ -33,6 +60,7 @@
 # estate-sb-lan, a Podman network on the fixtures' LAN with the router's
 # address as its gateway, at the address the fixtures give HOST, so boxes
 # reach each other as the hosts do, and the internet through this machine.
+# Its LAN interface has the name the .env gives LAN_IF, as the host's has.
 # A box never sees the working tree itself: sync copies it in, so a run
 # tests what was synced, and it never sees a real .env unless --env gives one.
 #
@@ -40,6 +68,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SELF="${ROOT}/tests/sandbox.sh"
 SANDBOX="${ROOT}/tests/sandbox"
 IMAGE=localhost/estate-sandbox:trixie
 SNAPSHOTS=localhost/estate-sandbox-snapshot
@@ -68,6 +97,19 @@ address() {
 }
 
 box() { echo "estate-sb-$1"; }
+
+# The LAN interface's name, as the host's .env gives LAN_IF: its fixture's,
+# or the last of the files given to set over it.
+lan_if() {
+  local host="$1" f n
+  shift
+  n="$(fixture "${host}" LAN_IF)"
+  for f in "$@"; do
+    grep -q '^LAN_IF=' "${f}" && n="$(sed -n 's/^LAN_IF=//p' "${f}" | tail -n 1)"
+  done
+  [[ "${n:=eth0}" =~ ^[A-Za-z][A-Za-z0-9_.-]{0,14}$ ]] || return 1
+  echo "${n}"
+}
 
 # The box's volumes, as name:path. Podman's storage cannot sit on the box's
 # own overlay, so root's, each login's under /home, and a rootless host's
@@ -121,18 +163,19 @@ lan_network() {
 
 graphroot() { podman info --format '{{.Store.GraphRoot}}'; }
 
-# Makes a box's container, not started. Its address, network and whether it
-# reads this machine's images are labels, which a snapshot keeps.
+# Makes a box's container, not started. Its address, network, LAN interface
+# and whether it reads this machine's images are labels, which a snapshot
+# keeps.
 make_box() {
-  local host="$1" image="$2" network="$3" share="$4" name args=() v
+  local host="$1" image="$2" network="$3" share="$4" nic="$5" name args=() v
   name="$(box "${host}")"
   args=(--name "${name}" --hostname "${host}" --privileged --systemd=always
     --label "estate.sandbox.host=${host}" --label "estate.sandbox.network=${network}"
-    --label "estate.sandbox.images=${share}")
+    --label "estate.sandbox.images=${share}" --label "estate.sandbox.nic=${nic}")
   while IFS= read -r v; do args+=(-v "${v}"); done < <(volumes "${host}")
   if [[ "${network}" == lan ]]; then
     lan_network || return 1
-    args+=(--network "${LAN}:ip=$(address "${host}"),interface_name=eth0")
+    args+=(--network "${LAN}:ip=$(address "${host}"),interface_name=${nic}")
   else
     args+=(--network none)
   fi
@@ -142,10 +185,10 @@ make_box() {
 
 # The box's own settings, read at each boot by tests/sandbox/boot.sh.
 box_env() {
-  local host="$1" network="$2" share="$3" prefix
+  local host="$1" network="$2" share="$3" nic="$4" prefix
   prefix="$(fixture gateway LAN_SUBNET)"
-  printf 'BOX_HOST=%s\nBOX_NETWORK=%s\nBOX_ADDRESS=%s/%s\nBOX_ROUTER=%s\nBOX_IMAGES=%s\n' \
-    "${host}" "${network}" "$(address "${host}")" "${prefix##*/}" "$(fixture gateway ROUTER_IP)" "${share}"
+  printf 'BOX_HOST=%s\nBOX_NETWORK=%s\nBOX_NIC=%s\nBOX_ADDRESS=%s/%s\nBOX_ROUTER=%s\nBOX_IMAGES=%s\n' \
+    "${host}" "${network}" "${nic}" "$(address "${host}")" "${prefix##*/}" "$(fixture gateway ROUTER_IP)" "${share}"
 }
 
 # Until systemd has finished starting the box: systemctl answers nothing
@@ -219,28 +262,47 @@ write_env() {
   return "${rc}"
 }
 
+# A certificate given with --ca is mounted where Go and curl look for one in
+# each build step, and kept out of the image.
 cmd_build() {
-  local packages backports gopkgs gobin iid rc=0
+  local packages backports gopkgs gobin iid rc=0 ca=() old new
+  while (($#)); do
+    case "$1" in
+      --ca) [[ -f "${2:-}" ]] || die "--ca needs a certificate's file."
+        ca=(-v "$(realpath "$2"):/etc/pki/tls/certs/estate-build-ca.pem:ro"); shift ;;
+      *) die "Unknown option for build: $1" ;;
+    esac
+    shift
+  done
+  old="$(podman image inspect -f '{{.Id}}' "${IMAGE}" 2>/dev/null)"
   packages="$(awk '$1 == "debian" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
   backports="$(awk '$1 == "backports" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
   gopkgs="$(awk '$1 == "go" { for (i = 5; i <= NF; i++) if ($i ~ /^mod=/) print substr($i, 5) "/cmd/" $2 "@" substr($3, 2) }' \
     "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
   gobin="$(mktemp -d)" iid="$(mktemp)"
   if [[ -n "${gopkgs}" ]]; then
-    podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=${gopkgs}" \
+    podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=${gopkgs}" "${ca[@]}" \
       -f "${ROOT}/tools/go/Containerfile" -o "type=local,dest=${gobin}" "${ROOT}/tools/go" || rc=$?
     [[ -s "${iid}" ]] && podman rmi -f "$(cat "${iid}")" >/dev/null 2>&1
   fi
-  (( rc == 0 )) && podman build --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
+  (( rc == 0 )) && podman build "${ca[@]}" --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
     --build-context "tools=${ROOT}/tools" --build-context "gobin=${gobin}" \
     --label "estate.sandbox.source=$(source_id)" -t "${IMAGE}" "${SANDBOX}" || rc=1
   rm -rf -- "${gobin:?}" "${iid:?}"
   (( rc == 0 )) || die "The box image did not build."
   echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them, and its Go commands built at their pins."
+  new="$(podman image inspect -f '{{.Id}}' "${IMAGE}")"
+  if [[ -n "${old}" && "${old}" != "${new}" ]]; then
+    if podman rmi "${old}" >/dev/null 2>&1; then
+      echo "Removed the image it replaces, ${old:0:12}."
+    else
+      echo "note  kept the image it replaces, ${old:0:12}: a box or a snapshot still runs it."
+    fi
+  fi
 }
 
 cmd_up() {
-  local host="${1:-}" network=lan share=0 envs=() name fresh=0 was
+  local host="${1:-}" network=lan share=0 envs=() name fresh=0 was nic
   need_host "${host}"
   shift
   while (($#)); do
@@ -253,10 +315,14 @@ cmd_up() {
     shift
   done
   name="$(box "${host}")"
+  nic="$(lan_if "${host}" "${envs[@]}")" || die "LAN_IF names no interface Linux could have."
   if podman container exists "${name}"; then
     was="$(label "${name}" estate.sandbox.network) $(label "${name}" estate.sandbox.images)"
     [[ "${was}" == "${network} ${share}" ]] ||
       echo "note  ${name} was made with network ${was% *} and images ${was#* }, and keeps them: rm it and up again to change them."
+    was="$(label "${name}" estate.sandbox.nic)"
+    [[ "${was:-eth0}" == "${nic}" ]] ||
+      echo "note  ${name}'s LAN interface is ${was:-eth0}, where LAN_IF now names ${nic}: rm it and up again to rename it."
     [[ "$(podman inspect -f '{{.Image}}' "${name}")" == "$(podman image inspect -f '{{.Id}}' "${IMAGE}" 2>/dev/null)" ]] ||
       echo "note  ${name} runs an earlier box image, or a snapshot's: rm it and up again to move it to the current one."
   else
@@ -266,10 +332,10 @@ cmd_up() {
     if [[ "${share}" == 1 ]] && [[ "${host}" == apps || "${host}" == personal || "${host}" == renovate ]]; then
       die "--images is for root's Podman: ${host}'s stacks run rootless, as an account that could not use root's images, so its box pulls its own."
     fi
-    make_box "${host}" "${IMAGE}" "${network}" "${share}" || die "Could not make ${name}."
+    make_box "${host}" "${IMAGE}" "${network}" "${share}" "${nic}" || die "Could not make ${name}."
     local cfg
     cfg="$(mktemp)"
-    box_env "${host}" "${network}" "${share}" >"${cfg}"
+    box_env "${host}" "${network}" "${share}" "${nic}" >"${cfg}"
     podman cp "${cfg}" "${name}:/etc/estate-sandbox/box.env" || { rm -f -- "${cfg}"; die "Could not write ${name}'s box.env."; }
     rm -f -- "${cfg}"
     fresh=1
@@ -292,7 +358,8 @@ cmd_up() {
     write_env "${host}" "${fresh}" "${envs[@]}" || die "Could not write ${name}'s .env."
     echo "${CHECKOUT}/${host}/.env: $( ((fresh)) && echo "tests/fixtures/${host}.env" || echo "the box's own")$( ((${#envs[@]})) && printf ', with %s over it' "${envs[*]}")."
   fi
-  echo "${name} is up: $(address "${host}") on $([[ "$(label "${name}" estate.sandbox.network)" == lan ]] && echo "${LAN}" || echo "no network"), images $([[ "$(label "${name}" estate.sandbox.images)" == 1 ]] && echo "its own and this machine's" || echo "its own")."
+  was="$(label "${name}" estate.sandbox.nic)"
+  echo "${name} is up: $(address "${host}") on ${was:-eth0}, $([[ "$(label "${name}" estate.sandbox.network)" == lan ]] && echo "on ${LAN}" || echo "with no network"), images $([[ "$(label "${name}" estate.sandbox.images)" == 1 ]] && echo "its own and this machine's" || echo "its own")."
   echo "Next: tests/sandbox.sh run ${host} ./scripts/setup.sh"
 }
 
@@ -410,6 +477,7 @@ cmd_snapshot() {
     --change "LABEL estate.sandbox.snapshot=${host}/${name}" \
     --change "LABEL estate.sandbox.network=$(label "${b}" estate.sandbox.network)" \
     --change "LABEL estate.sandbox.images=$(label "${b}" estate.sandbox.images)" \
+    --change "LABEL estate.sandbox.nic=$(label "${b}" estate.sandbox.nic)" \
     "${b}" "${snap}" >/dev/null || die "Could not commit ${b}."
   # A copy that fails leaves no snapshot behind: restore would put its empty
   # or partial volume over the box's.
@@ -427,7 +495,7 @@ cmd_snapshot() {
 }
 
 cmd_restore() {
-  local host="${1:-}" name="${2:-}" b snap v
+  local host="${1:-}" name="${2:-}" b snap v nic
   need_host "${host}"
   need_name "${name}"
   b="$(box "${host}")"
@@ -442,8 +510,9 @@ cmd_restore() {
     v="${v%%:*}"
     copy_volume "${v}.${name}" "${v}" || die "Could not put ${v} back."
   done < <(volumes "${host}")
+  nic="$(image_label "${snap}" estate.sandbox.nic)"
   make_box "${host}" "${snap}" "$(image_label "${snap}" estate.sandbox.network)" \
-    "$(image_label "${snap}" estate.sandbox.images)" || die "Could not make ${b} from ${snap}."
+    "$(image_label "${snap}" estate.sandbox.images)" "${nic:-eth0}" || die "Could not make ${b} from ${snap}."
   start_box "${host}" || die "${b} did not start: podman logs ${b}"
   echo "${b} is back as snapshot ${host}/${name} left it."
 }
@@ -471,7 +540,7 @@ cmd_ls() {
   fi
   echo "Boxes"
   podman ps -a --filter label=estate.sandbox.host --format \
-    '  {{.Names}}	{{.State}}	{{index .Labels "estate.sandbox.network"}}	images {{index .Labels "estate.sandbox.images"}}'
+    '  {{.Names}}	{{.State}}	{{index .Labels "estate.sandbox.network"}}	{{index .Labels "estate.sandbox.nic"}}	images {{index .Labels "estate.sandbox.images"}}'
   echo "Snapshots"
   podman images --filter label=estate.sandbox.snapshot --format \
     '  {{index .Labels "estate.sandbox.snapshot"}}	{{.CreatedSince}}	{{.Size}}'
@@ -499,17 +568,30 @@ cmd_rm() {
 # needs no network.
 # Like CI's runner, the box has an eth0 at none of the hosts' addresses, one
 # of the documentation's (RFC 5737): a host's validate.sh asks the kernel it
-# runs on about that host only where it finds the host's own address.
+# runs on about that host only where it finds the host's own address. Each
+# file --env or --patch gives is mounted read-only beside the tree.
 cmd_check() {
-  local runs=("$@") name=estate-sb-check vol=estate-sb-check-containers cfg images image rc
+  local runs=() opts=() mounts=() n=0 name=estate-sb-check vol=estate-sb-check-containers cfg images image rc
+  while (($#)); do
+    case "$1" in
+      --env | --patch)
+        [[ -f "${2:-}" ]] || die "$1 needs a file."
+        mounts+=(-v "$(realpath "$2"):/plant/${n}:ro")
+        opts+=("$1" "/plant/${n}")
+        n=$((n + 1))
+        shift ;;
+      *) runs+=("$1") ;;
+    esac
+    shift
+  done
   podman image exists "${IMAGE}" || die "No box image yet: tests/sandbox.sh build"
   podman rm -f "${name}" >/dev/null 2>&1
   podman volume rm -f "${vol}" >/dev/null 2>&1
   podman create -q --name "${name}" --hostname check --privileged --systemd=always --network none \
     -v "${vol}:/var/lib/containers" -v "$(graphroot):/var/lib/estate-sandbox/images:ro" \
-    -v "${ROOT}:/tree:ro" "${IMAGE}" >/dev/null || die "Could not make ${name}."
+    -v "${ROOT}:/tree:ro" "${mounts[@]}" "${IMAGE}" >/dev/null || die "Could not make ${name}."
   cfg="$(mktemp)"
-  printf 'BOX_HOST=check\nBOX_NETWORK=isolated\nBOX_ADDRESS=198.51.100.10/24\nBOX_ROUTER=198.51.100.1\nBOX_IMAGES=1\n' >"${cfg}"
+  printf 'BOX_HOST=check\nBOX_NETWORK=isolated\nBOX_NIC=eth0\nBOX_ADDRESS=198.51.100.10/24\nBOX_ROUTER=198.51.100.1\nBOX_IMAGES=1\n' >"${cfg}"
   podman cp "${cfg}" "${name}:/etc/estate-sandbox/box.env"
   rm -f -- "${cfg}"
   podman start "${name}" >/dev/null && booted "${name}" >/dev/null
@@ -528,11 +610,173 @@ cmd_check() {
     install -D -m 0755 /tree/gateway/config/static/keepalived/dns-health.sh /etc/keepalived/dns-health.sh
     id keepalived_script >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script
     git config --global --add safe.directory /tree
-    cd /tree && tests/validate.sh --strict "$@"' check "${runs[@]}"
+    cd /tree && tests/validate.sh --strict "$@"' check "${opts[@]}" "${runs[@]}"
   rc=$?
   podman rm -f -t 10 "${name}" >/dev/null 2>&1
   podman volume rm -f "${vol}" >/dev/null 2>&1
   return "${rc}"
+}
+
+# What a step asks, answered as the operator would: the standby's firewall
+# asks to proceed, then every host's firewall asks for 'keep'. The gateway's
+# asks too whether a new SSH login from another host still gets in, which a
+# box cannot know, so fresh leaves that step to a run by hand.
+answers() {
+  case "$1:$2" in
+    standby:firewall) printf 'y\nkeep\n' ;;
+    *:firewall) printf 'keep\n' ;;
+  esac
+}
+
+# One step of a fresh run: a line saying how it went, and its output's last
+# lines where it failed.
+fresh_step() {
+  local host="$1" what="$2" log start rc
+  shift 2
+  log="${logs}/${host}.$(printf '%02d' "${count}").${what}.log"
+  count=$((count + 1))
+  start=${SECONDS}
+  "$@" >"${log}" 2>&1
+  rc=$?
+  if ((rc == 0)); then
+    printf 'PASS  %s: %s (%ss)\n' "${host}" "${what}" $((SECONDS - start))
+    passed=$((passed + 1))
+  else
+    printf 'FAIL  %s: %s, exit %s (%ss)\n' "${host}" "${what}" "${rc}" $((SECONDS - start))
+    tail -n 12 "${log}" | sed 's/^/      | /'
+    failed=$((failed + 1))
+  fi
+  return "${rc}"
+}
+
+# CMD in HOST's box, given the answers STEP asks for and nothing else, so a
+# question no answer meets ends it rather than waiting.
+fresh_run() {
+  local host="$1" step="$2"
+  shift 2
+  "${SELF}" run "${host}" "$@" < <(answers "${host}" "${step}")
+}
+
+cmd_fresh() {
+  local hosts=() steps=(packages preflight validate host firewall) up=(--isolated) keep=0 logs="" host s
+  local passed=0 failed=0 count before
+  while (($#)); do
+    case "$1" in
+      --steps) [[ -n "${2:-}" ]] || die "--steps needs a list."; IFS=, read -r -a steps <<<"$2"; shift ;;
+      --lan) up=("${up[@]/--isolated/}") ;;
+      --images) up+=(--images) ;;
+      --env) [[ -f "${2:-}" ]] || die "--env needs a file."; up+=(--env "$(realpath "$2")"); shift ;;
+      --keep) keep=1 ;;
+      --logs) [[ -n "${2:-}" ]] || die "--logs needs a directory."; logs="$2"; shift ;;
+      -*) die "Unknown option for fresh: $1" ;;
+      *) need_host "$1"; hosts+=("$1") ;;
+    esac
+    shift
+  done
+  ((${#hosts[@]})) || die "fresh needs a host: tests/sandbox.sh fresh media"
+  mapfile -t up < <(printf '%s\n' "${up[@]}" | sed '/^$/d')
+  for host in "${hosts[@]}"; do
+    for s in "${steps[@]}"; do
+      [[ "${s}" =~ ^[a-z][a-z0-9_]*$ ]] && grep -q "^step_${s}()" "${ROOT}/${host}/scripts/setup.sh" || die "${host}'s setup.sh has no step ${s}: ${host}/scripts/setup.sh --list"
+    done
+  done
+  podman image exists "${IMAGE}" || die "No box image yet: tests/sandbox.sh build"
+  if [[ -z "${logs}" ]]; then
+    logs="$(mktemp -d "${TMPDIR:-/tmp}/estate-sb-fresh.XXXXXX")"
+  else
+    mkdir -p "${logs}" || die "Could not make ${logs}."
+  fi
+  echo "Each step's output is in ${logs}."
+  for host in "${hosts[@]}"; do
+    echo "== ${host}"
+    count=0
+    before=${failed}
+    "${SELF}" rm "${host}" >/dev/null
+    fresh_step "${host}" up "${SELF}" up "${host}" "${up[@]}" || continue
+    fresh_step "${host}" purge fresh_run "${host}" - make purge YES=1
+    for s in "${steps[@]}"; do
+      if [[ "${host}:${s}" == gateway:firewall ]]; then
+        echo "SKIP  gateway: firewall, which asks whether a new SSH login from another host still gets in: tests/sandbox.sh run gateway ./scripts/setup.sh --only firewall, by hand"
+        continue
+      fi
+      fresh_step "${host}" "${s}" fresh_run "${host}" "${s}" ./scripts/setup.sh --only "${s}"
+    done
+    if printf '%s\n' "${steps[@]}" | grep -qx host; then
+      fresh_step "${host}" baseline fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
+      fresh_step "${host}" packages-check fresh_run "${host}" - --root ../tools/host-packages.sh . --check
+      fresh_step "${host}" purge-again fresh_run "${host}" - make purge YES=1
+      fresh_step "${host}" host-again fresh_run "${host}" host ./scripts/setup.sh --only host
+      fresh_step "${host}" baseline-again fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
+    fi
+    if ((keep)); then
+      echo "Kept $(box "${host}"), as --keep asks."
+    elif ((failed > before)); then
+      echo "Kept $(box "${host}"), where a step failed: tests/sandbox.sh shell ${host}"
+    else
+      "${SELF}" rm "${host}" >/dev/null && echo "Removed $(box "${host}")."
+    fi
+  done
+  echo "${passed} steps passed, ${failed} failed. Each one's output is in ${logs}."
+  ((failed == 0))
+}
+
+# A cable between two boxes: a veth pair made with an end in each, named for
+# the box at its other end, and a route over it to that box's address alone.
+# An isolated box reaches no other, so a test between hosts links them. The
+# cable goes when either box stops.
+cmd_link() {
+  local a="${1:-}" b="${2:-}" na nb pa pb
+  need_host "${a}"
+  need_host "${b}"
+  [[ "${a}" != "${b}" ]] || die "A box links to another box."
+  need_running "${a}"
+  need_running "${b}"
+  na="$(box "${a}")" nb="$(box "${b}")"
+  if podman exec "${na}" ip link show dev "sb-${b}" >/dev/null 2>&1; then
+    echo "${na} and ${nb} are linked already."
+    return 0
+  fi
+  command -v ip >/dev/null || die "ip, from iproute2, is not installed here."
+  pa="$(podman inspect -f '{{.State.Pid}}' "${na}")" pb="$(podman inspect -f '{{.State.Pid}}' "${nb}")"
+  ip link add "sb-${b}" netns "${pa}" type veth peer name "sb-${a}" netns "${pb}" ||
+    die "Could not make the cable between ${na} and ${nb}."
+  podman exec "${na}" sh -c "ip link set sb-${b} up && ip route replace $(address "${b}")/32 dev sb-${b} src $(address "${a}")" &&
+    podman exec "${nb}" sh -c "ip link set sb-${a} up && ip route replace $(address "${a}")/32 dev sb-${a} src $(address "${b}")" ||
+    die "Could not route over the cable between ${na} and ${nb}."
+  echo "Linked ${na} and ${nb}: $(address "${a}") reaches $(address "${b}") over sb-${b}, until either box stops."
+}
+
+# A download a box cannot make, such as a plugin's archive from GitHub to an
+# isolated box, answered from a file fetched and checked outside it. The box's
+# curl becomes tests/sandbox/curl.sh, which answers each URL it was given a
+# file for and passes every other call to curl. --off puts curl back.
+cmd_serve() {
+  local host="${1:-}" url="${2:-}" file="${3:-}" name key dir=/var/lib/estate-sandbox/served
+  local mark="# tests/sandbox.sh serve: a box's curl, a stand-in for some downloads"
+  need_host "${host}"
+  need_running "${host}"
+  name="$(box "${host}")"
+  if [[ "${url}" == --off ]]; then
+    podman exec -e "MARK=${mark}" "${name}" sh -c \
+      '[ "$(sed -n 2p /usr/local/bin/curl 2>/dev/null)" = "${MARK}" ] && rm -f /usr/local/bin/curl; rm -rf '"${dir}" ||
+      die "Could not put back ${name}'s curl."
+    echo "${name}'s curl is curl's own again."
+    return 0
+  fi
+  [[ "${url}" =~ ^https?://[^[:space:]\\]+$ ]] || die "serve needs a URL: tests/sandbox.sh serve ${host} URL FILE"
+  [[ -f "${file}" ]] || die "serve needs a file to answer ${url} with."
+  key="$(printf '%s' "${url}" | sha256sum | cut -c1-16)"
+  podman exec "${name}" sh -c "install -d -m 0755 ${dir} && touch /var/log/estate-sandbox-served.log &&
+    chmod 0666 /var/log/estate-sandbox-served.log" &&
+    podman cp "${file}" "${name}:${dir}/${key}" &&
+    podman exec -e "URL=${url}" -e "KEY=${key}" "${name}" sh -c '
+      chmod 0644 "$0/${KEY}"
+      { awk -v u="${URL}" '"'"'$2 != u'"'"' "$0/index" 2>/dev/null; printf "%s %s\n" "${KEY}" "${URL}"; } >"$0/index.new"
+      mv "$0/index.new" "$0/index"' "${dir}" &&
+    podman cp "${SANDBOX}/curl.sh" "${name}:/usr/local/bin/curl" &&
+    podman exec "${name}" chmod 0755 /usr/local/bin/curl ||
+    die "Could not serve ${url} in ${name}."
+  echo "${name}'s curl answers ${url} with ${file##*/}, sha256 $(sha256sum "${file}" | cut -c1-16), and logs each answer to /var/log/estate-sandbox-served.log."
 }
 
 main() {
@@ -544,7 +788,7 @@ main() {
   command -v podman >/dev/null || die "Podman is not installed here."
   [[ "$(id -u)" -eq 0 ]] || die "Run it as root (sudo tests/sandbox.sh ${cmd} $*): a box is a privileged container of root's Podman."
   case "${cmd}" in
-    build) cmd_build ;;
+    build) cmd_build "$@" ;;
     up) cmd_up "$@" ;;
     sync) cmd_sync "$@" ;;
     run) cmd_run "$@" ;;
@@ -557,6 +801,9 @@ main() {
     down) cmd_down "$@" ;;
     rm) cmd_rm "$@" ;;
     check) cmd_check "$@" ;;
+    fresh) cmd_fresh "$@" ;;
+    link) cmd_link "$@" ;;
+    serve) cmd_serve "$@" ;;
     *) echo "Unknown command: ${cmd}" >&2; usage >&2; exit 2 ;;
   esac
 }

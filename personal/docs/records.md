@@ -57,16 +57,19 @@ Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
 
 ### Setup from nothing, and after a purge (2026-12-07)
 
-In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
-OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated
+box, Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2,
+rootless, with the fixture's `.env` and nothing set over it.
 
 - `make purge YES=1` on a box no install had touched found nothing and
   exited 0. Before the fix the Renovate VM's records give, it refused,
   the service account not yet made.
-- `setup.sh` ran packages, preflight, validate and host from nothing. The
-  host step made the account, the trees and the 7 networks, put sudo-rs
-  in place and applied the SSH policy, and `host-baseline.sh --check`
-  passed it.
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the
+  VM's address. The host step made the account, the trees and the 7
+  networks, put sudo-rs in place and applied the SSH policy, and
+  `host-baseline.sh --check` passed it. The firewall step applied
+  `table inet personal` and kept it.
 - `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the check passed
   again.
@@ -342,6 +345,29 @@ search from a browser behind the gateway. On this VM.
 
 9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
 the password and refused without it.
+
+### PostgreSQL 19.0 (2026-12-07)
+
+19.0 beside 18.7, each from empty as the stacks run it, as uid 1000 with no
+capability and its volume on `/var/lib/postgresql`, with each app's pinned
+image against it under Podman 4.9.3.
+
+- Ghostfolio 3.103.0 applied 134 migrations, made 22 tables and answered its
+  health check under both.
+- Inbox Zero 2.30.0, upstream's image started as the estate's build starts
+  it, applied 213 migrations and made 65 tables and 224 indexes, their
+  columns alike under both. Its deep health check answered
+  `database: healthy`.
+- Nametag 0.69.0 applied 36 migrations, made 39 tables and was healthy in 10
+  seconds on 18.7 and 7 on 19.0. Each Postgres logged one error,
+  `relation "users" does not exist`, from a query Nametag makes before it
+  migrates.
+
+- A 19.0 dump, read as the drill reads it, parsed with 19.0's `pg_restore`
+  and with 18.7's: 19.0 writes archive format 1.16, as 18 does, and the
+  same opening settings.
+
+Not run: on the VM, or a dump from 18 restored into 19.
 
 ### openGym (2026-12-05)
 
