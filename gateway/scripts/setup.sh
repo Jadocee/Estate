@@ -56,6 +56,7 @@ STEPS=(
   "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
   "crowdsec|yes|CrowdSec registered with the Central API, sending no alert context or bans by hand, and never banning the allowlist's ranges (scripts/crowdsec-setup.sh)"
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
+  "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists, and the robot vacuum's rules (scripts/adguard-filters.sh)"
   "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
@@ -350,10 +351,11 @@ step_preflight() {
   done
   # The failover step installs dig, and with failover off nothing does, while
   # the schedule step installs no timer at all without it once HEARTBEAT_URL
-  # is set. A subshell, so .env never reaches the steps after this one.
+  # is set, or once the heartbeat step sets it from HEALTHCHECKS_API_KEY. A
+  # subshell, so .env never reaches the steps after this one.
   if ! command -v dig >/dev/null && [[ -f .env ]] &&
      ( load_env "${ROOT}/.env"
-       [[ -n "${HEARTBEAT_URL:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
+       [[ -n "${HEARTBEAT_URL:-}${HEALTHCHECKS_API_KEY:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
     echo "    WARNING: dig absent. The schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
   fi
   [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
@@ -463,6 +465,22 @@ step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_crowdsec() { run as_root ./scripts/crowdsec-setup.sh; }
 step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
+
+# Before the schedule step, which installs the timer that pings what this
+# stores. A refused key fails the step. healthchecks.io out of reach leaves .env
+# as it was, and the next make reload asks again.
+step_heartbeat() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would make the heartbeat check from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty\n'
+    return 0
+  fi
+  python3 -I ../tools/healthchecks.py .env gateway
+  case $? in
+    0) return 0 ;;
+    2) echo "    The next make reload asks again." >&2; return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 step_authentik() { run as_root ./scripts/authentik-blueprints.sh; }
 step_monitors()  { run as_root ./scripts/uptime-kuma.sh; }

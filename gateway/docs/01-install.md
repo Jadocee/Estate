@@ -37,6 +37,7 @@ root, and every later command as you could not read it.
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
 | `crowdsec` | yes | CrowdSec's own state, which its environment cannot declare (`crowdsec-setup.sh`): registered with the Central API, which a first start without egress leaves undone, sending a console neither alert context nor bans by hand, the LAPI allowlist `gateway` holding the whitelist's ranges and `CROWDSEC_ALLOWLIST`'s, and enrolled in the household's console where `CROWDSEC_ENROL_KEY` is set ([03-security.md](03-security.md#operating-it)) |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
+| `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, makes the heartbeat's check on healthchecks.io, or finds the one already named `gateway heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key (`../tools/healthchecks.py`, and [Being told when the Pi goes quiet](#being-told-when-the-pi-goes-quiet)). A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for the next `make reload` |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is and the WireGuard geoblock's list once `GEO_ALLOW` is, its first list loaded at once ([03-security.md](03-security.md#geoblocking-wireguard)) |
 | `filters` | no | the default AdGuard blocklists, eighteen of them |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
@@ -576,21 +577,35 @@ cut, a WAN outage or a Pi wedged as a whole. It is hosted on purpose, outside
 the house's power and WAN (docs/decisions.md, An off-box heartbeat on
 healthchecks.io).
 
-1. Create a check in a healthchecks.io project. The free plan is enough. An
-   instance of healthchecks hosted somewhere other than this house takes the
-   same URL. `make validate` refuses one under `DOMAIN` or on the Pi's own
-   networks, but cannot see where another name resolves: an instance on the
-   Proxmox host, under a name of its own, goes down with the house all the
-   same. Give it the **Simple** schedule, a **period of 5 minutes** and a
-   **grace time of 10 minutes**: the Pi pings on every fifth minute, holds one
-   failed run before it reports, and a run takes up to two minutes, so a
-   shorter grace pages for a ping that is merely late. Leave its HTTP methods
-   and filtering rules at their defaults. A check that reads the body for
-   keywords ignores the empty success ping, or counts it as a failure.
-2. Point the check's integrations at something that does not run in this
-   house: email, or one of its phone integrations. Not an ntfy instance behind
-   this Pi.
-3. Put its ping URL in `.env` and install the timer:
+1. Make a project on healthchecks.io. The free plan is enough. Point its
+   integrations at something that does not run in this house: email, or one
+   of its phone integrations, never an ntfy instance behind this Pi. The
+   check gets every integration in its project, and an integration added
+   later covers every check already there.
+2. Under the project's **Settings**, **API Keys**, create a read-write key,
+   never the read-only one, and put it in `.env`. The next `make reload`, or
+   the install's heartbeat step, makes the check `gateway heartbeat` and
+   stores its ping URL:
+
+   ```bash
+   # .env
+   HEALTHCHECKS_API_KEY=<the key>
+   ```
+
+   ```bash
+   make reload    # heartbeat: "Made the check ...", and schedule installs gateway-heartbeat.timer
+   ```
+
+   The step gives the check the **Simple** schedule, a **period of 5
+   minutes**, a **grace time of 10 minutes**, any HTTP method and no
+   filtering rules. It writes `HEARTBEAT_URL` and empties
+   `HEALTHCHECKS_API_KEY` in one write. Revoke the key in the project then:
+   nothing here uses it again (docs/decisions.md, The heartbeat's check is
+   made from a key used once). A check of that name already in the project
+   is the one the step takes, so a Pi rebuilt without its `.env` finds its
+   old check again from a new key.
+3. Or make the check by hand, with those settings, and put its ping URL in
+   `.env` instead of the key, then install the timer:
 
    ```bash
    # .env
@@ -600,12 +615,28 @@ healthchecks.io).
    ```bash
    make validate                     # refuses anything but an https ping URL outside the house
    sudo ./scripts/schedule.sh        # installs gateway-heartbeat.timer
+   ```
+
+   An instance of healthchecks hosted somewhere other than this house takes
+   the same URL. `make validate` refuses one under `DOMAIN` or on the Pi's
+   own networks, but cannot see where another name resolves: an instance on
+   the Proxmox host, under a name of its own, goes down with the house all
+   the same.
+4. Ping it once, by either route:
+
+   ```bash
    sudo systemctl start gateway-heartbeat.service
    journalctl -u gateway-heartbeat.service -n 3    # "OK: AdGuard, Unbound, Traefik, ..."
    ```
 
    The check turns green at the first ping. The standby has one of its own,
    to a separate check ([07-standby.md](07-standby.md) §8).
+
+The period and grace follow from the Pi's run. It pings on every fifth minute,
+holds one failed run before it reports, and a run takes up to two minutes, so
+a shorter grace pages for a ping that is merely late. A check that reads the
+body for keywords ignores the empty success ping, or counts it as a failure,
+so its filtering rules stay off.
 
 A ping means healthy, not merely powered. `scripts/heartbeat.sh` sends it only
 while AdGuard answers the `*.${DOMAIN}` rewrite on `${PI_LAN_IP}:53`, Unbound

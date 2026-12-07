@@ -20,7 +20,7 @@ re-adoption.
 | Access point | Bridge mode, with DHCP, DNS relay, UPnP and its VPN off. Rotate the passphrase if it is ever shared. | gateway/docs/05-router.md §10 |
 | Proxmox host | Set the firewall, the resolvers and a VLAN-aware `vmbr0`. | gateway/docs/08-proxmox.md §5 and §8 |
 | Cloudflare | Keep `WG_HOST` DNS-only, never proxied, and give `DOMAIN` no address records. Make a scoped DNS-01 token, and a separate token for DDNS. | gateway/docs/01-install.md, Bring-up |
-| healthchecks.io | Make one check for the Pi and one for the Zero, alerting outside the house. | gateway/docs/01-install.md, "Being told when the Pi goes quiet" |
+| healthchecks.io | Make a project whose integrations alert outside the house. Put a read-write API key of it in each host's `HEALTHCHECKS_API_KEY`, where setup makes that host's check, then revoke the key. Or make both checks by hand. | gateway/docs/01-install.md, "Being told when the Pi goes quiet" |
 | Off-box storage | Make a key that can write but not delete, turn versioning on, and add a lifecycle rule for incomplete uploads. | gateway/docs/01-install.md, "Copying it off the device" |
 
 ## Values in each host's `.env`

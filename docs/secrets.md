@@ -35,6 +35,7 @@ comments around a value in any key.
 | `CF_DDNS_API_TOKEN` | the DDNS updater | environment: `validate.sh` holds it to `CLOUDFLARE_API_TOKEN`, the one form verified against the pinned release | A token on `WG_HOST`'s zone alone, which can edit that zone and nothing else. New token in Cloudflare, `.env`, `make reload`, revoke the old |
 | `CROWDSEC_BOUNCER_KEY`, `CROWDSEC_FIREWALL_BOUNCER_KEY` | CrowdSec (`BOUNCER_KEY_*`), Traefik's plugin, the firewall bouncer | environment | `.env`, `make reload`. CrowdSec registers each bouncer under its key as it starts. A key changed on a running install: `sudo podman exec gw-crowdsec cscli bouncers delete traefik` (or `firewall`), then `make reload` |
 | `CROWDSEC_ENROL_KEY` | `crowdsec-setup.sh`, which sends it in the enrolment's body | `.env` alone: no container's environment and no command line | Read only to enrol. A new key from the console replaces it, and the enrolment made stays as it is |
+| `HEALTHCHECKS_API_KEY` | `tools/healthchecks.py`, in setup's heartbeat step, which sends it in a header | `.env` alone, until the step stores `HEARTBEAT_URL` and empties it | Read once. Revoke it in the healthchecks.io project once the step has run: the check stays, and `HEARTBEAT_URL` is what pings it |
 | `PERSONAL_SSO_SEED`, `MEDIA_SSO_SEED` | No container. `tools/sso-secret.py` derives each client secret from its VM's seed, here in the `sso` step and on the VM, which holds the seed as `SSO_SEED` | `.env` alone, here and on its VM | Every secret derived from it changes with it. Empty the seed and its secrets here and `make reload`, then the new seed as the VM's `SSO_SEED`, its own copies emptied, and its `make reload` ([gateway/docs/01-install.md](../gateway/docs/01-install.md)) |
 | `*_OIDC_CLIENT_SECRET` | Authentik's worker, for its blueprints' `!Env`. Each VM's application, as its `*_SSO_CLIENT_SECRET` | environment: Authentik's blueprints read no file | Derived from its VM's seed on both sides, so it moves with the seed. To move one alone, set the same value in both `.env` files, which keep a value set: the Pi's `make reload` re-applies the blueprints, then the VM's `make reload` |
 | `AUTHENTIK_BOOTSTRAP_PASSWORD` | Authentik's worker, on a database not yet set up | environment | Read once. After setup `make authentik-password` gives `akadmin` a new password, shown once, and puts a random value here, so neither `.env` nor the worker's environment holds a password that works |
@@ -44,8 +45,9 @@ comments around a value in any key.
 ## The standby (standby/)
 
 Its AdGuard account's password is rendered into AdGuard's configuration, and
-`HEARTBEAT_URL` and `ALERT_URL` are read by host scripts alone: no container's
-environment holds a secret. Rotating the AdGuard password is the standby's
+`HEARTBEAT_URL`, `ALERT_URL` and `HEALTHCHECKS_API_KEY` are read by host
+scripts alone: no container's environment holds a secret. The key is read
+once, as on the Pi. Rotating the AdGuard password is the standby's
 `make reload`, then the same value in the gateway's `STANDBY_ADGUARD_PASSWORD`
 and its `make standby-sync`.
 

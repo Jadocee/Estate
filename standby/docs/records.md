@@ -44,6 +44,18 @@ password. The gateway's docs/records.md, under Debian's floors, holds the run.
 
 Not run: on the Zero, or on arm64.
 
+### The heartbeat step (2026-12-07)
+
+`./scripts/setup.sh --only heartbeat` ran `../tools/healthchecks.py` against a
+local healthchecks v5.0.3. It made `standby heartbeat` beside the gateway's
+check and found it again by its name, storing the same URL. It warned and
+finished when healthchecks did not answer, and failed with its resume line on
+a read-only key. `make validate` failed a read-only key and one of the wrong
+shape. The gateway's docs/records.md, The heartbeat's check made from a key,
+holds the run.
+
+Not run: on the Zero, or against healthchecks.io itself.
+
 ### Unbound's sizing (2026-10-22)
 
 At 1.26.2, beside 1.26.1, the image's own `unbound-checkconf` passed, and `-o`

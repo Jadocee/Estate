@@ -226,6 +226,48 @@ written from the database at each start.
 - Not run: wg-easy's interface, for want of the WireGuard module. `make smoke`'s
   probe on the Pi has not run either.
 
+### The heartbeat's check made from a key (2026-12-07)
+
+`tools/healthchecks.py`, which both hosts' heartbeat step runs, against
+healthchecks v5.0.3's upstream image with `PING_ENDPOINT` at
+`https://hc-ping.com/`, under Podman 4.9.3 on Ubuntu 24.04.5 and Python 3.13.
+Two projects, one with two email integrations and one with none, each held a
+read-write and a read-only key made as healthchecks makes them:
+
+- Neither value set, `HEARTBEAT_URL` set, and both set: nothing was sent and
+  `.env` was unchanged. The last named the key unused.
+- A read-only key and a key of the wrong shape were refused before anything was
+  sent. A key of the right shape that no project holds was refused with 401, and
+  `.env` stayed as it was.
+- On the project without integrations it made `gateway heartbeat` with a period
+  of 300 s, a grace of 600 s, any method, its filters off and no integration,
+  and said so. It wrote the ping URL and emptied the key in one write, keeping
+  the file's mode. On the other project it made the check with both
+  integrations, and the standby's `standby heartbeat` beside it.
+- With the check's period, grace, methods, filters, manual resume and
+  integrations changed by hand, a run with the key found it by name, set each
+  back and stored the same UUID. A POST to the instance's `/ping/` with the
+  stored UUID counted on that check.
+- At the plan's check limit healthchecks answered 403 and nothing was made. With
+  nothing listening, the step warned and the run went on.
+- From a stub server, 500, 429 and a reply broken off midway warned. 400 and a
+  redirect failed, the redirect unfollowed, so the key reached no other host. An
+  http ping URL, one ending in `/fail`, a period not kept, a reply that was not
+  JSON and a JSON list each failed with nothing stored.
+- With `.env`'s directory mounted read-only, the check was made and the run
+  failed saying so. The next run found the check and stored its URL.
+- `HEALTHCHECKS_API` over http to a host other than this one was refused before
+  anything was sent.
+- Through each `setup.sh`, `--only heartbeat` made or found the check, warned
+  and finished when healthchecks did not answer, and failed with its resume line
+  on a wrong or read-only key. `--dry-run` and the gateway's `--reload` ran it
+  as they run the other steps.
+- Each `validate.sh` failed a read-only key and one of the wrong shape, noted a
+  key beside `HEARTBEAT_URL` as unused and noted a key with `HEARTBEAT_URL`
+  empty as the step's to use.
+- Not run: against healthchecks.io itself, which needs an account's key, on the
+  Pi or the Zero, or a timer pinging the stored URL.
+
 ### wg-easy's TOTP and password by command (2026-12-07)
 
 `make wg-easy-totp`'s script, against wg-easy 15.5.0 at its pin, seeded from

@@ -793,9 +793,10 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 - **Cloudflare** holds `WG_HOST`'s record, DNS-only and never proxied, with no
   address record under `DOMAIN`, and the two scoped tokens, one for DNS-01 and
   one for the DDNS updater (docs/01-install.md, Post-install).
-- **healthchecks.io** holds one check for the Pi and one for the Zero, each
-  alerting outside the house (docs/01-install.md, Being told when the Pi goes
-  quiet).
+- **healthchecks.io** holds one check for the Pi and one for the Zero,
+  `gateway heartbeat` and `standby heartbeat`, each alerting outside the house.
+  Setup makes each from a read-write key used once (docs/01-install.md, Being
+  told when the Pi goes quiet).
 - **The off-box storage**, when configured, holds the bucket and the key the
   push uses, scoped as docs/01-install.md sets out (Copying it off the device).
 

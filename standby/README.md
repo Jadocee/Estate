@@ -168,7 +168,9 @@ Leave the advertised DNS server alone until the end.
    `HEARTBEAT_URL` is optional too: a healthchecks.io check of this host's
    own, never the gateway's, with a 5-minute period and a 10-minute grace,
    which pages when this host goes quiet (the gateway's docs/07-standby.md
-   §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`. Put
+   §8). `make validate` refuses one under `DOMAIN` or on `LAN_SUBNET`. Or
+   put a read-write key of the project in `HEALTHCHECKS_API_KEY`, and the
+   `heartbeat` step makes the check and stores its URL itself. Put
    your SSH public key in `ADMIN_SSH_KEYS`, Ed25519, ECDSA or RSA of 3072
    bits or more: the `host` step adds it to your `authorized_keys`, then
    holds SSH to the estate's policy, keys alone among it (the gateway's
@@ -200,6 +202,7 @@ Leave the advertised DNS server alone until the end.
 | `stack` | yes | `../tools/stack.sh . up`: the images pulled, the units rendered and `standby.target` started, once `nft` confirms `table inet standby` is loaded. It refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host and seeds the gateway's values until the first sync. It applies the lean blocklists, query log and statistics, then makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
 | `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes. It fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
+| `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, `../tools/healthchecks.py` makes this host's check on healthchecks.io, or finds the one already named `standby heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key. A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for `./scripts/setup.sh --from heartbeat` |
 | `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is. Each time is `TZ`'s, named in its timer whatever zone the Zero keeps ([the estate's decisions](../docs/decisions.md), Every timer keeps `TZ`'s time) |
 | `smoke` | no | `scripts/smoke.sh`, advisory at this point |
 
@@ -352,7 +355,8 @@ above, then `make standby-sync` on the Pi, which recognises a freshly built
 standby and pushes to it. [docs/decisions.md](docs/decisions.md), "Nothing
 here is backed up", gives the two cases where the first push needs
 `FORCE=1`. Keep `ALERT_URL` and `HEARTBEAT_URL` somewhere else, or replace
-them: a rebuild without `HEARTBEAT_URL` leaves its check paging.
+them: a rebuild without `HEARTBEAT_URL` leaves its check paging. A new
+`HEALTHCHECKS_API_KEY` finds the old check by its name and stores its URL.
 
 The certificate is valid for two years. `make smoke` fails here, and on the Pi,
 from 30 days before it expires. `make adguard` then makes a new one, and

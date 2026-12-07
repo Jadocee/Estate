@@ -91,7 +91,8 @@ A dead standby is rebuilt with `setup.sh`, then the gateway's
   which the gateway's backup carries. A rebuild makes a new certificate, so
   `tls/adguard.crt` goes to the Pi again first. Only `ALERT_URL` and
   `HEARTBEAT_URL` need writing down elsewhere. A rebuild without
-  `HEARTBEAT_URL` leaves its check paging.
+  `HEARTBEAT_URL` leaves its check paging, until a new `HEALTHCHECKS_API_KEY`
+  finds the check again by its name.
 
 **Do not:**
 
@@ -638,6 +639,10 @@ check outside the house turns that silence into a page.
   reports the second miss.
 - It runs at a minute past every fifth, clear of the watch and of the
   gateway's sync at :07, :22, :37 and :52.
+- Setup's `heartbeat` step makes the check from `HEALTHCHECKS_API_KEY`, named
+  `standby heartbeat`, or finds it by that name, and stores its URL. The
+  gateway's decision, The heartbeat's check is made from a key used once,
+  covers both hosts.
 
 **Do not:**
 

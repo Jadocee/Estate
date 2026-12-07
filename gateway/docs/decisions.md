@@ -5228,8 +5228,9 @@ URL on curl's stdin and each attempt bounded at 10 s. It leaves from the host
 through the router: `gateway.nft`'s `output` chain accepts it, and the host's
 last resolver is public, so a Pi whose AdGuard is down still reports it. The
 body is the reasons, naming variables, never values. Healthchecks keeps the WAN
-address and curl's version with each ping. A check is created with a period of 5
-minutes and a grace of 10 (docs/01-install.md).
+address and curl's version with each ping. The check has a period of 5 minutes
+and a grace of 10, made by setup's heartbeat step or by hand (docs/01-install.md,
+and The heartbeat's check is made from a key used once).
 
 **What a naive change would break.** One check pinged by both hosts stays up
 while either lives, and hides the other's silence. A ping sent before the
@@ -5241,6 +5242,51 @@ An instance on the Pi, or behind it, goes down with what it watches:
 `make validate` fails a `HEARTBEAT_URL` whose host is under `DOMAIN` or is an
 address on `LAN_SUBNET`, `DMZ_SUBNET` or `DOCKER_SUBNET`, but cannot place a
 name in another zone that resolves into the house.
+
+### The heartbeat's check is made from a key used once (2026-12-07)
+
+With `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, each host's heartbeat
+step, which the Pi's `make reload` runs too, makes the check through
+healthchecks.io's API (`tools/healthchecks.py`), named `gateway heartbeat` or
+`standby heartbeat`. It stores the check's ping URL as `HEARTBEAT_URL` and
+empties the key in one write, before the schedule step installs the timer that
+pings it.
+
+**Why.** The check made by hand was the step of the heartbeat that could go
+wrong silently: a grace under ten minutes pages for every late ping, a filter on
+the body turns the empty success ping into nothing or a failure, and a check
+without integrations pages nobody. The API sets each of them as the decision
+above needs. The key can pause or delete every check in its project, so it is no
+standing credential: read once, emptied as the URL is stored and revoked in the
+project afterwards. `.env` goes into the backup, and a key left there would go
+with it.
+
+- The check is made or found by its name (`unique: ["name"]`, `hc/api/views.py`
+  at v5.0.3), so a run that stopped after the check was made, or a host rebuilt
+  without its `.env`, finds the same check and UUID again. A check found is
+  given the schedule, methods, filters and integrations a new one gets.
+- `channels: "*"` assigns every integration in the project. A project with none
+  is a warning, not a refusal: an integration added later in healthchecks'
+  interface assigns itself to every check (`assign_all_checks()`).
+- The key travels in the `X-Api-Key` header alone, never in an argument, the
+  body or the output. Redirects are not followed, so the header reaches no other
+  host. A read-only key (`hcr_`) cannot make a check and is refused before
+  anything is sent. `make validate` refuses such a key too, and one that is not
+  32 characters long.
+- A refusal fails the step with `.env` as it was: a wrong key, the plan's check
+  limit, a reply without a ping URL `heartbeat.sh` can use or a schedule not
+  kept. healthchecks.io out of reach, or answering 429 or 5xx, warns and lets
+  the run go on. On the Pi the next `make reload` asks again, and on the standby
+  `./scripts/setup.sh --from heartbeat` does.
+- The ping URL is checked as `validate.sh` checks `HEARTBEAT_URL` before it is
+  written: https, a path `heartbeat.sh` can extend and no endpoint's suffix.
+
+**What a naive change would break.** A key kept in `.env` for later runs is a
+credential that can pause the check watching the Pi, in every backup. A check
+made without `unique` is a second check at every rerun, and the first, pinged by
+nobody once `HEARTBEAT_URL` names the second, goes down and pages. Following a
+redirect sends the key wherever it points. The step run after the schedule step
+installs no timer until the next run.
 
 ### Every scheduled oneshot sets `TimeoutStartSec=` (2026-10-03)
 

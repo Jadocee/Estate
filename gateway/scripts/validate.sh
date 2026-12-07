@@ -8081,7 +8081,26 @@ else:
 HOMEPY
 )"
 fi
-if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+# HEALTHCHECKS_API_KEY is read once, by setup's heartbeat step while
+# HEARTBEAT_URL is empty (../tools/healthchecks.py). healthchecks reads a key of
+# 32 characters alone, and its write API refuses a read-only one, hcr_
+# (hc/api/decorators.py at v5.0.3).
+hc_key_ok=0
+if [[ -n "${HEALTHCHECKS_API_KEY:-}" ]]; then
+  if [[ "${HEALTHCHECKS_API_KEY}" == hcr_* ]]; then
+    bad "HEALTHCHECKS_API_KEY is a read-only key, which cannot make the heartbeat's check: give a read-write one"
+  elif [[ ! "${HEALTHCHECKS_API_KEY}" =~ ^[A-Za-z0-9_-]{32}$ ]]; then
+    bad "HEALTHCHECKS_API_KEY is not a healthchecks API key, which is 32 letters, digits, dashes and underscores"
+  else
+    hc_key_ok=1
+    [[ -z "${HEARTBEAT_URL:-}" ]] ||
+      note "HEALTHCHECKS_API_KEY goes unused while HEARTBEAT_URL is set: empty it, and revoke it in the project"
+  fi
+fi
+if [[ -z "${HEARTBEAT_URL:-}" && -n "${HEALTHCHECKS_API_KEY:-}" ]]; then
+  (( hc_key_ok == 0 )) ||
+    note "HEARTBEAT_URL unset: setup's heartbeat step makes the check from HEALTHCHECKS_API_KEY, and stores it"
+elif [[ -z "${HEARTBEAT_URL:-}" ]]; then
   note "HEARTBEAT_URL unset: a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (docs/01-install.md)"
 elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
   bad "HEARTBEAT_URL is not https: the check's UUID would cross the internet in clear, and"
