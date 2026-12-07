@@ -75,7 +75,7 @@ http:
           # forwardedHeadersTrustedIPs is deliberately absent. No entry point
           # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
           # caller before any middleware runs (forwarded_header.go:123-126 at
-          # v3.8.0) and the plugin judges the TCP peer, as lan-only does. From
+          # v3.8.1) and the plugin judges the TCP peer, as lan-only does. From
           # plugin v1.8.2 the option names the peers whose header the plugin
           # reads, and absent it reads every peer's, taking the rightmost entry
           # (trustsPeer, GetRemoteIP and getIP, pkg/ip/ip.go:128-175 at v1.8.3):

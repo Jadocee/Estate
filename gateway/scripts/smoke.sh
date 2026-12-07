@@ -2270,8 +2270,8 @@ esac
 # src/secure/signed.rs L37-45, axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
-# request let through, and Traefik passes it on (v3.8.0
-# pkg/middlewares/auth/forward.go L300). A 404 is a host the outpost has no
+# request let through, and Traefik passes it on (v3.8.1
+# pkg/middlewares/auth/forward.go L305). A 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes
 # nothing.
