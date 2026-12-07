@@ -54,7 +54,7 @@ linux/amd64 ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d11
 linux/amd64 ghcr.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843 media/slskd
 linux/amd64 ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 media/dozzle-socket-proxy
 linux/amd64 ghcr.io/unpackerr/unpackerr:1.1.0@sha256:36c5d4a0ecb691ad2ac61f2c40741c7b906fa0a26f83786ef79819c076d5472c media/unpackerr
-linux/arm64 docker.io/adguard/adguardhome:v1.0.1@sha256:53ab56791bd418ba6675f8a57ff48e4c24333cfe01dd522af9373d33527ce54d gateway/adguardhome, standby/adguardhome
+linux/arm64 docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152 gateway/adguardhome, standby/adguardhome
 linux/arm64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d gateway/dozzle
 linux/arm64 docker.io/crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4 gateway/crowdsec
 linux/arm64 docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb gateway/cloudflare-ddns

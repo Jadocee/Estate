@@ -845,13 +845,20 @@ state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
 
 ## The services
 
-### AdGuard Home v1.0.1 (2026-12-02)
+### AdGuard Home v1.0.2 (2026-12-07)
 
-Read against v1.0.0 for every endpoint the scripts on both hosts call: the query
-log reads `limit` and `offset` as numbers, and naming either lifts its scan's
-limit. Answers under `/control/` carry `no-store`. A `clients` block needs
-`runtime_sources`. In a test host, the Pi's AdGuard and the standby's ran side
-by side, each set up by its own scripts.
+A security release, taken the day it came out. It fixes panics in the library
+AdGuard Home builds on (GHSA-8xv2-p3c9-j63f), the statistics of parallel
+requests answered `SERVFAIL` and the TLS handshake timeout HTTPS upstreams left
+unset. Of the eight files changed since v1.0.1, none is an endpoint, a client or
+a file the scripts on either host cite, and the schema stays 35. So what v1.0.1
+showed below holds. The standby's docs/records.md holds its run at v1.0.2.
+
+At v1.0.1 (2026-12-02), read against v1.0.0 for every endpoint the scripts on
+both hosts call: the query log reads `limit` and `offset` as numbers, and naming
+either lifts its scan's limit. Answers under `/control/` carry `no-store`. A
+`clients` block needs `runtime_sources`. In a test host, the Pi's AdGuard and
+the standby's ran side by side, each set up by its own scripts.
 
 - From nothing at v1.0.0, `adguard-setup.sh` completed the wizard and set the
   account, upstream, rate limit and rewrite. It wrote the theme as well.

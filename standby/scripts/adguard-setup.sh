@@ -84,7 +84,7 @@ FILTER_1 = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
 # 90-day file on the SD card. Statistics keep AdGuard's own 24 hours.
 OWNED = {"querylog": {"enabled": True, "anonymize_client_ip": False, "interval": 6 * 3600 * 1000},
          "stats": {"enabled": True, "interval": 24 * 3600 * 1000}}
-# HTTPS for the gateway's sync, on a port of its own: AdGuard v1.0.1 refuses
+# HTTPS for the gateway's sync, on a port of its own: AdGuard v1.0.2 refuses
 # port_https equal to its web port (internal/home/web.go validatePorts). No
 # DNS-over-TLS, -QUIC or DNSCrypt, no server_name, and no forced redirect, which
 # would answer only after the credentials had crossed in plain HTTP. Port 3000
@@ -454,7 +454,7 @@ elif drift:
 else:
     body = None
 if body:
-    # AdGuard v1.0.1 starts HTTPS on config.TLS.PortHTTPS (web.go L485-L498),
+    # AdGuard v1.0.2 starts HTTPS on config.TLS.PortHTTPS (web.go L485-L498),
     # which the configure handler writes only in a deferred call, after it has
     # set the restart going (web.go L835-L839, L898-L906, config.go L690-L692).
     # Turning HTTPS on, or moving it, can so bind the port it had before, 443 on

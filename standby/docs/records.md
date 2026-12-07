@@ -24,15 +24,22 @@ passing.
 
 Not run: on the Zero, arm64 or Raspberry Pi OS. What §7, item 7, lists.
 
-### AdGuard Home at its pin, v1.0.1 (2026-12-02)
+### AdGuard Home at its pin, v1.0.2 (2026-12-07)
 
-The standby moved first. The gateway's sync failed on the version difference
-alone until the Pi moved, then matched. The setup found everything in place,
-with its certificate served on 3443 as before. A standby rebuilt at v1.0.1
-matched without `FORCE`. The code `adguard-setup.sh` cites was read again at
-v1.0.1, and the schema stays 35.
+In a box set up from nothing, after the stack step, `adguard-setup.sh` closed
+the wizard with the account and set the upstream, rate limit, cache, rewrite,
+query log and statistics as on the gateway. It made the certificate, and AdGuard
+served it on 3443. Only the three blocklists failed, for want of the internet.
+`make smoke` then passed every AdGuard check but the blocklists', and failed on
+what a box lacks: the internet, NTP, the memory controller and keepalived, whose
+step was not run. None of the eight files v1.0.2 changed is code
+`adguard-setup.sh` cites, and the schema stays 35.
 
-Not run: on the Zero, or on arm64.
+At v1.0.1 (2026-12-02), the standby moved first. The gateway's sync failed on
+the version difference alone until the Pi moved, then matched. A standby rebuilt
+at v1.0.1 matched without `FORCE`.
+
+Not run: on the Zero, or on arm64. A sync between two v1.0.2s.
 
 ### openssl 3.5.10 (2026-12-04)
 
