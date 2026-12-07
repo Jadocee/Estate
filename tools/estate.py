@@ -51,8 +51,9 @@
                                       Fail one the archive cannot meet. --json
                                       is the dashboard's, and --cache keeps
                                       each index to ask again only whether it
-                                      changed. It asks the network, so check
-                                      does not run it
+                                      changed. A Debian release after trixie
+                                      is named too. It asks the network, so
+                                      check does not run it
     tools/estate.py check             every check above but sync-local-tags
                                       and floors, as CI runs them
 
@@ -117,6 +118,11 @@ BACKPORTS_SUITES = (
     ("trixie-backports", "https://deb.debian.org/debian/dists/trixie-backports/main/binary-%s/Packages.xz"),
 )
 FLOOR_SOURCES = {"debian": DEBIAN_SUITES, "backports": BACKPORTS_SUITES}
+# The release the hosts run, and where Debian names its stable release. When
+# the two differ, the floors say so: docs/decisions.md sets when the estate
+# follows.
+DEBIAN_RELEASE = DEBIAN_SUITES[0][0]
+DEBIAN_STABLE = "https://deb.debian.org/debian/dists/stable/Release"
 DEBIAN_ARCHES = ("amd64", "arm64")
 ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
@@ -1238,6 +1244,23 @@ def archive_newest(wanted, cache, suites=DEBIAN_SUITES):
     return out
 
 
+def debian_stable():
+    """Debian's stable release, its codename and version, from the head of
+    the archive's Release file."""
+    head = fetch_text(DEBIAN_STABLE, 4096)
+    fields = dict(line.split(": ", 1) for line in head.split("\n")[:24] if ": " in line)
+    codename, version = (fields.get(k, "").strip() for k in ("Codename", "Version"))
+    if not re.fullmatch(r"[a-z]+", codename) or not re.fullmatch(r"\d+(\.\d+)*", version):
+        raise ValueError("%s names no Codename and Version" % DEBIAN_STABLE)
+    return {"codename": codename, "version": version}
+
+
+def fetch_text(url, limit=1024 * 1024):
+    req = urllib.request.Request(url, headers={"User-Agent": "selfhost-estate-floors/1"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read(limit).decode("utf-8", "replace")
+
+
 def cmd_floors(write, as_json, cache):
     rel = "tools/host-packages.txt"
     floors = [e for e in host_packages() if e["src"] in FLOOR_SOURCES]
@@ -1250,6 +1273,7 @@ def cmd_floors(write, as_json, cache):
         for src, suites in FLOOR_SOURCES.items():
             newest.update({(src, k): v for k, v in
                            archive_newest({e["pkg"] for e in floors if e["src"] == src}, cache, suites).items()})
+        stable = debian_stable()
     except (OSError, ValueError, lzma.LZMAError) as exc:
         if as_json:
             print(json.dumps({"version": 1, "checked": now, "error": "the archive was not read: %s" % exc}))
@@ -1278,8 +1302,11 @@ def cmd_floors(write, as_json, cache):
         print(json.dumps({"version": 1, "checked": now, "error": None, "floors": len({e["pkg"] for e in floors}),
                           "behind": [{"package": n, "floor": next(b["ver"] for b in behind if b["pkg"] == n),
                                       "archive": newest[n]} for n in names],
-                          "above": above}, sort_keys=True))
+                          "above": above, "release": DEBIAN_RELEASE, "stable": stable}, sort_keys=True))
         return
+    if stable["codename"] != DEBIAN_RELEASE:
+        report("warning", rel, 1, "Debian %s, %s, is Debian's stable release and the hosts run %s: "
+               "docs/decisions.md sets when the estate moves" % (stable["version"], stable["codename"], DEBIAN_RELEASE))
     if write and behind:
         lines = PACKAGES.read_text(encoding="utf-8").split("\n")
         for b in behind:

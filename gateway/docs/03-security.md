@@ -1884,7 +1884,9 @@ installs them. Its indexes are kept in `/var/cache/gateway-floors`, that user's,
 and asked again only whether they changed, so the main suite's 10 MB an
 architecture is fetched again at a point release alone. Renovate cannot do this:
 its deb datasource asks for `Packages.gz`, which the security suite does not
-publish (`renovate.json5`).
+publish (`renovate.json5`). Once Debian's stable release is no longer trixie,
+the tile's first row names it, as **Debian 14, now stable**, and
+`../docs/decisions.md` says when the estate moves.
 
 - **Three days, by the registry's date.** A release counts from the date its
   registry gives it: Docker Hub's last push of the tag, the image's own creation

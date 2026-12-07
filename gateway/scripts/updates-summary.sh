@@ -40,7 +40,8 @@
 # that user's, and asked again only whether they changed, so the main suite's
 # 10 MB each is fetched again at a point release alone. A floor listed there
 # is one tools/estate.py floors --write raises, and make reload on each host
-# then installs.
+# then installs. Once Debian's stable release is no longer the hosts', the
+# tile's first row names it.
 #
 # Renovate's tiles, while .env names its VM: its weekly run and what it
 # proposes, from the VM's scripts/status.sh, read over SSH as renovate-status
@@ -184,10 +185,14 @@ def floors(work):
             if isinstance(a, dict)]
     rows += [newer(str(b.get("package") or "?"), str(b.get("floor") or ""), str(b.get("archive") or "?"))
              for b in doc.get("behind") or [] if isinstance(b, dict)]
+    count = doc.get("floors") if isinstance(doc.get("floors"), int) else 0
+    rows = rows or [row("At Debian's newest", "%d floors" % count)]
+    stable, release = doc.get("stable"), str(doc.get("release") or "")
+    if isinstance(stable, dict) and release and stable.get("codename") not in (None, release):
+        rows.insert(0, row("Debian %s" % str(stable.get("version") or "?").split(".")[0], "now stable"))
     if len(rows) > ROWS:
         rows = rows[:ROWS - 1] + [row("and %d more" % (len(rows) - ROWS + 1), "estate.py floors")]
-    count = doc.get("floors") if isinstance(doc.get("floors"), int) else 0
-    return rows or [row("At Debian's newest", "%d floors" % count)], True
+    return rows, True
 
 
 def when(raw):

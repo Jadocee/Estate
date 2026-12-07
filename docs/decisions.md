@@ -110,7 +110,9 @@ then do nothing, unnoticed.
   Pi's own archive beside it.
 - `tools/host-baseline.sh --check` fails a host on any other system.
 - The estate moves to Debian 14 all at once, after 14's first point release
-  and before trixie's full support ends on 2028-08-09.
+  and before trixie's full support ends on 2028-08-09. Once Debian names 14
+  stable, `tools/estate.py floors` and the dashboard's Host packages tile say
+  so.
 
 **Why.** One system keeps one of everything: one archive for the floors, one
 baseline and one Podman. trixie has full support until 2028-08-09 and LTS
