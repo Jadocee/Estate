@@ -16,8 +16,8 @@
 #     backports as well, from which apt takes only what
 #     tools/host-packages.sh pins there, OpenSSH. On Raspberry Pi OS, the
 #     Raspberry Pi archive too, which alone carries the Pi's kernel and
-#     firmware. Docker's packages are in none of them: an upgrade of the
-#     engine restarts every container, so it waits for a person.
+#     firmware. Podman and its dependencies are Debian's own packages, so
+#     their updates arrive the same way.
 #   - a reboot, when an upgrade asks for one, at HOST_REBOOT_TIME in <dir>/.env
 #     (HH:MM, local time). Empty, the host waits for a person, and --check
 #     says so, and fails once a week has passed. A .env with no such line at
@@ -327,7 +327,7 @@ if [[ "${mode}" == --check ]]; then
 
   # Debian 13 on every host: Debian itself on the VMs, and Raspberry Pi OS,
   # which is Debian 13 with the Pi's own archive beside it, on the Pis (the
-  # estate's AGENTS.md, section 6). The floors, the baseline and Docker's
+  # estate's AGENTS.md, section 6). The floors, the baseline and Podman's
   # packages are all trixie's.
   os="$(. /etc/os-release 2>/dev/null && printf '%s|%s|%s' "${ID:-}" "${VERSION_CODENAME:-}" "${PRETTY_NAME:-}")"
   IFS='|' read -r os_id os_codename os_name <<<"${os}"
@@ -338,7 +338,7 @@ if [[ "${mode}" == --check ]]; then
       ok "Debian 13 (trixie), as the estate's VMs run"
     fi
   else
-    bad "this host runs ${os_name:-a system /etc/os-release does not name}, where every host in the estate runs Debian 13 (trixie), whose packages, floors and Docker repository the scripts hold it to"
+    bad "this host runs ${os_name:-a system /etc/os-release does not name}, where every host in the estate runs Debian 13 (trixie), whose packages and floors the scripts hold it to"
   fi
 
   # sshd -T's keywords in lower case, as it printed them before OpenSSH 10.6,
