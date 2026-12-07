@@ -420,10 +420,10 @@ on.
 **Why.** v15's Hooks tab stores arbitrary shell that `wg-quick` evaluates as
 root, in a container with `NET_ADMIN`, `network_mode: host` and an `nft` binary.
 Anyone holding that session can delete `table ip crowdsec` or empty
-`inet gateway`, which invariant 9 exists to prevent. TOTP is turned on in the UI
-after `wg-easy-config.sh` first runs (docs/01-install.md, Post-install step 3),
-since Basic authentication, which that script uses, is refused for a TOTP
-account.
+`inet gateway`, which invariant 9 exists to prevent. `make wg-easy-totp` turns
+TOTP on after `wg-easy-config.sh` has run once more (docs/01-install.md,
+Post-install step 3), since Basic authentication, which that script uses, is
+refused for a TOTP account.
 
 `make smoke` fails while an enabled admin account with a password has
 `users_table.totp_verified` 0, read through `wg-easy-config.sh --check`, and
@@ -441,17 +441,26 @@ one cookie carries guesses in parallel, and three codes pass at any moment.
 Against a build of 15.4.0, 3000 wrong codes took under nine seconds, which puts
 an even chance at about 11 minutes. The Pi's rate is not measured.
 
-So the install changes the password in the UI once TOTP is on
-(docs/01-install.md, Post-install step 3). That leaves the copy in the
-container's environment, inert but readable through container inspect.
-`WG_ADMIN_PASSWORD` goes stale, which is harmless while a reload never logs in
-under TOTP. `.env` keeps the old value, since a changed one would recreate the
-container with the live password in its environment at the next reload.
-`make smoke` holds both: `wg-easy-config.sh --check-password` puts the copy in
-the environment to the password login, and `WG_ADMIN_PASSWORD` as well where it
-differs. It fails on either if it is the live password. It fails on any other
-answer or none, and drops the session it is handed, so asking leaves nothing in
-wg-easy.
+So the same command gives the account a new random password, shown once on the
+terminal that ran it. It works through wg-easy's own API. Setup makes the key,
+shown once as a QR code from `qrencode` and as text, and a code from the app is
+checked against that key here before anything changes. The password changes
+next, since the Basic authentication that call needs is refused once a code
+confirms the key. Then wg-easy confirms the code, and a fresh one is asked for
+while it refuses. Passwords and codes reach `curl` and Python through the
+environment or a file descriptor, never an argument, and are printed only to a
+terminal. Until a code is confirmed TOTP stays off, so a run that stops partway
+is run again, with the password it showed if it got that far.
+
+The new password leaves the copy in the container's environment inert, though
+readable through container inspect. `WG_ADMIN_PASSWORD` goes stale, which is
+harmless while a reload never logs in under TOTP. `.env` keeps the old value,
+since a changed one would recreate the container with the live password in its
+environment at the next reload. `make smoke` holds both:
+`wg-easy-config.sh --check-password` puts the copy in the environment to the
+password login, and `WG_ADMIN_PASSWORD` as well where it differs. It fails on
+either if it is the live password. It fails on any other answer or none, and
+drops the session it is handed, so asking leaves nothing in wg-easy.
 
 The `input` chain admits the API from `@trusted_admin` and from `gw-edge` to
 `${PI_LAN_IP}`, where Traefik's route and Uptime Kuma's monitor ask it. Traefik
@@ -473,7 +482,11 @@ leaving it on a short password protects the firewall with that password. Turning
 TOTP off, or `cli db:admin:reset`, which clears it, reopens that password to
 every `gw_edge` container, and the daily `make smoke` fails until it is on
 again. A limit on new connections to 51821 would not bound the guessing, since
-one kept-alive connection carried some 375 guesses.
+one kept-alive connection carried some 375 guesses. Confirming the code first
+would leave the old password in place, since the change would then need a login
+wg-easy refuses. Changing the password before a code is checked here lets a key
+mistyped into the app stop a run halfway. A password taken as an argument is
+readable from `/proc` by every local account while the command runs.
 
 Authentik's OpenID login is possible, but pairing it with
 `DISABLE_PASSWORD_AUTH` breaks §4's recovery property for a tool on
@@ -2098,6 +2111,40 @@ database. Deleting or renaming `akadmin` invites it back at the next upgrade, a
 superuser whoever holds the password can enrol a device for. Applying the
 bootstrap blueprint from a file here, or enabling its instance, brings it back
 at once.
+
+### `akadmin`'s password is changed by command, shown once (2026-12-07)
+
+`make authentik-password` gives `akadmin` a new random password, shown once on
+the terminal that ran it, and puts a random value that opens nothing in
+`.env`'s `AUTHENTIK_BOOTSTRAP_PASSWORD`.
+
+**Why.** The bootstrap password is `akadmin`'s first, and Authentik never reads
+it again while the account exists. Until it changes, a superuser's password sits
+in `.env`, in every copy of `.env` and in the worker's environment, which
+container inspect shows through the socket proxies, the class `PG_PASS` is in.
+Changed in the interface, it left that copy working until someone also edited
+`.env`, which nothing checked. The command does both at once, through
+`ak shell` in the worker. 2026.11.0 keeps each password in a `PasswordDevice`
+and `User.set_password` raises, so it calls `PasswordDevice.set_password`. The
+password reaches the worker through `podman exec`'s environment, never an
+argument, and is printed only to a terminal, so no redirect or log keeps it.
+`.env` is written only after Authentik has taken the password and confirmed
+that it opens `akadmin`, so a failure leaves `.env` as it was. The old value in
+the worker's environment opens nothing either, until a reload replaces it.
+
+A lock Authentik put on the password after failed sign-ins is lifted in the
+same transaction, and the same event is recorded as the API's unlock records.
+Setting a password keeps a lock on purpose, but the password the sign-ins were
+guessing is gone, and 2026.11.0's admin interface offers no unlock. A
+deactivated `akadmin` stays deactivated. With no account named `akadmin`, the
+command changes nothing, since a new password would have no account to open.
+
+**What a naive change would break.** A password taken as an argument is
+readable from `/proc` by every local account while the command runs. One
+written to a file or the journal keeps a superuser's password where backups and
+log readers find it. Writing `.env` first loses the password that works if
+Authentik then refuses the new one. Emptying `AUTHENTIK_BOOTSTRAP_PASSWORD`
+stops every render, since the stacks require it.
 
 ### Authentik is declared in blueprints (2026-12-02)
 

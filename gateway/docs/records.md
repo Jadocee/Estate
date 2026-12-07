@@ -226,6 +226,44 @@ written from the database at each start.
 - Not run: wg-easy's interface, for want of the WireGuard module. `make smoke`'s
   probe on the Pi has not run either.
 
+### wg-easy's TOTP and password by command (2026-12-07)
+
+`make wg-easy-totp`'s script, against wg-easy 15.5.0 at its pin, seeded from
+the fixture's `.env` as the stacks seed it, under Podman 4.9.3 on Ubuntu
+24.04.5, with qrencode 4.1.1, the upstream release Debian 13 carries. That
+kernel has no WireGuard module, so `wg0` ran on the image's wireguard-go. A
+driver on a pseudo-terminal answered as the operator would, with codes from the
+key the script printed:
+
+- With its output not a terminal, it refused and changed nothing.
+- On a fresh install it ran `wg-easy-config.sh`, printed the key as a QR code
+  and as text, took a code, printed a password of 32 characters and turned TOTP
+  on. zbarimg read the QR code, redrawn as an image with a dark terminal round
+  it, as the `otpauth` address of the key printed as text, which was the key
+  wg-easy stored. The new password answered `TOTP_REQUIRED`, and a code from
+  that key then signed in. `WG_ADMIN_PASSWORD` was refused, and
+  `wg-easy-config.sh --check` and `--check-password` passed. A second run said
+  TOTP was on and changed nothing.
+- Five codes the key does not give were refused here, one by one, and the run
+  ended with TOTP off and the password as it was.
+- With the password changed by hand after the install's `wg-easy-config.sh`,
+  it asked for the password, refused one too short for wg-easy's schema and
+  went on with the right one. Three wrong ones ended it with nothing changed.
+  Where wg-easy also differed from `.env`, `wg-easy-config.sh`'s login was
+  refused, and the run stopped before any change with that script's repair.
+- With `gw-wg-easy` stopped, it said so and changed nothing.
+- `wg-easy-config.sh --check-password` named `make wg-easy-totp` while the
+  install's password opened the account with TOTP off, and the UI's Password
+  page once TOTP was on with that password unchanged.
+- Through a proxy that refused the first confirming code, it asked for a fresh
+  one and finished. Refused three times, it left TOTP off and the password it
+  had printed in place. A second run given that password printed a new key and
+  password and finished, and the first password was then refused.
+- The first version took wg-easy's 400 for a password under 12 characters as
+  wg-easy failing, and stopped. It now counts as a wrong password.
+- Not run: on the Pi, under the stacks' units, with a phone's authenticator app
+  or through Traefik's route.
+
 ### The geoblock's list (2026-11-30)
 
 `download.db-ip.com` served `dbip-country-lite-2026-11.csv.gz`, 4,623,153 bytes,
@@ -512,6 +550,32 @@ and dark, wide and phone-sized:
   they stand.
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
+
+### `akadmin`'s password by command (2026-12-07)
+
+`make authentik-password`'s script, against Authentik 2026.11.0's server and
+worker and their Postgres at the pins, under Podman 4.9.3 on Ubuntu 24.04.5,
+with the fixture's `.env` and Authentik's own blueprints alone:
+
+- Before it, the bootstrap password signed `akadmin` in through the default
+  authentication flow. With its output not a terminal, the script refused and
+  changed nothing.
+- On a terminal it showed a password of 32 characters, and the flow then signed
+  `akadmin` in with it alone. The bootstrap password and the value it wrote to
+  `.env` were both refused. `.env` kept mode 600 and every other line, and a
+  second run showed another password, which replaced the first.
+- With `akadmin` deactivated and its password locked, the run said both. The new
+  password was refused while the account stayed deactivated, and signed in once
+  it was activated, with no unlock by hand. Authentik recorded the unlock event
+  against `akadmin`. A lock kept, as the first version kept it, refused the new
+  password while the account was active, and 2026.11.0's admin interface had no
+  unlock to offer.
+- With no account named `akadmin`, with the worker stopped and with `.env`
+  immutable, the run failed and said why. The first two changed nothing. The
+  third showed a password that then signed in, left `.env` as it was and named
+  the error.
+- Not run: a Pi, or the estate's own blueprints, whose second factor the sign-in
+  flow then asks for.
 
 ## Traefik and the routes
 

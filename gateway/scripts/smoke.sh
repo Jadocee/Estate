@@ -2220,9 +2220,9 @@ case $? in
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 # TOTP slows a holder of admin's password without stopping one, and Dozzle and
-# Vector can read the copy in the container's environment, so the install
-# changes the password in the UI and leaves .env alone (AGENTS.md §5). The same
-# script puts both to wg-easy's password login, which needs no root.
+# Vector can read the copy in the container's environment, so
+# make wg-easy-totp changes the password and leaves .env alone (AGENTS.md §5).
+# The same script puts both to wg-easy's password login, which needs no root.
 wgpass="$("${ROOT}/scripts/wg-easy-config.sh" --check-password 2>&1)"
 case $? in
   0) pass "neither the password in wg-easy's environment, which Dozzle and Vector can read, nor WG_ADMIN_PASSWORD opens admin's account" ;;

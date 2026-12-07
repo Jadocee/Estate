@@ -324,6 +324,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
+│   ├── authentik-password.sh  akadmin's password, new and shown once, and a dead value in .env
+│   ├── wg-easy-totp.sh       TOTP on for wg-easy's admin, from a QR code, with a new password shown once
 │   ├── nametag.sh            Nametag on this side: circle in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
@@ -454,6 +456,8 @@ make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr and api.<domain>
                   # GROUPS=a,b names other groups marked for invitations in jellyfin-users' place
+make authentik-password  # a new password for akadmin, shown once, and a value in .env that opens nothing
+make wg-easy-totp # TOTP on for wg-easy's admin, its key shown as a QR code, and a new password shown once
 make monitors     # Uptime Kuma made to hold exactly its declared monitors (CHECK=1 compares only)
 make restart      # recreate everything. With failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start

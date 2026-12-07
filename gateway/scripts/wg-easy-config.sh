@@ -21,8 +21,9 @@
 # unless the database shows admin's TOTP on: then it names what to set in the
 # UI instead of asking. Run it before the first peer is created: a peer copies
 # the default keepalive when it is made, so a later change reaches new peers
-# only. Turn TOTP on after its first run, then change the password in the UI
-# and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md, Post-install).
+# only. After its first run, make wg-easy-totp runs it once more, then turns
+# TOTP on and changes the password, leaving WG_ADMIN_PASSWORD as it is
+# (docs/01-install.md, Post-install, step 3).
 #
 #   --check     compare only, and change nothing. What make smoke runs. It
 #               also fails while an admin account that has a password has no
@@ -132,7 +133,7 @@ if str(iport) != port or str(uport) != port:
 if uhost != host:
     out.append(f"peers are told to dial {uhost}, but WG_HOST is {host}: {fix('Host in Admin > Config')}")
 if json.loads(udns or "[]") != [dns]:
-    out.append(f"peers resolve through {udns}, not [{dns}] - the split-horizon rewrite goes with it; {fix('DNS in Admin > Config')}")
+    out.append(f"peers resolve through {udns}, not [{dns}], and the split-horizon rewrite goes with it: {fix('DNS in Admin > Config')}")
 if str(ka) != keepalive:
     out.append(f"new peers get keepalive {ka}, not {keepalive}: {fix('Persistent Keepalive in Admin > Config')}")
 # Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
@@ -144,11 +145,11 @@ if "ip6tables" in (post_up or ""):
 if mode == "check":
     for name, begun in bare:
         state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
-        then = (", then change its password under Password there and leave WG_ADMIN_PASSWORD in .env as it is"
-                " (docs/01-install.md, Post-install, step 3)") if name == "admin" else ""
-        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host: "
-                   f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
-                   f"and Enable Two Factor Authentication with a code from an authenticator app{then}")
+        how = ("sudo make wg-easy-totp turns it on and gives admin a new password, shown once (docs/01-install.md,"
+               " Post-install, step 3)") if name == "admin" else (
+               f"sign in at https://vpn.{domain} as {name}, open Account in the menu under its name, "
+               "and Enable Two Factor Authentication with a code from an authenticator app")
+        out.append(f"{name} {state}, and its password alone opens the Hooks tab, which runs shell as root on this host: {how}")
 # A peer's server-side AllowedIPs are the sources wg0 accepts from it: its own
 # address, and Server Allowed IPs, a site-to-site range (server/utils/
 # wgHelper.ts, generateServerPeer). The firewall drops anything on wg0 from
@@ -308,8 +309,8 @@ WGPY
 # Whether a password Dozzle and Vector can read still opens admin's account:
 # the copy in gw-wg-easy's environment, which container inspect hands them
 # through their socket proxies, and WG_ADMIN_PASSWORD, which the next reload that
-# recreates the container puts there. Once TOTP is on, the install changes the
-# password in the UI and leaves .env alone (docs/01-install.md, Post-install
+# recreates the container puts there. make wg-easy-totp changes the password as
+# it turns TOTP on and leaves .env alone (docs/01-install.md, Post-install
 # step 3), so neither should. Each is put to the password login, never to
 # Basic authentication, which answers a TOTP account as it answers a wrong
 # password: 15.5.0's answers 401 to a wrong password and to a disabled
@@ -319,7 +320,7 @@ WGPY
 # password that opens the account or could not be asked about. Returns 0 when
 # neither opens it, 1 when one does, 4 when it cannot tell.
 password_check() {
-  local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how i open=0 unknown=0
+  local api="${WG_EASY_API:-http://127.0.0.1:51821/api}" cenv reply code status how fix i open=0 unknown=0
   local -a labels=() pws=()
   if ! cenv="$(pm inspect -f '{{range .Config.Env}}{{println .}}{{end}}' gw-wg-easy 2>&1)"; then
     echo "could not read gw-wg-easy's environment: $(tr -s '\n' ' ' <<<"${cenv}" | sed 's/^ *//; s/ *$//')"
@@ -346,8 +347,10 @@ password_check() {
     [[ "${code}" == 200 ]] && status="$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' <<<"${reply}" 2>/dev/null)"
     case "${code}:${status}" in
       401:*) continue ;;
-      200:TOTP_REQUIRED) how="up to its code, which 15.5.0 lets a caller guess without limit" ;;
-      200:success) how="with no second factor" ;;
+      200:TOTP_REQUIRED) how="up to its code, which 15.5.0 lets a caller guess without limit"
+                         fix="change the password in wg-easy's UI under Account > Password" ;;
+      200:success) how="with no second factor"
+                   fix="run sudo make wg-easy-totp, which changes the password as it turns TOTP on" ;;
       *) echo "wg-easy's password login answered ${code}${status:+ ${status}} for ${labels[i]}, so whether it opens admin's account is unknown"
          unknown=1
          continue ;;
@@ -355,11 +358,11 @@ password_check() {
     open=1
     if [[ "${labels[i]}" == WG_ADMIN_PASSWORD* ]]; then
       echo "${labels[i]} opens admin's account ${how}, and the next reload that recreates gw-wg-easy puts it in the container's environment," \
-           "where Dozzle and Vector can read it: change the password in wg-easy's UI once more, or set the line back to the value" \
-           "gw-wg-easy holds, and keep admin's password out of .env (docs/01-install.md, Post-install, step 3)"
+           "where Dozzle and Vector can read it: ${fix}, or set the line back to the value gw-wg-easy holds, and keep admin's password" \
+           "out of .env (docs/01-install.md, Post-install, step 3)"
     else
-      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how}: change the password" \
-           "in wg-easy's UI under Account > Password, and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
+      echo "${labels[i]}, which Dozzle and Vector can read through their socket proxies, opens admin's account ${how}: ${fix}," \
+           "and leave WG_ADMIN_PASSWORD in .env as it is (docs/01-install.md, Post-install, step 3)"
     fi
   done
   [[ ${open} -eq 1 ]] && return 1
@@ -475,7 +478,7 @@ WHY
   elif [[ "${logs}" == *"Creating initial user"* ]]; then
     cat >&2 <<WHY
 wg-easy created the account with this password, so it has been changed since,
-in the UI or with wg-easy's CLI${or_totp}.
+in the UI, with wg-easy's CLI or by make wg-easy-totp${or_totp}.
 WHY
   elif [[ "${logs}" == *"Setup already done"* ]]; then
     cat >&2 <<'WHY'
@@ -489,7 +492,7 @@ WHY
     cat >&2 <<WHY
 Its log no longer says who created the account. It predates what the journal
 keeps, or WG_ADMIN_PASSWORD changed after the first start, or the password was
-changed in the UI${or_totp}.
+changed in the UI or by make wg-easy-totp${or_totp}.
 WHY
   fi
   cat >&2 <<FIX
@@ -504,10 +507,11 @@ With no peers worth keeping, starting wg-easy afresh works too:
   sudo ../tools/stack.sh . down wg-easy && sudo podman volume rm gw_wg_easy
   sudo ./scripts/host-prep.sh && sudo ../tools/stack.sh . up wg-easy
 
-Then run this again, and afterwards turn TOTP on in the UI, then change the
-password there and leave WG_ADMIN_PASSWORD as it is (docs/01-install.md,
-Post-install, step 3): sudo make smoke and the daily run fail until both are
-done. Or leave the account as it is, and set what .env says by hand:
+Then run sudo make wg-easy-totp, which runs this again first, then turns TOTP
+on and changes the password, leaving WG_ADMIN_PASSWORD as it is
+(docs/01-install.md, Post-install, step 3): sudo make smoke and the daily run
+fail until it has run. Or leave the account as it is, and set what .env says
+by hand:
 
   Admin > Config     host ${WG_HOST}, port ${WG_PORT}, DNS ${PI_LAN_IP}, keepalive ${KEEPALIVE}
   Admin > Interface  device ${LAN_IF}, port ${WG_PORT}, then Restart Interface
@@ -658,11 +662,13 @@ CIDR
 fi
 
 # The login above worked, and wg-easy refuses one from a TOTP account, so admin
-# has none (server/utils/session.ts L102-108).
-cat <<'NOTOTP'
+# has none (server/utils/session.ts L102-108). wg-easy-totp.sh, which runs this
+# first, turns it on next and needs no note.
+if [[ "${WG_EASY_TOTP_NEXT:-}" != 1 ]]; then
+  cat <<'NOTOTP'
 
-admin has no TOTP, which is why this login worked. Turn it on now, then change
-the password in the UI and leave WG_ADMIN_PASSWORD in .env as it is
-(docs/01-install.md, Post-install, step 3): sudo make smoke and the daily run
-fail until both are done.
+admin has no TOTP, which is why this login worked. make wg-easy-totp turns it
+on and gives admin a new password, shown once (docs/01-install.md,
+Post-install, step 3): sudo make smoke and the daily run fail until it is done.
 NOTOTP
+fi

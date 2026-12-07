@@ -6,7 +6,7 @@ STACK := ../tools/stack.sh .
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
-        ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite monitors \
+        ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
         failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag
 
 help:
@@ -99,6 +99,12 @@ smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (n
 
 invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7] [GROUPS=a,b]
 	@sudo ./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS)) $(if $(GROUPS),--groups $(GROUPS))
+
+authentik-password: ## A new random password for akadmin, shown once, and one in .env that opens nothing
+	@sudo ./scripts/authentik-password.sh
+
+wg-easy-totp: ## TOTP on for wg-easy's admin, its key shown as a QR code, and a new password shown once
+	@sudo ./scripts/wg-easy-totp.sh
 
 monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
 	@sudo ./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)

@@ -278,18 +278,21 @@ p.write_text(s)
     .env created at mode 600, with its generated secrets, each VM's seed, the
     OpenID clients' secrets derived from them and Dozzle's certificate pair
     filled in.
-    Note four of them now: WG_ADMIN_PASSWORD is wg-easy's login as 'admin',
-    AUTHENTIK_BOOTSTRAP_PASSWORD is Authentik's as 'akadmin',
-    UPTIME_KUMA_PASSWORD is Uptime Kuma's as 'admin', and ADGUARD_PASSWORD
-    is AdGuard's as 'admin', which the adguard step makes. Each VM's seed goes
-    into its .env as SSO_SEED when you install it: MEDIA_SSO_SEED into
-    media/.env and PERSONAL_SSO_SEED into personal/.env. Each VM derives its
-    OpenID clients' secrets from it, as this .env's were. DOZZLE_AGENT_CERT and
-    DOZZLE_AGENT_KEY go into media/.env as they are, for its logs
-    profile, with that VM's address and 7007 in DOZZLE_REMOTE_AGENTS here
-    (docs/03-security.md, "Dozzle's agents"). Each VM's COMPOSE_PROFILES comes
-    back here: the media VM's as MEDIA_PROFILES, the apps VM's as
-    APPS_PROFILES and the personal VM's as PERSONAL_PROFILES.
+    Note two of them now: UPTIME_KUMA_PASSWORD is Uptime Kuma's login as
+    'admin', and ADGUARD_PASSWORD is AdGuard's as 'admin', which the adguard
+    step makes. WG_ADMIN_PASSWORD opens wg-easy as 'admin', and
+    AUTHENTIK_BOOTSTRAP_PASSWORD opens Authentik as 'akadmin', only until
+    make wg-easy-totp and make authentik-password give each account a
+    password of its own, shown once, as the end of the install says. Each
+    VM's seed goes into its .env as SSO_SEED when you install it:
+    MEDIA_SSO_SEED into media/.env and PERSONAL_SSO_SEED into personal/.env.
+    Each VM derives its OpenID clients' secrets from it, as this .env's
+    were. DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY go into media/.env as they
+    are, for its logs profile, with that VM's address and 7007 in
+    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). Each
+    VM's COMPOSE_PROFILES comes back here: the media VM's as MEDIA_PROFILES,
+    the apps VM's as APPS_PROFILES and the personal VM's as
+    PERSONAL_PROFILES.
 
     Still to do by hand, because only you know them:
       DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
@@ -873,15 +876,15 @@ a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS once make smoke's DNS lines pass
-  2. wg-easy   https://vpn.<domain>: log in as admin, open Account,
-               Enable Two Factor Authentication, then change the password
-               there and leave WG_ADMIN_PASSWORD in .env as it is. sudo make
-               smoke and the daily run fail until both are done. After that no
-               script can write to it: make reload names any value to set by
-               hand (docs/01-install.md)
-  3. Authentik https://auth.<domain>: sign in as akadmin with
-               AUTHENTIK_BOOTSTRAP_PASSWORD and enrol a second factor. The
-               routes, groups and Jellyfin's client are already there.
+  2. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
+               a QR code, and a new password shown once. WG_ADMIN_PASSWORD
+               stays in .env as it is. sudo make smoke and the daily run fail
+               until it is done. After that no script can write to wg-easy:
+               make reload names any value to set by hand (docs/01-install.md)
+  3. Authentik make authentik-password: a new password for akadmin, shown
+               once, and a value in .env that opens nothing. Then sign in at
+               https://auth.<domain> as akadmin and enrol a second factor.
+               The routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
   4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both and make reload. Then build

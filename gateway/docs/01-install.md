@@ -23,7 +23,7 @@ root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
@@ -375,23 +375,24 @@ Cloudflare token and DNS-01 are unaffected. Two things follow:
 **Values a reload does not change**, because state that outlives `.env` is
 bound to them:
 
-- `WG_ADMIN_PASSWORD`: wg-easy hashes it once, and Post-install step 3
-  replaces it in the UI. Change the password in the UI alone, never here:
-  with TOTP on nothing logs in with this line, and a new value would put the
-  live password in the container's environment at the next reload. Or set the
-  account back to this line's with
+- `WG_ADMIN_PASSWORD`: wg-easy hashes it once, and `make wg-easy-totp`,
+  Post-install step 3, replaces it. Change the password in the UI after that,
+  never here: with TOTP on nothing logs in with this line, and a new value
+  would put the live password in the container's environment at the next
+  reload. Or set the account back to this line's with
   `sudo ../tools/stack.sh . exec wg-easy cli db:admin:reset`, which asks for the
-  password and also turns TOTP off, so do step 3 again, TOTP and then a new
-  password: `sudo make smoke` and the daily run fail until both are done.
+  password and also turns TOTP off, so run `make wg-easy-totp` again:
+  `sudo make smoke` and the daily run fail until it is done.
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling)).
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run.
 - `AUTHENTIK_BOOTSTRAP_PASSWORD`: while an account named `akadmin` exists,
-  Authentik never reads it again. Change `akadmin`'s password in Authentik,
-  and this line if you keep it as the record. If no account has that name,
-  Authentik's own events blueprint makes `akadmin` again with this password
-  on an upgrade that changes that blueprint, whatever this repository does,
-  so deactivate `akadmin` rather than delete or rename it (step 4 of
+  Authentik never reads it again. `make authentik-password`, Post-install
+  step 4, gives `akadmin` a new password, shown once, and this line a random
+  value that opens nothing. If no account has that name, Authentik's own
+  events blueprint makes `akadmin` again with this line's password on an
+  upgrade that changes that blueprint, whatever this repository does, so
+  deactivate `akadmin` rather than delete or rename it (step 4 of
   [Post-install](#post-install)). It cannot be emptied: the stacks require it.
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
@@ -655,7 +656,8 @@ openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 bootstrap blueprint takes it on a database it has not set up, and again only if
 no account named `akadmin` exists when an upgrade runs that blueprint. It is
 required even so: started on an empty database without it, Authentik would offer
-`akadmin`'s password to whoever opened `https://auth.<domain>/` first.
+`akadmin`'s password to whoever opened `https://auth.<domain>/` first. Once
+`make authentik-password` has run (Post-install step 4), it opens nothing.
 
 Each OpenID client that `access.yaml` declares has its secret here, as
 `<APP>_OIDC_CLIENT_SECRET`, and a copy in its VM's `.env`, as
@@ -697,13 +699,14 @@ it once, on its first start, hashes it into its own database and never reads it
 again, so changing it in `.env` later changes nothing. Reset it with
 `sudo podman exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
 environment, which container inspect exposes to Traefik, Dozzle and Vector
-through their socket proxies: the same class as `PG_PASS`. Changing it in the UI
-once TOTP is on, as Post-install step 3 does, leaves that copy inert, as long as
-`.env` keeps the old value. A new one there reaches the container's environment
-at the next reload. Under `/containers`, the proxies serve them the list,
-inspect, logs and stats alone. They refuse `archive`, `export` and `attach/ws`,
-which would hand out wg-easy's database, keys and all (docs/decisions.md,
-docker-socket-proxy's pin, IPv4 alone, confined by a template).
+through their socket proxies: the same class as `PG_PASS`. Changing the
+account's password, as `make wg-easy-totp` does in Post-install step 3, leaves
+that copy inert, as long as `.env` keeps the old value. A new one there
+reaches the container's environment at the next reload. Under `/containers`,
+the proxies serve them the list, inspect, logs and stats alone. They refuse
+`archive`, `export` and `attach/ws`, which would hand out wg-easy's database,
+keys and all (docs/decisions.md, docker-socket-proxy's pin, IPv4 alone,
+confined by a template).
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
@@ -835,7 +838,7 @@ ones:
 
 | Volume | Holds | Bound to |
 |---|---|---|
-| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD`, until Post-install step 3 changes it in the UI |
+| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD`, until Post-install step 3 changes it |
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
 | `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
@@ -1548,23 +1551,31 @@ ahead of the code.
    tried, though, so a container that holds the password, as Dozzle and Vector
    can, is slowed rather than stopped (docs/decisions.md, wg-easy's admin
    account has its TOTP on). So **turn on TOTP** and **change the password**,
-   both on the same page:
+   both by `make wg-easy-totp`, from a terminal, through wg-easy's own API:
 
-   1. Log in at `https://vpn.<domain>` as `admin` and open **Account** from the
-      menu under the account's name.
-   2. Choose **Enable Two Factor Authentication**, add the key to an
-      authenticator app and confirm it with a code. Until a code confirms it,
-      TOTP is off.
-   3. Under **Password**, give `WG_ADMIN_PASSWORD` as the current password and a
-      new one of at least 12 characters, kept in your password manager. Then
-      choose **Update Password**.
+   1. It runs `scripts/wg-easy-config.sh` first, while a login still works, so
+      wg-easy agrees with `.env` before TOTP closes that login.
+   2. It signs in as `admin` with `WG_ADMIN_PASSWORD`, or asks for the account's
+      password where that no longer opens it, and has wg-easy make a key. The
+      key is shown once, as a QR code for an authenticator app and as text.
+   3. It asks for a code from the app and checks it against the key before
+      anything changes. Then it gives `admin` a new random password, shown once
+      for your password manager, and has wg-easy confirm the code. Until
+      wg-easy confirms one, TOTP is off. Run the command again then: it shows
+      a new key, so remove the app's old entry, and asks for the password a
+      run already showed, if one did.
+
+   By hand, the same is **Enable Two Factor Authentication** and then
+   **Password**, under **Account** in the menu under the account's name at
+   `https://vpn.<domain>`. That is also where the password changes later, since
+   wg-easy refuses the command's login once TOTP is on.
 
    Leave `WG_ADMIN_PASSWORD` in `.env` as it is. The copy in the container's
    environment, the one Dozzle and Vector can read, is then a dead password, and
    with TOTP on nothing here logs in with it. A new value in `.env` would put
    the live password back there at the next reload.
 
-   Until both are done, `make smoke` and the daily run fail. They name TOTP
+   Until it is done, `make smoke` and the daily run fail. They name TOTP
    while it is off, which needs the database: an unprivileged `make smoke`
    without a sudo that does not ask cannot read it, and skips that check. They
    also put the container's copy of the password, and `WG_ADMIN_PASSWORD` when
@@ -1579,8 +1590,13 @@ ahead of the code.
    names every value that no longer matches `.env` ([Changing `.env` after the
    install](#changing-env-after-the-install)).
 4. **Authentik** at `https://auth.<domain>`, from the LAN or over WireGuard:
-   Authentik is not public. Sign in as `akadmin` with
-   `AUTHENTIK_BOOTSTRAP_PASSWORD`. The first login makes the account enrol a
+   Authentik is not public. First run `make authentik-password` from a
+   terminal. It gives `akadmin` a new random password, shown once for your
+   password manager, and `AUTHENTIK_BOOTSTRAP_PASSWORD` in `.env` a random
+   value, so neither `.env` nor the worker's environment holds a password that
+   opens `akadmin` (docs/decisions.md, akadmin's password is changed by
+   command, shown once). Each run replaces the password the last one showed.
+   Then sign in as `akadmin` with it. The first login makes the account enrol a
    passkey or TOTP, as every login must. Nothing else is clicked together:
    the blueprints in `config/static/authentik/blueprints/`, which the
    `authentik` step converges, already hold

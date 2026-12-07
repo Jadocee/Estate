@@ -31,7 +31,7 @@ re-adoption.
 | `HOST_REBOOT_TIME` | the Pi | Choose the time. A reboot stops ingress, sign-in and the VPN. Empty, as it ships, an upgrade's reboot waits for a person, and `make smoke` fails after a week. |
 | `BACKUP_OFFBOX_REMOTE`, `BACKUP_AGE_RECIPIENT` | the Pi and the three service VMs | Set both, with the scoped key above. Keep the private key off every host. |
 | `GHCR_USER`, `GHCR_TOKEN` | every host that runs an image made here | Give a token that can read packages and nothing else. Without it, the host builds its images itself ([registry.md](registry.md)). |
-| `AUTHENTIK_BOOTSTRAP_PASSWORD`, `WG_ADMIN_PASSWORD` | the Pi | After setup, change the live passwords in Authentik and wg-easy. Then replace both values with fresh random ones that open nothing ([secrets.md](secrets.md)). |
+| `AUTHENTIK_BOOTSTRAP_PASSWORD`, `WG_ADMIN_PASSWORD` | the Pi | After setup, run `make authentik-password` and `make wg-easy-totp` from a terminal. Each gives its account a new password, shown once, so neither value opens anything ([secrets.md](secrets.md)). |
 | `SSO_SEED` | the media and personal VMs | Copy the Pi's `MEDIA_SSO_SEED` into the media VM's `.env`, and its `PERSONAL_SSO_SEED` into the personal VM's, once each. Each VM derives its sign-in secrets from it, and its setup asks for it on a terminal while `.env` lacks it ([secrets.md](secrets.md)). |
 | `CROWDSEC_ENROL_KEY` | the Pi | Give the CrowdSec console's account a second factor, then make the key there. Once the next `make reload` has sent the enrolment, accept the Pi on the console's Security Engines page, unless its Auto-enroll is on. |
 | `RENOVATE_TOKEN` | the Renovate VM | Make the token, as renovate/docs/02-install.md gives. Nothing runs without it. |
