@@ -194,9 +194,9 @@ def public_indexers(indexers):
         print("note  %d semi-private indexer(s) in Prowlarr give a Seed Ratio, so their torrents seed, and any not"
               " marked private fails while it does: %s" % (len(semi), names(semi)))
 
-# autobrr makes its API keys itself, in its database, so there is none to put
-# in .env until someone has made autobrr's account. Until then it has no
-# filters either.
+# autobrr makes its API keys itself, in its database, so there is none in
+# .env until the stack step has made one as autobrr's account. Without an
+# account it has no filters either.
 def autobrr_unkeyed():
     try:
         call(env["AUTOBRR"] + "/auth/onboard", {})
@@ -204,10 +204,9 @@ def autobrr_unkeyed():
         if exc.code != 503:
             raise
         print("FAIL  autobrr has an account, and AUTOBRR_API_KEY is empty, so its actions cannot be read:"
-              " make a key in autobrr (Settings, API keys) and put it in .env")
+              " make reload makes the key as AUTOBRR_USER (scripts/autobrr-account.sh)")
         return
-    print("note  autobrr has no account yet, so no filters. Once it has, put a key from its Settings, API keys"
-          " in AUTOBRR_API_KEY")
+    print("note  autobrr has no account yet, so no filters: make reload makes it, then its key")
 
 def autobrr_pushes():
     filters = [autobrr("/filters/%d" % f["id"]) for f in autobrr("/filters") if f.get("enabled")]
@@ -343,9 +342,9 @@ def attempt(app, key, step):
         print("FAIL  %s answered HTTP %d%s" % (app, exc.code, ": %s is refused" % key if exc.code in (401, 403) else ""))
         # From v1.91.0 each autobrr key holds scopes, and the move gave a key
         # made before it filters and lists alone (its migration 101).
-        if app == "autobrr" and exc.code == 403:
-            print("      make a key in autobrr (Settings, API keys) with filters:read, indexers:read and"
-                  " feeds:read, put it in .env and delete the old one")
+        if app == "autobrr" and exc.code in (401, 403):
+            print("      make reload replaces it with a key that has filters:read, indexers:read, feeds:read and"
+                  " releases:read (scripts/autobrr-account.sh)")
     except (urllib.error.URLError, OSError, ValueError) as exc:
         print("FAIL  %s's API could not be used: %s" % (app, exc))
     down.add(app)

@@ -145,6 +145,60 @@ require_root() {
 # shellcheck disable=SC2034  # read by schedule.sh and validate.sh
 RENOVATE_RUN_AT="Mon *-*-* 04:47:00 Australia/Sydney"
 
+# The weekly scan of the estate's images, an hour after the run and in its
+# zone, past the 45 minutes a run may take and the 15 its job may wait for
+# what it needs first, so that the two never hold the VM's memory at once.
+# schedule.sh installs it, and orders it after the run as well. validate.sh
+# holds it an hour after the run, on the same day, in the same zone.
+# shellcheck disable=SC2034  # read by schedule.sh and validate.sh
+RENOVATE_SCAN_AT="Mon *-*-* 05:47:00 Australia/Sydney"
+
+# What a scan needs free while it runs: Trivy's two databases as they are
+# fetched, the Java index first, at their peak of 3.5 GiB, the files it
+# unpacks an image's layers into, under 250 MiB, and room to spare
+# (docs/records.md).
+SCAN_ROOM=$(( 9 * 1024 * 1024 * 1024 / 2 ))
+
+# Whether the filesystem that holds the account's images and volumes has
+# room for a scan: SCAN_ROOM free, and SCAN_ROOM more still under the share
+# HEALTH_DISK_PCT lets it fill, read as tools/host-health.sh reads it, so
+# that a scan neither fills the disk nor sets the resources check off. Prints
+# why not, and fails, when it has not. Reads the environment load_env
+# exported.
+scan_room() {
+  local home used avail mount limit pair
+  local -a spec
+  home="$(getent passwd "${STACK_ACCOUNT}" | cut -d: -f6)"
+  read -r used avail mount < <(df -B1 --output=used,avail,target "${home:-/}" 2>/dev/null | tail -n1)
+  if [[ ! "${used}" =~ ^[0-9]+$ || ! "${avail}" =~ ^[0-9]+$ ]]; then
+    echo "the space free where ${STACK_ACCOUNT} keeps its images could not be read"
+    return 1
+  fi
+  read -r -a spec <<<"${HEALTH_DISK_PCT:-}"
+  limit="${spec[0]:-85}"
+  for pair in "${spec[@]:1}"; do
+    [[ "${pair}" == "${mount}="* ]] && limit="${pair#*=}"
+  done
+  if (( avail < SCAN_ROOM || (used + SCAN_ROOM) * 100 > limit * (used + avail) )); then
+    echo "${mount} has $(( avail / 1048576 )) MiB free, and a scan needs $(( SCAN_ROOM / 1048576 )) MiB there without passing the ${limit}% the resources check allows: give the VM the disk docs/01-proxmox.md, section 2, sizes"
+    return 1
+  fi
+}
+
+# A title and a message to ALERT_URL, as ntfy takes them. The URL goes in on
+# curl's standard input, never in an argument: an ntfy topic is the
+# credential, and every local account can read an argument from
+# /proc/<pid>/cmdline while curl runs. -f fails only 400 and above, and a
+# redirect, which curl does not follow here, delivered nothing, so anything
+# but 2xx fails, saying so.
+send_alert() {
+  local code
+  code="$(printf 'url = "%s"\n' "${ALERT_URL:?}" |
+    curl -K - -fsS -m 20 -o /dev/null -w '%{http_code}' \
+      -H "Title: $1" -H "Tags: warning" --data-raw "$2")" || return 1
+  [[ "${code}" == 2?? ]] || { echo "ALERT_URL answered ${code}: the alert was not delivered." >&2; return 1; }
+}
+
 # Renovate's GitHub token as GitHub writes one: a fine-grained token, the
 # kind renovate.yml's comment and docs/02-install.md ask for, or a classic
 # one, which reaches every repository its account can. The letters after the

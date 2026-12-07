@@ -21,3 +21,12 @@ their disks the thin pool, which ballooning, KSM and thin provisioning
 carry until one is used in full (the gateway's docs/08-proxmox.md, section
 10). Read the first real run's peak on the VM's memory graph in Proxmox
 (docs/01-proxmox.md, section 2) and set the VM's memory from it.
+
+### 3. No scan has run on this VM
+
+`scan.sh` has run against stand-ins, and its units in a Debian 13 box
+under systemd, where no registry could be reached (docs/records.md). Trivy
+has not read an image here, as the account `renovate`, through this VM's
+firewall, with its databases on this disk. The first `make scan` after an
+install is worth reading whole: its time, its disk's peak and the memory
+graph in Proxmox (docs/01-proxmox.md, section 2).

@@ -42,13 +42,15 @@ holds for all of them.
 | `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env` | each `<host>-health.timer`, every five minutes |
 | `tools/offbox-verify.sh` | reads the newest off-box copy back against what its push recorded | each `<host>-offbox-verify.timer`, twice a month |
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
+| `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
+| `tools/healthchecks.py` | makes a host's heartbeat check on healthchecks.io from `HEALTHCHECKS_API_KEY`, or finds it by its name, then stores its ping URL as `HEARTBEAT_URL` and empties the key | the gateway's and the standby's `heartbeat` step |
 | `tools/migrate.sh` | moves a host from its old checkout to its directory here | once per host ([docs/monorepo-migration.md](docs/monorepo-migration.md)) |
 | `tools/reinstall.sh` | removes a host's install (`purge`) and makes it again (`reinstall`) | `make purge` and `make reinstall` on the standby and the VMs |
 
 `tools/estate.py check` holds:
 
-- `docs/facts.md` current, and every image reference on a page of current
-  state at its pin
+- `docs/facts.md` and the image scan's list, `renovate/estate-images.txt`,
+  current, and every image reference on a page of current state at its pin
 - every pulled image pinned by digest, and the tags of images built here at
   their upstream release
 - every relative link, and the typography of pages, comments and messages
@@ -116,6 +118,8 @@ item 17" leads to the page through the briefing's stub.
   started by hand. Each run reads the root's `renovate.json5` from GitHub and
   runs `tools/estate.py` after a move. `renovate/`'s `validate.sh` holds the
   run's time to `renovate.json5`'s schedule, and the workflow to runs by hand.
+  The VM's weekly scan reads every directory's pins from
+  `renovate/estate-images.txt`, which `tools/estate.py facts --write` makes.
 
 A change to any of these is one commit that touches both sides.
 

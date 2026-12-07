@@ -433,8 +433,8 @@ nothing here decides: add theirs.
 | media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its §3), so no minimum | 64 GiB. Its library is a disk of its own (its §2) |
 | apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
 | personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
-| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB, reckoned rather than measured (renovate/docs/gaps.md, item 2) | 8 GiB |
-| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`** | **136 GiB** |
+| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB, reckoned rather than measured (renovate/docs/gaps.md, item 2) | 16 GiB, for its weekly scan of the estate's images |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`** | **144 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and `ext4`
 (§3) adds no ZFS cache to that. So Proxmox and the four LAN VMs take 14.5 GiB at
@@ -471,10 +471,12 @@ lvs        # pve/data, the thin pool: LSize holds every guest's disk, and Data% 
 Judge memory by the table, not by `free`'s *available*: a guest's memory is
 taken as it is touched, so a VM that has run only briefly looks small. On the
 250 GB SSD the installer's defaults leave the pool about 137 GiB, worked out
-from those defaults and not seen on this host. The four LAN VMs' 136 GiB then
-leave about 1 GiB for the DMZ's. Their disks rest on thin provisioning alone,
-which holds while what every guest writes fits the pool. The Renovate VM writes
-some 5 GB of its 8 GiB.
+from those defaults and not seen on this host. The four LAN VMs' 144 GiB then
+pass the pool by some 7 GiB before the DMZ's are counted. Their disks rest on
+thin provisioning alone, which holds while what every guest writes fits the
+pool. The Renovate VM writes some 5 GB of its 16 GiB, and 3.5 GiB more while
+its weekly scan runs, which fstrim hands back when the scan ends
+(renovate/docs/01-proxmox.md §2).
 
 **The cheapest fix is memory.** 32 GB of DDR4 is the least costly change to the
 whole system: two 16 GB modules, or two more 8 GB ones where the board has free

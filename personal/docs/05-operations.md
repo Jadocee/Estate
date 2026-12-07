@@ -19,17 +19,14 @@ make update        # validate, pull, recreate what changed
 make smoke
 ```
 
-Four pins are held within a release line on purpose, each with its reason in
+Two pins are held within a release line on purpose, each with its reason in
 `HELD` in `scripts/check-tags.sh`: a newer release in the line is reported as
 any other, and one beyond it is shown and not counted.
 
 - **Postgres at 18**: a major is a `pg_upgrade` once there is data, not a
   tag.
-- **MariaDB at 12.3**, the long-term line. 13 is a rolling release.
 - **Node at 26**, an LTS line from 2026-10-28 and in maintenance from
   2027-10-20, which the household job is built and tested on.
-- **Monica at 4**: Docker Hub's `5.0-apache` is the 5.0 beta upstream
-  abandoned, with its sign-up bypass (AGENTS.md section 5).
 
 Inbox Zero's image is built here from upstream's, so its pin is the
 `FROM ... AS upstream` line of `tools/inbox-zero/Dockerfile`, which moves
@@ -63,18 +60,17 @@ either, `make check-tags` reports as it always has.
 ```
 
 Several apps migrate their databases forward as they start, and never back:
-Ghostfolio through Prisma at every start, Wallos's start script at every
-start, Monica's entrypoint, and MariaDB's system tables at the first start of
-a newer major or minor. So `make backup` before the move: the archive is the
-way back, with the previous pin. An older Wallos does start over a newer
-one's database, but never fills the tables the newer one added, so what it
-saves meanwhile is missing from them once the newer one is back: 5.10.1's
-filters by category and payer then miss it (run on 2026-10-22). Actual
-migrates each budget in the copy every client keeps, the household job's
-included, and an older release refuses a copy a newer one migrated: going
-back, the job's copies go (docs/06-household.md, section 9). Wallos stays at
-5.8.2 or later, the first release that refuses a posted password on the
-server.
+Ghostfolio through Prisma, Wallos by its start script and Nametag by its
+entrypoint, each at every start. So `make backup` before the move: the
+archive is the way back, with the previous pin. An older Wallos does start
+over a newer one's database, but never fills the tables the newer one added,
+so what it saves meanwhile is missing from them once the newer one is back:
+5.10.1's filters by category and payer then miss it (run on 2026-10-22).
+Actual migrates each budget in the copy every client keeps, the household
+job's included, and an older release refuses a copy a newer one migrated:
+going back, the job's copies go (docs/06-household.md, section 9). Wallos
+stays at 5.8.2 or later, the first release that refuses a posted password on
+the server.
 
 A pull that adds a variable the stacks require stops every command that
 renders them, the household timer's, `make smoke`'s and a restore's
@@ -99,31 +95,31 @@ alone, and holds:
 | `postgres/ghostfolio.dump` | Ghostfolio's Postgres, through `pg_dump`, in one transaction |
 | `postgres/inbox-zero.dump` | Inbox Zero's Postgres, the same way, while the profile `inbox` is on: each mailbox's encrypted tokens, the rules, the assistant's history and memories. The tokens open only with `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT`, which `env.age` carries |
 | `postgres/nametag.dump` | Nametag's Postgres, the same way, while the profile `circle` is on: the people, how they know one another, their groups, dates, notes and reminders. Their photos are files, in `config.tar` |
-| `mariadb/monica.sql` | Monica's MariaDB, through `mariadb-dump --single-transaction`, which must end `-- Dump completed`. Its password is read inside the container, never on a command line |
-| `config.tar` | the rest of `CONFIG_ROOT` as files, each with its owner by number: 33 for linkding's and Monica's, the stack's for the rest |
+| `config.tar` | the rest of `CONFIG_ROOT` as files, each with its owner by number: 33 for linkding's, the stack's for the rest |
 | `env.age` | `.env`, encrypted to `BACKUP_AGE_RECIPIENT` |
 
-`config.tar` leaves out caches and logs at any depth, the two databases' data
-directories, which are dumped instead, Monica's `framework/`, Laravel's
-compiled views and caches, `household/budgets`, the household job's copy of
-the budgets, which it downloads again, and the live database files, whose
-snapshots are under `sqlite/`. A database file copied while it is written can
-restore to something that does not open, or opens and is wrong. Everything
-else is copied live, without stopping anything. One kind of file can still be
-caught mid-write: Actual rewrites a budget's `file-*.blob` when the budget is
-made, reset or uploaded whole. tar says when a file changed as it read it, and
-the backup then reads the tree again a minute on, twice at most, keeping the
-first pass that saw no change, so a rewrite torn in one pass is whole in the
-next. A file rewritten through all three is archived as the third read it,
-and the log names it. openGym's JSON files are not caught so:
-each is written to a temporary name, flushed and renamed over the last, so tar
-reads one whole, though two of them may be a moment apart.
+`config.tar` leaves out caches and logs at any depth, the databases' data
+directories, which are dumped instead, `household/budgets`, the household
+job's copy of the budgets, which it downloads again, and the live database
+files, whose snapshots are under `sqlite/`. A database file copied while it
+is written can restore to something that does not open, or opens and is
+wrong. Everything else is copied live, without stopping anything. One kind
+of file can still be caught mid-write: Actual rewrites a budget's
+`file-*.blob` when the budget is made, reset or uploaded whole. tar says
+when a file changed as it read it, and the backup then reads the tree again
+a minute on, twice at most, keeping the first pass that saw no change, so a
+rewrite torn in one pass is whole in the next. A file rewritten through all
+three is archived as the third read it, and the log names it. openGym's JSON
+files are not caught so: each is written to a temporary name, flushed and
+renamed over the last, so tar reads one whole, though two of them may be a
+moment apart.
 
 A database server that is not running fails the backup: Ghostfolio's always,
-Monica's while `people` is on. Its data directory is never copied as files,
-so the archive would hold nothing of it. Until a backup passes again, what
-changed since the newest archive is in none. With `people` off, a stopped
-Monica database is noted, and its data is in no archive from then on.
+Inbox Zero's and Nametag's while their profiles are on. Its data directory
+is never copied as files, so the archive would hold nothing of it. Until a
+backup passes again, what changed since the newest archive is in none. With
+its profile off, a stopped database that holds data is noted, and its data
+is in no archive from then on.
 
 `BACKUP_AGE_RECIPIENT` is required, and `make validate` fails it empty or
 mistyped. On a night `backup.sh` cannot encrypt `.env`, it writes the
@@ -142,17 +138,11 @@ removes its `.pushed` mark (below) with it.
 04:10: it unpacks the newest archive into a scratch directory in
 `BACKUP_DEST` (never `/tmp`, which Debian 13 holds in memory), verifies
 every checksum, runs `integrity_check` on every SQLite database and matches
-each to its `OWNERS` line, has `pg_restore` read the Postgres dump to its
-end, and loads the MariaDB dump into a throwaway server (no network,
-read-only, every capability dropped, nothing kept) failing a table the dump
-makes that did not come back, or one it fills that came back empty. That
-server runs as its image's account, so the drill first makes the dump
-readable, inside its scratch directory, which is root's alone: an archive
-taken by `sudo make backup` under a tight umask holds a dump root alone can
-read, and would otherwise fail as not loading. Both images are the ones the
-stacks pin, read from their `image:` lines. It touches nothing live, which
-is why it runs unattended. Tampered and truncated archives were made to fail
-it, twelve ways (docs/records.md). `make drill` runs it now.
+each to its `OWNERS` line, and has `pg_restore` read each Postgres dump to
+its end, in a container of the image the stacks pin, read from its `image:`
+line, with no network. It touches nothing live, which is why it runs
+unattended. Tampered and truncated archives were made to fail it
+(docs/records.md). `make drill` runs it now.
 
 A backup, a drill and a restore take one lock,
 `/run/selfhost-personal/backup.lock`, so that only one runs at a time. A
@@ -176,12 +166,11 @@ every profile's containers, records that a restore has begun and moves
 `CONFIG_ROOT` aside rather than deleting it. It unpacks the archive in its
 place, every file with the owner and mode it was archived with. It starts
 each database server on its own and empty, then loads its dump. Postgres
-loads in one transaction, so a load that fails commits nothing. MariaDB
-loads table by table, so running the restore again starts it afresh. A
-database whose profile is off is loaded all the same, ready for the day it
-is on, then removed again. Then it starts the stack, removes its record,
-starts the household timer again and names the tree it set aside. Remove
-that tree once the apps are checked.
+loads in one transaction, so a load that fails commits nothing. A database
+whose profile is off is loaded all the same, ready for the day it is on,
+then removed again. Then it starts the stack, removes its record, starts the
+household timer again and names the tree it set aside. Remove that tree once
+the apps are checked.
 
 A restore that stops before moving `CONFIG_ROOT` (refused for a run of the
 stack's jobs, a stop of the stack that failed, a container still running
@@ -320,6 +309,8 @@ time).
 | `personal-smoke.timer` | daily at 05:00, likewise | `scripts/smoke.sh` | 30 minutes |
 | `personal-health.timer` | five minutes after boot, then every five. Always | `../tools/host-health.sh` | 2 minutes |
 | `personal-household.timer` | five minutes after boot, then fifteen after each run ends. With `HOUSEHOLD_MIRROR=true` | `scripts/household.sh mirror` | 10 minutes |
+| `personal-wealth.timer` | five minutes after boot, then five after each run ends. Always | `scripts/wealth.sh` | 5 minutes |
+| `personal-circle.timer` | daily at 07:45 (up to 15 minutes later), and at boot if a day was missed. With the profile `circle` | `scripts/circle.sh --run` | 15 minutes |
 
 `scripts/schedule.sh`, the `schedule` step of `make setup` and
 `make reload`, installs each one `.env` asks for and removes the push's and
@@ -381,32 +372,29 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says Actual's account database holds `password` | Actual ran with a password once, and sessions it made still sign in: docs/02-install.md, section 4, step 1, with the budgets exported first |
 | `make smoke` says a client cannot sign anyone in: its discovery document did not answer | The line names the client and how it failed. A name that does not resolve is a missing `extra_hosts` pin. A timeout is this VM's exception for that fixed address not loaded (`make firewall-check`), or Proxmox's file lacking the Pi's 443. A certificate failure means the certificate is not trusted yet, or the gateway is down. A 404 is no application of that slug in the gateway's blueprints, or the gateway not yet reloaded since they gained it |
 | An app asks for Authentik, then refuses the account | It is not in `personal`: add it under **Directory > Groups > personal** in Authentik (docs/02-install.md, section 2) |
+| An app's sign-in ends in an error once Authentik has approved it | Its client's secret here differs from the gateway's: `SSO_SEED` is not the gateway's `PERSONAL_SSO_SEED`, or one side's secret was set by hand. Copy the seed again, empty that secret and `make reload`. A gateway whose `.env` lacks the client's secret holds no client for it, which its `make validate` notes |
 | Actual or Ghostfolio stops saving or syncing after being left open | The gateway's forward-auth session lapsed, after about an hour: reload the page |
-| `make smoke` says Ghostfolio's sign-up is open | Switch **User Signup** off under **Admin Control > Settings**, once both partners have signed in (docs/02-install.md, section 4) |
-| `make smoke` counts Ghostfolio accounts holding a security token | One was made in an account's settings, or an account was made with one while sign-up was open, and `POST /api/v1/auth/anonymous` would sign in with it, around Authentik, were the gateway's refusal of that route gone. Delete an account neither of you made under **Admin Control > Users**, then clear the rest: `../tools/stack.sh . exec ghostfolio-db psql -U ghostfolio -d ghostfolio -c 'UPDATE "User" SET "accessToken" = NULL'`. An account made through Authentik needs none to sign in |
+| `make smoke` says Ghostfolio's sign-up is off | **User Signup** was switched off under **Admin Control > Settings**, and a partner's first sign-in through Authentik then makes no account. `personal-wealth.timer` turns it back on within five minutes, or `sudo ./scripts/wealth.sh` at once, and Ghostfolio takes it up within a minute, as it keeps its settings that long. The gateway refuses every other way to an account (docs/04-security.md) |
+| A partner's first Ghostfolio account, the one Ghostfolio makes at sign-up, stays in USD | When `scripts/wealth.sh` first saw it, it held an activity or a balance, a second account stood beside it or the partner had chosen a base currency, so the script left it: change its currency under **Accounts** |
+| `make smoke` counts Ghostfolio accounts holding a security token | One was made in an account's settings, or an account was made by the anonymous sign-up on a route round the gateway, and `POST /api/v1/auth/anonymous` would sign in with it, around Authentik, were the gateway's refusal of that route gone. Delete an account neither of you made under **Admin Control > Users**, then clear the rest: `../tools/stack.sh . exec ghostfolio-db psql -U ghostfolio -d ghostfolio -c 'UPDATE "User" SET "accessToken" = NULL'`. An account made through Authentik needs none to sign in |
 | Ghostfolio's sign-in returns with an error | Its `OIDC_ISSUER` must equal Authentik's issuer exactly, trailing slash included, or it refuses the ID token. The gateway's `make validate` compares it |
-| `make smoke` says Wallos has no account yet | Its first visitor would register the account you both share: register it now (docs/02-install.md, section 4) |
+| `make smoke` says Wallos has no account yet | The stack step's `scripts/wallos.sh` did not make it, and whoever reaches Wallos first would register the account you both share: `sudo ./scripts/wallos.sh` makes it now, and says why it could not |
+| `make smoke` says Wallos holds more than one account, or none keyed to the claim | `sudo ./scripts/wallos.sh` keys the first account while none holds the key, and otherwise names each account and what is wrong. A key it did not set, from an account keyed by hand or under another `OIDC_USER_IDENTIFIER`, stays until cleared: `../tools/stack.sh . exec -u www-data wallos php -r '(new SQLite3("/var/www/html/db/wallos.db"))->exec("UPDATE user SET oidc_sub = NULL");'`, after which the script keys the first account alone. Delete an account neither of you uses in Wallos's admin page |
 | `make smoke` says Wallos sent a stranger on rather than asking them to sign in | **Disable Login** is on in its admin page, which signs every visitor in as the shared account: switch it off |
-| Wallos answers `oidc_user_not_found` after Authentik | No account holds the household's claim yet, and none matches the address: the account was registered with another address, or Authentik's account lacks `email_verified: true` (docs/02-install.md, section 2) |
+| Wallos answers `oidc_user_not_found` after Authentik | No account holds the household's claim: `sudo ./scripts/wallos.sh` keys the couple's account to it |
 | Wallos reports its OpenID settings invalid at sign-in | It could not reach Authentik from the server: `SSRF_ALLOWLIST` is not `auth.${DOMAIN}`, the `extra_hosts` pin is missing, or the firewall's exception for `172.29.1.12` is not loaded |
 | Wallos is running and unhealthy, and serves nothing | A release older than 5.10.2 on a VM booted without IPv6: its nginx listens on `[::]:80` alone, and only from 5.10.2 does its start script move it to IPv4. Move Wallos to its pin, or remove `ipv6.disable=1` and reboot |
 | `make smoke` says a linkding account has a usable password | Someone gave one a password, with `createsuperuser` or in its admin pages. It signs in by a posted form, round Authentik. As 33, `../tools/stack.sh . exec -u 33:33 linkding python3 manage.py shell -c "from django.contrib.auth import get_user_model; [(u.set_unusable_password(), u.save()) for u in get_user_model().objects.all()]"` |
 | A partner cannot sign in to linkding | Their Authentik account has no e-mail address, or one another account here already holds |
-| `make smoke` says Monica's `/register` is open | It has no account, and whoever registers first owns it: register now (docs/02-install.md, section 4) |
-| `make smoke` says Monica wrote its links from the request's Host | `APP_FORCE_URL` is not `true`, which `make validate` also fails |
-| `make validate` notes `MONICA_MAIL_PORT=587` | On 587 Monica sends its password in clear to a server that offers no STARTTLS, or whose offer is stripped on the way: use 465 with `ssl` where the provider has it (docs/02-install.md, section 4, step 6) |
-| `make smoke` says openGym takes a profile from whoever reaches it | `OPENGYM_INVITE_ONLY` is 0. Once both of you have a profile, set it to 1 and `make reload`. Profiles already made keep working |
-| openGym refuses a new profile: "a valid invite code is required" | `OPENGYM_INVITE_ONLY` is 1, as it should be once both profiles exist. For a profile that is truly new, set it to 0, run `make reload`, make the profile and set it back. Or name an admin in `OPENGYM_ADMIN_UIDS`, who makes an invite code in the admin dashboard |
-| A device lost its openGym passkey, or a profile lost every way in | `../tools/stack.sh . exec opengym-api node recover.js "<profile name>"` prints a recovery code (good once, for a day) and signs that profile out everywhere. On the sign-in screen, choose **Lost access?** then **I have a code**, and the device makes a new passkey. With several profiles of that name, it lists them and `--id <id>` picks one |
-| openGym holds a profile neither of you made | Someone reached it while sign-up was open. Put your own account ID (Settings, Account) in `OPENGYM_ADMIN_UIDS`, `make reload`, disable that profile in the admin dashboard, then empty `OPENGYM_ADMIN_UIDS` again: an admin sees every profile's workouts |
+| `make smoke` says openGym does not offer Authentik alone, or takes a profile from whoever reaches it | The running container predates the stack's settings, which `make validate` pins: `make reload` recreates it |
+| An administrator's device lost its openGym passkey | Sign in through Authentik, as every profile can. A profile with no other way in: `../tools/stack.sh . exec opengym-api node recover.js "<profile name>"` prints a recovery code (good once, for a day) and signs that profile out everywhere. Open `https://gym.${DOMAIN}/?link=<code>` on the device and choose **Create passkey**: with Authentik the only way in, the sign-in screen has no **Lost access?**. With several profiles of that name, it lists them and `--id <id>` picks one |
+| openGym holds a profile neither of you made | It was made by passkey before openGym signed in through Authentik, or by an invite code an administrator made. Put your own account ID (Settings, Account) in `OPENGYM_ADMIN_UIDS`, `make reload`, disable that profile in the admin dashboard, then empty `OPENGYM_ADMIN_UIDS` again |
 | openGym's `/api/health` answers 503, or it saves nothing | Its server cannot write `CONFIG_ROOT/opengym`: the disk is full, or the tree belongs to another account, as in the row on a container that cannot write its own tree below |
 | openGym's notifications never arrive, and `../tools/stack.sh . logs opengym-api` names each push that failed | Intended: its server reaches nothing outside the VM, so no push service can be reached. Turn notifications off in openGym's Settings on each device (docs/04-security.md, What remains) |
-| Nobody gets Monica's reminders or invitations | `MONICA_MAIL_MAILER` is `log`, which writes them to its log, or, with `smtp`, `make smoke` names what fails: the name not resolving, or the server not opening on `MONICA_MAIL_PORT` from its fixed addresses, which a name resolving to an address at home never does, the firewall granting the internet alone |
-| `monica-scheduler` is unhealthy: `send:reminders last ran ... minutes ago` | The scheduler's loop stopped, or the database did: `../tools/stack.sh . logs monica-scheduler` |
-| Every second factor in Monica is refused after a restore or a new `.env` | `MONICA_APP_KEY` is not the key the database was made with, which encrypted them: put the old value back from the archive's `env.age` |
 | The `env` step refuses: a directory holds a database and a secret is empty | `.env` lost the value the database was made with. Put it back from the `.env` it was made with, or from an archive's `env.age` (docs/01-proxmox.md, section 4), or remove that directory to start the database afresh, losing what it holds |
-| The `env` step refuses `MONICA_DB_ROOT_PASSWORD` alone | Monica never signs in as root: set a new value by hand and the stack starts, with root keeping the old one, good only from inside the container. `make monica-root` then gives root the new value, by MariaDB's own reset: the server started once without its grant tables and with no network, Monica and its scheduler stopped for the minute it takes |
-| Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets (copied from the gateway's `.env`), a secret `make reload` generates or Monica's mail sender |
+| The `env` step asks for `SSO_SEED`, or says it and a client secret are both empty | `.env` holds neither the seed nor a secret it would derive: copy the gateway's `PERSONAL_SSO_SEED` into `SSO_SEED` (docs/02-install.md, section 2), or type it when the step asks, on a terminal, without echo |
+| `make validate` notes a client secret is not what `SSO_SEED` derives | It was set by hand, as before the seeds, and still signs in while the gateway's copy is the same. Empty it and `make reload` to derive it, once the gateway's is derived too |
+| Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks it: one of the four sign-in secrets, which the `env` step derives from `SSO_SEED`, or a secret `make reload` generates |
 | `make smoke` says a mailbox's Gmail watch has lapsed | Gmail ended it, seven days after Inbox Zero last asked, and no new mail there is processed. The relay renews each every six hours: `../tools/stack.sh . logs inbox-zero-relay` names a renewal Inbox Zero refused. Signing in to Inbox Zero again renews it at once |
 | `make smoke` says the relay's last pull was not answered, or `inbox-zero-relay` is unhealthy | Its state names why: Pub/Sub refusing the pull (the service account lost Pub/Sub Subscriber on the subscription, or the subscription was deleted), Google refusing the key (deleted in the console: `make inbox-google` makes a new one) or no route to Google. Notifications wait in the subscription seven days, and Inbox Zero reads each mailbox's history from where it stopped, so none is lost in that time |
 | `make smoke` says the webhook refused the relay's notifications | `INBOX_ZERO_PUBSUB_TOKEN` differs between the two containers, which `make validate` fails, or one was recreated before the other: `make reload` |
@@ -414,7 +402,7 @@ reminder at most hourly until a run succeeds, which clears the count
 | Inbox Zero's Google sign-in says the app is blocked, or the address may not sign up | The address is not a test user of the consent screen, or not in `INBOX_ZERO_ALLOWED_EMAILS` (docs/02-install.md, section 7) |
 | Each partner must link their mailbox again every week | The consent screen is still in Testing, where Google ends each refresh token after seven days: publish it, docs/02-install.md, section 7, step 2 |
 | `make smoke` says Inbox Zero's bridge failed its round trip | `inbox-zero-kv` or `inbox-zero-cache` is down, or their password differs: `../tools/stack.sh . logs inbox-zero-kv`. Inbox Zero cannot link a mailbox meanwhile |
-| `make validate` says the profile `circle` is on and `NAMETAG_SSO_CLIENT_SECRET` is empty | Copy the gateway's `NAMETAG_OIDC_CLIENT_SECRET` here: `make circle` asks for it, without echo. A gateway that holds none makes it with `make nametag` (docs/02-install.md, section 8) |
+| `make validate` says `NAMETAG_SSO_CLIENT_SECRET` and `SSO_SEED` are both empty | `make circle` derives it once `SSO_SEED` is set, asking for the seed on a terminal while it is empty (docs/02-install.md, section 8) |
 | Nametag sends a partner back to its sign-in page after Authentik, and its log says `OIDC login rejected: provider did not verify email` | Authentik sent `email_verified` other than `true`: an administrator sets the partner's account attribute `email_verified` to `true` once the address is known to be theirs (docs/02-install.md, section 2) |
 | Nametag's sign-in page offers Authentik and the gateway answers it with an error, or `circle.${DOMAIN}` answers 404 | The gateway holds no client for it, or does not route it: its `.env` lacks `NAMETAG_OIDC_CLIENT_SECRET`, or its `PERSONAL_PROFILES` lacks `circle`. `make nametag` on the Pi sets both, and its `make validate` names which is missing |
 | `make smoke` says Nametag's daily calls last ended failed | `journalctl -u personal-circle.service` names the call. Reminders that failed are named in `../tools/stack.sh . logs nametag`, most often the mail server refusing the account. `sudo scripts/circle.sh --run` tries again |
@@ -437,10 +425,11 @@ reminder at most hourly until a run succeeds, which clears the count
 | `host-prep.sh`, or the `host` step, says the account is another UID on this host | An account of that name was made by hand, before this repository made it, and the firewall and the files are kept by `PUID`. `usermod -u` and `groupmod -g` it to `PUID` and `PGID`, as the message says, then run the step again |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` does not name `VM_PERSONAL_HOST`, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_PERSONAL_HOST` is not this VM's address |
+| `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` served this VM a certificate it does not trust | What answers at `PI_LAN_IP`, port 443, is not the gateway's Traefik with its wildcard: `PI_LAN_IP` in `.env` is not the Pi's address, or the Pi serves Traefik's default certificate because ACME has not issued, which the gateway's `make smoke` names |
 | `make backup` fails: `personal-ghostfolio-db is not running` | The database was not dumped, and its files are never archived: `make up`, then `make backup` |
 | `make backup` refuses, or `make smoke` says, a restore has not finished | A restore failed after moving `CONFIG_ROOT` aside. Run it again to finish it. If `CONFIG_ROOT` is known good without that, remove `/var/lib/selfhost-personal/restore-unfinished` |
-| `make drill` fails with `podman could not run pg_restore` or `could not load` | Podman could not pull the stack's Postgres or MariaDB image into the account's images. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
+| `make drill` fails with `podman could not run pg_restore` or `could not load` | Podman could not pull the stack's Postgres image into the account's images. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | The push fails: the credential deleted the probe it wrote | The key can delete, so a compromised VM could delete every copy: give rclone a key that can write and list but not delete ("The copy off the VM", above) |
 | The push fails: rclone has no remote named ... | `sudo rclone config`, as root, which the timer runs as |
-| A container cannot write its own tree | Its owner was changed, typically by hand after a copy: `sudo ./scripts/host-prep.sh` gives each declared tree's top its owner back. For what is below, `PUID:PGID` for everything but `linkding/` and `monica/`, which are 33:33 |
+| A container cannot write its own tree | Its owner was changed, typically by hand after a copy: `sudo ./scripts/host-prep.sh` gives each declared tree's top its owner back. For what is below, `PUID:PGID` for everything but `linkding/`, which is 33:33 |
 | `sudo nft list tables` names no `inet personal` after firewall work | Something flushed the whole ruleset, and the VM's own table went with it: the hold on what reaches the published ports and on the account's egress. The containers run on, as their rules are in the account's own namespace. `sudo systemctl restart nftables` loads it again. `firewall.sh` never flushes, and its drop-in stops `systemctl restart nftables` doing it |

@@ -1,17 +1,19 @@
-# Renovate, the one service this VM runs, as a job rather than a daemon: once
-# a week renovate-run.timer starts it through scripts/run.sh, and `make run`
-# starts that same unit by hand. Its profile keeps it out of every unit the
-# stacks render to, run.sh hands it its token for the length of one run, and
-# the container is removed when the run ends. The GitHub workflow's manual
-# fallback runs this same file through the same script
-# (../.github/workflows/renovate.yml), so the two cannot drift apart.
+# Renovate, the service this VM exists for, as a job rather than a daemon:
+# once a week renovate-run.timer starts it through scripts/run.sh, and `make
+# run` starts that same unit by hand. Its profile keeps it out of every unit
+# the stacks render to, run.sh hands it its token for the length of one run,
+# and the container is removed when the run ends. The GitHub workflow's
+# manual fallback runs this same file through the same script
+# (../.github/workflows/renovate.yml), so the two cannot drift apart. Trivy,
+# the second job, scans the estate's images an hour after each week's run
+# (scripts/scan.sh).
 name: renovate
 
 services:
   renovate:
     # Moved by Renovate itself, like any other pin here, through
     # renovate.json5's docker-compose manager, which reads this file.
-    image: ghcr.io/renovatebot/renovate:45.14.1@sha256:31c4c39e707401b3ae8ac0e895040f551bb986c142221de2c472f891a95ce7a7
+    image: ghcr.io/renovatebot/renovate:45.16.1@sha256:78168e37a90aeb8f20fae8ac236b65fedcbbed22f939219989d05254f9098b4f
     profiles: [job]
     init: true
     # Rootless Podman's own network, pasta: no bridge on the VM, and every
@@ -41,21 +43,50 @@ services:
       # fetches only what changed. Nothing in it needs a backup.
       - cache:/tmp/renovate
       # Its clone of the repository, whose remote carries the token
-      # (lib/util/git/url.ts at 45.14.1), in memory alone: Renovate clones
-      # under repos/ (lib/workers/global/index.ts L97-L101) and deletes the
-      # clone as each run ends (lib/workers/repository/index.ts L204-L210),
-      # and a run killed partway, or a VM that loses power, takes it with
-      # the container rather than leaving the token on the disk. A blobless
-      # clone of dev, as Renovate makes one, was 12 MiB on 2026-11-19. Its
-      # mode is given: left out, the tmpfs took the mode of the root-owned
-      # mountpoint Docker left in the volume, and every run after the first
-      # was refused its clone (docs/records.md), as a mountpoint
-      # Podman leaves would refuse it.
+      # (lib/util/git/url.ts at 45.16.1), in memory alone: Renovate clones
+      # under repos/ (getRepositoryConfig, lib/workers/global/index.ts) and
+      # deletes the clone as each run ends (renovateRepository,
+      # lib/workers/repository/index.ts), and a run killed partway, or a VM
+      # that loses power, takes it with the container rather than leaving
+      # the token on the disk. A blobless clone of dev, as Renovate makes
+      # one, was 12 MiB on 2026-11-19. Its mode is given: left out, the
+      # tmpfs took the mode of the root-owned mountpoint Docker left in the
+      # volume, and every run after the first was refused its clone
+      # (docs/records.md), as a mountpoint Podman leaves would refuse it.
       - type: tmpfs
         target: /tmp/renovate/repos
         tmpfs:
           size: 268435456
           mode: 0o1777
 
+  trivy:
+    # Moved by Renovate as its own pin is, through the same manager. scan.sh
+    # runs it once for each line of estate-images.txt, and once each to
+    # fetch and to remove its databases.
+    image: docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    profiles: [scan]
+    init: true
+    # Its connections are the account's own, as Renovate's are: the
+    # resolvers' 53 and HTTPS on the internet, where the registries and
+    # its databases are, and nothing at home.
+    network_mode: pasta
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    # No credential of any kind, since every image here is public: run on
+    # the test host with that host's whole environment, Trivy was refused
+    # an image by ghcr.io that an empty environment let it pull, and which
+    # credential it had found there was not established (docs/records.md).
+    # TRIVY_CACHE_DIR is where it keeps its databases while a scan runs,
+    # and what it found in each layer, so that a week's scan reads only the
+    # layers a move brought.
+    environment:
+      TRIVY_CACHE_DIR: /cache
+    volumes:
+      - trivy:/cache
+
 volumes:
   cache:
+  trivy:

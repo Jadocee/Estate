@@ -27,7 +27,7 @@ for itself (the gateway's docs/08-proxmox.md, section 10).
 | Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | the other VMs', so the host has one kind of guest and one procedure |
 | CPU (CPU) | type `host`, 1 core | Renovate waits on GitHub and the registries far more than it computes, and runs a few minutes a week |
 | Memory (Memory) | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | lookups of the whole repository peaked at up to 732 MiB in Renovate's container, and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
-| OS disk (System, then Disks) | 8 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, Renovate's 2 GB image and its cache, with room for an image's move. Section 2 |
+| OS disk (System, then Disks) | 16 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, the two pinned images and Renovate's cache, and for each weekly scan Trivy's databases. Discard hands their blocks back when the scan ends. Section 2 |
 | Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
 | Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday |
 
@@ -37,6 +37,8 @@ password opens the VM's console alone, the way back in should sudo or SSH
 ever fail (section 4). Make your own account the first user: it is the
 operator. Under *Software selection*, tick *SSH server* and *standard
 system utilities* and untick the rest, so that no desktop is installed.
+Partition with *Guided, use entire disk* and *All files in one
+partition*, the installer's default, which section 2's figures assume.
 
 Then, as root on the VM's console:
 
@@ -60,29 +62,47 @@ section 1), so that nothing else is given it. On Proxmox the virtio NIC is
 
 ## 2. Memory and disk
 
-What was measured, on a test host (docs/records.md): Renovate's lookups
-of the whole repository peaked between 637 and 732 MiB in its container.
-Its image is 2.01 GB. A run that clones the repository, makes branches and
-runs `tools/estate.py` after each move has not been measured, and may need
-more (section 7, item 2). Read the first one's peak where it
-shows whole: the VM's **Summary** in the web UI, its memory graph over the
-hour of the run. Renovate runs in a cgroup of the account's own session, not
-the unit's, so the unit's own count of its memory leaves the run out.
+What was measured, on a test host (docs/records.md): Renovate's lookups of
+the whole repository peaked at up to 732 MiB in its container, and its image
+takes 1.30 GB under Podman. A run that clones the repository, makes branches
+and runs `tools/estate.py` after each move has not been measured, and may
+need more (section 7, item 2). Read the first one's peak where it shows
+whole: the VM's **Summary** in the web UI, its memory graph over the hour of
+the run. Renovate runs in a cgroup of the account's own session, not the
+unit's, so the unit's own count of its memory leaves the run out.
 
 This VM's 1.5 GiB passes the host's 16 GB by more than the other guests'
 maxima already did, and ballooning carries it (the gateway's
 docs/08-proxmox.md, section 10, has the whole budget): it holds 512 MiB when
 the host is short, and its run is at 04:47 on a Monday, when the household
-is asleep and the other guests idle. The 8 GiB disk is thin on `local-lvm`,
-like every guest's: what it takes from the pool is what it writes, some
-5 GB.
+is asleep and the other guests idle. The scan an hour later took 511 MiB at
+most for one image.
+
+The disk is 16 GiB for the weekly scan. Its databases peak at 3.5 GiB, and
+it starts only with 4.5 GiB to spare under `HEALTH_DISK_PCT`, 85% by
+default. Debian's default partitioning gives root about 14.3 GiB of 16, so
+a scan may start with up to about 6.7 GiB already used, where the VM holds
+some 5 GB. Of 12 GiB, root would get about 10.6 GiB, too little
+(docs/records.md and docs/decisions.md). `make smoke` checks the room daily.
+
+The disk is thin on `local-lvm`, like every guest's: what it takes from the
+pool is what it writes. That is some 5 GB, and 3.5 GiB more while a scan
+runs, which fstrim hands back when it ends.
+
+**A VM made with 8 GiB** fails the room check, and every scan with it.
+Debian's default partitioning put swap after root, so root cannot simply
+grow. Make it again at 16 GiB as section 3 says, since nothing on it needs
+keeping. Its new host key goes into the Pi's `RENOVATE_HOST_KEY`
+(docs/02-install.md, section 5).
 
 ## 3. Nothing to back up, and rebuilding the VM
 
-Nothing here is state (docs/decisions.md): the repository is on GitHub,
-Renovate's cache is rebuilt by its next run, and the token is re-issued in
-GitHub. `.env` holds the addresses and the token. Keep it in your password
-manager as every host's is kept, and never copy it off the VM anywhere else.
+Nothing here needs keeping (docs/decisions.md): the repository is on
+GitHub, Renovate's cache is rebuilt by its next run, and the token is
+re-issued in GitHub. The scan's record of what it has reported starts again
+with the next scan, which reports nothing. `.env` holds the addresses and
+the token. Keep it in your password manager as every host's is kept, and
+never copy it off the VM anywhere else.
 
 **After a lost VM**: create it again (section 1), install it with that
 `.env` (docs/02-install.md) and start a run with `make run`. A token that

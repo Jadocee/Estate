@@ -32,7 +32,7 @@ sudo for root when the caller is not.
 
 | Command | What it does |
 |---|---|
-| `make up` | brings the units up to date and starts the target. A unit that changed, or that started before a setting or secret file it binds changed, restarts. Each is waited for until healthy |
+| `make up` | brings the units up to date and starts the target. A unit that changed, or that started before a setting, a secret file it binds or a render it reads changed, restarts. Each is waited for until healthy |
 | `make down`, `make restart` | stops the target, or restarts every unit |
 | `make ps` | shows each unit's state and its container's, health included |
 | `make logs` | follows every container's log in the journal |

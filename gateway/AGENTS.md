@@ -111,8 +111,8 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    │                                             Homepage serves to itself, and
    │                                             the agent's own bans to ALERT_URL
    ├── gateway-crowdsec-hub.timer (host) ──► CrowdSec's hub items, Central API,
-   │                                         console options and allowlist,
-   │                                         each morning (crowdsec-setup.sh)
+   │                                         console and allowlist, each
+   │                                         morning (crowdsec-setup.sh)
    ├── gateway-updates-summary.timer (host) ──► gw_dashboard_updates, likewise,
    │                                            from each checkout's check-tags,
    │                                            and the Renovate VM's status.sh
@@ -384,6 +384,7 @@ directories.
 | Chain | Composition | Use for |
 |---|---|---|
 | `chain-internal` | headers, `lan-only`, compress | the LAN and VPN |
+| `chain-internal-sameorigin` | `chain-internal`'s, with `security-headers-sameorigin` for the headers | **Jellyfin only**: `chain-internal`'s callers, with a page of its own allowed to frame it, as its sign-in needs (see below) |
 | `chain-recovery` | headers, `home-only`, compress | **the LAN alone**, the VMs refused: the recovery tools, which ask for no second factor (see below) |
 | `chain-authenticated` | CrowdSec, headers, `lan-only`, rate limit, compress, Authentik forward auth | the LAN and VPN, **and** a session |
 | `chain-identity` | CrowdSec, headers, `authentik-csp`, `lan-only`, compress | **Authentik only**: see below |
@@ -404,13 +405,14 @@ flowchart LR
   R -->|"dmz-api"| CAUTH
   R -->|"authentik,<br/>authentik-outpost"| CIDT
   R -->|"authentik-admin"| CIDA
-  R -->|"dmz-web, jellyfin, seerr, security-txt,<br/>authentik-files, authentik-refused,<br/>homarr-refused, ghostfolio-refused,<br/>inbox-zero-refused, nametag-refused"| CINT
+  R -->|"jellyfin"| CINS
+  R -->|"dmz-web, seerr, security-txt,<br/>authentik-files, authentik-refused,<br/>homarr-refused, ghostfolio-refused,<br/>inbox-zero-refused, nametag-refused"| CINT
   R -->|"dashboard, adguard, adguard-theme,<br/>adguard-install-refused, wireguard,<br/>recovery-refused"| CREC
   R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS
-  R -->|"actual, ghostfolio, wallos, linkding,<br/>monica, nametag, opengym, inbox-zero"| CPER
+  R -->|"actual, ghostfolio, wallos, linkding,<br/>nametag, opengym, inbox-zero"| CPER
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB
@@ -422,6 +424,7 @@ flowchart LR
   subgraph POS["position is the credential: no crowdsec, deliberately"]
     direction TB
     CINT["chain-internal<br/>security-headers, lan-only, compress"]
+    CINS["chain-internal-sameorigin<br/>the same, its frames SAMEORIGIN"]
     CREC["chain-recovery<br/>security-headers, home-only, compress"]
     CADM["chain-admin<br/>security-headers, admin-only, compress, authentik"]
     CSTAT["chain-status<br/>chain-admin's, and fonts-self"]
@@ -434,6 +437,7 @@ flowchart LR
   CIDT --> LAN
   CIDA --> LAN
   CINT --> LAN
+  CINS --> LAN
   CHH --> LAN
   CHHS --> LAN
   CPER --> LAN
@@ -456,11 +460,11 @@ caller's body before `lan-only` refuses it, which the body limit bounds
 without CrowdSec put their `ipAllowList` second, straight after the headers, for
 the same reason.
 
-`chain-internal` and `chain-recovery` omit CrowdSec on purpose: their ranges are
-whitelisted anyway, and a ban that locked the operator out of the recovery tools
-is the worse failure. `chain-admin`, `chain-household`, `chain-personal` and
-their variants omit it because `admin-only` or `lan-only` refuses every caller
-it would judge.
+`chain-internal`, Jellyfin's variant of it and `chain-recovery` omit CrowdSec on
+purpose: their ranges are whitelisted anyway, and a ban that locked the operator
+out of the recovery tools is the worse failure. `chain-admin`,
+`chain-household`, `chain-personal` and their variants omit it because
+`admin-only` or `lan-only` refuses every caller it would judge.
 
 - **`chain-recovery`** holds the recovery tools, Traefik's dashboard, AdGuard
   and wg-easy, which must answer while Authentik is down, or an outage of DNS or
@@ -476,8 +480,15 @@ it would judge.
   an `admin-only` range that covers `${LAN_SUBNET}` or reaches into
   `${WG_SUBNET}` outside `WG_ADMIN_SUBNET` (docs/decisions.md, `chain-admin`
   uses `admin-only`, narrower than `chain-internal`'s).
-- **`chain-internal`** keeps `lan-only`, because Jellyfin is on it for the
-  television, with Seerr beside it, signing people in through Jellyfin.
+- **`chain-internal`** keeps `lan-only`, because Seerr is on it for every LAN
+  device, signing people in through Jellyfin, and Jellyfin is on its variant for
+  the television.
+- **`chain-internal-sameorigin`** is Jellyfin's alone: `chain-internal`'s
+  middlewares, with `security-headers-sameorigin` in place of
+  `security-headers`, because the SSO plugin's page after Authentik frames
+  Jellyfin's web client to finish a sign-in. `validate.sh` fails any other
+  difference, any router on it but `jellyfin` and Jellyfin on any other chain
+  (docs/decisions.md, Jellyfin is framed by its own origin).
 - **`chain-household`** is `chain-admin`'s composition with `chain-internal`'s
   range, for Homarr and the apps VM's utilities. Their applications are unbound,
   so anyone who can sign in passes, and forward auth is what stands between them
@@ -782,9 +793,10 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
 - **Cloudflare** holds `WG_HOST`'s record, DNS-only and never proxied, with no
   address record under `DOMAIN`, and the two scoped tokens, one for DNS-01 and
   one for the DDNS updater (docs/01-install.md, Post-install).
-- **healthchecks.io** holds one check for the Pi and one for the Zero, each
-  alerting outside the house (docs/01-install.md, Being told when the Pi goes
-  quiet).
+- **healthchecks.io** holds one check for the Pi and one for the Zero,
+  `gateway heartbeat` and `standby heartbeat`, each alerting outside the house.
+  Setup makes each from a read-write key used once (docs/01-install.md, Being
+  told when the Pi goes quiet).
 - **The off-box storage**, when configured, holds the bucket and the key the
   push uses, scoped as docs/01-install.md sets out (Copying it off the device).
 

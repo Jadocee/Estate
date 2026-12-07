@@ -178,7 +178,7 @@ if (( failed )); then
   exit 1
 fi
 if [[ -z "${JELLYFIN_API_KEY:-}" ]]; then
-  say skip "Jellyfin's transcoding is not set: JELLYFIN_API_KEY is empty. Make one in Jellyfin (Dashboard, API Keys), put it in .env, then make transcode"
+  say skip "Jellyfin's transcoding is not set: JELLYFIN_API_KEY is empty: make jellyfin makes it, then make transcode"
   exit 0
 fi
 
@@ -252,7 +252,7 @@ try:
         else:
             print("SET   Jellyfin's transcoding to NVENC (%s)" % ", ".join(wrong))
 except urllib.error.HTTPError as exc:
-    hint = {401: ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+    hint = {401: ". JELLYFIN_API_KEY is refused: make jellyfin makes another",
             503: ". Jellyfin is still starting: run this again once make ps shows it healthy"}
     print("FAIL  Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:

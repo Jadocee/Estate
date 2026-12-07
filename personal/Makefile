@@ -4,7 +4,7 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
-        backup backup-push backup-verify drill restore monica-root firewall firewall-check proxmox-firewall \
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall \
         check-tags household household-check settle mirror feeds inbox inbox-google circle
 
 help:
@@ -69,9 +69,6 @@ restore: ## Restore ARCHIVE=/path/to/personal-*.tar.gz over CONFIG_ROOT
 	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=..."; exit 2; }
 	@sudo ./scripts/restore.sh "$(ARCHIVE)"
 
-monica-root: ## Give MariaDB's root MONICA_DB_ROOT_PASSWORD, after a lost value was set anew by hand
-	@sudo ./scripts/monica-root.sh
-
 firewall: ## Re-render and apply the VM firewall (reverts unless kept)
 	@sudo ./scripts/firewall.sh
 
@@ -117,11 +114,11 @@ feeds: ## Fetch each fed partner's Up transactions and import them into their bu
 inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 turns it off, FROM=file)
 	@./scripts/inbox.sh $(if $(filter 1,$(OFF)),--off) $(if $(FROM),--from "$(FROM)")
 
-# Nametag is an install of its own as well, though the one value it needs
-# from you is the gateway's client secret, which this asks for on the
-# terminal, without echo, when .env lacks it. OFF=1 removes its containers
-# and keeps its data.
-circle: ## Turn Nametag on, asking for the gateway's client secret if .env lacks it, then reload (OFF=1 turns it off)
+# Nametag is an install of its own as well, though it needs nothing from you:
+# its sign-in secret is derived from SSO_SEED, which make reload asks for on
+# a terminal while .env holds neither. OFF=1 removes its containers and
+# keeps its data.
+circle: ## Turn Nametag on and reload, its sign-in secret derived from SSO_SEED (OFF=1 turns it off)
 	@./scripts/circle.sh $(if $(filter 1,$(OFF)),--off)
 
 # Inbox Zero's Pub/Sub topic, subscription and the relay's service account,

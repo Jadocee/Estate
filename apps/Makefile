@@ -23,6 +23,7 @@ validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariant
 
 up: validate ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
 	$(STACK) up
+	@./scripts/convertx-account.sh
 
 down: ## Stop the stack, keeping all state
 	$(STACK) down
@@ -30,6 +31,7 @@ down: ## Stop the stack, keeping all state
 restart: ## Recreate every container
 	$(STACK) install
 	$(STACK) restart
+	@./scripts/convertx-account.sh
 
 pull: ## Pull the pinned images
 	$(STACK) pull
@@ -39,6 +41,7 @@ build: ## Pull the images made here (images/) from the estate's registry, or bui
 
 update: validate pull build ## Pull and build, then recreate whatever changed
 	$(STACK) up
+	@./scripts/convertx-account.sh
 
 logs: ## Follow every container's logs in the journal
 	@$(STACK) logs

@@ -10,6 +10,7 @@
 #   personal-drill.timer         weekly            scripts/restore.sh --drill
 #   personal-smoke.timer         daily             scripts/smoke.sh
 #   personal-household.timer     every 15 minutes  scripts/household.sh mirror
+#   personal-wealth.timer        every 5 minutes   scripts/wealth.sh
 #   personal-circle.timer        daily             scripts/circle.sh --run
 #
 # The push is installed only with BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT
@@ -234,6 +235,19 @@ if [[ "${HOUSEHOLD_MIRROR:-false}" == true ]]; then
 else
   retire personal-household
 fi
+
+# Ghostfolio's settings and each new account's currency (scripts/wealth.sh),
+# so a partner's first sign-in is in CURRENCY within minutes. It changes
+# nothing that is already so. A run while make update recreates Ghostfolio's
+# database fails, so alert.sh holds the first failure, as for the mirror,
+# and a success clears the count. Every five minutes from the end of the
+# last run, so a restart it makes is never overlapped by the next.
+service personal-wealth 5min "${ROOT}/scripts/wealth.sh" \
+  "Keep Ghostfolio's sign-up and currency, and give each new account CURRENCY" Requires \
+  "ExecStartPost=-/bin/rm -f /var/lib/personal-alert/%n.failures /var/lib/personal-alert/%n.sent"
+timer personal-wealth "Every five minutes, Ghostfolio's settings and new accounts" \
+  "OnBootSec=5min" "OnUnitInactiveSec=5min" "AccuracySec=30s"
+timers+=(personal-wealth)
 
 # Nametag's two daily calls, its reminders and the purge of its trash, made
 # inside its container (scripts/circle.sh). The reminders go out at about

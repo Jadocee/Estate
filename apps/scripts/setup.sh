@@ -26,11 +26,11 @@ STEPS=(packages preflight env validate host firewall stack schedule backup smoke
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
-  [env]="generate every empty secret in .env"
+  [env]="generate every empty secret and password in .env, and changedetection.io's hash"
   [validate]="scripts/validate.sh"
   [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet apps, with a 120-second revert unless kept (root)"
-  [stack]="pull the images, build BentoPDF's, and start everything COMPOSE_PROFILES enables (root)"
+  [stack]="pull the images, build BentoPDF's, start everything COMPOSE_PROFILES enables, and make ConvertX's account (root)"
   [schedule]="the backup, drill and smoke timers, and the off-box push once configured (root)"
   [backup]="the first archive, so the smoke test finds one (root)"
   [smoke]="prove the running stack works and does not leak (root)"
@@ -107,16 +107,21 @@ step_preflight() {
 # media/ makes for a secret an app's state was created with. A secret
 # added here later that IS bound to state: a database password, a key that
 # encrypts stored data: must stop instead, as media's step_env does, naming
-# the way out.
+# the way out. The passwords lose nothing either: ConvertX's is only its
+# first account's, which an account made before keeps its own of
+# (convertx-account.sh), and changedetection.io takes its hash afresh at
+# every start.
 step_env() {
   load_env .env
   local changed=0
   gen() {
     python3 - "$1" <<'GEN'
-import secrets, sys
+import secrets, string, sys
 kind = sys.argv[1]
 if kind == "hex32":
     print(secrets.token_hex(32))
+elif kind.isdigit():
+    print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(int(kind))))
 else:
     sys.exit(f"no generator for {kind!r}")
 GEN
@@ -152,8 +157,72 @@ PUT
     echo "generated ${key}"
   done
 
+  # ConvertX's first account, which convertx-account.sh makes from these as
+  # soon as ConvertX serves. The address is only the account's name.
+  [[ -n "${CONVERTX_EMAIL:-}" ]] ||
+    { put CONVERTX_EMAIL "household@${DOMAIN:?DOMAIN must be set in .env}"; echo "set CONVERTX_EMAIL to ${CONVERTX_EMAIL}"; }
+  [[ -n "${CONVERTX_PASSWORD:-}" ]] || { put CONVERTX_PASSWORD "$(gen 24)"; echo "generated CONVERTX_PASSWORD"; }
+
+  # changedetection.io's password, which it takes as SALTED_PASS
+  # (stacks/extras.yaml) in its own form: a 32-byte salt, then pbkdf2_hmac's
+  # SHA-256 of the password over that salt in 100,000 rounds, in base64
+  # (User.check_password in flask_app.py at 0.71.1). Each sign-in is bound to
+  # the hash itself (password_fingerprint there), so it is made again only
+  # where it no longer matches CHANGEDETECTION_PASSWORD, and a reload that
+  # changes neither signs nobody out. Where .env holds neither, a password
+  # set in changedetection.io's Settings is kept: its hash is copied from the
+  # datastore, root's to read, and the password stays the one the household
+  # chose. Only where there is none is one generated.
+  local hash before
+  if [[ -z "${CHANGEDETECTION_PASSWORD:-}" && -z "${CHANGEDETECTION_SALTED_PASS:-}" ]]; then
+    hash="$(as_root python3 -I - "${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/changedetection/changedetection.json" <<'HELD' || true
+import base64, json, sys
+try:
+    with open(sys.argv[1]) as f:
+        held = json.load(f)["settings"]["application"]["password"]
+    if isinstance(held, str) and len(base64.b64decode(held, validate=True)) == 64:
+        print(held)
+except (OSError, ValueError, KeyError, TypeError):
+    pass
+HELD
+)"
+    if [[ -n "${hash}" ]]; then
+      put CHANGEDETECTION_SALTED_PASS "${hash}"
+      echo "kept the password set in changedetection.io's Settings: CHANGEDETECTION_SALTED_PASS holds its hash"
+    else
+      put CHANGEDETECTION_PASSWORD "$(gen 24)"
+      echo "generated CHANGEDETECTION_PASSWORD"
+    fi
+  fi
+  if [[ -n "${CHANGEDETECTION_PASSWORD:-}" ]]; then
+    before="${CHANGEDETECTION_SALTED_PASS:-}"
+    # Both in the environment, never as arguments.
+    hash="$(SALT_PASSWORD="${CHANGEDETECTION_PASSWORD}" SALT_HELD="${before}" python3 -I - <<'SALT'
+import base64, hashlib, hmac, os, secrets
+password = os.environ["SALT_PASSWORD"].encode()
+def key(salt):
+    return hashlib.pbkdf2_hmac("sha256", password, salt, 100000)
+try:
+    held = base64.b64decode(os.environ["SALT_HELD"], validate=True)
+except ValueError:
+    held = b""
+if not (len(held) == 64 and hmac.compare_digest(held[32:], key(held[:32]))):
+    salt = secrets.token_bytes(32)
+    print(base64.b64encode(salt + key(salt)).decode())
+SALT
+)"
+    if [[ -n "${hash}" ]]; then
+      put CHANGEDETECTION_SALTED_PASS "${hash}"
+      if [[ -n "${before}" ]]; then
+        echo "made CHANGEDETECTION_SALTED_PASS again from CHANGEDETECTION_PASSWORD, which it no longer matched: everyone signs in to changedetection.io again"
+      else
+        echo "made CHANGEDETECTION_SALTED_PASS from CHANGEDETECTION_PASSWORD"
+      fi
+    fi
+  fi
+
   chmod 600 .env
-  (( changed )) || echo "Every secret is already set."
+  (( changed )) || echo "Every secret and password is already set."
 }
 
 step_validate() { ./scripts/validate.sh; }
@@ -182,22 +251,10 @@ step_stack() {
   # started before its Podman's settings last did, and each waited for until
   # it is healthy (tools/stack.sh).
   as_root "${stack}" "${ROOT}" up
-  # ConvertX makes its first account for whoever opens it first and refuses
-  # every one after (stacks/extras.yaml), so the window is said out loud
-  # while it is open. Nothing claims it from here: the account's password
-  # would then live in .env, and the gateway's sign-in already keeps the
-  # page to the household. From this host the published port is reached
-  # through loopback's accept, and directly, as smoke.sh reaches it:
-  # a proxy in the operator's environment (the Pi's Squid, say, set for apt)
-  # would answer in ConvertX's place, and the window would pass unsaid.
-  if profile_on convert; then
-    local answer
-    answer="$(curl -s --noproxy '*' -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' "http://${VM_APPS_HOST}:8085/" || true)"
-    if [[ "${answer}" == "302 "*"/setup" ]]; then
-      echo "ConvertX has no account yet, and its first visitor makes the only one there will be."
-      echo "Open https://convert.${DOMAIN}/ now and make it (docs/02-install.md)."
-    fi
-  fi
+  # ConvertX gives its first account to whoever opens it first and refuses
+  # every one after (stacks/extras.yaml), so it is made here the moment
+  # ConvertX serves.
+  ./scripts/convertx-account.sh
 }
 step_schedule() { as_root ./scripts/schedule.sh; }
 # smoke.sh fails while BACKUP_DEST holds no archive from the last 26 hours,

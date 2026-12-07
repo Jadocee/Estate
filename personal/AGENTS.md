@@ -15,8 +15,8 @@ The personal stack for one Proxmox VM on the LAN, behind the Raspberry Pi
 that runs gateway/. The Pi terminates TLS, authenticates and routes. This VM
 runs the couple's own apps: Actual Budget, Ghostfolio with its Postgres and
 Valkey, Wallos, linkding and the household ledger's job, which keeps the two
-partners' private budgets agreeing on who owes whom. Monica, openGym, Inbox
-Zero and Nametag are installs of their own, each behind a profile.
+partners' private budgets agreeing on who owes whom. openGym, Inbox Zero and
+Nametag are installs of their own, each behind a profile.
 
 The gateway's design assumes two things about the VM that only the VM can
 enforce: that it answers the Pi and nothing else, and that what runs on it,
@@ -30,9 +30,10 @@ household's finances and their history, so a third concern runs through what
 follows: each app's own way round Authentik is shut, and the data leaves the
 VM only encrypted.
 
-Still open: nothing has run on a Proxmox host or on the VM itself, no
-sign-in here has run through Authentik itself and neither of Up's feeds has
-run against Up (section 7, items 3, 38, 41 and 42).
+Still open: nothing has run on a Proxmox host or on the VM itself, only
+openGym's sign-in here has run through Authentik itself and neither of Up's
+feeds has run against Up (section 7, items 3, 38, 41 and 42). openGym's
+backup and restore have not run, nor has its memory been measured (item 39).
 
 ---
 
@@ -48,17 +49,15 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
                  ▼                                                          ▼
  personal_direct, icc off                               personal_ingress, icc off
  linkding 172.29.1.11  wallos 172.29.1.12               actual 172.29.2.10
- ghostfolio 172.29.1.13  up-fetch, run only             monica 172.29.2.14
-                                                        monica-scheduler 172.29.2.15
-                 │                                      nametag 172.29.2.16
+ ghostfolio 172.29.1.13  up-fetch, run only             nametag 172.29.2.16
+                                                        opengym-api 172.29.2.17
                  │                                      opengym
                  │                                                          │
-                 ▼ the internet, DNS_SERVERS,                               ▼ .10, .16: the Pi's 443
-   .11 to .13: the Pi's 443, for Authentik            .14 to .16: public tcp 465 and 587,
+                 ▼ the internet, DNS_SERVERS,                               ▼ .10, .16, .17: the Pi's 443
+   .11 to .13: the Pi's 443, for Authentik            .16: public tcp 465 and 587,
    (no other address at home)                         and DNS_SERVERS, ✗ nothing else
 
  personal_folio (internal): ghostfolio, ghostfolio-db, ghostfolio-cache.
- personal_people (internal): monica, monica-scheduler, monica-db.
  personal_apps (internal): actual, and the household job while it runs.
  personal_gym (internal): opengym, opengym-api.
  personal_inbox (internal): inbox-zero, inbox-zero-db, inbox-zero-cache,
@@ -74,19 +73,18 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
 |---|---|---|---|---|---|
 | `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet, up-fetch's Up API among it, from a dynamic address while it runs, and DNS to `DNS_SERVERS`. The Pi's 443 from linkding's, Wallos's and Ghostfolio's fixed addresses alone, and no other address at home |
-| `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from Actual's and Nametag's fixed addresses, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Monica's two and Nametag's: it exists so a container can publish a port, openGym's nginx's among them |
+| `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from the fixed addresses of Actual, Nametag and openGym's server, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Nametag's: it exists so a container can publish a port, openGym's nginx's among them |
 | `personal_apps` | `pers-apps` | 172.29.3.0/24, .128/25 | yes | on | none: Actual and the household job |
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |
-| `personal_people` | `pers-people` | 172.29.5.0/24, .128/25 | yes | on | none: Monica, its scheduler and its MariaDB |
 | `personal_gym` | `pers-gym` | 172.29.6.0/24, .128/25 | yes | on | none: openGym's nginx and its server |
 | `personal_inbox` | `pers-inbox` | 172.29.7.0/24, .128/25 | yes | on | none: Inbox Zero, its Postgres, its Valkey, the bridge and the relay |
 | `personal_circle` | `pers-circle` | 172.29.8.0/24, .128/25 | yes | on | none: Nametag and its Postgres |
 
-The eight rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
+The seven rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
 addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 `VM_PERSONAL_HOST`, host to container, are Actual's 5006:5006, Ghostfolio's
-3333:3333, Wallos's 8282:80, linkding's 9090:9090, Monica's 8181:80,
-openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
+3333:3333, Wallos's 8282:80, linkding's 9090:9090, openGym's 8383:8080,
+Inbox Zero's 8484:3000 and Nametag's 8585:3000.
 
 ---
 
@@ -129,7 +127,7 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
    declared in `PERSONAL_FIXED` and written literally in the namespace's
    template.
    `validate.sh` ties the three together both ways, reading the template as
-   nft lists it, holds the exception to the Pi's 443 to the five apps
+   nft lists it, holds the exception to the Pi's 443 to the six apps
    that sign in through Authentik, and fails any accept towards the LAN,
    from a network other than `personal_direct`, that names no fixed source
    address. `smoke.sh` proves each from inside the container that holds it.
@@ -148,20 +146,21 @@ openGym's 8383:8080, Inbox Zero's 8484:3000 and Nametag's 8585:3000.
    or its defaults. `validate.sh` holds every pinned setting to its value
    (`PINS` in its invariants) and refuses `LD_SUPERUSER_*`. `smoke.sh` reads
    what each app does with them, daily: Actual bootstrapped with OpenID
-   alone and no password in its account database, Ghostfolio's sign-up and
-   token sign-in off, Wallos with no password field, no linkding account
-   with a usable password, Monica's sign-up closed and its links its own.
+   alone and no password in its account database, Ghostfolio's token sign-in
+   off and its sign-up on for its sign-in through Authentik, Wallos with no
+   password field and its one account keyed to the claim, no linkding
+   account with a usable password and openGym offering Authentik alone, its
+   server reaching the Pi's 443 and not the internet.
 8. **Every database is dumped, never tarred.** `PERSONAL_DATABASES` in
    `scripts/lib.sh` names each server, and `EXCLUDES` in `scripts/backup.sh`
-   leaves its data directory out of the archive. `validate.sh` ties the
-   list to the stack both ways, to `EXCLUDES` and to each server's data
-   directory at `CONFIG_ROOT/<service>`, and requires Postgres and MariaDB
-   each pinned at one tag, read from the `image:` lines as the drill reads
-   them. `backup.sh` fails a server that is not running while it has no
-   profile or its profile is on.
+   leaves its data directory out of the archive. `validate.sh` ties the list
+   to the stack both ways, to `EXCLUDES` and to each server's data directory
+   at `CONFIG_ROOT/<service>`, and requires Postgres pinned at one tag, read
+   from the `image:` lines as the drill reads them. `backup.sh` fails a
+   server that is not running while it has no profile or its profile is on.
 9. **Every tree under `CONFIG_ROOT` has a declared owner**: `PUID:PGID` for
    `personal_dirs`, the image's own account for `PERSONAL_IMAGE_OWNED`
-   (33:33 for linkding and Monica). Every bind mount under `CONFIG_ROOT` is
+   (33:33 for linkding). Every bind mount under `CONFIG_ROOT` is
    one of them, written by a container that runs as its owner, and a
    restore puts each file's owner back as recorded, never with
    `chown -R`. `validate.sh` holds each service's `user:` to `RUNS_AS` and
@@ -274,26 +273,26 @@ The contract, all of it:
 
 - `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` mean the same
   thing in both `.env` files, and the gateway's `PERSONAL_PROFILES` is this
-  `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma watches Monica only while
-  `people` is on, openGym while `gym` is, Inbox Zero while `inbox` is and
-  Nametag while `circle` is. The router reserves `VM_PERSONAL_HOST`,
-  192.168.0.23 in the examples, outside its DHCP pool (the gateway's
-  docs/05-router.md).
-- Each port the gateway routes to (5006, 3333, 8282, 9090, 8181, 8383, 8484
-  and 8585) is published here on `VM_PERSONAL_HOST`, in short syntax. Its
+  `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma watches openGym only while
+  `gym` is on, Inbox Zero while `inbox` is and Nametag while `circle` is.
+  The router reserves `VM_PERSONAL_HOST`, 192.168.0.23 in the examples,
+  outside its DHCP pool (the gateway's docs/05-router.md).
+- Each port the gateway routes to (5006, 3333, 8282, 9090, 8383, 8484 and
+  8585) is published here on `VM_PERSONAL_HOST`, in short syntax. Its
   `personal.yaml.tmpl` has one router per service here, named for it:
   `actual` at `budget.${DOMAIN}`, `ghostfolio` at `wealth.${DOMAIN}`,
-  `wallos` at `subs.${DOMAIN}`, `linkding` at `links.${DOMAIN}`, `monica` at
-  `people.${DOMAIN}`, `opengym` at `gym.${DOMAIN}`, `inbox-zero` at
-  `inbox.${DOMAIN}` and `nametag` at `circle.${DOMAIN}`. Each router's
-  health check, and its Uptime Kuma monitor keyed by the same name, asks the
-  path the service's healthcheck here asks, read from
-  `http://127.0.0.1:<container port><path>`: `/health`, `/api/v1/health`,
-  `/health.php`, `/health`, `/login`, `/api/health`, `/api/health` and
-  `/api/health`. Inbox Zero's webhooks and scheduled routes are refused
+  `wallos` at `subs.${DOMAIN}`, `linkding` at `links.${DOMAIN}`, `opengym`
+  at `gym.${DOMAIN}`, `inbox-zero` at `inbox.${DOMAIN}` and `nametag` at
+  `circle.${DOMAIN}`. Each router's health check, and its Uptime Kuma
+  monitor keyed by the same name, asks the path the service's healthcheck
+  here asks, read from `http://127.0.0.1:<container port><path>`: `/health`,
+  `/api/v1/health`, `/health.php`, `/health`, `/api/health`, `/api/health`
+  and `/api/health`. Inbox Zero's webhooks and scheduled routes are refused
   there, 418, as only its relay here calls them, and so are Nametag's
   scheduled calls, which `scripts/circle.sh` makes on the VM, its billing
-  and its own password sign-up and reset.
+  and its own password sign-up and reset. Ghostfolio's sign-in by security
+  token, its anonymous sign-up and the routes that issue a token are refused
+  there too, so its sign-in through Authentik is the one way to an account.
 - Every route is on `chain-personal`, chain-household's composition
   (security-headers, lan-only, compress, authentik), and every application
   on it admits the group `personal` alone. Membership is given by hand in
@@ -304,36 +303,42 @@ The contract, all of it:
   invariant 14). A partner who administers the gateway is added by an
   everyday account, their `gateway-admins` account staying out
   (docs/02-install.md, section 2), which nothing checks.
-- Five OpenID clients are the gateway's: its `access.yaml` declares
-  `actual`, `ghostfolio`, `wallos`, `linkding` and `nametag`, each
-  confidential, `authorization_code` alone, one strict redirect URI on its
-  route (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`,
-  `/oidc/callback/` and `/api/auth/callback/oidc`), the self-signed signing
-  key, and bound to `personal` alone. Nametag's three entries apply only
-  while the gateway's `.env` holds `NAMETAG_OIDC_CLIENT_SECRET`, so a
-  gateway without it declares the other four and fails nothing.
-  `<APP>_SSO_CLIENT_ID` here is fixed to the client's ID, and
-  `<APP>_SSO_CLIENT_SECRET` here is its `<APP>_OIDC_CLIENT_SECRET`. The
-  gateway's setup generates the five only when it first makes its `.env`. On
-  a gateway already running, the first four are added there by hand, each
-  the output of its own `openssl rand -hex 32`, and `make nametag` there
-  makes Nametag's. Its `make reload` gives each to its client. Each issuer
-  is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash
-  included. Their scopes are upstream's `openid` and `profile`, the
+- Six OpenID clients are the gateway's: its `access.yaml` declares `actual`,
+  `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`, each
+  confidential, `authorization_code` alone, with one strict redirect URI on
+  its route (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`,
+  `/oidc/callback/`, `/api/auth/callback/oidc` and `/api/oidc/callback`) and
+  the self-signed signing key, bound to `personal` alone. Nametag's and
+  openGym's entries apply only while the gateway's `.env` holds their
+  `<APP>_OIDC_CLIENT_SECRET`, so a gateway without them declares the other
+  four and fails nothing. `<APP>_SSO_CLIENT_ID` here is fixed to the
+  client's ID, and `<APP>_SSO_CLIENT_SECRET` here is its
+  `<APP>_OIDC_CLIENT_SECRET`, which each side derives from the seed the two
+  share, the gateway's `PERSONAL_SSO_SEED` and `SSO_SEED` here, with
+  `../tools/sso-secret.py`, so only the seed is ever copied
+  (docs/decisions.md). Each side's `make reload` derives the secrets its
+  `.env` lacks and keeps one already set, and the gateway's gives each to
+  its client. Each issuer is
+  `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash
+  included. Their scopes are upstream's `openid` and `profile` and the
   gateway's `Personal email`, whose `email_verified` is the account's own
-  attribute of that name, set by an administrator, and for Wallos alone
-  `wallos`, whose `wallos_account` is `household` for every member of
-  `personal`. The gateway's `validate.sh` compares the IDs, the secrets, the
-  slugs, the issuers and each app's own address with this directory's stacks
-  and `.env`, Nametag's while its client applies. It compares the redirect
-  URI where an app's settings name it, Wallos's, and the scopes where they
-  name them, Ghostfolio's, Wallos's and linkding's. Actual's, built in as
-  `openid email profile`, are not read.
+  attribute of that name, set by an administrator. Wallos's add `wallos`,
+  whose `wallos_account` is `household` for every member of `personal`, and
+  openGym's add `opengym`, whose `opengym_groups` is `personal` for every
+  member, inherited membership included. The gateway's `validate.sh`
+  compares the IDs, the secrets, the slugs, the issuers and each app's own
+  address with this directory's stacks and `.env`, Nametag's and openGym's
+  while their clients apply. It compares the redirect URI where an app's
+  settings name it, Wallos's and openGym's, and the scopes where they name
+  them, Ghostfolio's, Wallos's, linkding's and openGym's. openGym's client
+  returns to its web container, whose server signs in, so the comparison
+  follows the web container to the one dependency that names a client.
+  Actual's scopes, built in as `openid email profile`, are not read.
 - Authentik is at `https://auth.${DOMAIN}`, on `chain-identity`, which
-  admits `VM_PERSONAL_HOST` as a LAN address: the five clients' code
+  admits `VM_PERSONAL_HOST` as a LAN address: the six clients' code
   exchanges arrive from there, each from its container's fixed address. The
-  gateway requires a second factor on every Authentik login. This
-  repository relies on it and does not repeat it.
+  gateway requires a second factor on every Authentik login. This repository
+  relies on it and does not repeat it.
 - The gateway drops WireGuard peers' traffic to `VM_PERSONAL_HOST` on every
   port, SSH included, as to every private address, because from here a peer
   is indistinguishable from Traefik. A peer reaches the stack through

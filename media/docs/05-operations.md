@@ -103,14 +103,14 @@ down or an account refused, is named and changes nothing. After a failure
 Prowlarr holds an indexer back for a while, and each \*arr its copy, longer
 after each failure, so a search can come back empty until then.
 
-A change to a definition in `config/static/prowlarr` reaches Prowlarr at
-its next definition update, which `make downloads` asks for, or which
-Prowlarr runs daily and as it starts. A word added to an indexer's
-`must_not_contain` reaches each \*arr's release profile for it. Jellyfin's
-connection in Sonarr, Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and
-Seerr's Radarr and Sonarr for Seerr's own setup and its key, which
-`make reload` adopts. Until then each says so, and `make smoke` passes.
-Bazarr's integration waits for its key in the same way.
+A change to a definition in `config/static/prowlarr` reaches Prowlarr at its
+next definition update, which `make downloads` asks for, or which Prowlarr
+runs daily and as it starts. A word added to an indexer's `must_not_contain`
+reaches each \*arr's release profile for it. Jellyfin's connection in Sonarr,
+Radarr and Lidarr waits for `JELLYFIN_API_KEY`, and Seerr's Radarr and Sonarr
+for Seerr's setup and `SEERR_API_KEY`. Bazarr's integration waits for
+`BAZARR_API_KEY`. The `jellyfin` and `firstrun` steps make each before the
+`downloads` step, which otherwise says what it waits for.
 
 qui's instance, qBittorrent by its API key with Local Filesystem Access,
 and its orphan scan's grace and Auto-cleanup, are `make downloads`'s too,
@@ -326,13 +326,14 @@ stacks hang in their start.
 | Something on the VM no longer reaches an address at home | Proxmox's firewall refuses the VM everything at home but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, by design (docs/01-proxmox.md, section 6). The VM's **Firewall > Log** names what was dropped |
 | SSH to the VM is refused from an admin machine that used to reach it | `ADMIN_SUBNET` changed and the host's Proxmox file did not: `make proxmox-firewall`, and write it again. The Proxmox console still works |
 | `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` answered this VM anything but 418 | The gateway serves this VM its recovery tools: its `recovery-refused` is missing, the Pi has not run `make reload` since it was pulled, or the gateway's `VM_MEDIA_HOST` is not this VM's address. The gateway's `make validate` names which (gateway/AGENTS.md section 8) |
+| `make smoke` says `traefik.`, `dns.` or `vpn.${DOMAIN}` served this VM a certificate it does not trust | What answers at `PI_LAN_IP`, port 443, is not the gateway's Traefik with its wildcard: `PI_LAN_IP` in `.env` is not the Pi's address, or the Pi serves Traefik's default certificate because ACME has not issued, which the gateway's `make smoke` names |
 | `make up` says `media-dozzle-agent` failed, and its journal says `statfs /etc/selfhost-media/dozzle-pair/...: no such file or directory` | The `logs` profile is on and the agent's pair is not written: `.env` lacks `DOZZLE_AGENT_CERT` or `DOZZLE_AGENT_KEY`, which `make validate` names, or `host-prep.sh` has not run since `logs` was added. Copy the pair from the gateway's `.env`, then `make reload` |
 | `make up`, `make update` or `make restart` stops: "/etc/selfhost-media/wireguard_private_key, gluetun's key, is missing", or gluetun's journal says `statfs /etc/selfhost-media/wireguard_private_key: no such file or directory` | The host step has not run since this checkout moved gluetun's key into a file, or `.env`'s `WIREGUARD_PRIVATE_KEY` is empty, which `make validate` names. `make reload` writes it and restarts gluetun on it |
 | The gateway's Dozzle lists no container of this VM, or shows it gone | The agent refuses its pair: the two `.env` files differ, or one side has not run `make reload` since the pair changed. The gateway's `make validate` compares them, and its `make smoke` asks the agent. `make smoke` here says whether the agent serves this `.env`'s pair. Or `logs` is off here and on in the gateway's `MEDIA_PROFILES` |
 | The gateway's Dozzle shows this VM's logs but no action works | Intended: the agent's socket proxy refuses every write, whatever the gateway's Dozzle allows (docs/04-security.md, "Dozzle's agent") |
 | `make smoke` says `media-dozzle-socket-proxy` started from another policy than `config/static/socket-proxy/dozzle-agent.cfg` | The policy changed in the checkout since the proxy started, a pull among the ways, and a comment counts: nothing restarts a container when a file of the checkout it binds changes, and the proxy reads its policy only as it starts. `sudo ../tools/stack.sh . restart dozzle-socket-proxy`, as the message says |
 | Imports take as long as the download, and the disk fills twice | `torrents/` and `media/` are on different filesystems, or an \*arr sees them through two mounts. `host-prep.sh` refuses the first and `validate.sh` the second |
-| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. `make reload` adopts the key into `BAZARR_API_KEY`, and its `downloads` step gives Bazarr the login `ARR_USER` |
+| `make smoke` says Bazarr hands its API key to anyone who opens it | Bazarr has no login, and with none its page carries the key to whoever loads it. The `firstrun` step of `make reload` adopts the key into `BAZARR_API_KEY`, and the `downloads` step then gives Bazarr the login `ARR_USER` |
 | `make downloads` says an \*arr holds every declared indexer but one, which it refuses on its test | The \*arr tests an indexer by its latest releases in the \*arr's categories, and refuses one that gives none. Prowlarr offers it again at each sync, so it arrives once its feed holds one. LimeTorrents' never will for Radarr, Lidarr or Bookshelf: Prowlarr's definition files each of its latest releases but a series' under Other |
 | Radarr finds releases for a film and grabs none | Its quality profile is one Profilarr syncs, which asks a score only a release from a ranked group reaches, and refuses YTS's and a release naming no group. Radarr's Interactive Search shows each release's score. Give the film Radarr's own Any to take what it finds |
 | An \*arr's UI asks for a login after Authentik | Intended: Authentik authenticates the route, the app authenticates its user, because everything on the Pi reaches the VM as the Pi does |
@@ -360,7 +361,10 @@ stacks hang in their start.
 | `make downloads` or `make smoke` notes that qui keeps its own password, not `QUI_PASSWORD` | qui's password was changed in qui, and `.env` holds the old one, so qui's instance is neither compared nor converged. Put the new one in `.env` as `QUI_PASSWORD`, then `make downloads` |
 | `qbit.${DOMAIN}` shows qBittorrent's own sign-in page, not qui | Intended while qui does not answer: the gateway's Traefik asks qui's `/health` every 10 seconds and sends `qbit.${DOMAIN}` to qBittorrent's WebUI until qui answers again, within seconds. qui's journal says why it stopped. With the `qui` profile off, qBittorrent's page is the one there is |
 | qui's sign-in through Authentik fails before Authentik's page, and qui's journal says `OIDC provider discovery failed` | qui could not read Authentik's discovery document, and tries again at the next sign-in. As for Homarr's above, with qui's `172.30.2.76` as the address the firewall must admit to the Pi's 443. While it fails, qui's password form is hidden: take `QUI_SSO_CLIENT_SECRET` out of `.env` and `make reload` to sign in with the password |
-| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`, or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| qui's sign-in through Authentik comes back to qui and fails, `failed to exchange token` | `QUI_SSO_CLIENT_SECRET` is not the gateway's `QUI_OIDC_CLIENT_SECRET`: `SSO_SEED` here is not the gateway's `MEDIA_SSO_SEED`, or one of the two secrets was set by hand. Or the gateway has not run `make reload` since its client was added. The gateway's `make validate` compares the two where it can read this `.env` |
+| `make reload` says `SSO_SEED` is empty, so no sign-in secret is derived | The gateway's `MEDIA_SSO_SEED` has not been copied here: copy it into `SSO_SEED`, then `make reload`. Until then Jellyfin and qui keep their own logins |
+| `make reload` notes that autobrr refused `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, so no key was made | autobrr's account was made before them, or its password was changed in autobrr: put its own name and password in `.env` and `make reload`, or make a key in autobrr's **Settings > API keys** with the four scopes the note names and put it in `AUTOBRR_API_KEY` |
+| `make reload` says Jellyfin refused `JELLYFIN_ADMIN_USER` with `JELLYFIN_ADMIN_PASSWORD` | `JELLYFIN_API_KEY` is empty or refused, and `.env` holds no administrator Jellyfin accepts: its wizard was completed by hand, or the password was changed in Jellyfin. Put the administrator's own in `.env`, or make a key in Dashboard, API Keys and put it in `JELLYFIN_API_KEY` |
 | Authentik refuses someone who asks for qui | Intended: qui's client admits `gateway-admins` alone, as `qbit.${DOMAIN}`'s forward auth does |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before the units are installed, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
@@ -370,12 +374,12 @@ stacks hang in their start.
 | A change made in Homarr's UI is gone | Intended: `make reload` and `make dashboard` put the declaration back, and `make smoke` names the difference until then. Change `config/static/homarr/dashboard.yaml` instead, or `custom.css` beside it for the look |
 | The boards show no banner | The header image is not in Homarr as `config/static/homarr/dashboard.yaml` names it: removed from Homarr's images, or changed in the repository and not converged yet. `make smoke` names it, and `make dashboard` uploads it again and removes any it replaced. Without `header:`, no banner is drawn, by design |
 | Someone taken out of a group still sees its board in Homarr | Homarr reads the groups at sign-in, so they keep it until their next one, at most 12 hours |
-| Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator from the first-run wizard until it is back |
+| Nobody new can sign in to Jellyfin, but devices already signed in play on | Authentik is down. Sign in as the local administrator, `JELLYFIN_ADMIN_USER`, until it is back |
 | A torrent seeds on after it completes | It was force-started, which no share limit stops, and `make smoke` names it: stop it, and keep the \*arrs' qBittorrent client at Initial State "Started". Otherwise it seeds by share limits of its own or its category's: its indexer's Seed Ratio, its autobrr action's Ratio limit or what is set in qBittorrent: a limit, an action of Enable super seeding or a time limit matched as all. With the ratio at 0, `make smoke` fails a public torrent that seeds so: stop it and clear the limit, an indexer's in Prowlarr. A private tracker's torrent is noted |
 | A private tracker reports a hit-and-run | Its indexer in Prowlarr has no Seed Ratio, so its torrents stopped as they completed. `make seeding` names each one. A torrent autobrr pushes straight to qBittorrent takes its limits from that action's Limits instead: a Ratio limit of 0 there leaves it to qBittorrent's 0, and a Seed time limit, or a time limit on its category, can stop it first. `make seeding` names the action. One autobrr hands to Sonarr seeds to Sonarr's indexer named as the autobrr indexer's External Identifier, `<name> (Prowlarr)` for a synced one. Radarr and Lidarr are presumed the same, not verified |
 | Finished torrents stay in qBittorrent, stopped | The \*arr has not imported them (**Activity > Queue** says why), or its download client has Remove Completed off |
 | `make smoke` says media-decluttarr exited and was restarted within five minutes: it exits some thirty seconds after each start | Every client it was given was refused at start, its key or password wrong, or an \*arr's language not English: `../tools/stack.sh . logs decluttarr` names each. One refused alone, or one that does not answer, is skipped instead, with a warning every cycle |
-| `config-render` exited 1 | A template needs a token that is empty, usually Janitorr's. `../tools/stack.sh . logs config-render` names it |
+| `config-render` exited 1 | A template needs a token that is empty, usually one of the keys Janitorr reads, which `make firstrun` makes. `../tools/stack.sh . logs config-render` names it |
 | A container cannot write `/config` | Its tree belongs to another account, typically after a migration: `sudo chown -R PUID:PGID` that directory |
 | Jellyfin shows every client as the Pi | `network.xml` lost the Pi from Known Proxies: Dashboard, Networking |
 | Jellyfin or Seerr cannot fetch metadata | `media_direct` resolves only through `DNS_SERVERS`. Check that AdGuard answers there |
@@ -391,13 +395,13 @@ stacks hang in their start.
 
 ## Restoring the local administrator
 
-When the administrator from the first-run wizard was linked to Authentik and
-has signed in through it, Jellyfin refuses its password, and it may no longer
-be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY` acts as
-an administrator. From the repository on the VM, list the accounts. The key
-reaches curl in a file only you can read, written by `printf`, a shell
-builtin: as an argument it would show in `/proc/<pid>/cmdline` to every
-account on the VM while curl ran.
+When the local administrator, `JELLYFIN_ADMIN_USER`, was linked to Authentik
+and has signed in through it, Jellyfin refuses its password, and it may no
+longer be an administrator, so the dashboard cannot help. `JELLYFIN_API_KEY`
+acts as an administrator. From the repository on the VM, list the accounts.
+The key reaches curl in a file only you can read, written by `printf`, a
+shell builtin: as an argument it would show in `/proc/<pid>/cmdline` to
+every account on the VM while curl ran.
 
 ```bash
 key="$(sudo sed -n 's/^JELLYFIN_API_KEY=//p' .env)"

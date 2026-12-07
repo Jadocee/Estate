@@ -9,8 +9,6 @@ include:
     env_file: .env
   - path: stacks/bookmarks.yaml
     env_file: .env
-  - path: stacks/people.yaml
-    env_file: .env
   - path: stacks/gym.yaml
     env_file: .env
   - path: stacks/inbox.yaml

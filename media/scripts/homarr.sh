@@ -99,7 +99,7 @@ def changed(noun, done, gone):
     parts += ["removed the %s%s %s" % (noun, "s" if len(gone) > 1 else "", listed(gone))] if gone else []
     return "; ".join(parts)
 
-# What this script can converge, from Homarr's own definitions at v2.15.0: the
+# What this script can converge, from Homarr's own definitions at v2.16.0: the
 # integration kinds whose one secret is an API key (packages/definitions/src/
 # integration.ts, secretKinds), and the widgets, each with the kinds it takes,
 # whether it refuses to save without one, and how many it takes at most
@@ -124,21 +124,21 @@ WIDGETS = {"calendar": ({"sonarr", "radarr", "lidarr", "readarr"}, False, None),
 SECRETS = {"SONARR_API_KEY", "RADARR_API_KEY", "LIDARR_API_KEY", "BOOKSHELF_API_KEY", "PROWLARR_API_KEY",
            "QBITTORRENT_API_KEY", "SABNZBD_API_KEY", "BAZARR_API_KEY", "AUTOBRR_API_KEY", "JELLYFIN_API_KEY",
            "SEERR_API_KEY", "JELLYSTAT_API_KEY"}
-# The keys that exist only in each app, after its first start, and where to
-# get them. setup.sh generates the rest. While one is empty, its integration
-# waits for it, with every widget it leaves with none, and says so rather
-# than fails.
-LATER = {"BAZARR_API_KEY": "make reload adopts Bazarr's from its settings once Bazarr has started",
-         "AUTOBRR_API_KEY": "make one in autobrr's Settings, API keys",
-         "JELLYFIN_API_KEY": "make one in Jellyfin's Dashboard, API Keys",
-         "SEERR_API_KEY": "make reload adopts Seerr's from its settings once Seerr has started",
-         "JELLYSTAT_API_KEY": "make one in Jellystat's Settings, API Keys"}
+# The keys that exist only in each app, after its first start, and what
+# puts each in .env. setup.sh generates the rest. While one is
+# empty, its integration waits for it, with every widget it leaves with none,
+# and says so rather than fails.
+LATER = {"BAZARR_API_KEY": "make firstrun adopts Bazarr's from its settings",
+         "AUTOBRR_API_KEY": "make reload makes it as AUTOBRR_USER once autobrr serves",
+         "JELLYFIN_API_KEY": "make reload's jellyfin step makes it as JELLYFIN_ADMIN_USER",
+         "SEERR_API_KEY": "make firstrun completes Seerr's setup and adopts its key",
+         "JELLYSTAT_API_KEY": "make firstrun makes it as JELLYSTAT_USER"}
 # Every server setting Homarr defines, with its default (packages/server-
 # settings/src/index.ts): the declaration's fields override these, and every
 # other field is held to them. The analytics identity is Homarr's own, which
 # no call sets, and so is the last release an administrator was shown as new,
 # which with NO_EXTERNAL_CONNECTION Homarr never learns of
-# (packages/request-handler/src/update-checker.ts at v2.15.0).
+# (packages/request-handler/src/update-checker.ts at v2.16.0).
 DEFAULTS = {"analytics": {"enableGeneral": True},
             "crawlingAndIndexing": {"noIndex": True, "noFollow": True, "noTranslate": True, "noSiteLinksSearchBox": False},
             "board": {"homeBoardId": None, "mobileHomeBoardId": None, "enableStatusByDefault": True, "forceDisableStatus": False},
@@ -209,7 +209,7 @@ def image_type(data):
 
 # What Homarr's sanitiser keeps of an SVG as it serves it: DOMPurify's svg and
 # svgFilters profiles (apps/nextjs/src/app/api/user-medias/[id]/route.ts at
-# v2.15.0, dompurify 3.4.17 as its image ships it, src/tags.ts, the same as
+# v2.16.0, dompurify 3.4.17 as its image ships it, src/tags.ts, the same as
 # at 3.4.11). Every other element goes, <use> among them, which
 # Illustrator's symbols, Figma's image fills and cairo's glyphs draw through,
 # and a banner drawn so comes out an empty box.
@@ -396,7 +396,7 @@ def load():
 
     # The custom CSS lives in its own file beside the declaration, read as it
     # is but for a byte-order mark, which would void its first rule. Homarr
-    # keeps 16,384 characters (packages/validation/src/theme.ts at v2.15.0)
+    # keeps 16,384 characters (packages/validation/src/theme.ts at v2.16.0)
     # and puts the text in a <style>.
     css = None
     if "css" in top:
@@ -747,7 +747,7 @@ def load():
                     place[layout] = [x + n % per * w, y + n // per * h, w, h]
                 # From v2.9.0 an app opens by openIn, and a save rewrites the
                 # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app-model.ts at v2.15.0).
+                # (packages/validation/src/app-model.ts at v2.16.0).
                 items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
                                    "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
@@ -781,11 +781,11 @@ def load():
             by_board = {}
             for board, item in held:
                 by_board.setdefault(board, []).append(item)
-            out["waiting"].append("%s is empty, so Homarr's %s integration waits for it%s: %s, put it in .env, then"
-                                  " make dashboard" % (integrations[key]["secret"], integrations[key]["name"],
-                                                       ", with " + " and ".join("the %s board's %s" % (b, listed(ks))
-                                                                                for b, ks in sorted(by_board.items()))
-                                                       if by_board else "", LATER[integrations[key]["secret"]]))
+            out["waiting"].append("%s is empty, so Homarr's %s integration waits for it%s: %s, then make dashboard"
+                                  % (integrations[key]["secret"], integrations[key]["name"],
+                                     ", with " + " and ".join("the %s board's %s" % (b, listed(ks))
+                                                              for b, ks in sorted(by_board.items()))
+                                     if by_board else "", LATER[integrations[key]["secret"]]))
         return out
 
     # Positions are judged with every profile on and every key set, where the
@@ -972,7 +972,7 @@ def bootstrap():
         api.m("apiKeys.delete", {"apiKeyId": key["id"]})
     # A key that writes, as the converge does. From v2.11 the call takes an
     # object or nothing, and refuses the null a call without one sends
-    # (packages/api/src/router/apiKeys.ts at v2.15.0). Before, it took none.
+    # (packages/api/src/router/apiKeys.ts at v2.16.0). Before, it took none.
     key = (api.m("apiKeys.create", {"readOnly": False}) or {}).get("apiKey", "")
     if not re.fullmatch(r"[0-9a-f]{8}\.[0-9a-f]{48}", key):
         fail("Homarr made no API key of the form it should")
@@ -1097,7 +1097,7 @@ def header_part(api, want):
         fail("config/static/homarr/%s changed while homarr.sh read it: make dashboard again" % want["file"])
         return None, []
     # Each file uploaded, as {id, url} from v2.9.0, its ID alone before
-    # (packages/api/src/router/medias/media-router.ts at v2.15.0).
+    # (packages/api/src/router/medias/media-router.ts at v2.16.0).
     ids = api.upload(want["media"], want["type"], content) or []
     made = ids[0]["id"] if len(ids) == 1 and isinstance(ids[0], dict) and isinstance(ids[0].get("id"), str) else ""
     # The ID goes into the CSS, so it must be what createId makes.
@@ -1168,7 +1168,7 @@ def jobs_part(api):
 
 # Homarr seeds its assistant at every start that finds none, on and asking
 # Homarr's own hosted provider at homarr.dev, whatever NO_EXTERNAL_CONNECTION
-# says (packages/db/migrations/seed.ts at v2.15.0), and every signed-in user is
+# says (packages/db/migrations/seed.ts at v2.16.0), and every signed-in user is
 # then offered a chat that would send what they can read there. Nothing here
 # declares one. clearCredentials turns it off without asking the provider
 # anything, as updateConfiguration would (packages/api/src/router/assistant.ts).
@@ -1185,7 +1185,7 @@ def assistant_part(api):
 
 def widgets_part(api):
     # Homarr seeds its sample custom widgets by id and puts back any that is
-    # missing at each start (seedDefaultCustomWidgetsAsync at v2.15.0). A copy
+    # missing at each start (seedDefaultCustomWidgetsAsync at v2.16.0). A copy
     # stored by upstream's image names jsDelivr, so it is removed, and the
     # next start seeds it again from the image built here, its addresses
     # Homarr's own (images/homarr). One someone made that names jsDelivr is

@@ -39,6 +39,28 @@ Not run: the stack's own services on their units, heal's repair of a member
 stranded otherwise, the GPU and gluetun's tunnel with its health check
 (docs/gaps.md, item 48).
 
+### Renders and their readers (2026-12-05)
+
+`stack.sh up`'s restart of a reader whose render changed (`STACK_RENDERED`,
+tools/podman.sh), with `stack_stale` stubbed, then in the sandbox's media box
+on Podman 5.4.2 under systemd, built from this tree, with `unpack` on and the
+host step run.
+
+- Before it, a render changed at an `up` never restarted its reader:
+  Unpackerr, Decluttarr, slskd, soularr and Janitorr each kept its old
+  configuration until something else restarted it.
+- Stubbed: without the setting, nothing was counted. With it, only a read-only
+  bind of a directory under `rendered` holding a file newer than the start
+  was. `config-render`'s own read-write bind, an older render and a read-only
+  bind elsewhere were not.
+- In the box, two `up unpackerr` with nothing changed kept the render and
+  Unpackerr's start. A new `SONARR_API_KEY` restarted Unpackerr once, and the
+  next `up` nothing. With the setting removed from `lib.sh`, a new key rewrote
+  the render and left Unpackerr running on the old one. Put back, the next
+  `up` restarted it.
+
+Not run: the other readers under the stack's units, or this VM.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall`, by `../tools/reinstall.sh`, ran in the
@@ -265,37 +287,147 @@ with its chromaprint muxer.
 
 Not run: on this VM, its card or a library.
 
-### Jellyfin's sign-in through Authentik (2026-10-08)
+### Jellyfin's first run (2026-12-05)
 
-Against Authentik 2026.8.3 with the gateway's MFA blueprint, and Jellyfin
-10.11.11.
+`jellyfin-setup.sh` against Jellyfin 12.4.0 on its pinned image from an empty
+`/config`, with the `janitorr` profile on, on Podman 4.9.3 in a test container
+without systemd, its health checks run by hand.
 
-- `jellyfin-sso.sh` downloaded plugin 4.0.0.4, matched its SHA-256 and
-  installed it, restarting Jellyfin once. A second run and `--check` changed
-  nothing, and a rotated secret was reported, then applied with an account's
-  link kept.
-- A user in `jellyfin-admins` was made to enrol a second factor and came
-  back an administrator, and one in `jellyfin-users` an ordinary user. One
-  in neither was refused, and no account was made. A television's Quick
-  Connect code, approved from the ordinary user's session, signed it in.
-- On 12.2, against a stand-in provider over TLS, Jellyfin itself redeemed
-  the code and read the user and its roles from the provider, with the same
-  results.
-- The accounts the plugin makes refuse a password. A save on the dashboard's
-  user page, a rename, a local `sso-` account or a password set otherwise
-  each failed `--check`, and a converge set a random password where
-  Jellyfin's database held none and marked the account the plugin's. Where
-  `jellyfin.db` was missing, locked, a link, a pipe or a directory, both
-  failed and changed nothing. So they did with its `-wal` or `-shm` planted
-  as a link to a root-only file.
-- The plugin page's three "(Insecure)" switches, a second provider, a second
-  local administrator and a login page offering the button twice each failed
-  `--check`.
-- Jellyfin's fixed address opened the Pi's 443 through this VM's firewall. A
-  neighbour did not, nor did the Pi's 80 or another host's 443.
+- It made the administrator `admin` with a generated password, set the
+  metadata to `en` and `US`, added Movies, Shows and Music, completed the
+  wizard and wrote `JELLYFIN_API_KEY`. It then made Janitorr's account
+  `janitorr` and set its policy, in 2 minutes 16 seconds, most of them waiting
+  for Jellyfin's health.
+- Signed in as Janitorr signs in, `janitorr` took a token and read `/Users/Me`
+  and `/Items`. A download was refused with 403, and a static stream answered
+  200: playback off makes `GetPlayAccess` None, which Jellyfin's apps honour
+  and no endpoint checks (`BaseItem.cs` at v12.4).
+- `DELETE /Items/{id}` as `janitorr` passed authorisation, removed the item
+  and then failed with 500 on its folder, which Jellyfin reads read-only. With
+  the folder gone first, as Radarr leaves it, the item went.
+- On 2026-12-04, without Janitorr: run again with `.env`'s values, it changed
+  nothing. With the key refused and the administrator's password right, it
+  made another and revoked the two older keys named `estate`, leaving one.
+  With the password wrong too, it failed, naming the remedy, and exited 1.
+  Once the wizard was complete, `GET` and `POST /Startup/User` answered 401
+  without a session.
+- On 2026-12-05, as root under the stack's unit in the sandbox's media box, on
+  Podman 5.4.2 under systemd: from an empty `/config` with an earlier
+  install's key left in `.env`, it called that key accepted, since Jellyfin
+  answers anyone before its wizard completes, and completed the wizard holding
+  no key `.env` named. It now makes another in that case, and did, and a
+  second run changed nothing.
 
-Not run: through the Pi itself, or with TLS to Authentik on the pinned
-release (docs/gaps.md, items 18 and 6).
+Not run: this VM.
+
+### The other apps' first runs (2026-12-05)
+
+`firstrun.sh` against Seerr v3.5.2, Jellystat 1.1.12 with its Postgres and
+Janitorr v1.8.0 on their pinned images, and Bazarr 1.6.2, Dispatcharr v0.34.1
+and Tdarr 3.11.00 on the upstream images the VM's builds start from, beside
+the Jellyfin above, with every key empty at the start. Podman 4.9.3 in a test
+container without systemd, with a stand-in for `stack.sh`'s `up` of Janitorr
+and empty stand-ins for Sonarr and Radarr.
+
+- Before it, the smoke test's new block failed Seerr (`initialized` false),
+  Jellystat (state 0) and Dispatcharr (`superuser_exists` false).
+- From empty, it exited 0. Seerr's setup was owned by `admin` with Movies and
+  Shows, and `SEERR_API_KEY` adopted. Jellystat took its account and Jellyfin
+  by the key Jellystat, and `JELLYSTAT_API_KEY` was made, named `estate`.
+  Dispatcharr's administrator was made, `BAZARR_API_KEY` adopted and Janitorr
+  started.
+- Read back from each API: Seerr's user 1 was `admin` with the administrator's
+  permission, its Jellyfin `jellyfin:8096` and both libraries enabled.
+  Jellyfin held the keys `estate`, Seerr and Jellystat. Each key and password
+  in `.env` was accepted, and a wrong one refused.
+- Jellystat's page, in Chromium: `JELLYSTAT_USER` with the password as typed
+  signed in, so the hash made with Jellystat's own crypto-js matched the
+  page's.
+- Tdarr, from an empty database, took Movies and Shows with the cache at
+  `/temp`. Each held every setting its page gives a new library, differing
+  only in name, folder, cache and time, and its page listed both, unscanned
+  and unwatched. A first run that sent `getAll` a null `docID` was refused
+  with 400, and now sends none.
+- Janitorr's render held the three keys and its account. It started, ran its
+  clean-up against the stand-ins and logged no error from Jellyfin, Seerr or
+  Jellystat.
+- Run again: every app OK, the render kept, Janitorr not restarted and `.env`
+  byte for byte the same. After it, the smoke block passed for all three.
+- Faults, each put back after. A refused `SEERR_API_KEY` or `BAZARR_API_KEY`
+  was noted and the app's own adopted, exit 0. A refused `JELLYSTAT_API_KEY`
+  was replaced, the older key `estate` removed and Janitorr restarted, its
+  render changed. With that key empty and `JELLYSTAT_PASSWORD` wrong, it
+  failed, and Janitorr waited. With `JELLYSTAT_PASSWORD` missing, it failed
+  before any app. Bazarr stopped failed at once.
+- A changed Dispatcharr password met its limit of three sign-ins a minute: the
+  step waited the 27 seconds Dispatcharr named, then noted that `.env`'s no
+  longer signed in, exit 0.
+- A fresh Seerr with the administrator's password wrong failed and was left
+  uninitialised. With it right, Seerr was set up, its old key noted and its
+  own adopted, and Janitorr restarted. A Seerr setup begun by hand, Jellyfin
+  named and not completed, was finished as `.env` says, with one user.
+- A Jellystat whose account another had made, with no Jellyfin, took
+  `JELLYSTAT_USER` in its place, and the other account's sign-in was then
+  refused. Jellystat started before its fresh database answered exited, as the
+  unit's restart covers on a host.
+- Three Jellyfin keys named Seerr, two left by resets and still valid, became
+  the one Seerr holds, and Seerr then listed Jellyfin's users by it.
+- Tdarr with a refused key failed with 401 and exit 1. With one library
+  removed, it noted the other folder and exited 0, and with both removed, the
+  smoke test noted it and the step added both again.
+
+Not run: these under the stack's units, Janitorr deleting anything, or this
+VM.
+
+### Jellyfin's sign-in through Authentik (2026-12-05)
+
+In the sandbox's media box: Jellyfin 12.4.0 under its unit, on Podman 5.4.2
+under systemd, behind the gateway's rendered routes on its Traefik, against
+Authentik 2026.11.0 with the gateway's blueprints, over TLS under the run's
+CA. CrowdSec's plugin and this VM's firewall were left out, and the plugin's
+release came from a copy, as the box has no internet.
+
+- `jellyfin-sso.sh` matched the release's SHA-256, installed plugin 4.0.0.4,
+  set the provider and the button and read Authentik's discovery document
+  through the gateway, in 40 seconds. `--check` then changed nothing.
+- In Chromium, a member of `jellyfin-users` signed in through Authentik by
+  password and TOTP, and stopped on the plugin's page: the gateway's
+  `X-Frame-Options: DENY` refused the frame of Jellyfin's web client that the
+  page waits on. With Jellyfin's route framed by its own origin, the same
+  sign-in reached Jellyfin's home as `sso-quinn`, not an administrator (the
+  gateway's docs/decisions.md, Jellyfin is framed by its own origin).
+- That account held no password, was marked the plugin's and refused an empty
+  one, with one device. `systemctl start media-sso.service` gave it a random
+  password and signed its device out, the account still the plugin's.
+  `make smoke` then passed every Jellyfin line, and the member's next sign-in
+  reached the same account.
+- A member of `jellyfin-admins` came back an administrator, `sso-sam`. Fifteen
+  minutes after the run by hand, `media-sso.timer` started the service on its
+  own, which sealed `sso-sam` and signed its device out, and left the first
+  account and its new device as they were.
+- With Jellyfin's route put back on `chain-internal` for a run, `--check`
+  failed on the frame, naming the chain, and exited 1, and `make smoke` failed
+  its single sign-on line with it. On the variant both passed.
+- On 2026-10-08, against Authentik 2026.8.3 and Jellyfin 10.11.11: a second
+  run and `--check` changed nothing, and a rotated secret was reported, then
+  applied with an account's link kept. A user in neither group was refused,
+  and no account was made. A television's Quick Connect code, approved from an
+  ordinary user's session, signed it in.
+- On 2026-10-08, the accounts the plugin makes refused a password. A save on
+  the dashboard's user page, a rename, a local `sso-` account or a password
+  set otherwise each failed `--check`, and a converge set a random password
+  where Jellyfin's database held none and marked the account the plugin's.
+  Where `jellyfin.db` was missing, locked, a link, a pipe or a directory, both
+  failed and changed nothing. So they did with its `-wal` or `-shm` planted as
+  a link to a root-only file.
+- On 2026-10-08, the plugin page's three "(Insecure)" switches, a second
+  provider, a second local administrator and a login page offering the button
+  twice each failed `--check`. Jellyfin's fixed address opened the Pi's 443
+  through this VM's firewall. A neighbour did not, nor did the Pi's 80 or
+  another host's 443.
+
+Not run: Quick Connect, an account in neither group or a rotated secret on
+these releases, or any of it on this VM (docs/gaps.md, items 18 and 6).
 
 ### Jellyfin's plugins (2026-10-23)
 
@@ -355,34 +487,43 @@ Not run: a library's items migrated.
 
 Not run: TMDB, which the test network refused.
 
-### Homarr v2.15.0 (2026-11-30)
+### Homarr v2.16.0 (2026-12-06)
 
-On a test host's Docker with the stack's flags.
+In the sandbox's media box, on Podman 5.4.2 under systemd: Homarr under its
+unit with the stack's flags, `homarr.sh` as an install runs it, and
+stand-ins at the stack's pinned addresses for the five integrations the box's
+profiles keep, each checking its key, and for Authentik's discovery document
+under the run's CA. The box has no pids controller, so the run's override
+turned Homarr's PID limit off.
 
-- The real image, Debian 13's with nginx 1.30.7: healthy in 2 seconds by the
-  stack's check, with every process `PUID`'s and no capability left.
-  `/appdata` was `PUID`'s. Each `extra_hosts` name resolved to its pin. On a
-  one-off, `reset-password` as `PUID` gave a password that signed in, where
-  the first no longer did.
-- Valkey in Redis's place: Redis 8.8.4 wrote a dump of RDB format 14, and
-  Valkey 9.2.1 refused it and exited, so Homarr's Valkey writes
-  `valkey.rdb`. The image built with Valkey's server was healthy in 9
-  seconds, with `valkey-server` running as `PUID`. A planted Redis dump was
-  left unread. Another container got `DENIED` from its protected mode. A key
-  written, saved and the container restarted was still there.
-- Integration grants: `interact` on a qBittorrent stand-in granted to a
-  group holding alice and not bob. Bob's list and pause were refused 403,
-  and alice's both answered. With no session, the list was refused 403 and
-  the pause 401.
-- An SVG banner's attributes, through v2.15.0's own sanitiser: a clean
-  banner and an Inkscape one passed and were served whole. One with
-  attributes the sanitiser drops was refused at upload, as was one drawn
-  with `<use>`. A `javascript:` link was found gone from the served file.
-- The build of 2026-11-29 passed its own checks. Its rendered `nginx.conf`
-  held `proxy_temp_path`, and an icon was served from its own origin. No
-  file named jsDelivr.
+- Both images, v2.15.0 from the committed tree and v2.16.0 from this one,
+  built with the hosts' Podman and passed their own checks: no file named
+  jsDelivr, nginx's template passed `nginx -t`, and Valkey's server took
+  Redis's place.
+- v2.15.0 from empty: the converge made the account, the header, the
+  settings, five apps and their integrations, the groups and both boards,
+  and `--check` passed.
+- v2.16.0 over that data: healthy after its unit's restart, with migration
+  0056 applied, which remakes each integration's link to its app so that
+  deleting the app clears the link. Every integration kept its app. A check,
+  two converges and a check changed nothing.
+- v2.16.0 from an empty `/appdata`: the converge made everything in 39
+  seconds, and a second converge and a check changed nothing. The stand-ins
+  answered every test with its key, and Homarr read the discovery document.
+- Every process ran as `PUID` with no capability left, Valkey's among them,
+  and `/appdata` was `PUID`'s. An icon was served from Homarr's own origin. A
+  key Valkey saved was there after a restart.
+- v2.16.0 ships Redis 8.8.4 and DOMPurify 3.4.17, as v2.15.0 did. At v2.15.0
+  on 2026-11-30, on a test host's Docker: Redis's dump, RDB format 14, made
+  Valkey 9.2.1 exit, hence `valkey.rdb`. `interact` on a qBittorrent
+  stand-in, granted to a group holding alice and not bob: bob's list and
+  pause were refused 403, alice's answered, and with no session the list was
+  refused 403 and the pause 401. An SVG banner with attributes the sanitiser
+  drops, or drawn with `<use>`, was refused at upload, and a `javascript:`
+  link was gone from the served file. On a one-off, `reset-password` as
+  `PUID` gave a password that signed in.
 
-Not run: on this VM, or against a real \*arr, Jellyfin or Seerr.
+Not run: on this VM, or against a real \*arr, Jellyfin, Seerr or Authentik.
 
 ### Homarr's declaration and sign-in (2026-11-16)
 
@@ -405,23 +546,25 @@ Not run: Homarr's integrations against the real services and a sign-in
 through Authentik itself. Nor was the banner seen in another browser or
 through the gateway (docs/gaps.md, item 39).
 
-### Dispatcharr 0.34.1 (2026-11-30)
+### Dispatcharr 0.34.1 (2026-12-06)
 
-- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over
-  its `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations
-  recorded. Each time Postgres refused `secret` over TCP and took the
-  generated password.
-- Its image built with Valkey's server and client in place of Redis's: the
-  web answered in 15 seconds and the API 200. uWSGI started `valkey-server`
-  as `PUID`, both Celery workers answered and Valkey held 19 keys. No Redis
-  package was left.
-- Its recordings on the HDD: with `DATA_ROOT/recordings` at
-  `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it,
-  a file written there as `PUID` landed in it. Podman 5.4.2 mounted the two
-  in either order alike.
-- A dump from before a move: 0.32.0's, with an account and a channel, loaded
-  into 0.34.1's emptied schema, and after its restart 0.34.1 migrated it
-  with both kept. A dump cut in half failed and left the database as it was.
+- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over its
+  `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations recorded.
+  Each time Postgres refused `secret` over TCP and took the generated
+  password.
+- Its image built on Valkey 9.2.1's build of 2026-12-05, with Valkey's server
+  and client in place of Redis's, run under Podman 4.9.3 with the stack's
+  flags and no network: the web answered in 13 seconds and the API 200. uWSGI
+  started `valkey-server` as `PUID`, both Celery workers answered and Valkey
+  held 19 keys. No Redis package was left, and `PUID` owned all of `/data`.
+- On 2026-11-30, its recordings on the HDD: with `DATA_ROOT/recordings` at
+  `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it, a
+  file written there as `PUID` landed in it. Podman 5.4.2 mounted the two in
+  either order alike.
+- On 2026-11-30, a dump from before a move: 0.32.0's, with an account and a
+  channel, loaded into 0.34.1's emptied schema, and after its restart 0.34.1
+  migrated it with both kept. A dump cut in half failed and left the database
+  as it was.
 
 Not run: on this VM, a stream or a recording through Valkey's queue.
 
@@ -453,25 +596,29 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-04)
+### The \*arrs and qBittorrent (2026-12-06)
 
-Each from an empty `/config`, on a test host's Docker with the stack's
-capabilities, account and Forms authentication.
+Each from an empty `/config`, with the stack's capabilities, account and Forms
+authentication, on a test host's Docker unless a line names Podman.
 
-- Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new builds, which
-  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
-  Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the key or with
-  a wrong one they answered 401, and with it 200. A browser's `/` was sent
-  to `/login`, and an XHR without a session was answered 401. SABnzbd gave
-  its version in a second and refused its queue without a key and with a
+- On 2026-12-04, Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new
+  builds, which change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0
+  among them: Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the
+  key or with a wrong one they answered 401, and with it 200. A browser's `/`
+  was sent to `/login`, and an XHR without a session was answered 401. SABnzbd
+  gave its version in a second and refused its queue without a key and with a
   wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
   read-only plugins directory stayed empty.
-- Bazarr 1.6.2's new build, with the same package changes, under
-  `images/bazarr`'s rewrite: its page answered in 13 seconds, and its status
-  without a key 401.
+- On 2026-12-04, Bazarr 1.6.2's new build, with the same package changes,
+  under `images/bazarr`'s rewrite: its page answered in 13 seconds, and its
+  status without a key 401.
 - Radarr 7.0.3's new build on .NET 10.0.15, on 2026-12-02, answered as
-  Prowlarr did, in 15 seconds. Sonarr 4.0.20's and qBittorrent 5.3.1's new
-  builds, on 2026-11-29, were healthy in 17 and 2 seconds.
+  Prowlarr did, in 15 seconds. qBittorrent 5.3.1's new build, on 2026-11-29,
+  was healthy in 2 seconds.
+- Sonarr 4.0.20's build of 2026-12-05, under Podman 4.9.3 with no network,
+  answered `/ping` in 4 seconds. Its status was 401 without the key and with a
+  wrong one, and 200 with it, and `PUID` owned all of `/config`. It logged no
+  error.
 - On 2026-11-16, Radarr 7.0.3 over 6.4.4's `/config` applied migration 243,
   rewriting a file's media info into streams, and its API still gave the old
   fields. With `DisabledForLocalhost`, `/initialize.json` on loopback
@@ -482,21 +629,25 @@ capabilities, account and Forms authentication.
 
 Not run: against real indexers or a real library, nor through the tunnel.
 
-### FlareSolverr (2026-11-30)
+### FlareSolverr (2026-12-06)
 
-Built here over Debian's current packages, on a test host's Docker with the
-stack's flags.
+Built here over Debian's current packages with Podman 4.9.3, and run with the
+stack's flags on a network with no route out.
 
-- On 2026-11-16, upstream's image and this one side by side: upstream's
-  loaded a page under a forged certificate, and this one answered it with
-  Chromium's `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7 HIGH
-  with fixes, against upstream's 39 and 2,030, none of them reached here.
-- On Chromium and ChromeDriver 156.0.8078.114 it was ready in 2 seconds. A
-  plain page and a trusted one loaded and a forged certificate was refused.
-  Solving took 25 tasks at most.
+- On 2026-11-16, upstream's image and this one side by side: upstream's loaded
+  a page under a forged certificate, and this one answered it with Chromium's
+  `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7 HIGH with fixes,
+  against upstream's 39 and 2,030, none of them reached here.
+- On Chromium and ChromeDriver 156.0.8078.129 it was ready in a second, as
+  `flaresolverr` with no capability. A plain page loaded in 0.9 seconds and a
+  trusted one in 1.1, and a forged certificate was refused with
+  `ERR_CERT_AUTHORITY_INVALID` in 8.2, its page never served. Solving took 141
+  tasks at most. Run beside another test on the same machine, one request for
+  the forged page outran its 30-second limit and was answered 500, with no
+  page.
 
-Not run: in gluetun's namespace, or against a Cloudflare challenge through
-the tunnel.
+Not run: in gluetun's namespace, or against a Cloudflare challenge through the
+tunnel.
 
 ### Decluttarr, Bookshelf, Janitorr and Jellystat (2026-11-30)
 
@@ -552,6 +703,30 @@ before v1.91.0 read the filters and was refused the indexers and the feeds,
 403, which is why such a key wants replacing.
 
 Not run: against its trackers.
+
+### autobrr's account and key (2026-12-04)
+
+autobrr v1.92.0 on its pinned image, on Podman 4.9.3 in a test container.
+
+- `autobrrctl create-user` on a one-off with no network, as `PUID`, the
+  password on its standard input, made the account on an empty `/config`:
+  exit 0, with `config.toml` and `autobrr.db` written. autobrr then answered
+  `GET /api/auth/onboard` 503, "user already registered". A second
+  `create-user` failed, "only 1 user account is supported at the moment",
+  which the script takes as done.
+- `--key` with the key empty made `estate` with the four scopes, and a
+  second run accepted it. A key autobrr did not know, with a wrong password,
+  gave a note and exit 0.
+- A key made by hand with the three older scopes was replaced by a new
+  `estate`, the older `estate` was deleted, and the one made by hand was
+  noted as still working.
+- `/api/release/stats` and `/api/release/indexers`, which Homarr's widget
+  reads, answered the four-scope key 200 and a three-scope key 403. The
+  filters, indexers and feeds answered both 200, and `/api/config` and
+  `/api/keys` refused both, 403.
+
+Not run: the script's own one-off through `../tools/stack.sh`, its stop of
+a running autobrr first, or this VM.
 
 ### SABnzbd, slskd and soularr (2026-12-01)
 

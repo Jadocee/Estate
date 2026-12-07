@@ -192,8 +192,8 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               AUTHENTIK_SECRET_KEY PG_PASS CROWDSEC_BOUNCER_KEY CROWDSEC_FIREWALL_BOUNCER_KEY
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
-              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD
-              SECURITY_CONTACT)
+              LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
+              OPENGYM_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -313,11 +313,13 @@ done
 # Each OpenID client's secret crosses three parsers: the stacks into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
 # client, and must match its VM's copy byte for byte (Jellyfin's, Homarr's
-# and qui's in the media VM's .env, the other five in the personal VM's), so
-# each is kept to characters none of them treats specially.
+# and qui's in the media VM's .env, the other six in the personal VM's), so
+# each is kept to characters none of them treats specially. Each VM's seed
+# reaches its .env the same way, by hand, so it is held to the same.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
-           QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET; do
+           QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET OPENGYM_OIDC_CLIENT_SECRET \
+           PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -360,14 +362,18 @@ for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; 
     note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
   fi
 done
-# Nametag's client applies only while its secret is set (access.yaml), so an
-# .env from before it reloads as it did. The personal VM's Nametag, its
-# profile circle, cannot sign in without it.
-if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*circle[[:space:]]*, && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
-  bad "PERSONAL_PROFILES names circle and NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik has no client for Nametag to sign in through: make nametag"
-elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${NAMETAG_OIDC_CLIENT_SECRET:-}" ]]; then
-  note "NAMETAG_OIDC_CLIENT_SECRET is empty, so Authentik holds no client for the personal VM's Nametag: make nametag, when it is to run there"
-fi
+# Nametag's and openGym's clients apply only while their secret is set
+# (access.yaml), so an .env from before them reloads as it did. The personal
+# VM's Nametag, its profile circle, and its openGym, its profile gym, cannot
+# sign in without theirs, which make reload derives from PERSONAL_SSO_SEED.
+for pair in circle:NAMETAG gym:OPENGYM; do
+  key="${pair#*:}_OIDC_CLIENT_SECRET"
+  if [[ ",${PERSONAL_PROFILES:-}," =~ ,[[:space:]]*${pair%%:*}[[:space:]]*, && -z "${!key:-}" ]]; then
+    bad "PERSONAL_PROFILES names ${pair%%:*} and ${key} is empty, so Authentik has no client for it to sign in through: make reload derives it"
+  elif [[ -n "${VM_PERSONAL_HOST:-}" && -z "${!key:-}" ]]; then
+    note "${key} is empty, so Authentik holds no client for the personal VM's ${pair%%:*} profile: make reload derives it"
+  fi
+done
 # Sign in with Google, with Apple and with GitHub, each applied only while
 # all of its values are set (sources.yaml), so a value left out switches its
 # provider off without a word from Authentik. Each value crosses the worker's
@@ -1766,24 +1772,52 @@ else
   note "python3 absent: skipping the config-render variable coverage check"
 fi
 
-# CrowdSec's two loopback and whitelist facts (AGENTS.md §5). The host bouncer
-# runs as root and enforces whatever answers at its api_url, so the LAPI must be
-# published there, on loopback alone and below 1024, where no local account but
-# root can take the port while CrowdSec is down. And the DMZ must stay bannable:
-# neither the rendered whitelist nor the image's crowdsecurity/whitelists, which
-# spares every RFC 1918 address, may cover DMZ_SUBNET, and no caller may spare
-# itself by naming a crawler in its own PTR record (seo-bots-whitelist).
+# CrowdSec's loopback, whitelist and start facts (AGENTS.md §5). The host
+# bouncer runs as root and enforces whatever answers at its api_url, so the LAPI
+# must be published there, on loopback alone and below 1024, where no local
+# account but root can take the port while CrowdSec is down. The DMZ must stay
+# bannable: neither the rendered whitelist nor the image's
+# crowdsecurity/whitelists, which spares every RFC 1918 address, may cover
+# DMZ_SUBNET, and no caller may spare itself by naming a crawler in its own PTR
+# record (seo-bots-whitelist). And CrowdSec must start through start.sh,
+# mounted read-only, which then runs the image's own entrypoint, or a start
+# without the internet ends at the hub branch's lookup or the Central API's
+# login (config/static/crowdsec/start.sh).
 if command -v python3 >/dev/null; then
   crowdsec_problems="$(
     compose_json |
     DMZ_SUBNET="${DMZ_SUBNET:-}" python3 -c '
 import ipaddress, json, os, re, sys
-rendered, tmpl = sys.argv[1], sys.argv[2]
+rendered, tmpl, root = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     svc = json.load(sys.stdin)["services"]["crowdsec"]
 except (ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
 problems = []
+want = ["/bin/bash", "/estate/start.sh"]
+if svc.get("entrypoint") != want:
+    problems.append("crowdsec starts with %s, not %s, so a start without the internet ends at the hub branch\x27s "
+                    "lookup or the Central API\x27s login" % (json.dumps(svc.get("entrypoint")), json.dumps(want)))
+start = os.path.realpath(os.path.join(root, "config/static/crowdsec/start.sh"))
+mounts = [v for v in svc.get("volumes") or [] if v.get("target") == "/estate/start.sh"]
+if len(mounts) != 1 or mounts[0].get("type") != "bind" or os.path.realpath(mounts[0].get("source") or "") != start:
+    problems.append("crowdsec does not mount config/static/crowdsec/start.sh at /estate/start.sh, which its "
+                    "entrypoint runs")
+elif not mounts[0].get("read_only"):
+    problems.append("crowdsec mounts /estate/start.sh writable, and whatever is written there runs as its "
+                    "entrypoint at the next start")
+try:
+    m = re.search(r"^exec /bin/bash (/\S+) \"\$@\"$", open(start).read(), re.M)
+except OSError as exc:
+    m = None
+    problems.append("config/static/crowdsec/start.sh cannot be read: %s" % exc)
+else:
+    if not m:
+        problems.append("config/static/crowdsec/start.sh does not end by running the image\x27s own entrypoint "
+                        "with exec /bin/bash")
+    else:
+        print("image %s" % svc.get("image"))
+        print("entry %s" % m.group(1))
 m = re.search(r"^api_url: http://127\.0\.0\.1:(\d+)/$", open(tmpl).read(), re.M)
 api_port = int(m.group(1)) if m else None
 lapi = [p for p in svc.get("ports") or [] if str(p.get("target")) == "8080"]
@@ -1858,15 +1892,34 @@ else:
                 except ValueError:
                     problems.append("the CrowdSec whitelist entry %r is not an address range" % (entry,))
 print("\n".join(problems) or "CLEAN")
-' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl"
+' "${RENDERED}" "${ROOT}/config/templates/bouncer/firewall-bouncer.yaml.tmpl" "${ROOT}"
   )"
+  cs_image="$(sed -n 's/^image //p' <<<"${crowdsec_problems}")"
+  cs_entry="$(sed -n 's/^entry //p' <<<"${crowdsec_problems}")"
+  crowdsec_problems="$(sed '/^image /d; /^entry /d' <<<"${crowdsec_problems}")"
   case "${crowdsec_problems}" in
-    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, and the DMZ can earn a CrowdSec decision, whatever its reverse DNS says" ;;
-    UNREADABLE|"") bad "could not read crowdsec from the stacks' model: the LAPI's port and the DMZ's CrowdSec standing are unverified" ;;
+    CLEAN) pass "the LAPI is published on loopback alone, below 1024, where the bouncer looks, the DMZ can earn a CrowdSec decision, whatever its reverse DNS says, and CrowdSec starts through start.sh, mounted read-only, so a start without the internet still serves its bans" ;;
+    UNREADABLE|"") bad "could not read crowdsec from the stacks' model: the LAPI's port, the DMZ's CrowdSec standing and CrowdSec's start are unverified" ;;
     *) while IFS= read -r line; do bad "${line}"; done <<<"${crowdsec_problems}" ;;
   esac
+  # start.sh ends by running the image's entrypoint by name. Where the image is
+  # at hand, ask it, so a release that renames its entrypoint fails here and
+  # not as a container that cannot start. Not pulled is said, not passed.
+  if [[ -z "${cs_image}" || -z "${cs_entry}" ]]; then
+    :
+  elif ! timeout 20 podman image exists "${cs_image}" </dev/null >/dev/null 2>&1; then
+    note "start.sh's last step was not compared with ${cs_image}'s entrypoint: not pulled into this user's storage, or Podman is not here"
+  elif cs_ep="$(timeout 20 podman image inspect -f '{{json .Config.Entrypoint}}' "${cs_image}" </dev/null 2>/dev/null)"; then
+    if [[ "${cs_ep}" == "[\"/bin/bash\",\"${cs_entry}\"]" ]]; then
+      pass "start.sh ends by running ${cs_entry}, the entrypoint of ${cs_image%%@*} itself"
+    else
+      bad "${cs_image%%@*} starts with ${cs_ep}, not /bin/bash ${cs_entry}, which start.sh runs: read the release's entrypoint and change start.sh's last line to match"
+    fi
+  else
+    note "could not read ${cs_image}'s entrypoint, so start.sh's last step was not compared with it"
+  fi
 else
-  note "python3 absent: skipping the LAPI port and CrowdSec whitelist checks"
+  note "python3 absent: skipping the LAPI port, CrowdSec whitelist and CrowdSec start checks"
 fi
 
 # The LAPI allowlist crowdsec-setup.sh keeps: the rendered whitelist's ranges
@@ -1945,7 +1998,7 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.6.0). The
+# window never opens (FreshDataDir in internal/config/file.go at v11.6.1). The
 # six locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up. The
 # lock is the point.
@@ -1968,18 +2021,18 @@ if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
 # The none provider gives every caller every role (userRoles in
-# internal/web/cloud_chat.go at v11.6.0), so each switch is everyone's: with
-# the shell on, inspect shows every variable's value (internal/web/inspect.go
-# L43), the Pi's secrets and each agent VM's, to Uptime Kuma on gw_logs and
-# every administrator Traefik admits. With actions on, any of them stops and
-# starts what the proxies allow.
+# internal/web/cloud_chat.go at v11.6.1), so each switch is everyone's: with
+# the shell on, inspect shows every variable's value (inspectContainer in
+# internal/web/inspect.go), the Pi's secrets and each agent VM's, to Uptime
+# Kuma on gw_logs and every administrator Traefik admits. With actions on,
+# any of them stops and starts what the proxies allow.
 for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, the Pi's secrets and each agent "
                                         "VM's"),
                 ("DOZZLE_ENABLE_ACTIONS", "it stops, starts and restarts what the socket proxies allow")):
     if k in env and env[k] != "false":
         problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, Uptime "
                         "Kuma and every administrator among them, and with it on %s" % (k, env[k], then))
-# Anything else stops it at start (internal/cli/config_file.go at v11.6.0).
+# Anything else stops it at start (internal/cli/config_file.go at v11.6.1).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
@@ -2059,7 +2112,7 @@ fi
 # since a pair outside its dates fails the handshake for that alone.
 # DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
 # a name and a group after each '|' (agent.ParseEndpoint,
-# internal/container/agent/client.go at v11.6.0). Dozzle reads the variable as
+# internal/container/agent/client.go at v11.6.1). Dozzle reads the variable as
 # one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
 # Python's csv takes and smoke.sh splits on bare commas, so a name or group is
 # held to characters all three read alike, and no quote at all. Dozzle's own
@@ -6496,17 +6549,23 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.102.0),
-# and NestJS on Express takes its route in any case and with a trailing
-# slash. Each request below must be taken on wealth.${DOMAIN} by a router on
-# noop@internal, and Ghostfolio's own pages, API and sign-in by none.
+# with any account's token around Authentik (auth.controller.ts at 3.103.0),
+# and the anonymous sign-up and the two routes that issue a new token make
+# one (user.controller.ts at 3.103.0). NestJS on Express takes each route in
+# any case and with a trailing slash. Each request below must be taken on
+# wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
+# API and sign-in by none.
 folio_host = "wealth.%s" % domain
 for method, path, refused in (
         ("POST", "/api/v1/auth/anonymous", True), ("POST", "/API/V1/Auth/Anonymous", True),
         ("POST", "/api/v1/auth/anonymous/", True), ("GET", "/api/v1/auth/anonymous", True),
+        ("POST", "/api/v1/user", True), ("POST", "/API/V1/User/", True),
+        ("POST", "/api/v1/user/access-token", True), ("POST", "/api/v1/user/c0ffee/Access-Token/", True),
         ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
         ("GET", "/api/v1/health", False), ("GET", "/api/v1/auth/oidc", False),
-        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False)):
+        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False),
+        ("GET", "/api/v1/user", False), ("PUT", "/api/v1/user/setting", False),
+        ("POST", "/api/v1/user/c0ffee", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
         break
     what = "%s %s on %s" % (method, path, folio_host)
@@ -6515,8 +6574,9 @@ for method, path, refused in (
         problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
                         % (what, "refused" if refused else "Ghostfolio's", why))
     elif refused and winner[1] != "noop@internal":
-        problems.append("%s reaches router %s, not a refusal on noop@internal: the token sign-in signs in around "
-                        "Authentik with any account's token" % (what, winner[0]))
+        problems.append("%s reaches router %s, not a refusal on noop@internal: %s" % (what, winner[0], (
+            "the token sign-in signs in around Authentik with any account's token" if "anonymous" in path.lower()
+            else "it makes a security token, which the token sign-in takes around Authentik")))
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
                         % (what, winner[0]))
@@ -6659,8 +6719,11 @@ for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", 
                         "with it: observability.accessLogs false" % (name, carried))
 
 # security-headers-sameorigin is security-headers but for X-Frame-Options,
-# SAMEORIGIN for DENY, and IT-Tools' route alone takes it, through
-# chain-household-sameorigin, chain-household's composition but for it.
+# SAMEORIGIN for DENY. Two routes take it, each through a chain that is its
+# base chain's composition but for it: IT-Tools', whose subnet calculator
+# frames a page of its own, and Jellyfin's, whose SSO plugin frames Jellyfin's
+# web client to finish a sign-in, and must, or every browser's sign-in stops
+# on the plugin's page.
 base = (middlewares.get("security-headers") or {}).get("headers") or {}
 variant = (middlewares.get("security-headers-sameorigin") or {}).get("headers") or {}
 if variant:
@@ -6671,17 +6734,25 @@ if variant:
                         % ", ".join(sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))))
     if str(variant.get("customframeoptionsvalue", "")).upper() != "SAMEORIGIN" or variant.get("framedeny"):
         problems.append("security-headers-sameorigin does not send X-Frame-Options: SAMEORIGIN alone")
-    mine = [m.split("@")[0] for m in ((middlewares.get("chain-household-sameorigin") or {}).get("chain") or {})
-            .get("middlewares") or []]
-    theirs = [m.split("@")[0] for m in ((middlewares.get("chain-household") or {}).get("chain") or {})
-              .get("middlewares") or []]
-    if mine != ["security-headers-sameorigin" if m == "security-headers" else m for m in theirs]:
-        problems.append("chain-household-sameorigin is %s, not chain-household's composition with "
-                        "security-headers-sameorigin for security-headers" % (", ".join(mine) or "nothing"))
-    takers = sorted(n for n, c in chain_of.items() if "chain-household-sameorigin" in c)
-    if takers not in ([], ["it-tools"]):
-        problems.append("chain-household-sameorigin is taken by %s: IT-Tools alone frames a page of its own"
-                        % ", ".join(takers))
+SAMEORIGIN = (("chain-household-sameorigin", "chain-household", "it-tools", "IT-Tools"),
+              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"))
+for framed, plain, router, app in SAMEORIGIN:
+    mine = [m.split("@")[0] for m in ((middlewares.get(framed) or {}).get("chain") or {}).get("middlewares") or []]
+    theirs = [m.split("@")[0] for m in ((middlewares.get(plain) or {}).get("chain") or {}).get("middlewares") or []]
+    takers = sorted(n for n, c in chain_of.items() if framed in c)
+    if (mine or takers) and mine != ["security-headers-sameorigin" if m == "security-headers" else m for m in theirs]:
+        problems.append("%s is %s, not %s's composition with security-headers-sameorigin for security-headers"
+                        % (framed, ", ".join(mine) or "nothing", plain))
+    if takers not in ([], [router]):
+        problems.append("%s is taken by %s: %s alone frames a page of its own" % (framed, ", ".join(takers), app))
+if "jellyfin" in chain_of and chain_of["jellyfin"] != ["chain-internal-sameorigin"]:
+    problems.append("router jellyfin is on %s, not chain-internal-sameorigin alone: the SSO plugin's page frames "
+                    "Jellyfin's web client to finish a sign-in, which security-headers' X-Frame-Options: DENY refuses"
+                    % (", ".join(chain_of["jellyfin"]) or "no chain"))
+framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
+framed_said = ("%s alone may be framed, and by %s own origin alone"
+               % (" and ".join(framed_apps), "its" if len(framed_apps) == 1 else "each one's")
+               if framed_apps else "No route may be framed")
 
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here
 # reaches: qui's Swagger UI, and Dispatcharr's Swagger UI, ReDoc and the
@@ -7146,12 +7217,12 @@ print("\n".join("FAIL " + p for p in problems) if problems else
       "and nothing else forwards to the personal VM but chain-admin. The personal group is no invitation's, sits under "
       "no group and holds none. Invitations name only marked groups, %s by default, which Jellyfin admits, outside "
       "gateway-admins, jellyfin-admins and personal, through a second factor. "
-      "%s. %s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
+      "%s. %s. %s. %s. The router for security.txt takes its path on %s alone, and the admin dashboard on admin.%s alone, its %d "
       "links each reaching a route from %s, and each status asking what that route's monitor asks, or with none "
       "its backend%s"
       % (sum(len(r) for r in guarded.values()), admin_routes, personal_routes, personal_clients,
          " and ".join(enrol["default_groups"]) or "none", homarr_said,
-         recovery_said, hardening_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
+         recovery_said, hardening_said, framed_said, " and ".join(SECURITY_HOSTS), domain, len(tiles), admin_addr,
          ". Providers waiting for the routes of a VM or Proxmox host whose address is not set yet: %d"
          % waiting_providers if waiting_providers else ""))
 ACCESSPY
@@ -7764,7 +7835,9 @@ fi
 # font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
 # gw-<service>:<the release its Dockerfile's upstream stage builds from>,
 # never pulled, since a registry's image of that name is no one's here, and
-# fetching nothing. Every profile is read.
+# fetching nothing. Its health check is declared in the stack: a Podman build
+# writes OCI's format, which holds none, so the image loses upstream's. Every
+# profile is read.
 # ---------------------------------------------------------------------------
 if command -v python3 >/dev/null; then
   built_rc=0
@@ -7811,11 +7884,17 @@ for name, svc in sorted(services.items()):
     for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
         problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
                         % (BUILT[name], line.strip()[:90]))
+    hc = svc.get("healthcheck") or {}
+    test = hc.get("test") or []
+    first = str(test[0] if isinstance(test, list) else test).upper() if test else "NONE"
+    if hc.get("disable") or first == "NONE":
+        problems.append("%s declares no healthcheck: a Podman build writes OCI's format, which holds none, so "
+                        "gw-%s has lost the one upstream's image declares" % (name, name))
 print("\n".join("FAIL " + p for p in problems) if problems else "OK")
 BUILTPY
 )" || built_rc=$?
   case "${built_rc}:${built}" in
-    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing. No other service is built" ;;
+    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing, its health check declared in the stack. No other service is built" ;;
     0:UNREADABLE*) bad "could not read every service from the stacks' model: the images built here are unverified, not passed" ;;
     0:*FAIL*)
       while IFS= read -r line; do
@@ -8002,7 +8081,26 @@ else:
 HOMEPY
 )"
 fi
-if [[ -z "${HEARTBEAT_URL:-}" ]]; then
+# HEALTHCHECKS_API_KEY is read once, by setup's heartbeat step while
+# HEARTBEAT_URL is empty (../tools/healthchecks.py). healthchecks reads a key of
+# 32 characters alone, and its write API refuses a read-only one, hcr_
+# (hc/api/decorators.py at v5.0.3).
+hc_key_ok=0
+if [[ -n "${HEALTHCHECKS_API_KEY:-}" ]]; then
+  if [[ "${HEALTHCHECKS_API_KEY}" == hcr_* ]]; then
+    bad "HEALTHCHECKS_API_KEY is a read-only key, which cannot make the heartbeat's check: give a read-write one"
+  elif [[ ! "${HEALTHCHECKS_API_KEY}" =~ ^[A-Za-z0-9_-]{32}$ ]]; then
+    bad "HEALTHCHECKS_API_KEY is not a healthchecks API key, which is 32 letters, digits, dashes and underscores"
+  else
+    hc_key_ok=1
+    [[ -z "${HEARTBEAT_URL:-}" ]] ||
+      note "HEALTHCHECKS_API_KEY goes unused while HEARTBEAT_URL is set: empty it, and revoke it in the project"
+  fi
+fi
+if [[ -z "${HEARTBEAT_URL:-}" && -n "${HEALTHCHECKS_API_KEY:-}" ]]; then
+  (( hc_key_ok == 0 )) ||
+    note "HEARTBEAT_URL unset: setup's heartbeat step makes the check from HEALTHCHECKS_API_KEY, and stores it"
+elif [[ -z "${HEARTBEAT_URL:-}" ]]; then
   note "HEARTBEAT_URL unset: a Pi that is off, a WAN outage and a wedged Uptime Kuma tell nobody (docs/01-install.md)"
 elif [[ "${HEARTBEAT_URL}" != https://* ]]; then
   bad "HEARTBEAT_URL is not https: the check's UUID would cross the internet in clear, and"
@@ -8050,7 +8148,7 @@ out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
 # go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.6.0 takes the URL, or an agent's host and port, before the first '|' of
+# v11.6.1 takes the URL, or an agent's host and port, before the first '|' of
 # each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
@@ -9702,7 +9800,9 @@ for line in source.read_text().splitlines() if source.is_file() else []:
         values[m.group(1)] = m.group(2).strip()
 
 # The OpenID clients that return to this VM's routes, each to the service its
-# router's monitor names. The service there signs in with the client ID and
+# router's monitor names, or to the one service that front depends on which
+# signs in, where the front names no client itself: openGym's web container
+# passes /api to opengym-api. The service there signs in with the client ID and
 # secret its environment names as <APP>_SSO_CLIENT_ID and _SECRET, asks the
 # endpoints under the client's own application, returns where the client
 # allows, asks only for scopes the client maps, and holds the secret this .env
@@ -9728,6 +9828,12 @@ if os.environ["CLIENTS"] == "1":
             if ids or secrets:
                 signs_in[key] = (ids, secrets)
         GENERIC = {"authorize", "token", "userinfo", "introspect", "revoke", "device"}
+
+        def signer(key):
+            if key in signs_in or key not in theirs:
+                return key
+            deps = sorted(d for d in theirs[key].get("depends_on") or [] if d in signs_in)
+            return deps[0] if len(deps) == 1 else key
 
         # The return address an app sends when no *_REDIRECT_URL or
         # *_CALLBACK_URL names it, derived as the app derives it: Actual's
@@ -9772,6 +9878,7 @@ if os.environ["CLIENTS"] == "1":
                     wrong.append("client %s returns to router %s, which no monitor ties to a service of %s" % (
                         cname, router, name))
                     continue
+                key = signer(key)
                 served[key] = cname
                 if key not in theirs:
                     continue
@@ -9898,7 +10005,7 @@ else:
 # the other answers Unimplemented. Dozzle reads the variable as one CSV
 # record (go-arg v1.6.1), each entry an address, then a name and a group after
 # each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
-# v11.6.0). Without PyYAML no service is read, so none of this is compared.
+# v11.6.1). Without PyYAML no service is read, so none of this is compared.
 dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
            if e.strip()}
 hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",
@@ -10219,7 +10326,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh log-prune.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh log-prune.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

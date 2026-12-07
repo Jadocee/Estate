@@ -69,10 +69,11 @@ fi
 # first on the VM. Re-run, this puts each one's owner and mode back.
 #
 # Below CONFIG_ROOT the walk is by file descriptor and never through a link.
-# Monica, as 33, owns its storage and can replace monica/app there with a
-# link: a chown by path would follow it, and hand 33 whatever directory it
-# names. CONFIG_ROOT itself is no container's, so it is made by path, which
-# may run through a link of the operator's.
+# A container owns its tree and can replace a directory in it with a link,
+# as linkding can as 33: a chown by path would follow it, and hand that
+# account whatever directory it names. CONFIG_ROOT itself is no
+# container's, so it is made by path, which may run through a link of the
+# operator's.
 install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 owned=()
 while IFS= read -r dir; do

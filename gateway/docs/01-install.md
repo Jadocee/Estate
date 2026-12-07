@@ -23,20 +23,21 @@ root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host that still has Docker's engine, which `../tools/from-docker.sh` retires ([docs/podman.md](../../docs/podman.md)) |
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy ([03-security.md](03-security.md#ssh-on-every-host)), keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for. Without one, password logins stay on and `make smoke` fails |
-| `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
+| `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml` and `start.sh`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
 | `adguard` | yes | completes AdGuard's setup wizard from the host, with `ADGUARD_USER` and the `ADGUARD_PASSWORD` the `env` step generates, at AdGuard's own address, where nothing else reaches it. Then it holds the settings the gateway depends on, the household's look among them: the upstream, the rate limit, the cache and the `*.${DOMAIN}` rewrite, with filtering and rewrites on (`adguard-setup.sh`, and `make adguard` alone) |
 | `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients, the invitation flow and the sign-in pages' look (`authentik-blueprints.sh`) |
 | `monitors` | yes | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its masquerade device and the peer keepalive (`wg-easy-config.sh`) |
 | `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
-| `crowdsec` | yes | CrowdSec's own state, which its environment cannot declare (`crowdsec-setup.sh`): registered with the Central API, which a first start without egress leaves undone, sending a console neither alert context nor bans by hand, and the LAPI allowlist `gateway` holding the whitelist's ranges and `CROWDSEC_ALLOWLIST`'s ([03-security.md](03-security.md#operating-it)) |
+| `crowdsec` | yes | CrowdSec's own state, which its environment cannot declare (`crowdsec-setup.sh`): registered with the Central API, which a first start without egress leaves undone, sending a console neither alert context nor bans by hand, the LAPI allowlist `gateway` holding the whitelist's ranges and `CROWDSEC_ALLOWLIST`'s, and enrolled in the household's console where `CROWDSEC_ENROL_KEY` is set ([03-security.md](03-security.md#operating-it)) |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
+| `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, makes the heartbeat's check on healthchecks.io, or finds the one already named `gateway heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key (`../tools/healthchecks.py`, and [Being told when the Pi goes quiet](#being-told-when-the-pi-goes-quiet)). A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for the next `make reload` |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is and the WireGuard geoblock's list once `GEO_ALLOW` is, its first list loaded at once ([03-security.md](03-security.md#geoblocking-wireguard)) |
 | `filters` | no | the default AdGuard blocklists, eighteen of them |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
@@ -298,30 +299,30 @@ make reload
 
 `make reload` is `setup.sh --reload`: the install's own steps, in the
 install's own order, without the three that belong only to an install. It
-never writes `.env`, and skips the preflight and the blocklists. Each step
-changes only what differs:
+writes `.env` in its `sso` step alone, and only what `.env` lacks, and skips the
+preflight and the blocklists. Each step changes only what differs:
 
 | Step | In a reload |
 |---|---|
+| `sso` | makes a VM's seed and derives an OpenID client's secret where `.env` holds none, keeping every value already set, so a client added to `access.yaml` gets its secret here. A new seed is named, to be copied once into that VM's `.env` as `SSO_SEED` |
 | `validate` | every check, as always. Nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Podman's settings, with any network or volume that is missing |
-| `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then restarts each unit whose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. A restart is a new container from the unit, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and stops and removes its unit when it no longer does |
+| `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then restarts each unit whose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml` and `start.sh`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. A restart is a new container from the unit, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and stops and removes its unit when it no longer does |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `*_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
 | `monitors` | adds, changes and removes Uptime Kuma's monitors to match the files and `.env`: an address, a VM's profiles (`MEDIA_PROFILES`, `APPS_PROFILES`, `PERSONAL_PROFILES`) or `ALERT_URL` changed there, or a monitor edited in Kuma's UI. A monitor paused there stays paused |
 | `vpn` | wg-easy's endpoint, port and DNS for peers, its listen port, masquerade device and keepalive. The tunnel's subnet moves only with `make reload RENUMBER=1` |
 | `firewall` | skipped while the ruleset and network units it would install are installed and loaded. Otherwise it prints what changes, applies it and asks for `keep` within 120 seconds. When `trusted_admin` changes, it asks for a fresh SSH login first, inside the same 120 seconds. Then it restarts the DDNS updater if it runs, so its next cycle meets the new rules at once |
 | `bouncer` | a key the LAPI refuses is registered again. The bouncer restarts only if its configuration changed |
-| `crowdsec` | the allowlist brought to `CROWDSEC_ALLOWLIST` and the whitelist, a value removed from either leaving it as well. A console option turned on since is turned off, and a missing Central API registration made. CrowdSec reloads only when one of the last two changed. A value it will not take stops `make validate` first |
+| `crowdsec` | the allowlist brought to `CROWDSEC_ALLOWLIST` and the whitelist, a value removed from either leaving it as well. A console option turned on since is turned off, a missing Central API registration made and the enrolment sent where `CROWDSEC_ENROL_KEY` is newly set. CrowdSec reloads only when an option or the registration changed, or the console has accepted it since. A value it will not take stops `make validate` first |
 | `failover`, `schedule` | rewritten, then reloaded where their inputs changed |
 | `smoke` | the whole deployment, checked afterwards |
 
 Every reload ends by naming what `.env` also describes and no script here can
-change: the router, the public DNS records, AdGuard's own settings,
-the media VM's copies of Jellyfin's and Homarr's client secrets,
-the personal VM's copies of its four, the values every VM's `.env` shares
-with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its address, which
-also needs the router's reservation), and the configuration each device
-already imported.
+change: the router, the public DNS records, AdGuard's own settings, each VM's
+copy of its seed and of any client secret set by hand, the values every VM's
+`.env` shares with this one (`DOMAIN`, `PI_LAN_IP`, `ADMIN_SUBNET` and its
+address, which also needs the router's reservation), and the configuration each
+device already imported.
 
 **wg-easy.** It takes `WG_HOST`, `WG_PORT`, `WG_SUBNET` and `PI_LAN_IP` once, on
 its first start, into a database of its own. The vpn step sets them there
@@ -375,23 +376,24 @@ Cloudflare token and DNS-01 are unaffected. Two things follow:
 **Values a reload does not change**, because state that outlives `.env` is
 bound to them:
 
-- `WG_ADMIN_PASSWORD`: wg-easy hashes it once, and Post-install step 3
-  replaces it in the UI. Change the password in the UI alone, never here:
-  with TOTP on nothing logs in with this line, and a new value would put the
-  live password in the container's environment at the next reload. Or set the
-  account back to this line's with
+- `WG_ADMIN_PASSWORD`: wg-easy hashes it once, and `make wg-easy-totp`,
+  Post-install step 3, replaces it. Change the password in the UI after that,
+  never here: with TOTP on nothing logs in with this line, and a new value
+  would put the live password in the container's environment at the next
+  reload. Or set the account back to this line's with
   `sudo ../tools/stack.sh . exec wg-easy cli db:admin:reset`, which asks for the
-  password and also turns TOTP off, so do step 3 again, TOTP and then a new
-  password: `sudo make smoke` and the daily run fail until both are done.
+  password and also turns TOTP off, so run `make wg-easy-totp` again:
+  `sudo make smoke` and the daily run fail until it is done.
 - `PG_PASS`: Postgres takes it at initdb only, so a new value locks Authentik
   out of its own database ([Reinstalling](#reinstalling)).
 - `AUTHENTIK_SECRET_KEY`: never change it once Authentik has run.
 - `AUTHENTIK_BOOTSTRAP_PASSWORD`: while an account named `akadmin` exists,
-  Authentik never reads it again. Change `akadmin`'s password in Authentik,
-  and this line if you keep it as the record. If no account has that name,
-  Authentik's own events blueprint makes `akadmin` again with this password
-  on an upgrade that changes that blueprint, whatever this repository does,
-  so deactivate `akadmin` rather than delete or rename it (step 4 of
+  Authentik never reads it again. `make authentik-password`, Post-install
+  step 4, gives `akadmin` a new password, shown once, and this line a random
+  value that opens nothing. If no account has that name, Authentik's own
+  events blueprint makes `akadmin` again with this line's password on an
+  upgrade that changes that blueprint, whatever this repository does, so
+  deactivate `akadmin` rather than delete or rename it (step 4 of
   [Post-install](#post-install)). It cannot be emptied: the stacks require it.
 - the two CrowdSec keys are applied, with a gap: from the stack step, which
   recreates Traefik with the new key, until the bouncer step registers it,
@@ -575,21 +577,35 @@ cut, a WAN outage or a Pi wedged as a whole. It is hosted on purpose, outside
 the house's power and WAN (docs/decisions.md, An off-box heartbeat on
 healthchecks.io).
 
-1. Create a check in a healthchecks.io project. The free plan is enough. An
-   instance of healthchecks hosted somewhere other than this house takes the
-   same URL. `make validate` refuses one under `DOMAIN` or on the Pi's own
-   networks, but cannot see where another name resolves: an instance on the
-   Proxmox host, under a name of its own, goes down with the house all the
-   same. Give it the **Simple** schedule, a **period of 5 minutes** and a
-   **grace time of 10 minutes**: the Pi pings on every fifth minute, holds one
-   failed run before it reports, and a run takes up to two minutes, so a
-   shorter grace pages for a ping that is merely late. Leave its HTTP methods
-   and filtering rules at their defaults. A check that reads the body for
-   keywords ignores the empty success ping, or counts it as a failure.
-2. Point the check's integrations at something that does not run in this
-   house: email, or one of its phone integrations. Not an ntfy instance behind
-   this Pi.
-3. Put its ping URL in `.env` and install the timer:
+1. Make a project on healthchecks.io. The free plan is enough. Point its
+   integrations at something that does not run in this house: email, or one
+   of its phone integrations, never an ntfy instance behind this Pi. The
+   check gets every integration in its project, and an integration added
+   later covers every check already there.
+2. Under the project's **Settings**, **API Keys**, create a read-write key,
+   never the read-only one, and put it in `.env`. The next `make reload`, or
+   the install's heartbeat step, makes the check `gateway heartbeat` and
+   stores its ping URL:
+
+   ```bash
+   # .env
+   HEALTHCHECKS_API_KEY=<the key>
+   ```
+
+   ```bash
+   make reload    # heartbeat: "Made the check ...", and schedule installs gateway-heartbeat.timer
+   ```
+
+   The step gives the check the **Simple** schedule, a **period of 5
+   minutes**, a **grace time of 10 minutes**, any HTTP method and no
+   filtering rules. It writes `HEARTBEAT_URL` and empties
+   `HEALTHCHECKS_API_KEY` in one write. Revoke the key in the project then:
+   nothing here uses it again (docs/decisions.md, The heartbeat's check is
+   made from a key used once). A check of that name already in the project
+   is the one the step takes, so a Pi rebuilt without its `.env` finds its
+   old check again from a new key.
+3. Or make the check by hand, with those settings, and put its ping URL in
+   `.env` instead of the key, then install the timer:
 
    ```bash
    # .env
@@ -599,12 +615,28 @@ healthchecks.io).
    ```bash
    make validate                     # refuses anything but an https ping URL outside the house
    sudo ./scripts/schedule.sh        # installs gateway-heartbeat.timer
+   ```
+
+   An instance of healthchecks hosted somewhere other than this house takes
+   the same URL. `make validate` refuses one under `DOMAIN` or on the Pi's
+   own networks, but cannot see where another name resolves: an instance on
+   the Proxmox host, under a name of its own, goes down with the house all
+   the same.
+4. Ping it once, by either route:
+
+   ```bash
    sudo systemctl start gateway-heartbeat.service
    journalctl -u gateway-heartbeat.service -n 3    # "OK: AdGuard, Unbound, Traefik, ..."
    ```
 
    The check turns green at the first ping. The standby has one of its own,
    to a separate check ([07-standby.md](07-standby.md) §8).
+
+The period and grace follow from the Pi's run. It pings on every fifth minute,
+holds one failed run before it reports, and a run takes up to two minutes, so
+a shorter grace pages for a ping that is merely late. A check that reads the
+body for keywords ignores the empty success ping, or counts it as a failure,
+so its filtering rules stay off.
 
 A ping means healthy, not merely powered. `scripts/heartbeat.sh` sends it only
 while AdGuard answers the `*.${DOMAIN}` rewrite on `${PI_LAN_IP}:53`, Unbound
@@ -646,14 +678,8 @@ openssl rand -hex 32             # CROWDSEC_BOUNCER_KEY
 openssl rand -hex 32             # CROWDSEC_FIREWALL_BOUNCER_KEY  (must differ)
 openssl rand -base64 24          # WG_ADMIN_PASSWORD
 openssl rand -base64 24          # AUTHENTIK_BOOTSTRAP_PASSWORD
-openssl rand -hex 32             # JELLYFIN_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # HOMARR_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # QUI_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # ACTUAL_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # GHOSTFOLIO_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # WALLOS_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # LINKDING_OIDC_CLIENT_SECRET
-openssl rand -hex 32             # NAMETAG_OIDC_CLIENT_SECRET, or make nametag later
+openssl rand -hex 32             # PERSONAL_SSO_SEED
+openssl rand -hex 32             # MEDIA_SSO_SEED
 openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 ```
 
@@ -661,46 +687,57 @@ openssl rand -base64 24          # UPTIME_KUMA_PASSWORD
 bootstrap blueprint takes it on a database it has not set up, and again only if
 no account named `akadmin` exists when an upgrade runs that blueprint. It is
 required even so: started on an empty database without it, Authentik would offer
-`akadmin`'s password to whoever opened `https://auth.<domain>/` first.
+`akadmin`'s password to whoever opened `https://auth.<domain>/` first. Once
+`make authentik-password` has run (Post-install step 4), it opens nothing.
 
-Each OpenID client that `access.yaml` declares has its secret here and a copy in
-its VM's `.env`. `make validate` compares each pair when that checkout, with its
-`.env`, sits beside this one. To rotate a secret, change it in both files, then
-run `make reload` on both hosts. Jellyfin's takes `make sso` on the media VM in
-place of its reload.
+Each OpenID client that `access.yaml` declares has its secret here, as
+`<APP>_OIDC_CLIENT_SECRET`, and a copy in its VM's `.env`, as
+`<APP>_SSO_CLIENT_SECRET`. Neither is copied by hand. Both sides derive it from
+the VM's seed (`../tools/sso-secret.py`), so the seed is the one value copied,
+once, when the VM is installed. Each VM has a seed of its own, so the media VM
+cannot derive the couple's secrets. The env step makes both seeds and derives
+every secret, and the `sso` step of each `make reload` makes a seed or derives a
+secret that `.env` lacks, so a client added later needs nothing copied. A secret
+already set is kept on both sides, which is how an install from before the seeds
+keeps the copies it made by hand. `make validate` compares each pair when that
+checkout, with its `.env`, sits beside this one.
 
-| Here | In the VM's `.env` |
-|---|---|
-| `JELLYFIN_OIDC_CLIENT_SECRET` | media: `JELLYFIN_SSO_CLIENT_SECRET` |
-| `HOMARR_OIDC_CLIENT_SECRET` | media: `HOMARR_SSO_CLIENT_SECRET` |
-| `QUI_OIDC_CLIENT_SECRET` | media: `QUI_SSO_CLIENT_SECRET` |
-| `ACTUAL_OIDC_CLIENT_SECRET` | personal: `ACTUAL_SSO_CLIENT_SECRET` |
-| `GHOSTFOLIO_OIDC_CLIENT_SECRET` | personal: `GHOSTFOLIO_SSO_CLIENT_SECRET` |
-| `WALLOS_OIDC_CLIENT_SECRET` | personal: `WALLOS_SSO_CLIENT_SECRET` |
-| `LINKDING_OIDC_CLIENT_SECRET` | personal: `LINKDING_SSO_CLIENT_SECRET` |
-| `NAMETAG_OIDC_CLIENT_SECRET` | personal: `NAMETAG_SSO_CLIENT_SECRET` |
+| Seed here | In the VM's `.env` | Its clients |
+|---|---|---|
+| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr` and `qui` |
+| `PERSONAL_SSO_SEED` | personal: `SSO_SEED` | `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym` |
 
-Nametag's secret may stay empty, and `access.yaml` then declares no client for
-it. `make nametag` sets it, adds `circle` to `PERSONAL_PROFILES` and reloads.
+To rotate one client's secret, set the same new value by hand in both files,
+which both keep, then run `make reload` on both hosts. To rotate all of a VM's,
+empty its seed and its clients' secrets here and run `make reload`, which makes
+a new seed and derives them again. Then copy the seed to the VM, empty its
+secrets there and run its `make reload`. Jellyfin's takes `make sso` on the
+media VM in place of its reload.
+
+Nametag's and openGym's secrets may stay empty, and `access.yaml` then declares
+no client for either. The `sso` step derives them as it does the rest.
+`make nametag` adds `circle` to `PERSONAL_PROFILES` and reloads, and
 `make nametag OFF=1` takes the profile out again, keeping the client.
 
-Every client's secret is held to `[A-Za-z0-9._~-]{32,}`, since it crosses the
-stacks, the blueprint and a form-encoded token request. `openssl rand -hex 32`
-always satisfies it. All of them sit in the worker's environment, with `PG_PASS`
-and the bootstrap password. The server is given none of them.
+Every client's secret and each seed is held to `[A-Za-z0-9._~-]{32,}`, since a
+secret crosses the stacks, the blueprint and a form-encoded token request, and a
+seed reaches its VM by hand. `openssl rand -hex 32` always satisfies it. The
+secrets sit in the worker's environment, with `PG_PASS` and the bootstrap
+password, and the seeds in no container's. The server is given none of them.
 
 `WG_ADMIN_PASSWORD` is wg-easy's login as `admin`, in plain text. wg-easy takes
 it once, on its first start, hashes it into its own database and never reads it
 again, so changing it in `.env` later changes nothing. Reset it with
 `sudo podman exec -it gw-wg-easy cli db:admin:reset`. It sits in the container's
 environment, which container inspect exposes to Traefik, Dozzle and Vector
-through their socket proxies: the same class as `PG_PASS`. Changing it in the UI
-once TOTP is on, as Post-install step 3 does, leaves that copy inert, as long as
-`.env` keeps the old value. A new one there reaches the container's environment
-at the next reload. Under `/containers`, the proxies serve them the list,
-inspect, logs and stats alone. They refuse `archive`, `export` and `attach/ws`,
-which would hand out wg-easy's database, keys and all (docs/decisions.md,
-docker-socket-proxy's pin, IPv4 alone, confined by a template).
+through their socket proxies: the same class as `PG_PASS`. Changing the
+account's password, as `make wg-easy-totp` does in Post-install step 3, leaves
+that copy inert, as long as `.env` keeps the old value. A new one there
+reaches the container's environment at the next reload. Under `/containers`,
+the proxies serve them the list, inspect, logs and stats alone. They refuse
+`archive`, `export` and `attach/ws`, which would hand out wg-easy's database,
+keys and all (docs/decisions.md, docker-socket-proxy's pin, IPv4 alone,
+confined by a template).
 
 The two CrowdSec keys are deliberately separate: the Traefik plugin and the
 host firewall bouncer register as different bouncers, so either can be revoked
@@ -794,7 +831,7 @@ What stays, either way:
 
 | Kept | Why |
 |---|---|
-| `.env` | its OpenID client secrets and Dozzle's pair are in the VMs' `.env` files too. A new one is [below](#a-new-env-over-an-old-install) |
+| `.env` | its seeds, the client secrets derived from them and Dozzle's pair are in the VMs' `.env` files too. A new one is [below](#a-new-env-over-an-old-install) |
 | `BACKUP_DEST` | the backups, the one taken now among them, which is pruned like any other once fifteen are newer |
 | `gw_traefik_acme` | Let's Encrypt issues a certificate for the same names five times a week. `ACME=1` removes it as well |
 | the firewall, the VLAN and the network units | they keep SSH reachable, and the firewall step writes them again |
@@ -832,10 +869,17 @@ ones:
 
 | Volume | Holds | Bound to |
 |---|---|---|
-| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD`, until Post-install step 3 changes it in the UI |
+| `gw_wg_easy` | wg-easy's `admin` account | `WG_ADMIN_PASSWORD`, until Post-install step 3 changes it |
 | `gw_authentik_db` | the Postgres role Authentik logs in as | `PG_PASS` |
 | `gw_crowdsec_data` | the `traefik` and `firewall` bouncers | the two bouncer keys |
 | `gw_uptime_kuma` | Uptime Kuma's `admin` account | `UPTIME_KUMA_PASSWORD` |
+
+A new `.env` also has new seeds, and so new client secrets, while each VM keeps
+the ones it derived from the old seed. Either put each VM's `SSO_SEED` back as
+its seed here, empty the client secrets and run `make reload`, which derives the
+old values again, or copy the new seeds to the VMs and empty their secrets
+before their `make reload`. A secret set by hand before the seeds is copied back
+from the VM's `.env`.
 
 Deleting the checkout leaves them in place, and so does `make down`, which
 never removes a volume. `setup.sh`'s env step therefore refuses to generate
@@ -1538,23 +1582,31 @@ ahead of the code.
    tried, though, so a container that holds the password, as Dozzle and Vector
    can, is slowed rather than stopped (docs/decisions.md, wg-easy's admin
    account has its TOTP on). So **turn on TOTP** and **change the password**,
-   both on the same page:
+   both by `make wg-easy-totp`, from a terminal, through wg-easy's own API:
 
-   1. Log in at `https://vpn.<domain>` as `admin` and open **Account** from the
-      menu under the account's name.
-   2. Choose **Enable Two Factor Authentication**, add the key to an
-      authenticator app and confirm it with a code. Until a code confirms it,
-      TOTP is off.
-   3. Under **Password**, give `WG_ADMIN_PASSWORD` as the current password and a
-      new one of at least 12 characters, kept in your password manager. Then
-      choose **Update Password**.
+   1. It runs `scripts/wg-easy-config.sh` first, while a login still works, so
+      wg-easy agrees with `.env` before TOTP closes that login.
+   2. It signs in as `admin` with `WG_ADMIN_PASSWORD`, or asks for the account's
+      password where that no longer opens it, and has wg-easy make a key. The
+      key is shown once, as a QR code for an authenticator app and as text.
+   3. It asks for a code from the app and checks it against the key before
+      anything changes. Then it gives `admin` a new random password, shown once
+      for your password manager, and has wg-easy confirm the code. Until
+      wg-easy confirms one, TOTP is off. Run the command again then: it shows
+      a new key, so remove the app's old entry, and asks for the password a
+      run already showed, if one did.
+
+   By hand, the same is **Enable Two Factor Authentication** and then
+   **Password**, under **Account** in the menu under the account's name at
+   `https://vpn.<domain>`. That is also where the password changes later, since
+   wg-easy refuses the command's login once TOTP is on.
 
    Leave `WG_ADMIN_PASSWORD` in `.env` as it is. The copy in the container's
    environment, the one Dozzle and Vector can read, is then a dead password, and
    with TOTP on nothing here logs in with it. A new value in `.env` would put
    the live password back there at the next reload.
 
-   Until both are done, `make smoke` and the daily run fail. They name TOTP
+   Until it is done, `make smoke` and the daily run fail. They name TOTP
    while it is off, which needs the database: an unprivileged `make smoke`
    without a sudo that does not ask cannot read it, and skips that check. They
    also put the container's copy of the password, and `WG_ADMIN_PASSWORD` when
@@ -1569,8 +1621,13 @@ ahead of the code.
    names every value that no longer matches `.env` ([Changing `.env` after the
    install](#changing-env-after-the-install)).
 4. **Authentik** at `https://auth.<domain>`, from the LAN or over WireGuard:
-   Authentik is not public. Sign in as `akadmin` with
-   `AUTHENTIK_BOOTSTRAP_PASSWORD`. The first login makes the account enrol a
+   Authentik is not public. First run `make authentik-password` from a
+   terminal. It gives `akadmin` a new random password, shown once for your
+   password manager, and `AUTHENTIK_BOOTSTRAP_PASSWORD` in `.env` a random
+   value, so neither `.env` nor the worker's environment holds a password that
+   opens `akadmin` (docs/decisions.md, akadmin's password is changed by
+   command, shown once). Each run replaces the password the last one showed.
+   Then sign in as `akadmin` with it. The first login makes the account enrol a
    passkey or TOTP, as every login must. Nothing else is clicked together:
    the blueprints in `config/static/authentik/blueprints/`, which the
    `authentik` step converges, already hold
@@ -1582,16 +1639,16 @@ ahead of the code.
      Podman's API and is why the worker has none. Each `chain-admin` application
      is bound to `gateway-admins`, so a household member who can sign in still
      cannot open Sonarr, Proxmox or Dozzle. Each `chain-personal` application,
-     the personal VM's `budget`, `wealth`, `subs`, `links` and `people`, is
-     bound to `personal` alone, so neither the household nor an administrator
-     outside it reaches the couple's apps. `api.<domain>` on
+     the personal VM's `budget`, `wealth`, `subs`, `links`, `gym`, `inbox` and
+     `circle`, is bound to `personal` alone, so neither the household nor an
+     administrator outside it reaches the couple's apps. `api.<domain>` on
      `chain-authenticated` admits anyone who can sign in. So do
      `mediahub.<domain>` and the apps VM's `search`, `pdf`, `tools`, `chef`,
      `paste`, `convert` and `watch`, on `chain-household`. At
      `mediahub.<domain>`, Homarr's own sign-in then decides who gets a board.
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
-     `JELLYFIN_OIDC_CLIENT_SECRET`: media/docs/02-install.md takes
-     it from there.
+     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's
+     and qui's are: media/docs/02-install.md takes it from there.
    - Homarr's OpenID client, `homarr`, whose secret is
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: the media VM's
@@ -1611,11 +1668,12 @@ ahead of the code.
      Authentik's look). The admin interface stays as Authentik draws it, but for
      the logo and the name.
    - the personal VM's OpenID clients, `actual`, `ghostfolio`, `wallos`,
-     `linkding` and, while its secret is set, `nametag`, each bound to
-     `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET` and its
-     siblings, with the e-mail
-     mapping `Personal email` and Wallos's `Wallos household account`:
-     the personal VM's docs take them from there.
+     `linkding` and, while their secrets are set, `nametag` and `opengym`, each
+     bound to `personal` alone, whose secrets are `ACTUAL_OIDC_CLIENT_SECRET`
+     and its siblings, derived from `PERSONAL_SSO_SEED`, with the e-mail
+     mapping `Personal email`, Wallos's `Wallos household account` and
+     openGym's `openGym household`: the personal VM's docs take them from
+     there.
    - the invitation flow. `make invite FOR=<name>` prints a link that works once
      and expires after `DAYS`, seven unless given. Whoever opens it chooses a
      username and either a password or Apple, Google or GitHub, where `.env`

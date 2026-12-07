@@ -48,14 +48,15 @@ gateway declares, and Jellyfin's groups to those its application admits.
 
 Authentik already holds Jellyfin's side. The gateway's blueprints declare its
 OpenID client, `jellyfin`, and the groups `jellyfin-users` and
-`jellyfin-admins`, and the gateway's setup generated the client's secret as
-`JELLYFIN_OIDC_CLIENT_SECRET`. Nothing is created in Authentik by hand.
+`jellyfin-admins`, and the gateway's setup derived the client's secret,
+`JELLYFIN_OIDC_CLIENT_SECRET`, from the seed below. Nothing is created in
+Authentik by hand.
 
 Authentik holds Homarr's side too, for the `homarr` profile. The OpenID client
-`homarr` admits `jellyfin-users` and `gateway-admins`, and its secret was
-generated as `HOMARR_OIDC_CLIENT_SECRET`. The route `mediahub.${DOMAIN}` is on
-`chain-household`, which every LAN device and WireGuard peer reaches through
-Authentik.
+`homarr` admits `jellyfin-users` and `gateway-admins`, and its secret,
+`HOMARR_OIDC_CLIENT_SECRET`, comes from the same seed. The route
+`mediahub.${DOMAIN}` is on `chain-household`, which every LAN device and
+WireGuard peer reaches through Authentik.
 
 The `logs` profile runs Dozzle's agent, through which the gateway's Dozzle
 reads this VM's logs. The gateway's setup made the pair the two authenticate
@@ -69,9 +70,19 @@ it accepts the pair.
 
 Authentik holds qui's side as well, for the `qui` profile. Its OpenID client,
 `qui`, admits `gateway-admins` alone, as every admin route's application does,
-and its secret is the gateway's `QUI_OIDC_CLIENT_SECRET`. qBittorrent's route,
-`qbit.${DOMAIN}` on `chain-admin`, answers with qui while qui answers its
-health check, and with qBittorrent's own page otherwise.
+and its secret, `QUI_OIDC_CLIENT_SECRET`, comes from the same seed.
+qBittorrent's route, `qbit.${DOMAIN}` on `chain-admin`, answers with qui
+while qui answers its health check, and with qBittorrent's own page
+otherwise.
+
+**The seed is the one value copied for the three.** The gateway's setup made
+`MEDIA_SSO_SEED` and derived each client's secret from it. Copy it once into
+this `.env` as `SSO_SEED`: the `env` step derives `JELLYFIN_SSO_CLIENT_SECRET`,
+`HOMARR_SSO_CLIENT_SECRET` and `QUI_SSO_CLIENT_SECRET` from it, the same values
+the gateway holds, and asks for the seed on a terminal while `.env` lacks it
+(`../tools/sso-secret.py`). A secret already set is kept, so an install from
+before the seed keeps the ones copied by hand. With the seed empty, Jellyfin
+and qui keep their own logins, and Homarr has none.
 
 ## 3. Configure and install
 
@@ -104,19 +115,21 @@ make setup
 |---|---|---|
 | `packages` | root | every package the VM runs outside its containers, Podman's among them, at or above its floor in `../tools/host-packages.txt`. It refuses a VM that still has Docker's engine, and runs again at each `make reload` |
 | `preflight` | you | the tools, and that `LAN_IF` really holds `VM_MEDIA_HOST`, then `/dev/net/tun` and the device or toolkit the GPU file needs |
-| `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration, Seerr's and Bazarr's from their settings once each has made one. It never replaces one bound to existing state |
+| `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration. It derives each sign-in secret that is empty from `SSO_SEED` (section 2), asking for the seed on a terminal while `.env` holds none. It never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `host` | root | the account, the trees, Podman's settings and API socket, the five networks, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml` and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy. With `usenet` on, SABnzbd's port and keys |
-| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before Homarr or qui first serves anyone, it makes their accounts and Homarr's key (steps 7 and 10 below). Then it brings the units up and waits for every container |
+| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key (steps 7, 10 and 11 below). Then it brings the units up, Janitorr's only once every key it reads is in `.env` (step 12 below), waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |
+| `jellyfin` | root | Jellyfin's first run (step 4 below): on a Jellyfin whose wizard is not complete, the administrator, the metadata's country and language and the libraries Movies, Shows and Music. Then `JELLYFIN_API_KEY`, made as the administrator where `.env` holds none, Jellyfin refuses it or the step has just completed the wizard, and with `janitorr` on, Janitorr's own Jellyfin account (step 12 below) |
+| `firstrun` | root | Seerr's setup and Jellystat's and Dispatcharr's first accounts, which would otherwise go to whoever opened each app first, and Tdarr's libraries (steps 6, 9 and 11 below). Then `SEERR_API_KEY`, `BAZARR_API_KEY` and `JELLYSTAT_API_KEY`, each adopted or made where `.env` holds none or the app refuses it, and Janitorr, started once every key it reads is in `.env` (step 12 below) |
 | `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder, client and release profiles, then Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved. Each \*arr's Jellyfin connection follows once `JELLYFIN_API_KEY` exists (step 3 below). With their profiles on, it wires Profilarr, Seerr once its setup is done (step 6 below), Bazarr (step 8 below), qui (step 10 below), SABnzbd and slskd as well |
 | `seeding` | you | sets qBittorrent's share limit through its API from `QBITTORRENT_SEED_RATIO`, by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding. With the limit at 0, it also fails a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, once `AUTOBRR_API_KEY` exists (step 11 below), it fails an autobrr action that would stop a private tracker's torrent short of that indexer's Seed Ratio or Seed Time, or of a longer Pack Seed Time |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Intro Skipper, Jellyfin's other pinned plugin: installed from its release only if it matches its pinned SHA-256, with Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory that is neither a pinned plugin nor Jellyfin's own, and removes none of it. It runs after `sso`, which installs the SSO plugin and replaces its previous version once its pin moves |
 | `dashboard` | root | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
 | `transcode` | root | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
-| `schedule` | root | the heal, backup, drill, smoke and health timers, and once configured the off-box push and its check |
+| `schedule` | root | the heal, backup, drill, smoke and health timers, once configured the off-box push and its check, and with Jellyfin's sign-in through Authentik on, `media-sso.timer` (step 5 below) |
 | `smoke` | root | proves the result |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if the
@@ -168,37 +181,43 @@ Authentik session first and then for the app's own login.
    own example shows. Soulseek, with the `soulseek` profile on, needs nothing:
    the `env` step makes slskd's account, and soularr searches for each album
    Lidarr wants once an artist is added there.
-3. **Jellyfin in each \*arr** needs nothing by hand: once step 4 has put
-   `JELLYFIN_API_KEY` in `.env`, `make downloads` connects Jellyfin to
-   Sonarr, Radarr and Lidarr, each tested against it, so a new import
-   appears without a library scan.
-4. **Jellyfin** at `https://media.${DOMAIN}`: run the wizard, then add
-   libraries at `/data/media/movies`, `/data/media/tv` and
-   `/data/media/music`. The account the wizard makes stays the one local
-   administrator, with a long password and a name that does not begin `sso-`
-   (docs/03-services.md): it is the way in while Authentik is down. The Pi is
-   already a known proxy. With an Intel or AMD GPU, set Dashboard, Playback,
-   Transcoding to VAAPI or QSV, with the device `/dev/dri/renderD128`. Make an
-   API key (Dashboard, API Keys) and put it in `JELLYFIN_API_KEY`. The `sso`,
-   `plugins` and `transcode` steps use it, as do each \*arr's connection,
-   Janitorr and Homarr's widget. With the NVIDIA card, run `make transcode`
-   once the key is in `.env`, and leave that page to it: it proves each codec
-   in `.env` on the card and sets the page to match (docs/01-proxmox.md,
-   section 3). Intro Skipper, from the `plugins` step, needs nothing here: it
-   analyses each episode in the background, and by default every device then
-   offers to skip intros and credits (docs/03-services.md).
-5. **Single sign-on**: copy the gateway's `JELLYFIN_OIDC_CLIENT_SECRET` into
-   `JELLYFIN_SSO_CLIENT_SECRET` (`JELLYFIN_SSO_CLIENT_ID` ships as
-   `jellyfin`), then run `make sso`. It installs the pinned plugin and
-   restarts Jellyfin once. It then configures the provider, puts "Sign in with
-   Authentik" on the login page, checks that Quick Connect is on and proves
-   that Jellyfin can read Authentik's discovery document. While the gateway is
-   still coming up, it waits for that for up to fifteen minutes, and says each
-   minute what it is waiting on: a name that does not resolve, nothing
-   listening, a certificate not yet issued, Authentik starting or Authentik
-   without the `jellyfin` application the gateway's blueprints declare. A 403
-   refusal or a wrong issuer ends the wait at once, since waiting cannot fix
-   either.
+3. **Jellyfin in each \*arr** needs nothing by hand: the `jellyfin` step
+   puts `JELLYFIN_API_KEY` in `.env` before the `downloads` step, which
+   connects Jellyfin to Sonarr, Radarr and Lidarr, each tested against it, so
+   a new import appears without a library scan.
+4. **Jellyfin** at `https://media.${DOMAIN}` needs nothing by hand on a first
+   install. Its wizard answers anyone until it is complete, so the `jellyfin`
+   step, or `make jellyfin`, completes it as Jellyfin first starts. The one
+   local administrator is `JELLYFIN_ADMIN_USER`, `admin` where empty, with
+   `JELLYFIN_ADMIN_PASSWORD`, generated where empty, and the metadata follows
+   `JELLYFIN_METADATA_COUNTRY` and `JELLYFIN_METADATA_LANGUAGE`. The step adds
+   the libraries Movies, Shows and Music at `/data/media/movies`,
+   `/data/media/tv` and `/data/media/music`, then makes `JELLYFIN_API_KEY` as
+   the administrator. Keep that password in the password manager: the
+   administrator is the way in while Authentik is down (docs/03-services.md).
+   A Jellyfin whose wizard was completed by hand keeps its account, settings
+   and libraries, and needs its administrator's name and password in `.env`
+   only for a new key. The Pi is already a known proxy. With an Intel or AMD
+   GPU, set Dashboard, Playback, Transcoding to VAAPI or QSV, with the device
+   `/dev/dri/renderD128`. The `sso`, `plugins` and `transcode` steps use the
+   key, as do each \*arr's connection, Janitorr and Homarr's widget. With the
+   NVIDIA card, run `make transcode`, and leave that page to it: it proves
+   each codec in `.env` on the card and sets the page to match
+   (docs/01-proxmox.md, section 3). Intro Skipper, from the `plugins` step,
+   needs nothing here: it analyses each episode in the background, and by
+   default every device then offers to skip intros and credits
+   (docs/03-services.md).
+5. **Single sign-on** follows from `SSO_SEED` (section 2): the `env` step
+   derives `JELLYFIN_SSO_CLIENT_SECRET` from it, and the `sso` step, or
+   `make sso`, installs the pinned plugin and restarts Jellyfin once. It then
+   configures the provider, puts "Sign in with Authentik" on the login page,
+   checks that Quick Connect is on and proves that Jellyfin can read
+   Authentik's discovery document. While the gateway is still coming up, it
+   waits for that for up to fifteen minutes, and says each minute what it is
+   waiting on: a name that does not resolve, nothing listening, a certificate
+   not yet issued, Authentik starting or Authentik without the `jellyfin`
+   application the gateway's blueprints declare. A 403 refusal or a wrong
+   issuer ends the wait at once, since waiting cannot fix either.
 
    People join by invitation: on the Pi, `make invite FOR=<name>` prints a
    link that works once and expires. Whoever opens it chooses a username and a
@@ -210,55 +229,61 @@ Authentik session first and then for the app's own login.
    password, or hands over to the provider, then asks for the second factor.
    On a television or phone app, choose Quick Connect: the app shows a code.
    Approve it from the browser, in your user menu, Quick Connect. Someone in
-   neither group is refused, the gateway's own `akadmin` included. After
-   someone's first sign-in, run `make sso` again: the plugin makes each
-   account with no password, and `make sso` gives it a random one
-   (docs/04-security.md).
-6. **Seerr** (`requests`) at `https://requests.${DOMAIN}`: set it up with
-   Jellyfin at `http://jellyfin:8096` as the local administrator, which only
-   that administrator's password can do. Then run `make reload`. The `env`
-   step adopts Seerr's key from its settings, and the `downloads` step adds
+   neither group is refused, the gateway's own `akadmin` included. The plugin
+   makes each account with no password, and `media-sso.timer` gives it a
+   random one within fifteen minutes of its first sign-in, as `make sso` does
+   at once (docs/04-security.md).
+6. **Seerr** (`requests`) at `https://requests.${DOMAIN}` needs nothing by
+   hand. Its setup answers anyone on the LAN until it is done, so the
+   `firstrun` step, or `make firstrun`, completes it straight after the
+   `jellyfin` step (docs/04-security.md). It signs in to Jellyfin at
+   `http://jellyfin:8096` as the local administrator, `JELLYFIN_ADMIN_USER`
+   with `JELLYFIN_ADMIN_PASSWORD`, which makes that account Seerr's owner. It
+   enables each film and series library Jellyfin holds, Movies and Shows, and
+   adopts Seerr's key into `SEERR_API_KEY`. The `downloads` step then adds
    Radarr and Sonarr to Seerr with their root folders and the quality profile
    `downloads.yaml` names under `requests:`, 1080p Balanced as shipped, which
    Profilarr syncs. It then turns Seerr's local sign-in off, so the household
    signs in with Jellyfin by Quick Connect and every account still comes from
-   Authentik.
-7. **Homarr** (`homarr`): copy the gateway's `HOMARR_OIDC_CLIENT_SECRET`
-   into `HOMARR_SSO_CLIENT_SECRET` (`HOMARR_SSO_CLIENT_ID` ships as
-   `homarr`) and add `homarr` to `COMPOSE_PROFILES`, then run `make reload`.
-   The `env` step makes `HOMARR_SECRET_ENCRYPTION_KEY`. The `firewall` step
-   loads Homarr's exception (the Pi's 443 for Authentik) and waits for
-   `keep`. The `stack` step makes Homarr's only local account,
-   `homarr-converge`, and its key, `HOMARR_API_KEY`, on a one-off that
-   publishes nothing, before Homarr serves anyone from its database. The
-   `dashboard` step declares the rest. On the Pi, add `homarr` to the
-   gateway's `MEDIA_PROFILES` and run `make reload` there, so Uptime Kuma
-   watches it. Then open `https://mediahub.${DOMAIN}` from any LAN device or
-   WireGuard peer. Authentik asks for the password and the second factor,
-   and Homarr opens on the media board for `jellyfin-users` and on the admin
-   board for `gateway-admins`. Authentik refuses anyone in neither group.
-   Each board opens under the household's banner, the image beside the
-   declaration that `header:` names. Nothing is set in Homarr's own UI: edit
+   Authentik. A Seerr set up by hand keeps its owner and settings.
+7. **Homarr** (`homarr`): add `homarr` to `COMPOSE_PROFILES`, then run
+   `make reload`. The `env` step derives `HOMARR_SSO_CLIENT_SECRET` from
+   `SSO_SEED` and makes `HOMARR_SECRET_ENCRYPTION_KEY`. The `firewall` step
+   loads Homarr's exception (the Pi's 443 for Authentik) and waits for `keep`.
+   The `stack` step makes Homarr's only local account, `homarr-converge`, and
+   its key, `HOMARR_API_KEY`, on a one-off that publishes nothing, before
+   Homarr serves anyone from its database. The `dashboard` step declares the
+   rest. On the Pi, add `homarr` to the gateway's `MEDIA_PROFILES` and run
+   `make reload` there, so Uptime Kuma watches it. Then open
+   `https://mediahub.${DOMAIN}` from any LAN device or WireGuard peer.
+   Authentik asks for the password and the second factor, and Homarr opens on
+   the media board for `jellyfin-users` and on the admin board for
+   `gateway-admins`. Authentik refuses anyone in neither group. Each board
+   opens under the household's banner, the image beside the declaration that
+   `header:` names. Nothing is set in Homarr's own UI: edit
    `config/static/homarr/dashboard.yaml`, or `custom.css` beside it for the
-   look, then run `make dashboard` (docs/03-services.md, Homarr). Its
-   `costs:` ship as `null`, so the media board's cost summary shows dashes
-   until the household's figures are in. Jellyfin's, Seerr's, Jellystat's,
-   autobrr's and Bazarr's widgets wait for their keys, which each app makes
-   after its first start: `make validate` names each one that is empty and
-   where to get it. Put it in `.env`, then run `make dashboard`.
-8. **Bazarr** (`subtitles`) needs nothing by hand: `make reload` adopts its
-   key from its settings into `BAZARR_API_KEY`, and the `downloads` step then
-   gives it the login `ARR_USER` and connects Sonarr and Radarr. It also sets
-   the languages and providers `downloads.yaml` names, with a language profile
-   for each new series and film. Bazarr ships with no login, and with none
-   hands its key to anyone who opens it, which `make smoke` fails. Sign in at
-   `https://bazarr.${DOMAIN}` as `ARR_USER`.
-9. **Tdarr** (`tdarr`): open `https://tdarr.${DOMAIN}` and sign in as `admin`,
-   with `TDARR_API_KEY` from `.env` as the password: Tdarr makes that account
-   at its first start, and registers no one. Change the password in Tdarr if
-   you like. The key keeps its access to the API, which the internal node and
-   `make smoke` use. Add its libraries under `/data/media`, with the transcode
-   cache at `/temp`.
+   look, then run `make dashboard` (docs/03-services.md, Homarr). Its `costs:`
+   ship as `null`, so the media board's cost summary shows dashes until the
+   household's figures are in. Its widgets for Jellyfin, Seerr, Jellystat,
+   Bazarr and autobrr read the keys the install puts in `.env`.
+8. **Bazarr** (`subtitles`) needs nothing by hand: the `firstrun` step adopts
+   its key from its settings into `BAZARR_API_KEY`, and the `downloads` step
+   then gives it the login `ARR_USER` and connects Sonarr and Radarr. It also
+   sets the languages and providers `downloads.yaml` names, with a language
+   profile for each new series and film. Bazarr ships with no login, and with
+   none hands its key to anyone who opens it, which `make smoke` fails. Sign
+   in at `https://bazarr.${DOMAIN}` as `ARR_USER`.
+9. **Tdarr** (`tdarr`): the `firstrun` step adds the libraries Movies and
+   Shows at `/data/media/movies` and `/data/media/tv`, with the transcode
+   cache at `/temp`, while Tdarr holds none. Each takes the settings Tdarr's
+   own page gives a new library, which neither scan nor watch it, so nothing
+   is transcoded until a library is scanned, and then by the plugins Tdarr
+   starts every library with. Choose each library's plugins or flow before its
+   first scan. Sign in at `https://tdarr.${DOMAIN}` as `admin`, with
+   `TDARR_API_KEY` from `.env` as the password: Tdarr makes that account at
+   its first start, and registers no one. Change the password in Tdarr if you
+   like. The key keeps its access to the API, which the internal node, the
+   `firstrun` step and `make smoke` use.
 10. **qui** (`qui`), qBittorrent's frontend at `https://qbit.${DOMAIN}`, needs
     nothing by hand. With `qui` in `COMPOSE_PROFILES`, as shipped, the `env`
     step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`. The `stack` step makes
@@ -269,30 +294,43 @@ Authentik session first and then for the app's own login.
     Access, since qui sees `/data/torrents` as qBittorrent does. Its Orphan
     Scan's grace is 1440 minutes with Auto-cleanup off, so an extract
     Unpackerr made is imported before a scan lists it (docs/03-services.md).
-    Copy the gateway's `QUI_OIDC_CLIENT_SECRET` into `QUI_SSO_CLIENT_SECRET`
-    and run `make reload` again: qui then signs administrators in through
-    Authentik, with its password form hidden. Until then, sign in with
-    `QUI_USER` and `QUI_PASSWORD`. A password changed in qui stays, and
-    `make downloads` then leaves qui's instance as it is, saying so. On the
-    Pi, `qui` in the gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
-11. **The rest**, if enabled: set up Jellystat at `https://stats.${DOMAIN}`
-    with Jellyfin at `http://jellyfin:8096`. autobrr and Dispatcharr each
-    answer at their route with a login of their own, and Profilarr signs in
-    as `ARR_USER`. docs/03-services.md lists every address one app is given
-    for another, always a name and never `VM_MEDIA_HOST`, whose ports the
-    VM's firewall keeps from every container. Once autobrr's account exists,
-    make a key in its **Settings > API keys** with `filters:read`,
-    `indexers:read` and `feeds:read` and no more. Put it in
-    `AUTOBRR_API_KEY` and run `make seeding`: from then on the check fails
-    without it, since it reads each action's seeding limits
-    (docs/03-services.md, seeding).
-12. **Janitorr**, only once the tokens it needs exist: `JELLYFIN_API_KEY`, and
-    `SEERR_API_KEY` and `JELLYSTAT_API_KEY` with those profiles on. Put a
-    local Jellyfin account for it, a program's and the one other local
-    account, in `JANITORR_JELLYFIN_USER` and `JANITORR_JELLYFIN_PASSWORD`.
-    Then add `janitorr` to `COMPOSE_PROFILES` and run `make reload`. It starts
-    in dry-run mode: read its log for a week before setting
-    `JANITORR_DRY_RUN=false`.
+    With `SSO_SEED` in `.env`, the `env` step derives `QUI_SSO_CLIENT_SECRET`
+    too, and qui signs administrators in through Authentik, with its password
+    form hidden. Without it, sign in with `QUI_USER` and `QUI_PASSWORD`. A
+    password changed in qui stays, and `make downloads` then leaves qui's
+    instance as it is, saying so. On the Pi, `qui` in the gateway's
+    `MEDIA_PROFILES` has Uptime Kuma watch it.
+11. **The rest**, if enabled, needs nothing by hand either. Jellystat at
+    `https://stats.${DOMAIN}` and Dispatcharr at `https://iptv.${DOMAIN}`
+    would each give their first account to whoever opened them first, so the
+    `firstrun` step makes both. Jellystat's is `JELLYSTAT_USER` with
+    `JELLYSTAT_PASSWORD`, given Jellyfin at `http://jellyfin:8096` by a key of
+    its own, and `JELLYSTAT_API_KEY` is made as that account. Dispatcharr's
+    administrator is `DISPATCHARR_USER` with `DISPATCHARR_PASSWORD`. A
+    password changed in either app stays, and belongs in `.env` too:
+    `make firstrun` signs in with it. autobrr answers at its route with its
+    one account, `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, which the `stack`
+    step makes before autobrr first serves anyone, as its onboarding would
+    make it for whoever opened it first. The step then makes `AUTOBRR_API_KEY`
+    as that account, named `estate`, with `filters:read`, `indexers:read`,
+    `feeds:read` and `releases:read` and no more, and replaces one autobrr
+    refuses or that lacks a scope. `make seeding` reads each action's seeding
+    limits with it and fails without it (docs/03-services.md, seeding), and
+    Homarr's widget reads autobrr's filters and release statistics. A password
+    changed in autobrr stays, and belongs in `.env` too, or the next key
+    cannot be made. Profilarr signs in as `ARR_USER`. docs/03-services.md
+    lists every address one app is given for another, always a name and never
+    `VM_MEDIA_HOST`, whose ports the VM's firewall keeps from every container.
+12. **Janitorr** (`janitorr`) needs only its profile: add `janitorr` to
+    `COMPOSE_PROFILES` and run `make reload`. The `env` step names its
+    Jellyfin account `JANITORR_JELLYFIN_USER`, `janitorr` where empty, with a
+    generated `JANITORR_JELLYFIN_PASSWORD`, and the `jellyfin` step makes the
+    account, which may read and delete media and nothing more
+    (docs/04-security.md). Janitorr reads `JELLYFIN_API_KEY`, and
+    `SEERR_API_KEY` and `JELLYSTAT_API_KEY` with those profiles on, so the
+    `stack` step holds it back until each is in `.env`, and the `firstrun`
+    step then starts it. It starts in dry-run mode: read its log for a week
+    before setting `JANITORR_DRY_RUN=false`.
 
 Then run `make smoke`. From a LAN machine that is not the Pi, make the one
 check the VM cannot make of itself (docs/04-security.md):
@@ -314,8 +352,10 @@ After a `git pull` that raises a floor in `../tools/host-packages.txt`,
 `make reload` upgrades the package in its first step. Podman runs no daemon,
 so a move of its packages leaves the containers running.
 
-Every `up` that starts Unpackerr, Decluttarr or Janitorr also re-renders the
-profile-aware configurations, so switching a profile on or off updates
-Decluttarr's and Unpackerr's lists with it. A profile switched off has its
-units stopped and removed by the stack step of `make reload` or `make setup`,
-and by `make up`.
+Every `up` that starts Unpackerr, Decluttarr, Janitorr, slskd or soularr
+renders their configurations again, so switching a profile on or off updates
+Decluttarr's and Unpackerr's lists with it, and a key or password changed in
+`.env` reaches each that reads it. A reader whose configuration changed since
+it started is restarted, and one whose configuration did not keeps running. A
+profile switched off has its units stopped and removed by the stack step of
+`make reload` or `make setup`, and by `make up`.

@@ -16,6 +16,14 @@
 # datastore no longer starts watching news.ycombinator.com and upstream's
 # CHANGELOG.txt: include_default_watches, which only a URL given with -u
 # turns off (changedetectionio/__init__.py), now starts false.
+#
+# And its stop is bounded. Its SIGTERM handler stops the workers, then calls
+# sys.exit(), after which Python joins every thread still running, a check's
+# fetch among them, and a fetch may take 45 seconds a try with six retries
+# (sigshutdown_handler in changedetectionio/__init__.py and
+# content_fetchers/requests.py at 0.71.1). So a stop during a check waited
+# for Podman's kill. The handler now also starts a daemon timer that ends the
+# process, with status 0, five seconds after the signal if nothing else has.
 # stacks/extras.yaml builds this as apps-changedetection, tagged with the
 # release upstream names: move the two together.
 FROM docker.io/dgtlmoon/changedetection.io:0.71.1@sha256:abac7e59b7dd891e25b4f9aba264335fc382c4bfd0fea57c33b0aca336784351 AS upstream
@@ -57,6 +65,14 @@ RUN set -eu; \
       echo "$i no longer starts include_default_watches true: is this the release it was written for?" >&2; exit 1; \
     fi; \
     sed -i 's/^    include_default_watches = True$/    include_default_watches = False/' "$i"; \
+    if ! awk '/^def /{f = ($0 ~ /^def sigshutdown_handler\(/)} /^    sys\.exit\(\)$/{n++; if (f) h++} END{exit !(n == 1 && h == 1)}' "$i"; then \
+      echo "$i no longer ends its SIGTERM handler with its one sys.exit(): is this the release it was written for?" >&2; exit 1; \
+    fi; \
+    sed -i 's/^    sys\.exit()$/    def stop_now():\n        logger.warning("Shutdown: still busy 5 seconds after the signal, so exiting now. A check left unfinished runs again when it is next due.")\n        os._exit(0)\n    stop = threading.Timer(5, stop_now)\n    stop.daemon = True\n    stop.start()\n    sys.exit()/' "$i"; \
+    if [ "$(grep -c '^    stop = threading.Timer(5, stop_now)$' "$i")" != 1 ] || \
+       ! python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' "$i"; then \
+      echo "the bounded stop did not apply to $i" >&2; exit 1; \
+    fi; \
     mkdir -p /tmp/h2c /tmp/pxf; \
     tar -xzf /tmp/npm/html2canvas.tgz -C /tmp/h2c package/dist/html2canvas.min.js; \
     tar -xzf /tmp/npm/piexifjs.tgz -C /tmp/pxf package/piexif.js; \

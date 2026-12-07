@@ -6,6 +6,11 @@ services:
     depends_on:
       config-render:
         condition: service_completed_successfully
+    # start.sh runs first and then becomes the image's own entrypoint, so that
+    # a start without the internet still brings up the LAPI, AppSec and the
+    # bans held (config/static/crowdsec/start.sh). validate.sh holds the two
+    # together, and start.sh to the image's entrypoint where the image is here.
+    entrypoint: ["/bin/bash", "/estate/start.sh"]
     environment:
       TZ: ${TZ}
       # No DOCKER_HOST and no gw_socket: acquis.yaml declares only file sources
@@ -48,8 +53,9 @@ services:
       # and with context sharing on (docker_start.sh and cscli console enroll
       # at v1.8.2): a console that refuses the key or errors keeps the LAPI and
       # AppSec down, and every alert it is sent carries its requests' query
-      # strings. Enrol once by hand instead (docs/03-security.md). The
-      # enrolment lasts in gw_crowdsec_config.
+      # strings. crowdsec-setup.sh enrols once instead, from CROWDSEC_ENROL_KEY
+      # in .env (docs/03-security.md). The enrolment lasts in
+      # gw_crowdsec_config.
       DISABLE_ONLINE_API: "false"
     ports:
       # LAPI on loopback only, for the host firewall bouncer. Containers reach
@@ -64,6 +70,7 @@ services:
       - crowdsec-data:/var/lib/crowdsec/data
       - traefik-logs:/var/log/traefik:ro
       - ../config/static/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
+      - ../config/static/crowdsec/start.sh:/estate/start.sh:ro
       - ../config/rendered/crowdsec/whitelists.yaml:/etc/crowdsec/parsers/s02-enrich/gateway-whitelist.yaml:ro
     # Fixed, where Traefik's hosts lines find its LAPI and AppSec: no network
     # here has a name service (scripts/host-prep.sh).

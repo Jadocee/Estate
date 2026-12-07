@@ -479,14 +479,15 @@ cmd_rm() {
 
 # tests/validate.sh --strict in a box of its own, on the working tree
 # mounted read-only, with what CI adds: keepalived's health script where
-# keepalived -t looks for it, and its account. The image the gateway's
-# validate.sh compares its socket proxy's template with is pulled into this
-# machine's store first, which the box reads, so the box needs no network.
+# keepalived -t looks for it, and its account. The images the gateway's
+# validate.sh compares its socket proxy's template and CrowdSec's start.sh with
+# are pulled into this machine's store first, which the box reads, so the box
+# needs no network.
 # Like CI's runner, the box has an eth0 at none of the hosts' addresses, one
 # of the documentation's (RFC 5737): a host's validate.sh asks the kernel it
 # runs on about that host only where it finds the host's own address.
 cmd_check() {
-  local runs=("$@") name=estate-sb-check vol=estate-sb-check-containers cfg proxy rc
+  local runs=("$@") name=estate-sb-check vol=estate-sb-check-containers cfg images image rc
   podman image exists "${IMAGE}" || die "No box image yet: tests/sandbox.sh build"
   podman rm -f "${name}" >/dev/null 2>&1
   podman volume rm -f "${vol}" >/dev/null 2>&1
@@ -498,15 +499,17 @@ cmd_check() {
   podman cp "${cfg}" "${name}:/etc/estate-sandbox/box.env"
   rm -f -- "${cfg}"
   podman start "${name}" >/dev/null && booted "${name}" >/dev/null
-  proxy="$(podman exec "${name}" bash -c '
+  images="$(podman exec "${name}" bash -c '
     git config --global --add safe.directory /tree
     work="$(mktemp -d)"
     (cd /tree && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "${work}"
     cp /tree/tests/fixtures/gateway.env "${work}/gateway/.env"
-    python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile "*" --images | grep -E "/docker-socket-proxy:" | sort -u')"
-  if [[ -n "${proxy}" ]] && ! podman image exists "${proxy}"; then
-    podman pull -q "${proxy}" >/dev/null || echo "note  could not pull ${proxy}: the gateway's runs will say its check did not run"
-  fi
+    python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile "*" --images | grep -E "/(docker-socket-proxy|crowdsec):" | sort -u')"
+  while IFS= read -r image; do
+    if [[ -n "${image}" ]] && ! podman image exists "${image}"; then
+      podman pull -q "${image}" >/dev/null || echo "note  could not pull ${image}: the gateway's runs will say its check did not run"
+    fi
+  done <<<"${images}"
   podman exec "${name}" bash -c '
     install -D -m 0755 /tree/gateway/config/static/keepalived/dns-health.sh /etc/keepalived/dns-health.sh
     id keepalived_script >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script

@@ -9,13 +9,16 @@
 # with the ones media/ publishes, beside this directory in the repository.
 http:
   routers:
+    # Its SSO plugin's page frames Jellyfin's own web client after Authentik,
+    # and waits for it to write the session, so a frame refused there leaves
+    # every browser's sign-in on that page.
     jellyfin:
       rule: 'Host(`media.${DOMAIN}`)'
       entryPoints:
         - websecure
       service: jellyfin
       middlewares:
-        - chain-internal
+        - chain-internal-sameorigin
       tls:
         certResolver: letsencrypt
         domains:

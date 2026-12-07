@@ -24,10 +24,12 @@ http:
           X-Powered-By: ""
 
     # security-headers with X-Frame-Options: SAMEORIGIN for DENY, for IT-Tools
-    # alone: its visual subnet calculator loads a page of its own in a frame
-    # and sends no frame-ancestors, so DENY blocks it. Another origin still
-    # cannot frame it. Every other field is security-headers', which
-    # validate.sh holds (decided on 2026-11-30).
+    # and Jellyfin alone, each of which frames a page of its own: IT-Tools'
+    # visual subnet calculator, and the SSO plugin's page after Authentik,
+    # which frames Jellyfin's web client to finish the sign-in. Neither sends
+    # frame-ancestors, so DENY blocks both. Another origin still cannot frame
+    # them. Every other field is security-headers', which validate.sh holds
+    # (decided on 2026-11-30 and 2026-12-05).
     security-headers-sameorigin:
       headers:
         customFrameOptionsValue: SAMEORIGIN
@@ -187,12 +189,21 @@ http:
       headers:
         contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 
-    # The household's apps that sign their users in themselves, Jellyfin for
-    # the television among them, so every LAN device and peer reaches them.
+    # The household's apps that sign their users in themselves, so every LAN
+    # device and peer reaches them.
     chain-internal:
       chain:
         middlewares:
           - security-headers
+          - lan-only
+          - compress
+
+    # chain-internal with the frame its sign-in needs, for Jellyfin alone:
+    # every television and phone on the LAN and VPN reaches it.
+    chain-internal-sameorigin:
+      chain:
+        middlewares:
+          - security-headers-sameorigin
           - lan-only
           - compress
 

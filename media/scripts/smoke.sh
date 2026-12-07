@@ -448,6 +448,30 @@ else
   grep -v '^OK' <<<"${downloads_out}" | sed 's/^/      /'
 fi
 
+# Each setup that goes to whoever opens its app first is done, as the
+# firstrun step leaves it: an open one hands the app to the first comer, and
+# Seerr's makes them its owner (scripts/firstrun.sh). Each answers its state
+# to anyone.
+field() {
+  curl -s -m 10 "$1" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get(sys.argv[1])))' "$2" 2>/dev/null
+}
+for app in requests stats iptv; do
+  profile_on "${app}" || continue
+  case "${app}" in
+    requests) name=Seerr url="http://${VM_MEDIA_HOST}:5055/api/v1/settings/public" key=initialized want=true ;;
+    stats) name=Jellystat url="http://${VM_MEDIA_HOST}:3000/auth/isConfigured" key=state want=2 ;;
+    iptv) name=Dispatcharr url="http://${VM_MEDIA_HOST}:9191/api/accounts/initialize-superuser/" key=superuser_exists want=true ;;
+  esac
+  got="$(field "${url}" "${key}")"
+  if [[ "${got}" == "${want}" ]]; then
+    pass "${name}'s setup is done, and open to no one"
+  elif [[ -z "${got}" ]]; then
+    bad "${name} did not answer its setup's state at ${url}"
+  else
+    bad "${name}'s setup is open to whoever opens it first (${key} ${got}): make firstrun"
+  fi
+done
+
 if profile_on tdarr; then
   tdarr_url="http://${VM_MEDIA_HOST}:8265/api/v2/cruddb"
   tdarr_body='{"data":{"collection":"NodeJSONDB","mode":"getAll"}}'
@@ -456,6 +480,10 @@ if profile_on tdarr; then
                    "${tdarr_url}" <<<"x-api-key: ${TDARR_API_KEY}")"
   if [[ "${tdarr_anon}" == "401" && "${tdarr_keyed}" == "200" ]]; then
     pass "Tdarr refuses anonymous API calls and takes the key from .env"
+    tdarr_libraries="$(curl -s -m 10 -H 'Content-Type: application/json' -H @- \
+                         -d '{"data":{"collection":"LibrarySettingsJSONDB","mode":"getAll"}}' "${tdarr_url}" \
+                         <<<"x-api-key: ${TDARR_API_KEY}" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null)"
+    [[ "${tdarr_libraries:-0}" != 0 ]] || note "Tdarr holds no library, so it transcodes nothing: make firstrun adds Movies and Shows"
   else
     bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
   fi
@@ -473,6 +501,34 @@ if profile_on tdarr; then
     bad "Tdarr answers Monaco's loader with ${tdarr_loader:-nothing}, not 200 and JavaScript"
   else
     pass "Tdarr serves Monaco itself, and its page names no jsDelivr"
+  fi
+fi
+
+# autobrr's onboarding makes its one account for whoever opens it first
+# (internal/http/auth.go at v1.92.0). autobrr-account.sh makes it first, and
+# then the key, each scope of which a read here proves.
+if profile_on autobrr; then
+  autobrr_onboard="$(curl -s -m 10 -w ' %{http_code}' "http://${VM_MEDIA_HOST}:7474/api/auth/onboard")" || autobrr_onboard=""
+  case "${autobrr_onboard}" in
+    *"already registered"*" 503") pass "autobrr has its account, so its onboarding makes no other" ;;
+    *" 204") bad "autobrr offers its onboarding, which makes the account for whoever opens it first: sudo make up makes AUTOBRR_USER's before it starts autobrr" ;;
+    *) bad "autobrr did not answer /api/auth/onboard at ${VM_MEDIA_HOST}:7474: ${autobrr_onboard:-no answer}" ;;
+  esac
+  if [[ -z "${AUTOBRR_API_KEY:-}" ]]; then
+    bad "AUTOBRR_API_KEY is empty, so make seeding and Homarr cannot read autobrr: make reload makes it as AUTOBRR_USER"
+  else
+    autobrr_reads=""
+    for path in filters indexer feeds release/stats; do
+      # The key on curl's standard input, as a header file, never an argument.
+      autobrr_reads+="$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H @- \
+        "http://${VM_MEDIA_HOST}:7474/api/${path}" <<<"X-API-Token: ${AUTOBRR_API_KEY}") "
+    done
+    case "${autobrr_reads}" in
+      "200 200 200 200 ") pass "AUTOBRR_API_KEY reads autobrr's filters, indexers, feeds and release statistics" ;;
+      *401*) bad "autobrr refuses AUTOBRR_API_KEY: make reload makes another as AUTOBRR_USER" ;;
+      *403*) bad "AUTOBRR_API_KEY lacks a scope of filters:read, indexers:read, feeds:read and releases:read (${autobrr_reads% }): make reload replaces it" ;;
+      *) bad "autobrr answered AUTOBRR_API_KEY's reads with ${autobrr_reads% }" ;;
+    esac
   fi
 fi
 
@@ -532,7 +588,7 @@ fi
 
 if [[ -n "${JELLYFIN_SSO_CLIENT_SECRET:-}" ]]; then
   if sso_out="$("${ROOT}/scripts/jellyfin-sso.sh" --check 2>&1)"; then
-    pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, its accounts, the button, Quick Connect and discovery"
+    pass "Jellyfin signs in through Authentik: the pinned plugin, the provider, its accounts, the button, Quick Connect, discovery and the frame its page after Authentik needs"
   else
     bad "Jellyfin's single sign-on fails its check:"
     printf '%s\n' "${sso_out}" | grep -v '^OK' | sed 's/^/      /'
@@ -766,14 +822,21 @@ fi
 # --- the gateway's recovery tools -----------------------------------------------
 # Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
 # is on the LAN their chain admits, so the gateway refuses it them by its
-# address, answering 418 itself (gateway/AGENTS.md section 5).
+# address, answering 418 itself (gateway/AGENTS.md section 5). The certificate
+# is checked, so a 418 counts only from what holds the gateway's for that name.
 refused=()
 for tool in traefik dns vpn; do
-  code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
-    "https://${tool}.${DOMAIN}/")"
+  rc=0
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
+    "https://${tool}.${DOMAIN}/")" || rc=$?
   case "${code}" in
     418) refused+=("${tool}.${DOMAIN}") ;;
-    000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
+    000)
+      if (( rc == 60 )); then
+        bad "${tool}.${DOMAIN} on ${PI_LAN_IP}:443 served this VM a certificate it does not trust for that name (curl exit 60), so what answered is not shown to be the gateway"
+      else
+        bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443 (curl exit ${rc}), so whether the gateway refuses it the recovery tools is unverified"
+      fi ;;
     *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_MEDIA_HOST}, or the Pi has not run make reload since it was pulled (gateway/AGENTS.md section 8)" ;;
   esac
 done

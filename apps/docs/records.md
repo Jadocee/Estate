@@ -145,20 +145,25 @@ ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
 
 Not run: on this VM, or ConvertX converting.
 
-### SearXNG (2026-12-04)
+### SearXNG (2026-12-06)
 
-At its pin, built here in 8 seconds, with this stack's flags, `settings.yml`
-and `limiter.toml`, on Docker 29.9.2:
+At its pin, built here from this tree's Dockerfile and run in the sandbox's
+media box on Podman 5.4.2, with this stack's flags as `tools/quadlet.py`
+renders them, `settings.yml` and `limiter.toml`. The box has no network and
+cannot apply a PID limit, so neither was there.
 
-- The tracker list asked GitHub first. Python 3.14.8 on Void Linux.
-- Healthy after 3 seconds, the healthcheck as the stack runs it passing, 80
-  engines on of 258, and a search page 200 with no engine reachable. The one
-  engine new in `searx/settings.yml`, ecosystems, is off and not listed.
-- OpenStreetMap's labels read back after loading in 0.1 seconds, in German,
-  French and English, and `/tmp` held 8.4 MB of its 64.
-- At the build before, on 2026-11-29: the contact in Wikipedia's and
-  Wikidata's User-Agent alone, and without a contact those engines and
-  OpenStreetMap refused to load.
+- The tracker list asked GitHub first, then ClearURLs' two hosts. Python
+  3.14.8 on Void Linux.
+- The healthcheck as the stack runs it passed, and `/healthz` answered 10
+  seconds after a restart. 80 engines were on of 258, Wikipedia's,
+  Wikidata's and OpenStreetMap's among them, with the limiter off. A search
+  page was 200 in 3 seconds with no engine reachable. No engine is new in
+  `searx/settings.yml`.
+- OpenStreetMap's labels read back after loading in 0.09 seconds, in German,
+  French and English, and `/tmp` then held 3.4 MB of its 64.
+- At the build of 2026-11-29: the contact in Wikipedia's and Wikidata's
+  User-Agent alone, and without a contact those engines and OpenStreetMap
+  refused to load.
 
 Not run: a search that reaches an engine. On this VM.
 
@@ -191,6 +196,30 @@ before, each started with the stack's flags as 2000:2000 on Docker 29.9.2.
 
 Not run: a notification sent or retried, and its live updates in a browser
 across a password change, which were read. On this VM.
+
+### changedetection.io's stop (2026-12-05)
+
+At its pin, the image built here before and after its stop was bounded, each
+started as the stack starts it, as 2000:2000 with `SALTED_PASS` set. On
+Podman 4.9.3 `/tmp` was open to all, and on Podman 5.4.2, in the sandbox's
+media box, the pids limit was left off, as the box cannot set one. A watch,
+with `ALLOW_IANA_RESTRICTED_ADDRESSES` true for these starts alone, named a
+stand-in site that answered after 90 seconds.
+
+- Stopped with no check running, each ended within about a second, exit 0,
+  whether or not a WebSocket was held open, as a browser's tab holds one.
+- Stopped during a check of the stand-in, the image before ran its handler,
+  then waited until Podman killed it, as on 2026-12-04: after 10.2 and 10.5
+  seconds at the default timeout and 30.6 at 30, exit 137. A dump of its
+  threads while it waited showed Python, at exit, joining the thread whose
+  fetch was still reading the stand-in's answer.
+- The image now: 5.2 to 5.5 seconds, exit 0, its warning logged.
+- A title set through the API during a check, just before the stop, was in
+  the watch's file after the restart, under the kill and the timer alike.
+- The check left unfinished ran again at the next start. Once a save during
+  a check had stored its start time, it waited for its interval instead.
+
+Not run: a stop through the stack's units, or this VM.
 
 ### PrivateBin (2026-11-27)
 
@@ -253,6 +282,50 @@ converted, a hung `soffice` ended at the time limit with no `soffice.bin` or
 `oosplash` left, and the conversion queued behind it then ran.
 
 Not run: on this VM.
+
+### ConvertX's account and changedetection.io's password (2026-12-04)
+
+ConvertX v0.20.0, the pinned digest, as 2000:2000, read-only with no
+capability, registration and plain HTTP off:
+
+- From empty, `/` answered 302 to `/setup`. `convertx-account.sh` made
+  `household@home.fixture.test`'s account, and `/` then answered 302 to
+  `/login`. Run again it said nothing, and so it did after a restart.
+- `smoke.sh`'s sign-in, its form encoded by Python and sent on curl's
+  stdin, was answered 302 to `/`, and a wrong password 403. A second
+  account posted to `/register` went to `/login`. The database held one
+  account, its password an argon2id hash.
+- Planted: the profile off, and the script said nothing and passed.
+  `CONVERTX_PASSWORD` empty, and it named both variables and failed. An
+  account made by hand first, and the script passed in silence while
+  `smoke.sh`'s sign-in met 403. ConvertX stopped, and the script named the
+  refused connection after a minute and failed.
+
+changedetection.io 0.71.1, the pinned digest, as the stack runs it:
+
+- A password set as **Settings > General** stores it signed in. The env
+  step read its 88-character hash from `changedetection.json` and kept it
+  in `CHANGEDETECTION_SALTED_PASS`, the password left empty. Restarted with
+  `SALTED_PASS`, the session from before stayed signed in, and a new
+  visitor signed in with the same password.
+- A hash made from a generated password: the session from before went to
+  `/login`, a wrong password and the datastore's old one were each refused,
+  and `.env`'s signed in. Settings showed no button that removes the
+  password, and a restart kept the session.
+
+The env step, run as an operator who is not root, with a stand-in for
+sudo: from empty it set `household@<DOMAIN>`, generated both passwords and
+made a hash that verifies. Run again, it changed nothing. A password
+changed by hand gave a new hash that verifies it. Both empty, with a
+password in the datastore, kept that hash byte for byte and the password
+empty, and `validate.sh` passed. A datastore whose password is false, and
+one that is not JSON, each had a password generated.
+
+`validate.sh`, planted: an empty hash, one that is not 64 bytes, one that
+does not match the password, `convert` on without `CONVERTX_EMAIL`, and
+`CONVERTX_EMAIL` of `household`, each failed.
+
+Not run: on this VM, and ConvertX's account through the gateway's route.
 
 ## Backups and checks
 

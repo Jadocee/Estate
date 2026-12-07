@@ -226,6 +226,86 @@ written from the database at each start.
 - Not run: wg-easy's interface, for want of the WireGuard module. `make smoke`'s
   probe on the Pi has not run either.
 
+### The heartbeat's check made from a key (2026-12-07)
+
+`tools/healthchecks.py`, which both hosts' heartbeat step runs, against
+healthchecks v5.0.3's upstream image with `PING_ENDPOINT` at
+`https://hc-ping.com/`, under Podman 4.9.3 on Ubuntu 24.04.5 and Python 3.13.
+Two projects, one with two email integrations and one with none, each held a
+read-write and a read-only key made as healthchecks makes them:
+
+- Neither value set, `HEARTBEAT_URL` set, and both set: nothing was sent and
+  `.env` was unchanged. The last named the key unused.
+- A read-only key and a key of the wrong shape were refused before anything was
+  sent. A key of the right shape that no project holds was refused with 401, and
+  `.env` stayed as it was.
+- On the project without integrations it made `gateway heartbeat` with a period
+  of 300 s, a grace of 600 s, any method, its filters off and no integration,
+  and said so. It wrote the ping URL and emptied the key in one write, keeping
+  the file's mode. On the other project it made the check with both
+  integrations, and the standby's `standby heartbeat` beside it.
+- With the check's period, grace, methods, filters, manual resume and
+  integrations changed by hand, a run with the key found it by name, set each
+  back and stored the same UUID. A POST to the instance's `/ping/` with the
+  stored UUID counted on that check.
+- At the plan's check limit healthchecks answered 403 and nothing was made. With
+  nothing listening, the step warned and the run went on.
+- From a stub server, 500, 429 and a reply broken off midway warned. 400 and a
+  redirect failed, the redirect unfollowed, so the key reached no other host. An
+  http ping URL, one ending in `/fail`, a period not kept, a reply that was not
+  JSON and a JSON list each failed with nothing stored.
+- With `.env`'s directory mounted read-only, the check was made and the run
+  failed saying so. The next run found the check and stored its URL.
+- `HEALTHCHECKS_API` over http to a host other than this one was refused before
+  anything was sent.
+- Through each `setup.sh`, `--only heartbeat` made or found the check, warned
+  and finished when healthchecks did not answer, and failed with its resume line
+  on a wrong or read-only key. `--dry-run` and the gateway's `--reload` ran it
+  as they run the other steps.
+- Each `validate.sh` failed a read-only key and one of the wrong shape, noted a
+  key beside `HEARTBEAT_URL` as unused and noted a key with `HEARTBEAT_URL`
+  empty as the step's to use.
+- Not run: against healthchecks.io itself, which needs an account's key, on the
+  Pi or the Zero, or a timer pinging the stored URL.
+
+### wg-easy's TOTP and password by command (2026-12-07)
+
+`make wg-easy-totp`'s script, against wg-easy 15.5.0 at its pin, seeded from
+the fixture's `.env` as the stacks seed it, under Podman 4.9.3 on Ubuntu
+24.04.5, with qrencode 4.1.1, the upstream release Debian 13 carries. That
+kernel has no WireGuard module, so `wg0` ran on the image's wireguard-go. A
+driver on a pseudo-terminal answered as the operator would, with codes from the
+key the script printed:
+
+- With its output not a terminal, it refused and changed nothing.
+- On a fresh install it ran `wg-easy-config.sh`, printed the key as a QR code
+  and as text, took a code, printed a password of 32 characters and turned TOTP
+  on. zbarimg read the QR code, redrawn as an image with a dark terminal round
+  it, as the `otpauth` address of the key printed as text, which was the key
+  wg-easy stored. The new password answered `TOTP_REQUIRED`, and a code from
+  that key then signed in. `WG_ADMIN_PASSWORD` was refused, and
+  `wg-easy-config.sh --check` and `--check-password` passed. A second run said
+  TOTP was on and changed nothing.
+- Five codes the key does not give were refused here, one by one, and the run
+  ended with TOTP off and the password as it was.
+- With the password changed by hand after the install's `wg-easy-config.sh`,
+  it asked for the password, refused one too short for wg-easy's schema and
+  went on with the right one. Three wrong ones ended it with nothing changed.
+  Where wg-easy also differed from `.env`, `wg-easy-config.sh`'s login was
+  refused, and the run stopped before any change with that script's repair.
+- With `gw-wg-easy` stopped, it said so and changed nothing.
+- `wg-easy-config.sh --check-password` named `make wg-easy-totp` while the
+  install's password opened the account with TOTP off, and the UI's Password
+  page once TOTP was on with that password unchanged.
+- Through a proxy that refused the first confirming code, it asked for a fresh
+  one and finished. Refused three times, it left TOTP off and the password it
+  had printed in place. A second run given that password printed a new key and
+  password and finished, and the first password was then refused.
+- The first version took wg-easy's 400 for a password under 12 characters as
+  wg-easy failing, and stopped. It now counts as a wrong password.
+- Not run: on the Pi, under the stacks' units, with a phone's authenticator app
+  or through Traefik's route.
+
 ### The geoblock's list (2026-11-30)
 
 `download.db-ip.com` served `dbip-country-lite-2026-11.csv.gz`, 4,623,153 bytes,
@@ -290,13 +370,47 @@ converge found Authentik matching.
 - On 2026-11-27, `make smoke`'s outpost check sent all thirty-two forward-auth
   hosts to sign in: with no session, with the cookie's signature altered and
   with the cookie as issued.
-- On 2026-12-02, the personal VM's block of `access.yaml` read back whole: the
-  group `personal`, 13 applications bound to it, 8 forward-auth providers on the
-  embedded outpost, 5 OpenID clients and `actual-bot`, deactivated.
-  `Personal email` and `Wallos household account`, run by Authentik's own test
-  of a mapping, answered as decided for a member, a member without the attribute
-  and an account outside `personal`. With Nametag's secret emptied, its client
-  and application alone were absent.
+- Not run: on the Pi.
+
+### The personal VM's clients, as an upgrade (2026-12-04)
+
+In a box at Authentik 2026.11.0, restored to a gateway converged before the
+seeds and openGym's client, with openGym behind a forward-auth provider named
+`openGym` and an `.env` holding eight client secrets and no seed:
+
+- The `sso` step made `MEDIA_SSO_SEED`, `PERSONAL_SSO_SEED` and
+  `OPENGYM_OIDC_CLIENT_SECRET`, kept the eight and left `.env` at mode 600 and
+  its owner's. Run again, it found every seed and secret there.
+- `make validate` passed, comparing six personal clients, openGym's among them.
+- The worker, restarted with the new secret in its environment, applied
+  `access.yaml` itself. openGym's forward auth was the hidden application `gym`
+  on a provider named `openGym forward auth`, bound to `personal` and on the
+  outpost. The client `openGym` was confidential, with the ID `opengym`,
+  `authorization_code` alone, a 64-character secret, a strict return to
+  `https://gym.<domain>/api/oidc/callback` and the scopes `email`, `opengym`,
+  `openid` and `profile`. Its application, `opengym`, was bound to `personal`.
+- The converge applied `look.yaml` alone, for the sign-in heading the worker's
+  start had put back, and found Authentik matching. A second converge found it
+  matching at once.
+- `openGym household` gave a member of `personal` `["personal"]` as
+  `opengym_groups`, and an account outside it an empty list. Both test accounts
+  were then removed.
+- With `OPENGYM_OIDC_CLIENT_SECRET` emptied, `make validate` failed `gym` in
+  `PERSONAL_PROFILES`, naming `make reload`, and the `sso` step made the same
+  value again.
+- On copies of the three examples, the seeds derived each VM's clients alike on
+  both sides: nine secrets of 64 characters, each equal to its gateway copy, and
+  openGym's to `openssl`'s HMAC-SHA256 of the label and its client ID. The VM's
+  side, with neither a seed nor a secret, wrote nothing and exited 3.
+- With personal/ beside, `../tests/validate.sh` compared openGym's client with
+  `opengym-api`, the service behind the web container its route reaches. A
+  return address named on another host failed, and one left unnamed was noted as
+  not compared.
+- The stack step restarted the worker, then stopped on what needs the network,
+  which a box lacks: CrowdSec's hub, Traefik's plugin, Unbound and wg-easy.
+- On 2026-12-02, `Personal email` and `Wallos household account`, run by
+  Authentik's own test of a mapping, answered as decided for a member, a member
+  without the attribute and an account outside `personal`.
 - Not run: a sign-in through the personal VM's clients (its docs/gaps.md, item
   3), or on the Pi.
 
@@ -479,6 +593,32 @@ and dark, wide and phone-sized:
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
 
+### `akadmin`'s password by command (2026-12-07)
+
+`make authentik-password`'s script, against Authentik 2026.11.0's server and
+worker and their Postgres at the pins, under Podman 4.9.3 on Ubuntu 24.04.5,
+with the fixture's `.env` and Authentik's own blueprints alone:
+
+- Before it, the bootstrap password signed `akadmin` in through the default
+  authentication flow. With its output not a terminal, the script refused and
+  changed nothing.
+- On a terminal it showed a password of 32 characters, and the flow then signed
+  `akadmin` in with it alone. The bootstrap password and the value it wrote to
+  `.env` were both refused. `.env` kept mode 600 and every other line, and a
+  second run showed another password, which replaced the first.
+- With `akadmin` deactivated and its password locked, the run said both. The new
+  password was refused while the account stayed deactivated, and signed in once
+  it was activated, with no unlock by hand. Authentik recorded the unlock event
+  against `akadmin`. A lock kept, as the first version kept it, refused the new
+  password while the account was active, and 2026.11.0's admin interface had no
+  unlock to offer.
+- With no account named `akadmin`, with the worker stopped and with `.env`
+  immutable, the run failed and said why. The first two changed nothing. The
+  third showed a password that then signed in, left `.env` as it was and named
+  the error.
+- Not run: a Pi, or the estate's own blueprints, whose second factor the sign-in
+  flow then asks for.
+
 ## Traefik and the routes
 
 ### Traefik v3.8.0 (2026-11-27)
@@ -509,8 +649,13 @@ query:
 
 - Homarr's MCP registration, a discovery document and an `ApiKey` request to
   `mediahub.` answered 418 from the LAN (2026-11-30).
-- Ghostfolio's `POST /api/v1/auth/anonymous` answered 418, and its other paths
-  reached forward auth (2026-11-30).
+- `ghostfolio-refused`, as rendered beside a `ghostfolio` router on a dead
+  backend, answered 418 to eleven spellings of its four routes,
+  `GET /api/v1/auth/anonymous`, `POST /api/v1/user?x=1` and
+  `POST /api/v1/user/%61ccess-token` among them. `GET /api/v1/user`,
+  `POST /api/v1/user/c0ffee`, `POST /api/v1/user/a/b/access-token`,
+  `POST /api/v1/auth/anonymous/x`, the health route and the OpenID callback
+  reached `ghostfolio`, as 502. No `PUT` was sent (2026-12-04).
 - Inbox Zero's 28 paths for the features turned off and for its relay answered
   418, and the rest reached the app.
 - Nametag's 21 refused spellings answered 418, and its 16 admitted paths reached
@@ -518,6 +663,12 @@ query:
 - Actual's and Ghostfolio's routers wrote no access-log line, a token in a
   sign-in's URL included, while `tools.` and `chef.` were logged. `tools.`
   answered `X-Frame-Options: SAMEORIGIN` and the rest `DENY` (2026-11-30).
+- In the sandbox, under this tree's render, `media.` answered
+  `X-Frame-Options: SAMEORIGIN` and `requests.` `DENY`, and Jellyfin's sign-in
+  passed the SSO plugin's page, where it had stopped under `DENY`
+  (media/docs/records.md). `make validate` failed Jellyfin back on
+  `chain-internal`, its chain without `compress` or with `security-headers`, and
+  Seerr on it (2026-12-05).
 - Not run: through Authentik, or `make smoke`'s probes on the Pi.
 
 ### The outpost's `rd` in the off-box log (2026-11-30)
@@ -569,23 +720,31 @@ Both builds under its tag, each with this Pi's file and the standby's:
 a client. Neither gave its version. Each ran as 101:102 with no effective
 capability and logged no error.
 
-### Dozzle v11.6.0 (2026-12-02)
+### Dozzle v11.6.1 (2026-12-06)
 
 The hub on this stack's networks with the mounted `dozzle.yml`, and the agent on
 the media VM's definition with the pair, each behind its own socket proxy,
-beside v11.5.0.
+beside v11.6.0, under Podman 4.9.3 in a test container.
 
-- Both releases were healthy, the agent connected and the setup window stayed
-  shut. Every setup route refused a JSON request with 403, and both hosts were
-  listed and read.
-- New at v11.6.0: a form posted to `agent-cert` or `restart` is refused with
-  415, and a removed container drops from the lists. Without the mounted
-  `dozzle.yml`, v11.6.0 opened the setup window, so the mount is what keeps it
-  shut.
+- Both releases were healthy, the agent connected and each host was listed with
+  nine containers. A container writing a line a second was read through each
+  host, and each of the hub's write routes for a container (restart, prune, exec
+  and attach) answered 404.
+- The setup window stayed shut: `GET /api/setup` answered 200, and every setup
+  route refused a JSON write with 403 and a form with 415.
+- Each socket proxy served the ping, version, info, the container list and a
+  container's inspect and logs, and refused the disk usage call with 403.
+  Neither log held a warning or an error.
+- New at v11.6.1: the page's settings add `enableCleanup`, false, and
+  `shellHostAllowed`, the shell's guard against DNS rebinding where no login is
+  asked. It read true for a request by address, and the shell stays off.
+- Kept from v11.6.0's run on 2026-12-02: a removed container dropped from the
+  lists, and without the mounted `dozzle.yml` the setup window opened, so the
+  mount is what keeps it shut.
 - Dozzle kept apart, on 2026-10-17: it was reached from `gw_logs` alone, its
   proxy served reads and refused writes, and its default route was by `gw_edge`.
   Each of 22 crafted breakages failed `make validate`.
-- Not run: on the Pi, or the agent on the VM itself.
+- Not run: on the Pi, the agent on the VM itself, or under Podman 5.4.2.
 
 ### Vector 0.63.0 (2026-12-02)
 
@@ -600,31 +759,39 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-02)
+### Squid (2026-12-06)
 
-- The tag's build of 2026-12-01 against the pin's: 75 packages each, Squid 7.7
-  in both and four Ubuntu security updates. `squid -k parse` read the rendered
+- The tag's build of 2026-12-05 against the pin's of 2026-12-01, under Podman
+  4.9.3: 75 packages each and Squid 7.7 in both, with Ubuntu's security updates
+  to OpenSSL, Perl and libtdb. `squid-gnutls -k parse` read the rendered
   `gateway.conf` alike in each.
-- With its logs on stderr, on Docker 29.9.2, each request's line reached the
-  container's log once and Pebble's restart repeated none. Squid's stop lines
-  arrived once. `cache-report.sh` read its copy.
-- `log-prune.sh`, on a scratch archive in Sydney's zone at 14 days, kept today's
-  directory and the 14 before it, and removed the day a repeat had written to
-  again, which the old `find` kept.
-- Not run: on the Pi or under Podman.
+- On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
+  reached the container's log once and Pebble's restart repeated none. Squid's
+  stop lines arrived once. `cache-report.sh` read its copy.
+- On 2026-12-02, `log-prune.sh`, on a scratch archive in Sydney's zone at 14
+  days, kept today's directory and the 14 before it, and removed the day a
+  repeat had written to again, which the old `find` kept.
+- Not run: on the Pi, or the service under Podman.
 
-### Uptime Kuma 2.5.13 (2026-12-02)
+### Uptime Kuma 2.5.13 (2026-12-06)
 
-Built as `images/uptime-kuma` builds it. 2.5.12 converged from empty with the
-fixture's 50 monitors in 8 groups and the page, then 2.5.13 ran over its volume
-with `--check` clean.
+Built as `images/uptime-kuma` builds it, under Podman 4.9.3, the image held no
+health check: upstream's declares `extra/healthcheck`, and a Podman build
+writes OCI's format, which holds none. With the stack's own declared again and
+run as the stack runs Kuma, read-only with every capability dropped, it was
+healthy once Kuma listened, the program logging a 200 from
+`http://127.0.0.1:3001`. With nothing listening, the program exited 1. The
+rendered unit carries the check at upstream's timings.
 
-- A monitor renamed and another deleted through the UI were named by `--check`
+- On 2026-12-02, 2.5.12 converged from empty with the fixture's 50 monitors in
+  8 groups and the page, then 2.5.13 ran over its volume with `--check` clean.
+  A monitor renamed and another deleted through the UI were named by `--check`
   and put back.
-- `--push` and `heartbeat.sh` read the newest beat. The page served its script
-  and its flag font itself, without jsDelivr.
-- Kuma waits past 24.8 days: its `setTimeout` is `unlimited-timeout`'s, and a
-  push monitor of 2,150,000 seconds logged no beat in 82 seconds.
+- On 2026-12-02, `--push` and `heartbeat.sh` read the newest beat. The page
+  served its script and its flag font itself, without jsDelivr.
+- On 2026-12-02, Kuma waited past 24.8 days: its `setTimeout` is
+  `unlimited-timeout`'s, and a push monitor of 2,150,000 seconds logged no beat
+  in 82 seconds.
 - The status page, on 2026-11-30 at 2.5.12: `--check` named its look and the
   converge set it. It drew in glass in Chromium, light and dark, wide and as an
   iPhone 14, degraded and with an incident. The logo was served with the
@@ -668,6 +835,37 @@ environment:
   job told `ALERT_URL` once, naming no address, and with the receiver down kept
   the alert for the next run.
 - Not run: a real console's enrolment, or the Central API itself.
+
+### CrowdSec without the internet, and enrolment by key (2026-12-06)
+
+The image at the pin under Podman, with the estate's environment and
+acquisition, and stand-ins on loopback for the Central API and
+`version.crowdsec.net`, CrowdSec's hosts pointed at them:
+
+- Without `start.sh`, a start whose version host did not answer ended in the
+  entrypoint, at the hub branch's lookup. With the branch named, one whose saved
+  token had expired ended at the LAPI's login. Each restarted in a loop.
+- With `start.sh`, a start with both hosts refusing, and one with the Central
+  API holding its connection open, came up within 36 seconds: the LAPI
+  answered, AppSec answered a request without a key with 401, and a ban made
+  before the outage was served. The log named what failed with cscli's error,
+  "no answer within 30 seconds" for the held connection.
+- Once the hosts answered, the next try took out both parts and reloaded
+  CrowdSec, which logged in, pulled the stream and sent metrics, with no
+  restart. A start with both answering wrote nothing, and the LAPI took the
+  token the script's own try had saved, with no login of its own. A
+  `config.yaml.local` the script had not written was left as it was.
+- The first version timed its tries with BusyBox's `timeout`, and each left a
+  zombie under CrowdSec, six in fifteen minutes. The script's own timer left
+  none through rounds of failures and the recovery.
+- By key: a refused key failed the step with the console's reason. A console
+  that accepted at once was seen, and CrowdSec reloaded and started PAPI. One
+  that held the engine made the step wait a minute and say so, and `--check`
+  failed while it was held and again once accepted, until the next run reloaded
+  CrowdSec, once. A second run changed nothing. With the Central API down the
+  step went on, and with CrowdSec started without it, the step left the console
+  alone and `--enrol` refused.
+- Not run: the Central API and the console themselves, or a Pi.
 
 ## Backups and checks
 
@@ -717,21 +915,22 @@ as Debian 13 ships them.
   page.
 - Not run: AWS, a bucket with ACLs disabled, B2 or the hosts themselves.
 
-### The estate audited (2026-12-03)
+### The estate audited (2026-12-06)
 
-The audit is `../docs/estate-audit-2026-12-03.md`. What ran for it:
+The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
 
-- The workflows: each checkout now sets `persist-credentials: false`, and
-  `${{ }}` reaches a script through `env:`. `tools/estate.py workflows` refused
-  each of 13 plants and passed the workflows as they stand.
-- The containers, from each directory's model: 79 services, none privileged,
-  each with `no-new-privileges` and a PID limit, 76 pinned by digest or built
+- The containers, from each directory's model: 76 services, none privileged,
+  each with `no-new-privileges` and a PID limit, 73 pinned by digest or built
   here, and three running an image their stack builds.
-- Every `Authorization` the scripts send goes on Python's own request, curl's
-  standard input or a curl configuration file. No secret is on a command line.
-- GitHub's rulesets on `dev` and `main` refuse a deletion and a force-push, and
-  ask for a pull request. Each lets the administrator role past (docs/gaps.md,
-  item 52).
-- Trivy 0.76.2, on 2026-11-21, over the 58 pinned references: every image on the
-  boundary clean of HIGH and CRITICAL findings with a fix.
+- ShellCheck 0.11.0 at warning level over the 146 scripts, each from its own
+  directory as CI runs it: clean. `tools/estate.py check` passed.
+- No script hands curl an `Authorization` as an argument.
+- GitHub's rulesets on `dev` and `main`, read again, are as on 2026-12-03: each
+  refuses a deletion and a force-push, asks for a pull request and lets the
+  administrator role past (docs/gaps.md, item 52).
+- Trivy 0.76.2 over the 63 pinned references, the Pis' for arm64 and the rest
+  for amd64, each its tag's newest digest: on the Pi, 317 HIGH and 9 CRITICAL
+  findings with a fix in 12 of 17 images, none on a path from outside
+  (docs/gaps.md, item 44).
+- On 2026-12-03, `tools/estate.py workflows` refused each of 13 plants.
 - Not run: on any host.

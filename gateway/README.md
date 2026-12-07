@@ -202,8 +202,10 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 
-4. **Ten middleware chains, one per router, none open to the internet.**
+4. **Eleven middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
+   - `chain-internal-sameorigin`: `chain-internal` with the frame Jellyfin's
+     sign-in needs.
    - `chain-recovery`: the LAN alone, the VMs refused, for the tools that must
      work while Authentik is down and so ask for no second factor.
    - `chain-authenticated`: the LAN and VPN, with forward auth and a rate limit.
@@ -322,7 +324,9 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── wg-easy-config.sh     wg-easy's masquerade device and peer keepalive, via its API
 │   ├── authentik-blueprints.sh  Authentik compared with its blueprints, and converged on them
 │   ├── invite.sh             a single-use link that adds someone to the household
-│   ├── nametag.sh            Nametag's OpenID secret and monitor on this side, for the personal VM
+│   ├── authentik-password.sh  akadmin's password, new and shown once, and a dead value in .env
+│   ├── wg-easy-totp.sh       TOTP on for wg-easy's admin, from a QR code, with a new password shown once
+│   ├── nametag.sh            Nametag on this side: circle in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container
@@ -377,7 +381,7 @@ here, each from a file of its own under `config/templates/traefik/dynamic/`:
 |---|---|---|---|
 | media, `${VM_MEDIA_HOST}` | [media/](../media): Jellyfin, Seerr, Homarr, the \*arr apps and their helpers | `media.yaml.tmpl` | `../media`, or `MEDIA_REPO` |
 | apps, `${VM_APPS_HOST}` | [apps/](../apps): the household's utilities SearXNG, BentoPDF, IT-Tools and CyberChef, with PrivateBin, ConvertX and changedetection.io optional | `apps.yaml.tmpl`, on `chain-household` | `../apps`, or `APPS_REPO` |
-| personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, Monica, openGym, Inbox Zero and Nametag | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
+| personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero and Nametag | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
 
 For each of the three, `make validate` compares:
 
@@ -452,6 +456,8 @@ make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr and api.<domain>
                   # GROUPS=a,b names other groups marked for invitations in jellyfin-users' place
+make authentik-password  # a new password for akadmin, shown once, and a value in .env that opens nothing
+make wg-easy-totp # TOTP on for wg-easy's admin, its key shown as a QR code, and a new password shown once
 make monitors     # Uptime Kuma made to hold exactly its declared monitors (CHECK=1 compares only)
 make restart      # recreate everything. With failover on, DNS_VIP moves to a healthy standby meanwhile (so does make update)
 make stop         # stop everything, timers, bouncer and keepalived too, through reboots, until make start
@@ -466,8 +472,8 @@ make reclaim      # take it back
 make standby-sync # push AdGuard's settings to the standby now, and verify them (FORCE=1: over standby-side edits, recording its blocklists)
 make ban IP=x     # add a CrowdSec decision. It refuses a whitelisted address, and restarts the host
                   # bouncer when the address is already in its sets, so the longer ban holds
-make crowdsec     # CrowdSec's Central API, console options and allowlist to .env now (HUB=1: hub items too)
-make crowdsec-enrol  # enrol CrowdSec in a console by a link, no key (NAME=pi-gateway)
+make crowdsec     # CrowdSec's Central API, console and allowlist to .env now (HUB=1: hub items too)
+make crowdsec-enrol  # enrol CrowdSec in a console now, by CROWDSEC_ENROL_KEY or else a link (NAME=pi-gateway)
 make backup       # snapshot the volumes, Postgres and the SQLite databases of CrowdSec and wg-easy
 make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
 make drill        # prove the newest backup restores

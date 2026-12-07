@@ -10,11 +10,8 @@
 | Ghostfolio's Valkey | `personal-ghostfolio-cache` | none | none, `personal_folio` only | `PUID:PGID` | nothing: it keeps no file |
 | Wallos | `personal-wallos` | 8282, its nginx's 80 | internet only, and Authentik on the Pi's 443 from `172.29.1.12` | root at start. PHP as `PUID:PGID` | `wallos/db/`, `wallos/logos/` |
 | linkding | `personal-linkding` | 9090 | internet only, and Authentik on the Pi's 443 from `172.29.1.11` | root at start. Its servers as 33 | `linkding/` |
-| Monica | `personal-monica` | 8181, its Apache's 80 | its mail alone, from `172.29.2.14`: 465 and 587 on the internet, and DNS | 33:33 | `monica/` |
-| Monica's scheduler | `personal-monica-scheduler` | none | its mail alone, from `172.29.2.15`, as Monica's | 33:33 | `monica/`, shared with Monica |
-| Monica's MariaDB | `personal-monica-db` | none | none, `personal_people` only | `PUID:PGID` | `monica-db/` |
 | openGym | `personal-opengym` | 8383, its nginx's 8080 | none: `personal_ingress`, and its server on `personal_gym` | `PUID:PGID` | nothing: it keeps no file |
-| openGym's server | `personal-opengym-api` | none | none, `personal_gym` only | `PUID:PGID` | `opengym/` |
+| openGym's server | `personal-opengym-api` | none | Authentik alone, on the Pi's 443 from `172.29.2.17`. Its web container on `personal_gym` | `PUID:PGID` | `opengym/` |
 | Inbox Zero | `personal-inbox-zero` | 8484, its server's 3000 | internet only: Gmail's API, Google's sign-in and the model's provider. Its database and the bridge on `personal_inbox` | `PUID:PGID` | nothing: its database holds it all |
 | Inbox Zero's Postgres | `personal-inbox-zero-db` | none | none, `personal_inbox` only | `PUID:PGID` | `inbox-zero-db/` |
 | Inbox Zero's Valkey | `personal-inbox-zero-cache` | none | none, `personal_inbox` only | `PUID:PGID` | nothing: it keeps no file |
@@ -26,18 +23,18 @@
 | Up's fetch | `personal-up-fetch-run-<id>`, while it runs | none | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
 Every port is published on `VM_PERSONAL_HOST`, which the firewall opens to
-the Pi alone. Wallos's and Monica's servers listen on 80 inside their
-containers, published as 8282 and 8181. "Internet only" means
-`personal_direct`: anything public, DNS to `DNS_SERVERS`, the Pi's 443 from
-the three fixed addresses, and no other address at home. "None" means
-`personal_ingress`, where nothing leaves but from the fixed addresses named,
-or an internal network, from which nothing leaves at all. `PUID:PGID` is the
-stack's account, `personal`, 2000:2000 by default. 33 is the images'
-www-data. AGENTS.md section 5 says why each runs as it does. No service here
-leaves as the account's own sockets outside the declared networks: those
-carry a container run by hand, for troubleshooting, and the household job's
-build, through pasta, and the VM's output chain holds them to `DNS_SERVERS`
-on 53, the Pi's 443 and the internet, and nothing else at home.
+the Pi alone. Wallos's server listens on 80 inside its container, published
+as 8282. "Internet only" means `personal_direct`: anything public, DNS to
+`DNS_SERVERS`, the Pi's 443 from the three fixed addresses, and no other
+address at home. "None" means `personal_ingress`, where nothing leaves but
+from the fixed addresses named, or an internal network, from which nothing
+leaves at all. `PUID:PGID` is the stack's account, `personal`, 2000:2000 by
+default. 33 is the images' www-data. AGENTS.md section 5 says why each runs
+as it does. No service here leaves as the account's own sockets outside the
+declared networks: those carry a container run by hand, for troubleshooting,
+and the household job's build, through pasta, and the VM's output chain
+holds them to `DNS_SERVERS` on 53, the Pi's 443 and the internet, and
+nothing else at home.
 
 ## Reaching one service from another
 
@@ -48,7 +45,6 @@ on an internal network of its own, and Authentik through the Pi.
 |---|---|---|
 | Ghostfolio | its Postgres | `ghostfolio-db:5432`, in `DATABASE_URL`, with `GHOSTFOLIO_DB_PASSWORD` |
 | Ghostfolio | its Valkey | `ghostfolio-cache:6379`, with `GHOSTFOLIO_REDIS_PASSWORD` |
-| Monica, its scheduler | MariaDB | `monica-db:3306`, with `MONICA_DB_PASSWORD` |
 | openGym | its server | `http://opengym-api:3000`, everything under `/api/`, on `personal_gym` |
 | Inbox Zero | its Postgres | `inbox-zero-db:5432`, in `DATABASE_URL`, with `INBOX_ZERO_DB_PASSWORD` |
 | Inbox Zero | its bridge, then Valkey | `http://inbox-zero-kv:8079` with `INBOX_ZERO_KV_TOKEN`, which asks `inbox-zero-cache:6379` with `INBOX_ZERO_CACHE_PASSWORD` |
@@ -63,15 +59,16 @@ on an internal network of its own, and Authentik through the Pi.
 | Ghostfolio | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/token/` and `/userinfo/`. Its issuer is `https://auth.${DOMAIN}/application/o/ghostfolio/` |
 | Wallos | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`. Signing out, `/application/o/wallos/end-session/` |
 | linkding | Authentik, for sign-in | `/application/o/token/` and `/userinfo/`, and its keys at `/application/o/linkding/jwks/` |
-| Monica, its scheduler | their mail server | `MONICA_MAIL_HOST` on `MONICA_MAIL_PORT`, found through `DNS_SERVERS` |
 | Nametag | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/nametag/.well-known/openid-configuration`, through the Pi, then `/application/o/token/` and `/userinfo/` |
 | Nametag | its mail server | `NAMETAG_MAIL_HOST` on `NAMETAG_MAIL_PORT`, found through `DNS_SERVERS` |
+| openGym's server | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/opengym/.well-known/openid-configuration`, through the Pi, then `/application/o/token/`, the keys at `/application/o/opengym/jwks/` and `/userinfo/` |
 
-Each of the five that sign in through Authentik has `auth.${DOMAIN}` pinned
+Each of the six that sign in through Authentik has `auth.${DOMAIN}` pinned
 to `PI_LAN_IP` by `extra_hosts`, so its server-side requests go to the Pi
-whatever answers DNS, and reach it only from the fixed address the firewall's
-exception names. The browser is sent to `/application/o/authorize/`. Only the
-code exchange, the user's details and the keys are asked for from the server.
+whatever answers DNS, and reach it only from the fixed address the
+firewall's exception names. The browser is sent to
+`/application/o/authorize/`. Only the code exchange, the user's details and
+the keys are asked for from the server.
 
 ## Notes, service by service
 
@@ -116,15 +113,21 @@ Authentik with all three endpoints given, so it discovers nothing and starts
 whether or not the Pi answers. Its issuer carries the trailing slash
 Authentik's ID tokens carry, which it compares exactly. Accounts are keyed
 on Authentik's `sub`. The security-token sign-in is hidden (not removed),
-and the gateway refuses its route, so through the Pi a token signs nobody
-in. Still, no account should have one (docs/02-install.md, section 4), and
-sign-up is switched off by hand once both partners have signed in. Its
-sessions last 180 days. Prisma migrates its database at every start, without
-asking Prisma's update server (`CHECKPOINT_DISABLE`). It runs with an init
-process, as upstream's own Compose file runs it, and has a minute to stop,
-as upstream asks: from 3.79.0 it lets open requests and running jobs finish
-on the stop signal. Statistics and subscriptions are off: on, they poll
-third parties and put the hosted service's paywall in front.
+and the gateway refuses its route and the routes that issue a token, so
+through the Pi a token signs nobody in and none is made. Sign-up stays on:
+Ghostfolio makes an account at a first sign-in through Authentik only while
+it is, and the gateway refuses the anonymous sign-up beside it, so Authentik
+is the one way to an account. `scripts/wealth.sh`, in setup's `stack` step
+and every five minutes from `personal-wealth.timer`, keeps sign-up on,
+`CURRENCY` among the currencies Ghostfolio follows, and each new account,
+and the first account Ghostfolio makes in it, in `CURRENCY`
+(docs/decisions.md). Its sessions last 180 days. Prisma migrates its
+database at every start, without asking Prisma's update server
+(`CHECKPOINT_DISABLE`). It runs with an init process, as upstream's own
+Compose file runs it, and has a minute to stop, as upstream asks: from
+3.79.0 it lets open requests and running jobs finish on the stop signal.
+Statistics and subscriptions are off: on, they poll third parties and put
+the hosted service's paywall in front.
 
 **Ghostfolio's Postgres and Valkey.** Postgres 18 keeps its data under a
 versioned directory below `CONFIG_ROOT/ghostfolio-db`, so a later major can
@@ -136,27 +139,30 @@ environment rather than a command line any local account could read.
 
 **Wallos.** The subscriptions, one account the two of you share: the
 gateway's client gives both partners the same `wallos_account` claim, and
-Wallos keys its account on that claim rather than on either person
-(AGENTS.md section 5, docs/02-install.md, section 4, makes it). Its
-database is `CONFIG_ROOT/wallos/db/wallos.db`, its uploaded logos
-`wallos/logos`. Its start must run as root: it renumbers www-data to
-`PUID:PGID`, chowns its web root and starts nginx, php-fpm and cron. Every
-sign-in setting is in `stacks/subscriptions.yaml`, which its admin page then
-shows as managed and cannot change. A posted password is refused, from
-5.8.2. Its guard against server-side requests to private addresses lets
-`auth.${DOMAIN}`, the Pi, alone through. Its logo search asks GitHub for
-selfh.st's icons and dashboard-icons, and each picture comes from there,
-not from jsDelivr: the VM builds its image (tools/wallos) with that one
-file changed, and `make smoke` checks it. php-fpm listens on 9000 inside the
-container and is never published. Nothing beside Wallos on `personal_direct`
-can reach it. Its nginx listens on `[::]:80` for both families, or, from
-5.10.2, on IPv4 alone when the VM's kernel has no IPv6. Exchange rates and
-logo searches come from the internet, as does, at each start and every six
-hours, its check for a newer release at api.github.com, which its admin and
-about pages show (`checkforupdates.php` at 5.13.0). Its iCal feed and its
-API, which take a key in the URL, are refused by forward auth.
-Never switch on **Disable Login** in its admin page: it signs every visitor
-in as the shared account.
+Wallos keys its account on that claim rather than on either person.
+`scripts/wallos.sh`, in setup's `stack` step, registers that account in
+`CURRENCY`, with a random password kept nowhere, which its profile page
+shows as managed by Authentik, and keys it to the claim before anyone can
+reach Wallos (AGENTS.md section 5). Its database is
+`CONFIG_ROOT/wallos/db/wallos.db`, its uploaded logos `wallos/logos`. Its
+start must run as root: it renumbers www-data to `PUID:PGID`, chowns its web
+root and starts nginx, php-fpm and cron. Every sign-in setting is in
+`stacks/subscriptions.yaml`, which its admin page then shows as managed and
+cannot change. A posted password is refused, from 5.8.2. Its guard against
+server-side requests to private addresses lets `auth.${DOMAIN}`, the Pi,
+alone through. Its logo search asks GitHub for selfh.st's icons and
+dashboard-icons, and each picture comes from there, not from jsDelivr: the
+VM builds its image (tools/wallos) with that one file changed, and
+`make smoke` checks it. php-fpm listens on 9000 inside the container and is
+never published. Nothing beside Wallos on `personal_direct` can reach it.
+Its nginx listens on `[::]:80` for both families, or, from 5.10.2, on IPv4
+alone when the VM's kernel has no IPv6. Exchange rates and logo searches
+come from the internet, as does, at each start and every six hours, its
+check for a newer release at api.github.com, which its admin and about pages
+show (`checkforupdates.php` at 5.13.1). Its iCal feed and its API, which
+take a key in the URL, are refused by forward auth. Never switch on
+**Disable Login** in its admin page: it signs every visitor in as the shared
+account.
 
 **linkding.** The bookmarks: `CONFIG_ROOT/linkding` holds its SQLite
 databases (in WAL mode), its favicons, previews and secret key. Its
@@ -173,71 +179,30 @@ A superuser, if wanted, is promoted through Django's shell
 (docs/02-install.md, section 4). Its browser extension, its phone apps and
 its feeds send an API token, which forward auth refuses.
 
-**Monica.** The people the two of you keep in touch with: contacts,
-birthdays and reminders, gifts, debts, notes and the journal, one account
-both partners share, each with a sign-in of their own. With the `people`
-profile. `CONFIG_ROOT/monica` is its `storage`: the uploads, under
-`app/public`, which Apache serves read-only and never runs as PHP, and
-`oauth-private.key` and `oauth-public.key`, without which every API token
-stops working. Laravel's compiled views and caches under `framework/` are
-made again and left out of the backup. The cache and the sessions are in the
-database, and mail is sent within the request. It runs as 33, read-only, its
-PHP settings from `config/static/monica/zz-hardening.ini`, since the image
-loads no php.ini of its own. `APP_KEY`, `MONICA_APP_KEY`, encrypts each
-person's second factor in the database: lose it, and nobody's second factor
-opens. Every link it writes names `https://people.${DOMAIN}`, whatever Host
-a request carried. With `MONICA_MAIL_MAILER=log`, mail goes to its log and
-reminders to its dashboard. With `smtp`, out through the firewall's
-exception. Monica 4.1.2 encrypts by the port, whatever
-`MONICA_MAIL_ENCRYPTION` says: on 465, TLS from the first byte, the server's
-certificate checked. On 587, STARTTLS only where the server offers it, and
-its password after that either way, so a server that offers none, or a path
-that strips the offer, gets the password and the mail in clear. Hence 465
-with `ssl`, which `.env.example` ships, and 587 only for a provider without
-it (AGENTS.md section 5). Its CardDAV, CalDAV and API are on, and
-refused by forward auth to every client but a browser. Its version check,
-which posts the instance's count of contacts, geolocation and weather are
-off. AGENTS.md section 5 records why Monica, unmaintained as it is, and how
-to leave it.
-
-**Monica's scheduler.** The same image and settings as Monica, running
-`php artisan schedule:work` in the foreground, as 33: the hourly reminders
-and stay-in-touch mails, its clean-ups and its weekly gravatar refresh,
-whose lookups the firewall drops. It skips the image's entrypoint, so it
-starts only once Monica is healthy and has migrated the database. Its
-healthcheck, `config/static/monica/scheduler-health.php`, reads from the
-database that the hourly `send:reminders` ran within the last 65 minutes, so
-it fails when the loop, the database or Monica's own code stops.
-
-**Monica's MariaDB.** As the stack's account, read-only, with no capability.
-Its root password, `MONICA_DB_ROOT_PASSWORD`, is read only when the data
-directory is first made, and good only from inside the container. Monica
-never uses it. A newer pin upgrades its system tables at its first start
-(`MARIADB_AUTO_UPGRADE`), after backing them up into its data directory, run
-from 12.2.2 to 12.3.4. It is held at 12.3, the long-term line. The
-backup dumps it in one transaction, and the weekly drill loads that dump into
-a throwaway server (docs/05-operations.md, Backups).
-
 **openGym.** The workouts and body weight of each of you, one profile each,
 with the `gym` profile: routines, logged sets, cardio, progress and photos
 or short videos of exercises you add. Two containers: nginx, serving the app
 and passing `/api/` to its server, which keeps everything as JSON files in
 `CONFIG_ROOT/opengym`, each written to a temporary name, flushed and
 renamed, so the backup's tar never reads one half-written. `secret` there
-signs every session: lose it, and everyone signs in again. Each profile
-signs in with a passkey, bound to `gym.${DOMAIN}`, so made and used there
-alone, over the gateway's HTTPS. There is no password, no guest mode and no
-sign-in through Authentik beyond the gateway's. Sign-up stays open while
-`OPENGYM_INVITE_ONLY` is 0, which it must be for the first profile, since
-with it on even that one needs an invite code and only an admin makes one.
-Nobody is an admin unless `OPENGYM_ADMIN_UIDS` names them, and an admin sees
-every profile's workouts. The AI Coach, which would send workouts to a
+signs every session: lose it, and everyone signs in again. Each partner
+signs in through Authentik by the gateway's client `opengym`: the server
+makes the code exchange from its fixed address, `172.29.2.17` on
+`personal_ingress`, and keys each profile on Authentik's issuer and `sub`.
+It makes a profile at a first sign-in only for whom the claim
+`opengym_groups` places in `personal`, and links none by address
+(`OIDC_EMAIL_LINKING`). A passkey or a password sign-up is refused
+(`OIDC_ONLY`), and so is a passkey sign-in to any profile but an
+administrator's. There is no guest mode. Nobody administers it unless
+`OPENGYM_ADMIN_UIDS` names them, and an administrator sees each profile's
+counts, storage and roles and can disable an account, but sees no one's
+workouts (`ADMIN_DATA_VIEW`). The AI Coach, which would send workouts to a
 model's provider, is off for good (`COACH_DISABLED`). The server reaches
-nothing outside the VM, so its pushes, the rest timer's end and the
-workout-day reminder, cannot be delivered: leave notifications off in
-openGym's Settings, since each one it tries fails and is logged. The app in
-your browser also asks GitHub for openGym's releases, and Hevy's API when
-you import from it. Those leave from your device, not the VM.
+Authentik and nothing else outside the VM, so its pushes, the rest timer's
+end and the workout-day reminder, cannot be delivered: leave notifications
+off in openGym's Settings, since each one it tries fails and is logged. The
+app in your browser also asks GitHub for openGym's releases, and Hevy's API
+when you import from it. Those leave from your device, not the VM.
 
 **Inbox Zero.** Each partner's Gmail, sorted by rules written in plain
 words, labelled and archived, with replies drafted and questions about the
@@ -273,11 +238,11 @@ and never archived as files. Valkey holds caches, locks and counters, each
 a copy of the database or gone within hours, so it keeps no file and every
 client gives its password.
 
-**Inbox Zero's bridge.** `tools/inbox-zero/kv.mjs` on Inbox Zero's own image:
-Inbox Zero speaks to Redis only through Upstash's client, over HTTP, and the
-bridge answers that protocol from Valkey, for `INBOX_ZERO_KV_TOKEN` alone.
-It refuses the commands that would stall the one connection it holds to
-Valkey, or reach Valkey's administration. Its health asks Valkey.
+**Inbox Zero's bridge.** `tools/inbox-zero/kv.mjs` on Inbox Zero's own
+image: Inbox Zero speaks to Redis only through Upstash's client, over HTTP,
+and the bridge answers that protocol from Valkey, for `INBOX_ZERO_KV_TOKEN`
+alone. It refuses the commands that would stall the one connection it holds
+to Valkey, or reach Valkey's administration. Its health asks Valkey.
 
 **Inbox Zero's relay.** `tools/inbox-zero/relay.mjs` on the same image: it
 pulls Gmail's notifications from the household's Pub/Sub subscription as its
@@ -339,8 +304,8 @@ section 3). `CONFIG_ROOT/household` keeps its copy of each budget, which the
 backup leaves out, and its lock. docs/06-household.md is the whole of it.
 
 **Up's fetch.** The job's own image, run with its second entrypoint,
-`up-fetch.js`, by `scripts/household.sh` before the job, for `make feeds` and
-every mirror run while `HOUSEHOLD_UP=true`. On `personal_direct`, as the
+`up-fetch.js`, by `scripts/household.sh` before the job, for `make feeds`
+and every mirror run while `HOUSEHOLD_UP=true`. On `personal_direct`, as the
 stack's account, read-only, with no capability, it reads each fed partner's
 settled Up transactions with their own token and writes them to
 `CONFIG_ROOT/household/feeds`, its only mount, which the job imports and

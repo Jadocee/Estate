@@ -70,7 +70,7 @@ table back. Then write Proxmox's file around the VM (docs/01-proxmox.md,
 section 5) and run `sudo make smoke` again. It fails until that file is in
 force.
 
-## 4. The first run
+## 4. The first run and the first scan
 
 The timer's first run is the coming Monday at 04:47 in Sydney. To see one
 now:
@@ -84,6 +84,19 @@ The first run with a new token is worth reading whole, `make logs`: it
 opens, or finds, the Dependency Dashboard issue, then proposes each pin
 with a release at least three days old, each as a pull request into `dev`.
 Nothing merges by itself.
+
+The first scan of the estate's images is the coming Monday at 05:47 in
+Sydney, an hour after Renovate's run. What it finds is taken as known, and
+nothing is alerted. To take that baseline now, and read it:
+
+```bash
+make scan                  # reads every layer of every image: an hour or more
+make findings              # each image, by its worst findings
+make findings IMAGE=tdarr  # each finding of the images the word names
+```
+
+From the next scan on, a finding no scan before it had goes to `ALERT_URL`.
+Ctrl-C leaves a scan running. `make status` shows when it ends.
 
 ## 5. On the gateway's dashboard
 
@@ -116,8 +129,11 @@ key, which the Pi then refuses until `RENOVATE_HOST_KEY` is the new one.
   `validate.sh` holds inside Monday's first six hours in Sydney, the hours
   `renovate.json5` gives the week's digest refresh. Move both together, or
   neither.
-- **Stopping it**, for a week: `sudo systemctl stop renovate-run.timer`.
-  `make smoke` fails until it runs again, and `make reload` restarts it.
+- **The scan's time**: `RENOVATE_SCAN_AT` in `scripts/lib.sh`, which
+  `validate.sh` holds an hour or more after the run, in the same zone.
+- **Stopping either**, for a week: `sudo systemctl stop renovate-run.timer`,
+  or `renovate-scan.timer`. `make smoke` fails until it runs again, and
+  `make reload` restarts it.
 
 ## 7. Reinstalling from nothing
 
@@ -129,12 +145,13 @@ as the gateway's own does for the Pi (`../tools/reinstall.sh`).
 2. It asks you to type `reinstall`, then stops the timers and the stack. It
    removes every `renovate-` container and `renovate_` volume and network,
    the stack's units, environment files and target, the schedule's units,
-   the failure counters and Renovate's cache.
+   the failure counters, and Renovate's cache and Trivy's.
 3. It runs `setup.sh` from the start, so everything is as on a first install.
 
 It keeps `.env`, the keys in `/etc/selfhost-renovate` beside the stack's
-environment, the firewall, the service account with its images and the
-packages. A run that stops part way is recorded, and the next goes on from
+environment, the firewall, the service account with its images, the scan's
+record of what it has reported and the packages. A run that stops part way
+is recorded, and the next goes on from
 where it stopped. `make purge` stops and removes alone. `YES=1` asks
 nothing, for either. It has not run on this VM's own stack. The personal
 VM's ran it, by the same code and rootless as this one is (the personal VM's

@@ -861,7 +861,8 @@ fi
 
 # Ghostfolio's token sign-in, POST /api/v1/auth/anonymous, signs in as any
 # account whose security token is given, around the account's own Authentik
-# sign-in. Traefik answers it itself, 418 from ghostfolio-refused on
+# sign-in, and the anonymous sign-up and the routes that issue a new token
+# make one. Traefik answers each itself, 418 from ghostfolio-refused on
 # chain-internal, in any case and with or without a trailing slash, as
 # Express matches it (config/templates/traefik/dynamic/personal.yaml.tmpl).
 # The probes carry no session, so were the refusal gone, forward auth would
@@ -869,9 +870,10 @@ fi
 if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
   skip "Ghostfolio's refused token sign-in: VM_PERSONAL_HOST is empty, so no personal route is rendered"
 elif need curl; then
-  refused_probes "wealth.${DOMAIN}" ghostfolio-refused Ghostfolio "Ghostfolio's token sign-in" \
-    "a signed-in household member can sign in as any account whose token they hold" \
-    "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous"
+  refused_probes "wealth.${DOMAIN}" ghostfolio-refused Ghostfolio "Ghostfolio's token sign-in and sign-up" \
+    "a signed-in household member can make a token, or sign in as any account whose token they hold" \
+    "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous" \
+    "POST /api/v1/user" "POST /api/v1/user/access-token" "POST /API/V1/User/c0ffee/Access-Token/"
 fi
 
 # Inbox Zero's webhooks and scheduled calls are the personal VM's relay's,
@@ -2218,9 +2220,9 @@ case $? in
      printf '%s\n' "${wgcheck}" | sed 's/^/      /' ;;
 esac
 # TOTP slows a holder of admin's password without stopping one, and Dozzle and
-# Vector can read the copy in the container's environment, so the install
-# changes the password in the UI and leaves .env alone (AGENTS.md §5). The same
-# script puts both to wg-easy's password login, which needs no root.
+# Vector can read the copy in the container's environment, so
+# make wg-easy-totp changes the password and leaves .env alone (AGENTS.md §5).
+# The same script puts both to wg-easy's password login, which needs no root.
 wgpass="$("${ROOT}/scripts/wg-easy-config.sh" --check-password 2>&1)"
 case $? in
   0) pass "neither the password in wg-easy's environment, which Dozzle and Vector can read, nor WG_ADMIN_PASSWORD opens admin's account" ;;

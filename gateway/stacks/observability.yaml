@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: docker.io/amir20/dozzle:v11.6.0@sha256:1c9b6b9f6b020482ad79059733b78105dd4e66e349fe451e00e140e20462fc8c
+    image: docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -108,7 +108,7 @@ services:
       # routes and, from v11.6.0, at a fresh install's first start, to record
       # the setup window. A /data holding this file is never a fresh install,
       # so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.6.0).
+      # setup_agents.go at v11.6.1).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -210,6 +210,16 @@ services:
       - "security-txt:172.28.0.15"
       - "squid:172.28.0.16"
       - "dozzle:172.28.6.10"
+    # Upstream's own check, at its own timings. Its image declares it, and a
+    # Podman build drops it: the image it writes is OCI's, which holds no
+    # check. The program asks http://127.0.0.1:3001 and fails only when
+    # nothing answers there.
+    healthcheck:
+      test: ["CMD", "/app/extra/healthcheck"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 180s
     security_opt:
       - no-new-privileges:true
     pids_limit: 2048

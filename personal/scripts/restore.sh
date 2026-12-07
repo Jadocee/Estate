@@ -3,10 +3,8 @@
 #
 #   --drill [ARCHIVE]   non-destructive: unpack the newest archive (or the one
 #                       named) into a scratch directory, check every checksum,
-#                       open every SQLite database, read every Postgres dump to
-#                       its end, and load every MariaDB dump into a throwaway
-#                       server, counting what came back. Run weekly by
-#                       personal-drill.timer.
+#                       open every SQLite database and read every Postgres
+#                       dump to its end. Run weekly by personal-drill.timer.
 #   ARCHIVE             stop the stack, move CONFIG_ROOT aside, unpack the
 #                       archive in its place with the owners it recorded,
 #                       load the database dumps into fresh servers, and start
@@ -127,7 +125,6 @@ sys.exit(1 if bad or count == 0 else 0)
 CHECK
 
 pg_image="$(pinned docker.io/library/postgres)"
-mariadb_image="$(pinned docker.io/library/mariadb)"
 for dump in "${scratch}"/postgres/*.dump; do
   [[ -e "${dump}" ]] || continue
   # Writing the script it would run, pg_restore reads every block of the dump
@@ -148,68 +145,6 @@ for dump in "${scratch}"/postgres/*.dump; do
   esac
 done
 
-# A MariaDB dump is SQL, which only a server reads to its end: each is loaded
-# into a server of the stack's pin, made for the purpose with no network and
-# nothing kept, and every table is counted. As in the Postgres check, the
-# dump reaches it on its standard input, the load's refusal is 3 and a
-# server that never answered 4, statuses Podman never gives its own
-# failures. A dump cut short at a statement's end loads cleanly. Its last
-# line, which mariadb-dump writes once every table is out, is what says it
-# is whole.
-# shellcheck disable=SC2016  # expanded inside the container, by its sh
-mariadb_drill='set -u
-s=/run/mysqld/mysqld.sock
-mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db >/tmp/install.log 2>&1 ||
-  { tail -n 5 /tmp/install.log >&2; exit 4; }
-mariadbd --datadir=/var/lib/mysql --socket="$s" --skip-networking --log-error=/tmp/server.log 2>/dev/null &
-i=0
-until mariadb-admin --socket="$s" ping >/dev/null 2>&1; do
-  i=$((i + 1)); [ "$i" -lt 60 ] || { tail -n 5 /tmp/server.log >&2; exit 4; }; sleep 1
-done
-mariadb --socket="$s" -e "CREATE DATABASE restored" || exit 4
-mariadb --socket="$s" restored || exit 3
-mariadb --socket="$s" -N -B -e "SELECT table_name FROM information_schema.tables
-  WHERE table_schema = '"'"'restored'"'"' AND table_type = '"'"'BASE TABLE'"'"'" > /tmp/tables || exit 4
-while IFS= read -r t; do
-  n="$(mariadb --socket="$s" -N -B -e "SELECT COUNT(*) FROM \`restored\`.\`$t\`")" || exit 4
-  printf "%s\t%s\n" "$n" "$t"
-done < /tmp/tables'
-for dump in "${scratch}"/mariadb/*.sql; do
-  [[ -e "${dump}" ]] || continue
-  [[ "$(tail -n 1 "${dump}")" == "-- Dump completed"* ]] ||
-    { echo "FAIL $(basename "${dump}") stops short of its end" >&2; exit 1; }
-  # Each tmpfs is the server's own, 999's, which Podman gives the account the
-  # container runs as with U.
-  rc=0
-  counts="$(pm run --rm -i --network none --user 999:999 --read-only --cap-drop ALL \
-              --security-opt no-new-privileges --tmpfs /var/lib/mysql:mode=0700,U \
-              --tmpfs /run/mysqld:U --tmpfs /tmp:U \
-              --entrypoint sh "${mariadb_image}" -c "${mariadb_drill}" < "${dump}")" || rc=$?
-  case "${rc}" in
-    0) ;;
-    3) echo "FAIL $(basename "${dump}") does not load" >&2; exit 1 ;;
-    *) echo "FAIL podman could not load $(basename "${dump}") into a server (exit ${rc}): it is unchecked" >&2; exit 1 ;;
-  esac
-  # Every table the dump makes came back, and every one it fills holds rows.
-  COUNTS="${counts}" python3 - "${dump}" <<'TABLES' || exit 1
-import os, re, sys
-text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-made = set(re.findall(r"(?m)^CREATE TABLE `([^`]+)`", text))
-filled = set(re.findall(r"(?m)^INSERT INTO `([^`]+)`", text))
-rows = {}
-for line in os.environ["COUNTS"].splitlines():
-    n, _, table = line.partition("\t")
-    rows[table] = int(n)
-bad = [f"{t} was not made" for t in sorted(made - rows.keys())]
-bad += [f"{t} came back empty" for t in sorted(filled) if rows.get(t, 0) == 0]
-if not filled:
-    bad.append("it fills no table at all")
-for b in bad:
-    print(f"FAIL {os.path.basename(sys.argv[1])}: {b}", file=sys.stderr)
-print(f"mariadb: {os.path.basename(sys.argv[1])} loads: {len(rows)} tables, {sum(rows.values())} rows")
-sys.exit(1 if bad else 0)
-TABLES
-done
 tar -tf "${scratch}/config.tar" >/dev/null || { echo "FAIL config.tar does not list" >&2; exit 1; }
 
 if [[ "${mode}" == "drill" ]]; then
@@ -317,19 +252,15 @@ echo "Previous tree kept at ${aside}."
 # The database data directories were never archived: a tar of a live one is
 # torn. Each server starts empty and takes its dump once it has settled. The
 # image's first start answers on its socket from a temporary server it then
-# stops (docker-entrypoint.sh, docker_temp_server_start, in both images),
-# which listens on no TCP address, so each probe asks over TCP. Only the
-# database's own unit is started, so its app reads nothing until the load is
-# done.
-# shellcheck disable=SC2016  # its single-quoted scripts run in the container
+# stops (docker-entrypoint.sh, docker_temp_server_start), which listens on no
+# TCP address, so each probe asks over TCP. Only the database's own unit is
+# started, so its app reads nothing until the load is done.
 restore_db() {
   local container="$1" engine="$2" user="$3" db="$4" name="$5" profile="$6"
   local service="${container#personal-}" dump probe tries=0
   case "${engine}" in
     postgres) dump="${scratch}/postgres/${name}.dump"
               probe=(pg_isready -q -h 127.0.0.1 -U "${user}" -d "${db}") ;;
-    mariadb)  dump="${scratch}/mariadb/${name}.sql"
-              probe=(sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" mariadb -h 127.0.0.1 -u "$1" -e "SELECT 1" "$2"' sh "${user}" "${db}") ;;
   esac
   [[ -f "${dump}" ]] || return 0
   # Its unit is installed only while its profile is on. One that is off is
@@ -348,12 +279,6 @@ restore_db() {
     postgres)
       pm exec -i "${container}" pg_restore --clean --if-exists --single-transaction -U "${user}" -d "${db}" < "${dump}" ||
         { echo "FAIL $(basename "${dump}") did not load, and none of it was committed" >&2; exit 1; } ;;
-    # MariaDB commits each table's definition as it makes it, so a load that
-    # fails leaves the tables it reached. Running the restore again starts
-    # from an empty server.
-    mariadb)
-      pm exec -i "${container}" sh -c 'MYSQL_PWD="${MARIADB_PASSWORD}" exec mariadb -u "$1" "$2"' sh "${user}" "${db}" < "${dump}" ||
-        { echo "FAIL $(basename "${dump}") did not load completely" >&2; exit 1; } ;;
   esac
   echo "${engine}: $(basename "${dump}") restored"
   # A database whose profile is off is loaded all the same, ready for the

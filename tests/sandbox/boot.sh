@@ -16,6 +16,14 @@
 #   - the PID limits each service sets, switched off where the box's cgroups
 #     lack the pids controller and say so, since Podman cannot apply them
 #     there. A cgroup2 machine gives the controller, and nothing is changed.
+#   - /dev/net/tun open to every account, as udev leaves it on a host, since a
+#     rootless account's network, pasta, opens it. The box's /dev is its own,
+#     so the machine's device keeps its mode.
+#   - modprobe answering for a module the kernel already has, loaded or built
+#     in, where the box holds no module tree for this machine's kernel, so the
+#     apps and personal VMs' host steps load br_netfilter as on a host. A
+#     marked stand-in ahead of modprobe in PATH, removed where the tree is
+#     there.
 set -uo pipefail
 
 # shellcheck source=/dev/null
@@ -53,4 +61,26 @@ else
   printf '[containers]\npids_limit = 0\n' >"${pids[0]}"
   printf '[Container]\nPidsLimit=0\n' | tee "${pids[1]}" >"${pids[2]}"
   echo "This machine's cgroups give the box no pids controller: every service's PID limit is off here."
+fi
+
+[[ -c /dev/net/tun ]] && chmod 0666 /dev/net/tun
+
+shim=/usr/local/sbin/modprobe
+mark="# tests/sandbox/boot.sh: the box holds no module tree for this kernel"
+if [[ ! -d "/lib/modules/$(uname -r)" ]]; then
+  { printf '#!/bin/sh\n%s\n' "${mark}"; cat <<'EOF'; } >"${shim}"
+# A module the kernel already has, loaded or built in, is reported loaded, as
+# modprobe reports it given the tree. Anything else is modprobe's own.
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    br_netfilter) [ -e /proc/sys/net/bridge/bridge-nf-call-iptables ] && exit 0 ;;
+    -*) ;;
+    *) [ -d "/sys/module/$(printf '%s' "$1" | tr - _)" ] && exit 0 ;;
+  esac
+fi
+exec /usr/sbin/modprobe "$@"
+EOF
+  chmod 0755 "${shim}"
+elif [[ "$(sed -n 2p "${shim}" 2>/dev/null)" == "${mark}" ]]; then
+  rm -f "${shim}"
 fi

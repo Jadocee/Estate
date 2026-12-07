@@ -6,7 +6,7 @@ STACK := ../tools/stack.sh .
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
-        ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite monitors \
+        ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
         failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag
 
 help:
@@ -100,6 +100,12 @@ smoke: ## Prove the running deployment works: containers, DNS, certs, bouncer (n
 invite: ## A one-use link that adds someone to the household: make invite [FOR=name] [DAYS=7] [GROUPS=a,b]
 	@sudo ./scripts/invite.sh $(if $(FOR),--for $(FOR)) $(if $(DAYS),--days $(DAYS)) $(if $(GROUPS),--groups $(GROUPS))
 
+authentik-password: ## A new random password for akadmin, shown once, and one in .env that opens nothing
+	@sudo ./scripts/authentik-password.sh
+
+wg-easy-totp: ## TOTP on for wg-easy's admin, its key shown as a QR code, and a new password shown once
+	@sudo ./scripts/wg-easy-totp.sh
+
 monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
 	@sudo ./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)
 
@@ -118,7 +124,7 @@ dozzle-pair: ## Make the pair Dozzle and its agents authenticate with, where .en
 renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .env holds none (SHOW=1 prints its public half, RENEW=1 replaces it)
 	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
 
-nametag: ## Nametag's client and monitor: make its secret where .env holds none, add circle to PERSONAL_PROFILES and reload (OFF=1 takes circle out)
+nametag: ## Nametag's client and monitor: add circle to PERSONAL_PROFILES and reload, which derives its secret (OFF=1 takes circle out)
 	@./scripts/nametag.sh $(if $(filter 1,$(OFF)),--off)
 
 check-tags: ## Report which pinned images have moved on upstream
@@ -192,10 +198,10 @@ schedule: ## Install log rotation, pruning, the nightly backup and its off-box c
 decisions: ## List active CrowdSec bans
 	$(STACK) exec crowdsec cscli decisions list
 
-crowdsec: ## Bring CrowdSec's Central API, console options and allowlist to .env now (HUB=1 moves its hub items too)
+crowdsec: ## Bring CrowdSec's Central API, console and allowlist to .env now (HUB=1 moves its hub items too)
 	@sudo ./scripts/crowdsec-setup.sh $(if $(filter 1,$(HUB)),--hub)
 
-crowdsec-enrol: ## Enrol CrowdSec in a console by a link, without a key [NAME=pi-gateway]
+crowdsec-enrol: ## Enrol CrowdSec in a console now, by CROWDSEC_ENROL_KEY or else a link [NAME=pi-gateway]
 	@sudo ./scripts/crowdsec-setup.sh --enrol $(NAME)
 
 # The engine's whitelist spares a source in the logs CrowdSec reads, never a

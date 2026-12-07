@@ -3,7 +3,7 @@
 The gaps still open on the apps VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-31.
+32.
 
 ### 2. BentoPDF's Office conversions likely fail in Safari
 

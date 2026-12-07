@@ -10,9 +10,17 @@
 #   the button     - "Sign in with Authentik" on Jellyfin's login page
 #   Quick Connect  - how a television or phone app signs in: it shows a code,
 #                    approved from a browser session Authentik opened
+#   the frame      - checked alone, as the gateway decides it: the plugin's page
+#                    after Authentik frames Jellyfin's web client to finish a
+#                    browser's sign-in, which a refused frame stops
 #
 #   sudo ./scripts/jellyfin-sso.sh           install and converge
 #   sudo ./scripts/jellyfin-sso.sh --check   report drift, change nothing
+#   sudo ./scripts/jellyfin-sso.sh --seal    the accounts alone: each the plugin
+#                                            made since gets its random password.
+#                                            media-sso.timer runs it every 15
+#                                            minutes, so nobody runs make sso
+#                                            after a first sign-in
 #
 # With JELLYFIN_SSO_CLIENT_SECRET empty it does nothing and says so: Jellyfin
 # keeps its own logins.
@@ -25,8 +33,9 @@ source "${ROOT}/scripts/lib.sh"
 mode=converge
 case "${1:-}" in
   --check) mode=check ;;
+  --seal) mode=seal ;;
   '') ;;
-  *) echo "usage: $0 [--check]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--check | --seal]" >&2; exit 2 ;;
 esac
 
 # Root even for --check: the plugin lives under CONFIG_ROOT, which is 0750.
@@ -75,9 +84,11 @@ if [[ "$(pm inspect -f '{{.State.Running}}' media-jellyfin 2>/dev/null)" != true
 fi
 
 # --- the plugin files -----------------------------------------------------------
+# Left to the converge in --seal, which changes no file and restarts nothing.
 installed=0
-jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
-  "${SSO_URL}" SSO-Auth.dll "${SSO_ASSEMBLIES}" || installed=$?
+[[ "${mode}" == seal ]] ||
+  jellyfin_plugin "${mode}" "${plugins}" "SSO Authentication" "${SSO_VERSION}" "${SSO_SHA256}" \
+    "${SSO_URL}" SSO-Auth.dll "${SSO_ASSEMBLIES}" || installed=$?
 case "${installed}" in
   0) ;;
   10)
@@ -103,6 +114,7 @@ import json, os, re, secrets, sqlite3, stat, sys, threading, time, urllib.error,
 
 env = os.environ
 check = env["MODE"] == "check"
+seal_only = env["MODE"] == "seal"
 failed = False
 said = False
 
@@ -269,7 +281,9 @@ def converge():
         configs = call("GET", "/sso/OID/Get") or {}
         have = lower(configs.get("authentik"))
         wrong = sorted(k for k, v in want.items() if have.get(k.lower()) != v)
-        if not wrong:
+        if seal_only:
+            pass
+        elif not wrong:
             say("OK", "the authentik provider points at %s for %s" % (env["ENDPOINT"], ", ".join(want["roles"])))
         elif drift("the authentik provider differs from .env in: %s" % ", ".join(wrong)):
             body = dict(want, newPath=have.get("newpath", True), canonicalLinks=have.get("canonicallinks") or {})
@@ -284,7 +298,9 @@ def converge():
         # for the second factor.
         others = ["OpenID " + k for k, c in configs.items() if k != "authentik" and lower(c).get("enabled")]
         others += ["SAML " + k for k, c in (call("GET", "/sso/SAML/Get") or {}).items() if lower(c).get("enabled")]
-        if others:
+        if seal_only:
+            pass
+        elif others:
             failed = True
             say("FAIL", "the SSO plugin also signs in through %s, around Authentik: delete %s on the plugin's page"
                 % (", ".join(sorted(others)), "it" if len(others) == 1 else "them"))
@@ -378,6 +394,8 @@ def converge():
                 else "Jellyfin's database did not list %s when it was read, so run this again"
                 % ("it" if len(set(unsure)) == 1 else "them")))
 
+        if seal_only:
+            return
         brand = call("GET", "/System/Configuration/branding") or {}
         button = ('<form action="%s"><button class="raised block emby-button button-submit">'
                   'Sign in with Authentik</button></form>' % env["START"])
@@ -414,7 +432,7 @@ try:
     converge()
 except urllib.error.HTTPError as exc:
     failed = True
-    hint = {401: ". JELLYFIN_API_KEY is refused: Dashboard -> API Keys",
+    hint = {401: ". JELLYFIN_API_KEY is refused: make jellyfin makes another",
             503: ". Jellyfin is still starting: run this again once make ps shows it healthy"}
     say("FAIL", "Jellyfin answered HTTP %d to %s%s" % (exc.code, exc.url.replace(env["API"], ""), hint.get(exc.code, "")))
 except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -426,6 +444,7 @@ PY
 )" || { printf '%s\n' "${api_out}"; exit 1; }
 printf '%s\n' "${api_out}" | grep -v '^RESULT=' || true
 [[ "${api_out}" == *RESULT=ok* ]] || fail=1
+[[ "${mode}" != seal ]] || exit "${fail}"
 
 # --- Authentik, from where Jellyfin sits --------------------------------------------
 # The browser only carries the redirect. The code is exchanged server to server,
@@ -499,6 +518,41 @@ else
     echo "      still so after $(( (SSO_WAIT + 59) / 60 ))m. make sso tries again"
   fi
   fail=1
+fi
+
+# --- The page after Authentik --------------------------------------------------------
+# The plugin's page frames this Jellyfin's web client at media.${DOMAIN} and
+# waits for it to write the session, so the gateway must let that origin frame
+# itself. Its jellyfin router's chain sends X-Frame-Options: SAMEORIGIN for it,
+# where every other route sends DENY, which would leave every browser's
+# sign-in on that page. Asked from Jellyfin, as discovery was, once Authentik
+# answers.
+if [[ "${result}" == ok ]]; then
+  frame_url="https://media.${DOMAIN}/web/index.html"
+  frame_rc=0
+  frame_out="$(timeout -k 10 30 podman exec media-jellyfin curl -sS -m 10 -o /dev/null -D - -w '%{http_code}' \
+               "${frame_url}" 2>&1)" || frame_rc=$?
+  frame_code="${frame_out##*$'\n'}"
+  frame_xfo="$(grep -i -m1 '^x-frame-options:' <<<"${frame_out}" | cut -d: -f2- | tr -d ' \r' | tr '[:lower:]' '[:upper:]' || true)"
+  frame_csp="$(grep -i -m1 '^content-security-policy:' <<<"${frame_out}" | grep -io "frame-ancestors[^;]*" | tr -d '\r' || true)"
+  frame_why=""
+  if [[ "${frame_xfo}" == *DENY* ]]; then
+    frame_why="X-Frame-Options: DENY"
+  elif [[ "${frame_csp,,}" == *"'none'"* ]]; then
+    frame_why="Content-Security-Policy: ${frame_csp}"
+  fi
+  if [[ ${frame_rc} -ne 0 ]]; then
+    echo "FAIL  Jellyfin could not ask ${frame_url}: $(grep -m1 -E '^curl: ' <<<"${frame_out}" || echo "exit ${frame_rc}")"
+    fail=1
+  elif [[ "${frame_code}" != 200 ]]; then
+    echo "FAIL  the gateway answered HTTP ${frame_code} to ${frame_url}"
+    fail=1
+  elif [[ -n "${frame_why}" ]]; then
+    echo "FAIL  the gateway refuses every frame of ${frame_url} (${frame_why}), so every browser's sign-in stops on the plugin's page after Authentik: its jellyfin router must be on chain-internal-sameorigin, which make reload on the Pi renders"
+    fail=1
+  else
+    echo "OK    the gateway lets the plugin's page frame Jellyfin at media.${DOMAIN}, as a browser's sign-in needs"
+  fi
 fi
 
 exit "${fail}"

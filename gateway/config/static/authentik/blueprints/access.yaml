@@ -2,7 +2,8 @@
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
 # and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
-# VM's Actual, Ghostfolio, Wallos, linkding and Nametag sign in through.
+# VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign in
+# through.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -870,36 +871,81 @@ entries:
       identifiers: {target: !KeyOf app-linkding, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # Monica 4 has no OpenID sign-in: forward auth, bound to personal alone,
-    # then its own password and second factor.
+    # Until 2026-12-04 openGym signed in by passkey alone, behind this
+    # forward-auth provider under the name openGym, which the client below
+    # takes. Authentik keeps a forward-auth provider as a client with more
+    # to it, so a client of the same name would find and change this one:
+    # it goes first, as qui's did. Where it never existed, this does
+    # nothing.
     - model: authentik_providers_proxy.proxyprovider
-      id: provider-people
-      identifiers: {name: Monica}
-      attrs:
-        <<: *forward-auth
-        external_host: !Format [https://people.%s, !Context domain]
-    - model: authentik_core.application
-      id: app-people
-      identifiers: {slug: people}
-      attrs: {name: Monica, group: Personal, provider: !KeyOf provider-people, meta_icon: fa://fa-address-book}
-    - model: authentik_policies.policybinding
-      identifiers: {target: !KeyOf app-people, group: !KeyOf personal}
-      attrs: {order: 0}
-
-    # openGym has no OpenID sign-in: forward auth, bound to personal alone,
-    # then each partner's passkey.
+      identifiers: {name: openGym}
+      state: absent
     - model: authentik_providers_proxy.proxyprovider
       id: provider-gym
-      identifiers: {name: openGym}
+      identifiers: {name: openGym forward auth}
       attrs:
         <<: *forward-auth
         external_host: !Format [https://gym.%s, !Context domain]
     - model: authentik_core.application
       id: app-gym
       identifiers: {slug: gym}
-      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-gym, meta_icon: fa://fa-dumbbell}
+      attrs: {name: openGym forward auth, group: Personal, provider: !KeyOf provider-gym, meta_hide: true}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
+      attrs: {order: 0}
+    # openGym admits whom the claim its OIDC_GROUPS_CLAIM names places in one
+    # of its OIDC_ALLOWED_GROUPS. Upstream's profile scope lists the groups a
+    # user is in directly, and none they inherit (2026.11.0), so this claim
+    # counts membership of personal as a binding does, through inherited
+    # groups too (ak_is_group_member).
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-opengym
+      identifiers: {name: openGym household}
+      attrs:
+        scope_name: opengym
+        description: Whether you are in the household
+        expression: |
+          if ak_is_group_member(request.user, name="personal"):
+              return {"opengym_groups": ["personal"]}
+          return {"opengym_groups": []}
+    # openGym asks for openid, profile, email and opengym with PKCE (S256),
+    # sends its secret by HTTP Basic, and accepts an ID token only from the
+    # issuer its discovery document names, exactly (api/oidc at 1.4.6). It
+    # keys a profile on iss and sub, and makes one at a first sign-in only
+    # for someone the claim above places in personal. The three entries
+    # apply only while .env holds OPENGYM_OIDC_CLIENT_SECRET, which the sso
+    # step of make reload derives from PERSONAL_SSO_SEED, so a gateway from
+    # before it reloads as it did until then.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-opengym
+      identifiers: {name: openGym}
+      conditions:
+        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: opengym
+        client_secret: !Env OPENGYM_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://gym.%s/api/oidc/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+          - !KeyOf scope-opengym
+    - model: authentik_core.application
+      id: app-opengym
+      identifiers: {slug: opengym}
+      conditions:
+        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
+      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-opengym, meta_icon: fa://fa-dumbbell}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-opengym, group: !KeyOf personal}
+      conditions:
+        - !Env [OPENGYM_OIDC_CLIENT_SECRET, ""]
       attrs: {order: 0}
 
     # Inbox Zero signs in through Google, the same consent that grants the
@@ -938,9 +984,9 @@ entries:
     # says (handleOAuthSignIn in lib/auth.ts at 0.69.0): the binding to
     # personal, and an address an administrator has vouched for, decide who
     # has one. The three entries apply only while .env holds
-    # NAMETAG_OIDC_CLIENT_SECRET, which setup.sh generates and make nametag
-    # makes for an .env from before Nametag, so such a gateway reloads as it
-    # did until Nametag is wanted.
+    # NAMETAG_OIDC_CLIENT_SECRET, which the sso step of make reload derives
+    # from PERSONAL_SSO_SEED, so a gateway from before Nametag reloads as it
+    # did until then.
     - model: authentik_providers_oauth2.oauth2provider
       id: provider-nametag
       identifiers: {name: Nametag}
@@ -1016,7 +1062,6 @@ entries:
           - !KeyOf provider-wealth
           - !KeyOf provider-subs
           - !KeyOf provider-links
-          - !KeyOf provider-people
           - !KeyOf provider-gym
           - !KeyOf provider-inbox
           - !KeyOf provider-circle

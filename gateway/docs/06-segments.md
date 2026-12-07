@@ -50,7 +50,7 @@ rendered enumerations name the LAN's addresses:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, and wg-easy's UI on 51821, in the host namespace, unless `TRUSTED_ADMIN_NARROW=1` keys it on `${ADMIN_SUBNET}` (§2.1) |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded from `${LAN_IF}` |
-| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them. Those on `chain-household`, `chain-household-sameorigin`, `chain-personal` and `chain-authenticated` ask for Authentik first. `chain-personal` admits the group `personal` alone |
+| `lan-only` (`middlewares.yaml.tmpl`) | every `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them. Those on `chain-household`, `chain-household-sameorigin`, `chain-personal` and `chain-authenticated` ask for Authentik first. `chain-personal` admits the group `personal` alone |
 | `home-only` (`middlewares.yaml.tmpl`) | every `chain-recovery` route: Traefik's dashboard, AdGuard and wg-easy, which ask for no second factor. No WireGuard peer reaches them, and `recovery-refused` answers the VMs 418 |
 | `admin-only` (`middlewares.yaml.tmpl`) | nothing by itself: every `chain-admin` and `chain-status` route is keyed on `${ADMIN_SUBNET}`, and on `WG_ADMIN_SUBNET`'s peers where set |
 | CrowdSec whitelist and its allowlist `gateway` | no decision against the address. The LAPI allowlist holds the same ranges, refusing one added by hand and dropping one from the community blocklist or a console. `make ban` refuses one first |
@@ -131,8 +131,8 @@ where it can be rendered, validated and reverted:
 > unprivileged appliance and opportunistic scanning, which is the realistic
 > threat.
 
-`chain-internal` cannot simply be narrowed the same way, because Jellyfin is on
-it: see §2.4.
+`chain-internal` cannot simply be narrowed the same way, because Seerr is on it
+and Jellyfin on its variant, for every LAN device: see §2.4.
 
 `trusted_admin` is the set that admits sshd, and wg-easy's UI on 51821, in the
 host namespace. No WireGuard peer is in it. It can be narrowed the same way, to
@@ -267,18 +267,19 @@ Every item here is a consequence of the TV's address leaving `${LAN_SUBNET}`.
 None of them is hypothetical.
 
 1. **Jellyfin returns 403.** `lan-only` is exactly `${LAN_SUBNET}` and
-   `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal`. **Do not fix
-   this by adding the segment to `lan-only`**: that one line hands the TV every
-   `chain-internal`, `chain-household`, `chain-household-sameorigin`,
-   `chain-personal`, `chain-identity`, `chain-identity-admin` and
-   `chain-authenticated` route. The recovery tools are on `home-only`, and
-   §2.1's split keeps Dozzle, Proxmox and the \*arr UIs out of it too. That
-   narrows the blast radius without removing the objection. The correct fix is a
-   separate `ipAllowList` and a separate chain applied to the `jellyfin` router
-   alone. `chain-identity` is the precedent for adding a chain rather than
-   widening a shared one. Note what that drags with it: README's "Ten middleware
-   chains", AGENTS.md §4's table and docs/02-networking.md's chain tables all
-   become wrong together.
+   `${WG_SUBNET}`, and `media.${DOMAIN}` carries `chain-internal-sameorigin`.
+   **Do not fix this by adding the segment to `lan-only`**: that one line hands
+   the TV every `chain-internal`, `chain-internal-sameorigin`,
+   `chain-household`, `chain-household-sameorigin`, `chain-personal`,
+   `chain-identity`, `chain-identity-admin` and `chain-authenticated` route. The
+   recovery tools are on `home-only`, and §2.1's split keeps Dozzle, Proxmox and
+   the \*arr UIs out of it too. That narrows the blast radius without removing
+   the objection. The correct fix is a separate `ipAllowList` on
+   `chain-internal-sameorigin`, which the `jellyfin` router alone is on. Note
+   what that drags with it: `validate.sh`, which holds that chain to
+   `chain-internal`'s composition but for its frame header, README's chain list,
+   AGENTS.md §4's table and docs/02-networking.md's chain tables all change
+   together.
 2. **The TV becomes bannable, and the ban takes its DNS with it.** The new
    subnet is outside `whitelists.yaml.tmpl` and outside `clientTrustedIPs`. A
    TV app hammering a 404 can earn a CrowdSec decision. The host bouncer drops

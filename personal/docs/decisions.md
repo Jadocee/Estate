@@ -137,23 +137,24 @@ hand drifts, refusing the Pi a port published later. Exempting the account's
 sockets from the output chain lets a container reach another app at home
 round Authentik.
 
-### Eight networks, three egress classes (2026-12-02)
+### Seven networks, three egress classes (2026-12-04)
 
-The eight networks are declared once, in `PERSONAL_NETWORKS` in
+The seven networks are declared once, in `PERSONAL_NETWORKS` in
 `scripts/lib.sh`. `personal_direct` reaches the internet. `personal_ingress`
-publishes ports and reaches only its exceptions. The six internal networks
+publishes ports and reaches only its exceptions. The five internal networks
 reach nothing out (AGENTS.md section 2).
 
 **Why.** Each container gets the least that works. Ghostfolio fetches quotes
 and exchange rates. Wallos fetches rates, logos and its newest release's
 number. linkding fetches each bookmark's page. Inbox Zero and its relay
 reach Gmail, Google's sign-in, the model and Pub/Sub. So these five sit on
-`personal_direct`. Actual, Monica, Nametag and openGym's nginx need nothing
-from the internet but sign-in and mail, or nothing at all, so they sit on
+`personal_direct`. Actual, Nametag and openGym's nginx need nothing from the
+internet but sign-in and mail, or nothing at all, so they sit on
 `personal_ingress`, which exists so a container can publish a port. The
 databases, the caches, the household job, openGym's server and Inbox Zero's
 bridge sit on internal networks, one per app, so no app reaches another's
-data.
+data. openGym's server is on `personal_ingress` too, at a fixed address, for
+its sign-in alone.
 
 **What a naive change would break.** One network gives every container the
 egress of the most demanding one, and every database every app.
@@ -201,14 +202,14 @@ from the output chain hands a container started by hand every host in the
 house. Holding the account to less breaks the Authentik clients' sign-in,
 `make household`'s build or every troubleshooting container.
 
-### Fixed addresses below each network's dynamic range, each exception keyed to one (2026-10-09)
+### Fixed addresses below each network's dynamic range, each exception keyed to one (2026-12-04)
 
 Every exception in the namespace's table names a fixed source address. Each
 is set by the service's `ipv4_address`, below its network's dynamic range,
-and declared in `PERSONAL_FIXED`. Actual's `172.29.2.10` and linkding's,
-Wallos's and Ghostfolio's `172.29.1.11` to `.13` reach the Pi's 443.
-Monica's `172.29.2.14` and its scheduler's `.15` reach SMTP submission and
-DNS. Nametag's `172.29.2.16` reaches both.
+and declared in `PERSONAL_FIXED`. Actual's `172.29.2.10`, openGym's server's
+`.17` and linkding's, Wallos's and Ghostfolio's `172.29.1.11` to `.13` reach
+the Pi's 443. Nametag's `172.29.2.16` reaches the Pi's 443, and SMTP
+submission and DNS.
 
 **Why.** An exception must not fall to another container, and `--ip-range`
 keeps Podman's own assignments in the upper half. `validate.sh` ties each
@@ -217,7 +218,7 @@ fixed address to the template, as a whole address, and each address in
 it. The exception to the Pi's 443 must name every Authentik client's address
 and no other. An accept towards the LAN from any network but
 `personal_direct` must name its source, since an exception with none is
-every container's there. Monica's mail, unkeyed, would let all of
+every container's there. Nametag's mail, unkeyed, would let all of
 `personal_ingress` send to any public address on 465 and 587, and `smoke.sh`
 could not see it.
 
@@ -226,22 +227,21 @@ handed to the first container that starts. An exception left behind by a
 service that is gone passes to the next one fixed at its address. A source
 key dropped in an edit hands the exception to the whole network.
 
-### Monica's and Nametag's addresses may ask `DNS_SERVERS` (2026-11-27)
+### Nametag's address may ask `DNS_SERVERS` (2026-12-04)
 
 No network here has a name service. Each container's resolvers are
 `DNS_SERVERS`, from the account's Podman settings, and the namespace's table
-admits a lookup on `personal_ingress` from Monica's two addresses and
-Nametag's alone.
+admits a lookup on `personal_ingress` from Nametag's address alone.
 
 **Why.** A lookup leaves from the container's own address and crosses the
-namespace's table, so the table can tell who asked. Monica's and Nametag's
-mail must find their servers by name. Every other dynamic address on
-`personal_ingress` resolves nothing, which `smoke.sh` checks.
+namespace's table, so the table can tell who asked. Nametag's mail must find
+its server by name. Every other dynamic address on `personal_ingress`
+resolves nothing, which `smoke.sh` checks.
 
 **What a naive change would break.** Dropping the exception breaks every
-mail Monica or Nametag sends by name. A network given a name service,
-aardvark-dns, would ask for every container from one place, where the
-namespace's table cannot tell which asked (the estate's docs/podman.md).
+mail Nametag sends by name. A network given a name service, aardvark-dns,
+would ask for every container from one place, where the namespace's table
+cannot tell which asked (the estate's docs/podman.md).
 
 ### The account's Podman settings are the estate's own file (2026-11-27)
 
@@ -292,12 +292,11 @@ Actual's `header` method stay off, and `validate.sh` holds them so.
 Forward auth stays in front because what each app leaves open to a first
 visitor is then reached only through it: Actual's password bootstrap when
 its first start could not reach Authentik, Ghostfolio's anonymous sign-up
-and token sign-in, Wallos's first registration, Monica's first account,
-openGym's sign-up until it is closed, Inbox Zero's sign-up and Nametag's.
-Behind it, Actual, Ghostfolio, Wallos, linkding and Nametag sign in through
-their own OpenID clients, so each partner is a person of their own in the
-app. Monica, which has no OpenID in 4.x, signs in by its own password and
-second factor, openGym by passkey and Inbox Zero by Google's sign-in.
+and token sign-in, Wallos's first registration until the stack step makes
+it, Inbox Zero's sign-up and Nametag's. Behind it, Actual, Ghostfolio,
+Wallos, linkding, Nametag and openGym sign in through their own OpenID
+clients, so each partner is a person of their own in the app, but for
+Wallos's one shared account. Inbox Zero signs in by Google's sign-in.
 
 The binding to `personal`, given by hand, is the gateway's (its
 docs/decisions.md), so an invitation's account reaches none of it.
@@ -375,12 +374,44 @@ from no one.
 of the variable (`load-config`), so a stale file set beside it silently
 replaces `.env`'s secret.
 
-### Ghostfolio signs in through Authentik, its token sign-in hidden and its sign-up switched off by hand (2026-10-09)
+### Each sign-in secret is derived from `SSO_SEED`, the gateway's `PERSONAL_SSO_SEED` (2026-12-04)
+
+The `env` step derives each empty `<APP>_SSO_CLIENT_SECRET`, Actual's,
+Ghostfolio's, Wallos's, linkding's, Nametag's and openGym's, from `SSO_SEED`
+(`../tools/sso-secret.py`), and asks for the seed on a terminal, without
+echo, while `.env` holds none and a secret is empty. A secret already set is
+kept. `validate.sh` fails a secret that is empty while the seed is too, and
+notes one the seed does not derive.
+
+**Why.** The gateway derives its copy of each client's secret from the same
+seed, as its decisions page says, so the seed is the one value copied to
+this VM, once, however many clients it serves, and a client added later
+needs nothing more copied. Keeping a secret already set lets an install from
+before the seed go on with the ones copied by hand, and `validate.sh` notes
+each the seed would not derive. Every app here signs in through Authentik
+alone, so a secret missing leaves its app with no sign-in, which is why
+`validate.sh` fails it, where the media VM's, whose apps keep logins of
+their own, lets it pass. Without a terminal the step goes on, so an
+unattended reload does not stop there. The seed reaches `.env` through the
+environment, never a command line.
+
+**What a naive change would break.** Deriving over a secret already set
+breaks every sign-in through that client wherever the gateway kept one
+copied by hand. A seed asked for with echo, or passed as an argument, shows
+the key to every client's secret on the screen or in the process list.
+
+### Ghostfolio in CURRENCY, its accounts made through Authentik alone (2026-12-04)
 
 `ENABLE_FEATURE_AUTH_OIDC` is on, with the issuer and all three endpoints
 given, and `OIDC_SCOPE` is `openid` alone. `ENABLE_FEATURE_AUTH_TOKEN` is
-false. User Signup is switched off in Ghostfolio's settings once both
-partners have signed in.
+false. User Signup stays on, and the gateway's `ghostfolio-refused` router
+answers 418 for `/api/v1/auth/anonymous`, the anonymous sign-up
+(`POST /api/v1/user`) and the two routes that issue an account a new
+security token. `scripts/wealth.sh`, run by the stack step and every five
+minutes by `personal-wealth.timer`, turns sign-up back on where it is off,
+adds `CURRENCY` to the currencies Ghostfolio gathers, and gives `CURRENCY`
+to each account whose settings name no base currency, with that account's
+first account of its own while that is still empty.
 
 **Why.** Given the issuer alone, Ghostfolio asks for discovery at start and
 stops when the Pi does not answer (`auth.module`). With the endpoints given
@@ -388,49 +419,79 @@ it comes up healthy either way. `OIDC_ISSUER` is still set, slash and all,
 since passport-openidconnect refuses an ID token whose `iss` differs
 (`lib/strategy.js`). Accounts are keyed on `sub`, never matched by e-mail.
 
-`ENABLE_FEATURE_AUTH_TOKEN=false` only hides the security-token sign-in:
-`POST /api/v1/auth/anonymous` still takes a token, and the gateway refuses
-that path (its `ghostfolio-refused` router). Accounts made by OpenID hold no
-token unless one is made in their settings. The first account becomes
-`ADMIN`, and sign-up stays open until an administrator switches User Signup
-off, which also stops new OpenID accounts. So it is switched off once both
-partners have signed in, and `smoke.sh` fails it open, as it does any
-account holding a security token (docs/02-install.md, section 4). Statistics
-and subscriptions stay off: on, they poll third parties and put the hosted
-service's paywall in front.
+Ghostfolio makes an account at a first OpenID sign-in only while sign-up is
+on (`validateOAuthLogin` in `auth.service.ts`), and the same switch opens
+its anonymous sign-up, which hands out a security token.
+`ENABLE_FEATURE_AUTH_TOKEN=false` only hides the sign-in by that token:
+`POST /api/v1/auth/anonymous` still takes one, and the app has no setting
+that closes it. Refused at the gateway, those routes leave the sign-in
+through Authentik as the one way to an account, so sign-up can stay on and
+no one has to remember to switch it off once both partners have signed in.
+Unset, as on a fresh install, sign-up reads as on, so the script writes it
+only where it is off. Ghostfolio keeps its settings in memory for a minute
+(`PropertyService`), so sign-up turned back on takes effect within one. The
+first account is `ADMIN`, so the partner meant to administer signs in first
+(docs/02-install.md, section 4). `smoke.sh` fails sign-up off, the token
+sign-in shown, and any account holding a token. Statistics and subscriptions
+stay off: on, they poll third parties and put the hosted service's paywall
+in front.
 
-**What a naive change would break.** Turning sign-up back on lets anyone
-past forward auth make an account without Authentik. Generating a security
-token makes a credential that never meets Authentik. The issuer alone stops
-Ghostfolio at any start the Pi misses.
+Ghostfolio makes every account in US dollars, with a first account of its
+own in them (`createUser` in `user.service.ts`). The timer gives each new
+account `CURRENCY` within five minutes of its first sign-in, and moves that
+first account only while it is the user's only one, with no activity and no
+balance, so nothing recorded in dollars is relabelled. A base currency a
+partner has chosen is left alone. Ghostfolio reads its currencies at start,
+so adding one restarts it, once. Each change is a row in its database, made
+in one transaction and only where it differs.
 
-### One Wallos account for the couple, by a constant claim (2026-10-09)
+**What a naive change would break.** Sign-up switched off makes a partner's
+first sign-in through Authentik end with no account. Lifting the gateway's
+refusal lets anyone past forward auth make an account by the anonymous
+sign-up, or sign in by a token round Authentik. Moving an account that holds
+activity relabels dollars as `CURRENCY`. The issuer alone stops Ghostfolio
+at any start the Pi misses.
 
-Wallos sets `OIDC_USER_IDENTIFIER=wallos_account`, `OIDC_SCOPES=openid email
-profile wallos`, `OIDC_AUTO_CREATE_USER=false`,
+### One Wallos account for the couple, by a constant claim (2026-12-04)
+
+Wallos sets `OIDC_USER_IDENTIFIER=wallos_account`,
+`OIDC_SCOPES=openid email profile wallos`, `OIDC_AUTO_CREATE_USER=false`,
 `OIDC_REQUIRE_EMAIL_VERIFIED=true`, `OIDC_DISABLE_PASSWORD_LOGIN=true` and
-`SSRF_ALLOWLIST=auth.${DOMAIN}`.
+`SSRF_ALLOWLIST=auth.${DOMAIN}`. `scripts/wallos.sh`, run by the stack step,
+registers its one account, `household`, in `CURRENCY` with a random password
+kept nowhere, marks that password as managed by the identity provider, and
+keys the account to the claim `wallos_account: household`.
 
-**Why.** The couple keep one list of subscriptions. Wallos finds an account
-by the claim `OIDC_USER_IDENTIFIER` names, and failing that links the first
-sign-in to the account whose e-mail matches, only when `email_verified` is
-true (`includes/oidc/handle_oidc_callback.php`). The gateway's `wallos`
-scope gives every member of `personal` the same `wallos_account: household`.
-So the first partner whose verified address matches the account registered
-at first run links the claim to it, and both partners then land in it. Since
-5.8.2 Wallos refuses a posted password on the server (GHSA-vhv8-cw23-59xm),
-where 5.8.1 only hid the form.
+**Why.** The couple keep one list of subscriptions. The gateway's `wallos`
+scope gives every member of `personal` the same `wallos_account: household`,
+and Wallos finds an account by the claim `OIDC_USER_IDENTIFIER` names
+(`includes/oidc/handle_oidc_callback.php`). Keyed at install, the account
+takes both partners' first sign-ins at once, with no address to match.
+Wallos registers its first account through `registration.php` while it holds
+none, so the stack step registers it there, from inside the container, as a
+browser would, and Wallos's own code makes every row an account needs. The
+password is never used: since 5.8.2 Wallos refuses a posted password on the
+server (GHSA-vhv8-cw23-59xm), where 5.8.1 only hid the form. Marked as
+Wallos marks an account its own sign-in makes (`local_password_set`), the
+profile page says so, where it would otherwise ask for the current password,
+which nobody holds. An account that exists is left as it is, but for the
+key, which goes to the first account alone and only while no account holds
+it. The script ends with an error while none or more than one holds it, and
+names any account no sign-in reaches.
 
 The endpoints are explicit, so Wallos does not fetch discovery at every load
 of its sign-in page. Its guard against server-side requests to private
 addresses lets `auth.${DOMAIN}`, which is the Pi, alone through. The admin
 page's Disable Login signs everyone in as account 1, so `smoke.sh` fails it
-on.
+on, and fails any count but one account, keyed.
 
 **What a naive change would break.** Auto-creation gives anyone Authentik
-admits an account of their own. `email_verified` off links the shared
-account to an address no one vouched for. A release before 5.8.2 takes a
-posted password. Keying on `sub` splits the couple into two accounts.
+admits an account of their own. Keying on `sub` splits the couple into two
+accounts. `email_verified` off lets a sign-in the claim does not find link
+to an account by an address no one vouched for, as Wallos falls back to the
+address. A release before 5.8.2 takes a posted password. Leaving the
+registration to the first visit hands the shared account to whoever reaches
+Wallos first.
 
 ### No linkding account has a usable password (2026-10-09)
 
@@ -531,132 +592,36 @@ both the server and the couple's browsers to jsDelivr at each search.
 `validate.sh` holds the tag to the Dockerfile's, `pull_policy` to never, the
 context to `tools/wallos` and the Dockerfile to no `ADD`.
 
-### Monica, unmaintained, with an exit plan (2026-10-09)
+### Wallos's health path is its image's own, `/health.php` (2026-10-09)
 
-Monica 4.x runs under the profile `people`, which `.env.example` ships on,
-with its known holes closed here. `check-tags.sh` holds it at 4.
+Wallos's healthcheck asks `/health.php`, the path its own image's
+`HEALTHCHECK` asks.
 
-**Why.** The couple asked for a relationships app: birthdays and reminders,
-gifts, debts, "stay in touch", one account two people share. Monica 4.1.2
-does all of it, and its couple model was run: an invitation joins the second
-partner to the first's account. It is also abandoned. 4.x's last commit is
-2024-05-04, and the 5.0 rewrite never left beta, whose social login creates
-users with sign-up off. On 2026-08-05 its maintainers announced a rebuild
-from scratch, due before the end of 2026, and refused changes meanwhile. The
-awesome-selfhosted list dropped it on 2026-08-30. It runs Laravel 9.52.16
-(out of security support) and PHP 8.2 (out of it on 2026-12-31).
+**Why.** The gateway's health check and monitor ask what each service's own
+healthcheck asks, so the stack names the image's own path, which its
+maintainers keep answering. The container port, 80, is written in the
+healthcheck URL, so the gateway's parity reads the path.
 
-It is taken because it sits behind forward auth bound to the couple, with
-its holes closed. `APP_FORCE_URL=true` stops CVE-2026-26747's poisoned reset
-links, and `register_argc_argv = Off` in `zz-hardening.ini` closes
-CVE-2024-52301. Its uploads hold no PHP and no `.htaccess`.
-`CHECK_VERSION=false` stops its daily ping of the instance's contact count,
-and sign-up closes after the first account. The exit: its data leaves as
-vCard and as an SQL export of the account, and Bonds and Meerkat CRM each
-import from a Monica instance's API.
+**What a naive change would break.** A path of the stack's own choosing
+would prove only what that path does, and the gateway's check and monitor
+would follow it.
 
-Re-evaluate when the rebuild ships, and no later than PHP 8.2's end. Whether
-Monica stays is the operator's decision, which README.md and
-docs/02-install.md put to them. Hub's `5.0-apache` is the abandoned beta, so
-`check-tags.sh` holds Monica at 4. Its tag's digest moves when upstream
-rebuilds the image, and each new digest is read for what changed before it
-is taken.
-
-**What a naive change would break.** Moving to `5.0` installs the beta with
-the sign-up bypass. `APP_FORCE_URL` off lets a request's Host write the
-reset link. Dropping `zz-hardening.ini` reopens CVE-2024-52301, the image
-loading no php.ini of its own.
-
-### Monica runs as its image's www-data, read-only, with `php artisan schedule:work` (2026-10-09)
-
-Monica runs as 33:33, its image's www-data, on a read-only root with four
-tmpfs mounts, and `CONFIG_ROOT/monica/app/public` is bound read-only where
-the image's `storage:link` symlink would point. Its scheduler runs `php
-artisan schedule:work`.
-
-**Why.** Its entrypoint chowns `storage` to www-data under `set -e`, which
-fails as any other account, so `PUID` cannot be used. As 33 it needs no
-capability, and Apache binds 80 because the estate's Podman settings open
-every port to an unprivileged process in a container
-(`ip_unprivileged_port_start`, the estate's docs/podman.md). Upstream's
-`cron.sh` runs busybox crond, which as 33 cannot set its groups and never
-runs a job, so no reminder would go. The scheduler skips the entrypoint, so
-it starts only once the web container is healthy, and its healthcheck reads
-that the hourly `send:reminders` ran within 65 minutes.
-
-**What a naive change would break.** Giving Monica `PUID` stops it at its
-first start. crond as 33 sends no reminder and reports nothing.
-
-### Monica's mail on 465 by default, with 587 noted (2026-10-09)
-
-`.env.example` ships Monica's mail on 465 with `ssl`, and its mailer as
-`log`, so nothing is sent until the operator sets one (docs/02-install.md,
-section 4). `validate.sh` notes 587.
-
-**Why.** Monica's mailer, Laravel 9.52's over Symfony Mailer, encrypts by
-the port whatever `MONICA_MAIL_ENCRYPTION` says. On 465 it speaks TLS from
-the first byte and verifies the server's certificate. On 587 it uses
-STARTTLS only where the server offers it, and sends AUTH after it either
-way, with no setting to require it (`EsmtpTransport`). A server offering
-AUTH and no STARTTLS on 587 received the mail account's user name and
-password, and the mail, in clear. So whoever can strip STARTTLS on the path
-holds the household's sending account. 587 stays allowed for a provider with
-no 465.
-
-**What a naive change would break.** Shipping 587 first sends the mail
-account's password in clear wherever STARTTLS is missing or stripped, and
-with it the household's address to send as.
-
-### Monica checks no new password against Have I Been Pwned (2026-11-20)
-
-`APP_PASSWORD_RULES` is Monica's default without `uncompromised`, and
-`validate.sh` holds the value.
-
-**Why.** Laravel's `uncompromised` rule sends the first five characters of a
-new password's SHA-1 to `api.pwnedpasswords.com`, and passes the password
-when no answer comes, reporting the failure as an error
-(`NotPwnedVerifier`). Monica applies it to a registration, an invitation's
-acceptance, a reset and a change of password (`PasswordRules::defaults`).
-Its two addresses reach DNS and SMTP submission alone, so here the rule
-checked nothing and held each of those up by Laravel's connect timeout: the
-first registration took 10.9 seconds, with an error and its trace in the
-log, and 0.9 seconds without the rule. Its other rules, mixed case, letters,
-numbers and symbols over at least 8 characters, are the image's defaults,
-kept.
-
-**What a naive change would break.** Restoring the default brings back the
-wait and the error with no check behind them. Admitting the lookup needs
-HTTPS out to a name behind Cloudflare, which an address-keyed firewall
-cannot hold to that one host, and sends a prefix of each password's hash out
-of the house.
-
-### Monica's health path is `/login`, and Wallos's `/health.php` (2026-10-09)
-
-Monica's healthcheck asks `/login`, and Wallos's asks `/health.php`.
-
-**Why.** Monica has no health endpoint, and its `/` redirects to
-registration at `APP_URL` until its first account exists. A Traefik health
-check that followed such a redirect took the server out of its route, which
-would leave the couple no way to make that account. `/login` is a plain form
-before and after. `/health.php` is Wallos's own image's healthcheck. The
-container port, 80 for both, is written in each healthcheck URL, so the
-gateway's parity reads the path.
-
-**What a naive change would break.** `/` as Monica's health path makes its
-first account unreachable through the gateway.
-
-### openGym, its server reaching nothing outside (2026-10-30)
+### openGym, its server reaching Authentik alone (2026-12-04)
 
 openGym (`gym`), the couple's workout and body-weight tracker at
 `gym.${DOMAIN}`, runs as its two images from GHCR, pinned by tag and digest.
 nginx publishes 8383 from `personal_ingress` and passes `/api/` to its
-server on `personal_gym`. The server publishes nothing, keeps every profile
-as JSON files in `CONFIG_ROOT/opengym` and is on `personal_gym` alone, so it
-reaches nothing outside the VM. Both run as `PUID:PGID` on read-only roots.
+server on `personal_gym`. The server publishes nothing and keeps every
+profile as JSON files in `CONFIG_ROOT/opengym`. It sits on `personal_gym`
+and, from a fixed address (`172.29.2.17`), on `personal_ingress`, where the
+firewall lets it reach the Pi's 443 alone, for its sign-in. Both run as
+`PUID:PGID` on read-only roots.
 
 **Why.** Passkeys need the server and the app on one origin, which the web
-container's nginx makes (`web/nginx.conf.template`). The server needs
-nothing outside but Web Push, which would carry the rest timer's end and the
+container's nginx makes (`web/nginx.conf.template`). The server's sign-in
+reads Authentik's discovery and exchanges each code there, with
+`auth.${DOMAIN}` pinned to the Pi, so it needs the Pi's 443 and nothing
+else. It would also send Web Push, carrying the rest timer's end and the
 workout-day reminder to each browser's push service. The workouts were kept
 off the internet instead: each push fails where it is made and is logged,
 and only a 404, 410 or 403 from a push service drops a subscription, so none
@@ -671,47 +636,53 @@ a tmpfs.
 
 **What a naive change would break.** On `personal_direct`, the reminders and
 the rest timer's alert would arrive, and a taken-over server could send both
-profiles' workouts anywhere public. Beside another app, or publishing its
-port, the server answers more than its nginx, which overwrites the address
-its throttle and activity log read.
+profiles' workouts anywhere public. Without the fixed address its sign-in
+fails at the firewall, and nobody can sign in. Beside another app, or
+publishing its port, the server answers more than its nginx, which
+overwrites the address its throttle and activity log read.
 
-### openGym's sign-up is closed once both profiles exist (2026-10-27)
+### openGym signs in through Authentik alone, by passkey only to an administrator's profile (2026-12-04)
 
-`INVITE_ONLY` comes from `OPENGYM_INVITE_ONLY`, shipped 0 and set to 1 by
-hand, and `make smoke` fails while it is 0. `FIRST_USER_ADMIN` is never set,
+openGym signs in by the gateway's OpenID client `opengym`, with
+`OIDC_ONLY=1`, `INVITE_ONLY=1`, `OIDC_ALLOWED_GROUPS=personal` read from the
+claim `opengym_groups`, and `OIDC_EMAIL_LINKING=0`. Its passkeys stay bound
+to `gym.${DOMAIN}` (`RP_ID` and `ORIGIN`). It has no password sign-in
+(`PASSWORD_LOGIN` never set), no guest mode (`ALLOW_GUEST=0`) and its AI
+Coach off for good (`COACH_DISABLED=1`). `FIRST_USER_ADMIN` is never set,
 and `ADMIN_UIDS` comes from `OPENGYM_ADMIN_UIDS`, empty by default.
+`validate.sh` pins each, and fails `PASSWORD_LOGIN` or `FIRST_USER_ADMIN`
+set.
 
-**Why.** openGym has no OpenID sign-in, and with `INVITE_ONLY` on even the
-first profile needs an invite code, which only an admin makes
-(`api/server.js`, `POST /api/register/*`), so it cannot ship on. While it is
-off, whoever reaches the route may make a profile: behind forward auth bound
-to `personal`, that is the couple and anything on the Pi. With
-`FIRST_USER_ADMIN` off, the first profile is no admin, so a profile made by
-anyone else sees only itself. An admin sees every profile's workouts, makes
-invite codes and disables accounts, so the couple name one only when they
-need it (docs/05-operations.md).
+**Why.** Each partner's profile is made at their first sign-in through
+Authentik, with its second factor, so nothing waits for whoever reaches the
+route first. Until 2026-12-04 openGym signed in by passkey alone, and its
+sign-up stayed open until a value was set by hand once both profiles
+existed. `OIDC_ONLY` refuses every passkey or password sign-up, and a
+passkey or password sign-in to any profile but an administrator's, so an
+outage at Authentik never locks out the profile that can mend things
+(`oidcOnlyRefused` in `api/server.js`). With `INVITE_ONLY` on, any other
+sign-up needs a code only an administrator makes, while a sign-in through
+Authentik makes a profile for anyone the claim places in `personal`.
+Upstream's `groups` claim lists only the groups a user is in directly, so
+the gateway's scope `opengym` sends `opengym_groups`, counting `personal` as
+a binding does, inherited groups too. Linking by address stays off, since a
+profile made by passkey before chose its address unverified.
 
-**What a naive change would break.** Shipping it on deadlocks the first
-profile. `FIRST_USER_ADMIN` hands the other partner's workouts to whoever
-registered first. Leaving sign-up open lets a profile be made by anything
-that reaches the route.
+With `FIRST_USER_ADMIN` off and `ADMIN_UIDS` empty, no profile is an
+administrator. An administrator sees each profile's counts, storage and
+roles, makes invite codes, disables accounts and signs in by passkey, so the
+couple name one only when they need it (docs/05-operations.md). A password
+would add a way in whose throttle counts every client as the Pi. A guest's
+workouts stay in one browser, out of the backup's reach. The Coach would
+send workouts to a model's provider, and the switch outranks the admin
+dashboard's (`api/coach/config.js`).
 
-### openGym signs in by passkey alone, bound to `gym.${DOMAIN}` (2026-10-27)
-
-openGym's passkeys are bound to `gym.${DOMAIN}` (`RP_ID` and `ORIGIN`). It
-has no password sign-in (`PASSWORD_LOGIN` never set), no guest mode
-(`ALLOW_GUEST=0`) and its AI Coach off for good (`COACH_DISABLED=1`).
-
-**Why.** A passkey is bound to its relying party's name and made only over
-HTTPS, which the gateway's route gives. A password would add a second way
-in, its throttle counting every client as the Pi. A guest's workouts stay in
-one browser, out of the backup's reach. The Coach would send workouts to a
-model's provider, and the switch outranks the admin dashboard's
-(`api/coach/config.js`). `validate.sh` pins each, and fails `PASSWORD_LOGIN`
-or `FIRST_USER_ADMIN` set.
-
-**What a naive change would break.** A wrong `RP_ID` or `ORIGIN` fails every
-passkey ceremony. Any of the others reopens what it closes.
+**What a naive change would break.** `OIDC_ONLY` off reopens a passkey
+sign-up to anything past forward auth. `OIDC_ALLOWED_GROUPS` emptied with
+`INVITE_ONLY` off lets every Authentik account make a profile. Linking by
+address hands a profile to whoever signs in with the address a passkey
+sign-up chose. A wrong `RP_ID` or `ORIGIN` fails an administrator's passkey.
+`FIRST_USER_ADMIN` makes whoever signed in first an administrator.
 
 ### openGym's tokens, MCP, trainers and admin data view off (2026-11-16)
 
@@ -720,7 +691,7 @@ passkey ceremony. Any of the others reopens what it closes.
 webhooks are off (`api/integrations/index.js`).
 
 **Why.** Scoped API tokens are on unless turned off: each is a bearer key to
-a member's workouts that outlives the session and the passkey that made it,
+a member's workouts that outlives the session that made it and Authentik's,
 and nothing here needs one. `MCP` would serve OAuth sign-in and discovery
 for an AI assistant's connector, and `TRAINERS` would let trainer and gym
 accounts read and change what a member shares. `ADMIN_DATA_VIEW` would show
@@ -731,8 +702,8 @@ client without an Authentik session, so it cannot work here and opens
 nothing.
 
 **What a naive change would break.** Tokens left on hand out keys that
-survive a lost passkey. An admin data view on shows one partner the other's
-body weight.
+survive the end of every session. An admin data view on shows one partner
+the other's body weight.
 
 ### Ten apps considered and left out (2026-10-09)
 
@@ -751,8 +722,8 @@ documentation and not run.
   Mealie's seeded administrator also keeps a password sign-in that
   `ALLOW_PASSWORD_LOGIN=false` does not close.
 - **Radicale.** DAV clients cannot pass forward auth, so it needs a route
-  without Authentik, and it has no OpenID. Monica already serves its
-  contacts over CardDAV and CalDAV, behind forward auth.
+  without Authentik, and it has no OpenID. Nametag keeps the couple's
+  contacts behind forward auth.
 - **Spliit.** It has no accounts at all, so forward auth would be its only
   gate, and every shared purchase would be entered twice, beside Actual. It
   remains the ledger's alternative for a partner who will not use Actual
@@ -761,10 +732,9 @@ documentation and not run.
   its server, its machine learning and its Postgres with vector search. A
   photo library wants the HDD this VM has none of, and its phone app, which
   does the uploading, is an API client forward auth refuses.
-- **A notes app.** None was asked for, and Monica keeps the couple's journal
-  and notes on each person. Joplin's and Trilium's apps sync through APIs
-  forward auth refuses. Memos, used in a browser, would fit behind it if one
-  is wanted.
+- **A notes app.** None was asked for. Joplin's and Trilium's apps sync
+  through APIs forward auth refuses. Memos, used in a browser, would fit
+  behind it if one is wanted.
 - **Firefly III.** It is a second ledger beside Actual, every transaction
   entered in both, and it signs in by its own password or by a `REMOTE_USER`
   header it takes on trust, which this stack never accepts.
@@ -1156,8 +1126,8 @@ addresses `INBOX_ZERO_ALLOWED_EMAILS` lists.
 the rest of what is theirs alone, not with the household's apps. Google's
 sign-in is also the consent that grants the mailbox, so an OpenID client in
 Authentik would be a second sign-in that grants nothing. Forward auth is
-Authentik's part, as for Monica and openGym. It is optional, as it needs a
-Google project and a model's key of the household's own.
+Authentik's whole part. It is optional, as it needs a Google project and a
+model's key of the household's own.
 
 **What a naive change would break.** A profile on by default would fail
 `make validate` on every install without a Google project. An Authentik
@@ -1179,7 +1149,7 @@ a secret without echo, takes the Pub/Sub file `make inbox-google` writes,
 judges each value before `.env` holds it and writes it through the
 environment, never an argument. It adds the profile and reloads only once
 nothing lacks, and with no terminal it refuses and names what lacks. The
-gateway keeps the route and its Authentik application, as for Monica and
+gateway keeps the route and its Authentik application, as for Nametag and
 openGym, and watches it only while `PERSONAL_PROFILES` names `inbox`.
 
 **What a naive change would break.** Generating its secrets at every install
@@ -1346,20 +1316,17 @@ database alone.
 
 **Why.** It keeps the people in each partner's life, how they know one
 another, their groups, the dates worth remembering and a reminder before
-each, as Monica does, maintained where Monica is not. Whether it replaces
-Monica is the couple's to decide, and Monica stays on meanwhile. Redis is
-optional for a self-hosted install, holding its sign-in throttle's counters
-for more than one instance (`lib/redis.ts`), so none is run, and one
-instance keeps them in memory. Traefik on the Pi is its one proxy and
-replaces `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that header
-makes its sign-in throttle count each client, not the Pi
+each. Redis is optional for a self-hosted install, holding its sign-in
+throttle's counters for more than one instance (`lib/redis.ts`), so none is
+run, and one instance keeps them in memory. Traefik on the Pi is its one
+proxy and replaces `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT=1` with that
+header makes its sign-in throttle count each client, not the Pi
 (`lib/net/client-ip.ts`). Each account keeps its own people, so neither
 partner sees the other's.
 
 **What a naive change would break.** On `personal_direct`, a taken-over
 server would have the internet with both partners' people. Without the fixed
-address its sign-in and its mail fail at the firewall. Taking `people` out
-for it before the couple have moved what Monica holds loses that.
+address its sign-in and its mail fail at the firewall.
 
 ### Nametag signs in through Authentik alone (2026-12-02)
 
@@ -1413,16 +1380,15 @@ end.
 
 ### Nametag's mail optional, with STARTTLS required on 587 (2026-12-02)
 
-As with Monica, Nametag reaches DNS and SMTP submission on 465 and 587 from
-its fixed address alone, and `make validate` refuses another port or a
-private host. `SMTP_REQUIRE_TLS=true` makes its mailer refuse a server on
-587 that offers no STARTTLS (`lib/email.ts`). While `NAMETAG_MAIL_HOST` is
-empty nothing is sent, and each reminder waits for the first daily run after
-it is set.
+Nametag reaches DNS and SMTP submission on 465 and 587 from its fixed
+address alone, and `make validate` refuses another port or a private host.
+`SMTP_REQUIRE_TLS=true` makes its mailer refuse a server on 587 that offers
+no STARTTLS (`lib/email.ts`). While `NAMETAG_MAIL_HOST` is empty nothing is
+sent, and each reminder waits for the first daily run after it is set.
 
-**Why.** Monica's mailer cannot require STARTTLS, but Nametag's can, so the
-mail password never goes in clear. `EMAIL_DOMAIN` only marks mail as set up:
-every mail is from `NAMETAG_MAIL_FROM_ADDRESS`.
+**Why.** With STARTTLS required, the mail password never goes in clear on
+587, so a provider without 465 is as safe as one with it. `EMAIL_DOMAIN`
+only marks mail as set up: every mail is from `NAMETAG_MAIL_FROM_ADDRESS`.
 
 **What a naive change would break.** Turning `SMTP_REQUIRE_TLS` off on 587
 sends the mail password in clear to a server whose STARTTLS offer is
@@ -1451,28 +1417,26 @@ internet with the couple's people.
 ### Each service's account, declared (2026-10-09)
 
 Every service runs as `PUID:PGID`, with no capability and a read-only root,
-but four. Monica and its scheduler run as 33:33 from the start. Wallos runs
-as root at start, renumbering www-data to `PUID:PGID`, with six
-capabilities: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID. linkding
-runs as root at start, its servers as 33, with five: CHOWN, DAC_OVERRIDE,
-KILL, SETGID and SETUID. `validate.sh` holds each `user:` and `cap_add` to
-these.
+but two. Wallos runs as root at start, renumbering www-data to `PUID:PGID`,
+with six capabilities: CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID.
+linkding runs as root at start, its servers as 33, with five: CHOWN,
+DAC_OVERRIDE, KILL, SETGID and SETUID. `validate.sh` holds each `user:` and
+`cap_add` to these.
 
 **Why.** Every image that allows it runs as the stack's account, and the
 rest are named. Actual's image never switches account and writes only
-`/data`. Ghostfolio's runs as `node` and writes only `/tmp`. Postgres and
-MariaDB take `user:`, with their socket directories on tmpfs. Wallos's
-`startup.sh` must run as root: it renumbers www-data to `PUID` and `PGID`,
-chowns the web root and starts nginx, php-fpm and cron. So its files are
-`PUID`'s, and those six capabilities are what that needs. linkding's
-bootstrap chowns its data to www-data at every start and reads no `PUID`
-(`bootstrap.sh`), so its tree is 33's. The section on Monica's account above
-says why 33. Each running container's `/proc` showed these accounts and no
-other effective capability (docs/records.md).
+`/data`. Ghostfolio's runs as `node` and writes only `/tmp`. Postgres takes
+`user:`, with its socket directory on tmpfs. Wallos's `startup.sh` must run
+as root: it renumbers www-data to `PUID` and `PGID`, chowns the web root and
+starts nginx, php-fpm and cron. So its files are `PUID`'s, and those six
+capabilities are what that needs. linkding's bootstrap chowns its data to
+www-data at every start and reads no `PUID` (`bootstrap.sh`), so its tree is
+33's. Each running container's `/proc` showed these accounts and no other
+effective capability (docs/records.md).
 
-**What a naive change would break.** A `PUID` given to Monica or linkding
-locks the container out of its own state. Another capability is reach a
-compromised container has past itself.
+**What a naive change would break.** A `PUID` given to linkding locks it out
+of its own state. Another capability is reach a compromised container has
+past itself.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 
@@ -1486,13 +1450,13 @@ in one container could take every process the VM can start. The services sit
 far below it at rest (docs/records.md), and the most seen in the estate was
 FlareSolverr's 128 while it loaded a page. `personal-health.timer` names any
 container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit. No service's
-memory peak is measured on the VM, and a limit under it would kill MariaDB
-or Postgres mid-write.
+memory peak is measured on the VM, and a limit under it would kill Postgres
+mid-write.
 
 **What a naive change would break.** Removing a limit hands one container
 the VM's whole process table. Lowering one under a service's peak fails its
-forks and threads: Apache refuses requests, Postgres connections. Raise one
-only with its peak measured on the VM, recorded in docs/records.md.
+forks and threads, and Postgres refuses connections. Raise one only with its
+peak measured on the VM, recorded in docs/records.md.
 
 ### Secrets generated once, never over a database bound to them (2026-10-09)
 
@@ -1501,30 +1465,16 @@ a secret bound to a database over a directory that holds one, naming where
 the old value is: every archive's `env.age`.
 
 **Why.** `GHOSTFOLIO_DB_PASSWORD` and `GHOSTFOLIO_ACCESS_TOKEN_SALT` are
-bound to `CONFIG_ROOT/ghostfolio-db`, and `MONICA_APP_KEY`,
-`MONICA_DB_PASSWORD` and `MONICA_DB_ROOT_PASSWORD` to
-`CONFIG_ROOT/monica-db`: each database took the value when it was made, or
-encrypted second factors with it, and a new one would not open it. The step
-asks as root whether each directory holds anything. Ghostfolio's database
-password is hex, as it sits unescaped in `DATABASE_URL`. Monica's are
-required even with `people` off, as `tools/quadlet.py` reads every stack
-file.
+bound to `CONFIG_ROOT/ghostfolio-db`, Inbox Zero's database password and the
+key and salt it encrypts each mailbox's Google tokens with to
+`CONFIG_ROOT/inbox-zero-db`, and `NAMETAG_DB_PASSWORD` to
+`CONFIG_ROOT/nametag-db`. Each database took the value when it was made, or
+encrypted with it, and a new one would not open it. The step asks as root
+whether each directory holds anything. Each database password is hex, as it
+sits unescaped in a `DATABASE_URL`.
 
 **What a naive change would break.** Generating over a database leaves it
-unopenable, and Monica's second factors unreadable.
-
-### MariaDB's root password is generated (2026-10-09)
-
-`MONICA_DB_ROOT_PASSWORD` is generated by `setup.sh`, read only at the
-database's first start, with root bound to `localhost`. Monica never signs
-in as root.
-
-**Why.** `MARIADB_RANDOM_ROOT_PASSWORD` prints `GENERATED ROOT PASSWORD:...`
-to the container's log, where anything that reads that log, the journal now,
-finds it.
-
-**What a naive change would break.** A random root password in the log is
-one more secret in a weaker place than `.env`.
+unopenable, or leaves each mailbox to be linked to Google again.
 
 ### Valkey's password through the environment, not its command line (2026-10-09)
 
@@ -1548,52 +1498,32 @@ publishes it to every local account.
 long and no pre-release.
 
 **Why.** An alias can name a release candidate: `9.2-alpine` was once
-`9.2.0-rc1-alpine`, digest for digest, before 9.2 had a release. The same
-rule passes over Monica's `5.0-apache`, which is `5.0.0-beta.5-apache` by
-digest, so its hold at 4 stands for the first release in 5.
+`9.2.0-rc1-alpine`, digest for digest, before 9.2 had a release.
 
 **What a naive change would break.** Pinning the alias puts a release
 candidate under a tag that moves. A hold in `HELD` in its place would hide
 the release when it ships.
 
-### MariaDB held to its long-term line (2026-10-10)
+### Each Postgres dump is read to its end by the stack's own Postgres, with no network (2026-12-04)
 
-`check-tags.sh` holds MariaDB at 12.3, the long-term line, and the stack
-takes each of its releases and each rebuild of its tag's image.
+`pg_dump -Fc` runs inside each database's container, as the database's own
+user. The drill reads each dump with `pg_restore --file=/dev/null` in a
+throwaway container of the stack's pinned Postgres image, with no network,
+the dump on its standard input.
 
-**Why.** 13 is a rolling release. A release in the line brings fixes to
-InnoDB's recovery and to corruption, and a rebuild under the same tag brings
-the base image's security updates, so each is taken once its data directory
-has run under it (docs/records.md).
+**Why.** `pg_dump` reads every table in one transaction, as the database had
+them at its start, and blocks none of the app's reads or writes. Writing the
+script it would run, `pg_restore` reads every block of the dump without a
+server, where `--list` reads only the table of contents, which a dump cut
+short still has. The scratch directory is root's alone, which the account's
+Podman cannot mount, so the dump goes in on standard input. The drill takes
+the image from the stacks' `image:` lines and fails unless it is pinned
+exactly once, so a dump is read by the server that wrote it or a later one,
+never an older one that cannot.
 
-**What a naive change would break.** Left behind in the line, its known
-faults stay open. A drill image written into `restore.sh` by hand would fall
-behind the stack.
-
-### MariaDB's dump is read inside its container, and the drill loads it into a throwaway server (2026-10-09)
-
-`mariadb-dump --single-transaction --routines --events --triggers` runs
-inside the database's container with its password from `MYSQL_PWD`. The dump
-must end with `-- Dump completed`. The drill loads each dump into a
-throwaway server of the stack's pin, made for the purpose (no network,
-read-only, as 999, every capability dropped).
-
-**Why.** A dump in one transaction reads every table as InnoDB had them at
-its start and locks nothing against Monica. The password comes from the
-container's own environment into `MYSQL_PWD`, never onto a command line any
-local account can read. A dump cut short at a statement's end loads cleanly,
-hence the required last line. SQL is read to its end only by a server, so
-the drill fails a table the dump makes that did not come back, or one it
-fills that came back empty. A dump keeps the mode its writer's umask gave
-it, root's alone from a `sudo make backup` under 027 or 077, so the drill
-makes it readable first, inside its scratch directory, which is root's
-alone. The drill takes the Postgres and MariaDB images from the stacks'
-`image:` lines and fails unless each is pinned exactly once, so it cannot
-fall apart from the stack.
-
-**What a naive change would break.** A dump with `-p` on its command line
-shows the password in the host's process list. A drill pinned apart from the
-stack fails every week from the day the stack moves a major.
+**What a naive change would break.** A drill pinned apart from the stack
+fails every week from the day the stack moves a major. `--list` in its place
+passes a dump cut short.
 
 ### A restore puts every file's owner and mode back as recorded, never `chown -R` (2026-10-09)
 
@@ -1602,12 +1532,12 @@ each SQLite snapshot's owner and mode, which the restore places by
 descriptor, never through a link, refusing anything already there.
 `host-prep.sh` then puts each declared tree's top back.
 
-**Why.** Three accounts write `CONFIG_ROOT`: `PUID`, and 33 for linkding and
-Monica. A blanket chown to `PUID`, as the media VM's restore does, locks
-both out of their own state.
+**Why.** Two accounts write `CONFIG_ROOT`: `PUID`, and 33 for linkding. A
+blanket chown to `PUID`, as the media VM's restore does, locks linkding out
+of its own state.
 
-**What a naive change would break.** Monica cannot write its storage, and
-linkding's uWSGI cannot read its database, after any restore.
+**What a naive change would break.** linkding's uWSGI cannot read its
+database after any restore.
 
 ### A restore keeps the owners it recorded, on a host whose `PUID` differs too (2026-11-30)
 
@@ -1615,9 +1545,9 @@ The archive records each file's owner and a restore puts it back, saying so
 where `PUID` differs.
 
 **Why.** Renumbering would guess which recorded owner was `PUID` and which
-an image's own account, Monica's `www-data` among them, and a wrong guess
-hands one service's files to another. `PUID` is fixed at install, so a
-rebuilt VM takes the same.
+an image's own account, linkding's 33 among them, and a wrong guess hands
+one service's files to another. `PUID` is fixed at install, so a rebuilt VM
+takes the same.
 
 **What a naive change would break.** Renumbering at restore gives a file to
 the wrong account wherever an image runs as its own.
@@ -1637,11 +1567,11 @@ docs/08-proxmox.md, section 12).
 **Why.** The VM has no second disk. Archives on its own disk undo a mistake
 made in an app and give the drill something to prove, and they die with that
 disk, which the copy off the VM survives. Each archive holds the household's
-finances, and `.env` holds the single sign-on secrets and the keys that open
-Monica's and Ghostfolio's data. A dump is the VM's disk unencrypted, the
-finances and `.env` in the clear, so it stays where the VM's disk already
-is, within the host's reach alone, and with a NAS the rebuild is the
-recovery (docs/01-proxmox.md, sections 3 and 4).
+finances, and `.env` holds the sign-on seed and secrets and the keys that
+open Ghostfolio's and Inbox Zero's data. A dump is the VM's disk
+unencrypted, the finances and `.env` in the clear, so it stays where the
+VM's disk already is, within the host's reach alone, and with a NAS the
+rebuild is the recovery (docs/01-proxmox.md, sections 3 and 4).
 
 **What a naive change would break.** An optional recipient leaves the
 finances and the sign-in secrets in the clear in every archive. A silent
@@ -1782,18 +1712,16 @@ second time, the night the clocks go forward has no backup.
 
 ### `check-tags.sh` holds within a release line (2026-10-09)
 
-`check-tags.sh` holds Postgres at 18, MariaDB at 12.3, Node at 26 and Monica
-at 4, and checks the household lockstep.
+`check-tags.sh` holds Postgres at 18 and Node at 26, and checks the
+household lockstep.
 
 **Why.** A hold keeps a pin within its line rather than at its tag, so a
 patch within the line is still reported. Postgres's major is a `pg_upgrade`
-once there is data. MariaDB 12.3 is the long-term line and 13 a rolling one.
-The household job is built and tested on Node 26, an LTS line. Monica's 5.0
-is the abandoned beta.
+once there is data. The household job is built and tested on Node 26, an LTS
+line.
 
 **What a naive change would break.** Holding whole images hides security
-patches within the line. No hold on Monica offers the abandoned beta as an
-update.
+patches within the line.
 
 ### `check-tags.sh --json --min-age DAYS`, for the gateway's dashboard (2026-10-23)
 

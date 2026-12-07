@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The standby's install order, in one place.
 #
-# Bringing the standby up means running eleven steps in an order that matters:
+# Bringing the standby up means running twelve steps in an order that matters:
 # Podman and the rest of the packages come first, at their floors. Podman's
 # settings and the sb_dns bridge must exist before the firewall names the
 # bridge.
@@ -43,6 +43,7 @@ STEPS=(
   "stack|yes|Pull the images, then start the units over the loaded firewall (../tools/stack.sh)"
   "adguard|no|Close AdGuard's setup wizard and apply the standby's settings and certificate (scripts/adguard-setup.sh)"
   "failover|yes|keepalived: take DNS_VIP whenever the Pi 4 cannot hold it (scripts/failover-setup.sh)"
+  "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
   "schedule|yes|Five-minute takeover watch, daily smoke test, alerts, heartbeat (scripts/schedule.sh)"
   "smoke|no|Prove the standby actually works (scripts/smoke.sh)"
 )
@@ -168,7 +169,8 @@ PY
       DNS_VIP             the floating address the router's DHCP advertises
       IOT_SUBNET          the gateway's when it has an IoT network, else empty
       ALERT_URL           optional: its own ntfy topic, not the gateway's
-      HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's
+      HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's,
+      HEALTHCHECKS_API_KEY  or a project's key, from which setup makes that check
 
     Then, on the Pi 4, copy this file's ADGUARD_USER and ADGUARD_PASSWORD into
     the gateway's .env as STANDBY_ADGUARD_USER and STANDBY_ADGUARD_PASSWORD.
@@ -216,6 +218,22 @@ step_stack() {
 step_adguard()  { run ./scripts/adguard-setup.sh; }
 step_failover() { run as_root ./scripts/failover-setup.sh; }
 step_schedule() { run as_root ./scripts/schedule.sh; }
+
+# Before the schedule step, which installs the timer that pings what this
+# stores. A refused key fails the step. healthchecks.io out of reach leaves .env
+# as it was, for this step to ask again.
+step_heartbeat() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would make the heartbeat check from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty\n'
+    return 0
+  fi
+  python3 -I ../tools/healthchecks.py .env standby
+  case $? in
+    0) return 0 ;;
+    2) echo "    ./scripts/setup.sh --from heartbeat asks again, and installs the timer." >&2; return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 step_smoke() {
   if [[ ${DRY_RUN} -eq 1 ]]; then

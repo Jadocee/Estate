@@ -22,16 +22,18 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate host firewall seed stack jellyfin firstrun downloads seeding sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
-  [env]="generate every empty secret in .env, or adopt the one an app already holds"
+  [env]="generate every empty secret in .env, or adopt the one an app already holds, and derive each sign-in secret from SSO_SEED"
   [validate]="scripts/validate.sh"
   [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port, Jellyfin's known proxy, and SABnzbd's port and keys (root)"
-  [stack]="pull the images, build Homarr's, and start everything COMPOSE_PROFILES enables (root)"
+  [stack]="pull and build the images, make autobrr's, Homarr's and qui's accounts before they serve, start everything COMPOSE_PROFILES enables, Janitorr once its keys exist, and make AUTOBRR_API_KEY (root)"
+  [jellyfin]="Jellyfin's first run: its wizard, administrator and libraries, JELLYFIN_API_KEY, and Janitorr's account (root)"
+  [firstrun]="Seerr's setup, Jellystat's and Dispatcharr's first accounts and Tdarr's libraries, the keys Seerr, Bazarr and Jellystat make, and Janitorr's start (root)"
   [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers, SABnzbd, and slskd's state"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
@@ -41,7 +43,7 @@ declare -A WHAT=(
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall seed stack downloads seeding sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env validate host firewall seed stack jellyfin firstrun downloads seeding sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -292,10 +294,24 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # Only the first password of qui's account: qui-account.sh leaves one that
   # exists alone.
   [[ -n "${QUI_PASSWORD:-}" ]] || { put QUI_PASSWORD "$(gen 24)"; echo "generated QUI_PASSWORD"; }
+  # The same for autobrr's account (autobrr-account.sh). A .env from before
+  # it gets admin.
+  [[ -n "${AUTOBRR_USER:-}" ]] || { put AUTOBRR_USER admin; echo "set AUTOBRR_USER to admin"; }
+  [[ -n "${AUTOBRR_PASSWORD:-}" ]] || { put AUTOBRR_PASSWORD "$(gen 24)"; echo "generated AUTOBRR_PASSWORD"; }
   # Only the first login downloads.sh gives Prowlarr and each *arr that has
   # none: one that exists is left alone. A .env from before it gets admin.
   [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
+  # Only the first passwords of Jellystat's and Dispatcharr's accounts, which
+  # firstrun.sh makes: one that exists is left alone. Janitorr's is given
+  # again by the jellyfin step wherever Jellyfin refuses it, and travels in
+  # Janitorr's YAML, so it is letters and digits.
+  [[ -n "${JELLYSTAT_USER:-}" ]] || { put JELLYSTAT_USER admin; echo "set JELLYSTAT_USER to admin"; }
+  [[ -n "${JELLYSTAT_PASSWORD:-}" ]] || { put JELLYSTAT_PASSWORD "$(gen 24)"; echo "generated JELLYSTAT_PASSWORD"; }
+  [[ -n "${DISPATCHARR_USER:-}" ]] || { put DISPATCHARR_USER admin; echo "set DISPATCHARR_USER to admin"; }
+  [[ -n "${DISPATCHARR_PASSWORD:-}" ]] || { put DISPATCHARR_PASSWORD "$(gen 24)"; echo "generated DISPATCHARR_PASSWORD"; }
+  [[ -n "${JANITORR_JELLYFIN_USER:-}" ]] || { put JANITORR_JELLYFIN_USER janitorr; echo "set JANITORR_JELLYFIN_USER to janitorr"; }
+  [[ -n "${JANITORR_JELLYFIN_PASSWORD:-}" ]] || { put JANITORR_JELLYFIN_PASSWORD "$(gen 32)"; echo "generated JANITORR_JELLYFIN_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
   # SABnzbd's keys, which seed.sh writes into sabnzbd.ini before its first
@@ -329,48 +345,59 @@ print(m.group(1) if m else "")' "${app}")" || return 1
   # so it is one used nowhere else. A new pair is simply a new account.
   [[ -n "${SLSKD_SOULSEEK_USERNAME:-}" ]] || { put SLSKD_SOULSEEK_USERNAME "$(gen user)"; echo "generated SLSKD_SOULSEEK_USERNAME"; }
   [[ -n "${SLSKD_SOULSEEK_PASSWORD:-}" ]] || { put SLSKD_SOULSEEK_PASSWORD "$(gen 24)"; echo "generated SLSKD_SOULSEEK_PASSWORD"; }
-  # Seerr makes its key as it first starts, in its settings, and it is adopted
-  # from there once it exists, for downloads.sh, Homarr and Janitorr. Before
-  # that, nothing is generated: Seerr would not know it.
-  if [[ -z "${SEERR_API_KEY:-}" ]]; then
-    file="${CONFIG_ROOT}/seerr/settings.json"
-    held="$(state '[ -e "$1" ]' "${file}")" || return 1
-    if [[ "${held}" == yes ]]; then
-      existing="$(as_root cat "${file}" | python3 -c '
-import json, re, sys
-try:
-    key = (json.load(sys.stdin).get("main") or {}).get("apiKey") or ""
-except (ValueError, AttributeError):
-    key = ""
-print(key if isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9+/=]{20,}", key) else "")')" || return 1
-      if [[ -n "${existing}" ]]; then
-        put SEERR_API_KEY "${existing}"
-        echo "adopted SEERR_API_KEY from ${file}"
-      fi
+  # Seerr and Bazarr make their keys as they first start, and the firstrun
+  # step adopts each from its settings: one made here would be neither's.
+
+  # Each sign-in secret, derived from SSO_SEED as the gateway derives its own
+  # copy from MEDIA_SSO_SEED, where .env holds none (../tools/sso-secret.py).
+  # Without the seed, each stays as it is: Jellyfin and qui keep their own
+  # logins while theirs is empty, and Homarr has none.
+  local keys rc=0 value
+  keys="$(python3 -I ../tools/sso-secret.py vm .env media)" || rc=$?
+  if (( rc == 3 )) && [[ -t 0 ]]; then
+    echo "Jellyfin, Homarr and qui sign in through Authentik by clients of the gateway's, and both sides"
+    echo "derive each secret from one seed: MEDIA_SSO_SEED in the gateway's .env. Copy it here once, or"
+    echo "press Enter to leave them on their own logins for now."
+    while :; do
+      read -r -s -p "SSO_SEED: " value || { echo; return 1; }
+      echo
+      [[ -z "${value}" || "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]] && break
+      echo "  Not that: it is 32 or more of A-Z a-z 0-9 . _ ~ -, as the gateway makes it. Again."
+    done
+    if [[ -n "${value}" ]]; then
+      put SSO_SEED "${value}"
+      rc=0
+      keys="$(python3 -I ../tools/sso-secret.py vm .env media)" || rc=$?
     fi
   fi
-  # Bazarr makes its key as it first starts too, under auth in its settings,
-  # and it is adopted for downloads.sh and Homarr the same way.
-  if [[ -z "${BAZARR_API_KEY:-}" ]]; then
-    file="${CONFIG_ROOT}/bazarr/config/config.yaml"
-    held="$(state '[ -e "$1" ]' "${file}")" || return 1
-    if [[ "${held}" == yes ]]; then
-      existing="$(as_root cat "${file}" | python3 -c '
-import re, sys
-m = re.search(r"^auth:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+apikey:[ \t]*([\x27\x22]?)([0-9a-f]{32})\1[ \t]*$", sys.stdin.read(), re.M)
-print(m.group(2) if m else "")')" || return 1
-      if [[ -n "${existing}" ]]; then
-        put BAZARR_API_KEY "${existing}"
-        echo "adopted BAZARR_API_KEY from ${file}"
-      fi
-    fi
+  case "${rc}" in
+    0) ;;
+    3) echo "SSO_SEED is empty, so no sign-in secret is derived: each app keeps its own login (docs/02-install.md)." ;;
+    *) return 1 ;;
+  esac
+  if [[ -n "${keys}" ]]; then
+    while IFS= read -r value; do echo "derived ${value} from SSO_SEED"; done <<<"${keys}"
+    load_env .env
+    changed=1
   fi
 
   chmod 600 .env
   (( changed )) || echo "Every secret is already set."
 }
 
-step_validate() { ./scripts/validate.sh; }
+# The keys Janitorr's configuration needs and .env does not hold yet, one a
+# line: the jellyfin and firstrun steps make them, after the stack step.
+janitorr_waits() {
+  local k
+  profile_on janitorr || return 0
+  for k in JELLYFIN_API_KEY SEERR_API_KEY JELLYSTAT_API_KEY; do
+    [[ "${k}" != SEERR_API_KEY ]] || profile_on requests || continue
+    [[ "${k}" != JELLYSTAT_API_KEY ]] || profile_on stats || continue
+    [[ -n "${!k:-}" ]] || echo "${k}"
+  done
+}
+# Those keys may still be empty here: the steps after this make them.
+step_validate() { FIRSTRUN_AHEAD=1 ./scripts/validate.sh; }
 step_host() { as_root ./scripts/host-prep.sh; }
 step_firewall() {
   if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then
@@ -400,15 +427,34 @@ step_stack() {
   # (homarr.sh).
   as_root ./scripts/homarr.sh --bootstrap
   as_root ./scripts/qui-account.sh
+  as_root ./scripts/autobrr-account.sh
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the rest started,
   # each restarted whose unit or environment changed, or that started before
   # Podman's settings last did, or a secret file host-prep.sh writes for it
   # to read as it starts: gluetun's WireGuard key, qui's session secret, the
   # Dozzle agent's pair. gluetun's members restart with it. Each is waited
-  # for until it is healthy (tools/stack.sh).
-  as_root "${stack}" "${ROOT}" up
+  # for until it is healthy (tools/stack.sh). Janitorr's configuration
+  # cannot be rendered without each key it reads, so while one is missing
+  # it is left out here, and the firstrun step starts it once they exist.
+  local profiles="${COMPOSE_PROFILES:-}" waits
+  waits="$(janitorr_waits)"
+  if [[ -n "${waits}" ]]; then
+    profiles="$(tr -d ' ' <<<",${profiles}," | sed 's/,janitorr,/,/g; s/^,//; s/,$//')"
+    echo "Janitorr waits for $(paste -sd ' ' <<<"${waits}"), which the jellyfin and firstrun steps make: firstrun starts it."
+  fi
+  as_root env COMPOSE_PROFILES="${profiles}" "${stack}" "${ROOT}" up
+  # autobrr makes its keys only once it serves, as its account: before
+  # seeding and dashboard, which read autobrr with this one.
+  as_root ./scripts/autobrr-account.sh --key
 }
+# Before downloads, which connects Jellyfin to each *arr by the key this
+# makes, and sso, which configures the plugin with it.
+step_jellyfin() { as_root ./scripts/jellyfin-setup.sh; }
+# After jellyfin, whose administrator Seerr's setup signs in as and whose key
+# Jellystat's is made with, and before downloads and dashboard, which read
+# the keys this makes.
+step_firstrun() { as_root ./scripts/firstrun.sh; }
 step_downloads() { ./scripts/downloads.sh; }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }

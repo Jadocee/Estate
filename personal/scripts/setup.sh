@@ -23,11 +23,11 @@ STEPS=(packages preflight env validate host firewall stack household schedule ba
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
-  [env]="generate every empty secret in .env, never one a database already holds"
+  [env]="generate every empty secret in .env, never one a database already holds, and derive each sign-in secret from SSO_SEED"
   [validate]="scripts/validate.sh"
   [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet personal, with a 120-second revert unless kept (root)"
-  [stack]="pull the images, build the household job's, and start everything COMPOSE_PROFILES enables (root)"
+  [stack]="pull the images, build the household job's, start everything COMPOSE_PROFILES enables, and set Wallos and Ghostfolio up (root)"
   [household]="with HOUSEHOLD_MIRROR=true, check that both budgets hold the shared model"
   [schedule]="the backup, off-VM copy, drill, smoke and household timers (root)"
   [backup]="an archive now, which smoke requires and the first drill reads (root)"
@@ -172,14 +172,6 @@ GEN
     "Ghostfolio hashed each account's security token with it, and another refuses every one."
   unbound GHOSTFOLIO_REDIS_PASSWORD hex
   unbound GHOSTFOLIO_JWT_SECRET 48
-  # Thirty-two characters, the length Laravel's AES-256-CBC takes as it is.
-  bound MONICA_APP_KEY monica-db 32 \
-    "Monica encrypted the second factors and address-book passwords with it, and another opens none."
-  bound MONICA_DB_PASSWORD monica-db 32 \
-    "MariaDB took it when it made the database, and no other opens it."
-  bound MONICA_DB_ROOT_PASSWORD monica-db 32 \
-    "MariaDB gave it to root when it made the database. Monica never signs in as root: a new value set by hand starts the stack, and root keeps the old one."
-  unbound MONICA_HASH_SALT 32
   # Inbox Zero's, only while its profile is on: it is an install of its own
   # (make inbox), and .env holds nothing of it until then. Its database's
   # account, and the key and salt it encrypts each mailbox's Google tokens
@@ -207,6 +199,41 @@ GEN
       "Postgres took it when it made the database, and no other opens it."
     unbound NAMETAG_AUTH_SECRET 48
     unbound NAMETAG_CRON_SECRET hex32
+  fi
+
+  # Each OpenID client's secret, derived from SSO_SEED, the gateway's
+  # PERSONAL_SSO_SEED, as the gateway derives its own copy: the seed is the
+  # one value copied, once, and every client added later follows from it
+  # (../tools/sso-secret.py). A secret already set is kept. While the seed
+  # is empty and a secret is too, it is asked for on a terminal, without
+  # echo, and reaches .env through the environment. Without a terminal the
+  # step goes on, and validate.sh says what is missing.
+  local keys rc=0 value
+  keys="$(python3 -I ../tools/sso-secret.py vm .env personal)" || rc=$?
+  if (( rc == 3 )) && [[ -t 0 ]]; then
+    echo "Each app here signs in through Authentik by a client of the gateway's, and both sides derive its"
+    echo "secret from one seed: PERSONAL_SSO_SEED in the gateway's .env. Copy it here once."
+    while :; do
+      read -r -s -p "SSO_SEED: " value || { echo; return 1; }
+      echo
+      [[ "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]] && break
+      echo "  Not that: it is 32 or more of A-Z a-z 0-9 . _ ~ -, as the gateway makes it. Again."
+    done
+    env_put .env SSO_SEED "${value}"
+    rc=0
+    keys="$(python3 -I ../tools/sso-secret.py vm .env personal)" || rc=$?
+  fi
+  case "${rc}" in
+    0) ;;
+    3) echo "SSO_SEED is empty, and so is a client secret it would derive: validate.sh names each." ;;
+    *) return 1 ;;
+  esac
+  if [[ -n "${keys}" ]]; then
+    while IFS= read -r value; do echo "derived ${value} from SSO_SEED"; done <<<"${keys}"
+    # The model a later step reads in this process takes its environment
+    # over .env, so the derived values go into it as well.
+    load_env .env
+    changed=1
   fi
 
   chmod 600 .env
@@ -240,6 +267,11 @@ step_stack() {
   # it is healthy (tools/stack.sh). A run of the household job is a one-off,
   # no unit's, and left to finish.
   as_root "${stack}" "${ROOT}" up
+  # What each app would otherwise ask its first visitor for: Wallos's one
+  # account, and Ghostfolio's currency and sign-up (scripts/wallos.sh and
+  # scripts/wealth.sh).
+  as_root ./scripts/wallos.sh
+  as_root ./scripts/wealth.sh
 }
 # The mirror copies each partner's shares through rules and accounts the
 # converge made. On budgets without them it has nothing right to copy. The

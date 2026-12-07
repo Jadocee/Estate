@@ -253,7 +253,7 @@ backup_lock() {
 # None has a name service of its own. Podman's, aardvark-dns, would answer
 # every lookup itself, from its own address, where the firewall cannot tell
 # one container's from another's, and on an internal network it answers
-# every name outside it as one that does not exist, Monica's mail server and
+# every name outside it as one that does not exist, Nametag's mail server and
 # Ghostfolio's quotes among them. So each container asks DNS_SERVERS from its
 # own address, which the namespace's table admits per network and address,
 # and an app finds its backend by the backend's fixed address, named in its
@@ -275,7 +275,6 @@ PERSONAL_NETWORKS=(
   "personal_ingress|172.29.2.0/24|172.29.2.128/25|false|pers-ingress|false"
   "personal_apps|172.29.3.0/24|172.29.3.128/25|true|pers-apps|true"
   "personal_folio|172.29.4.0/24|172.29.4.128/25|true|pers-folio|true"
-  "personal_people|172.29.5.0/24|172.29.5.128/25|true|pers-people|true"
   "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
   "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
   "personal_circle|172.29.8.0/24|172.29.8.128/25|true|pers-circle|true"
@@ -285,14 +284,12 @@ PERSONAL_NETWORKS=(
 # network's dynamic range, set by the service's ipv4_address, and named in
 # config/templates/nftables/personal.nft.tmpl, where it keys an exception no
 # other container may inherit:
-#   actual, linkding, wallos, ghostfolio   their single sign-on, the code
-#                                          exchange with Authentik on the
+#   actual, linkding, wallos, ghostfolio,  their single sign-on, the code
+#   opengym-api                            exchange with Authentik on the
 #                                          Pi's 443
-#   monica, monica-scheduler               their mail, SMTP submission on
-#                                          465 and 587 and the DNS to find
-#                                          the server
-#   nametag                                both: its single sign-on and its
-#                                          mail
+#   nametag                                its single sign-on, and its mail:
+#                                          SMTP submission on 465 and 587
+#                                          and the DNS to find the server
 # validate.sh ties this list to the stacks and to the namespace's template
 # both ways. An address the template names that no service fixes is an
 # exception waiting for whichever container gets it next.
@@ -302,9 +299,8 @@ PERSONAL_FIXED=(
   "linkding|personal_direct|172.29.1.11"
   "wallos|personal_direct|172.29.1.12"
   "ghostfolio|personal_direct|172.29.1.13"
-  "monica|personal_ingress|172.29.2.14"
-  "monica-scheduler|personal_ingress|172.29.2.15"
   "nametag|personal_ingress|172.29.2.16"
+  "opengym-api|personal_ingress|172.29.2.17"
 )
 
 # The backends, fixed below their networks' dynamic ranges so that each app
@@ -317,7 +313,6 @@ PERSONAL_NAMED=(
   "actual|personal_apps|172.29.3.10"
   "ghostfolio-db|personal_folio|172.29.4.10"
   "ghostfolio-cache|personal_folio|172.29.4.11"
-  "monica-db|personal_people|172.29.5.10"
   "opengym-api|personal_gym|172.29.6.10"
   "inbox-zero-db|personal_inbox|172.29.7.10"
   "inbox-zero-cache|personal_inbox|172.29.7.11"
@@ -330,7 +325,7 @@ PERSONAL_NAMED=(
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="people gym inbox circle jobs"
+KNOWN_PROFILES="gym inbox circle jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
 # that scripts/household.sh and its timer run once each time, as the
@@ -344,13 +339,11 @@ RUN_ONLY_PROFILES="jobs"
 # drill load: container | engine | user | database | dump name | profile.
 # A database server whose profile is on, or that has none, and that is not
 # running fails the backup: its data directory is excluded from the archive,
-# so the archive would hold nothing of it. Postgres trusts its own socket.
-# MariaDB's password is read inside its container, from the environment its
-# unit gave it, so it never reaches a command line on the host.
+# so the archive would hold nothing of it. Postgres trusts its own socket,
+# so no password reaches a command line on the host.
 # shellcheck disable=SC2034  # read by backup.sh and restore.sh
 PERSONAL_DATABASES=(
   "personal-ghostfolio-db|postgres|ghostfolio|ghostfolio|ghostfolio|"
-  "personal-monica-db|mariadb|monica|monica|monica|people"
   "personal-inbox-zero-db|postgres|inboxzero|inboxzero|inbox-zero|inbox"
   "personal-nametag-db|postgres|nametag|nametag|nametag|circle"
 )
@@ -365,8 +358,7 @@ PERSONAL_DATABASES=(
 # own makes nothing while it is off. validate.sh asks with every profile on.
 personal_dirs() {
   local app
-  for app in actual ghostfolio-db wallos wallos/db wallos/logos monica monica/app monica/app/public monica-db \
-             opengym household household/feeds; do
+  for app in actual ghostfolio-db wallos wallos/db wallos/logos opengym household household/feeds; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
   if profile_on inbox; then printf '%s\n' "${CONFIG_ROOT}/inbox-zero-db"; fi
@@ -386,9 +378,7 @@ personal_dirs() {
 #              worker then write. The image reads no PUID (bootstrap.sh at
 #              1.47.0), and its 33 is the account's subordinate ID 32 above
 #              its first on the VM (tools/podman.sh, stack_mapped_id)
-# Monica runs as 33 from the start, which keep-id makes the stack's own
-# account, so its trees are personal_dirs' like the rest. host-prep.sh
-# creates each at 0750 with the VM's owner, a parent before what it holds. A
+# host-prep.sh creates each at 0750 with the VM's owner, a parent before what it holds. A
 # restore puts every file back with the owner it was archived with (tar
 # --same-owner, and OWNERS for the SQLite snapshots), never a chown to PUID,
 # then runs host-prep.sh, which puts each of these tops back.

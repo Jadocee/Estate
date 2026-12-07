@@ -80,7 +80,7 @@ a lease.
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
 for both families where the kernel has IPv6, and from 5.10.2 its start
-script moves it to IPv4 alone where it has none (`startup.sh` at 5.13.0).
+script moves it to IPv4 alone where it has none (`startup.sh` at 5.13.1).
 openGym's nginx adds `[::]:8080` beside its IPv4 listen where the kernel
 has IPv6, and skips it where it has none. It edits only the rendered
 `conf.d/default.conf`, a tmpfs (`web/30-listen-on-ipv6.sh` at 1.4.6).
@@ -117,9 +117,10 @@ is on the one disk.
 
 `BACKUP_AGE_RECIPIENT` is required either way: an archive holds the budgets,
 the portfolio and the address book, and `.env` inside it holds the single
-sign-on secrets and the keys that open Monica's and Ghostfolio's data, so
-`.env` goes in only encrypted to it, and `make validate` fails while it is
-empty. Make the key away from this VM and keep its private half there:
+sign-on seed and secrets and the keys that open Ghostfolio's and Inbox
+Zero's data, so `.env` goes in only encrypted to it, and `make validate`
+fails while it is empty. Make the key away from this VM and keep its private
+half there:
 
 ```bash
 age-keygen -o ~/.age/personal.key     # on your own machine, printing the public key, age1...

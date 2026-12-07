@@ -205,9 +205,9 @@ hardlinked copies.
   Seed Time only to Sonarr, for season packs, and Lidarr, for discographies,
   but nothing in an action says whether it takes packs, so the check holds
   every action to it, a film's too. With the `autobrr` profile on,
-  `make seeding` reads autobrr's enabled filters through `AUTOBRR_API_KEY`
-  (autobrr's **Settings > API keys**: `filters:read`, `indexers:read` and
-  `feeds:read`) and fails an action that would stop a private tracker's
+  `make seeding` reads autobrr's enabled filters through `AUTOBRR_API_KEY`,
+  which the stack step makes in autobrr (docs/02-install.md, section 4,
+  step 11), and fails an action that would stop a private tracker's
   torrent short of that Seed Ratio or Seed Time, by its own limits or its
   category's, or, for a tracker Prowlarr does not have, as it completes. A
   Category holding a template, such as `{{ .Indexer }}`, is judged by the
@@ -247,11 +247,12 @@ Access and the orphan scan's grace and auto-cleanup, which `make smoke` then
 compares. qui keeps the key in its database, encrypted with
 `QUI_SESSION_SECRET`.
 
-With `QUI_SSO_CLIENT_SECRET` set, the gateway's `QUI_OIDC_CLIENT_SECRET`
-copied, qui signs people in through Authentik's client `qui`, which admits
-`gateway-admins` alone, and hides its password form: every way in passes the
-gateway's forward auth first, which needs Authentik anyway. The form only
-hides, so `make downloads` still signs in with the password.
+With `QUI_SSO_CLIENT_SECRET` set, derived from `SSO_SEED` as the gateway's
+`QUI_OIDC_CLIENT_SECRET` is, qui signs people in through Authentik's client
+`qui`, which admits `gateway-admins` alone, and hides its password form:
+every way in passes the gateway's forward auth first, which needs Authentik
+anyway. The form only hides, so `make downloads` still signs in with the
+password.
 
 Its session secret reaches it as a file `host-prep.sh` writes from `.env`,
 `/etc/selfhost-media/qui_session_secret`, root's and readable by the stack's
@@ -314,8 +315,26 @@ An album it could not import waits in
 still reports itself as Readarr, which is what Decluttarr and Unpackerr
 expect.
 
-**Seerr** is the project Overseerr and Jellyseerr merged into, and migrates
-a Jellyseerr configuration directory in place.
+**Seerr** is the project Overseerr and Jellyseerr merged into, and migrates a
+Jellyseerr configuration directory in place. Its setup makes the first
+Jellyfin administrator to sign in its owner, so the `firstrun` step completes
+it as `JELLYFIN_ADMIN_USER`, which also gives Seerr a Jellyfin key of its own,
+named Seerr. Each Jellyfin key named Seerr but the one Seerr's settings hold,
+left by a Seerr reset and set up again, is removed by the same step.
+
+**Jellystat** keeps one account, which its setup gives whoever asks first, so
+the `firstrun` step makes it, `JELLYSTAT_USER` with `JELLYSTAT_PASSWORD`. It
+then gives Jellystat Jellyfin at `http://jellyfin:8096` by a key of its own,
+named Jellystat, and makes `JELLYSTAT_API_KEY` as the account, named `estate`,
+for Homarr and Janitorr. Jellystat stores the hash its page sends, not the
+password, so the step has Jellystat's own library make it, and the page takes
+the password as typed.
+
+**Dispatcharr** makes its first administrator for whoever opens its setup
+first, so the `firstrun` step makes `DISPATCHARR_USER` with
+`DISPATCHARR_PASSWORD`. One that exists is left alone, its password with it.
+Dispatcharr takes three sign-ins a minute from one address, so a rerun that
+finds the limit reached waits once for it.
 
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it
 a closed beta not ready for production. It manages Sonarr's and Radarr's
@@ -338,18 +357,19 @@ refuses it. Its administrator is `admin`, which it makes at its first start
 with that key as the password, and it takes no registration. It uses the
 FFmpeg its image carries, jellyfin-ffmpeg8 at 3.11.00: with `ffmpegVersion`
 set, the container would download and install another from GitHub at every
-start, as root. Its code editor, Monaco, which the plugin and flow pages
-open, comes from Tdarr itself: the VM builds its image (images/tdarr) with
-the release the page asks for, which upstream's would fetch from jsDelivr.
-`make smoke` checks that the page asks Tdarr for it.
+start, as root. Its code editor, Monaco, which the plugin and flow pages open,
+comes from Tdarr itself: the VM builds its image (images/tdarr) with the
+release the page asks for, which upstream's would fetch from jsDelivr.
+`make smoke` checks that the page asks Tdarr for it. The `firstrun` step adds
+its libraries while it holds none (docs/02-install.md, section 4, step 9).
 
 **Bazarr** runs an image the VM builds as well (images/bazarr), which asks
-GitHub for its announcements, four times a day, where upstream's asks
-jsDelivr first. Its key, which it makes at its first start, is adopted
-into `.env` by `make reload`, and `make downloads` then gives it the login
-`ARR_USER`, Sonarr and Radarr, a language profile of `subtitles:` in
-`downloads.yaml`, English as shipped, which each new series and film is
-given, and the providers named there, none of which needs an account.
+GitHub for its announcements, four times a day, where upstream's asks jsDelivr
+first. Its key, which it makes at its first start, is adopted into `.env` by
+the `firstrun` step, and `make downloads` then gives it the login `ARR_USER`,
+Sonarr and Radarr, a language profile of `subtitles:` in `downloads.yaml`,
+English as shipped, which each new series and film is given, and the providers
+named there, none of which needs an account.
 
 **FlareSolverr** runs one too (images/flaresolverr): upstream's with
 Debian's current packages over it, Chromium among them, and a browser that
@@ -359,7 +379,10 @@ newer Chromium in Debian's security archive. Moving the Dockerfile's
 
 **Janitorr** deletes media. Its policy is `config/templates/janitorr/`, in
 this repository, where a change is versioned. It runs in dry-run mode until
-`JANITORR_DRY_RUN=false`.
+`JANITORR_DRY_RUN=false`. It reads its rendered configuration, which holds the
+keys it uses and its Jellyfin password, only as it starts. So it starts once
+each key is in `.env`, and an `up` that changes the render restarts it
+(docs/02-install.md, section 5).
 
 **Invitations** are the gateway's, not a service here. Its `make invite`
 prints a link that works once and expires. The person who opens it chooses a
@@ -394,8 +417,9 @@ test fail such an account by name. Rename or delete it. The accounts the
 plugin makes refuse every password, an empty one included, so they sign in
 through Authentik or Quick Connect only. Saving one on its user page in the
 dashboard, a rename included, undoes that until `make sso` runs, and one made
-since the last `make sso` then takes an empty password: run it after someone
-first signs in, and after a save (docs/04-security.md).
+since its last run then takes an empty password. `media-sso.timer` runs its
+sealing every fifteen minutes, so nobody runs it after a first sign-in: run
+`make sso` after a save (docs/04-security.md).
 
 **Intro Skipper** is the other pinned plugin, installed by
 `scripts/jellyfin-plugins.sh` (`make plugins`, and the `plugins` step of
@@ -465,18 +489,19 @@ this `.env`'s profiles, and refuses one it could not converge.
   user. Whoever may view a board may read everything Homarr can ask of each
   integration on it, through any widget, so Jellyfin and Seerr stay on the
   admin board: `make validate` refuses either on a board anyone else views.
-- **Keys made in each app.** Jellyfin's, Seerr's, Jellystat's, autobrr's and
-  Bazarr's keys exist only once each has started: `JELLYFIN_API_KEY`,
-  `SEERR_API_KEY`, `JELLYSTAT_API_KEY`, `AUTOBRR_API_KEY` and
-  `BAZARR_API_KEY`. While one is empty, its integration and the widgets on
-  it wait: `make dashboard` leaves them out and says where the app makes or
-  shows its key, and `make validate` and `make smoke` say so too. Put the
-  key in `.env` and run `make dashboard`. Homarr tests Jellyfin with a call
-  it answers to anyone, so `homarr.sh` also puts Jellyfin's stored key to a
-  call that needs one: a key deleted in Jellyfin fails `make smoke`, and
-  `make dashboard` stores `.env`'s again. Tdarr and gluetun are not read:
-  Tdarr is on `media_direct` alone, and gluetun's control server answers on
-  its own loopback.
+- **Keys made in each app.** The install puts each in `.env` before the
+  `dashboard` step: `JELLYFIN_API_KEY` in the `jellyfin` step,
+  `AUTOBRR_API_KEY` in the `stack` step and the rest in the `firstrun` step,
+  which adopts `SEERR_API_KEY` and `BAZARR_API_KEY` from each app's settings
+  and makes `JELLYSTAT_API_KEY` as Jellystat's account. While one is empty,
+  its integration and the widgets on it wait: `make dashboard` leaves them out
+  and names the command that makes the key, and `make validate` and
+  `make smoke` say so too. Homarr tests Jellyfin with a call it answers to
+  anyone, so `homarr.sh` also puts Jellyfin's stored key to a call that needs
+  one: a key deleted in Jellyfin fails `make smoke`, and `make dashboard`
+  stores `.env`'s again. Tdarr and gluetun are not read: Tdarr is on
+  `media_direct` alone, and gluetun's control server answers on its own
+  loopback.
 - **What it costs.** Under the calendar, the media board shows what the
   server costs to run, in Australian dollars per month and per year. It
   counts electricity, from each device's average draw and the bill's tariff,

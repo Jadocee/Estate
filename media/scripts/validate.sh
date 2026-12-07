@@ -99,7 +99,7 @@ fi
 fw_values="$(firewall_values)" ||
   fw_values="firewall_values in scripts/lib.sh did not run: LAN_IF, PI_LAN_IP, ADMIN_SUBNET, DNS_SERVERS and VPN_ENDPOINT_PORT were NOT checked"
 values="$(FIREWALL_VALUES="${fw_values}" KNOWN_PROFILES="${KNOWN_PROFILES}" QBT_USER_REFUSED="${QBT_USER_REFUSED}" \
-          python3 - .env <<'VALUES'
+          REPO="${ROOT}" python3 - .env <<'VALUES'
 import base64, binascii, ipaddress, os, re, shutil, sys
 
 env = {}
@@ -287,7 +287,8 @@ if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDAR
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
     fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits: qBittorrent 5.3.1 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
-    fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in (Settings, API keys)")
+    fail("AUTOBRR_API_KEY is not 32 lowercase hex characters, the form autobrr makes its keys in: empty it, and"
+         " make reload makes one")
 if env.get("BAZARR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["BAZARR_API_KEY"]):
     fail("BAZARR_API_KEY is not 32 lowercase hex characters, the form Bazarr makes its key in (Settings, General, Security)")
 if env.get("HOMARR_SECRET_ENCRYPTION_KEY") and not re.fullmatch(r"[0-9a-f]{64}", env["HOMARR_SECRET_ENCRYPTION_KEY"]):
@@ -309,7 +310,7 @@ if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
 for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD",
-          "SLSKD_SOULSEEK_PASSWORD"):
+          "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD", "JELLYSTAT_PASSWORD", "DISPATCHARR_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
@@ -337,13 +338,24 @@ for p in profiles:
         fail(f"COMPOSE_PROFILES names {p!r}, which no service carries: a typo starts nothing and says nothing")
 if "soulseek" in profiles and "music" not in profiles:
     fail("the soulseek profile needs music: soularr fetches only the albums Lidarr wants, and has Lidarr import them")
+# Janitorr's account is the jellyfin step's, from these. The keys it reads
+# are the jellyfin and firstrun steps', after this check in setup's run,
+# which says so (FIRSTRUN_AHEAD): the stack step holds Janitorr back until
+# each exists.
 if "janitorr" in profiles:
-    need = ["JELLYFIN_API_KEY", "JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD"]
-    need += ["SEERR_API_KEY"] if "requests" in profiles else []
-    need += ["JELLYSTAT_API_KEY"] if "stats" in profiles else []
-    lacking = [k for k in need if not env.get(k)]
+    lacking = [k for k in ("JANITORR_JELLYFIN_USER", "JANITORR_JELLYFIN_PASSWORD") if not env.get(k)]
     if lacking:
-        fail("the janitorr profile needs " + ", ".join(lacking) + ": each is created in its app after a first start")
+        fail("the janitorr profile needs " + " and ".join(lacking) + ": the jellyfin step makes Janitorr's account"
+             " from them, and ./scripts/setup.sh --only env generates them")
+    need = ["JELLYFIN_API_KEY"] + (["SEERR_API_KEY"] if "requests" in profiles else [])
+    need += ["JELLYSTAT_API_KEY"] if "stats" in profiles else []
+    waiting = [k for k in need if not env.get(k)]
+    if waiting and os.environ.get("FIRSTRUN_AHEAD") == "1":
+        note("Janitorr waits for " + ", ".join(waiting) + ": the jellyfin and firstrun steps make each, and firstrun"
+             " starts it")
+    elif waiting:
+        fail("the janitorr profile needs " + ", ".join(waiting) + ": make reload's jellyfin and firstrun steps make"
+             " each")
     if env.get("JANITORR_DRY_RUN") == "false":
         note("Janitorr is live: it deletes media on the schedule in config/templates/janitorr")
 if env.get("AUTHENTIK_LDAP_TOKEN"):
@@ -352,11 +364,43 @@ if env.get("AUTHENTIK_LDAP_TOKEN"):
 # --- single sign-on -----------------------------------------------------------------
 # The secret is the switch: the client ID is fixed by the gateway's blueprint
 # and ships filled in, while the secret exists only once the gateway made it.
-sso = bool(env.get("JELLYFIN_SSO_CLIENT_SECRET"))
+# Each secret is derived from SSO_SEED by the env step where empty, as the
+# gateway derives its own copy from MEDIA_SSO_SEED (../tools/sso-secret.py).
+# One set by hand is kept, and noted when it is not the seed's.
+import importlib.util
+spec = importlib.util.spec_from_file_location("sso_secret", os.path.join(os.environ["REPO"], "..", "tools", "sso-secret.py"))
+sso_secret = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sso_secret)
+seed = env.get("SSO_SEED", "")
+if sso_secret.unset(seed):
+    seed = ""
+elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", seed):
+    fail("SSO_SEED must be the gateway's MEDIA_SSO_SEED as it holds it: 32 or more of A-Z a-z 0-9 . _ ~ -")
+    seed = ""
+for client in sso_secret.CLIENTS["media"]:
+    key = client.upper() + "_SSO_CLIENT_SECRET"
+    if seed and env.get(key) and env[key] != sso_secret.derive(seed, client):
+        note(f"{key} was set by hand and is not the one SSO_SEED derives: it must match the gateway's"
+             f" {client.upper()}_OIDC_CLIENT_SECRET. Empty both, and each side's make reload derives the pair")
+    elif seed and not env.get(key):
+        note(f"{key} is empty: make reload derives it from SSO_SEED")
+sso = bool(env.get("JELLYFIN_SSO_CLIENT_SECRET")) or bool(seed)
 if sso and not env.get("JELLYFIN_SSO_CLIENT_ID"):
     fail("JELLYFIN_SSO_CLIENT_SECRET is set without JELLYFIN_SSO_CLIENT_ID, which is 'jellyfin' unless the gateway's access.yaml says otherwise")
 elif sso and not env.get("JELLYFIN_API_KEY"):
-    fail("single sign-on needs JELLYFIN_API_KEY: jellyfin-sso.sh configures the plugin through Jellyfin's API")
+    note("JELLYFIN_API_KEY is empty: setup's jellyfin step makes it as Jellyfin's administrator, before the sso"
+         " step configures the plugin with it")
+admin = env.get("JELLYFIN_ADMIN_USER", "")
+if admin.lower().startswith("sso-"):
+    fail("JELLYFIN_ADMIN_USER begins sso-, a name the SSO plugin takes over for the Authentik account of that name")
+if admin and re.search(r'[\s"\\]', admin):
+    fail("JELLYFIN_ADMIN_USER contains whitespace, a quote or a backslash")
+if env.get("JELLYFIN_ADMIN_PASSWORD") and len(env["JELLYFIN_ADMIN_PASSWORD"]) < 16:
+    fail("JELLYFIN_ADMIN_PASSWORD is shorter than 16 characters, for the account that signs in around Authentik")
+if env.get("JELLYFIN_METADATA_COUNTRY") and not re.fullmatch(r"[A-Z]{2}", env["JELLYFIN_METADATA_COUNTRY"]):
+    fail("JELLYFIN_METADATA_COUNTRY must be an ISO 3166 code of two capitals, such as AU")
+if env.get("JELLYFIN_METADATA_LANGUAGE") and not re.fullmatch(r"[a-z]{2,3}(-[A-Z]{2})?", env["JELLYFIN_METADATA_LANGUAGE"]):
+    fail("JELLYFIN_METADATA_LANGUAGE must be an ISO 639 code, such as en or pt-BR")
 for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET", "HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET",
           "QUI_SSO_CLIENT_ID", "QUI_SSO_CLIENT_SECRET"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
@@ -395,6 +439,21 @@ if "qui" in profiles:
     if env.get("QUI_PASSWORD") and (len(env["QUI_PASSWORD"]) < 8 or re.search(r"\s", env["QUI_PASSWORD"])):
         fail("QUI_PASSWORD is shorter than 8 characters or holds whitespace: qui's create-user reads one word"
              " of at least 8")
+# autobrr's account is made from these before it first serves anyone, and
+# its key as that account (autobrr-account.sh).
+if "autobrr" in profiles:
+    lacking = [k for k in ("AUTOBRR_USER", "AUTOBRR_PASSWORD") if not env.get(k)]
+    if lacking:
+        fail("the autobrr profile needs " + " and ".join(lacking) + ": autobrr-account.sh makes its account and"
+             " key from them, and ./scripts/setup.sh --only env generates the password")
+# Jellystat's and Dispatcharr's first accounts are made from these by the
+# firstrun step, whose setups would give them to whoever came first.
+for profile, app, keys in (("stats", "Jellystat", ("JELLYSTAT_USER", "JELLYSTAT_PASSWORD")),
+                           ("iptv", "Dispatcharr", ("DISPATCHARR_USER", "DISPATCHARR_PASSWORD"))):
+    lacking = [k for k in keys if not env.get(k)]
+    if profile in profiles and lacking:
+        fail(f"the {profile} profile needs " + " and ".join(lacking) + f": the firstrun step makes {app}'s first"
+             " account from them, and ./scripts/setup.sh --only env generates the password")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 # The Dozzle agent's pair is the gateway's, copied: its scripts/dozzle-pair.sh
@@ -1632,7 +1691,7 @@ except OSError as exc:
 else:
     if len(floor) != 1 or not re.fullmatch(r"\d+(\.\d+){3}-[0-9A-Za-z.+~]+~deb\d+u\d+", floor[0]):
         fail("images/flaresolverr/Dockerfile names no CHROMIUM_FLOOR, or not one Debian release of chromium such as"
-             " 156.0.8078.114-1~deb12u1: its build and check-tags.sh read it")
+             " 156.0.8078.129-1~deb12u1: its build and check-tags.sh read it")
 # Every icon the boards' declaration names is one images/homarr serves from
 # Homarr's own origin: an address elsewhere would send each visitor's
 # browser there, and one the image lacks would draw nothing.
@@ -2144,7 +2203,7 @@ for k, want, why in (("AUTH_PROVIDERS", "oidc", "anything else gives Homarr a pa
                      ("ENABLE_DOCKER", "false", "with no host given, Homarr reads /var/run/docker.sock"),
                      ("NO_EXTERNAL_CONNECTION", "true", "Homarr would send analytics and ask GitHub, jsDelivr and a"
                                                         " weather service on its own"),
-                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.15.0 then caches what DNS answers before /etc/hosts,"
+                     ("ENABLE_DNS_CACHING", "false", "Homarr v2.16.0 then caches what DNS answers before /etc/hosts,"
                                                      " so before extra_hosts, and keeps an address five minutes at"
                                                      " least, past a recreated service's new one")):
     if "homarr" in services and henv.get(k) != want:
@@ -2157,7 +2216,7 @@ if "homarr" in services and (htest[:2] != ["CMD", "node"] or "/api/health/live" 
          " has no curl, and wget only from v2.12.0")
 # v2.4.0's board playground, /debug/board, framed a preview served from a
 # root of its own, outside the app's session guard, while ENABLE_BOARD_DEBUG
-# was on. v2.4.1 removed both (#7130), and v2.15.0 reads no such switch. It
+# was on. v2.4.1 removed both (#7130), and v2.16.0 reads no such switch. It
 # stays refused should a release bring it back. Homarr reads a switch as off
 # for 0, no, f or false in any case, as on for 1, yes, t or true, and unset
 # as its default, which was off for this one
@@ -2166,7 +2225,7 @@ if "homarr" in services and str(henv.get("ENABLE_BOARD_DEBUG", "false")).lower()
     fail(f"homarr's ENABLE_BOARD_DEBUG is {henv['ENABLE_BOARD_DEBUG']!r}: leave it unset. It turned on v2.4.0's"
          " board playground, whose preview sat outside Homarr's session guard")
 # Its entrypoint replaces each X with the file X_FILE names (entrypoint.sh at
-# v2.15.0), around the five values above.
+# v2.16.0), around the five values above.
 for k in ("AUTH_PROVIDERS_FILE", "ENABLE_DOCKER_FILE", "NO_EXTERNAL_CONNECTION_FILE", "ENABLE_DNS_CACHING_FILE",
           "ENABLE_BOARD_DEBUG_FILE"):
     if k in henv:
@@ -2283,7 +2342,7 @@ if agent is not None:
              " the pair's files, nothing more")
     # Set to false, the agent itself refuses actions and the shell from any
     # hub. Unset, it does what the hub asks (internal/cli/agent_command.go at
-    # v11.6.0).
+    # v11.6.1).
     want_env = {"DOZZLE_NO_ANALYTICS": "true", "DOZZLE_CERT": "/run/dozzle-pair/cert.pem",
                 "DOZZLE_KEY": "/run/dozzle-pair/key.pem", "DOZZLE_ENABLE_ACTIONS": "false",
                 "DOZZLE_ENABLE_SHELL": "false"}

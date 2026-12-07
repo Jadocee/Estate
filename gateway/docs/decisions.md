@@ -420,10 +420,10 @@ on.
 **Why.** v15's Hooks tab stores arbitrary shell that `wg-quick` evaluates as
 root, in a container with `NET_ADMIN`, `network_mode: host` and an `nft` binary.
 Anyone holding that session can delete `table ip crowdsec` or empty
-`inet gateway`, which invariant 9 exists to prevent. TOTP is turned on in the UI
-after `wg-easy-config.sh` first runs (docs/01-install.md, Post-install step 3),
-since Basic authentication, which that script uses, is refused for a TOTP
-account.
+`inet gateway`, which invariant 9 exists to prevent. `make wg-easy-totp` turns
+TOTP on after `wg-easy-config.sh` has run once more (docs/01-install.md,
+Post-install step 3), since Basic authentication, which that script uses, is
+refused for a TOTP account.
 
 `make smoke` fails while an enabled admin account with a password has
 `users_table.totp_verified` 0, read through `wg-easy-config.sh --check`, and
@@ -441,17 +441,26 @@ one cookie carries guesses in parallel, and three codes pass at any moment.
 Against a build of 15.4.0, 3000 wrong codes took under nine seconds, which puts
 an even chance at about 11 minutes. The Pi's rate is not measured.
 
-So the install changes the password in the UI once TOTP is on
-(docs/01-install.md, Post-install step 3). That leaves the copy in the
-container's environment, inert but readable through container inspect.
-`WG_ADMIN_PASSWORD` goes stale, which is harmless while a reload never logs in
-under TOTP. `.env` keeps the old value, since a changed one would recreate the
-container with the live password in its environment at the next reload.
-`make smoke` holds both: `wg-easy-config.sh --check-password` puts the copy in
-the environment to the password login, and `WG_ADMIN_PASSWORD` as well where it
-differs. It fails on either if it is the live password. It fails on any other
-answer or none, and drops the session it is handed, so asking leaves nothing in
-wg-easy.
+So the same command gives the account a new random password, shown once on the
+terminal that ran it. It works through wg-easy's own API. Setup makes the key,
+shown once as a QR code from `qrencode` and as text, and a code from the app is
+checked against that key here before anything changes. The password changes
+next, since the Basic authentication that call needs is refused once a code
+confirms the key. Then wg-easy confirms the code, and a fresh one is asked for
+while it refuses. Passwords and codes reach `curl` and Python through the
+environment or a file descriptor, never an argument, and are printed only to a
+terminal. Until a code is confirmed TOTP stays off, so a run that stops partway
+is run again, with the password it showed if it got that far.
+
+The new password leaves the copy in the container's environment inert, though
+readable through container inspect. `WG_ADMIN_PASSWORD` goes stale, which is
+harmless while a reload never logs in under TOTP. `.env` keeps the old value,
+since a changed one would recreate the container with the live password in its
+environment at the next reload. `make smoke` holds both:
+`wg-easy-config.sh --check-password` puts the copy in the environment to the
+password login, and `WG_ADMIN_PASSWORD` as well where it differs. It fails on
+either if it is the live password. It fails on any other answer or none, and
+drops the session it is handed, so asking leaves nothing in wg-easy.
 
 The `input` chain admits the API from `@trusted_admin` and from `gw-edge` to
 `${PI_LAN_IP}`, where Traefik's route and Uptime Kuma's monitor ask it. Traefik
@@ -473,7 +482,11 @@ leaving it on a short password protects the firewall with that password. Turning
 TOTP off, or `cli db:admin:reset`, which clears it, reopens that password to
 every `gw_edge` container, and the daily `make smoke` fails until it is on
 again. A limit on new connections to 51821 would not bound the guessing, since
-one kept-alive connection carried some 375 guesses.
+one kept-alive connection carried some 375 guesses. Confirming the code first
+would leave the old password in place, since the change would then need a login
+wg-easy refuses. Changing the password before a code is checked here lets a key
+mistyped into the app stop a run halfway. A password taken as an argument is
+readable from `/proc` by every local account while the command runs.
 
 Authentik's OpenID login is possible, but pairing it with
 `DISABLE_PASSWORD_AUTH` breaks §4's recovery property for a tool on
@@ -1264,9 +1277,9 @@ address has failed five times, for `block_auth_min` (15 minutes by default).
 
 **What a naive change would break.** Going back to the public name ties every
 run on the Pi to Traefik and its certificate, and `make validate` fails a script
-that does. Widening `lan-only` to a bridge's address to make it work hands
-`chain-internal`, the recovery tools included, to every process on the Pi and
-every container in the host's network, wg-easy among them.
+that does. Widening `lan-only` to a bridge's address to make it work hands every
+route on it, Jellyfin's included, to every process on the Pi and every container
+in the host's network, wg-easy among them.
 
 ### AdGuard's work volume is 0700 and mounted `nocopy` (2026-10-03)
 
@@ -2099,6 +2112,40 @@ superuser whoever holds the password can enrol a device for. Applying the
 bootstrap blueprint from a file here, or enabling its instance, brings it back
 at once.
 
+### `akadmin`'s password is changed by command, shown once (2026-12-07)
+
+`make authentik-password` gives `akadmin` a new random password, shown once on
+the terminal that ran it, and puts a random value that opens nothing in
+`.env`'s `AUTHENTIK_BOOTSTRAP_PASSWORD`.
+
+**Why.** The bootstrap password is `akadmin`'s first, and Authentik never reads
+it again while the account exists. Until it changes, a superuser's password sits
+in `.env`, in every copy of `.env` and in the worker's environment, which
+container inspect shows through the socket proxies, the class `PG_PASS` is in.
+Changed in the interface, it left that copy working until someone also edited
+`.env`, which nothing checked. The command does both at once, through
+`ak shell` in the worker. 2026.11.0 keeps each password in a `PasswordDevice`
+and `User.set_password` raises, so it calls `PasswordDevice.set_password`. The
+password reaches the worker through `podman exec`'s environment, never an
+argument, and is printed only to a terminal, so no redirect or log keeps it.
+`.env` is written only after Authentik has taken the password and confirmed
+that it opens `akadmin`, so a failure leaves `.env` as it was. The old value in
+the worker's environment opens nothing either, until a reload replaces it.
+
+A lock Authentik put on the password after failed sign-ins is lifted in the
+same transaction, and the same event is recorded as the API's unlock records.
+Setting a password keeps a lock on purpose, but the password the sign-ins were
+guessing is gone, and 2026.11.0's admin interface offers no unlock. A
+deactivated `akadmin` stays deactivated. With no account named `akadmin`, the
+command changes nothing, since a new password would have no account to open.
+
+**What a naive change would break.** A password taken as an argument is
+readable from `/proc` by every local account while the command runs. One
+written to a file or the journal keeps a superuser's password where backups and
+log readers find it. Writing `.env` first loses the password that works if
+Authentik then refuses the new one. Emptying `AUTHENTIK_BOOTSTRAP_PASSWORD`
+stops every render, since the stacks require it.
+
 ### Authentik is declared in blueprints (2026-12-02)
 
 `access.yaml`, `enrollment.yaml`, `require-mfa.yaml`, `sources.yaml` and
@@ -2315,6 +2362,42 @@ invitation flow's username prompt refuses a name already held.
 
 **What a naive change would break.** Without it, a guest may enrol as
 `actual-bot` and, once added to `personal`, sign in to Actual as the job.
+
+### Each VM's client secrets are derived from one seed (2026-12-04)
+
+`.env` holds a seed for each VM with clients here, `PERSONAL_SSO_SEED` and
+`MEDIA_SSO_SEED`, 64 hexadecimal characters each. A client's secret is
+HMAC-SHA256, in hex, of the label `estate-sso-v1/` and the client's ID under its
+VM's seed, by `tools/sso-secret.py`, which the env step and the `sso` step of
+`make reload` run here and each VM's setup runs there. The operator copies each
+seed once into its VM's `.env` as `SSO_SEED`, and nothing else.
+
+**Why.** Until 2026-12-04 the env step generated eight client secrets, and the
+operator copied each into its VM's `.env`. A client added later meant another
+copy, or a sign-in refused as `invalid_client` until it was made. With a seed
+per VM, a client added to `access.yaml` and to the tool's list is given the same
+secret on both sides by their next reload, and nothing is copied. A seed per VM,
+rather than one for the estate, keeps the media VM, which runs downloaders and
+household apps, from deriving the couple's secrets. HMAC under a versioned label
+makes each secret independent of the others, so one that leaks gives no other
+and not the seed, and a later scheme can take another label.
+
+A secret already in `.env` is kept, since one from before the seeds was copied
+by hand and still matches its VM's copy. The tool writes only where `.env` holds
+none or the example's placeholder, by a rename that keeps the file's owner and
+mode, and prints the names it wrote, never a value. `make validate` holds the
+seeds to the secrets' `[A-Za-z0-9._~-]{32,}`, since each still reaches its VM by
+hand. No container is given a seed: the worker reads the client secrets alone.
+In a reload the `sso` step runs before `validate`, so a client added by an
+update has its secret before anything requires it.
+
+**What a naive change would break.** Changing the label, the hash or a client's
+ID on one side only refuses every sign-in of that client as `invalid_client`,
+until both sides derive alike. A new `.env` makes new seeds, and with them a new
+secret for every client: each VM's `SSO_SEED` must follow, with its derived
+secrets emptied, or the old seeds go back here (docs/01-install.md, under A new
+`.env` over an old install). Giving the media VM the personal seed lets it
+derive every one of the couple's secrets.
 
 ## Authentik: who signs in, and how
 
@@ -2963,9 +3046,9 @@ stolen cookie for every app it is lengthened for.
 
 ### No route is carved out of forward auth for a client that is not a browser (2026-11-30)
 
-None for linkding's extension and phone apps, Monica's API with its CardDAV and
-CalDAV, Wallos's iCal feed, Actual's desktop app, Ghostfolio's API or SearXNG's
-OpenSearch description and suggestions.
+None for linkding's extension and phone apps, Wallos's iCal feed, Actual's
+desktop app, Ghostfolio's API or SearXNG's OpenSearch description and
+suggestions.
 
 **Why.** A carve-out is a router on the same host for some paths on a chain
 without forward auth, so each exempted prefix is trusted to the application and
@@ -3187,9 +3270,11 @@ behind, which `make validate` refuses.
 
 ## The household's routes
 
-### Jellyfin stays on `chain-internal` and signs in by OIDC (2026-10-03)
+### Jellyfin stays off forward auth and signs in by OIDC (2026-10-03)
 
-Jellyfin signs in through Authentik by OpenID, not by forward auth.
+Jellyfin signs in through Authentik by OpenID, not by forward auth. Its router
+is on `chain-internal`'s middlewares with one header changed (Jellyfin is framed
+by its own origin).
 
 **Why.** Forward auth breaks clients that are not browsers. The media VM's SSO
 plugin takes the Authentik sign-in, second factor and all, in a browser, and a
@@ -3197,6 +3282,28 @@ television or phone app signs in by Quick Connect, approved from that session.
 
 **What a naive change would break.** On `chain-authenticated` or `chain-admin`,
 every television and mobile client breaks.
+
+### Jellyfin is framed by its own origin (2026-12-05)
+
+Its router is on `chain-internal-sameorigin`, `chain-internal`'s middlewares
+with `security-headers-sameorigin` in place of `security-headers`, as IT-Tools'
+is on `chain-household`'s (IT-Tools is framed by its own origin).
+
+**Why.** After Authentik, the page the SSO plugin serves at
+`/sso/OID/redirect/authentik` frames Jellyfin's own web client at
+`media.${DOMAIN}` and waits for it to write the session before it finishes the
+sign-in. Under `X-Frame-Options: DENY` the browser refuses that frame, and every
+browser's sign-in stopped on the plugin's page, though Authentik had signed the
+person in. In the sandbox on 2026-12-05 it stopped there on `chain-internal` and
+passed on the variant (media/docs/records.md). A television or phone app signs
+in by Quick Connect, which frames nothing. `SAMEORIGIN` lets `media.${DOMAIN}`
+frame itself and no other origin frame it, `requests.${DOMAIN}` included.
+
+**What a naive change would break.** Back on `chain-internal`, every browser's
+sign-in stops on the plugin's page. `make validate` fails Jellyfin on any chain
+but this one, the chain unless it is `chain-internal`'s with the variant in its
+place, and any router on it but `jellyfin`. The media VM's `make smoke` fails a
+gateway that refuses the frame.
 
 ### Homarr is behind forward auth as well as its own sign-in (2026-10-04)
 
@@ -3206,9 +3313,9 @@ Authentik. Its forward-auth application, `mediahub`, is unbound and hidden.
 
 **Why.** Homarr is used in a browser, and both layers are the same Authentik
 identity, second factor and all, so neither reason that keeps Jellyfin and Seerr
-on `chain-internal` applies. With forward auth, no board answers anyone
-Authentik has not signed in, whatever Homarr's settings or a release's defaults
-say. Homarr's anonymous procedures answer no one who reaches it through Traefik
+off forward auth applies. With forward auth, no board answers anyone Authentik
+has not signed in, whatever Homarr's settings or a release's defaults say.
+Homarr's anonymous procedures answer no one who reaches it through Traefik
 without signing in, and its MCP endpoints no one at all (Homarr's MCP endpoints
 and API-key requests are refused). The containers beside it on the media VM's
 `media_ingress` and `media_apps` reach them directly.
@@ -3264,18 +3371,19 @@ every account's address to every signed-in user, and nothing here uses it. The
 two bindings give a Homarr identity to the household and the administrators
 alone, and the forward-auth application stays unbound.
 
-The secret, `HOMARR_OIDC_CLIENT_SECRET`, goes everywhere Jellyfin's does: the
-env step generates it, `make validate` requires it and holds it to
-`[A-Za-z0-9._~-]{32,}`, only the worker is given it, and the operator copies it
-into the media VM's `HOMARR_SSO_CLIENT_SECRET`. `make validate` fails a redirect
-URI other than `strict https://mediahub.${DOMAIN}/api/auth/callback/oidc`, no
-router on `mediahub.${DOMAIN}`, and an application bound to no group or to
-anything but groups. With media/ beside, it fails a client ID or secret that
-differs there, a group its `config/static/homarr/dashboard.yaml` names that the
-client does not admit or the reverse, an `AUTH_OIDC_ISSUER` that is not this
-application's, and an `AUTH_LOGOUT_REDIRECT_URL` that is not the outpost's
-`sign_out` on the host the redirect URI names. `make smoke` compares the live
-client as it does Jellyfin's.
+The secret, `HOMARR_OIDC_CLIENT_SECRET`, goes everywhere Jellyfin's does. It is
+derived from `MEDIA_SSO_SEED` (Each VM's client secrets are derived from one
+seed), `make validate` requires it and holds it to `[A-Za-z0-9._~-]{32,}`, only
+the worker is given it, and the media VM derives the same value as its
+`HOMARR_SSO_CLIENT_SECRET`. `make validate` fails a redirect URI other than
+`strict https://mediahub.${DOMAIN}/api/auth/callback/oidc`, no router on
+`mediahub.${DOMAIN}`, and an application bound to no group or to anything but
+groups. With media/ beside, it fails a client ID or secret that differs there, a
+group its `config/static/homarr/dashboard.yaml` names that the client does not
+admit or the reverse, an `AUTH_OIDC_ISSUER` that is not this application's, and
+an `AUTH_LOGOUT_REDIRECT_URL` that is not the outpost's `sign_out` on the host
+the redirect URI names. `make smoke` compares the live client as it does
+Jellyfin's.
 
 **What a naive change would break.** The e-mail scope lists every member's
 address to every signed-in Homarr user. A group bound here and not declared in
@@ -3338,35 +3446,50 @@ board's fetches into redirects until a reload, both accepted with it.
 **What a naive change would break.** Sending Homarr's sign-out to Authentik's
 own ends the member's every session at every Homarr sign-out.
 
-### Ghostfolio's token sign-in is refused (2026-11-30)
+### Ghostfolio's token sign-in and every route that makes a token are refused (2026-12-04)
 
 At `wealth.${DOMAIN}`, `ghostfolio-refused`, on Traefik's `noop@internal` and
-`chain-internal`, refuses `/api/v1/auth/anonymous` by any method, in any case,
-with or without a trailing slash.
+`chain-internal` at priority 500, refuses `/api/v1/auth/anonymous` by any
+method, and `POST` to `/api/v1/user`, `/api/v1/user/access-token` and
+`/api/v1/user/<id>/access-token`, each in any case, with or without a trailing
+slash.
 
 **Why.** Ghostfolio signs in whoever posts an account's security token to
 `/api/v1/auth/anonymous` as that account, and `ENABLE_FEATURE_AUTH_TOKEN` hides
 only the form. Behind forward auth that is any member of `personal`, so either
 partner could sign in as the other, around the account's own sign-in through
-Authentik, wherever a token was made. Nothing the couple use asks for it: they
-sign in through the `ghostfolio` client, and the personal VM's `make smoke`
-fails an account holding a token.
+Authentik, wherever a token was made. The other three routes make one. The
+anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
+token, and the two `access-token` routes issue an account a new one, its own
+and, for an administrator, any account's (`user.controller.ts` at 3.103.0).
+Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
+account only while it is (personal/docs/decisions.md), so with the anonymous
+sign-up refused here, a first sign-in through Authentik is the one way an
+account is made. Nothing the couple use asks for any of the four: they sign in
+through the `ghostfolio` client, and the personal VM's `make smoke` fails an
+account holding a token.
 
-The rule is `PathRegexp` on `(?i)^/api/v1/auth/anonymous/?$` because Express,
-under NestJS, matches a route in any case and with a trailing slash, and the
-route has no other address. Through Traefik on the rendered routes, the route
-answered 418 in four spellings and through `//`, `/./`, `/x/../`, `%61` and a
-query, which Traefik cleans or decodes before it matches, while Ghostfolio's
-pages, health, OpenID routes and near misses reached forward auth. The refusal
-is logged with no token in the line, since a token travels in the body.
-`make smoke` asks for it from the Pi in three spellings and fails any answer but
-418, and `make validate` fails a spelling of the route that reaches anything but
-`noop@internal`, or a page or OpenID route of Ghostfolio's that does. The router
-is `unmonitored`, with nothing behind it.
+The rule is `PathRegexp` with `(?i)` because Express, under NestJS, matches a
+route in any case and with a trailing slash, and none of the four has another
+address. The user routes are refused for `POST` alone, so that reading the
+account and changing its settings, `GET /api/v1/user` and
+`PUT /api/v1/user/setting`, still reach Ghostfolio. Through Traefik on the
+rendered router, beside a `ghostfolio` router, every refused spelling answered
+418, through `//`, `/./`, `%61` and a query too, which Traefik cleans or decodes
+before it matches. `GET /api/v1/user`, `POST /api/v1/user/<id>`, a path longer
+than a route, the health route and the OpenID callback reached `ghostfolio`
+(docs/records.md, under The routes the apps keep to themselves). The refusal is
+logged with no token in the line, since a token travels in the body.
+`make smoke` asks for six spellings from the Pi and fails any answer but 418,
+and `make validate` fails a spelling of the four that reaches anything but
+`noop@internal`, or a page, read or OpenID route of Ghostfolio's that does. The
+router is `unmonitored`, with nothing behind it.
 
 **What a naive change would break.** Removing the router, or ranking it below
 `ghostfolio`, lets either partner sign in as the other with a token made in that
-account's settings, or left there from before.
+account's settings, or left there from before, and lets anyone with a `personal`
+session make an account around Authentik and sign in to it by its token.
+Refusing every method on the user routes refuses Ghostfolio's own settings page.
 
 ### Inbox Zero's webhooks, schedules and unused features are refused (2026-12-01)
 
@@ -3500,29 +3623,32 @@ library gives two tiles that open the same page.
 
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
-The personal VM's Actual, Ghostfolio, Wallos, linkding and Nametag sit behind
-forward auth and sign in through OpenID clients of their own: `actual`,
-`ghostfolio`, `wallos`, `linkding` and `nametag`. Monica, which has no OpenID
-sign-in, sits behind forward auth and its own password and second factor.
+The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
+behind forward auth and sign in through OpenID clients of their own: `actual`,
+`ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`.
 
 **Why.** Forward auth decides who reaches an app, not who they are inside it,
 and each partner needs an account of their own in these apps. Forward auth stays
 in front all the same, bound to `personal` like the client, because what each
 app leaves open to a first visitor is reached only through it: Actual's password
-bootstrap when its first start could not reach Authentik, Ghostfolio's anonymous
-sign-up and token sign-in, Wallos's first registration and Monica's first
-account.
+bootstrap when its first start could not reach Authentik, Wallos's registration
+until it holds an account, which the VM's setup makes at once, and openGym's
+passkey sign-in, which its OpenID-only setting keeps for an administrator.
+Ghostfolio's anonymous sign-up and token sign-in are refused outright
+(Ghostfolio's token sign-in and every route that makes a token are refused).
 
 Each forward-auth application is named `<App> forward auth` and hidden from the
 library, as Homarr's is, since provider names are unique and the clients take
-the bare ones. Each client is confidential, and its ID is its application's
-slug, which fixes its issuer at `https://auth.${DOMAIN}/application/o/<slug>/`,
-trailing slash included, as Ghostfolio compares it. It offers
+the bare ones. openGym's forward-auth provider held the bare name until openGym
+signed in by OpenID, so it is declared absent before the client takes the name,
+as qui's was. Each client is confidential, and its ID is its application's slug,
+which fixes its issuer at `https://auth.${DOMAIN}/application/o/<slug>/`,
+trailing slash included, as Ghostfolio and openGym compare it. It offers
 `authorization_code` alone, since each app exchanges one code per sign-in and
 keeps its own session after. It returns to one exact address
 (`/openid/callback`, `/api/auth/oidc/callback`, `/index.php`, `/oidc/callback/`,
-`/api/auth/callback/oidc`), and carries the self-signed signing key, since
-Actual and linkding check the ID token's signature.
+`/api/auth/callback/oidc`, `/api/oidc/callback`), and carries the self-signed
+signing key, since Actual and linkding check the ID token's signature.
 
 The scopes are upstream's `openid` and `profile` and one e-mail mapping,
 `Personal email`, in place of upstream's, which has sent `email_verified` false
@@ -3536,47 +3662,57 @@ Wallos keeps one account for the couple. Its client alone maps the scope
 `wallos`, whose claim `wallos_account` is `household` for members of `personal`
 and absent for anyone else, read with `ak_is_group_member`, which counts
 inherited groups as a binding does. The personal VM names that claim as its
-`OIDC_USER_IDENTIFIER`. Since linkding finds an existing account by e-mail
-alone, the binding is what keeps out a household account that typed a partner's
-address.
+`OIDC_USER_IDENTIFIER`. openGym's client alone maps the scope `opengym`, whose
+claim `opengym_groups` is `["personal"]` for members of `personal`, read the
+same way, and empty for anyone else. openGym makes a profile at a first sign-in
+only for someone that claim places in one of its `OIDC_ALLOWED_GROUPS`, and
+upstream's profile scope lists only the groups a user is in directly. Since
+linkding finds an existing account by e-mail alone, the binding is what keeps
+out a household account that typed a partner's address.
 
-The secrets go where Jellyfin's do. The env step generates them, and
-`make validate` holds each to `[A-Za-z0-9._~-]{32,}` and requires the four, and
-Nametag's too while `circle` is in `PERSONAL_PROFILES`. Only the worker is given
-them, and the operator copies each into the personal VM's `.env` as
-`<APP>_SSO_CLIENT_SECRET`. `make validate` fails a client also bound to
-`jellyfin-users`, one unbound, one offering `refresh_token`, one returning by
-`regex`, one returning to a host no router takes and one returning to a
-`chain-household` route. `make smoke` compares the live clients with the
-declaration, as it does Jellyfin's.
+The secrets are derived from `PERSONAL_SSO_SEED` (Each VM's client secrets are
+derived from one seed). `make validate` holds each to `[A-Za-z0-9._~-]{32,}` and
+requires the four, Nametag's too while `circle` is in `PERSONAL_PROFILES` and
+openGym's while `gym` is. Only the worker is given them, and the personal VM
+derives the same values as its `<APP>_SSO_CLIENT_SECRET`. `make validate` fails
+a client also bound to `jellyfin-users`, one unbound, one offering
+`refresh_token`, one returning by `regex`, one returning to a host no router
+takes and one returning to a `chain-household` route. `make smoke` compares the
+live clients with the declaration, as it does Jellyfin's.
 
 With personal/ beside, `make validate` also holds each client's return path to
-the one its app builds where no `*_REDIRECT_URL` or `*_CALLBACK_URL` names it.
-Actual builds `new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME)`.
-Ghostfolio builds `ROOT_URL` + `/api/auth/oidc/callback` unless
-`OIDC_CALLBACK_URL` is set. linkding, through mozilla-django-oidc, builds its
-host + `LD_CONTEXT_PATH` + `oidc/callback/`. Each was read in the app's code at
-its pinned tag. An app the comparison does not know is noted, not passed.
+the one its app names in a `*_REDIRECT_URI`, `*_REDIRECT_URL` or
+`*_CALLBACK_URL`, as openGym's does, or else to the one it builds. Actual builds
+`new URL("/openid/callback", ACTUAL_OPENID_SERVER_HOSTNAME)`. Ghostfolio builds
+`ROOT_URL` + `/api/auth/oidc/callback` unless `OIDC_CALLBACK_URL` is set.
+linkding, through mozilla-django-oidc, builds its host + `LD_CONTEXT_PATH` +
+`oidc/callback/`. Each was read in the app's code at its pinned tag. An app the
+comparison does not know is noted, not passed. A route whose front names no
+client is held to the one service it depends on that does, as openGym's web
+container passes `/api` to `opengym-api`.
 
 **What a naive change would break.** Dropping forward auth leaves each app's
 first-visitor door open to the whole LAN. Upstream's e-mail scope stops Wallos
 signing anyone in, and a blanket `email_verified` true vouches for whatever an
-invitee typed. Binding a client to a household group, adding `refresh_token` or
-returning by `regex` fails `make validate`. Renaming a client's slug without the
-personal VM's discovery and issuer URLs fails every sign-in, which
-`make validate` names with personal/ beside.
+invitee typed. Upstream's groups claim leaves out a partner who is in `personal`
+through another group, whom openGym then refuses. Binding a client to a
+household group, adding `refresh_token` or returning by `regex` fails
+`make validate`. Renaming a client's slug without the personal VM's discovery
+and issuer URLs fails every sign-in, which `make validate` names with personal/
+beside.
 
-### Nametag's client applies only while `.env` holds its secret (2026-12-02)
+### Nametag's and openGym's clients apply only while `.env` holds their secret (2026-12-02)
 
 Nametag's provider, application and binding in `access.yaml` each carry
-`conditions: [!Env [NAMETAG_OIDC_CLIENT_SECRET, ""]]`. `make nametag` sets the
-secret, adds `circle` to `PERSONAL_PROFILES` and reloads. `make nametag OFF=1`
-takes the profile out again.
+`conditions: [!Env [NAMETAG_OIDC_CLIENT_SECRET, ""]]`, and openGym's the same on
+`OPENGYM_OIDC_CLIENT_SECRET`. The `sso` step of `make reload` derives each where
+`.env` holds none. `make nametag` adds `circle` to `PERSONAL_PROFILES` and
+reloads, and `make nametag OFF=1` takes it out again.
 
-**Why.** Nametag is optional, and a gateway installed before it was added has no
-secret for it. The other four clients' secrets are required, so a fifth required
-one would stop every Compose command on such a gateway until it was set, a
-change `make reload` alone could not take. Authentik applies a blueprint entry
+**Why.** A gateway installed before Nametag, or before openGym's client, holds
+no secret for it until its next `make reload`. Required, as the other four
+personal clients' secrets are, it would stop every Compose command on such a
+gateway from the update until that reload. Authentik applies a blueprint entry
 only when every condition resolves true, and `!Env [KEY, default]` resolves to
 the variable or, failing that, the default, so an empty or missing secret skips
 the three entries.
@@ -3584,21 +3720,19 @@ the three entries.
 An entry that names a skipped one by `!KeyOf` fails the whole file, so the three
 carry the same conditions. `authentik-blueprints.sh` refuses a file that breaks
 that rule, or a condition reading a variable the worker is not given, and judges
-each condition as Authentik does: `--expected` declares Nametag's client only
-while the secret is set and lists it as unapplied otherwise. Without the secret,
-`make validate` notes that Nametag cannot sign in yet, and fails `circle` in
-`PERSONAL_PROFILES`.
+each condition as Authentik does: `--expected` declares each client only while
+its secret is set and lists it as unapplied otherwise. Without the secret,
+`make validate` notes that the app cannot sign in yet, and fails `circle` or
+`gym` in `PERSONAL_PROFILES`, naming `make reload` as the remedy.
 
 A secret emptied after an apply leaves the client in Authentik, since no apply
-removes it. `make smoke` names it. `make nametag` generates the secret only
-where `.env` holds none or the example's placeholder. It writes `.env` by a
-rename that keeps its owner and mode, then prints how to read the value for the
-VM.
+removes it, and `make smoke` names it. The next reload derives the same value
+again from the seed, so the client and the VM's copy still agree.
 
-**What a naive change would break.** A fifth required secret stops every Compose
-command on a gateway without it. Dropping the conditions from one of the three
-entries fails the whole of `access.yaml` on such a gateway, every other client
-and route with it.
+**What a naive change would break.** A further required secret stops every
+Compose command on a gateway without it. Dropping the conditions from one of the
+three entries fails the whole of `access.yaml` on such a gateway, every other
+client and route with it.
 
 ### SearXNG's router writes no access log (2026-10-09)
 
@@ -3643,8 +3777,8 @@ log would be a record of their mail. CrowdSec loses what it loses at `searxng`
 `lan-only`, which its whitelist holds.
 
 The refusal in front of Ghostfolio's token sign-in is still logged (Ghostfolio's
-token sign-in is refused). The outpost's `rd` is kept as SearXNG's section
-describes.
+token sign-in and every route that makes a token are refused). The outpost's
+`rd` is kept as SearXNG's section describes.
 
 **What a naive change would break.** Removing the option puts a lasting session
 for the couple's budget, or a 180-day one for their portfolio, in the archive at
@@ -4209,28 +4343,66 @@ failed run alerts on the second morning. `cscli hub list -o json` is the record
 of what runs, and the unit's journal the record of what moved.
 
 **What a naive change would break.** `NO_HUB_UPGRADE=true` pins nothing, since
-the `COLLECTIONS` install moves the same items. A real pin is a mounted
-`config.yaml.local` with `cscli.hub_branch` set to a hub commit and the internal
-`__hub_url_template__` pointed at
-`raw.githubusercontent.com/crowdsecurity/hub/%s/%s`, and it then stops new
-virtual patches until moved by hand. Detection and in-band AppSec blocking can
-change with no commit here to explain it, so read `cscli hub list -o json`
-before blaming a change.
+the `COLLECTIONS` install moves the same items. A real pin is `cscli.hub_branch`
+set to a hub commit and the internal `__hub_url_template__` pointed at
+`raw.githubusercontent.com/crowdsecurity/hub/%s/%s`, which stops new virtual
+patches until moved by hand. In a `config.yaml.local` of its own it costs the
+start without the internet, since `start.sh` leaves alone a file it did not
+write (CrowdSec starts without the internet). Detection and in-band AppSec
+blocking can change with no commit here to explain it, so read
+`cscli hub list -o json` before blaming a change.
+
+### CrowdSec starts without the internet (2026-12-06)
+
+CrowdSec starts through `config/static/crowdsec/start.sh`, which then runs the
+image's entrypoint. Where the hub's version host or the Central API's login
+fails at a start, it writes `config.yaml.local`: the hub branch cscli last
+chose, and the Central API's credentials read from `/dev/null`. Every five
+minutes it tries both again, takes out each part that succeeds and reloads
+CrowdSec once the login does.
+
+**Why.** CrowdSec did not start without the internet, so a Pi that rebooted in a
+WAN outage enforced no ban, in Traefik or in the kernel, until the WAN returned.
+Each `cscli` install the entrypoint runs asks `version.crowdsec.net` which hub
+branch to use and fails without an answer, which ends the entrypoint under its
+`set -e` (`cmd/crowdsec-cli/core/require/branch.go`). The LAPI logs in to the
+Central API unless the token it saved is still valid, and does not start when
+that login fails (`NewAPIC` in `pkg/apiserver/apic.go`). CrowdSec and cscli read
+`config.yaml.local` over `config.yaml`. A branch named there asks nothing, and
+credentials read from `/dev/null` are an engine never registered, which
+CrowdSec starts without the Central API, keeping every decision it holds. Both
+ran in the image at the pin, with CrowdSec's hosts pointed at loopback
+(docs/records.md). The branch is the one cscli chose when the host last
+answered, since cscli follows `master` while the pinned release is the newest,
+and the hub has no branch for it (CrowdSec's hub content floats). Each try runs
+on a copy of `config.yaml` with no `config.yaml.local` beside it, so its answer
+is the host's. The script stops each after 30 seconds itself: BusyBox's
+`timeout` leaves its timer to PID 1, and CrowdSec, as PID 1, never collects it,
+so a long outage would have filled the container's process limit with them.
+
+**What a naive change would break.** Starting the image's entrypoint directly
+brings back a CrowdSec that a reboot in an outage keeps down, with the host
+bouncer finding nothing on `127.0.0.1:808` and Traefik passing every request
+past an AppSec it cannot reach. `start.sh` leaves alone a `config.yaml.local` it
+did not write, so one mounted or written by hand costs the start without the
+internet, and `make smoke` fails on it. `timeout` in place of the script's own
+timer leaves a zombie at each try.
 
 ### CrowdSec's own state is converged (2026-12-02)
 
 `scripts/crowdsec-setup.sh` converges CrowdSec's own state at the install's
 `crowdsec` step, at every `make reload` and each morning. CrowdSec is registered
 with the Central API, sends out neither alert context nor bans made by hand, and
-holds the LAPI allowlist `gateway` as `.env` says. `make smoke` runs the
-script's `--check`.
+holds the LAPI allowlist `gateway` as `.env` says. Where `.env` gives a key, it
+is enrolled in the household's console. `make smoke` runs the script's
+`--check`.
 
 **Why.** Each was a hand step or nothing. A registration that a first start
 without egress left empty stayed empty, context sharing stayed on, and the
-allowlist asked for before enrolling was never made (`make crowdsec-enrol`
-enrols by a link, with no key). With the Central API answering 503, a setup step
-goes on with a warning and the daily run fails, which alerts. A value in `.env`
-that will not do is refused before anything changes.
+allowlist asked for before enrolling was never made (CrowdSec enrols by a key
+from `.env`, never on a command line). With the Central API answering 503, a
+setup step goes on with a warning and the daily run fails, which alerts. A value
+in `.env` that will not do is refused before anything changes.
 
 **What a naive change would break.** Leaving it to hand steps again leaves the
 registration empty with nothing saying so, and the next enrolment sends every
@@ -4456,17 +4628,31 @@ address for twenty. The restart lifts every kernel ban for the second it takes,
 so it runs only when the address is already in a set. A Central API refresh that
 lengthens an entry meets the same skip, and nothing restarts the bouncer for it.
 
-### `make crowdsec-enrol` enrols by a link, with no key (2026-12-02)
+### CrowdSec enrols by a key from `.env`, never on a command line (2026-12-06)
 
-Console enrolment is `make crowdsec-enrol`, by a link and with no key, made
-once, with context sharing and bans by hand off, after the allowlist is in
-place. Nothing passes `ENROLL_KEY`.
+Console enrolment takes `CROWDSEC_ENROL_KEY` from `.env`. The crowdsec step
+sends it itself, once, with context sharing and bans by hand off, after the
+allowlist is in place. Without a key, `make crowdsec-enrol` enrols by a link.
+Nothing passes `ENROLL_KEY`.
 
-**Why.** `cscli console enroll --quick` asks the console for a link that its
-owner opens while signed in, with no key at all (`cliconsole/console.go`).
-`crowdsec-setup.sh --enrol` waits for the acceptance, which shows as
-`organization_id` in the Central API's token, then reloads. A key on cscli's
-command line would be readable by every local account in `/proc` while it ran.
+**Why.** A key on cscli's command line would be readable by every local account
+in `/proc` while it ran. So `crowdsec-setup.sh` makes the Central API's own two
+calls, as `cscli console enroll` makes them: a login with the credentials
+CrowdSec registered, then the enrolment (`cliconsole/console.go` and
+`pkg/apiclient/auth_service.go`). The key goes from `.env`, which root alone
+reads, to the request's body through the environment of the step's own process.
+Unlike cscli, the calls leave CrowdSec's console options as they are. The
+console holds an engine enrolled by key until it is accepted on its Security
+Engines page, unless the account's Auto-enroll is on, so the step waits a
+minute, then says so and goes on. The acceptance shows as `organization_id` in
+the Central API's token. The LAPI takes it up, and starts the console's channel,
+PAPI, only at a start or a reload (`NewServer` in `pkg/apiserver/apiserver.go`),
+so the first run to see it reloads CrowdSec, whenever the console accepted. A
+run tells by the LAPI's own line at its last start or reload, and a line the
+Pi's capped journal no longer holds counts as taken up, or a CrowdSec that has
+run for weeks would reload every morning. Without a key,
+`cscli console enroll --quick` asks the console for a link that its owner opens
+while signed in.
 
 An enrolment turns on `manual`, which sends every decision added by hand to the
 Central API as the household's report (`shouldShareAlert` in `apic.go`), the
@@ -4490,11 +4676,13 @@ process. Give it a second factor, and put the trusted ranges in the LAPI
 allowlist before enrolling (The LAPI allowlist holds the whitelist's ranges and
 nothing else).
 
-**What a naive change would break.** Passing `ENROLL_KEY` again brings back a
-CrowdSec that a console refusal or outage keeps down at every start, with
-context on. `make smoke` fails while context sharing is on. Enrolling on a paid
-plan without the allowlist lets a console user, or a compromised console, drop
-the LAN, WireGuard or container range in the Pi's kernel.
+**What a naive change would break.** Handing the key to `cscli console enroll`
+puts it in an argv and turns context sharing on. Passing `ENROLL_KEY` again
+brings back a CrowdSec that a console refusal or outage keeps down at every
+start, with context on. `make smoke` fails while context sharing is on.
+Enrolling on a paid plan without the allowlist lets a console user, or a
+compromised console, drop the LAN, WireGuard or container range in the Pi's
+kernel.
 
 ### A ban the agent makes is told to `ALERT_URL` (2026-12-02)
 
@@ -4922,7 +5110,7 @@ a hub's container actions and shell, since its own `DOZZLE_ENABLE_ACTIONS` and
 `DOZZLE_ENABLE_SHELL` are false. Dozzle Cloud linking stays open to anyone past
 `chain-admin`, which the `none` provider allows, though Dozzle's own bridge
 reaches no internet to link through. The latest run is in docs/records.md, under
-Dozzle v11.6.0.
+Dozzle v11.6.1.
 
 **What a naive change would break.** Removing the mount, or making it writable,
 opens the window at every restart, and no lock covers agents or the certificate.
@@ -5040,8 +5228,9 @@ URL on curl's stdin and each attempt bounded at 10 s. It leaves from the host
 through the router: `gateway.nft`'s `output` chain accepts it, and the host's
 last resolver is public, so a Pi whose AdGuard is down still reports it. The
 body is the reasons, naming variables, never values. Healthchecks keeps the WAN
-address and curl's version with each ping. A check is created with a period of 5
-minutes and a grace of 10 (docs/01-install.md).
+address and curl's version with each ping. The check has a period of 5 minutes
+and a grace of 10, made by setup's heartbeat step or by hand (docs/01-install.md,
+and The heartbeat's check is made from a key used once).
 
 **What a naive change would break.** One check pinged by both hosts stays up
 while either lives, and hides the other's silence. A ping sent before the
@@ -5053,6 +5242,51 @@ An instance on the Pi, or behind it, goes down with what it watches:
 `make validate` fails a `HEARTBEAT_URL` whose host is under `DOMAIN` or is an
 address on `LAN_SUBNET`, `DMZ_SUBNET` or `DOCKER_SUBNET`, but cannot place a
 name in another zone that resolves into the house.
+
+### The heartbeat's check is made from a key used once (2026-12-07)
+
+With `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, each host's heartbeat
+step, which the Pi's `make reload` runs too, makes the check through
+healthchecks.io's API (`tools/healthchecks.py`), named `gateway heartbeat` or
+`standby heartbeat`. It stores the check's ping URL as `HEARTBEAT_URL` and
+empties the key in one write, before the schedule step installs the timer that
+pings it.
+
+**Why.** The check made by hand was the step of the heartbeat that could go
+wrong silently: a grace under ten minutes pages for every late ping, a filter on
+the body turns the empty success ping into nothing or a failure, and a check
+without integrations pages nobody. The API sets each of them as the decision
+above needs. The key can pause or delete every check in its project, so it is no
+standing credential: read once, emptied as the URL is stored and revoked in the
+project afterwards. `.env` goes into the backup, and a key left there would go
+with it.
+
+- The check is made or found by its name (`unique: ["name"]`, `hc/api/views.py`
+  at v5.0.3), so a run that stopped after the check was made, or a host rebuilt
+  without its `.env`, finds the same check and UUID again. A check found is
+  given the schedule, methods, filters and integrations a new one gets.
+- `channels: "*"` assigns every integration in the project. A project with none
+  is a warning, not a refusal: an integration added later in healthchecks'
+  interface assigns itself to every check (`assign_all_checks()`).
+- The key travels in the `X-Api-Key` header alone, never in an argument, the
+  body or the output. Redirects are not followed, so the header reaches no other
+  host. A read-only key (`hcr_`) cannot make a check and is refused before
+  anything is sent. `make validate` refuses such a key too, and one that is not
+  32 characters long.
+- A refusal fails the step with `.env` as it was: a wrong key, the plan's check
+  limit, a reply without a ping URL `heartbeat.sh` can use or a schedule not
+  kept. healthchecks.io out of reach, or answering 429 or 5xx, warns and lets
+  the run go on. On the Pi the next `make reload` asks again, and on the standby
+  `./scripts/setup.sh --from heartbeat` does.
+- The ping URL is checked as `validate.sh` checks `HEARTBEAT_URL` before it is
+  written: https, a path `heartbeat.sh` can extend and no endpoint's suffix.
+
+**What a naive change would break.** A key kept in `.env` for later runs is a
+credential that can pause the check watching the Pi, in every backup. A check
+made without `unique` is a second check at every rerun, and the first, pinged by
+nobody once `HEARTBEAT_URL` names the second, goes down and pages. Following a
+redirect sends the key wherever it points. The step run after the schedule step
+installs no timer until the next run.
 
 ### Every scheduled oneshot sets `TimeoutStartSec=` (2026-10-03)
 
@@ -5139,13 +5373,18 @@ so it builds on the Pi from the pull's base alone. `setup.sh`'s stack step and
 `make update` build it, and `check-tags.sh` reads its upstream from the
 Dockerfile, arm64 required as for every pin here. Each rebuild is checked to
 name jsDelivr nowhere, in none of the three encodings Kuma serves the script in
-(docs/records.md, under Uptime Kuma 2.5.13).
+(docs/records.md, under Uptime Kuma 2.5.13). A Podman build writes OCI's
+format, which holds no health check, so the image loses the `extra/healthcheck`
+upstream's declares, and `stacks/observability.yaml` declares it again at
+upstream's timings.
 
 **What a naive change would break.** Pulling upstream's image again leaves
 Windows browsers' flags as two letters, since the policy refuses the font from
-jsDelivr. `make validate` holds the tag to the Dockerfile's, `pull_policy` to
-never, the context to `images/uptime-kuma`, the Dockerfile to no `ADD` and every
-other service to no build.
+jsDelivr. Dropping the stack's health check leaves Kuma running unwatched,
+since `make smoke` and the stack's wait read only a check the container has.
+`make validate` holds the tag to the Dockerfile's, `pull_policy` to never, the
+context to `images/uptime-kuma`, the Dockerfile to no `ADD`, the service to a
+health check of its own and every other service to no build.
 
 ### Uptime Kuma is declared (2026-10-03)
 
@@ -5795,8 +6034,10 @@ operator to type it without reading.
 `setup.sh` refuses to generate secrets over an earlier install's volumes, and
 refuses while it cannot ask Podman whether any survive.
 
-**Why.** The env step generates sixteen secrets and Dozzle's certificate pair,
-which binds no volume's state. Four volumes hold state bound to the secrets:
+**Why.** The env step generates eight secrets, each VM's seed with the client
+secrets derived from it, and Dozzle's certificate pair. The seeds, the client
+secrets and the pair bind no volume's state. Four volumes hold state bound to
+the secrets:
 
 - `gw_wg_easy`: the account wg-easy seeds once from `WG_ADMIN_PASSWORD`.
 - `gw_authentik_db`: the role whose password initdb takes once from `PG_PASS`,
@@ -6266,10 +6507,7 @@ and each service's health path, with Traefik's health check and Kuma's monitor
 asking what its healthcheck asks. It also reads the shared values and profiles,
 and the personal VM's client IDs, secrets, issuers, return addresses and scopes.
 
-Wallos's health path is `/health.php`, the image's own. Monica's is `/login`,
-since its `/` redirects to registration at its public address until its first
-account exists. A Traefik health check that follows such a redirect takes its
-server out of the route, which would leave no way in to make that account.
+Wallos's health path is `/health.php`, the image's own.
 
 The placeholder `apps.${DOMAIN}` is retired. Its router, service, monitor and
 tile are gone, and `access.yaml` deletes its application with `state: absent`.
@@ -6471,8 +6709,8 @@ one.
 
 **What a naive change would break.** Moving it to a new subnet returns 403 on
 `media.${DOMAIN}`, because `lan-only` is exactly `${LAN_SUBNET}` and
-`${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it every
-`chain-internal` route at once, Jellyfin's among them. `chain-admin` is not
+`${WG_SUBNET}`. "Fixing" that by adding the subnet to `lan-only` hands it
+Jellyfin's route and every `chain-internal` one at once. `chain-admin` is not
 among them (`chain-admin` uses `admin-only`, narrower than `chain-internal`'s).
 
 ### Rejected: commercial-VPN egress for the TV (2026-10-03)
@@ -6590,7 +6828,7 @@ grants):
 - `trusted_admin`'s sshd and wg-easy UI, unless `TRUSTED_ADMIN_NARROW=1` keys
   that set on `${ADMIN_SUBNET}`
 - the `lan_nets` accept into the DMZ
-- every `chain-internal` route
+- Jellyfin's route and every `chain-internal` one
 - the CrowdSec whitelist and `clientTrustedIPs`
 - Squid's `allow lan`.
 
@@ -6650,13 +6888,13 @@ routed boundary, and docs/09-iot.md §9). The TV stays on the LAN (The wired TV
 stays on the LAN, unsegmented).
 
 **What a naive change would break.** Adding the segment to `lan_nets` or
-`lan-only` to make something work hands it the DMZ and every `chain-internal`
-route. An access point left with its DHCP server or DNS relay on puts a second
-DHCP server in the segment, or hides every appliance behind one address. A
-household passphrase left unrotated after the move lets a hostile appliance
-rejoin the LAN at will. The rules themselves live on the router: a firmware
-update or a re-adoption can drop them silently, `make validate` cannot see them
-and docs/09-iot.md §10 is the only proof.
+`lan-only` to make something work hands it the DMZ, Jellyfin and every
+`chain-internal` route. An access point left with its DHCP server or DNS relay
+on puts a second DHCP server in the segment, or hides every appliance behind one
+address. A household passphrase left unrotated after the move lets a hostile
+appliance rejoin the LAN at will. The rules themselves live on the router: a
+firmware update or a re-adoption can drop them silently, `make validate` cannot
+see them and docs/09-iot.md §10 is the only proof.
 
 ### `IOT_SUBNET` names the IoT network and confines it on the Pi (2026-10-07)
 
@@ -6693,11 +6931,11 @@ segment. With failover on, the parity check here fails a standby checkout that
 cannot take the range.
 
 **What a naive change would break.** Adding the range to `lan_nets`, `lan-only`
-or any allowlist instead hands the segment the DMZ and every `chain-internal`
-route. Setting it on the Pi alone leaves the segment without DNS while the
-standby holds `${DNS_VIP}`: neither host reads the other's `.env`, so the Pi's
-validate reminds rather than proves. A range that is not the router's segment
-confines the wrong hosts, and nothing here sees the router.
+or any allowlist instead hands the segment the DMZ, Jellyfin and every
+`chain-internal` route. Setting it on the Pi alone leaves the segment without
+DNS while the standby holds `${DNS_VIP}`: neither host reads the other's `.env`,
+so the Pi's validate reminds rather than proves. A range that is not the
+router's segment confines the wrong hosts, and nothing here sees the router.
 
 ### The robot vacuum resolves Roborock's names and the time servers' alone (2026-11-20)
 

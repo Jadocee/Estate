@@ -225,7 +225,10 @@ The contract, all of it:
 - Jellyfin's OpenID client is the gateway's. Its
   `config/static/authentik/blueprints/access.yaml` declares the client ID,
   the redirect URI and the two groups, and `JELLYFIN_SSO_CLIENT_SECRET` here
-  is its `JELLYFIN_OIDC_CLIENT_SECRET`. People join those groups by its
+  is its `JELLYFIN_OIDC_CLIENT_SECRET`. Both sides derive each of the three
+  clients' secrets from one seed, `SSO_SEED` here and `MEDIA_SSO_SEED`
+  there, the one value copied (docs/02-install.md, section 2). People join
+  those groups by its
   `make invite`, never by an account made here. The gateway's `validate.sh`
   compares the ID, the secret and the group names with this `.env`.
 - Jellyfin knows a single-sign-on account as `sso-<username>`: the gateway's

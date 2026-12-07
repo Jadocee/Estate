@@ -8,6 +8,9 @@
 #   STACK_ENV_DIR   where each service's environment file is kept
 #   STACK_NETNS_NFT a rootless host's table inside Podman's network
 #                   namespace, which each unit with a network applies
+#   STACK_RENDERED  1 where a one-shot of the stacks renders configuration
+#                   into directories under one named rendered, which units
+#                   bind read-only and read as they start
 # and ROOT, the directory's own path. Sourced, never executed.
 
 STACK_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -266,7 +269,10 @@ stack_conf() {
 # one built here again, or started before Podman's settings last changed,
 # and so still resolves through the servers it started with, or before a
 # file it binds read-only from /etc/selfhost-*/ last did: a secret the host
-# step writes, which the container reads as it starts. No unit names those
+# step writes, which the container reads as it starts. With STACK_RENDERED,
+# a render it binds read-only from a directory named rendered counts too:
+# the one-shot writes it at each up, keeping a file whose content has not
+# changed, so its time is that of its last change. No unit names those
 # files' contents, so no change to one shows in its unit.
 stack_stale() {
   local since s started image ran src newest
@@ -299,7 +305,8 @@ stack_stale() {
         printf '%s\n' "${s}"
         break
       fi
-    done < <(awk -F'[=:]' '$1 == "Volume" && $2 ~ /^\/etc\/selfhost-/ && $NF ~ /(^|,)ro(,|$)/ {print $2}' \
+    done < <(awk -F'[=:]' -v rendered="${STACK_RENDERED:-0}" '$1 == "Volume" && $NF ~ /(^|,)ro(,|$)/ &&
+               ($2 ~ /^\/etc\/selfhost-/ || (rendered == 1 && $2 ~ /\/rendered\/[^\/]+\/?$/)) {print $2}' \
                "$(stack_unit_dir)/${s}.container")
   done < <(stack_services)
   return 0
@@ -512,10 +519,10 @@ stack_route_metric() {
 # Its gateway is the subnet's first address, always. Podman picks that for a
 # network that is not internal and gives an internal one none unless told,
 # and its Docker API then reports that gateway as the string <nil>. Traefik
-# v3.8.0 and Dozzle v11.6.0, its agent too, read that API with Docker's Go
+# v3.8.0 and Dozzle v11.6.1, its agent too, read that API with Docker's Go
 # client, which parses every gateway as an address: one <nil> and each lists
 # no container at all, so Traefik builds no route from a label and Dozzle
-# stops at start (observed at v11.5.0, and v11.6.0 keeps its moby client,
+# stops at start (observed at v11.5.0, and v11.6.1 keeps its moby client,
 # v0.6.3). Docker gave every network a gateway.
 stack_network_drift() {
   local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}"
@@ -649,13 +656,14 @@ stack_account_prepare() {
 # own, with STACK_DNS_OPTIONS' resolver options, each a comma-separated list.
 # And in each container's own network namespace, any account may bind a port
 # below 1024, as Docker allowed and the stacks were written for: Podman leaves
-# 1024, and Monica's Apache, as 33, could not bind 80. ping_group_range is
-# Podman's own, which a list here replaces: Docker's wider range is refused
-# in a rootless namespace. A container on the host's network is given
-# neither, and the host keeps its own (observed on Podman 5.4.2). Nor does a
-# container take the proxy variables of whoever runs podman, as Podman's
-# default copies them and Docker never did: a Dozzle run from a shell with
-# HTTPS_PROXY set dialled that proxy for its agent, not the agent (observed).
+# 1024, and a web server an image runs as an account of its own could not
+# bind 80. ping_group_range is Podman's own, which a list here replaces:
+# Docker's wider range is refused in a rootless namespace. A container on
+# the host's network is given neither, and the host keeps its own (observed
+# on Podman 5.4.2). Nor does a container take the proxy variables of
+# whoever runs podman, as Podman's default copies them and Docker never did:
+# a Dozzle run from a shell with HTTPS_PROXY set dialled that proxy for its
+# agent, not the agent (observed).
 stack_containers_conf() {
   local servers options
   toml_list() {

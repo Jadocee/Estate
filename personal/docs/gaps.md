@@ -3,21 +3,23 @@
 The gaps still open on the personal VM. Each keeps its number, so a
 reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
-next number, 47.
+next number, 50.
 
-### 3. No sign-in here has run through Authentik itself
+### 3. Only openGym's sign-in here has run through Authentik itself
 
-A stand-in serving Authentik's paths over TLS under a test CA, its clients
-bound to `personal` as the gateway's blueprint binds them, signed both
-partners in to Actual, Ghostfolio, Wallos and linkding, each app making its
-code exchange from its own fixed address, and refused an account outside
-`personal`. The gateway's blueprint has since been applied to the pinned
-Authentik from empty, and its `Personal email` and `Wallos household
-account` mappings ran for both partners and an account outside `personal`
-(the gateway's docs/records.md). Nametag's sign-in has run against neither.
-Not run: a sign-in through Authentik itself into any app here, with
-Traefik's forward authentication and wildcard certificate in front. Every
-sign-in was driven over HTTP by a script, never clicked in a browser.
+openGym's ran through the pinned Authentik behind the gateway's own forward
+authentication, clicked in Chromium (item 39). A stand-in serving
+Authentik's paths over TLS under a test CA, its clients bound to `personal`
+as the gateway's blueprint binds them, signed both partners in to Actual,
+Ghostfolio, Wallos and linkding, each app making its code exchange from its
+own fixed address, and refused an account outside `personal`. The gateway's
+blueprint has since been applied to the pinned Authentik from empty and as
+an upgrade. Its `Personal email` and `Wallos household account` mappings ran
+for both partners and an account outside `personal` (the gateway's
+docs/records.md). Nametag's sign-in has run against neither. Not run: a
+sign-in through Authentik itself into Actual, Ghostfolio, Wallos, linkding
+or Nametag, and any with the gateway's wildcard certificate in front. Each
+of theirs was driven over HTTP by a script, never clicked in a browser.
 
 ### 5. The household job's image has not been built on the VM
 
@@ -102,19 +104,19 @@ with a week of dry runs beside the statements imported by hand
 (docs/06-household.md, section 11, steps 4 and 5). Meanwhile the balance
 check notes any account where the stand-in was wrong.
 
-### 39. openGym has not run behind the gateway
+### 39. openGym's backup and restore have not run
 
-Both images ran under `stacks/gym.yaml` itself: nginx-unprivileged and the
-server as `PUID` on read-only roots, the server on an internal network with
-no way out, a passkey made and signed in with in Chromium and a profile's
-data carried across an upgrade (docs/records.md). `make smoke`'s checks of
-openGym ran against canned answers. Not run:
+Its sign-in through Authentik, behind the gateway's own routes and forward
+authentication, ran in the sandbox: a member's first sign-in and a later
+one, the refusals of an account outside `personal`, an administrator's
+passkey, the link of a profile made before 2026-12-04, `recover.js` and
+`make smoke`'s checks, which failed on the faults planted for them
+(docs/records.md). Not run:
 
-- the passkey ceremony behind the gateway, on `gym.${DOMAIN}` with Authentik
-  in front
-- `recover.js` inside the container
 - the backup and restore of `CONFIG_ROOT/opengym`
-- the two containers' memory
+- the two containers' memory under use
+- any of it on the VM, with the gateway's wildcard certificate and CrowdSec
+  in front (item 41)
 
 ### 41. The stack has not run on the VM
 
@@ -137,7 +139,9 @@ on the account's units. Not run there:
   internet
 - the single sign-on and egress checks, which want the gateway and the
   internet
-- the first accounts, which a person makes in a browser
+- each partner's first sign-in, which makes their accounts, and
+  `personal-wealth.timer` moving each first Ghostfolio account to `CURRENCY`
+  after it
 
 `make setup` then `make smoke` on the VM is the proof.
 
@@ -192,3 +196,17 @@ so the journal holds it. It lets its holder post a notification, which makes
 Inbox Zero read the mailbox again and nothing more, on `personal_inbox`
 alone, as the gateway refuses the path. The journal is root's and `adm`'s. A
 token passed another way needs a change upstream.
+
+### 49. Nametag's and Inbox Zero's Next.js lack upstream's fixes
+
+Nametag 0.69.0 runs Next.js 16.1.6 and Inbox Zero 2.30.0 runs 16.2.6, each
+the newest release of its app. Both carry flaws of code execution that
+Next.js 16.4.1 fixes: an AVIF image optimised through `sharp`'s `libheif`,
+a `use cache` function returning typed arrays and, in Inbox Zero,
+`next/og` given a visitor's values. `sharp`'s flaw on glibc does not
+apply, as both images are Alpine's. Each app is reached through the
+gateway's `chain-personal` alone, so by a member of `personal` signed in to
+Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
+their ports from the Pi alone (the estate's docs/estate-audit-2026-12-06.md,
+finding 6). Each closes with a release of its app on a fixed Next.js, which
+Renovate moves in. Inbox Zero's waits on a numbered release (item 44).

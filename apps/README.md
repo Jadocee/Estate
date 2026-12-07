@@ -100,8 +100,9 @@ Three more carry what the household meets:
   forward-auth application of its own bound to no group, so anyone who can
   sign in to Authentik reaches every utility from any LAN device or over
   WireGuard, and nothing else on the LAN reaches any of them. ConvertX keeps
-  one local account behind it, made by whoever opens it first, and refuses
-  every account after that one (docs/02-install.md).
+  one local account behind it, made from `.env` the moment it first serves,
+  and refuses every account after that one, and changedetection.io asks for
+  `.env`'s password (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
   through its image proxy, so no member's browser shows an image host its

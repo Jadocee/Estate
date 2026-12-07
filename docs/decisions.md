@@ -527,12 +527,13 @@ fallback. Placement is argued in renovate/docs/decisions.md.
 - It runs from its own image, pinned by digest and moved like any other pin,
   so no third party holds a token to this repository.
 - It runs `tools/estate.py` after each move, which keeps the built images'
-  tags at their upstream release and `docs/facts.md` current. The hosted
-  app's sandbox would not.
+  tags at their upstream release, and `docs/facts.md` and the image scan's
+  list current. The hosted app's sandbox would not.
 - Its rules are the estate's: three days' age, the holds each `check-tags.sh`
   keeps, shared pins moved in one request and digests refreshed weekly.
 - Its one secret, `RENOVATE_TOKEN`, pushes to the branch every host deploys.
-  It lives in the `.env` of a VM that runs nothing else, handed to the
+  It lives in the `.env` of a VM that runs nothing else but a weekly scan of
+  the estate's images, which is given no secret. It is handed to Renovate's
   container for one run.
 - It merges nothing. From 2026-12-03, `renovate/`'s `validate.sh` fails a
   `renovate.json5` that would merge, wait less or pin by tag alone.

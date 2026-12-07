@@ -30,8 +30,8 @@ declare -A WHAT=(
   [validate]="scripts/validate.sh"
   [host]="the account renovate, its Podman, and the OS baseline (root)"
   [firewall]="table inet renovate, with a 120-second revert unless kept (root)"
-  [pull]="pull Renovate's image, pinned in compose.yaml, as the account renovate"
-  [schedule]="the weekly run, the resources check and the smoke test's timers (root)"
+  [pull]="pull Renovate's and Trivy's images, pinned in compose.yaml, as the account renovate"
+  [schedule]="the weekly run and scan, the resources check and the smoke test's timers (root)"
   [smoke]="prove the VM is ready for its next run (root)"
 )
 RELOAD_STEPS=(packages validate host firewall pull schedule)
@@ -109,8 +109,24 @@ step_firewall() {
 }
 # Pulled here, into the account renovate's images, not at the first run, so
 # that a registry or a pin that cannot be had shows now rather than on a
-# Monday morning (../tools/podman.sh).
-step_pull() { COMPOSE_PROFILES=job stack_pull; }
+# Monday morning (../tools/podman.sh). Every image but the pins then goes:
+# a move leaves the old release's layers behind, and the disk is sized for
+# the pins and a scan's databases (docs/01-proxmox.md, section 2). One a
+# container still uses stays.
+step_pull() {
+  local ref id keep=" " gone=0
+  COMPOSE_PROFILES=job,scan stack_pull || return 1
+  while IFS= read -r ref; do
+    id="$(pm image inspect --format '{{.Id}}' "${ref}")" || return 1
+    keep+="${id#sha256:} "
+  done < <(COMPOSE_PROFILES=job,scan python3 "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --images --pulled)
+  [[ "${keep}" != " " ]] || { echo "compose.yaml names no image, so none was removed" >&2; return 1; }
+  while IFS= read -r id; do
+    [[ -z "${id}" || "${keep}" == *" ${id#sha256:} "* ]] && continue
+    if pm image rm "${id}" >/dev/null 2>&1; then gone=$((gone + 1)); fi
+  done < <(pm image ls --quiet --no-trunc)
+  (( gone == 0 )) || echo "Removed ${gone} of the account's images, which no pin here names."
+}
 step_schedule() { as_root ./scripts/schedule.sh; }
 step_smoke() { as_root ./scripts/smoke.sh; }
 

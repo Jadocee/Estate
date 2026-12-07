@@ -4,7 +4,7 @@ SHELL := /bin/bash
 STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
-        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding plugins sso dashboard transcode \
+        backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding jellyfin firstrun plugins sso dashboard transcode \
         tunnel-key
 
 help:
@@ -25,6 +25,7 @@ validate: ## Pre-flight checks: .env, rendering, firewall, the stacks, invariant
 up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables, stop what it no longer does, restart what changed
 	@sudo ./scripts/homarr.sh --bootstrap
 	@sudo ./scripts/qui-account.sh
+	@sudo ./scripts/autobrr-account.sh
 	$(STACK) up
 
 down: ## Stop the stack, keeping all state
@@ -35,6 +36,7 @@ down: ## Stop the stack, keeping all state
 restart: tunnel-key ## Recreate every container
 	@sudo ./scripts/homarr.sh --bootstrap
 	@sudo ./scripts/qui-account.sh
+	@sudo ./scripts/autobrr-account.sh
 	$(STACK) install
 	$(STACK) restart
 
@@ -47,6 +49,7 @@ build: ## Pull the images made here (images/) from the estate's registry, or bui
 update: validate tunnel-key pull build ## Pull and build, then recreate whatever changed
 	@sudo ./scripts/homarr.sh --bootstrap
 	@sudo ./scripts/qui-account.sh
+	@sudo ./scripts/autobrr-account.sh
 	$(STACK) up
 
 # gluetun reads its key from the file host-prep.sh writes, which the host step
@@ -101,6 +104,12 @@ downloads: ## Converge the download side's wiring to config/static/downloads/dow
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
+
+jellyfin: ## Jellyfin's first run: its wizard, administrator, libraries, JELLYFIN_API_KEY and Janitorr's account
+	@sudo ./scripts/jellyfin-setup.sh
+
+firstrun: ## Seerr's, Jellystat's, Tdarr's and Dispatcharr's first runs, the keys Seerr, Bazarr and Jellystat make, then Janitorr
+	@sudo ./scripts/firstrun.sh
 
 plugins: ## Install and converge Jellyfin's pinned plugins: Intro Skipper
 	@sudo ./scripts/jellyfin-plugins.sh

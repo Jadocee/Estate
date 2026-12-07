@@ -477,7 +477,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.12.3-44427d4a8), whatever settings.yml or
+  # webapp.py at 2026.12.6-8db8dcca1), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses. What it does refuse is anything
@@ -497,11 +497,12 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (webapp.py L1387 at 2026.12.3-44427d4a8), and a container not recreated
-  # since .env changed keeps the key it started with. Its settings loader,
-  # run beside granian in the same virtual environment (entrypoint.sh at the
-  # same tag), and python here each sign a fresh nonce: equal signatures are
-  # the same key, and neither key is printed or passed as an argument.
+  # (init() in webapp.py at 2026.12.6-8db8dcca1), and a container not
+  # recreated since .env changed keeps the key it started with. Its settings
+  # loader, run beside granian in the same virtual environment (entrypoint.sh
+  # at the same tag), and python here each sign a fresh nonce: equal
+  # signatures are the same key, and neither key is printed or passed as an
+  # argument.
   nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   theirs="$(pm exec -w /usr/local/searxng "${ctr[searxng]}" /usr/local/searxng/.venv/bin/python3 -c '
 import hashlib, hmac, sys
@@ -596,10 +597,23 @@ if [[ -n "${published[convertx]:-}" ]]; then
   cx="http://${VM_APPS_HOST}:${published[convertx]}"
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")
   case "${code} ${where:-}" in
-    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: open https://convert.${DOMAIN}/ and make it (docs/02-install.md)" ;;
+    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: make up makes CONVERTX_EMAIL's (scripts/convertx-account.sh)" ;;
     "302 "*/login) pass "ConvertX has its account, and sends every visitor to sign in" ;;
     *) bad "ConvertX answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
   esac
+  # .env's account is the one there: a sign-in with it is sent home, and any
+  # other is refused with 403. The form reaches curl on stdin, encoded by
+  # python from its environment, so the password is in no command line.
+  if [[ -n "${CONVERTX_EMAIL:-}" && -n "${CONVERTX_PASSWORD:-}" && "${code} ${where:-}" == "302 "*/login ]]; then
+    form="$(EMAIL="${CONVERTX_EMAIL}" PASSWORD="${CONVERTX_PASSWORD}" python3 -I -c \
+      'import os, urllib.parse; print(urllib.parse.urlencode({"email": os.environ["EMAIL"], "password": os.environ["PASSWORD"]}))')"
+    read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' -d @- "${cx}/login" <<<"${form}")
+    case "${code} ${where:-}" in
+      "302 "*/) pass "ConvertX signs CONVERTX_EMAIL in with CONVERTX_PASSWORD" ;;
+      "403 "*) note "ConvertX refuses CONVERTX_EMAIL with CONVERTX_PASSWORD: its account was made before them, by hand, and its own address and password belong in .env" ;;
+      *) bad "ConvertX answered a sign-in with ${code:-nothing}${where:+ to ${where}} (want a redirect to /)" ;;
+    esac
+  fi
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/register")
   if [[ "${code} ${where:-}" == "302 "*/login ]]; then
     pass "ConvertX takes no account after its first: /register sends visitors to sign in"
@@ -633,14 +647,14 @@ if [[ -n "${published[changedetection]:-}" ]]; then
     200) bad "changedetection.io's API answers without its key: in its Settings, API, tick the access token check" ;;
     *) bad "changedetection.io's API answered ${code} to a request without its key (want 403)" ;;
   esac
-  # Its pages ask for no password until one is set in its Settings, and then
-  # send a visitor without a session to /login (check_authentication in
-  # flask_app.py at 0.71.1). Until then any household member the gateway lets
-  # in can change or delete every watch.
+  # Its pages send a visitor without a session to /login once it has a
+  # password, which SALTED_PASS gives it from the first start
+  # (check_authentication in flask_app.py at 0.71.1). Without one, any
+  # household member the gateway lets in could change or delete every watch.
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
   case "${code} ${where:-}" in
     "302 "*/login*) pass "changedetection.io has its password, and sends every visitor to sign in" ;;
-    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: set one in its Settings, General" ;;
+    "200 "*) bad "changedetection.io shows its watches to anyone, with no password: make reload gives it CHANGEDETECTION_SALTED_PASS" ;;
     *) bad "changedetection.io answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
   esac
   # Its diff page's two scripts come from changedetection.io itself, not
@@ -703,14 +717,21 @@ fi
 # --- the gateway's recovery tools -----------------------------------------------
 # Traefik's dashboard, AdGuard and wg-easy ask for no second factor, and this VM
 # is on the LAN their chain admits, so the gateway refuses it them by its
-# address, answering 418 itself (gateway/AGENTS.md section 5).
+# address, answering 418 itself (gateway/AGENTS.md section 5). The certificate
+# is checked, so a 418 counts only from what holds the gateway's for that name.
 refused=()
 for tool in traefik dns vpn; do
-  code="$(curl -k -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
-    "https://${tool}.${DOMAIN}/")"
+  rc=0
+  code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 --resolve "${tool}.${DOMAIN}:443:${PI_LAN_IP}" \
+    "https://${tool}.${DOMAIN}/")" || rc=$?
   case "${code}" in
     418) refused+=("${tool}.${DOMAIN}") ;;
-    000) bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443, so whether the gateway refuses it the recovery tools is unverified" ;;
+    000)
+      if (( rc == 60 )); then
+        bad "${tool}.${DOMAIN} on ${PI_LAN_IP}:443 served this VM a certificate it does not trust for that name (curl exit 60), so what answered is not shown to be the gateway"
+      else
+        bad "${tool}.${DOMAIN} did not answer this VM on ${PI_LAN_IP}:443 (curl exit ${rc}), so whether the gateway refuses it the recovery tools is unverified"
+      fi ;;
     *)   bad "${tool}.${DOMAIN} answered this VM ${code}, not the gateway's 418: its recovery-refused does not name ${VM_APPS_HOST}, or the Pi has not run make reload since it was pulled (gateway/AGENTS.md section 8)" ;;
   esac
 done

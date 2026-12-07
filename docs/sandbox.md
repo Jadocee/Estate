@@ -68,7 +68,20 @@ read-only. Images pulled once here serve every box, and an isolated box needs
 no registry. This works for the hosts whose stacks run under root's Podman.
 The apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls
 the base of each image the host builds, so the setup step that runs
-`tools/images.sh` can build it in the box.
+`tools/images.sh` can build it in the box. An isolated VM's box can pull
+nothing, so the units its account enabled, which start at each boot as on the
+VM, wait on images it does not hold. Load each image a test needs into the
+account's store first, and stop the units it does not need. An image a test
+puts in place of a pulled one is named with a registry, such as `sb.test/`,
+since `tools/quadlet.py` renders no unit for a name without one, `localhost/`
+among them.
+
+**Devices and modules.** A box's `/dev` is its own. Its set-up opens
+`/dev/net/tun` to every account, as udev does on a host, since a rootless
+account's network needs it. Where the box holds no module tree for this
+machine's kernel, a stand-in `modprobe` reports a module the kernel already has
+as loaded, so the apps and personal VMs' host steps load `br_netfilter` as on a
+host. A module the kernel lacks still fails.
 
 **Volumes.** Each box keeps root's containers, every login's home and a
 rootless account's home in volumes named for the box. A snapshot copies them
@@ -93,7 +106,9 @@ box mounts a cgroup2 hierarchy in its place
 controllers cgroup v1 has not claimed, often none, so:
 
 - **PID limits are off** in every box. The box's set-up turns them off, and
-  says so as it starts.
+  says so as it starts. A one-off `stack.sh run` of a service with one still
+  passes it to Podman, which no setting overrides, and fails there: a test's
+  own override with `pids_limit: 0` lets it start.
 - **Memory limits fail.** A service with one, the standby's AdGuard, does not
   start.
 - The host step's `net.core.rmem_max` and `net.core.wmem_max` belong to the
@@ -114,7 +129,9 @@ not run.
 
 ## What it has not run
 
-A whole install of any host, the VMs' rootless stacks, and the services that
-need the internet from a box on the LAN. Nor has it run on a cgroup2 machine,
-where every limit applies. The gateway's
-[records](../gateway/docs/records.md) give what it has run.
+A whole install of any host and the services that need the internet from a
+box on the LAN. Of the VMs' rootless stacks, only some of the personal VM's
+services, under its account's systemd: its
+[records](../personal/docs/records.md) give which. Nor has it run on a cgroup2
+machine, where every limit applies. The gateway's
+[records](../gateway/docs/records.md) give what else it has run.
