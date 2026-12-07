@@ -176,8 +176,24 @@ or one of Trivy's own pulls under the account. fstrim handing blocks back
 to Proxmox's pool. The removal on a real Podman. Debian's installer on a
 16 GiB disk (section 7, item 3).
 
-### A clean install (2026-12-01)
+### A clean install (2026-12-07)
 
-Not run on this VM's stack. The personal VM's, by the same
-`../tools/reinstall.sh` and rootless as this one is, was (the personal VM's
-docs/records.md).
+In sandbox boxes made fresh (`../docs/sandbox.md`), Debian 13 with
+OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing, the firewall applied and kept, and stopped at pull: the box
+  reaches no registry. `make purge YES=1` then exited 0, and `setup.sh`
+  ran the same five steps again from there.
+- In a second box, `make purge YES=1` before any install found nothing
+  and exited 0. The host step then made the account and applied the SSH
+  policy, and `host-baseline.sh --check` passed it. A purge and the host
+  step again passed the same way.
+- Found and fixed: `make purge` on a VM whose install stopped before its
+  host step made the service account refused to go on, asking for units
+  under an account that was not there. It now notes there are none yet.
+  Its check for what was left then ended in silence, the account's Podman
+  unable to answer, and now reads that as nothing left.
+- Not run: pull and the steps after it, which need a registry. The
+  same `../tools/reinstall.sh` ran on the personal VM's stack in its test
+  host (the personal VM's docs/records.md).

@@ -104,4 +104,24 @@ In the personal VM's test host, with an `sb-` container, a schedule unit and the
 `sb_` volumes and network planted: `make purge` removed them and kept `tls/`.
 `make reinstall RESTORE=1` was refused, the standby keeping no backup.
 
-Not run: on the Zero. `setup.sh` after a purge.
+Not run: on the Zero. The rest of `setup.sh` after a purge, which the next
+entry gives as far as the sandbox ran it.
+
+### Setup from nothing, and after a purge (2026-12-07)
+
+In sandbox boxes made fresh with `--isolated` (`../docs/sandbox.md`), on
+Debian 13 with OpenSSH 10.6p2 from the backports, Podman 5.4.2 and cgroup v1.
+
+- `setup.sh` ran packages, env, preflight, validate, host and firewall from
+  nothing, the firewall applied and kept. The host step put sudo-rs in place and
+  applied the SSH policy, and the operator logged in with an ML-DSA-44 key.
+- The stack step stopped after 10 minutes. AdGuard's memory limit fails on
+  cgroup v1, and Unbound never became healthy in a box with no internet.
+- `make purge YES=1` removed the container, 2 volumes and the network, and
+  exited 0.
+- In a second box, `make purge YES=1` before any install found nothing and
+  exited 0. The host step then made the network and the 2 volumes, and
+  `host-baseline.sh --check` passed it. A purge and the host step again passed
+  the same way.
+- Not run: the stack and the steps after it, on a cgroup2 machine with the
+  internet.

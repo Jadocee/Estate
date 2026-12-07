@@ -101,8 +101,29 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
   and a failed reinstall resumed with `FROM=`.
 - The purge against Docker removed every `gw_` container, volume and network. It
   left those of other names.
-- Not run: on the Pi or under Podman, a real handover or a reinstall through a
-  real backup and restore.
+- Not run: on the Pi, a real handover or a reinstall through a real backup and
+  restore. The purge under Podman is the next entry's.
+
+### A purge and setup from nothing (2026-12-07)
+
+In a sandbox box made fresh with `--isolated` (`../docs/sandbox.md`), on
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2.
+
+- `make purge YES=1` on a box no install had touched found nothing and exited
+  0.
+- `setup.sh` ran packages, preflight, validate and host from nothing. The host
+  step made the 8 networks, 22 volumes and 4 secret files, put sudo-rs in place
+  and applied the SSH policy, and `host-baseline.sh --check` passed it.
+- `make purge YES=1` then removed 21 volumes and 8 networks and kept
+  `gw_traefik_acme`. The host step ran again over what was kept, and the check
+  passed again.
+- Found and fixed: the purge's list of what it keeps ran past the terminal's
+  width and ended in a serial comma.
+- A box on the sandbox's LAN network stopped the host step at
+  `/etc/resolv.conf`, which Podman mounts into it, so the gateway's box is made
+  `--isolated`, as the sandbox's page shows.
+- Not run: the stack and the steps after it, which need the internet. The whole
+  install of 2026-11-28 above ran them.
 
 ### sudo-rs in sudo's place (2026-11-23)
 
@@ -120,15 +141,22 @@ They also cover either sudo's removal refused by apt and dpkg, `--undo` and
   through.
 - Not run: on a Pi, on Raspberry Pi OS or on arm64 (docs/gaps.md, item 45).
 
-### SSH on every host (2026-12-02)
+### SSH on every host (2026-12-07)
 
-`tests/ssh.sh` in a Debian 13 container with OpenSSH 1:10.0p1-7+deb13u4: 102 of
-102 checks. Under systemd 257 in the test host's image: 22 of 22.
+`tests/ssh.sh` in a Debian 13 container, with OpenSSH from trixie-backports at
+1:10.6p2-1~bpo13+1 through the source and pin `tools/host-packages.sh --sources`
+writes: 123 of 123 checks.
 
-- On a host with no server, the step installed it with the policy in place
-  before dpkg unpacked it, and the Ed25519 host key alone.
+- On a host with no server, the step installed 10.6 with the policy in place
+  before dpkg unpacked it, and the package made the ML-DSA-44 and Ed25519 host
+  keys alone.
 - From `ADMIN_SSH_KEYS`, RSA of 2048 bits and unreadable lines were refused.
-  Ed25519, ECDSA and RSA of 3072 bits were added, once each.
+  ML-DSA-44 with Ed25519, Ed25519, ECDSA and RSA of 3072 bits were added, once
+  each, and each logged in.
+- The host signed with ML-DSA-44 and Ed25519 for a client that asked for it,
+  and with Ed25519 for one that knew only that. A client that trusted the
+  post-quantum host key alone logged in. One that asked for compression got
+  none.
 - Logins were admitted over `mlkem768x25519-sha256` and
   `sntrup761x25519-sha512@openssh.com`. Refused: X25519 alone,
   ChaCha20-Poly1305, AES-CTR, an ECDSA host key, a password, RSA of 2048 bits,
@@ -136,8 +164,19 @@ They also cover either sudo's removal refused by apt and dpkg, `--undo` and
 - `ssh -J` and `ssh -L` worked, `ssh -R` was refused and `ssh -A` left no agent.
 - A change made from an SSH session through sudo, answered `n` or hung up on,
   put the earlier policy back, and so did `sshd -t` refusing it.
-- Not run: Raspberry Pi OS, a boot with the server newly enabled or a client
-  older than OpenSSH 9.0.
+- 10.6's `sshd -T` prints each keyword as sshd_config(5) spells it, where 10.0
+  printed it in lower case, so `--check` failed every setting until it read
+  them in lower case. Every host's `make smoke` would have failed after the
+  upgrade.
+- With trixie's 1:10.0p1-7+deb13u4 put back, as a host stands before its
+  `packages` step, the policy left the post-quantum host key out, `sshd -t`
+  took it, `--check` failed naming 10.6 and the operator still logged in.
+- In fresh sandbox boxes under systemd, the host step of the gateway, the
+  standby and the media, personal and Renovate VMs applied the policy with the
+  ML-DSA-44 host key first, and `--check` passed on each. In the standby's box
+  a login with an ML-DSA-44 key agreed `mlkem768x25519-sha256` and the
+  `ssh-mldsa44-ed25519` host key.
+- Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
 
 ### Debian's floors (2026-12-04)
 
@@ -160,6 +199,9 @@ other 38 stood at the archive's newest builds.
   netavark, aardvark-dns or podman taken from outside its package, an
   unconfined seccomp profile and `runtime = "runc"`, each by its path: 16 of
   16. Rootless, in the personal VM's image: 4 of 4.
+- On 2026-12-07, with trixie-backports read too for OpenSSH alone, every one of
+  the 42 floors, the three OpenSSH packages' among them, stood at the
+  archive's newest build on amd64 and arm64.
 - Not run: arm64's build or a real host's `make smoke`.
 
 ## The network and the firewall
@@ -326,6 +368,29 @@ with CNAMEs for AWS load balancers.
 - A block edited by hand failed `--check` and was replaced. With
   `IOT_VACUUM_HOST` emptied, the block went and the operator's rules stayed.
 - Not run: against a Roborock.
+
+### The Proxmox host's script (2026-12-07)
+
+`tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
+dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
+
+- With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
+  It had turned the enterprise repositories off, in deb822 files and a `.list`,
+  and the no-subscription one on. `apt-get update` read download.proxmox.com
+  with the archive key whose checksum Proxmox's Package_Repositories page
+  gives. OpenSSH came from the backports at 1:10.6p2-1~bpo13+1, and nothing
+  else did. unattended-upgrades allowed the backports' OpenSSH and Debian's
+  security suite, and the post-quantum host key was made.
+- With root's key it wrote the policy, which `sshd -t` took. Root logged in
+  over ML-KEM with X25519, the host signing with ML-DSA-44 and Ed25519.
+  Compression, an ECDSA host key and a password were refused.
+- A second run changed nothing. `--check` passed, then failed an enterprise
+  repository turned back on, a file read first allowing passwords and root's
+  key gone, each by name. `sshd -t` refusing a change put the earlier policy
+  back.
+- Not run: on a Proxmox host. `pveversion` was a stand-in and `/etc/pve` an
+  ordinary directory.
 
 ### The Proxmox pages (2026-11-07)
 

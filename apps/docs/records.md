@@ -50,6 +50,19 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 
 Not run: a calendar timer at its time. On the VM.
 
+### A purge before any install (2026-12-07)
+
+In a sandbox box made fresh (`../docs/sandbox.md`), Debian 13 with
+OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless.
+
+- `make purge YES=1` on a box no install had touched found nothing and
+  exited 0. Before the fix the Renovate VM's records give, it refused,
+  the service account not yet made.
+- `setup.sh` ran packages, preflight and validate. The host step stopped
+  at its first check, the test kernel having no IPv6 (docs/gaps.md, item
+  8), so a purge after it found nothing either.
+- Not run: the host step and the steps after it.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall` run `../tools/reinstall.sh`, which the
