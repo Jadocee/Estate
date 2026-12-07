@@ -271,16 +271,20 @@ docker_left() {
 # lib.sh names (tools/podman.sh), from Debian's packages throughout: podman
 # info names the package behind each binary it runs, so a build under
 # /usr/local, or a runtime or seccomp profile set in a containers.conf, shows
-# where the floors above cannot see it. Root, as smoke runs it.
+# where the floors above cannot see it. Root, as smoke runs it. The account's
+# UID is lib.sh's STACK_UID where it sets one, as Renovate's VM does with no
+# PUID in its .env, else .env's PUID.
 engine_check() {
   # shellcheck disable=SC2034  # read by tools/podman.sh, sourced next
-  local ROOT="${dir}" STACK_ROOTLESS=0 who=root rc=0 bin by err info rows=0 list="" i v
+  local ROOT="${dir}" STACK_ROOTLESS=0 STACK_UID="" who=root rc=0 bin by err info rows=0 list="" i v
   local label want_name want_pkg name path pkg
   local -a found=()
   local failed=0
   fail_engine() { failed=$((failed + 1)); bad "$1"; }
   command -v podman >/dev/null || return 0
   grep -qE '^STACK_PROJECT=[^ ]+ STACK_ROOTLESS=1 ' "${dir}/scripts/lib.sh" 2>/dev/null && STACK_ROOTLESS=1
+  # shellcheck disable=SC2034  # read by tools/podman.sh, sourced next
+  STACK_UID="$(sed -n -E 's/^STACK_UID=([0-9]+)$/\1/p' "${dir}/scripts/lib.sh" 2>/dev/null | tail -n 1)"
   # shellcheck source=/dev/null
   source "${TOOLS}/podman.sh"
   owned_by() { dpkg-query -S "$1" 2>/dev/null | sed -n '1s/:.*//p'; }
