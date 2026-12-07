@@ -103,10 +103,9 @@ then do nothing, unnoticed.
 
 ### Debian 13 (trixie) on every host (2026-11-23)
 
-- **The VMs** run Debian's netinst image at its newest point release. Root
-  has a password that only the console takes. The operator is the first
-  account and a member of `sudo`. Nothing is chosen but the SSH server and
-  the standard utilities (each VM's `docs/01-proxmox.md`, section 1).
+- **The VMs** run Debian 13's generic cloud image, which a script on the
+  Proxmox host installs (the next decision). Root has a password that only
+  the console takes. The operator is a member of `sudo`.
 - **The Pis** run 64-bit Raspberry Pi OS Lite, which is Debian 13 with the
   Pi's own archive beside it.
 - `tools/host-baseline.sh --check` fails a host on any other system.
@@ -129,17 +128,63 @@ password is the way back in through Proxmox's console when sudo or SSH fails.
   the units.
 - Proxmox's containers instead of VMs: they share the host's kernel and need
   a container engine nested inside.
-- Debian's cloud images: cloud-init and the cloud kernel, for VMs that are
-  each installed once.
 
 **Do not:**
 
-- Install a VM from another system or image. The floors and the baseline are
-  trixie's, and `--check` fails it.
+- Install a VM from another system. The floors and the baseline are trixie's,
+  and `--check` fails it.
 - Move one host to Debian 14 alone. The floors are read for one codename at a
   time.
 - Give the media VM a kernel from trixie-backports. The 550 module does not
   build against it (media/docs/01-proxmox.md, section 3).
+
+### The LAN VMs made by script from Debian's cloud image (2026-12-07)
+
+- `gateway/scripts/proxmox-vm.sh` makes each of the four LAN VMs on the
+  Proxmox host, from Debian 13's generic cloud image pinned by URL and
+  SHA-512 (the gateway's docs/08-proxmox.md §10).
+- cloud-init runs the first boot alone, from two files the script writes as
+  snippets: the address on `ens18`, the operator with keys and a password,
+  root's password, OpenSSH from trixie-backports and what `make setup` needs.
+  The script checks the result through the guest agent, then turns cloud-init
+  off for good and removes its drive.
+- The generic image, not `genericcloud`, for Debian's full kernel.
+- The network is the image's own: netplan, systemd-networkd and
+  systemd-resolved. IPv6 keeps its link-local address and takes no router
+  advertisement.
+- Secure Boot is on, with Microsoft's keys enrolled in the EFI disk, as
+  Proxmox's wizard sets it.
+
+**Why.** The clean install is run again and again until the estate is stable,
+and the installer was the part of it done at a console by hand, a screen at a
+time. The image needs no console. The script holds the settings each VM's
+page sets out, so a VM is one command, and `tests/proxmox-vm.sh` boots the
+script's own files on the pinned image under QEMU. With cloud-init off after
+the first boot, nothing rewrites the VM at boot, as nothing did after the
+installer.
+
+**Weighed and set aside:**
+
+- The netinst installer with a preseed file: the installer's boot line edited
+  at the console or a remastered ISO, and the whole installer run each time.
+- Proxmox's own cloud-init fields (`ciuser`, `ipconfig0`, `sshkeys`): they
+  name the NIC `eth0` where the estate's pages and checks expect `ens18`, and
+  cannot pin OpenSSH, install the agent or give root a password of its own.
+- A template VM, cloned for each: a fifth disk to keep current, with one
+  machine ID and one set of host keys in every clone until each is reset.
+- `genericcloud`: its kernel is Debian's cloud flavour, cut down to virtual
+  hardware, and the media VM holds a real card.
+- cloud-init left on: it would look for a datasource at every boot, and a
+  drive put back later with a new instance ID would rewrite the network and
+  the accounts.
+
+**Do not:**
+
+- Leave the cloud-init drive or `cicustom` on a VM once it is made.
+- Write a password into the snippets in the clear. They hold SHA-512 crypt
+  hashes, and the passwords are shown once, at the end.
+- Hand a VM over without the agent's check. A first boot that half failed
+  would leave one with no operator, no agent or OpenSSH below its floor.
 
 ### One operating-system baseline for every host (2026-11-06)
 

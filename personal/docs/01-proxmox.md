@@ -19,63 +19,48 @@ need a shell on the host use its **Shell** (the node, then Shell).
 Debian 13 (trixie) is what the scripts are written for, and what the
 estate runs on every VM: the root's AGENTS.md, section 6, says why.
 
-In the web UI, **Create VM** (top right) asks for these settings tab by tab.
-Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
-choose the Debian 13 netinst ISO, which the host downloads for itself (the
-gateway's docs/08-proxmox.md, section 10).
+The gateway's `scripts/proxmox-vm.sh` creates the VM on the Proxmox host
+with these settings and installs Debian on it (the gateway's
+docs/08-proxmox.md, section 10). The web UI shows them under the VM's
+**Hardware** and **Options**.
 
-| Setting (wizard tab) | Value | Why |
+| Setting | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through to this VM, so it needs neither. They are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
-| CPU (CPU) | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments (a first start's migrations, the household job's run every fifteen minutes, the nightly backup) are short |
-| Memory (Memory) | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Podman, the page cache the three databases read through and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB. Inbox Zero, under the profile `inbox`, adds about 0.6 GiB idle, measured on 2026-12-01: its server 491 MiB, its Postgres 55 MiB and its Valkey, bridge and relay 44 MiB between them. It takes more while a model's answers are parsed. With it on, give the VM 4 GiB and a 3 GiB floor where the host's budget allows, or keep 3 GiB with less page cache for the databases |
-| OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images (5.3 GB with the household job's), `CONFIG_ROOT` (222 MB after a first start) and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, the VM's address shown in the web UI, and the couple's apps back after the host restarts |
+| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | nothing is passed through to this VM, so it needs neither. They are the media VM's, and one recipe for every guest on the host leaves one firmware to reason about |
+| CPU | type `host`, 2 cores | `host` gives the guest the host CPU's own instructions, which costs nothing on one host with nowhere to migrate to, and leaves no image here to find one missing. Two cores: idle, each container was measured under 0.5% of one, and the busy moments (a first start's migrations, the household job's run every fifteen minutes, the nightly backup) are short |
+| Memory | 3 GiB (3072 MiB), *Ballooning Device* ticked, *Minimum memory* 2 GiB (2048 MiB) | the host is a 16 GB desktop that holds every guest and Proxmox itself, and the media VM's 6 GiB is pinned by its card, so this VM takes no more than it uses: the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget). Measured, the nine containers idle at 0.9 to 1.1 GiB with no data, Ghostfolio the largest at about 400 MiB and Actual up to 240 MiB (AGENTS.md section 8). The rest of the 3 GiB is for the household job, a Node process of its own each run, the backup's dumps and compression, Debian and Podman, the page cache the three databases read through and data an empty install does not have. The 2 GiB floor keeps the idle stack and the job clear of the balloon. With 32 GB in the host, give it 4 GiB. Inbox Zero, under the profile `inbox`, adds about 0.6 GiB idle, measured on 2026-12-01: its server 491 MiB, its Postgres 55 MiB and its Valkey, bridge and relay 44 MiB between them. It takes more while a model's answers are parsed. With it on, give the VM 4 GiB and a 3 GiB floor where the host's budget allows, or keep 3 GiB with less page cache for the databases |
+| OS disk | Debian 13's cloud image, grown to 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images (5.3 GB with the household job's), `CONFIG_ROOT` (222 MB after a first start) and `BACKUP_DEST`, which keeps fourteen nightly archives of it on this same disk (section 2). The databases want the SSD's latency |
+| Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks | clean shutdowns from the host, the VM's address shown in the web UI, and the couple's apps back after the host restarts |
 
-In Debian's installer, give root a password, kept in your password
-manager. SSH refuses root once the OS baseline holds it to keys, so the
-password opens the VM's console alone, the way back in should sudo or SSH
-ever fail (section 5). Make your own account the first user: it is the
-operator. Under *Software selection*, tick *SSH server* and *standard
-system utilities* and untick the rest, so that no desktop is installed.
-
-Then, as root on the VM's console:
+From the admin machine's checkout, in `gateway/`:
 
 ```bash
-apt install qemu-guest-agent sudo git make ca-certificates
-usermod -aG sudo <you>            # setup's root steps run through sudo
-# a static unit, never enabled: udev starts it at each boot while the
-# VM's Qemu Agent option is on
-systemctl start qemu-guest-agent
+ssh root@<the Proxmox host> bash -s -- personal 192.168.0.23 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
 ```
 
-Those clone the repository and run `make setup`, whose first step installs
-the rest, Podman included (docs/02-install.md, section 1).
+`<you>` is your own account, the operator. The script gives it your SSH keys
+and a password for sudo, and gives root a password that opens the VM's
+console alone, the way back in should sudo or SSH ever fail (section 5).
+It prints both once: keep them in your password manager. It also installs
+`qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`, enough to
+clone the repository and run `make setup`, whose first step installs the
+rest, Podman included (docs/02-install.md, section 1).
 
-Give the VM a fixed address: `VM_PERSONAL_HOST`, `192.168.0.23` in the
+The VM's fixed address is `VM_PERSONAL_HOST`, `192.168.0.23` in the
 examples. The gateway expects it there (its `.env` carries the same value),
 and the router reserves it outside its DHCP pool, as the gateway's
 docs/08-proxmox.md, section 1, and docs/05-router.md, section 1, set out.
-Set it in the VM itself as well, rather than leaving a lease to be renewed:
-Proxmox's firewall passes no DHCP (section 6), so a lease would lapse, and
-`make smoke` fails one. On Proxmox the virtio NIC is `ens18`. That is
-`LAN_IF`. Choose *Configure network manually* in the installer, or write
-`/etc/network/interfaces` afterwards:
+The script sets it in the VM itself as well, rather than leaving a lease to
+be renewed: Proxmox's firewall passes no DHCP (section 6), so a lease would
+lapse, and `make smoke` fails one. On Proxmox the virtio NIC is `ens18`.
+That is `LAN_IF`.
 
-```text
-auto ens18
-iface ens18 inet static
-    address 192.168.0.23/24
-    gateway 192.168.0.1
-```
-
-Its resolver (`nameserver` in `/etc/resolv.conf`) is the one the containers
-use, `DNS_SERVERS`: the Pi's AdGuard at `192.168.0.2`, or the gateway's
-`DNS_VIP` with its failover on. Proxmox's firewall around the VM admits DNS
-to those addresses and to no other at home. Reboot to apply both.
-`ip addr show ens18` then lists the address without the `dynamic` that marks
-a lease.
+`--dns` is the VM's resolver, the one the containers use, `DNS_SERVERS`: the
+Pi's AdGuard at `192.168.0.2`, or the gateway's `DNS_VIP` with its failover
+on. Proxmox's firewall around the VM admits DNS to those addresses and to no
+other at home. `ip addr show ens18` lists the address without the `dynamic`
+that marks a lease.
 
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`

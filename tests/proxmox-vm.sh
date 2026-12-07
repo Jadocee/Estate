@@ -1,0 +1,670 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # expanded in the container's shells, not here
+# gateway/scripts/proxmox-vm.sh run in a Debian 13 container against a
+# stand-in for Proxmox VE 9: qm, pvesh and pvesm answered by a script that
+# keeps each VM's settings as Proxmox does and runs the VM in QEMU, with OVMF
+# and Secure Boot, the bridge Proxmox's q35 puts the NIC behind, a drive of
+# cloud-init's files and a socket for the guest agent. The run makes the apps
+# VM from the pinned cloud image, logs in as the operator with a post-quantum
+# key and over the host key the script printed, reads the VM back, and plants
+# the faults the script must refuse or name. Each case states what it
+# expects, and the run exits 1 if any does not hold. Run it when the script
+# or its image changes (the estate's AGENTS.md).
+#
+#   tests/proxmox-vm.sh           needs Podman, or Docker, Debian's archive,
+#                                 and the guest's mirror over HTTPS. About
+#                                 fifteen minutes, as QEMU emulates the CPU
+#   tests/proxmox-vm.sh --quick   the refusals and cloud-init's files alone
+#
+# The image is fetched once into ~/.cache/estate and checked against the
+# script's own SHA-512. The container runs on the host's network so that a
+# proxy the caller's environment names is reachable, and the guest reaches it
+# through QEMU's user network.
+set -uo pipefail
+
+IMAGE="docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2"
+
+if [[ "${1:-}" != --inside ]]; then
+  quick=0
+  case "${1:-}" in
+    "") ;;
+    --quick) quick=1 ;;
+    *) echo "usage: tests/proxmox-vm.sh [--quick]" >&2; exit 2 ;;
+  esac
+  ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+  S="${ROOT}/gateway/scripts/proxmox-vm.sh"
+  engine="$(command -v podman || command -v docker)" ||
+    { echo "Neither Podman nor Docker is installed here." >&2; exit 2; }
+  url="$(sed -n 's/^IMAGE_URL="\(.*\)"$/\1/p' "${S}")"
+  sha="$(sed -n 's/^IMAGE_SHA512="\(.*\)"$/\1/p' "${S}")"
+  cache="${XDG_CACHE_HOME:-${HOME}/.cache}/estate"
+  mkdir -p "${cache}"
+  image="${cache}/${url##*/}"
+  pinned() { sha512sum -c --quiet <(printf '%s  %s\n' "${sha}" "$1") >/dev/null 2>&1; }
+  if (( ! quick )) && ! pinned "${image}"; then
+    echo "Fetching ${url##*/} into ${cache}."
+    curl -fL -sS -o "${image}.part" "${url}" || { echo "The image could not be fetched from ${url}." >&2; exit 2; }
+    pinned "${image}.part" || { rm -f "${image:?}.part"; echo "The image fetched is not the one the script pins." >&2; exit 2; }
+    mv -f "${image}.part" "${image}"
+  fi
+  "${engine}" run --rm --init --network host --cap-add NET_RAW -e QUICK="${quick}" -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+    -e http_proxy -e https_proxy -e no_proxy -v "${ROOT}:/tree:ro" -v "${cache}:/image:ro" "${IMAGE}" \
+    bash /tree/tests/proxmox-vm.sh --inside
+  exit $?
+fi
+
+# --- inside the container, as root -------------------------------------------
+S=/tree/gateway/scripts/proxmox-vm.sh
+FAKE=/var/lib/fakepve
+passed=0
+failed=0
+section() { printf '\n== %s\n' "$1"; }
+expect() {
+  local what="$1"
+  shift
+  if "$@"; then
+    passed=$((passed + 1)); printf 'PASS  %s\n' "${what}"
+  else
+    failed=$((failed + 1)); printf 'FAIL  %s\n' "${what}"
+    [[ -z "${out:-}" ]] || tail -n 15 <<<"${out}" | sed 's/^/      | /'
+  fi
+}
+has() { grep -qF -- "$2" <<<"$1"; }
+lacks() { ! grep -qF -- "$2" <<<"$1"; }
+# The script as the admin machine sends it: bash -s, the script on stdin.
+apply() { bash -s -- "$@" <"${S}" 2>&1; }
+finish() { printf '\n%d passed, %d failed\n' "${passed}" "${failed}"; (( failed == 0 )); exit $?; }
+
+export DEBIAN_FRONTEND=noninteractive
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+chmod 0755 /usr/sbin/policy-rc.d
+cat >/etc/apt/sources.list.d/backports.sources <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian/
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
+EOF
+apt-get update -qq >/dev/null 2>&1 || { echo "apt-get update failed: is Debian's archive reachable?"; exit 2; }
+pkgs=(openssl iproute2 iputils-ping python3 python3-yaml python3-netplan cloud-init)
+(( QUICK )) || pkgs+=(qemu-system-x86 qemu-utils ovmf genisoimage)
+apt-get install -y -qq --no-install-recommends "${pkgs[@]}" >/dev/null 2>&1 || { echo "apt-get could not install the tools"; exit 2; }
+apt-get install -y -qq --no-install-recommends -t trixie-backports openssh-client >/dev/null 2>&1 ||
+  { echo "apt-get could not install OpenSSH's client from trixie-backports"; exit 2; }
+
+mkdir -p /keys /root/.ssh
+ssh-keygen -q -t mldsa44-ed25519 -N '' -C admin@pq -f /keys/admin
+ssh-keygen -q -t ed25519 -N '' -C admin@laptop -f /keys/laptop
+ssh-keygen -q -t rsa -b 2048 -N '' -C weak@old -f /keys/weak
+ssh-keygen -q -t rsa -b 3072 -N '' -C root@pve -f /root/.ssh/id_rsa
+{
+  echo "# the admin machine's keys"
+  cat /keys/admin.pub
+  printf 'from="192.168.0.0/24" %s\n' "$(cat /keys/laptop.pub)"
+  cat /keys/weak.pub /root/.ssh/id_rsa.pub
+} >/root/.ssh/authorized_keys
+admin_pq="$(cut -d' ' -f2 /keys/admin.pub)"
+laptop="$(cut -d' ' -f2 /keys/laptop.pub)"
+weak="$(cut -d' ' -f2 /keys/weak.pub)"
+own="$(cut -d' ' -f2 /root/.ssh/id_rsa.pub)"
+NET=(10.0.2.15/24 --gateway 10.0.2.2 --dns 10.0.2.3)
+
+section "1. refused where Proxmox is not"
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+expect "exit 1" test "${rc}" -eq 1
+expect "... saying why" has "${out}" "This is no Proxmox host"
+
+section "2. refused before anything is touched"
+out="$(apply web "${NET[@]}" alex)"; rc=$?
+expect "an unknown VM: exit 1, naming the four" has "${out}" "media, apps, personal or renovate"
+out="$(apply apps "${NET[@]}" root)"; rc=$?
+expect "root as the operator: refused" test "${rc}" -eq 1
+expect "... saying why" has "${out}" "no name for the operator"
+out="$(apply media "${NET[@]}" alex --convert)"; rc=$?
+expect "--convert for the media VM: refused" has "${out}" "--convert is the apps VM's alone"
+out="$(apply apps 10.0.2.315/24 alex --gateway 10.0.2.2 --dns 10.0.2.3)"; rc=$?
+expect "an address past 255: refused" has "${out}" "is no IPv4 address"
+out="$(apply apps 10.0.2.15/31 alex --gateway 10.0.2.2 --dns 10.0.2.3)"; rc=$?
+expect "a /31: refused" has "${out}" "is no prefix for a LAN address"
+out="$(apply apps 10.0.2.15/24 alex --gateway 10.0.3.1 --dns 10.0.2.3)"; rc=$?
+expect "a default route outside the prefix: refused" has "${out}" "is outside 10.0.2.15/24"
+out="$(apply apps "${NET[@]}" alex --key "$(cat /keys/weak.pub)")"; rc=$?
+expect "an RSA key of 2048 bits: refused" has "${out}" "The policy takes no such key"
+cp /root/.ssh/authorized_keys /root/authorized_keys.kept
+cat /keys/weak.pub /root/.ssh/id_rsa.pub >/root/.ssh/authorized_keys
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+expect "root's keys only weak or the host's own: refused" has "${out}" "holds none the policy takes"
+mv -f /root/authorized_keys.kept /root/.ssh/authorized_keys
+
+section "3. cloud-init's files"
+out="$(apply apps "${NET[@]}" alex --render /render --mac BC:24:11:AA:BB:CC)"; rc=$?
+expect "--render: exit 0" test "${rc}" -eq 0
+expect "... three files, readable by root alone" test "$(stat -c %a /render/user-data /render/network-config /render/meta-data | sort -u)" = 600
+op_pw="$(awk '/password, for sudo:/ {print $NF}' <<<"${out}")"
+root_pw="$(awk '/password, for the console alone:/ {print $NF}' <<<"${out}")"
+pw_re='^([a-hj-km-np-z2-9]{4}-){5}[a-hj-km-np-z2-9]{4}$'
+expect "two passwords shown, 24 letters and digits in groups of four" bash -c '[[ "$1" =~ $3 && "$2" =~ $3 && "$1" != "$2" ]]' _ "${op_pw}" "${root_pw}" "${pw_re}"
+out="$(cloud-init schema -c /render/user-data 2>&1)"
+expect "cloud-init's schema takes user-data" has "${out}" "Valid schema"
+out="$(cloud-init schema --schema-type network-config -c /render/network-config 2>&1)"
+expect "... and network-config" has "${out}" "Valid schema"
+read_yaml() { python3 -I -c 'import json, sys, yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))' "$1"; }
+ud="$(read_yaml /render/user-data)"
+nc="$(read_yaml /render/network-config)"
+q() { python3 -I -c 'import json, sys; d = json.loads(sys.argv[1]); print(eval(sys.argv[2], {"d": d}))' "$1" "$2"; }
+expect "one account, alex, in sudo alone, and no default user" test "$(q "${ud}" '[(u["name"], u["groups"]) for u in d["users"]]')" = "[('alex', ['sudo'])]"
+expect "... with a password, not locked" test "$(q "${ud}" 'd["users"][0]["lock_passwd"]')" = False
+expect "... and no rule of its own in sudoers" test "$(q "${ud}" '"sudo" in d["users"][0]')" = False
+expect "... nor keys for cloud-init, which drops ML-DSA-44's" test "$(q "${ud}" '"ssh_authorized_keys" in d["users"][0]')" = False
+AK='[f for f in d["write_files"] if f["path"] == "/home/alex/.ssh/authorized_keys"][0]'
+expect "alex's authorized_keys written after the account is made, alex's alone" test "$(q "${ud}" "(${AK}['defer'], ${AK}['owner'], ${AK}['permissions'])")" = "(True, 'alex:alex', '0600')"
+expect "... and its directory made alex's before the agent starts" test "$(q "${ud}" 'd["runcmd"]')" = "[['chown', 'alex:alex', '/home/alex/.ssh'], ['chmod', '0700', '/home/alex/.ssh'], ['systemctl', 'start', 'qemu-guest-agent.service']]"
+keys="$(q "${ud}" "${AK}['content']")"
+expect "the ML-DSA-44 key from root's authorized_keys" has "${keys}" "${admin_pq}"
+expect "... and the Ed25519 one, without its from= option" has "${keys}" "ssh-ed25519 ${laptop} admin@laptop"
+expect "... but not the RSA key of 2048 bits" lacks "${keys}" "${weak}"
+expect "... nor the host's own key" lacks "${keys}" "${own}"
+hash_of() { q "${ud}" "$1"; }
+matches() { local salt; salt="$(cut -d'$' -f3 <<<"$2")"; [[ "$(printf '%s\n' "$1" | openssl passwd -6 -salt "${salt}" -stdin)" == "$2" ]]; }
+expect "alex's hash is of the password shown" matches "${op_pw}" "$(hash_of 'd["users"][0]["hashed_passwd"]')"
+expect "root's hash is of the other" matches "${root_pw}" "$(hash_of 'd["chpasswd"]["users"][0]["password"]')"
+expect "passwords off for SSH, root's keys off" test "$(q "${ud}" '(d["ssh_pwauth"], d["disable_root"])')" = "(False, True)"
+expect "OpenSSH pinned to trixie-backports" has "$(q "${ud}" 'd["write_files"][0]["content"]')" "Package: src:openssh"
+expect "the packages make setup needs first" test "$(q "${ud}" 'd["packages"]')" = "['qemu-guest-agent', 'sudo', 'git', 'make', 'ca-certificates']"
+expect "a power-off while the agent is not running" test "$(q "${ud}" 'd["power_state"]["condition"]')" = "! systemctl is-active --quiet qemu-guest-agent.service"
+lan() { q "${nc}" "$1"; }
+L='d["network"]["ethernets"]["lan"]'
+expect "the NIC matched by its MAC and named ens18" test "$(lan "(${L}['match'], ${L}['set-name'])")" = "({'macaddress': 'bc:24:11:aa:bb:cc'}, 'ens18')"
+expect "... the fixed address, its route and resolver" test "$(lan "(${L}['addresses'], ${L}['routes'], ${L}['nameservers']['addresses'])")" = "(['10.0.2.15/24'], [{'to': 'default', 'via': '10.0.2.2'}], ['10.0.2.3'])"
+expect "... no DHCP and no router advertisements" test "$(lan "(${L}['dhcp4'], ${L}['dhcp6'], ${L}['accept-ra'])")" = "(False, False, False)"
+(( QUICK )) && finish
+
+# --- the stand-in for Proxmox VE ----------------------------------------------
+mkdir -p "${FAKE}" /usr/local/lib
+cat >/usr/local/lib/fakepve.py <<'PY'
+import base64, hashlib, json, os, random, re, shutil, socket, subprocess, sys, time
+
+STATE = "/var/lib/fakepve"
+VZ = "/var/lib/vz"
+OVMF = "/usr/share/OVMF"
+KNOWN = {"name", "ostype", "machine", "bios", "efidisk0", "cpu", "cores", "memory", "balloon", "scsihw",
+         "scsi0", "net0", "agent", "ide2", "boot", "onboot", "description", "cicustom"}
+
+
+def die(msg, code=255):
+    sys.stderr.write(msg + "\n")
+    sys.exit(code)
+
+
+def path(vmid, what):
+    return "%s/%s.%s" % (STATE, vmid, what)
+
+
+def load(vmid):
+    if not os.path.exists(path(vmid, "json")):
+        die("Configuration file 'nodes/pve/qemu-server/%s.conf' does not exist" % vmid, 2)
+    with open(path(vmid, "json")) as f:
+        return json.load(f)
+
+
+def save(vmid, conf):
+    with open(path(vmid, "json"), "w") as f:
+        json.dump(conf, f, indent=1)
+
+
+def vmids():
+    return sorted(int(n[:-5]) for n in os.listdir(STATE) if re.fullmatch(r"\d+\.json", n))
+
+
+def pid(vmid):
+    try:
+        with open(path(vmid, "pid")) as f:
+            p = int(f.read().strip())
+        with open("/proc/%d/stat" % p) as f:
+            return p if f.read().split(") ")[1][0] != "Z" else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def storage():
+    if os.path.exists(STATE + "/storage.json"):
+        with open(STATE + "/storage.json") as f:
+            return json.load(f)
+    return {"content": "backup,iso,vztmpl", "digest": "0" * 40, "path": VZ, "storage": "local", "type": "dir"}
+
+
+def options(args, allowed):
+    opts, i = {}, 0
+    while i < len(args):
+        if not args[i].startswith("--") or i + 1 >= len(args):
+            die("400 unable to parse option: %s" % args[i])
+        key = args[i][2:]
+        if key not in allowed:
+            die("400 Parameter verification failed.\n%s: property is not defined in schema" % key)
+        opts[key] = args[i + 1]
+        i += 2
+    return opts
+
+
+def snippet(volid):
+    m = re.fullmatch(r"local:snippets/([^/]+)", volid)
+    if not m:
+        die("400 Parameter verification failed.\ncicustom: unable to parse volume '%s'" % volid)
+    if "snippets" not in storage()["content"].split(","):
+        die("400 Parameter verification failed.\ncicustom: storage 'local' does not support content-type 'snippets'")
+    return "%s/snippets/%s" % (VZ, m.group(1))
+
+
+def cicustom(value):
+    parts = dict(p.split("=", 1) for p in value.split(","))
+    for k, v in parts.items():
+        if k not in ("user", "network", "meta", "vendor"):
+            die("400 Parameter verification failed.\ncicustom: invalid format")
+        snippet(v)
+    return parts
+
+
+def size_of(disk):
+    info = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", disk]))
+    return info["virtual-size"] // (1 << 30)
+
+
+def qga(vmid, command, arguments=None, timeout=10):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    s.connect(path(vmid, "qga"))
+    f = s.makefile("rwb")
+    sid = random.randint(1, 1 << 30)
+    f.write(b"\xff" + json.dumps({"execute": "guest-sync-delimited", "arguments": {"id": sid}}).encode() + b"\n")
+    f.flush()
+    while True:
+        line = f.readline()
+        if not line:
+            raise OSError("agent closed")
+        try:
+            if json.loads(line.lstrip(b"\xff").strip() or b"{}").get("return") == sid:
+                break
+        except ValueError:
+            pass
+    msg = {"execute": command}
+    if arguments is not None:
+        msg["arguments"] = arguments
+    f.write(json.dumps(msg).encode() + b"\n")
+    f.flush()
+    if command == "guest-shutdown":
+        return None
+    while True:
+        line = f.readline().strip()
+        if line:
+            reply = json.loads(line)
+            if "error" in reply:
+                raise OSError(reply["error"].get("desc", "agent error"))
+            return reply.get("return")
+
+
+def need_running(vmid):
+    load(vmid)
+    if not pid(vmid):
+        die("VM %s is not running" % vmid)
+
+
+def seed(vmid, conf):
+    parts = cicustom(conf["cicustom"])
+    work = path(vmid, "seed")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    with open(snippet(parts["user"])) as f:
+        user = f.read()
+    if re.search(r"^apt:", user, re.M):
+        die("fake: user-data already has apt:, which the mirror's lines would clash with")
+    mirror = os.environ.get("FAKEPVE_MIRROR", "proxy")
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+    if mirror == "dead":
+        user += "apt:\n  http_proxy: http://10.0.2.2:9\n  https_proxy: http://10.0.2.2:9\n"
+    elif proxy:
+        proxy = re.sub(r"(@|//)(127\.0\.0\.1|localhost)([:/]|$)", r"\g<1>10.0.2.2\3", proxy)
+        user += "apt:\n  https_proxy: '%s'\n" % proxy
+    files = {"user-data": user}
+    with open(snippet(parts["network"])) as f:
+        files["network-config"] = f.read()
+    files["meta-data"] = "instance-id: %s\n" % hashlib.sha1((user + files["network-config"]).encode()).hexdigest()
+    for name, text in files.items():
+        with open("%s/%s" % (work, name), "w") as f:
+            f.write(text)
+    iso = path(vmid, "cloudinit.iso")
+    subprocess.check_call(["genisoimage", "-quiet", "-output", iso, "-volid", "cidata", "-joliet", "-rock",
+                           "%s/user-data" % work, "%s/meta-data" % work, "%s/network-config" % work])
+    return iso
+
+
+def start(vmid):
+    conf = load(vmid)
+    if pid(vmid):
+        die("VM %s already running" % vmid)
+    mac = re.match(r"virtio=([0-9A-F:]+),", conf["net0"]).group(1)
+    port = 22400 + vmid % 100
+    secure = "pre-enrolled-keys=1" in conf.get("efidisk0", "")
+    cmd = ["qemu-system-x86_64", "-name", conf["name"], "-machine", "q35,smm=on" if secure else "q35",
+           "-accel", "tcg", "-cpu", "max", "-smp", str(min(int(conf["cores"]), 4)),
+           "-m", str(min(int(conf["memory"]), 3072))]
+    if secure:
+        cmd += ["-global", "driver=cfi.pflash01,property=secure,value=on"]
+    cmd += ["-drive", "if=pflash,format=raw,unit=0,readonly=on,file=%s/%s" % (OVMF, "OVMF_CODE_4M.secboot.fd" if secure else "OVMF_CODE_4M.fd"),
+            "-drive", "if=pflash,format=raw,unit=1,file=%s" % path(vmid, "efivars"),
+            "-device", "i82801b11-bridge,id=pcidmi,bus=pcie.0,addr=1e.0",
+            "-device", "pci-bridge,id=pci.0,bus=pcidmi,addr=1.0,chassis_nr=1",
+            "-device", "pci-bridge,id=pci.3,bus=pcidmi,addr=4.0,chassis_nr=4",
+            "-device", "virtio-scsi-pci,id=virtioscsi0,bus=pci.3,addr=0x1",
+            "-drive", "file=%s,if=none,id=drive-scsi0,format=qcow2,discard=unmap" % path(vmid, "disk0.qcow2"),
+            "-device", "scsi-hd,bus=virtioscsi0.0,drive=drive-scsi0,id=scsi0,bootindex=100",
+            "-netdev", "user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22" % port,
+            "-device", "virtio-net-pci,mac=%s,netdev=net0,bus=pci.0,addr=0x12,id=net0" % mac,
+            "-chardev", "socket,path=%s,server=on,wait=off,id=qga0" % path(vmid, "qga"),
+            "-device", "virtio-serial,id=qgaserial,bus=pci.0,addr=0x8",
+            "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
+            "-display", "none", "-serial", "file:%s" % path(vmid, "console"),
+            "-daemonize", "-pidfile", path(vmid, "pid")]
+    if "ide2" in conf:
+        if "cicustom" not in conf:
+            die("fake: a cloud-init drive without cicustom is not in this test")
+        cmd += ["-drive", "file=%s,if=none,id=drive-ide2,media=cdrom,readonly=on" % seed(vmid, conf),
+                "-device", "ide-cd,bus=ide.2,unit=0,drive=drive-ide2,id=ide2"]
+    with open(path(vmid, "port"), "w") as f:
+        f.write(str(port))
+    subprocess.check_call(cmd)
+
+
+def qm(args):
+    if not args:
+        die("qm: no command")
+    cmd, rest = args[0], args[1:]
+    if cmd == "guest" and rest and rest[0] in ("cmd", "exec"):
+        cmd, rest = "guest " + rest[0], rest[1:]
+    if cmd == "disk" and rest and rest[0] == "resize":
+        cmd, rest = "disk resize", rest[1:]
+    if not rest or not rest[0].isdigit():
+        die("400 not enough arguments")
+    vmid, rest = int(rest[0]), rest[1:]
+    if cmd == "create":
+        if os.path.exists(path(vmid, "json")):
+            die("unable to create VM %d: config file already exists" % vmid)
+        opts = options(rest, KNOWN)
+        conf = {}
+        for k, v in opts.items():
+            if k == "scsi0":
+                m = re.fullmatch(r"([\w-]+):0,import-from=([^,]+),(.*)", v)
+                if not m or not os.path.isfile(m.group(2)):
+                    die("400 Parameter verification failed.\nscsi0: unable to import from '%s'" % v)
+                disk = path(vmid, "disk0.qcow2")
+                subprocess.check_call(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", m.group(2), disk])
+                v = "%s:vm-%d-disk-1,%s,size=%dG" % (m.group(1), vmid, m.group(3), size_of(disk))
+            elif k == "efidisk0":
+                m = re.fullmatch(r"([\w-]+):1,(.*)", v)
+                shutil.copy("%s/%s" % (OVMF, "OVMF_VARS_4M.ms.fd" if "pre-enrolled-keys=1" in v else "OVMF_VARS_4M.fd"), path(vmid, "efivars"))
+                v = "%s:vm-%d-disk-0,%s,size=4M" % (m.group(1), vmid, m.group(2))
+            elif k == "net0":
+                m = re.fullmatch(r"virtio,(.*)", v)
+                mac = "BC:24:11:%02X:%02X:%02X" % tuple(random.randrange(256) for _ in range(3))
+                v = "virtio=%s,%s" % (mac, ",".join(sorted(m.group(1).split(","))))
+            elif k == "ide2":
+                if not re.fullmatch(r"[\w-]+:cloudinit", v):
+                    die("fake: ide2 is cloud-init's drive alone in this test")
+                v = "%s:vm-%d-cloudinit,media=cdrom" % (v.split(":")[0], vmid)
+            elif k == "cicustom":
+                cicustom(v)
+            conf[k] = v
+        save(vmid, conf)
+    elif cmd == "config":
+        for k, v in sorted(load(vmid).items()):
+            print("%s: %s" % (k, v))
+    elif cmd == "set":
+        conf = load(vmid)
+        for k, v in options(rest, KNOWN | {"delete"}).items():
+            if k == "delete":
+                for d in v.split(","):
+                    conf.pop(d, None)
+                    if d == "ide2" and os.path.exists(path(vmid, "cloudinit.iso")):
+                        os.remove(path(vmid, "cloudinit.iso"))
+            else:
+                if k == "cicustom":
+                    cicustom(v)
+                conf[k] = v
+        save(vmid, conf)
+    elif cmd == "disk resize":
+        conf = load(vmid)
+        if len(rest) != 2 or rest[0] != "scsi0" or not re.fullmatch(r"\d+G", rest[1]):
+            die("fake: disk resize scsi0 <n>G alone in this test")
+        subprocess.check_call(["qemu-img", "resize", "-q", path(vmid, "disk0.qcow2"), rest[1]])
+        conf["scsi0"] = re.sub(r"size=\d+G", "size=%dG" % size_of(path(vmid, "disk0.qcow2")), conf["scsi0"])
+        save(vmid, conf)
+    elif cmd == "status":
+        load(vmid)
+        print("status: %s" % ("running" if pid(vmid) else "stopped"))
+    elif cmd == "start":
+        start(vmid)
+    elif cmd in ("shutdown", "stop"):
+        need_running(vmid)
+        opts = options(rest, {"timeout"})
+        p = pid(vmid)
+        if cmd == "stop":
+            os.kill(p, 15)
+        else:
+            try:
+                qga(vmid, "guest-shutdown")
+            except OSError as e:
+                die("QEMU guest agent is not running: %s" % e)
+        end = time.time() + int(opts.get("timeout", 600))
+        while pid(vmid) and time.time() < end:
+            time.sleep(1)
+        if pid(vmid):
+            die("VM quit/powerdown failed - got timeout")
+    elif cmd == "guest cmd":
+        need_running(vmid)
+        if rest != ["ping"]:
+            die("fake: guest cmd ping alone in this test")
+        try:
+            qga(vmid, "guest-ping", timeout=5)
+        except OSError as e:
+            die("QEMU guest agent is not running: %s" % e)
+    elif cmd == "guest exec":
+        need_running(vmid)
+        if "--" not in rest:
+            die("fake: guest exec <vmid> [--timeout <s>] -- <command>")
+        cut = rest.index("--")
+        timeout = int(options(rest[:cut], {"timeout"}).get("timeout", 30))
+        argv = rest[cut + 1:]
+        try:
+            started = qga(vmid, "guest-exec", {"path": argv[0], "arg": argv[1:], "capture-output": True})
+            end = time.time() + timeout
+            while True:
+                st = qga(vmid, "guest-exec-status", {"pid": started["pid"]})
+                if st.get("exited") or time.time() >= end:
+                    break
+                time.sleep(0.5)
+        except OSError as e:
+            die("Agent error: %s" % e)
+        res = {"exited": 1 if st.get("exited") else 0}
+        if st.get("exited"):
+            res["exitcode"] = st.get("exitcode", 0)
+            for key in ("out-data", "err-data"):
+                if st.get(key):
+                    res[key] = base64.b64decode(st[key]).decode(errors="replace")
+        else:
+            res["pid"] = started["pid"]
+        print(json.dumps(res, indent=3, separators=(",", " : "), sort_keys=True, ensure_ascii=False))
+    else:
+        die("fake: qm %s is not in this test" % cmd)
+
+
+def pvesh(args):
+    if args[:1] != ["get"] or len(args) < 2:
+        die("fake: pvesh get alone in this test")
+    where = args[1]
+    if where == "/cluster/nextid":
+        used = set(vmids())
+        print(next(i for i in range(100, 1000000) if i not in used))
+    elif where == "/cluster/resources":
+        out = []
+        for v in vmids():
+            c = load(v)
+            out.append({"id": "qemu/%d" % v, "name": c.get("name"), "node": "pve", "status": "running" if pid(v) else "stopped",
+                        "type": "qemu", "vmid": v})
+        print(json.dumps(out, separators=(",", ":")))
+    elif where == "/storage/local":
+        print(json.dumps(storage(), separators=(",", ":"), sort_keys=True))
+    else:
+        die("fake: pvesh get %s is not in this test" % where)
+
+
+def pvesm(args):
+    if args[:2] == ["set", "local"] and len(args) == 4 and args[2] == "--content":
+        s = storage()
+        s["content"] = args[3]
+        with open(STATE + "/storage.json", "w") as f:
+            json.dump(s, f)
+    elif args[:1] == ["path"] and len(args) == 2:
+        m = re.fullmatch(r"local:snippets/([^/]+)", args[1])
+        if not m:
+            die("fake: pvesm path local:snippets/<name> alone in this test")
+        print("%s/snippets/%s" % (VZ, m.group(1)))
+    else:
+        die("fake: pvesm %s is not in this test" % " ".join(args))
+
+
+os.makedirs(STATE, exist_ok=True)
+{"qm": qm, "pvesh": pvesh, "pvesm": pvesm}[sys.argv[1]](sys.argv[2:])
+PY
+for c in qm pvesh pvesm; do
+  printf '#!/bin/sh\nexec python3 -I /usr/local/lib/fakepve.py %s "$@"\n' "${c}" >"/usr/local/sbin/${c}"
+  chmod 0755 "/usr/local/sbin/${c}"
+done
+printf '#!/bin/sh\necho "pve-manager/9.1.2/0000000000000000 (running kernel: 6.17.2-1-pve)"\n' >/usr/local/sbin/pveversion
+# Debian's mirror, as the image comes from /image here. FAKEPVE_CURL=corrupt
+# hands over something else.
+cat >/usr/local/sbin/curl <<'STUB'
+#!/bin/bash
+out="" url=""
+while (( $# )); do
+  case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac
+done
+[[ -n "${out}" && -s "/image/${url##*/}" ]] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+if [[ "${FAKEPVE_CURL:-}" == corrupt ]]; then head -c 1048576 /dev/urandom >"${out}"; else cp "/image/${url##*/}" "${out}"; fi
+STUB
+chmod 0755 /usr/local/sbin/curl
+IMPORT=/var/lib/vz/import
+pinned_name="$(sed -n 's/^IMAGE_URL=".*\/\(.*\)"$/\1/p' "${S}")"
+mkdir -p "${IMPORT}"
+vm_ssh() {
+  local port
+  port="$(cat "${FAKE}/$1.port")"
+  shift
+  timeout 120 ssh -p "${port}" -i /keys/admin -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts \
+    -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-mldsa44-ed25519 "$@" 2>&1
+}
+
+section "4. refused on the host"
+mkdir -p "${FAKE}"
+printf '{"name": "apps", "net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0"}\n' >"${FAKE}/105.json"
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+expect "a VM called apps already: exit 1" test "${rc}" -eq 1
+expect "... saying to destroy it first" has "${out}" "A VM called apps exists already"
+rm -f "${FAKE}/105.json"
+out="$(apply apps 127.0.0.1/8 alex --gateway 127.0.0.2 --dns 10.0.2.3)"; rc=$?
+expect "an address that answers ping: refused" has "${out}" "127.0.0.1 answers ping already"
+printf '#!/bin/sh\nexit 2\n' >/usr/local/sbin/ping
+chmod 0755 /usr/local/sbin/ping
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+rm -f /usr/local/sbin/ping
+expect "a ping that cannot run: refused rather than taken for no answer" has "${out}" "ping could not check whether 10.0.2.15 is free"
+expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
+export FAKEPVE_CURL=corrupt
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+unset FAKEPVE_CURL
+expect "an image that is not the one pinned: exit 1" test "${rc}" -eq 1
+expect "... saying so" has "${out}" "is not the one pinned"
+expect "... nothing left in the import directory" test -z "$(ls -A "${IMPORT}")"
+expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
+
+section "5. the apps VM, made"
+: >"${IMPORT}/debian-13-generic-amd64-20260101-0001.qcow2"
+start=${SECONDS}
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+echo "the script took $(( (SECONDS - start) / 60 )) minutes"
+expect "exit 0" test "${rc}" -eq 0
+expect "... an image pinned before taken away" has "${out}" "Took away ${IMPORT}/debian-13-generic-amd64-20260101-0001.qcow2"
+expect "... the pinned image kept for the next VM" test -s "${IMPORT}/${pinned_name}"
+expect "... snippets allowed on local" has "$(pvesh get /storage/local --output-format json)" "snippets"
+expect "... VM 100, sized as apps/docs/01-proxmox.md says" has "${out}" "Creating VM 100, apps: 2 cores, 2048 MiB, a 32 GiB disk on local-lvm."
+expect "... done, cloud-init off and its drive gone" has "${out}" "VM 100, apps, runs Debian 13 at 10.0.2.15, with cloud-init off and its drive gone."
+conf="$(qm config 100)"
+for want in "machine: q35" "bios: ovmf" "cpu: host" "cores: 2" "memory: 2048" "balloon: 1024" "scsihw: virtio-scsi-single" \
+            "agent: enabled=1" "onboot: 1" "boot: order=scsi0" "ostype: l26"; do
+  expect "config: ${want}" grep -qxF "${want}" <<<"${conf}"
+done
+expect "config: the disk 32G with discard, iothread and ssd" grep -qE '^scsi0: local-lvm:vm-100-disk-1,discard=on,iothread=1,ssd=1,size=32G$' <<<"${conf}"
+expect "config: EFI with the keys pre-enrolled" grep -qE '^efidisk0: local-lvm:vm-100-disk-0,efitype=4m,pre-enrolled-keys=1' <<<"${conf}"
+expect "config: vmbr0, VLAN 1, the firewall ticked" grep -qE '^net0: virtio=BC:24:11:[0-9A-F:]{8},bridge=vmbr0,firewall=1,tag=1$' <<<"${conf}"
+expect "config: no cloud-init drive and no cicustom left" lacks "${conf}" "cloudinit"
+expect "config: ... nor cicustom" lacks "${conf}" "cicustom"
+expect "the snippets taken away" test -z "$(ls -A /var/lib/vz/snippets)"
+expect "the VM running again" test "$(qm status 100)" = "status: running"
+op_pw="$(awk '/password, for sudo:/ {print $NF}' <<<"${out}")"
+root_pw="$(awk '/password, for the console alone:/ {print $NF}' <<<"${out}")"
+port="$(cat "${FAKE}/100.port")"
+awk -v p="[127.0.0.1]:${port}" '/for known_hosts:/ {k = 1; next} k && $2 ~ /^ssh-/ {print p, $2, $3; next} {k = 0}' <<<"${out}" >/tmp/known_hosts
+expect "the host keys printed, ML-DSA-44 and Ed25519" test "$(cut -d' ' -f2 /tmp/known_hosts | paste -sd ' ')" = "ssh-mldsa44-ed25519 ssh-ed25519"
+
+section "6. the VM, as the operator finds it"
+out="$(vm_ssh 100 -v alex@127.0.0.1 echo in)"
+expect "alex logs in with the ML-DSA-44 key" bash -c 'grep -qx in <<<"$1" && grep -q "Remote: /home/alex/.ssh/authorized_keys:1: key options" <<<"$1"' _ "${out}"
+expect "... the host signing with ML-DSA-44" has "${out}" "Server host key: ssh-mldsa44-ed25519"
+expect "... over ML-KEM" has "${out}" "kex: algorithm: mlkem768x25519-sha256"
+out="$(timeout 60 ssh -p "${port}" -i /keys/laptop -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts \
+       -o StrictHostKeyChecking=yes alex@127.0.0.1 echo in 2>&1)"
+expect "... and with the Ed25519 key" test "${out}" = in
+out="$(vm_ssh 100 alex@127.0.0.1 'hostname; ip -4 -o addr show dev ens18; ip -4 route show default; resolvectl dns ens18; cloud-init status; test -e /etc/cloud/cloud-init.disabled && echo marker; getent passwd debian || echo "no debian"; id -nG; dpkg-query -W -f="\${Version}\n" openssh-server; ls /sys/firmware/efi >/dev/null && echo efi')"
+expect "the hostname apps" grep -qx apps <<<"${out}"
+expect "ens18 holds 10.0.2.15/24, fixed rather than leased" bash -c 'grep " ens18 " <<<"$1" | grep -q "inet 10.0.2.15/24" && ! grep " ens18 " <<<"$1" | grep -q dynamic' _ "${out}"
+expect "the default route via 10.0.2.2" has "${out}" "default via 10.0.2.2 dev ens18"
+expect "the resolver 10.0.2.3" has "${out}" "10.0.2.3"
+expect "cloud-init off after the first boot" has "${out}" "status: disabled"
+expect "... by its marker" grep -qx marker <<<"${out}"
+expect "no default debian account" grep -qx "no debian" <<<"${out}"
+expect "alex in group sudo" grep -qxE 'alex sudo' <<<"${out}"
+expect "booted by UEFI" grep -qx efi <<<"${out}"
+v="$(grep -E '^1:' <<<"${out}")"
+expect "OpenSSH from the backports, 10.6 or later" dpkg --compare-versions "${v}" ge "1:10.6p2-1~bpo13+1"
+out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 'sudo -S -p "" sh -c "getent shadow root | cut -d: -f2; sshd -T | grep -iE \"^(passwordauthentication|permitrootlogin) \"; ls /etc/sudoers.d"')"
+expect "sudo takes alex's password" grep -qE '^\$6\$' <<<"${out}"
+expect "root's password is the one shown" matches "${root_pw}" "$(grep -E '^\$6\$' <<<"${out}")"
+expect "sshd takes no password" grep -qix "passwordauthentication no" <<<"${out}"
+expect "no rule of cloud-init's in sudoers.d" lacks "${out}" "cloud-init-users"
+out="$(printf 'wrong\n' | vm_ssh 100 alex@127.0.0.1 'sudo -S -p "" true; echo "rc=$?"')"
+expect "sudo refuses a wrong password" has "${out}" "rc=1"
+out="$(timeout 30 ssh -p "${port}" -o BatchMode=yes -o PreferredAuthentications=password -o UserKnownHostsFile=/tmp/known_hosts \
+       -o StrictHostKeyChecking=yes alex@127.0.0.1 true 2>&1)"
+expect "a password not offered over SSH" has "${out}" "Permission denied (publickey)"
+
+section "7. again, for the same VM"
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+expect "refused: exit 1" test "${rc}" -eq 1
+expect "... as apps exists" has "${out}" "A VM called apps exists already"
+qm shutdown 100 --timeout 300
+
+section "8. a first boot that never reaches Debian's mirror"
+start=${SECONDS}
+export FAKEPVE_MIRROR=dead
+out="$(apply personal "${NET[@]}" bea)"; rc=$?
+unset FAKEPVE_MIRROR
+echo "the script took $(( (SECONDS - start) / 60 )) minutes"
+expect "exit 1" test "${rc}" -eq 1
+expect "... VM 101, sized as personal/docs/01-proxmox.md says" has "${out}" "Creating VM 101, personal: 2 cores, 3072 MiB, a 32 GiB disk on local-lvm."
+expect "... the VM powered itself off, and the script says so" has "${out}" "powered itself off on its first boot"
+expect "... naming the log to read" has "${out}" "/var/log/cloud-init-output.log"
+expect "... and how to start again" has "${out}" "qm destroy 101 --purge"
+expect "the VM left stopped" test "$(qm status 101)" = "status: stopped"
+expect "... with its cloud-init drive and snippets, to start again" test -s /var/lib/vz/snippets/estate-personal-user.yaml
+expect "... and Start at boot still off" grep -qx "onboot: 0" <<<"$(qm config 101)"
+expect "no password shown for a VM that is not made" lacks "${out}" "password, for sudo"
+
+finish

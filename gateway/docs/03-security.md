@@ -1216,7 +1216,11 @@ log in to. A masked `ssh.service` is a choice it notes and leaves off.
 `../tools/host-baseline.sh <dir> --keys`, as any account, prints the host keys
 as a computer's `known_hosts` takes them, so a first login need not take the
 host on trust. The Proxmox host gets the same key exchange, ciphers and host
-keys through `scripts/proxmox-host.sh` ([08-proxmox.md](08-proxmox.md) §6).
+keys through `scripts/proxmox-host.sh` ([08-proxmox.md](08-proxmox.md) §6). A
+LAN VM made by `scripts/proxmox-vm.sh` has OpenSSH at its floor and no password
+logins from its first boot, before setup writes the policy. The script prints
+its host keys too, read through the guest agent rather than over the network
+([08-proxmox.md](08-proxmox.md) §10).
 
 ## Capabilities
 

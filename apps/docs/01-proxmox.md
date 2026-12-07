@@ -16,50 +16,51 @@ need a shell on the host use its **Shell** (the node, then Shell).
 Debian 13 (trixie) is what the scripts are written for, and what the
 estate runs on every VM: the root's AGENTS.md, section 6, says why.
 
-In the web UI, **Create VM** (top right) asks for these settings tab by tab.
-Tick *Advanced* at the foot of the wizard to see every field. On the OS tab,
-choose the Debian 13 netinst ISO, which the host downloads for itself (the
-gateway's docs/08-proxmox.md, section 10).
+The gateway's `scripts/proxmox-vm.sh` creates the VM on the Proxmox host
+with these settings and installs Debian on it (the gateway's
+docs/08-proxmox.md, section 10). The web UI shows them under the VM's
+**Hardware** and **Options**.
 
-| Setting (wizard tab) | Value | Why |
+| Setting | Value | Why |
 |---|---|---|
-| Machine (System) | `q35`, BIOS `OVMF (UEFI)` (EFI Storage `local-lvm`) | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
-| CPU (CPU) | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in a test, docs/records.md), and nothing else here is busy for long |
-| Memory (Memory) | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
-| OS disk (System, then Disks) | 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
-| Network (Network) | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options (System, then the VM's Options) | Qemu Agent ticked on the System tab. **Start at boot** yes in the VM's Options once it exists | clean shutdowns from the host, and the VM's address shown in the web UI |
+| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
+| CPU | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in a test, docs/records.md), and nothing else here is busy for long |
+| Memory | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
+| OS disk | Debian 13's cloud image, grown to 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
+| Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
+| Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks | clean shutdowns from the host, and the VM's address shown in the web UI |
 
-Leave the kernel's IPv6 alone during the install and after it: section 3.
+Leave the kernel's IPv6 alone: section 3.
 
-In Debian's installer, give root a password, kept in your password
-manager. SSH refuses root once the OS baseline holds it to keys, so the
-password opens the VM's console alone, the way back in should sudo or SSH
-ever fail (section 5). Make your own account the first user: it is the
-operator. Under *Software selection*, tick *SSH server* and *standard
-system utilities* and untick the rest, so that no desktop is installed.
-
-Then, as root on the VM's console:
+From the admin machine's checkout, in `gateway/`:
 
 ```bash
-apt install qemu-guest-agent sudo git make ca-certificates
-usermod -aG sudo <you>            # setup's root steps run through sudo
-# a static unit, never enabled: udev starts it at each boot while the
-# VM's Qemu Agent option is on
-systemctl start qemu-guest-agent
+ssh root@<the Proxmox host> bash -s -- apps 192.168.0.21 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
 ```
 
-Those clone the repository and run `make setup`, whose first step installs
-the rest, Podman included (docs/02-install.md, section 1).
+Add `--convert` before `<` for the `convert` profile's memory (section 2).
 
-Give the VM a fixed address (`VM_APPS_HOST`, `192.168.0.21` in the examples)
+`<you>` is your own account, the operator. The script gives it your SSH keys
+and a password for sudo, and gives root a password that opens the VM's
+console alone, the way back in should sudo or SSH ever fail (section 5).
+It prints both once: keep them in your password manager. It also installs
+`qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`, enough to
+clone the repository and run `make setup`, whose first step installs the
+rest, Podman included (docs/02-install.md, section 1).
+
+The VM's fixed address is `VM_APPS_HOST`, `192.168.0.21` in the examples,
 outside the router's DHCP pool. The gateway expects it there (its `.env`
 carries the same value), and the router reserves it, as the gateway's
-docs/08-proxmox.md section 1 and docs/05-router.md section 1 set out. Set it
-in the VM itself, `/etc/network/interfaces` on a netinst install, rather than
-leaving a lease to be renewed: section 6's firewall passes no DHCP, so a lease
-would lapse, and `make smoke` fails one. On Proxmox the virtio NIC is
-`ens18`. That is `LAN_IF`.
+docs/08-proxmox.md section 1 and docs/05-router.md section 1 set out. The
+script sets it in the VM itself rather than leaving a lease to be renewed:
+section 6's firewall passes no DHCP, so a lease would lapse, and `make smoke`
+fails one. On Proxmox the virtio NIC is `ens18`. That is `LAN_IF`.
+
+`--dns` is the VM's resolver, the one the containers use, `DNS_SERVERS`: the
+Pi's AdGuard at `192.168.0.2`, or the gateway's `DNS_VIP` with its failover
+on. Proxmox's firewall around the VM admits DNS to those addresses and to no
+other at home. `ip addr show ens18` lists the address without the `dynamic`
+that marks a lease.
 
 ## 2. Memory and disk
 

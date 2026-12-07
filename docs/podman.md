@@ -149,7 +149,7 @@ Debian 13's Podman under systemd.
   user is the account outside the container. Any other service runs with root
   as the account, and every other ID in the account's subordinate ranges.
 - The host's table holds the account's egress by its UID.
-- Each unit waits for `network-online.target`. A netinst VM reaches it only
-  when some unit asks, so the host step has the system ask at every boot.
+- Each unit waits for `network-online.target`. Debian reaches it only when
+  some unit asks, so the host step has the system ask at every boot.
 - sudo leaves the caller's environment behind, so `tools/stack.sh` and
   `tools/images.sh` read the account's `PUID` from `.env` themselves.

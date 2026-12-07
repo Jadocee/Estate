@@ -392,6 +392,42 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 51 of 51.
 - Not run: on a Proxmox host. `pveversion` was a stand-in and `/etc/pve` an
   ordinary directory.
 
+### The LAN VMs' script (2026-12-07)
+
+`tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
+`pvesh` and `pvesm` that booted the pinned cloud image,
+debian-13-generic-amd64-20261130-2678, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled: 100 of 100.
+
+- Refused before anything was touched: an unknown VM, root as the operator,
+  `--convert` for the media VM, an address past 255, a /31, a default route
+  outside the prefix, an RSA key of 2048 bits and root's keys only weak or the
+  host's own. Refused on the host, with no VM made and nothing left to import: a
+  VM already called apps, an address that answers ping, a ping that cannot run
+  and an image whose SHA-512 is not the pin's.
+- `--render`: cloud-init's schema took the user data and the network config. One
+  account, in sudo alone and with a password, no default user, root's hash of
+  the other password shown, passwords off for SSH, OpenSSH from trixie-backports
+  and the NIC matched by its MAC as ens18, with a fixed address and no DHCP or
+  router advertisements. The account's `authorized_keys` held root's ML-DSA-44
+  and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
+  a key of a type it does not know, ML-DSA-44's among them, without a word.
+- The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
+  every line of its config the script sets. cloud-init was then off, its drive
+  and snippets were gone and Start at boot was on. The script printed the
+  ML-DSA-44 and Ed25519 host keys.
+- The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
+  ML-DSA-44. Inside were the hostname, the fixed address, its route and
+  resolver, cloud-init off by its marker, no debian account, a UEFI boot and
+  OpenSSH 10.6 from the backports. sudo took the password shown and refused a
+  wrong one, sshd offered no password login and root's password was the other
+  one shown. A second run for apps was refused.
+- A first boot that never reached Debian's mirror: the VM powered itself off,
+  and the script exited 1, naming the log to read and how to start again. It
+  left the VM stopped with its drive and snippets, Start at boot off, and showed
+  no password.
+- Not run: on a Proxmox host (docs/gaps.md, item 56).
+
 ### The Proxmox pages (2026-11-07)
 
 docs/08-proxmox.md was read against Proxmox VE 9.2, its manuals at 9.2.13 and

@@ -623,10 +623,10 @@ stack_account_prepare() {
   stack_subids "${account}"
   loginctl enable-linger "${account}"
   # A rootless unit waits for the system's network-online.target, up to 90
-  # seconds each time (podman-user-wait-network-online.service), and a
-  # netinst VM reaches it only when some unit asks for it. Nothing did, and
-  # the whole stack sat queued behind that wait (observed). So the system
-  # asks for it at every boot, and now.
+  # seconds each time (podman-user-wait-network-online.service), and Debian
+  # reaches it only when some unit asks for it. On a netinst VM nothing did,
+  # and the whole stack sat queued behind that wait (observed). So the
+  # system asks for it at every boot, and now.
   systemctl add-wants multi-user.target network-online.target >/dev/null
   systemctl start network-online.target
   local u

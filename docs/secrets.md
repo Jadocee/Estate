@@ -90,8 +90,8 @@ Between runs the token is in `.env` alone. For a run, `scripts/run.sh`
 exports it and `stack_run` writes the run's environment to a file only the
 account can read, for `podman run --env-file`, and removes it after. So the
 token is on no command line. During a run, the remote of Renovate's clone
-carries it on a tmpfs that goes with the container, so it reaches no disk
-unless the VM swaps. `make smoke` hands it to curl on standard input.
+carries it on a tmpfs that goes with the container, so it reaches no disk,
+as the VM has no swap. `make smoke` hands it to curl on standard input.
 
 ## Procedures
 

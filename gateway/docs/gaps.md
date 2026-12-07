@@ -321,3 +321,15 @@ TLS and WireGuard already hold against that. Neither trixie nor its backports
 carry an age with a post-quantum recipient (2026-12-07). When one does, take it
 as OpenSSH is taken ([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)),
 make a post-quantum key and recipient, and let `validate.sh` take its shape.
+
+### 56. proxmox-vm.sh has not run on a Proxmox host
+
+`tests/proxmox-vm.sh` booted the script's own cloud-init files on the pinned
+image under QEMU, on Proxmox's q35 layout with OVMF and Secure Boot, and
+logged in over SSH by the post-quantum host key (docs/records.md, the LAN VMs'
+script). Its `qm`, `pvesh` and `pvesm` were stand-ins, so Proxmox VE 9's own
+`qm create` with `import-from`, the cloud-init drive it builds from the
+snippets, `qm guest exec` and `qm disk resize` have not been seen taking these
+arguments. The first VM made on the host is the proof: the script ends with
+its host keys and passwords, or names what failed and leaves the VM to look
+into (docs/08-proxmox.md §10).

@@ -135,13 +135,13 @@ Trivy 0.77.0, the pin, and 0.76.2 under Podman 4.9.3 on a test host, then
   environment, Trivy was refused an image by ghcr.io with `DENIED`, and
   pulled it with an empty one. Which of that environment's credentials it
   sent was not established.
-- **The disk.** Debian 13's installer (`partman-auto` 177, read, not run)
-  gives a disk of 9.3 GB or more its "All files in one partition" recipe:
-  the EFI partition, root, then swap of up to the memory's size. With
-  1.5 GiB of memory, a 16 GiB disk gets a root of about 14.3 GiB and a
-  12 GiB disk one of about 10.6 GiB. An 8 GiB disk falls to its small-disk
-  recipe, with a root of about 6.6 GiB. Each root's room under 85% is
-  reckoned for ext4 with 5% reserved.
+- **The disk.** Debian 13's cloud image, as `gateway/scripts/proxmox-vm.sh`
+  pins it, read from its partition table: BIOS boot from 1 MiB, the EFI
+  partition of 124 MiB from 4 MiB, then root from 128 MiB, last, which
+  cloud-init's growpart and fstab's `x-systemd.growfs` grow to the disk's
+  end at the first boot. Its fstab names no swap. A 16 GiB disk gives root
+  about 15.9 GiB and a 12 GiB disk about 11.9 GiB. Each root's room under
+  85% is reckoned for ext4 with 5% reserved.
 - **`scan.sh` and `findings.py`**, against stand-ins for GitHub's contents
   API, for Trivy (reports it had written of the 65 images) and for the
   alert service:
