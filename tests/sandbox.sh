@@ -86,7 +86,8 @@ image_label() { podman image inspect -f "{{index .Labels \"$2\"}}" "$1" 2>/dev/n
 # a change to them.
 source_id() {
   cat "${SANDBOX}/Containerfile" "${SANDBOX}/init.sh" "${SANDBOX}/boot.sh" \
-    "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" | sha256sum | cut -c1-16
+    "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" "${ROOT}/tools/host-packages.sh" |
+    sha256sum | cut -c1-16
 }
 
 need_host() {
@@ -218,11 +219,13 @@ write_env() {
 }
 
 cmd_build() {
-  local packages
+  local packages backports
   packages="$(awk '$1 == "debian" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
-  podman build --build-arg "PACKAGES=${packages}" --label "estate.sandbox.source=$(source_id)" \
+  backports="$(awk '$1 == "backports" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
+  podman build --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
+    --build-context "tools=${ROOT}/tools" --label "estate.sandbox.source=$(source_id)" \
     -t "${IMAGE}" "${SANDBOX}" || die "The box image did not build."
-  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names."
+  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them."
 }
 
 cmd_up() {

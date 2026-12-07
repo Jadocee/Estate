@@ -3,11 +3,16 @@
 # tools/host-packages.txt gives them: the gateway's CrowdSec firewall bouncer
 # at an exact version from its vendor's repository and held there, and
 # Debian's own, Podman's among them, at or above a floor, which
-# unattended-upgrades keeps them above (tools/host-baseline.sh).
+# unattended-upgrades keeps them above (tools/host-baseline.sh). OpenSSH's
+# come from Debian's backports for the release, the rest from the release.
 #
 #   tools/host-packages.sh <dir>                  apply. Each setup.sh's packages step
 #   tools/host-packages.sh <dir> --check          report. Each smoke.sh reads it
 #   tools/host-packages.sh <dir> --pin <package>  print the version it is pinned at
+#   tools/host-packages.sh <dir> --sources        write the sources and the pin
+#                                                 alone, installing nothing:
+#                                                 tests/ssh.sh and the sandbox's
+#                                                 image run it
 #
 # <dir> is a host's directory: its name, gateway, standby, media, apps or
 # personal, chooses its lines, and its .env decides those with when=.
@@ -18,8 +23,16 @@
 #     nothing fetched decides what is trusted. Any other source for the same
 #     repository, as an install by hand left, is moved to
 #     /var/backups/selfhost-apt: apt refuses one repository under two keys.
-#   - Debian's packages: each one missing installed, each under its floor
-#     upgraded, without the packages they only recommend.
+#   - while the list names a package from backports for this host, Debian's
+#     backports suite for the release, trixie-backports, signed by Debian's
+#     own archive key, and a pin at 990 for the source packages those lines
+#     name. The suite's NotAutomatic keeps every other package of it out of
+#     reach, and its ButAutomaticUpgrades, with the origin
+#     tools/host-baseline.sh gives unattended-upgrades, keeps the pinned ones
+#     moving. A host the list names none for has both taken away.
+#   - Debian's packages, backports' among them: each one missing installed,
+#     each under its floor upgraded, without the packages they only
+#     recommend.
 #   - the vendors' packages at their pins, in one transaction, then held.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
@@ -41,14 +54,14 @@ KEYS="${TOOLS}/apt-keys"
 BACKUPS=/var/backups/selfhost-apt
 
 usage() {
-  echo "usage: tools/host-packages.sh <dir> [--check | --pin <package>]" >&2
+  echo "usage: tools/host-packages.sh <dir> [--check | --pin <package> | --sources]" >&2
   exit 2
 }
 [[ $# -ge 1 ]] || usage
 dir="$(cd "$1" 2>/dev/null && pwd)" || { echo "No such directory: $1" >&2; exit 2; }
 mode="${2:-apply}"
 case "${mode}" in
-  apply | --check) [[ $# -le 2 ]] || usage ;;
+  apply | --check | --sources) [[ $# -le 2 ]] || usage ;;
   --pin) [[ $# -eq 3 ]] || usage ;;
   *) usage ;;
 esac
@@ -66,8 +79,10 @@ list_error() {
   exit 2
 }
 
-# This host's lines, as source|package|relation|version|step, in order.
+# This host's lines, as source|package|relation|version|step, in order, and
+# the source packages its backports lines name, which the pin opens.
 entries=()
+backports=()
 n=0
 while read -r src pkg ver hosts extra; do
   n=$((n + 1))
@@ -80,24 +95,33 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in crowdsec | debian) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | debian | backports) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
     *) list_error "${n}" "'${ver}' is neither =<version> nor >=<version>" ;;
   esac
-  [[ "${src}" == debian && "${rel}" == ge || "${src}" != debian && "${rel}" == eq ]] ||
-    list_error "${n}" "${src}'s packages take $([[ "${src}" == debian ]] && echo 'a floor, >=' || echo 'an exact version, =')"
-  [[ "${hosts}" == all || ",${hosts}," == *",${host},"* ]] || continue
-  when="" by=""
+  floor=0
+  [[ "${src}" == debian || "${src}" == backports ]] && floor=1
+  [[ "${floor}" == 1 && "${rel}" == ge || "${floor}" == 0 && "${rel}" == eq ]] ||
+    list_error "${n}" "${src}'s packages take $( (( floor )) && echo 'a floor, >=' || echo 'an exact version, =')"
+  when="" by="" srcpkg=""
   read -ra kvs <<<"${extra}"
   for kv in "${kvs[@]}"; do
     case "${kv}" in
       when=?*) when="${kv#when=}" ;;
       by=?*) by="${kv#by=}" ;;
-      *) list_error "${n}" "'${kv}' is neither when=<VAR> nor by=<step>" ;;
+      src=?*) srcpkg="${kv#src=}" ;;
+      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step> and src=<source package>" ;;
     esac
   done
+  if [[ "${src}" == backports ]]; then
+    [[ "${srcpkg}" =~ ^[a-z0-9][a-z0-9.+-]+$ ]] ||
+      list_error "${n}" "a package from backports names its source package, src=<name>, which the pin opens"
+  elif [[ -n "${srcpkg}" ]]; then
+    list_error "${n}" "src= is for backports' lines alone"
+  fi
+  [[ "${hosts}" == all || ",${hosts}," == *",${host},"* ]] || continue
   if [[ "${mode}" == --pin ]]; then
     [[ "${pkg}" == "$3" ]] || continue
     [[ "${rel}" == eq ]] || { echo "$3 has a floor on ${host}, not a pin: ${ver}" >&2; exit 1; }
@@ -106,6 +130,7 @@ while read -r src pkg ver hosts extra; do
   fi
   [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
   entries+=("${src}|${pkg}|${rel}|${ver}|${by}")
+  [[ "${src}" != backports || " ${backports[*]} " == *" ${srcpkg} "* ]] || backports+=("${srcpkg}")
 done <"${LIST}"
 if [[ "${mode}" == --pin ]]; then
   echo "tools/host-packages.txt pins no $3 for ${host}." >&2
@@ -146,6 +171,35 @@ source_text() {
     "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}" "Components: ${COMPONENT}" \
     "Architectures: ${arch}" "Signed-By: ${KEYRING}"
 }
+# Debian's backports for the release, as Debian's own sources name its
+# archive: over HTTP, whose indexes apt checks against Debian's archive key,
+# as it does the release's. Their pin, and the key that signs them, which
+# debian-archive-keyring installs as .pgp since trixie, and as .gpg before.
+BP_SOURCE=/etc/apt/sources.list.d/debian-backports.sources
+BP_PIN=/etc/apt/preferences.d/selfhost-backports
+debian_keyring() {
+  local k=/usr/share/keyrings/debian-archive-keyring
+  if [[ -e "${k}.pgp" || ! -e "${k}.gpg" ]]; then echo "${k}.pgp"; else echo "${k}.gpg"; fi
+}
+backports_text() {
+  printf '%s\n' \
+    "# Written by tools/host-packages.sh at each run of setup's packages step:" \
+    "# Debian's backports for this release, from which ${BP_PIN}" \
+    "# lets apt take what tools/host-packages.txt names, and nothing else." \
+    "Types: deb" "URIs: http://deb.debian.org/debian/" "Suites: ${codename}-backports" \
+    "Components: main" "Signed-By: $(debian_keyring)"
+}
+pin_text() {
+  local names=() s
+  for s in "${backports[@]}"; do names+=("src:${s}"); done
+  printf '%s\n' \
+    "# Written by tools/host-packages.sh at each run of setup's packages step:" \
+    "# the source packages tools/host-packages.txt takes from ${codename}-backports," \
+    "# at 990, which every build of theirs newer than the release's wins." \
+    "# The suite's NotAutomatic keeps the rest of it out of apt's reach." \
+    "Package: ${names[*]}" "Pin: release n=${codename}-backports" "Pin-Priority: 990"
+}
+
 # Every other file that names the repository on a line not commented out.
 other_sources() {
   local f
@@ -262,7 +316,7 @@ for r in rows:
 vendors=()
 for e in "${entries[@]}"; do
   src="${e%%|*}"
-  [[ "${src}" == debian || " ${vendors[*]} " == *" ${src} "* ]] || vendors+=("${src}")
+  [[ "${src}" == debian || "${src}" == backports || " ${vendors[*]} " == *" ${src} "* ]] || vendors+=("${src}")
 done
 
 if [[ "${mode}" == --check ]]; then
@@ -282,6 +336,16 @@ if [[ "${mode}" == --check ]]; then
       bad "${f} names ${LABEL} as well as ${SRCFILE}: apt fails on one repository under two keys, and warns of one listed twice. Make packages moves it aside"
     done < <(other_sources)
   done
+
+  if (( ${#backports[@]} )); then
+    if ! cmp -s <(backports_text) "${BP_SOURCE}"; then
+      bad "${BP_SOURCE} is not the source tools/host-packages.sh writes for Debian's backports, from which ${backports[*]} come: make packages writes it"
+    elif ! cmp -s <(pin_text) "${BP_PIN}"; then
+      bad "${BP_PIN} is not the pin tools/host-packages.sh writes, so apt does not take ${backports[*]} from ${codename}-backports: make packages writes it"
+    fi
+  elif [[ -e "${BP_SOURCE}" || -e "${BP_PIN}" ]]; then
+    bad "${BP_SOURCE} or ${BP_PIN} is still here, and tools/host-packages.txt takes nothing from backports for ${host}: make packages takes them away"
+  fi
 
   left="$(docker_left | paste -sd ' ')"
   [[ -z "${left}" ]] ||
@@ -329,7 +393,7 @@ APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force
 # each filtering the other's traffic. tools/from-docker.sh removes Docker's,
 # then runs this step itself.
 left="$(docker_left | paste -sd ' ')"
-if [[ -n "${left}" ]]; then
+if [[ "${mode}" == apply && -n "${left}" ]]; then
   echo "Docker's engine is still installed (${left}), and the estate now runs on Podman." >&2
   echo "sudo tools/from-docker.sh ${dir} stops its containers, removes it, installs" >&2
   echo "Podman, then moves their volumes to Podman's storage (docs/podman.md)." >&2
@@ -371,6 +435,37 @@ for src in "${vendors[@]}"; do
   fi
 done
 
+# Debian's backports and their pin, while the list names a package from them
+# for this host, and neither while it names none.
+put_file() {
+  local tmp
+  tmp="$(mktemp "${1%/*}/.selfhost-apt.XXXXXX")"
+  cat >"${tmp}"
+  chmod 0644 "${tmp}"
+  mv -f "${tmp}" "$1"
+  echo "Wrote $1."
+}
+if (( ${#backports[@]} )); then
+  [[ -s "$(debian_keyring)" ]] ||
+    { echo "$(debian_keyring), Debian's archive key, is missing: apt-get install debian-archive-keyring" >&2; exit 1; }
+  if ! cmp -s <(backports_text) "${BP_SOURCE}"; then
+    backports_text | put_file "${BP_SOURCE}"
+    need_update=1
+  fi
+  if ! cmp -s <(pin_text) "${BP_PIN}"; then
+    install -d -m 0755 "${BP_PIN%/*}"
+    pin_text | put_file "${BP_PIN}"
+    need_update=1
+  fi
+else
+  for f in "${BP_SOURCE}" "${BP_PIN}"; do
+    [[ -e "${f}" ]] || continue
+    rm -f -- "${f}"
+    echo "Took away ${f}: tools/host-packages.txt takes nothing from backports for ${host}."
+    need_update=1
+  done
+fi
+
 updated=0
 update_lists() {
   (( updated )) && return 0
@@ -385,6 +480,10 @@ update_lists() {
   rm -f "${log}"
 }
 (( need_update )) && update_lists
+if [[ "${mode}" == --sources ]]; then
+  echo "Sources: written, and nothing installed (--sources)."
+  exit 0
+fi
 
 # Each Debian package missing or under its floor, and each vendor package not
 # at its pin. A pin a package has moved past is refused before anything runs.
@@ -449,7 +548,7 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
 fi
 
 if (( ${#debian_want[@]} )); then
-  echo "From the Debian archive: ${debian_want[*]}"
+  echo "From the Debian archive and its backports: ${debian_want[*]}"
   "${APT[@]}" install --no-install-recommends "${debian_want[@]}" ||
     { echo "apt-get could not install ${debian_want[*]}. Its output above says why." >&2; exit 1; }
 fi

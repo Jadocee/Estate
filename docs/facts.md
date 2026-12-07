@@ -102,7 +102,8 @@ Outside the containers, from `tools/host-packages.txt`, which
 `tools/host-packages.sh` installs in each host's packages step and
 `make smoke` holds each host to: a version given as `=` exactly, held
 there with apt-mark. One given as `>=` at least, newer as
-unattended-upgrades brings it.
+unattended-upgrades brings it. `backports` is Debian's trixie-backports,
+pinned to the packages taken from it alone.
 
 | Package | From | Version | Hosts | Installed by |
 |---|---|---|---|---|
@@ -117,9 +118,11 @@ unattended-upgrades brings it.
 | python3 | debian | `>=3.13.5-1` | all | packages step |
 | sudo | debian | `>=1.9.16p2-3+deb13u5` | all | packages step |
 | sudo-rs | debian | `>=0.2.5-5+deb13u1` | all | packages step |
-| openssh-server | debian | `>=1:10.0p1-7+deb13u4` | all | packages step |
 | unattended-upgrades | debian | `>=2.12` | all | packages step |
 | util-linux | debian | `>=2.41.5-0+deb13u1` | all | packages step |
+| openssh-server | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
+| openssh-client | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
+| openssh-sftp-server | backports | `>=1:10.6p2-1~bpo13+1` | all | packages step |
 | podman | debian | `>=5.4.2+ds1-2` | all | packages step |
 | netavark | debian | `>=1.14.0-2` | all | packages step |
 | aardvark-dns | debian | `>=1.14.0-3` | all | packages step |
