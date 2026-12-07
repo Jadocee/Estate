@@ -145,6 +145,10 @@ password is the way back in through Proxmox's console when sudo or SSH fails.
 - `gateway/scripts/proxmox-vm.sh` makes each of the four LAN VMs on the
   Proxmox host, from Debian 13's generic cloud image pinned by URL and
   SHA-512 (the gateway's docs/08-proxmox.md §10).
+- Renovate proposes Debian's newest weekly build in a month's first week,
+  and `tools/estate.py vm-image --write` sets the SHA-512 from Debian's
+  `SHA512SUMS` on the move's branch. Each VM upgrades its packages on its
+  first boot, so a newer build each week would buy little.
 - cloud-init runs the first boot alone, from two files the script writes as
   snippets: the address on `ens18`, the operator with keys and a password,
   root's password, OpenSSH from trixie-backports and what `make setup` needs.

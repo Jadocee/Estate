@@ -64,6 +64,17 @@
     executionMode: "branch",
   },
 
+  // Debian's cloud images, a directory for each weekly build of a release,
+  // which Renovate reads as a page of links. Only the dated builds are kept:
+  // latest/ and daily/ move under one name.
+  customDatasources: {
+    "debian-cloud": {
+      defaultRegistryUrlTemplate: "https://cloud.debian.org/images/cloud/{{packageName}}/",
+      format: "html",
+      transformTemplates: ["{\"releases\": [releases.{\"version\": $substringBefore(version, \"/\")}[$contains(version, /^[0-9]{8}-[0-9]+$/)]]}"],
+    },
+  },
+
   customManagers: [
     {
       // The CrowdSec plugin Traefik fetches at start, a Go module, not an image.
@@ -103,6 +114,16 @@
       managerFilePatterns: ["/(^|/)scripts/[^/]+\\.sh$/", "/^tests/[^/]+\\.sh$/", "/^tools/[^/]+\\.sh$/", "/^\\.github/workflows/[^/]+\\.yml$/"],
       matchStrings: ["(?<depName>(?:[a-z0-9-]+\\.)+[a-z]{2,}/[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"],
       datasourceTemplate: "docker",
+    },
+    {
+      // The Debian cloud image each VM is made from. The build is in its
+      // directory and its file name, and both move.
+      customType: "regex",
+      managerFilePatterns: ["/^gateway/scripts/proxmox-vm\\.sh$/"],
+      matchStrings: ["IMAGE_URL=\"https://cloud\\.debian\\.org/images/cloud/(?<packageName>[a-z]+)/(?<currentValue>\\d{8}-\\d+)/debian-\\d+-generic-amd64-\\d{8}-\\d+\\.qcow2\""],
+      depNameTemplate: "debian-cloud-image",
+      datasourceTemplate: "custom.debian-cloud",
+      versioningTemplate: "regex:^(?<major>\\d{8})-(?<minor>\\d+)$",
     },
     {
       // The ShellCheck CI runs, the version the scripts were last checked with.
@@ -278,6 +299,21 @@
       description: "Held at Node 26, the LTS line the household job is built and tested on.",
       matchPackageNames: ["docker.io/library/node"],
       allowedVersions: "/^26\\./",
+    },
+    {
+      // Last, so that no rule above takes it back: its every build reads as
+      // a major, and the listing dates none.
+      description: "Debian's cloud image, built weekly: the newest proposed in a month's first week, since each VM upgrades its packages on its first boot. The move's IMAGE_SHA512 is set from Debian's SHA512SUMS beside it.",
+      matchDepNames: ["debian-cloud-image"],
+      schedule: ["* 0-5 1-7 * 1"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+      dependencyDashboardApproval: false,
+      postUpgradeTasks: {
+        commands: ["python3 tools/estate.py vm-image --write"],
+        fileFilters: ["gateway/scripts/proxmox-vm.sh"],
+        executionMode: "branch",
+      },
+      prBodyNotes: ["tests/proxmox-vm.sh boots this image under QEMU: run it before merging. A VM made already keeps its disk, so the move reaches only the next one made."],
     },
   ],
 }

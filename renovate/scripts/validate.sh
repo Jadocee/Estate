@@ -470,7 +470,7 @@ if not clone_in_memory:
     out.append("FAIL Renovate'"'"'s clone, whose remote carries the token, is not on a tmpfs at /tmp/renovate/repos, so a run killed partway leaves the token on the disk")
 env = s.get("environment") or {}
 want = {"RENOVATE_PLATFORM": "github", "RENOVATE_ONBOARDING": "false", "RENOVATE_REQUIRE_CONFIG": "required",
-        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|facts --write)$\"]"}
+        "RENOVATE_ALLOWED_COMMANDS": "[\"^python3 tools/estate\\\\.py (sync-local-tags|facts --write|vm-image --write)$\"]"}
 # The model prints an escaped dollar as written, and the container gets one.
 for k, v in want.items():
     if (env.get(k) or "").replace("$$", "$") != v:
@@ -667,7 +667,7 @@ if os.path.isfile(sys.argv[2]):
     if "compose\\\\.yaml$/" not in j:
         out.append("FAIL renovate.json5's docker-compose manager does not read compose.yaml, so Renovate would not move its own pin")
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
-        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write)", cmd):
+        if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write|vm-image --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
     # What facts --write makes must ride the move's branch, or the move
     # leaves it stale and CI fails the pull request.

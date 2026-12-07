@@ -35,7 +35,7 @@ services:
       RENOVATE_ONBOARDING: "false"
       RENOVATE_REQUIRE_CONFIG: required
       # The three tasks renovate.json5 runs after a move, and nothing else.
-      RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|facts --write)$$"]'
+      RENOVATE_ALLOWED_COMMANDS: '["^python3 tools/estate\\.py (sync-local-tags|facts --write|vm-image --write)$$"]'
       LOG_LEVEL: ${RENOVATE_LOG_LEVEL:-info}
       TZ: ${TZ:-UTC}
     volumes:
