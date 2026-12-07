@@ -125,7 +125,8 @@ is_number() { [[ "$1" =~ ^(0|[1-9][0-9]{0,17})$ ]]; }
 mapfile -t VOLUMES < <(manifest volumes | tr ' ' '\n' | sed '/^$/d')
 PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(docker\.io\/library\/postgres:[^[:space:]]*\)$/\1/p' \
             "${ROOT}/stacks/identity.yaml" | head -n1)"
-: "${PG_IMAGE:=docker.io/library/postgres:18-alpine}"
+[[ -n "${PG_IMAGE}" ]] ||
+  { echo "stacks/identity.yaml names no docker.io/library/postgres image for the dump to replay into." >&2; exit 1; }
 # The mount target moves with the major: 18 refuses to start with a volume at
 # 16's /var/lib/postgresql/data. Read from the same file as the image, so a
 # drill cannot pair one major's image with another's path.
@@ -595,7 +596,7 @@ fi
 # before the stack stops and gw_authentik_db is set aside, rather than at the
 # replay, which comes after both. dump_pg is a number by now: verification
 # failed it otherwise.
-image_pg="$(sed -n 's/^postgres:\([0-9][0-9]*\).*/\1/p' <<<"${PG_IMAGE}")"
+image_pg="$(sed -n 's/^docker\.io\/library\/postgres:\([0-9][0-9]*\).*/\1/p' <<<"${PG_IMAGE}")"
 if [[ -n "${dump_pg}" && -n "${image_pg}" ]] && (( dump_pg > image_pg )); then
   echo "This backup's dump was written by PostgreSQL ${dump_pg}, but the stack runs ${PG_IMAGE}." >&2
   echo "A dump does not replay into an older major. Set the image to postgres:${dump_pg} or newer first." >&2
