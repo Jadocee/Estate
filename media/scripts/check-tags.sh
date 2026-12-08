@@ -97,6 +97,9 @@ WITH = {
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
     "ghcr.io/dispatcharr/dispatcharr": "move the media-dispatcharr tag in stacks/vpn.yaml with it",
     "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
+    "ghcr.io/lklynet/aurral": "move the media-aurral tag in stacks/library.yaml with it, and read the notes of"
+                              " the release for a change to the settings, the onboarding or the Lidarr plugin API"
+                              " that scripts/aurral.sh drives",
 }
 
 

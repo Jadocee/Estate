@@ -1,8 +1,8 @@
 # Upstream: what each image made here changes, and what would retire it
 
-Thirteen images are made here ([registry.md](registry.md)). The personal
-VM's household job is this tree's own. The other twelve are upstream's image
-with a change over it:
+Fourteen images are made here ([registry.md](registry.md)). The personal
+VM's household job is this tree's own. The other thirteen are upstream's
+image with a change over it:
 
 - **Nine serve a file from the household's own origin**, or ask the file's
   publisher for it. A page or job that asked a third party for the file told
@@ -12,6 +12,8 @@ with a change over it:
   its browser checks certificates.
 - **Inbox Zero's** writes its settings in at build, so it runs on a read-only
   root, with two helpers of the estate's own beside it.
+- **Aurral's** has no cloudflared, so no share link opens a tunnel to it
+  from the internet past the gateway.
 
 **How a release is checked.** Each Dockerfile asserts the exact shape it
 changes, such as a line, a URL or a count, and its build fails when
@@ -34,6 +36,7 @@ would let the patch go. None has been filed: filing one is the operator's
 | media/images/tdarr | Monaco, its plugin and flow editor, served from Tdarr's public folder rather than jsDelivr | Monaco in Tdarr's own build, or a setting for the loader's path | "Bundle Monaco with the web UI, or let @monaco-editor/loader's path be set." |
 | media/images/bazarr | its announcements asked of GitHub first, where it already falls back | the order reversed upstream, or a setting for the address | "Fetch the announcements from GitHub first, the copy jsDelivr mirrors." |
 | media/images/dispatcharr | Redis's packages purged, Valkey's server and client in their place, and uWSGI starting `valkey-server` | Valkey in the all-in-one image upstream | "Run Valkey rather than Redis in the all-in-one image." |
+| media/images/aurral | the cloudflared program removed, so Aurral marks its share tunnel unavailable rather than open a Cloudflare quick tunnel to its own port | a setting that turns the tunnel off, or a build without cloudflared | "Add a setting that turns the share-link tunnel off, for installs behind their own reverse proxy." |
 | media/images/flaresolverr | Debian's current packages over upstream's, Chromium among them and no older than the Dockerfile's `CHROMIUM_FLOOR`. The two switches by which its browser takes any certificate removed | a release at each Debian Chromium update, and certificate checks on by default | "Rebuild on each Debian Chromium security update, and make --ignore-certificate-errors a setting, off by default." |
 | apps/images/bentopdf | every engine, worker and font its tools fetch from jsDelivr, githack and Google Fonts, served from the image | a self-hosted build with its assets local | "Offer a build of the self-hosted image whose engines and fonts ship inside it." |
 | apps/images/changedetection | html2canvas and piexifjs (its diff page's two scripts) served from its own static files, certificates checked on every fetch, no default watches on a fresh datastore and a stop that waits for no check longer than five seconds | the two scripts bundled, certificate checks on by default or as a setting, a setting for the default watches and a stop that leaves a fetch in flight behind | "Verify TLS certificates in the requests fetcher, or make it a setting. Let a fresh install start without the example watches. On SIGTERM, leave fetches in flight behind rather than joining them." |

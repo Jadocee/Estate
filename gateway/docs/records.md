@@ -884,6 +884,28 @@ Traefik v3.8.1 on a file holding `opennutrition-integration` and
 - Not run: the refusals and the preflight through the Pi
   (personal/docs/gaps.md, item 50).
 
+### Aurral's routes and client (2026-12-08)
+
+`../tests/validate.sh gateway` with the media checkout beside it, clean and with
+faults planted in the files. The clean run passed, the refusal walking fourteen
+requests at `music.${DOMAIN}`.
+
+- `aurral-refused` on Aurral's own service in place of `noop@internal` failed
+  the six onboarding requests by name. The rule without `(/|$)` failed
+  `/api/onboardingx`, a path of Aurral's own, and without `(?i)` failed `POST
+  /API/Onboarding/Complete/`, which then reached Aurral.
+
+- The media VM's Aurral with another issuer, another return address, a group the
+  client does not admit, `jellyfin-admins` among its administrators and every
+  member an administrator by default failed, each named in one line.
+
+- `AURRAL_SSO_CLIENT_SECRET` in the media `.env` that differed from
+  `AURRAL_OIDC_CLIENT_SECRET` failed.
+
+Not run: the blueprint's client applied to an Authentik, a sign-in through it
+and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
+Aurral itself ran on its pin (the media VM's docs/records.md).
+
 ### The outpost's `rd` in the off-box log (2026-11-30)
 
 Read at Authentik 2026.8.7: the outpost sends a visitor with no session to

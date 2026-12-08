@@ -532,6 +532,37 @@ if profile_on autobrr; then
   fi
 fi
 
+# Aurral's onboarding makes an administrator of whoever completes it first,
+# and until then its folder browser answers anyone (backend/routes/
+# onboarding.ts and filesystem.ts at v3.3.0). aurral.sh completes it on a
+# one-off before Aurral serves. Its image has no cloudflared, so a share link
+# opens no tunnel past the gateway (images/aurral). Its sources, security and
+# Lidarr plugin are as aurral.sh gives them, each tested through Aurral.
+if profile_on aurral; then
+  aurral_boot="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:3001/api/health/bootstrap")" || aurral_boot=""
+  case "${aurral_boot}" in
+    *'"onboardingRequired":false'*) pass "Aurral's onboarding is done, so it makes no other administrator" ;;
+    *'"onboardingRequired":true'*) bad "Aurral offers its onboarding, which makes an administrator of whoever completes it first: sudo make up completes it before Aurral serves" ;;
+    *) bad "Aurral did not answer /api/health/bootstrap at ${VM_MEDIA_HOST}:3001: ${aurral_boot:-no answer}" ;;
+  esac
+  if ! pm container exists media-aurral; then
+    bad "media-aurral does not exist, so its image is unchecked: make up"
+  elif aurral_tunnel="$(pm exec media-aurral sh -c 'command -v cloudflared' 2>/dev/null)"; then
+    bad "Aurral holds cloudflared at ${aurral_tunnel}, by which a share link opens a tunnel past the gateway: it runs an image not built from images/aurral: make build, then make up"
+  else
+    pass "Aurral has no cloudflared, so no share link opens a tunnel past the gateway"
+  fi
+  if aurral_out="$("${ROOT}/scripts/aurral.sh" --check 2>&1)"; then
+    pass "Aurral's sources, security and Lidarr plugin are as aurral.sh gives them, $(grep -c '^OK' <<<"${aurral_out}") checks"
+    while IFS= read -r line; do
+      note "${line#note  }"
+    done < <(grep '^note ' <<<"${aurral_out}")
+  else
+    bad "Aurral differs from what aurral.sh gives it:"
+    grep -v '^OK' <<<"${aurral_out}" | sed 's/^/      /'
+  fi
+fi
+
 # qui's setup page makes its one account for whoever opens it first
 # (internal/api/handlers/auth.go at v1.37.0). qui-account.sh makes it first.
 if profile_on qui; then

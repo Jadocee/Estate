@@ -261,6 +261,20 @@ if env.get("SABNZBD_API_KEY") and env.get("SABNZBD_API_KEY") == env.get("SABNZBD
 if env.get("SLSKD_API_KEY") and not re.fullmatch(r"[A-Za-z0-9]{16,255}", env["SLSKD_API_KEY"]):
     fail("SLSKD_API_KEY is not 16 to 255 letters or digits: slskd refuses a shorter key, and the rendered configuration"
          " carries no other character safely")
+if env.get("AURRAL_SLSKD_API_KEY") and not re.fullmatch(r"[A-Za-z0-9]{16,255}", env["AURRAL_SLSKD_API_KEY"]):
+    fail("AURRAL_SLSKD_API_KEY is not 16 to 255 letters or digits: slskd refuses a shorter key, and the rendered"
+         " configuration carries no other character safely")
+if env.get("AURRAL_SLSKD_API_KEY") and env.get("AURRAL_SLSKD_API_KEY") == env.get("SLSKD_API_KEY"):
+    fail("AURRAL_SLSKD_API_KEY and SLSKD_API_KEY are the same: each of Aurral and soularr must be revocable on its own")
+# Aurral refuses to start with an administrator key shorter than 32
+# characters (backend/services/auth.ts), and the key travels in an HTTP
+# header and in Compose's environment, which no other character crosses
+# safely.
+if env.get("AURRAL_API_KEY") and not re.fullmatch(r"[A-Za-z0-9]{32,255}", env["AURRAL_API_KEY"]):
+    fail("AURRAL_API_KEY is not 32 to 255 letters or digits: Aurral refuses to start with a shorter key. Empty it, and"
+         " make reload generates one")
+if env.get("AURRAL_ADMIN_USER") and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", env["AURRAL_ADMIN_USER"]):
+    fail("AURRAL_ADMIN_USER is not 1 to 64 letters, digits, '.', '_' or '-'")
 if env.get("SLSKD_SOULSEEK_USERNAME") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", env["SLSKD_SOULSEEK_USERNAME"]):
     fail("SLSKD_SOULSEEK_USERNAME is not 1 to 30 letters, digits, dots, hyphens or underscores")
 if env.get("WIREGUARD_PRESHARED_KEY"):
@@ -298,7 +312,8 @@ if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
 for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD",
-          "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD", "JELLYSTAT_PASSWORD", "DISPATCHARR_PASSWORD"):
+          "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD", "JELLYSTAT_PASSWORD", "DISPATCHARR_PASSWORD",
+          "AURRAL_ADMIN_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
         fail(f"{k} is shorter than 16 characters")
 if env.get("JELLYSTAT_JWT_SECRET") and len(env["JELLYSTAT_JWT_SECRET"]) < 32:
@@ -390,7 +405,7 @@ if env.get("JELLYFIN_METADATA_COUNTRY") and not re.fullmatch(r"[A-Z]{2}", env["J
 if env.get("JELLYFIN_METADATA_LANGUAGE") and not re.fullmatch(r"[a-z]{2,3}(-[A-Z]{2})?", env["JELLYFIN_METADATA_LANGUAGE"]):
     fail("JELLYFIN_METADATA_LANGUAGE must be an ISO 639 code, such as en or pt-BR")
 for k in ("JELLYFIN_SSO_CLIENT_ID", "JELLYFIN_SSO_CLIENT_SECRET", "HOMARR_SSO_CLIENT_ID", "HOMARR_SSO_CLIENT_SECRET",
-          "QUI_SSO_CLIENT_ID", "QUI_SSO_CLIENT_SECRET"):
+          "QUI_SSO_CLIENT_ID", "QUI_SSO_CLIENT_SECRET", "AURRAL_SSO_CLIENT_ID", "AURRAL_SSO_CLIENT_SECRET"):
     if env.get(k) and re.search(r'["\\\s]', env[k]):
         fail(f"{k} contains a quote, a backslash or whitespace, which no Authentik client credential has")
 for k in ("JELLYFIN_SSO_USER_GROUP", "JELLYFIN_SSO_ADMIN_GROUP") if sso else ():
@@ -407,6 +422,21 @@ if "homarr" in profiles:
              " whose secret is its HOMARR_OIDC_CLIENT_SECRET")
     if not env.get("HOMARR_API_KEY"):
         note("HOMARR_API_KEY is empty: make dashboard makes it, before Homarr first serves anyone")
+# Aurral's account and key are what scripts/aurral.sh onboards and configures
+# it with before it serves anyone: without them, the first visitor would
+# claim Aurral. Its sign-in through Authentik switches on with its secret.
+if "aurral" in profiles:
+    lacking = [k for k in ("AURRAL_API_KEY", "AURRAL_ADMIN_USER", "AURRAL_ADMIN_PASSWORD") if not env.get(k)]
+    if "soulseek" in profiles and not env.get("AURRAL_SLSKD_API_KEY"):
+        lacking.append("AURRAL_SLSKD_API_KEY")
+    if lacking:
+        fail("the aurral profile needs " + ", ".join(lacking) + ": make reload generates each")
+    if not env.get("AURRAL_SSO_CLIENT_SECRET"):
+        note("AURRAL_SSO_CLIENT_SECRET is empty: Aurral signs in no one through Authentik, and AURRAL_ADMIN_USER's"
+             " account is its only one")
+if env.get("AURRAL_SSO_CLIENT_SECRET") and env.get("AURRAL_SSO_CLIENT_ID") != "aurral":
+    fail("AURRAL_SSO_CLIENT_ID is not 'aurral', the client the gateway's access.yaml declares and whose issuer"
+         " stacks/library.yaml names")
 # qui's sign-in through Authentik switches on with its secret, and needs the
 # client ID beside it, which ships filled in.
 if env.get("QUI_SSO_CLIENT_SECRET") and not env.get("QUI_SSO_CLIENT_ID"):
@@ -695,8 +725,16 @@ for f in sorted(glob.glob(sys.argv[2] + "/*.yaml")):
 soularr = stack.get("soularr") or {}
 def fixed(service):
     return ((((stack.get(service) or {}).get("networks") or {}).get("apps")) or {}).get("ipv4_address")
-# Each key's holder, and the most it may do: soularr searches and downloads.
-ROLES = {"soularr": ("readonly", "readwrite")}
+# Each key's holder, the roles it may have, and why. soularr searches and
+# downloads. Aurral does too, and reads slskd's download folder, which slskd
+# names to an administrator alone. Either way, the two settings checked next
+# keep slskd's settings and disk out of a key's reach.
+ROLES = {
+    "soularr": (("readonly", "readwrite"), "readwrite at most: an administrator's could restart slskd or log it out"
+                " of Soulseek"),
+    "aurral": (("administrator",), "administrator: slskd names its download folder to that role alone, and"
+               " without it Aurral cannot find the files of an album it fetched"),
+}
 for key, what in (("remote_configuration", "its web interface could rewrite its settings, the scripts it runs among them"),
                   ("remote_file_management", "its web interface could delete files on disk")):
     if conf.get(key) is not False:
@@ -710,12 +748,11 @@ if auth.get("disabled") is not False or not auth.get("username") or not auth.get
 for name, key in (auth.get("api_keys") or {}).items():
     key = key or {}
     if name not in ROLES:
-        out.append(f"slskd.yml gives an API key to {name}, which is not soularr: each key is named for the service"
-                   " that holds it, and soularr alone needs one")
+        out.append(f"slskd.yml gives an API key to {name}, which is neither soularr nor Aurral: each key is named"
+                   " for the service that holds it, and those two alone need one")
         continue
-    if key.get("role") not in ROLES[name]:
-        out.append(f"slskd.yml's API key {name} has the role {key.get('role')!r}, and {name} needs "
-                   f"{ROLES[name][-1]} at most: an administrator's could change slskd itself")
+    if key.get("role") not in ROLES[name][0]:
+        out.append(f"slskd.yml's API key {name} has the role {key.get('role')!r}, and {name} takes {ROLES[name][1]}")
     try:
         nets = [ipaddress.ip_network(c.strip()) for c in str(key.get("cidr") or "").split(",") if c.strip()]
     except ValueError:
@@ -769,6 +806,70 @@ SOULSEEK
 )" && pass "slskd and soularr keep their settings, files and keys closed, rendered ${label}" \
     || { bad "slskd or soularr, rendered ${label}:"; printf '%s\n' "${soulseek_out}" | sed 's/^/      /'; }
 done
+
+# Aurral's service: what keeps its API, its folders and its plugin closed
+# (stacks/library.yaml, docs/decisions.md, Aurral).
+if [[ "${yaml_with}" == pyyaml ]]; then
+  aurral_svc_out="$(python3 -I - stacks <<'AURRAL' 2>&1
+import glob, re, sys
+import yaml
+
+stack = {}
+for f in sorted(glob.glob(sys.argv[1] + "/*.yaml")):
+    stack.update((yaml.safe_load(open(f, encoding="utf-8")) or {}).get("services") or {})
+svc = stack.get("aurral") or {}
+env = svc.get("environment") or {}
+out = []
+if not svc:
+    out.append("stacks/ declare no aurral service")
+WANT = {
+    "AURRAL_APP_ORIGIN": ("https://music.${DOMAIN}", "its API would answer a page on another origin, music.aurral.org's"
+                          " without it, with a household member's session"),
+    "FILE_BROWSE_ROOTS": ("/data", "its folder browser would open /config, which holds every integration's key"),
+    "AURRAL_YTDLP_ASSET": ("", "Aurral would replace the image's yt-dlp with a download from GitHub"),
+    "OIDC_ADMIN_GROUPS": ("gateway-admins", "someone outside gateway-admins would administer Aurral and read its"
+                          " sources' keys"),
+}
+for name, (value, why) in WANT.items():
+    if svc and str(env.get(name)) != value:
+        out.append(f"Aurral's {name} is {env.get(name)!r}, not {value!r}: {why}")
+groups = {g.strip() for g in str(env.get("OIDC_ALLOWED_GROUPS") or "").split(",") if g.strip()}
+if svc and groups != {"jellyfin-users", "jellyfin-admins", "gateway-admins"}:
+    out.append("Aurral's OIDC_ALLOWED_GROUPS is not jellyfin-users, jellyfin-admins and gateway-admins, the groups the"
+               " gateway's client aurral admits")
+if svc and svc.get("read_only") is not True:
+    out.append("Aurral's root is not read-only")
+if svc and "ALL" not in (svc.get("cap_drop") or []):
+    out.append("Aurral keeps capabilities, and needs none")
+# Its folders: the library, Lidarr's root and each client's folder for it,
+# and nothing else of DATA_ROOT. Lidarr's root and the plugin read-only.
+DATA = {"/data/media/aurral": False, "/data/media/music": True, "/data/torrents/aurral": False,
+        "/data/usenet/complete/aurral": False, "/data/soulseek/downloads": False}
+held = {}
+for v in svc.get("volumes") or []:
+    m = re.fullmatch(r"(.*):(/[^:]*)(?::([a-zA-Z,]+))?", str(v))
+    if not m:
+        out.append(f"Aurral's volume {v!r} does not parse as source:target[:mode]")
+        continue
+    held[m.group(2).rstrip("/")] = "ro" in (m.group(3) or "").split(",")
+    if m.group(2) == "/data" or m.group(2).startswith("/data/") and m.group(2).rstrip("/") not in DATA:
+        out.append(f"Aurral mounts {m.group(2)}, beyond its library, Lidarr's root and its download folders")
+for target, ro in DATA.items():
+    if svc and target not in held:
+        out.append(f"Aurral does not mount {target}")
+    elif svc and ro and not held[target]:
+        out.append(f"Aurral mounts {target} writable, which Lidarr files and Aurral only plays")
+if svc and held.get("/config/plugins/lidarr") is not True:
+    out.append("Aurral's Lidarr plugin is not mounted read-only at /config/plugins/lidarr, from"
+               " config/static/aurral/plugins/lidarr: Aurral could rewrite the code it runs")
+if svc and set(svc.get("networks") or {}) != {"direct", "apps"}:
+    out.append("Aurral joins networks other than media_direct and media_apps")
+print("\n".join(out))
+sys.exit(1 if out else 0)
+AURRAL
+)" && pass "Aurral's origin, folder browser, folders, plugin and administrators are the stack's" \
+    || { bad "Aurral's service in stacks/library.yaml:"; printf '%s\n' "${aurral_svc_out}" | sed 's/^/      /'; }
+fi
 
 # A template may only use what render.sh substitutes, and a container-side
 # template only what config-render is given.
@@ -1669,6 +1770,7 @@ BUILT = {
     "bazarr": ("images/bazarr", {}, None, None),
     "dispatcharr": ("images/dispatcharr", {}, None, None),
     "flaresolverr": ("images/flaresolverr", {}, None, None),
+    "aurral": ("images/aurral", {}, None, None),
 }
 for name in sorted(set(BUILT) - set(services)):
     fail(f"BUILT in validate.sh names {name}, which no stack declares")

@@ -3699,6 +3699,56 @@ library's qBittorrent tile opens qui already.
 signs every member in to qBittorrent as its administrator. Showing it in the
 library gives two tiles that open the same page.
 
+### Aurral is at `music.${DOMAIN}` on `chain-internal`, with its onboarding refused (2026-12-08)
+
+`aurral`, Aurral's router at `music.${DOMAIN}`, is on `chain-internal` with no
+forward auth and forwards to `${VM_MEDIA_HOST}:3001`. `aurral-refused`, on
+Traefik's `noop@internal` and `chain-internal` at priority 500, answers 418 to
+`/api/onboarding` and everything under it, in any case and with or without a
+trailing slash. Uptime Kuma's `aurral` monitor asks Aurral's `/api/health/live`
+while `MEDIA_PROFILES` names `aurral`.
+
+**Why.** Aurral faces the household, as Jellyfin does. It signs people in
+itself, through Authentik or its one local account, and its apps and Subsonic
+players reach `/rest` with Aurral's credentials, which forward auth would
+refuse. Its onboarding makes an administrator of whoever completes it while
+Aurral has none, and links Aurral to an aurral.org account
+(`backend/routes/onboarding.ts` at v3.3.0). The media VM completes it on
+Aurral's own port before Aurral serves, so no page here needs it, and a database
+reset there never offers it through the gateway.
+
+**What a naive change would break.** Dropping `aurral-refused`: a reset Aurral
+hands its administration, every source's key with it, to the first visitor. A
+rule without `(?i)` or `(/|$)`: a spelling in another case reaches Aurral, or a
+path of Aurral's own that starts the same is refused. `make validate` walks
+refused spellings and Aurral's own pages, API, sign-in and Subsonic API against
+the routers, and `make smoke` asks two spellings from the Pi.
+
+### Aurral signs in through its own OpenID client (2026-12-08)
+
+`access.yaml` declares the client `aurral`: confidential, the one redirect URI
+`https://music.${DOMAIN}/sso/callback` matched strictly, the `openid` and
+`profile` scopes and `AURRAL_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED`.
+Its application, in the Media group, is bound to `jellyfin-users`,
+`jellyfin-admins` and `gateway-admins`.
+
+**Why.** Aurral asks for `openid` and `profile` with PKCE and a nonce, sends its
+secret by HTTP Basic and reads the groups claim again at each sign-in
+(`backend/services/oidcAuth.ts` at v3.3.0). It needs no address, so it gets no
+e-mail scope. It admits the household's media groups, as its own
+`OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
+read every source's key in its settings. It keys an account on the issuer and
+the subject, so a member who shares a name with its local account gets one of
+their own. `make validate` compares the client with the media VM's Aurral: the
+ID and secret, the issuer's slug, the return address, the groups it admits, its
+administrators and its default role.
+
+**What a naive change would break.** The application bound to fewer groups than
+Aurral admits: Authentik turns those members away. Bound to more: Aurral turns
+them away after Authentik's sign-in. A second redirect URI: a code could be
+returned elsewhere. An administrator group beyond `gateway-admins`: its members
+read every key Aurral holds.
+
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
 The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit

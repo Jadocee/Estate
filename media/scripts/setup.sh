@@ -22,7 +22,7 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate host firewall seed stack jellyfin firstrun downloads seeding sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
@@ -31,11 +31,12 @@ declare -A WHAT=(
   [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port, Jellyfin's known proxy, and SABnzbd's port and keys (root)"
-  [stack]="pull and build the images, make autobrr's, Homarr's and qui's accounts before they serve, start everything COMPOSE_PROFILES enables, Janitorr once its keys exist, and make AUTOBRR_API_KEY (root)"
+  [stack]="pull and build the images, onboard Aurral and make autobrr's, Homarr's and qui's accounts before they serve, start everything COMPOSE_PROFILES enables, Janitorr once its keys exist, and make AUTOBRR_API_KEY (root)"
   [jellyfin]="Jellyfin's first run: its wizard, administrator and libraries, JELLYFIN_API_KEY, and Janitorr's account (root)"
   [firstrun]="Seerr's setup, Jellystat's and Dispatcharr's first accounts and Tdarr's libraries, the keys Seerr, Bazarr and Jellystat make, and Janitorr's start (root)"
   [downloads]="the download side's wiring from config/static/downloads/downloads.yaml: logins, categories, root folders, clients, Prowlarr's apps and indexers, SABnzbd, and slskd's state"
   [seeding]="qBittorrent's share limit from .env: by default, stop each torrent as it completes"
+  [aurral]="Aurral's download sources, its security and its Lidarr plugin, with the aurral profile on (root)"
   [sso]="Jellyfin's sign-in through Authentik, once JELLYFIN_SSO_CLIENT_SECRET is in .env (root)"
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
   [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on (root)"
@@ -43,7 +44,7 @@ declare -A WHAT=(
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall seed stack jellyfin firstrun downloads seeding sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env validate host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -339,6 +340,15 @@ print(m.group(1) if m else "")' "${app}")" || return 1
   # soularr's key for slskd, rendered into both configurations. A new one
   # reaches both at their next start.
   [[ -n "${SLSKD_API_KEY:-}" ]] || { put SLSKD_API_KEY "$(gen hex)"; echo "generated SLSKD_API_KEY"; }
+  # Aurral's: its key for slskd, rendered into slskd's configuration as
+  # soularr's is, its administrator key, which scripts/aurral.sh configures
+  # it with, and the password of the account that script makes before
+  # Aurral first serves. That account's password is only the first: one
+  # that exists is left alone.
+  [[ -n "${AURRAL_SLSKD_API_KEY:-}" ]] || { put AURRAL_SLSKD_API_KEY "$(gen hex)"; echo "generated AURRAL_SLSKD_API_KEY"; }
+  [[ -n "${AURRAL_API_KEY:-}" ]] || { put AURRAL_API_KEY "$(gen hex32)"; echo "generated AURRAL_API_KEY"; }
+  [[ -n "${AURRAL_ADMIN_USER:-}" ]] || { put AURRAL_ADMIN_USER admin; echo "set AURRAL_ADMIN_USER to admin"; }
+  [[ -n "${AURRAL_ADMIN_PASSWORD:-}" ]] || { put AURRAL_ADMIN_PASSWORD "$(gen 24)"; echo "generated AURRAL_ADMIN_PASSWORD"; }
   # Soulseek makes an account at its first login, with whatever password
   # that login gives, and slskd sends it to Soulseek's server unencrypted,
   # so it is one used nowhere else. A new pair is simply a new account.
@@ -421,12 +431,13 @@ step_stack() {
   # the icons it was built with, and a pull or a build that nothing changed
   # takes seconds.
   as_root "${ROOT}/../tools/images.sh" "${ROOT}"
-  # Homarr offers its onboarding to whoever claims it first on a database
-  # without its account, so the account is made before its unit starts it
-  # (homarr.sh).
+  # Homarr and Aurral offer their onboarding to whoever claims it first on a
+  # database without their account, so each is done before its unit starts
+  # it (homarr.sh, aurral.sh).
   as_root ./scripts/homarr.sh --bootstrap
   as_root ./scripts/qui-account.sh
   as_root ./scripts/autobrr-account.sh
+  as_root ./scripts/aurral.sh --onboard
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the rest started,
   # each restarted whose unit or environment changed, or that started before
@@ -456,6 +467,9 @@ step_jellyfin() { as_root ./scripts/jellyfin-setup.sh; }
 step_firstrun() { as_root ./scripts/firstrun.sh; }
 step_downloads() { ./scripts/downloads.sh; }
 step_seeding() { ./scripts/qbittorrent-seeding.sh; }
+# After downloads, which makes the category Aurral files its torrents and
+# Usenet downloads under, and firstrun, which makes Lidarr's key.
+step_aurral() { as_root ./scripts/aurral.sh; }
 step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
 step_dashboard() { as_root ./scripts/homarr.sh; }

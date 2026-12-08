@@ -36,14 +36,14 @@ is not running answers 502. `DOMAIN` is the gateway's private zone: none of
 these names resolve off the LAN or the tunnel, and none is published. From
 outside the house, connect WireGuard first.
 
-Check that the shared values agree. `VM_MEDIA_HOST`, `PI_LAN_IP`,
-`ADMIN_SUBNET` and `DOMAIN` carry the same names in both directories' `.env`
-and must hold the same values. `COMPOSE_PROFILES` here must equal
-`MEDIA_PROFILES` there. With this directory beside the gateway's, the
-gateway's `make validate` compares all of them and fails on a difference. It
-also compares the ports and each monitor's service, profile and health path.
-It holds Jellyfin's, Homarr's and qui's client IDs and secrets to the ones the
-gateway declares, and Jellyfin's groups to those its application admits.
+Check that the shared values agree. `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET`
+and `DOMAIN` carry the same names in both directories' `.env` and must hold the
+same values. `COMPOSE_PROFILES` here must equal `MEDIA_PROFILES` there. With
+this directory beside the gateway's, the gateway's `make validate` compares all
+of them and fails on a difference. It also compares the ports and each monitor's
+service, profile and health path. It holds Jellyfin's, Homarr's, qui's and
+Aurral's client IDs and secrets to the ones the gateway declares, and Jellyfin's
+groups to those its application admits.
 
 Authentik already holds Jellyfin's side. The gateway's blueprints declare its
 OpenID client, `jellyfin`, and the groups `jellyfin-users` and
@@ -74,14 +74,21 @@ qBittorrent's route, `qbit.${DOMAIN}` on `chain-admin`, answers with qui
 while qui answers its health check, and with qBittorrent's own page
 otherwise.
 
-**The seed is the one value copied for the three.** The gateway's setup made
+Authentik holds Aurral's side too, for the `aurral` profile. Its OpenID client,
+`aurral`, admits `jellyfin-users`, `jellyfin-admins` and `gateway-admins`, and
+its secret, `AURRAL_OIDC_CLIENT_SECRET`, comes from the same seed. Aurral's
+route, `music.${DOMAIN}` on `chain-internal`, has no forward auth, as Jellyfin's
+has none, and refuses Aurral's onboarding to everyone.
+
+**The seed is the one value copied for the four.** The gateway's setup made
 `MEDIA_SSO_SEED` and derived each client's secret from it. Copy it once into
 this `.env` as `SSO_SEED`: the `env` step derives `JELLYFIN_SSO_CLIENT_SECRET`,
-`HOMARR_SSO_CLIENT_SECRET` and `QUI_SSO_CLIENT_SECRET` from it, the same values
-the gateway holds, and asks for the seed on a terminal while `.env` lacks it
-(`../tools/sso-secret.py`). A secret already set is kept, so an install from
-before the seed keeps the ones copied by hand. With the seed empty, Jellyfin
-and qui keep their own logins, and Homarr has none.
+`HOMARR_SSO_CLIENT_SECRET`, `QUI_SSO_CLIENT_SECRET` and
+`AURRAL_SSO_CLIENT_SECRET` from it, the same values the gateway holds, and asks
+for the seed on a terminal while `.env` lacks it (`../tools/sso-secret.py`). A
+secret already set is kept, so an install from before the seed keeps the ones
+copied by hand. With the seed empty, Jellyfin, qui and Aurral keep their own
+logins, and Homarr has none.
 
 ## 3. Configure and install
 
@@ -118,11 +125,12 @@ make setup
 | `host` | root | the account, the trees, Podman's settings and API socket, the five networks, NVIDIA's CDI spec with `compose.gpu-nvidia.yaml` and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy. With `usenet` on, SABnzbd's port and keys |
-| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key (steps 7, 10 and 11 below). Then it brings the units up, Janitorr's only once every key it reads is in `.env` (step 12 below), waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |
+| `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key, and it completes Aurral's onboarding before Aurral serves (steps 7, 10, 11 and 13 below). Then it brings the units up, Janitorr's only once every key it reads is in `.env` (step 12 below), waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |
 | `jellyfin` | root | Jellyfin's first run (step 4 below): on a Jellyfin whose wizard is not complete, the administrator, the metadata's country and language and the libraries Movies, Shows and Music. Then `JELLYFIN_API_KEY`, made as the administrator where `.env` holds none, Jellyfin refuses it or the step has just completed the wizard, and with `janitorr` on, Janitorr's own Jellyfin account (step 12 below) |
 | `firstrun` | root | Seerr's setup and Jellystat's and Dispatcharr's first accounts, which would otherwise go to whoever opened each app first, and Tdarr's libraries (steps 6, 9 and 11 below). Then `SEERR_API_KEY`, `BAZARR_API_KEY` and `JELLYSTAT_API_KEY`, each adopted or made where `.env` holds none or the app refuses it, and Janitorr, started once every key it reads is in `.env` (step 12 below) |
 | `downloads` | you | the download side from `config/static/downloads/downloads.yaml` (step 1 below): the login of Prowlarr and each \*arr that has none, qBittorrent's categories, each \*arr's root folder, client and release profiles, then Prowlarr's applications, FlareSolverr proxy and indexers, each tested as it is saved. Each \*arr's Jellyfin connection follows once `JELLYFIN_API_KEY` exists (step 3 below). With their profiles on, it wires Profilarr, Seerr once its setup is done (step 6 below), Bazarr (step 8 below), qui (step 10 below), SABnzbd and slskd as well |
 | `seeding` | you | sets qBittorrent's share limit through its API from `QBITTORRENT_SEED_RATIO`, by default 0, so each torrent stops as it completes. It then fails a force-started torrent that is seeding. With the limit at 0, it also fails a torrent not marked private that seeds on by share limits of its own or its category's, a public indexer in Prowlarr with a Seed Ratio and a private one without. With `autobrr` on, once `AUTOBRR_API_KEY` exists (step 11 below), it fails an autobrr action that would stop a private tracker's torrent short of that indexer's Seed Ratio or Seed Time, or of a longer Pack Seed Time |
+| `aurral` | root | with the `aurral` profile on, Aurral's sources through its API by `AURRAL_API_KEY`: qBittorrent and SABnzbd in the category `aurral`, Prowlarr, slskd and its Lidarr plugin, as their profiles allow, each tested through Aurral. Then yt-dlp's source, aurral.org's accounts and the local network bypass off (step 13 below) |
 | `sso` | root | Jellyfin's sign-in through Authentik (step 5 below). It says it is skipping until `.env` holds the provider's client. Configured, it waits up to fifteen minutes (`SSO_WAIT`, in seconds) for the gateway's Authentik to answer, saying what stands in the way |
 | `plugins` | root | Intro Skipper, Jellyfin's other pinned plugin: installed from its release only if it matches its pinned SHA-256, with Jellyfin restarted once, then read back from Jellyfin's API once `JELLYFIN_API_KEY` exists. `JELLYFIN_INTRO_SKIPPER=false` removes it. It fails anything in Jellyfin's plugins directory that is neither a pinned plugin nor Jellyfin's own, and removes none of it. It runs after `sso`, which installs the SSO plugin and replaces its previous version once its pin moves |
 | `dashboard` | root | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
@@ -329,6 +337,23 @@ Authentik session first and then for the app's own login.
     `stack` step holds it back until each is in `.env`, and the `firstrun`
     step then starts it. It starts in dry-run mode: read its log for a week
     before setting `JANITORR_DRY_RUN=false`.
+13. **Aurral** (`aurral`), the household's music app at
+    `https://music.${DOMAIN}`, needs nothing by hand. Add `aurral` to
+    `COMPOSE_PROFILES` and run `make reload`. The `env` step makes
+    `AURRAL_API_KEY`, `AURRAL_ADMIN_PASSWORD` and, for slskd,
+    `AURRAL_SLSKD_API_KEY`, with `AURRAL_ADMIN_USER` `admin` where empty. The
+    `stack` step completes Aurral's onboarding on a one-off that publishes
+    nothing, before Aurral first serves anyone, as `AURRAL_ADMIN_USER`, since it
+    would make an administrator of whoever completed it first. The `jellyfin`
+    step adds Aurral's library, `/data/media/aurral`, to Jellyfin's Music
+    library, and the `aurral` step gives Aurral its sources
+    (docs/03-services.md). With `SSO_SEED` in `.env`, the `env` step derives
+    `AURRAL_SSO_CLIENT_SECRET`, and the household signs in through Authentik:
+    `gateway-admins` as Aurral's administrators, the media groups as listeners.
+    Without it, sign in as `AURRAL_ADMIN_USER` with `AURRAL_ADMIN_PASSWORD`,
+    which also works while Authentik is down. A password changed in Aurral
+    stays. On the Pi, `aurral` in the gateway's `MEDIA_PROFILES` has Uptime Kuma
+    watch it.
 
 Then run `make smoke`. From a LAN machine that is not the Pi, make the one
 check the VM cannot make of itself (docs/04-security.md):

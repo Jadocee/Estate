@@ -1,9 +1,9 @@
 # Who reaches what, declared here rather than clicked together in Authentik's
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
-# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
-# VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign in
-# through. openNutrition there has forward auth alone.
+# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui, Aurral and the
+# personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign
+# in through. openNutrition there has forward auth alone.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -554,6 +554,48 @@ entries:
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
       attrs: {order: 0}
+
+  aurral:
+    # The client the media repository's Aurral signs in through, at
+    # music.DOMAIN with no forward auth, as Jellyfin's: its
+    # AURRAL_SSO_CLIENT_ID is this client_id, and its secret this secret.
+    # Aurral asks for openid and profile with PKCE (S256) and a nonce, sends
+    # its secret by HTTP Basic, and reads the groups claim again at each
+    # sign-in (backend/services/oidcAuth.ts at v3.3.0). It admits the
+    # household's media groups and gateway-admins, as its own
+    # OIDC_ALLOWED_GROUPS does, and makes gateway-admins its administrators.
+    # It keys an account on the issuer and sub, so a household member who
+    # shares a name with its local account gets a name of their own. No
+    # e-mail scope: it needs no address.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-aurral
+      identifiers: {name: Aurral}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: aurral
+        client_secret: !Env AURRAL_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://music.%s/sso/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    - model: authentik_core.application
+      id: app-aurral
+      identifiers: {slug: aurral}
+      attrs: {name: Aurral, group: Media, provider: !KeyOf provider-aurral, meta_icon: fa://fa-music}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf jellyfin-users}
+      attrs: {order: 0}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf jellyfin-admins}
+      attrs: {order: 1}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf gateway-admins}
+      attrs: {order: 2}
 
   apps:
     # Until 2026-10-09 apps.DOMAIN was the apps VM's placeholder route, on

@@ -580,9 +580,9 @@ device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik. That is forward auth on
 `chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
-then the OpenID clients (Jellyfin's SSO plugin, Homarr, qui and the personal
-VM's four). It also reaches the invitation flow, which runs the same stage
-before a new account's first session begins.
+then the OpenID clients (Jellyfin's SSO plugin, Homarr, qui, Aurral and the
+personal VM's four). It also reaches the invitation flow, which runs the same
+stage before a new account's first session begins.
 
 The stage only asks where it runs, so the check reads that too: the brand
 answering for `auth.${DOMAIN}` must sign people in through

@@ -250,6 +250,10 @@
       prBodyNotes: ["media/images/dispatcharr/Dockerfile purges this release's Redis packages and has docker/uwsgi.ini start valkey-server in Redis's place: its build fails when that line moves."],
     },
     {
+      matchPackageNames: ["ghcr.io/lklynet/aurral"],
+      prBodyNotes: ["Move the media-aurral tag in media/stacks/library.yaml with this pin. media/images/aurral/Dockerfile removes this release's cloudflared, and its build fails when that program moves. Read the release's notes for a change to Aurral's settings, its onboarding or its Lidarr plugin's API, which media/scripts/aurral.sh drives."],
+    },
+    {
       matchPackageNames: ["docker.io/valkey/valkey"],
       matchFileNames: ["media/images/**"],
       prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],

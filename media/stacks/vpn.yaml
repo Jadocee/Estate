@@ -169,6 +169,7 @@ services:
       - "jellystat:172.30.3.18"
       - "homarr:172.30.3.19"
       - "soularr:172.30.3.20"
+      - "aurral:172.30.3.21"
 
   qbittorrent:
     <<: [*hardening, *lsio-caps, *namespace]

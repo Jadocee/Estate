@@ -710,7 +710,7 @@ checkout, with its `.env`, sits beside this one.
 
 | Seed here | In the VM's `.env` | Its clients |
 |---|---|---|
-| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr` and `qui` |
+| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr`, `qui` and `aurral` |
 | `PERSONAL_SSO_SEED` | personal: `SSO_SEED` | `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym` |
 
 To rotate one client's secret, set the same new value by hand in both files,
@@ -1662,8 +1662,8 @@ ahead of the code.
      `paste`, `convert` and `watch`, on `chain-household`. At
      `mediahub.<domain>`, Homarr's own sign-in then decides who gets a board.
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
-     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's
-     and qui's are: media/docs/02-install.md takes it from there.
+     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's,
+     qui's and Aurral's are: media/docs/02-install.md takes it from there.
    - Homarr's OpenID client, `homarr`, whose secret is
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: the media VM's
@@ -1672,6 +1672,10 @@ ahead of the code.
      bound to `gateway-admins` alone and hidden from the library, where the
      qBittorrent tile opens qui at `qbit.<domain>`: the media VM's
      docs/02-install.md takes it from there as well.
+   - Aurral's OpenID client, `aurral`, whose secret is
+     `AURRAL_OIDC_CLIENT_SECRET`, bound to `jellyfin-users`, `jellyfin-admins`
+     and `gateway-admins`, the last Aurral's administrators, for the music app
+     at `music.<domain>`: the media VM's docs/02-install.md takes it from there.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).

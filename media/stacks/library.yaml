@@ -64,12 +64,132 @@ services:
       - "jellystat:172.30.3.18"
       - "homarr:172.30.3.19"
       - "soularr:172.30.3.20"
+      - "aurral:172.30.3.21"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8096/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 90s
+
+  aurral:
+    <<: *hardening
+    # Upstream's image without cloudflared, so a share link cannot open a
+    # tunnel around the gateway (images/aurral). make build, and setup's
+    # stack step take it from the estate's registry where CI built it from
+    # these files, or build it (../tools/images.sh).
+    image: media-aurral:3.3.0
+    build:
+      context: ../images/aurral
+    pull_policy: never
+    container_name: media-aurral
+    profiles: [aurral]
+    # Not root, so the entrypoint starts Aurral as this user directly rather
+    # than switching to it (backend/docker-entrypoint.sh at v3.3.0).
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      PORT: "3001"
+      AURRAL_DATA_DIR: /config
+      LIBRARY_FOLDER: /data/media/aurral
+      # Its folder browser opens nothing outside the media and download
+      # trees, so not /config, which holds every integration's key.
+      FILE_BROWSE_ROOTS: /data
+      AURRAL_PUBLIC_URL: https://music.${DOMAIN:?DOMAIN must be set in .env}
+      # Its own origin in place of music.aurral.org, the hosted client
+      # Aurral otherwise lets call its API from a browser
+      # (backend/middleware/security.ts at v3.3.0): no page elsewhere is
+      # handed a household member's session.
+      AURRAL_APP_ORIGIN: https://music.${DOMAIN}
+      # Empty, so Aurral never replaces the image's yt-dlp with a download
+      # from GitHub (backend/services/ytdlpUpdate.ts at v3.3.0). The yt-dlp
+      # source is off anyway (scripts/aurral.sh).
+      AURRAL_YTDLP_ASSET: ""
+      # The administrator key scripts/aurral.sh configures Aurral with, sent
+      # as X-Api-Key. Aurral refuses one shorter than 32 characters.
+      AURRAL_API_KEY: ${AURRAL_API_KEY:?AURRAL_API_KEY must be set in .env, where ./scripts/setup.sh --only env generates it}
+      # Signing in through Authentik, as the gateway's client aurral allows,
+      # once its secret is here as AURRAL_SSO_CLIENT_SECRET. Groups decide
+      # who may sign in and who administers, from the profile scope's groups
+      # claim, read again at each sign-in. No e-mail scope: Aurral names an
+      # account by preferred_username and needs no address. The password form
+      # stays, for the account scripts/aurral.sh makes, which can still sign
+      # in while Authentik is down.
+      OIDC_ENABLED: ${AURRAL_SSO_CLIENT_SECRET:+true}
+      OIDC_ISSUER: https://auth.${DOMAIN}/application/o/aurral/
+      OIDC_CLIENT_ID: ${AURRAL_SSO_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${AURRAL_SSO_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: https://music.${DOMAIN}/sso/callback
+      OIDC_SCOPES: openid profile
+      OIDC_GROUPS_CLAIM: groups
+      OIDC_ALLOWED_GROUPS: jellyfin-users,jellyfin-admins,gateway-admins
+      OIDC_ADMIN_GROUPS: gateway-admins
+      OIDC_DEFAULT_ROLE: user
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/aurral:/config
+      # Aurral's Lidarr plugin, version 0.3.0, copied unchanged from
+      # lklynet/aurral-plugins at its release 2026-11-30 (commit abc9160c,
+      # MIT, config/static/aurral/plugins/LICENSE). Read-only: Aurral reads
+      # a plugin from its folder under /config/plugins, and cannot rewrite
+      # this one.
+      - ../config/static/aurral/plugins/lidarr:/config/plugins/lidarr:ro
+      # Its library, which Jellyfin's Music library reads too.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/media/aurral:/data/media/aurral
+      # Lidarr's root, read in place and never written: what Lidarr files,
+      # Aurral plays.
+      - ${DATA_ROOT}/media/music:/data/media/music:ro
+      # Each download client's folder for it, at the client's own path, so
+      # each finished file is found where the client reports it. Each is
+      # copied into the library, since nothing here seeds.
+      - ${DATA_ROOT}/torrents/aurral:/data/torrents/aurral
+      - ${DATA_ROOT}/usenet/complete/aurral:/data/usenet/complete/aurral
+      - ${DATA_ROOT}/soulseek/downloads:/data/soulseek/downloads
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:3001:3001
+    networks:
+      # Fixed, outside the dynamic range, for the firewall's exception to
+      # "direct egress is internet only": its single sign-on, as Jellyfin's.
+      direct:
+        ipv4_address: 172.30.1.97
+      apps:
+        ipv4_address: 172.30.3.21
+    # media_apps' names, the list stacks/vpn.yaml explains.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
+      - "aurral:172.30.3.21"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
 networks:
   direct:

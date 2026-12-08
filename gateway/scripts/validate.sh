@@ -54,7 +54,7 @@ required=(
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
   ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
   LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
-  OPENGYM_OIDC_CLIENT_SECRET SECURITY_CONTACT SECURITY_EXPIRES
+  OPENGYM_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET SECURITY_CONTACT SECURITY_EXPIRES
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -188,7 +188,7 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
               LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
-              OPENGYM_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
+              OPENGYM_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -314,7 +314,7 @@ done
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
            QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET OPENGYM_OIDC_CLIENT_SECRET \
-           PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
+           AURRAL_OIDC_CLIENT_SECRET PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -6606,6 +6606,34 @@ for method, path, refused in (
         problems.append("%s is refused by router %s: Ghostfolio's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# Aurral's onboarding makes an administrator of whoever completes it while
+# Aurral has none, and links Aurral to an aurral.org account
+# (backend/routes/onboarding.ts at v3.3.0). The media VM completes it before
+# Aurral serves, and each request below must still be taken on
+# music.${DOMAIN} by a router on noop@internal, in any case and with a
+# trailing slash, and Aurral's own pages, API, sign-in and Subsonic API by none.
+aurral_host = "music.%s" % domain
+for method, path, refused in (
+        ("POST", "/api/onboarding/complete", True), ("POST", "/API/Onboarding/Complete/", True),
+        ("GET", "/api/onboarding/hub-link", True), ("POST", "/api/onboarding/hub-link", True),
+        ("DELETE", "/api/onboarding/hub-link", True), ("GET", "/api/onboarding", True),
+        ("GET", "/", False), ("GET", "/onboarding", False), ("GET", "/api/health/bootstrap", False),
+        ("POST", "/api/auth/login", False), ("GET", "/api/auth/oidc/login", False), ("GET", "/sso/callback", False),
+        ("GET", "/rest/ping.view", False), ("GET", "/api/onboardingx", False)):
+    if not os.environ.get("VM_MEDIA_HOST") or aurral_host in waiting:
+        break
+    what = "%s %s on %s" % (method, path, aurral_host)
+    winner, why = taken({"host": aurral_host, "path": path, "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
+                        % (what, "refused" if refused else "Aurral's", why))
+    elif refused and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: Aurral's onboarding makes an "
+                        "administrator of whoever completes it while Aurral has none" % (what, winner[0]))
+    elif not refused and winner[1] == "noop@internal":
+        problems.append("%s is refused by router %s: Aurral's own pages, sign-in and Subsonic API are refused "
+                        "with it" % (what, winner[0]))
+
 # Authentik's API for what runs code inside it, or names a script for its
 # pages, as its security hardening guide lists it: a write to any of it must
 # be taken on auth.${DOMAIN} by a router on noop@internal, in any case and
@@ -10173,6 +10201,7 @@ if sibling_parity media "${MEDIA_REPO}" VM_MEDIA_HOST config/templates/traefik/d
   media="$(JELLYFIN_OIDC_CLIENT_SECRET="${JELLYFIN_OIDC_CLIENT_SECRET:-}" \
            HOMARR_OIDC_CLIENT_SECRET="${HOMARR_OIDC_CLIENT_SECRET:-}" \
            QUI_OIDC_CLIENT_SECRET="${QUI_OIDC_CLIENT_SECRET:-}" \
+           AURRAL_OIDC_CLIENT_SECRET="${AURRAL_OIDC_CLIENT_SECRET:-}" \
            AUTHENTIK_DECLARED="${RENDERED}/.authentik.json" \
            python3 - "${MEDIA_REPO}" 2>&1 <<'MEDIAPY'
 import json, os, pathlib, re, sys
@@ -10245,6 +10274,55 @@ if homarr:
         else:
             print("OK   the media VM's Homarr gives boards to exactly the groups its client admits (%s), asks "
                   "the issuer access.yaml declares, and signs out on its own host" % ", ".join(sorted(admitted)))
+
+# Aurral turns away whoever its OIDC_ALLOWED_GROUPS leaves out, after
+# Authentik has let them through, and makes administrators of
+# OIDC_ADMIN_GROUPS: the groups its client admits, its administrators among
+# them, and the issuer and return address it is given, all files there.
+aurral = clients.get("Aurral")
+if aurral:
+    try:
+        import yaml
+    except ImportError:
+        yaml = None
+    service = None
+    for f in sorted((repo / "stacks").glob("*.yaml")) if yaml else ():
+        service = ((yaml.safe_load(open(f)) or {}).get("services") or {}).get("aurral") or service
+    if yaml is None:
+        print("NOTE the media VM's Aurral NOT compared with its client: PyYAML is not installed here")
+    elif service is None:
+        print("FAIL access.yaml declares Aurral's client, and no stack in the media VM declares aurral")
+    else:
+        wrong, admitted = [], sorted(b.split(":", 1)[1] for b in aurral["bindings"] if b.startswith("group:"))
+        environment = service.get("environment") or {}
+        if isinstance(environment, list):
+            environment = dict(str(e).partition("=")[::2] for e in environment)
+        groups = lambda key: sorted(g.strip() for g in str(environment.get(key) or "").split(",") if g.strip())
+        if groups("OIDC_ALLOWED_GROUPS") != admitted:
+            wrong.append("Aurral admits %s, and its client %s" % (", ".join(groups("OIDC_ALLOWED_GROUPS")) or "every"
+                                                                  " group", ", ".join(admitted) or "no group"))
+        if not groups("OIDC_ADMIN_GROUPS") or set(groups("OIDC_ADMIN_GROUPS")) - {"gateway-admins"}:
+            wrong.append("Aurral makes administrators of %s, not gateway-admins alone"
+                         % (", ".join(groups("OIDC_ADMIN_GROUPS")) or "no group"))
+        if str(environment.get("OIDC_DEFAULT_ROLE") or "user").strip().lower() != "user":
+            wrong.append("Aurral's OIDC_DEFAULT_ROLE is not user, so every member it admits would administer it")
+        issuer = str(environment.get("OIDC_ISSUER") or "")
+        slug = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/", issuer)
+        if not slug or slug.group(1) != aurral["app"]:
+            wrong.append("Aurral asks %r for its issuer, not https://auth.${DOMAIN}/application/o/%s/, the "
+                         "application access.yaml declares for its client" % (issuer, aurral["app"]))
+        returns = [u.split(" ", 1)[1] for u in aurral.get("redirect_uris") or []]
+        host = re.fullmatch(r"https://([a-z0-9-]+)\.[^/]+(/.*)", returns[0]) if len(returns) == 1 else None
+        back = str(environment.get("OIDC_REDIRECT_URI") or "")
+        if not host or not re.fullmatch(r"https://%s\.\$\{DOMAIN(?::?[?-][^}]*)?\}%s"
+                                        % (host.group(1), re.escape(host.group(2))), back):
+            wrong.append("Aurral returns to %r, not the one address its client allows, %s"
+                         % (back, ", ".join(returns) or "none"))
+        if wrong:
+            print("FAIL the media VM's " + "; ".join(wrong))
+        else:
+            print("OK   the media VM's Aurral admits exactly the groups its client does (%s), makes gateway-admins"
+                  " its administrators, asks its issuer and returns where its client allows" % ", ".join(admitted))
 
 env = repo / ".env"
 if env.is_file():
@@ -10341,6 +10419,30 @@ if env.is_file():
         else:
             print("OK   the media VM's qui client ID and secret are the ones access.yaml declares, and qui asks "
                   "its issuer and returns where its client allows")
+
+    # Aurral's ID and secret likewise. With no secret there, Aurral keeps its
+    # own account alone.
+    sso = {}
+    for line in env.read_text().splitlines():
+        m = re.match(r"\s*(AURRAL_SSO_CLIENT_(?:ID|SECRET))=(.*)$", line)
+        if m:
+            sso[m.group(1)] = m.group(2).strip()
+    aurral = clients.get("Aurral") if clients is not None else None
+    if not aurral:
+        print("NOTE the media VM's Aurral client NOT compared: access.yaml could not be read, or declares none")
+    elif not sso.get("AURRAL_SSO_CLIENT_SECRET"):
+        print("NOTE the media VM's Aurral signs in with its own account alone: its AURRAL_SSO_CLIENT_SECRET is this"
+              " .env's AURRAL_OIDC_CLIENT_SECRET")
+    else:
+        wrong = []
+        if sso.get("AURRAL_SSO_CLIENT_ID") != aurral["client_id"]:
+            wrong.append("AURRAL_SSO_CLIENT_ID is %r, not %r" % (sso.get("AURRAL_SSO_CLIENT_ID"), aurral["client_id"]))
+        if sso["AURRAL_SSO_CLIENT_SECRET"] != os.environ["AURRAL_OIDC_CLIENT_SECRET"]:
+            wrong.append("AURRAL_SSO_CLIENT_SECRET is not this .env's AURRAL_OIDC_CLIENT_SECRET")
+        if wrong:
+            print("FAIL the media VM's " + "; ".join(wrong))
+        else:
+            print("OK   the media VM's Aurral client ID and secret are the ones access.yaml declares")
 print("DONE")
 MEDIAPY
 )"

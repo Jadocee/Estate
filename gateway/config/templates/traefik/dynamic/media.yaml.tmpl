@@ -147,6 +147,46 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Aurral, with the aurral profile on: household-facing like Jellyfin, and
+    # on chain-internal for the same reason. It signs people in itself,
+    # through Authentik or with its one local account, and its own apps and
+    # Subsonic clients reach /rest with its credentials, which forward auth
+    # would refuse.
+    aurral:
+      rule: 'Host(`music.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: aurral
+      middlewares:
+        - chain-internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: Aurral's onboarding, which makes an administrator
+    # for whoever finishes it first while Aurral has none
+    # (backend/routes/onboarding.ts at v3.3.0). media/scripts/aurral.sh
+    # completes it on the VM's loopback before Aurral serves anyone, so no
+    # page here needs it, and a reset database never offers it through the
+    # gateway. noop@internal answers 418, above Aurral's own router.
+    aurral-refused:
+      rule: 'Host(`music.${DOMAIN}`) && PathRegexp(`(?i)^/api/onboarding(/|$)`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     bazarr:
       rule: 'Host(`bazarr.${DOMAIN}`)'
       entryPoints:
@@ -386,6 +426,12 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:7575'
+
+    aurral:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:3001'
 
     bazarr:
       loadBalancer:
