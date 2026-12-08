@@ -263,8 +263,8 @@ media_dirs() {
 # Whether a Compose profile is in COMPOSE_PROFILES, as Compose would read it.
 # validate.sh allows the variable to be absent, which means none.
 profile_on() {
-  local profiles="${COMPOSE_PROFILES:-}"
-  [[ ",${profiles// /}," == *",${1:?},"* ]]
+  local enabled="${COMPOSE_PROFILES:-}"
+  [[ ",${enabled// /}," == *",${1:?},"* ]]
 }
 
 # Jellyfin back from a restart: its healthcheck passing, within five minutes.
