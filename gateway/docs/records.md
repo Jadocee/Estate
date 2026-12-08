@@ -89,6 +89,36 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
 - Not run: a whole install of any host, or the services that need the internet.
   Nor has a box run on a cgroup2 machine, where every limit applies.
 
+### The sandbox's checks and its copy off the box (2026-12-08)
+
+On the machine of the entry above.
+
+- `build` installed shellcheck-py 0.11.0.1, the pin `.github/workflows/ci.yml`
+  gives, and its ShellCheck 0.11.0 ran in the box. The box also held `chattr`
+  and age-keygen 1.4.0, the latter off `PATH`.
+- `check shellcheck estate` ran `tests/shellcheck.sh` over every script and
+  `tools/estate.py check`. Its first run failed on two semicolons in the
+  Containerfile's new comment, since reworded.
+- `check gateway` passed under `--strict`, 119 OK, with Vector's redaction run
+  on sample lines in the pulled image. Read, not run: without that image the
+  check leaves a note `--strict` fails, so `tests/validate.sh --pull` and
+  `check` now pull Vector as well.
+- `offbox personal` and `offbox gateway` each ran on an isolated box, against a
+  backup made by hand. Each push encrypted to the box's key, uploaded and said
+  it could not delete the probe it wrote. `make backup-verify` read each copy
+  back whole, each decrypted to its archive, and root's own `rm` of the personal
+  copy was refused.
+- Pointed at a directory that can delete, the personal push uploaded and then
+  failed, exit 1, naming its page.
+- After `down` and `up` the copies had gone with the tmpfs, and the key and the
+  remote had stayed. A push before `offbox` ran again failed its probe, and
+  `backup-verify` found no copy. After `offbox`, `--force` pushed again and the
+  copy verified.
+- `offbox --off` put the fixture's values back and took the remote, the key and
+  the mount away.
+- Not run: against B2, or a key scoped by prefix as `../docs/backups.md` §3
+  gives one.
+
 ### A stop, a purge and a reinstall (2026-10-24)
 
 `scripts/gateway-ctl.sh`, behind `make stop`, `make start`, `make purge` and

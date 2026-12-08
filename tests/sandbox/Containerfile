@@ -7,10 +7,18 @@
 # tools/go/Containerfile, as the build context gobin, which the build needs
 # either way, empty or not, and runs it: docs/sandbox.md. Built with neither
 # list, it is the same box with only Podman's stack and systemd.
+#
+# Beside what a host holds, the box has three things testing needs. One is
+# ShellCheck at the pin CI's workflow installs, passed as SHELLCHECK_PY, in
+# place of Debian's older one. Another is e2fsprogs' chattr, for the stand-in
+# remote that cannot delete (tests/sandbox.sh offbox). The last is age-keygen
+# at age's own pin, kept off PATH in /usr/local/libexec/estate-sandbox, since
+# no host makes an age key.
 FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 
 ARG PACKAGES=""
 ARG BACKPORTS=""
+ARG SHELLCHECK_PY=""
 
 # Nothing starts while the packages install. The host keys openssh-server
 # makes would be every box's, so they go, and each box makes its own at its
@@ -20,8 +28,8 @@ RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod 755 /usr/sbi
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
       systemd systemd-sysv dbus dbus-user-session libpam-systemd sudo ca-certificates \
       iproute2 iputils-ping procps kmod util-linux nftables curl jq git make openssl \
-      python3 python3-yaml shellcheck podman netavark aardvark-dns passt crun conmon \
-      catatonit uidmap ${PACKAGES} && \
+      python3 python3-yaml python3-venv e2fsprogs podman netavark aardvark-dns passt crun \
+      conmon catatonit uidmap ${PACKAGES} && \
     rm -f /usr/sbin/policy-rc.d /etc/ssh/ssh_host_*key* && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
@@ -37,8 +45,21 @@ RUN if [ -n "${BACKPORTS}" ]; then \
     fi && \
     rm -rf /tmp/estate-tools /tmp/estate-host && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# The commands tools/host-packages.sh builds from source, where it puts them.
+# The commands tools/host-packages.sh builds from source, where it puts them,
+# and age-keygen, built beside age for the box alone, off PATH.
 COPY --from=gobin . /usr/local/bin/
+RUN mkdir -p /usr/local/libexec/estate-sandbox && \
+    if [ -e /usr/local/bin/age-keygen ]; then mv /usr/local/bin/age-keygen /usr/local/libexec/estate-sandbox/; fi
+
+# ShellCheck as CI installs it, from PyPI into a virtual environment. A
+# certificate given with --ca is the one pip trusts.
+RUN if [ -n "${SHELLCHECK_PY}" ]; then \
+      if [ -f /etc/pki/tls/certs/estate-build-ca.pem ]; then export PIP_CERT=/etc/pki/tls/certs/estate-build-ca.pem; fi && \
+      python3 -m venv /opt/shellcheck && \
+      /opt/shellcheck/bin/pip install --quiet --disable-pip-version-check --no-cache-dir "shellcheck-py==${SHELLCHECK_PY}" && \
+      ln -s /opt/shellcheck/bin/shellcheck /usr/local/bin/shellcheck && \
+      shellcheck --version; \
+    fi
 
 COPY init.sh /usr/local/sbin/estate-sandbox-init
 COPY boot.sh /usr/local/sbin/estate-sandbox-boot

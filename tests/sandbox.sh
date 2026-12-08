@@ -30,8 +30,13 @@
 #   tests/sandbox.sh down HOST              stop the box, keeping everything
 #   tests/sandbox.sh rm HOST                remove the box, its snapshots kept
 #   tests/sandbox.sh check [OPTION...] [RUN...]
-#                                           tests/validate.sh --strict in a new
-#                                           box, every tool CI has at hand
+#                                           what CI runs, in a new box with CI's
+#                                           tools: tests/shellcheck.sh, then
+#                                           tools/estate.py check, then
+#                                           tests/validate.sh --strict. RUN is
+#                                           a run of tests/validate.sh, or
+#                                           'shellcheck' or 'estate', and names
+#                                           only those
 #     --env FILE, --patch FILE              passed on to tests/validate.sh
 #   tests/sandbox.sh fresh HOST... [OPTION...]
 #                                           each HOST installed from nothing in
@@ -53,6 +58,13 @@
 #   tests/sandbox.sh serve HOST URL FILE    FILE as the box's curl's answer for
 #                                           URL, a download the box cannot make
 #   tests/sandbox.sh serve HOST --off       the box's own curl again
+#   tests/sandbox.sh offbox HOST            a remote in the box that takes
+#                                           copies and refuses to delete them,
+#                                           and a key pair, set in its .env as
+#                                           BACKUP_OFFBOX_REMOTE and
+#                                           BACKUP_AGE_RECIPIENT, until the box
+#                                           stops
+#   tests/sandbox.sh offbox HOST --off      the fixture's values again
 #
 # HOST is gateway, standby, media, apps, personal or renovate. A new box holds
 # the working tree at /opt/selfhost, owned by its account estate, who has
@@ -127,10 +139,17 @@ image_label() { podman image inspect -f "{{index .Labels \"$2\"}}" "$1" 2>/dev/n
 # What the image is built from: a box image older than these files predates
 # a change to them.
 source_id() {
-  cat "${SANDBOX}/Containerfile" "${SANDBOX}/init.sh" "${SANDBOX}/boot.sh" \
-    "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" "${ROOT}/tools/host-packages.sh" \
-    "${ROOT}/tools/go/Containerfile" |
+  { cat "${SANDBOX}/Containerfile" "${SANDBOX}/init.sh" "${SANDBOX}/boot.sh" \
+      "${SANDBOX}/estate-sandbox.service" "${ROOT}/tools/host-packages.txt" "${ROOT}/tools/host-packages.sh" \
+      "${ROOT}/tools/go/Containerfile"
+    shellcheck_pin; } |
     sha256sum | cut -c1-16
+}
+
+# The ShellCheck CI installs, as its workflow pins shellcheck-py. The box is
+# built with the same, so the one pin moves both.
+shellcheck_pin() {
+  sed -n 's/.*shellcheck-py==\([0-9][0-9.]*\).*/\1/p' "${ROOT}/.github/workflows/ci.yml" | sort -u
 }
 
 need_host() {
@@ -265,7 +284,7 @@ write_env() {
 # A certificate given with --ca is mounted where Go and curl look for one in
 # each build step, and kept out of the image.
 cmd_build() {
-  local packages backports gopkgs gobin iid rc=0 ca=() old new
+  local packages backports gopkgs gobin iid rc=0 ca=() old new scpin
   while (($#)); do
     case "$1" in
       --ca) [[ -f "${2:-}" ]] || die "--ca needs a certificate's file."
@@ -277,8 +296,13 @@ cmd_build() {
   old="$(podman image inspect -f '{{.Id}}' "${IMAGE}" 2>/dev/null)"
   packages="$(awk '$1 == "debian" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
   backports="$(awk '$1 == "backports" { print $2 }' "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
-  gopkgs="$(awk '$1 == "go" { for (i = 5; i <= NF; i++) if ($i ~ /^mod=/) print substr($i, 5) "/cmd/" $2 "@" substr($3, 2) }' \
+  gopkgs="$(awk '$1 == "go" { for (i = 5; i <= NF; i++) if ($i ~ /^mod=/) {
+      print substr($i, 5) "/cmd/" $2 "@" substr($3, 2)
+      if ($2 == "age") print substr($i, 5) "/cmd/age-keygen@" substr($3, 2) } }' \
     "${ROOT}/tools/host-packages.txt" | sort -u | paste -sd ' ')"
+  scpin="$(shellcheck_pin)"
+  [[ "${scpin}" =~ ^[0-9][0-9.]*$ ]] ||
+    die "CI's workflow should pin one shellcheck-py, and pins '${scpin//$'\n'/ }'."
   gobin="$(mktemp -d)" iid="$(mktemp)"
   if [[ -n "${gopkgs}" ]]; then
     podman build --network host --layers=false --iidfile "${iid}" --build-arg "GO_PACKAGES=${gopkgs}" "${ca[@]}" \
@@ -286,11 +310,11 @@ cmd_build() {
     [[ -s "${iid}" ]] && podman rmi -f "$(cat "${iid}")" >/dev/null 2>&1
   fi
   (( rc == 0 )) && podman build "${ca[@]}" --build-arg "PACKAGES=${packages}" --build-arg "BACKPORTS=${backports}" \
-    --build-context "tools=${ROOT}/tools" --build-context "gobin=${gobin}" \
+    --build-arg "SHELLCHECK_PY=${scpin}" --build-context "tools=${ROOT}/tools" --build-context "gobin=${gobin}" \
     --label "estate.sandbox.source=$(source_id)" -t "${IMAGE}" "${SANDBOX}" || rc=1
   rm -rf -- "${gobin:?}" "${iid:?}"
   (( rc == 0 )) || die "The box image did not build."
-  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them, and its Go commands built at their pins."
+  echo "Built ${IMAGE}, with every Debian package tools/host-packages.txt names, backports' among them, its Go commands built at their pins, and ShellCheck at CI's, shellcheck-py ${scpin}."
   new="$(podman image inspect -f '{{.Id}}' "${IMAGE}")"
   if [[ -n "${old}" && "${old}" != "${new}" ]]; then
     if podman rmi "${old}" >/dev/null 2>&1; then
@@ -570,8 +594,14 @@ cmd_rm() {
 # of the documentation's (RFC 5737): a host's validate.sh asks the kernel it
 # runs on about that host only where it finds the host's own address. Each
 # file --env or --patch gives is mounted read-only beside the tree.
+# What CI runs, in a box of its own with CI's ShellCheck: tests/shellcheck.sh,
+# tools/estate.py check and tests/validate.sh --strict, or those RUN names.
+# The box has no network. The images the gateway's runs compare with, or run,
+# are pulled here, into the store the box reads, as tests/validate.sh --pull
+# pulls them on CI's runner.
 cmd_check() {
   local runs=() opts=() mounts=() n=0 name=estate-sb-check vol=estate-sb-check-containers cfg images image rc
+  local sc=0 est=0 val=0 vruns=() r
   while (($#)); do
     case "$1" in
       --env | --patch)
@@ -584,6 +614,14 @@ cmd_check() {
     esac
     shift
   done
+  for r in "${runs[@]}"; do
+    case "${r}" in
+      shellcheck) sc=1 ;;
+      estate) est=1 ;;
+      *) vruns+=("${r}") val=1 ;;
+    esac
+  done
+  ((${#runs[@]})) || sc=1 est=1 val=1
   podman image exists "${IMAGE}" || die "No box image yet: tests/sandbox.sh build"
   podman rm -f "${name}" >/dev/null 2>&1
   podman volume rm -f "${vol}" >/dev/null 2>&1
@@ -595,7 +633,9 @@ cmd_check() {
   podman cp "${cfg}" "${name}:/etc/estate-sandbox/box.env"
   rm -f -- "${cfg}"
   podman start "${name}" >/dev/null && booted "${name}" >/dev/null
-  images="$(podman exec "${name}" bash -c '
+  images=""
+  # Only the validate runs compare with images: shellcheck and estate need none.
+  ((val == 0)) || images="$(podman exec "${name}" bash -c '
     git config --global --add safe.directory /tree
     work="$(mktemp -d)"
     (cd /tree && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "${work}"
@@ -607,10 +647,16 @@ cmd_check() {
     fi
   done <<<"${images}"
   podman exec "${name}" bash -c '
+    sc="$1" est="$2" val="$3" status=0
+    shift 3
     install -D -m 0755 /tree/gateway/config/static/keepalived/dns-health.sh /etc/keepalived/dns-health.sh
     id keepalived_script >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin keepalived_script
     git config --global --add safe.directory /tree
-    cd /tree && tests/validate.sh --strict "$@"' check "${opts[@]}" "${runs[@]}"
+    cd /tree || exit 1
+    if [[ "${sc}" == 1 ]]; then echo "== tests/shellcheck.sh"; tests/shellcheck.sh || status=1; fi
+    if [[ "${est}" == 1 ]]; then echo "== tools/estate.py check"; python3 tools/estate.py check || status=1; fi
+    if [[ "${val}" == 1 ]]; then echo "== tests/validate.sh --strict"; tests/validate.sh --strict "$@" || status=1; fi
+    exit "${status}"' check "${sc}" "${est}" "${val}" "${opts[@]}" "${vruns[@]}"
   rc=$?
   podman rm -f -t 10 "${name}" >/dev/null 2>&1
   podman volume rm -f "${vol}" >/dev/null 2>&1
@@ -833,6 +879,63 @@ cmd_serve() {
   echo "${name}'s curl answers ${url} with ${file##*/}, sha256 $(sha256sum "${file}" | cut -c1-16), and logs each answer to /var/log/estate-sandbox-served.log."
 }
 
+# A remote that takes copies and refuses to delete them, for the copy off the
+# box and its read-back: a directory on a tmpfs in the box, made append-only,
+# so root's rclone writes and reads there as through a key scoped as
+# docs/backups.md section 3 gives one, and its delete fails as that key's
+# would. With it, a key pair from the box's age-keygen, the private half kept
+# in the box where a host never holds one, standing in for the operator's
+# machine. The copies live in the box's memory and go when it stops. The key
+# pair and the remote stay until --off, which puts the fixture's values back
+# and takes them away.
+OFFBOX=/srv/estate-sandbox-offbox
+OFFBOX_KEY=/root/estate-sandbox-offbox.key
+cmd_offbox() {
+  local host="${1:-}" name work recipient rc=0
+  need_host "${host}"
+  case "${host}" in
+    gateway | media | apps | personal) ;;
+    *) die "${host} keeps no backup to copy off the box." ;;
+  esac
+  need_running "${host}"
+  name="$(box "${host}")"
+  work="$(mktemp)"
+  if [[ "${2:-}" == --off ]]; then
+    printf 'BACKUP_OFFBOX_REMOTE=%s\nBACKUP_AGE_RECIPIENT=%s\n' \
+      "$(fixture "${host}" BACKUP_OFFBOX_REMOTE)" "$(fixture "${host}" BACKUP_AGE_RECIPIENT)" >"${work}"
+    write_env "${host}" 0 "${work}" || rc=1
+    rm -f -- "${work}"
+    podman exec "${name}" sh -c "rclone config delete offbox >/dev/null 2>&1
+      rm -f ${OFFBOX_KEY}
+      ! mountpoint -q ${OFFBOX} || umount ${OFFBOX}" || rc=1
+    (( rc == 0 )) || die "Could not take ${name}'s stand-in remote away."
+    echo "${name}'s .env has its fixture's BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT again. The stand-in remote, its copies and the key pair are gone."
+    return 0
+  fi
+  [[ -z "${2:-}" ]] || { rm -f -- "${work}"; die "Unknown option for offbox: $2"; }
+  recipient="$(podman exec "${name}" sh -ec "
+    keygen=/usr/local/libexec/estate-sandbox/age-keygen
+    [ -x \"\${keygen}\" ] || { echo 'The box image has no age-keygen: tests/sandbox.sh build, then make the box again.' >&2; exit 1; }
+    mountpoint -q ${OFFBOX} || { mkdir -p ${OFFBOX} && mount -t tmpfs -o mode=0700,size=2g estate-sandbox-offbox ${OFFBOX}; }
+    mkdir -p ${OFFBOX}/${host}
+    chattr +a ${OFFBOX}/${host}
+    (umask 077 && mkdir -p /root/.config/rclone && touch /root/.config/rclone/rclone.conf)
+    rclone config create offbox local >/dev/null
+    [ -s ${OFFBOX_KEY} ] || (umask 077 && \"\${keygen}\" -o ${OFFBOX_KEY} 2>/dev/null)
+    \"\${keygen}\" -y ${OFFBOX_KEY}")" || rc=1
+  if (( rc == 0 )) && [[ "${recipient}" =~ ^age1pq1[0-9a-z]+$ ]]; then
+    printf 'BACKUP_OFFBOX_REMOTE=offbox:%s/%s\nBACKUP_AGE_RECIPIENT=%s\n' "${OFFBOX}" "${host}" "${recipient}" >"${work}"
+    write_env "${host}" 0 "${work}" || rc=1
+  else
+    rc=1
+  fi
+  rm -f -- "${work}"
+  (( rc == 0 )) || die "Could not give ${name} its stand-in remote."
+  echo "${name} has a remote that takes copies and refuses to delete them, offbox:${OFFBOX}/${host}, and a key pair, the private half at ${OFFBOX_KEY} in the box. Its .env names both."
+  echo "Push and read back with: tests/sandbox.sh run ${host} make backup-push, then make backup-verify."
+  echo "The copies go when the box stops. The key pair and the remote stay, so offbox again after up gives the same recipient a fresh remote."
+}
+
 main() {
   local cmd="${1:-}"
   case "${cmd}" in
@@ -858,6 +961,7 @@ main() {
     fresh) cmd_fresh "$@" ;;
     link) cmd_link "$@" ;;
     serve) cmd_serve "$@" ;;
+    offbox) cmd_offbox "$@" ;;
     *) echo "Unknown command: ${cmd}" >&2; usage >&2; exit 2 ;;
   esac
 }
