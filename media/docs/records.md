@@ -694,6 +694,11 @@ the fixture's renders.
   18.7 on 2026-12-07, each as `PUID` with every capability dropped: the same
   19 tables and 103 migrations under both. Each Postgres logged one error,
   `database "jfstat" already exists`, from Jellystat's own create at start.
+- On 2026-12-08, Postgres 19.0's rebuild (`sha256:5486f5ec5895` in
+  `sha256:cac45fb483ca`'s place) opened data the build before it made, as
+  `PUID` with no capability: a table of 20,000 rows, each name with a
+  non-ASCII letter, and its index read back whole, the index's check with
+  `amcheck` clean and no collation warning.
 
 Not run: Decluttarr acting on a download, or Janitorr deleting anything.
 

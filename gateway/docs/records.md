@@ -907,6 +907,16 @@ failed once, on the rebuild with the standby's file, at its first lookup with no
 upstream, then passed six times in six on each build. It was taken before the
 three days the estate waits for a release.
 
+### Postgres 18's rebuild (2026-12-08)
+
+The tag `18-alpine`'s rebuild (`sha256:4239b4eefbca` in
+`sha256:0115267ab5a5`'s place) keeps 18.7 and moves to Alpine 3.25.0 and ICU
+78.3. As uid 1000 with no capability, it opened data the build before it made:
+a table of 20,000 rows, each name with a non-ASCII letter, and its index read
+back whole, the index's check with `amcheck` clean and no collation warning.
+The database's collation is the C library's, so no version was recorded either
+side and ICU's move touched nothing. Not run: Authentik over it, or the Pi.
+
 ### Dozzle v11.6.1 (2026-12-06)
 
 The hub on this stack's networks with the mounted `dozzle.yml`, and the agent on

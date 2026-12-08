@@ -374,6 +374,12 @@ image against it under Podman 4.9.3.
   and with 18.7's: 19.0 writes archive format 1.16, as 18 does, and the
   same opening settings.
 
+- On 2026-12-08, the tag's rebuild (`sha256:5486f5ec5895` in
+  `sha256:cac45fb483ca`'s place) opened data the build before it made: a
+  table of 20,000 rows, each name with a non-ASCII letter, and its index
+  read back whole, the index's check with `amcheck` clean and no
+  collation warning.
+
 Not run: on the VM, or a dump from 18 restored into 19.
 
 ### openGym (2026-12-05)
