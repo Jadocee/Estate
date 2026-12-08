@@ -848,6 +848,15 @@ names.
   key for Aurral readwrite, and Aurral's service with another origin,
   Lidarr's root writable, all of `/data` mounted or its plugin writable.
 
+- Three fixes after review. `aurral.sh --onboard` with the image missing,
+  then with `CONFIG_ROOT/aurral` missing, stopped with the message to run
+  `make reload`. The converge, against a stand-in for Aurral's API with
+  qBittorrent's login empty, failed qBittorrent once and no longer asked
+  Aurral to test it. The `env` step, on a `.env` with `SSO_SEED` and no
+  Aurral keys, set `AURRAL_SSO_CLIENT_ID` to `aurral` beside the secret it
+  derived. Before the fix it left the secret alone, which `make validate`
+  refuses without its ID.
+
 Not run: a sign-in through Authentik's client `aurral`, an album fetched
 through any client into Aurral's library, a Soulseek login and Aurral's
 discovery against the internet's music data (docs/gaps.md, item 56).

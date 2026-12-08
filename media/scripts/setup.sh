@@ -344,11 +344,14 @@ print(m.group(1) if m else "")' "${app}")" || return 1
   # soularr's is, its administrator key, which scripts/aurral.sh configures
   # it with, and the password of the account that script makes before
   # Aurral first serves. That account's password is only the first: one
-  # that exists is left alone.
+  # that exists is left alone. Its client ID too, the gateway's fixed
+  # aurral, which a .env from before Aurral lacks while the seed below
+  # derives its secret, and validate.sh refuses the one without the other.
   [[ -n "${AURRAL_SLSKD_API_KEY:-}" ]] || { put AURRAL_SLSKD_API_KEY "$(gen hex)"; echo "generated AURRAL_SLSKD_API_KEY"; }
   [[ -n "${AURRAL_API_KEY:-}" ]] || { put AURRAL_API_KEY "$(gen hex32)"; echo "generated AURRAL_API_KEY"; }
   [[ -n "${AURRAL_ADMIN_USER:-}" ]] || { put AURRAL_ADMIN_USER admin; echo "set AURRAL_ADMIN_USER to admin"; }
   [[ -n "${AURRAL_ADMIN_PASSWORD:-}" ]] || { put AURRAL_ADMIN_PASSWORD "$(gen 24)"; echo "generated AURRAL_ADMIN_PASSWORD"; }
+  [[ -n "${AURRAL_SSO_CLIENT_ID:-}" ]] || { put AURRAL_SSO_CLIENT_ID aurral; echo "set AURRAL_SSO_CLIENT_ID to aurral"; }
   # Soulseek makes an account at its first login, with whatever password
   # that login gives, and slskd sends it to Soulseek's server unencrypted,
   # so it is one used nowhere else. A new pair is simply a new account.
@@ -359,12 +362,12 @@ print(m.group(1) if m else "")' "${app}")" || return 1
 
   # Each sign-in secret, derived from SSO_SEED as the gateway derives its own
   # copy from MEDIA_SSO_SEED, where .env holds none (../tools/sso-secret.py).
-  # Without the seed, each stays as it is: Jellyfin and qui keep their own
-  # logins while theirs is empty, and Homarr has none.
+  # Without the seed, each stays as it is: Jellyfin, qui and Aurral keep
+  # their own logins while theirs is empty, and Homarr has none.
   local keys rc=0 value
   keys="$(python3 -I ../tools/sso-secret.py vm .env media)" || rc=$?
   if (( rc == 3 )) && [[ -t 0 ]]; then
-    echo "Jellyfin, Homarr and qui sign in through Authentik by clients of the gateway's, and both sides"
+    echo "Jellyfin, Homarr, qui and Aurral sign in through Authentik by clients of the gateway's, and both sides"
     echo "derive each secret from one seed: MEDIA_SSO_SEED in the gateway's .env. Copy it here once, or"
     echo "press Enter to leave them on their own logins for now."
     while :; do

@@ -226,7 +226,7 @@ The contract, all of it:
 - Jellyfin's OpenID client is the gateway's. Its
   `config/static/authentik/blueprints/access.yaml` declares the client ID,
   the redirect URI and the two groups, and `JELLYFIN_SSO_CLIENT_SECRET` here
-  is its `JELLYFIN_OIDC_CLIENT_SECRET`. Both sides derive each of the three
+  is its `JELLYFIN_OIDC_CLIENT_SECRET`. Both sides derive each of the four
   clients' secrets from one seed, `SSO_SEED` here and `MEDIA_SSO_SEED`
   there, the one value copied (docs/02-install.md, section 2). People join
   those groups by its

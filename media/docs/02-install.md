@@ -341,19 +341,19 @@ Authentik session first and then for the app's own login.
     `https://music.${DOMAIN}`, needs nothing by hand. Add `aurral` to
     `COMPOSE_PROFILES` and run `make reload`. The `env` step makes
     `AURRAL_API_KEY`, `AURRAL_ADMIN_PASSWORD` and, for slskd,
-    `AURRAL_SLSKD_API_KEY`, with `AURRAL_ADMIN_USER` `admin` where empty. The
-    `stack` step completes Aurral's onboarding on a one-off that publishes
-    nothing, before Aurral first serves anyone, as `AURRAL_ADMIN_USER`, since it
-    would make an administrator of whoever completed it first. The `jellyfin`
-    step adds Aurral's library, `/data/media/aurral`, to Jellyfin's Music
-    library, and the `aurral` step gives Aurral its sources
-    (docs/03-services.md). With `SSO_SEED` in `.env`, the `env` step derives
-    `AURRAL_SSO_CLIENT_SECRET`, and the household signs in through Authentik:
-    `gateway-admins` as Aurral's administrators, the media groups as listeners.
-    Without it, sign in as `AURRAL_ADMIN_USER` with `AURRAL_ADMIN_PASSWORD`,
-    which also works while Authentik is down. A password changed in Aurral
-    stays. On the Pi, `aurral` in the gateway's `MEDIA_PROFILES` has Uptime Kuma
-    watch it.
+    `AURRAL_SLSKD_API_KEY`, with `AURRAL_ADMIN_USER` `admin` and
+    `AURRAL_SSO_CLIENT_ID` `aurral` where empty. The `stack` step completes
+    Aurral's onboarding on a one-off that publishes nothing, before Aurral first
+    serves anyone, as `AURRAL_ADMIN_USER`, since it would make an administrator
+    of whoever completed it first. The `jellyfin` step adds Aurral's library,
+    `/data/media/aurral`, to Jellyfin's Music library, and the `aurral` step
+    gives Aurral its sources (docs/03-services.md). With `SSO_SEED` in `.env`,
+    the `env` step derives `AURRAL_SSO_CLIENT_SECRET`, and the household signs
+    in through Authentik: `gateway-admins` as Aurral's administrators, the media
+    groups as listeners. Without it, sign in as `AURRAL_ADMIN_USER` with
+    `AURRAL_ADMIN_PASSWORD`, which also works while Authentik is down. A
+    password changed in Aurral stays. On the Pi, `aurral` in the gateway's
+    `MEDIA_PROFILES` has Uptime Kuma watch it.
 
 Then run `make smoke`. From a LAN machine that is not the Pi, make the one
 check the VM cannot make of itself (docs/04-security.md):

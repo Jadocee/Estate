@@ -65,6 +65,12 @@ if [[ "${mode}" == onboard ]]; then
   # a write-ahead log, which a reader needs to share, so the folder is
   # mounted writable and the database opened read-only.
   image="$(stack_image aurral)"
+  # The profile turned on by hand before make reload has built the image and
+  # made the folder, which make up does neither of.
+  if ! pm image exists "${image}" || [[ ! -d "${CONFIG_ROOT}/aurral" ]]; then
+    echo "Aurral is not on this host yet, as its image ${image} or ${CONFIG_ROOT}/aurral is missing: make reload builds the one, makes the other and onboards Aurral before it serves" >&2
+    exit 1
+  fi
   # shellcheck disable=SC2016  # JavaScript, not the shell's
   state="$(pm run --rm --quiet --pull never --network none --user "${PUID}:${PGID}" --entrypoint node \
     --mount "type=bind,src=${CONFIG_ROOT}/aurral,dst=/config" "${image}" -e '
@@ -246,7 +252,7 @@ def converge():
             raise Stop("Aurral refused AURRAL_API_KEY (%s): make up gives Aurral the key .env holds" % reason(exc))
         raise
     held = settings.get("integrations") or {}
-    patch, wrong = {}, []
+    patch, wrong, untested = {}, [], set()
     for key, label, wanted, want, needs in SOURCES:
         have = held.get(key) or {}
         if not wanted:
@@ -257,6 +263,7 @@ def converge():
         missing = [NAMES[n] for n in needs if not env[n]]
         if missing:
             say("FAIL", "%s is not given Aurral, as .env leaves %s empty" % (label, " and ".join(missing)))
+            untested.add(key)
             continue
         diff = sorted(k for k, v in want.items() if have.get(k) != v)
         if diff:
@@ -286,7 +293,7 @@ def converge():
     else:
         say("OK", "Aurral's sources and security match what the stack gives it")
     for key, label, wanted, want, _ in SOURCES:
-        if not wanted or key in patch and CHECK:
+        if not wanted or key in untested or key in patch and CHECK:
             continue
         if key == "slskd":
             slskd_tested()
