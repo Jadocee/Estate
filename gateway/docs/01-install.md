@@ -2,6 +2,12 @@
 
 ## Bring-up
 
+Flash Raspberry Pi OS Lite (64-bit), which is Debian 13 (trixie), with Raspberry
+Pi Imager, where it is under Raspberry Pi OS (other). Its Legacy images are
+Debian 12 (bookworm), and the first step refuses them, since every floor in
+`../tools/host-packages.txt` is a trixie build. In the OS customisation, create
+a user and enable SSH with a public key rather than a password. Then, over SSH:
+
 ```bash
 sudo mkdir -p /opt/selfhost && sudo chown $USER: /opt/selfhost
 git clone https://github.com/Jadocee/Estate.git /opt/selfhost   # the whole estate, of which the Pi's part is gateway/
@@ -23,7 +29,7 @@ root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a package past its pin, and a host with Docker's engine |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a release other than Debian 13 (trixie) before it writes anything, and takes away the backports source and pin an earlier run wrote for that release. It also refuses a package past its pin, and a host with Docker's engine |
 | `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |

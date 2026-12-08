@@ -304,7 +304,7 @@ stacks hang in their start.
 
 | Symptom | Likely cause |
 |---|---|
-| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a host with Docker's engine is refused, and the VM is installed again from a clean image. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
+| `make smoke` fails a package not at its version, or setup's packages step stops | The step's own message names the package and what to do: one installed past its pin by hand is refused rather than downgraded, a version no source offers installs nothing, and a release other than Debian 13 (trixie) or a host with Docker's engine is refused, and the VM is installed again from a clean image. `make packages` runs the step alone. The gateway's docs/failure-modes.md has a row for each |
 | Every namespace member unreachable after gluetun restarted | They hold the old namespace. `make heal`, or wait two minutes for the timer |
 | `make downloads` notes that SABnzbd's news server waits for its host | `.env` names no news provider. Set `SABNZBD_SERVER_HOST`, `SABNZBD_SERVER_USERNAME`, `SABNZBD_SERVER_PASSWORD` and the port and connections the plan allows, then `make reload` |
 | SABnzbd's news server fails its test, naming an untrusted certificate or a hostname mismatch | The provider's certificate names another host than `SABNZBD_SERVER_HOST`, or no public authority signed it. Use the host name the provider's own guide gives for TLS, which its certificate names. Lowering the check is not the fix: the account's password crosses that connection |

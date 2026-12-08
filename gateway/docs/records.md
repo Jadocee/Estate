@@ -236,6 +236,25 @@ other 38 stood at the archive's newest builds.
   archive's newest build on amd64 and arm64.
 - Not run: arm64's build or a real host's `make smoke`.
 
+### The packages step on another release (2026-12-08)
+
+The gateway's Pi, on Raspberry Pi OS's Debian 12 (bookworm), ran `setup.sh`.
+The packages step wrote `bookworm-backports` and a pin for it, then found that
+bookworm's archive offered none of the 35 packages at its floor, and listed
+each. It now refuses any release but trixie before it writes anything. That
+day, Raspberry Pi Imager's list offered the Pi 4 Raspberry Pi OS Lite (64-bit)
+of 2026-12-05, on trixie, and bookworm's images only as Legacy.
+
+- In a Debian 12 container with no network, holding the source and pin that run
+  wrote and a pin written by hand, `tools/host-packages.sh gateway` and its
+  `--sources` each exited 1 naming the release, having taken away the two files
+  it wrote. The pin written by hand stayed, and nothing else was written: no
+  CrowdSec key or source, and no `/var/backups/selfhost-apt`. `--check` printed
+  one FAIL line naming the release.
+- In Debian 13's container, `--check` named no release, and `--sources` wrote
+  `trixie-backports` and its pin as before.
+- Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
+
 ## The network and the firewall
 
 ### The rendered firewall, walked in namespaces (2026-12-03)

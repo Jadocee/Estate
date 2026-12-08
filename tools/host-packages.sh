@@ -155,6 +155,14 @@ fi
 codename="$(. /etc/os-release 2>/dev/null && echo "${VERSION_CODENAME:-}")"
 arch="$(dpkg --print-architecture 2>/dev/null)"
 
+# Every host runs Debian 13: Debian itself on the VMs, and Raspberry Pi OS on
+# the Pis (the estate's AGENTS.md, section 6). Each floor in
+# tools/host-packages.txt is one of its builds, and the backports suite is
+# named for the release, so on another every floor reads as missing and the
+# suite is the wrong one. Refused before anything is written.
+RELEASE=trixie
+release_name="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-}")"
+
 # A package's installed version, in have, empty unless it is installed and
 # configured, and held is 1 while dpkg holds it.
 pkg_state() {
@@ -373,6 +381,11 @@ if [[ "${mode}" == --check ]]; then
   ok()  { printf 'OK    %s\n' "$1"; }
   bad() { printf 'FAIL  %s\n' "$1"; }
 
+  if [[ "${codename}" != "${RELEASE}" ]]; then
+    bad "this host runs ${release_name:-a release /etc/os-release does not name}, and every floor in tools/host-packages.txt is a build of Debian 13 (${RELEASE}), so none is checked here: install the host again from nothing on Debian 13"
+    exit 0
+  fi
+
   for src in "${vendors[@]}"; do
     source_def "${src}"
     if [[ ! -e "${KEYRING}" ]]; then
@@ -448,6 +461,21 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 [[ -n "${codename}" && -n "${arch}" ]] ||
   { echo "Neither /etc/os-release nor dpkg says which release and architecture this is." >&2; exit 1; }
+if [[ "${codename}" != "${RELEASE}" ]]; then
+  # What an earlier run wrote for this release would pin apt to its backports.
+  for f in "${BP_SOURCE}" "${BP_PIN}"; do
+    if grep -qs '^# Written by tools/host-packages.sh' "${f}"; then
+      rm -f -- "${f:?}" && echo "Took away ${f}, which an earlier run wrote for ${codename}."
+    fi
+  done
+  echo "This host runs ${release_name:-a release /etc/os-release does not name}." >&2
+  echo "Every host in the estate runs Debian 13 (${RELEASE}), and each floor in" >&2
+  echo "tools/host-packages.txt is one of its builds, so nothing here would meet them." >&2
+  echo "Install the host again from nothing on Debian 13: on a Pi, Raspberry Pi" >&2
+  echo "Imager's Raspberry Pi OS Lite (64-bit), under Raspberry Pi OS (other), and" >&2
+  echo "not one of its Legacy images, which are Debian 12. Nothing was installed." >&2
+  exit 1
+fi
 APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 # Podman is never installed beside Docker: the host would have two engines,

@@ -112,7 +112,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
+| `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a release other than Debian 13 (trixie), a package past its pin and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set. Where empty it also sets ConvertX's account, `CONVERTX_EMAIL` and `CONVERTX_PASSWORD`, and changedetection.io's password, `CHANGEDETECTION_PASSWORD`, keeping a password already set in changedetection.io's Settings as its hash alone. It makes `CHANGEDETECTION_SALTED_PASS`, the hash changedetection.io checks, from the password, afresh only when the password changes |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |

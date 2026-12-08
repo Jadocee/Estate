@@ -13,8 +13,9 @@ aardvark-dns, crun, conmon and catatonit, then nftables, Python with PyYAML,
 curl, sudo, the guest agent, age, rclone and the rest. All are Debian's own,
 each at least the release the list names and newer as unattended-upgrades
 brings it. `make reload` runs the step again, so a floor raised in the
-repository reaches the VM at its next reload, and `make smoke` fails a package
-below its floor. A VM with Docker's engine is refused.
+repository reaches the VM at its next reload, and `make smoke` fails a
+package below its floor. A VM on any release but Debian 13 (trixie) is
+refused, as is one with Docker's engine.
 
 The operator, the account that runs `setup.sh` and owns `.env`, needs sudo:
 the stacks run under root's Podman, as systemd units, and each step that
@@ -110,7 +111,7 @@ make setup
 
 | Step | Runs as | What it does |
 |---|---|---|
-| `packages` | root | every package the VM runs outside its containers, Podman's among them, at or above its floor in `../tools/host-packages.txt`. It refuses a VM that still has Docker's engine, and runs again at each `make reload` |
+| `packages` | root | every package the VM runs outside its containers, Podman's among them, at or above its floor in `../tools/host-packages.txt`. It refuses a release other than Debian 13 (trixie) and a VM that still has Docker's engine, and runs again at each `make reload` |
 | `preflight` | you | the tools, and that `LAN_IF` really holds `VM_MEDIA_HOST`, then `/dev/net/tun` and the device or toolkit the GPU file needs |
 | `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration. It derives each sign-in secret that is empty from `SSO_SEED` (section 2), asking for the seed on a terminal while `.env` holds none. It never replaces one bound to existing state |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |

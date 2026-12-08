@@ -135,10 +135,12 @@ MAC address, and keep `STANDBY_LAN_IP` and `DNS_VIP` out of the DHCP pool
 (the gateway's [docs/05-router.md](../gateway/docs/05-router.md)).
 Leave the advertised DNS server alone until the end.
 
-1. **Flash** 64-bit Raspberry Pi OS Lite (trixie) with Raspberry Pi Imager. In
-   its OS customisation, create a user and enable SSH, with a public key rather
-   than a password. Leave Wi-Fi unconfigured: until `host-prep.sh` disables the
-   radio and the Zero reboots, a Wi-Fi address in `LAN_SUBNET` answers ARP for
+1. **Flash** Raspberry Pi OS Lite (64-bit), which is Debian 13 (trixie), with
+   Raspberry Pi Imager, where it is under Raspberry Pi OS (other). Its Legacy
+   images are Debian 12 (bookworm), which the packages step refuses. In its OS
+   customisation, create a user and enable SSH, with a public key rather than a
+   password. Leave Wi-Fi unconfigured: until `host-prep.sh` disables the radio
+   and the Zero reboots, a Wi-Fi address in `LAN_SUBNET` answers ARP for
    `DNS_VIP` outside every firewall grant.
 2. **Boot** with the USB Ethernet adapter attached, and SSH in at
    `STANDBY_LAN_IP`, the router's reservation.
@@ -192,7 +194,7 @@ Leave the advertised DNS server alone until the end.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit, keepalived, dig, arping, PyYAML and the rest, all Debian's, at or above their floors. Refuses a package past its pin, and a Zero that still has Docker's engine |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit, keepalived, dig, arping, PyYAML and the rest, all Debian's, at or above their floors. Refuses a release other than Debian 13 (trixie), a package past its pin and a Zero that still has Docker's engine |
 | `env` | no | Creates `.env` from `.env.example` with a generated AdGuard password, then stops for you to edit it |
 | `preflight` | no | Requires podman, python3, curl and openssl. It warns if nft or dig is missing |
 | `validate` | no | `scripts/validate.sh`: variables, addresses, rendering, the stacks, nftables, keepalived. On a fresh Zero `ip_nonlocal_bind` is a note until the `host` step has set it, and a failure after |
