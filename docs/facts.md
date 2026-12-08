@@ -66,7 +66,7 @@ so it is never stale.
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |
 | personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.69.0` | `sha256:d54f529e0416` | circle | personal/stacks/circle.yaml:14 |
 | personal | nametag-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | circle | personal/stacks/circle.yaml:117 |
-| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:115 |
+| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:121 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:15 |
 | personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.1` | `sha256:52a60ab74e08` | nutrition | personal/stacks/nutrition.yaml:16 |
 | personal | opennutrition-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | nutrition | personal/stacks/nutrition.yaml:137 |

@@ -709,6 +709,19 @@ nothing.
 survive the end of every session. An admin data view on shows one partner
 the other's body weight.
 
+### openGym's server under `init` (2026-12-08)
+
+openGym's server runs with `init: true`.
+
+**Why.** Node as the first process ignores `SIGTERM`, and the server sets
+no handler for it, so every stop waited out Podman's ten seconds for
+`SIGKILL`: 10.4 seconds, against 0.4 with an init, in the run of
+2026-12-08 (docs/records.md). Each of its files is written whole or not at
+all (`api/durable.js`), so a prompt stop loses nothing.
+
+**What a naive change would break.** Without it each stop, restart and
+upgrade of the stack waits ten seconds more for nothing.
+
 ### Ten apps considered and left out (2026-10-09)
 
 Mealie, Vaultwarden, Paperless-ngx, Radicale, Spliit, Immich, a notes app,

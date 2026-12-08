@@ -19,6 +19,12 @@ services:
     # to an account of their own (api/coach/adapters/spawn.js at 1.4.6), and
     # the Coach is off.
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    # Node as the first process ignores SIGTERM, and the server sets no
+    # handler for it, so every stop waited out Podman's ten seconds for
+    # SIGKILL (10.4 s, against 0.4 s with an init, on 2026-12-08). Its files
+    # are written whole or not at all (api/durable.js at 1.4.6), so a prompt
+    # stop loses nothing.
+    init: true
     read_only: true
     # Where its admin socket lives, in a directory of its own under the
     # temporary one, which recover.js asks for a recovery code
