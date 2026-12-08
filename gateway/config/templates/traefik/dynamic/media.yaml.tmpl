@@ -166,6 +166,29 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # Aurral's Subsonic API, a router of its own only to write no access log.
+    # A Subsonic player signs every call with its password in the query, as
+    # p= in the clear or enc: and its hex, or as t=, its MD5 with the salt in
+    # s=, so the log, its archive and Vector's copies would hold it once per
+    # song and cover. A wrong password answers 200 with the error in the body
+    # (backend/routes/subsonic.ts at v3.3.0), so CrowdSec cannot tell a guess
+    # from a song in these lines anyway. Any case, as a player may write it.
+    aurral-subsonic:
+      rule: 'Host(`music.${DOMAIN}`) && PathRegexp(`(?i)^/rest(/|$)`)'
+      entryPoints:
+        - websecure
+      service: aurral
+      middlewares:
+        - chain-internal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
     # Refused to everyone: Aurral's onboarding, which makes an administrator
     # for whoever finishes it first while Aurral has none
     # (backend/routes/onboarding.ts at v3.3.0). media/scripts/aurral.sh

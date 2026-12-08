@@ -902,16 +902,29 @@ requests at `music.${DOMAIN}`.
 - `AURRAL_SSO_CLIENT_SECRET` in the media `.env` that differed from
   `AURRAL_OIDC_CLIENT_SECRET` failed.
 
+- After review, `aurral-subsonic` with its access log on failed once by name,
+  `PathPrefix(`/rest/`)` in its place failed `/REST/getCoverArt.view` and
+  `/rest` reaching `aurral`, and `(?i)^/rest` without `(/|$)` failed
+  `/restore` reaching `aurral-subsonic`.
+
 Not run: the blueprint's client applied to an Authentik, a sign-in through it
 and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
 Aurral itself ran on its pin (the media VM's docs/records.md).
 
-### The outpost's `rd` in the off-box log (2026-11-30)
+### What the off-box log blanks (2026-12-08)
 
-Read at Authentik 2026.8.7: the outpost sends a visitor with no session to
-`start?rd=` with the whole URL asked for, and carries it again in the OAuth
-state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
-`state` came out `REDACTED`, while `ard=` and `q=` came out whole.
+Read at Aurral v3.3.0: a Subsonic client signs each call to `/rest/` with `p=`
+or with `t=` and `s=` in the query string, which Traefik's access log keeps and
+`remote_redacted` shipped whole. `p` and `t` are now blanked on lines holding
+`/rest/`.
+
+- `../tests/validate.sh gateway` ran the program in Vector 0.63.0 over fifteen
+  sample lines, and passed. `p`, `t`, `apiKey`, `api_key`, `itoken`, `code`,
+  `state`, `token`, `id_token_hint`, `rd` and a Ghostfolio `/auth/` JWT came
+  out `REDACTED`. `p=2`, `t=week` and `p=3` off `/rest/`, `q=tokenomics`,
+  `ard=1` and `/api/v1/auth/anonymous` came out whole.
+- With `t` dropped from the `/rest/` rule it failed, naming the `t=` line. With
+  a brace missing from the program it failed, saying Vector refused it.
 
 ## The services
 

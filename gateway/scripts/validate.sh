@@ -2426,6 +2426,91 @@ else
   note "python3 absent: what the socket proxy serves under /containers was not checked"
 fi
 
+# The off-box sink is the one copy of the access log that leaves the house,
+# and remote_redacted is all that blanks the credentials in it. Where Vector's
+# image is at hand, the remap is run on a line for each credential it must
+# blank and on look-alikes it must leave, so a regex that compiles but misses
+# fails here rather than in a provider's search box. Not pulled is said.
+if command -v python3 >/dev/null; then
+  redact_dir="${RENDERED}/.redact"
+  mkdir -p "${redact_dir}"
+  vector_image="$(compose_json | python3 -c 'import json, sys
+try:
+    print((json.load(sys.stdin)["services"]["vector"] or {}).get("image") or "")
+except Exception:
+    print("")' 2>/dev/null)"
+  if ! python3 - "${ROOT}/config/templates/vector/remote.yaml.tmpl" "${redact_dir}" <<'REDACTPY'
+import json, sys, yaml
+template, out = sys.argv[1], sys.argv[2]
+source = yaml.safe_load(open(template))["transforms"]["remote_redacted"]["source"]
+open(out + "/prog.vrl", "w").write(source)
+J = "/auth/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
+CASES = [
+    ("/rest/stream.view?u=anna\\u0026p=enc:736563726574\\u0026v=1.16.1\\u0026c=Symfonium",
+     "/rest/stream.view?u=anna\\u0026p=REDACTED\\u0026v=1.16.1\\u0026c=Symfonium"),
+    ("/rest/getCoverArt.view?id=al-1\\u0026u=anna\\u0026p=hunter2",
+     "/rest/getCoverArt.view?id=al-1\\u0026u=anna\\u0026p=REDACTED"),
+    ("/rest/ping.view?u=anna\\u0026t=26719a1196d2a940705a59634eb18eab\\u0026s=c19b2d\\u0026f=json",
+     "/rest/ping.view?u=anna\\u0026t=REDACTED\\u0026s=c19b2d\\u0026f=json"),
+    ("/rest/ping.view?apiKey=abc123\\u0026v=1.16.1", "/rest/ping.view?apiKey=REDACTED\\u0026v=1.16.1"),
+    ("/socket?api_key=deadbeef\\u0026deviceId=1", "/socket?api_key=REDACTED\\u0026deviceId=1"),
+    ("/if/flow/enrol/?itoken=0f1e2d", "/if/flow/enrol/?itoken=REDACTED"),
+    ("/callback?code=abc\\u0026state=xyz", "/callback?code=REDACTED\\u0026state=REDACTED"),
+    ("/openid-cb?token=s3ss10n", "/openid-cb?token=REDACTED"),
+    ("/logout?id_token_hint=eyJx.eyJy.z", "/logout?id_token_hint=REDACTED"),
+    ("/outpost.goauthentik.io/start?rd=https://search.example.org/search?q=private",
+     "/outpost.goauthentik.io/start?rd=REDACTED"),
+    ("/en-GB" + J, "/en-GB/auth/REDACTED"),
+    ("/search?q=hello\\u0026p=2\\u0026t=week", "/search?q=hello\\u0026p=2\\u0026t=week"),
+    ("/web/index.html?p=3\\u0026theme=dark", "/web/index.html?p=3\\u0026theme=dark"),
+    ("/search?q=tokenomics\\u0026ard=1", "/search?q=tokenomics\\u0026ard=1"),
+    ("/api/v1/auth/anonymous", "/api/v1/auth/anonymous"),
+]
+line = '{"RequestHost":"music.example.org","RequestPath":"%s","DownstreamStatus":200}'
+with open(out + "/in.ndjson", "w") as f:
+    for given, _ in CASES:
+        f.write(json.dumps({"message": line % given}) + "\n")
+with open(out + "/want.json", "w") as f:
+    json.dump([line % want for _, want in CASES], f)
+REDACTPY
+  then
+    bad "could not read remote_redacted out of vector/remote.yaml.tmpl, so what the off-box sink blanks is unverified"
+  elif [[ -z "${vector_image}" ]]; then
+    note "Vector's image is not in the stacks' model, so remote_redacted was not run on sample lines"
+  elif ! timeout 20 podman image exists "${vector_image}" </dev/null >/dev/null 2>&1; then
+    note "remote_redacted was not run on sample lines: ${vector_image} is not pulled into this user's storage, or Podman is not here"
+  elif redacted="$(timeout 120 podman run --rm --pull never --network none -v "${redact_dir}:/t:ro,Z" \
+                     --entrypoint /usr/local/bin/vector "${vector_image}" \
+                     vrl --input /t/in.ndjson --program /t/prog.vrl --print-object </dev/null 2>/dev/null)"; then
+    redactcheck="$(python3 -c '
+import json, sys
+want = json.load(open(sys.argv[1]))
+got = []
+for raw in sys.stdin:
+    raw = raw.strip()
+    if raw.startswith("{"):
+        got.append(str(json.loads(raw).get("message")))
+if len(got) != len(want):
+    print("the remap returned %d events for %d lines" % (len(got), len(want)))
+for g, w in zip(got, want):
+    if g != w:
+        print("gave %s" % g)
+        print("  not %s" % w)
+' "${redact_dir}/want.json" <<<"${redacted}")"
+    if [[ -z "${redactcheck}" ]]; then
+      pass "remote_redacted blanks each credential the access log can carry on sample lines in ${vector_image}, and leaves their look-alikes"
+    else
+      bad "remote_redacted ships a credential off the box, or blanks what it should leave, in ${vector_image}:"
+      printf '%s\n' "${redactcheck}" | sed 's/^/      /'
+    fi
+  else
+    bad "${vector_image} refused remote_redacted's program, so the off-box sink would not start:"
+    printf '      run vector vrl on it to see why\n'
+  fi
+else
+  note "python3 absent: what the off-box sink blanks was not run on sample lines"
+fi
+
 # wg-easy 15 is configured once, from INIT_*, and several ways of getting that
 # wrong fail silently or worse, each of these was observed against 15.4.0: an
 # incomplete group 1 leaves the setup wizard open, and an anonymous request to
@@ -6612,6 +6697,8 @@ for method, path, refused in (
 # Aurral serves, and each request below must still be taken on
 # music.${DOMAIN} by a router on noop@internal, in any case and with a
 # trailing slash, and Aurral's own pages, API, sign-in and Subsonic API by none.
+# The Subsonic API, in any case, is taken by aurral-subsonic, which writes no
+# access log: each call carries its player's password or a hash of it.
 aurral_host = "music.%s" % domain
 for method, path, refused in (
         ("POST", "/api/onboarding/complete", True), ("POST", "/API/Onboarding/Complete/", True),
@@ -6619,20 +6706,33 @@ for method, path, refused in (
         ("DELETE", "/api/onboarding/hub-link", True), ("GET", "/api/onboarding", True),
         ("GET", "/", False), ("GET", "/onboarding", False), ("GET", "/api/health/bootstrap", False),
         ("POST", "/api/auth/login", False), ("GET", "/api/auth/oidc/login", False), ("GET", "/sso/callback", False),
-        ("GET", "/rest/ping.view", False), ("GET", "/api/onboardingx", False)):
+        ("GET", "/rest/ping.view", False), ("GET", "/REST/getCoverArt.view", False), ("POST", "/rest/stream", False),
+        ("GET", "/rest", False), ("GET", "/api/onboardingx", False), ("GET", "/restore", False)):
     if not os.environ.get("VM_MEDIA_HOST") or aurral_host in waiting:
         break
     what = "%s %s on %s" % (method, path, aurral_host)
     winner, why = taken({"host": aurral_host, "path": path, "method": method, "headers": {}})
+    subsonic = re.match(r"(?i)/rest(/|$)", path) is not None
     if winner is None:
         problems.append("whether %s is %s cannot be read from Traefik's routers: %s"
                         % (what, "refused" if refused else "Aurral's", why))
+    elif subsonic != (winner[0] == "aurral-subsonic"):
+        problems.append("%s reaches router %s: %s" % (what, winner[0], (
+            "only aurral-subsonic, which writes no access log, may take Aurral's Subsonic API, whose every call "
+            "carries its player's password or a hash of it" if subsonic else
+            "aurral-subsonic takes only Aurral's Subsonic API under /rest")))
     elif refused and winner[1] != "noop@internal":
         problems.append("%s reaches router %s, not a refusal on noop@internal: Aurral's onboarding makes an "
                         "administrator of whoever completes it while Aurral has none" % (what, winner[0]))
     elif not refused and winner[1] == "noop@internal":
         problems.append("%s is refused by router %s: Aurral's own pages, sign-in and Subsonic API are refused "
                         "with it" % (what, winner[0]))
+if os.environ.get("VM_MEDIA_HOST") and aurral_host not in waiting and next(
+        ((r.get("observability") or {}).get("accesslogs") for k, r in http["routers"].items()
+         if k.rsplit("@", 1)[0] == "aurral-subsonic"), None) is not False:
+    problems.append("router aurral-subsonic writes an access log, or is missing, and the password or hash each "
+                    "Subsonic call carries reaches the log, its archive and Vector's copies: observability.accessLogs "
+                    "false")
 
 # Authentik's API for what runs code inside it, or names a script for its
 # pages, as its security hardening guide lists it: a write to any of it must

@@ -31,12 +31,17 @@ logged too (`addInternals`): the 418s of `homarr-refused` and
 Some traffic writes no line at all, by `observability.accessLogs: false`. One is
 the `ping` entry point, which Traefik's own health check, Homepage's status and
 Uptime Kuma's monitor ask. The others are the routers `searxng`, `actual`,
-`ghostfolio` and `inbox-zero`. A search is in its URL, each sign-in to Actual or
-Ghostfolio ends at a URL that carries a session and Inbox Zero's paths name the
-couple's correspondents (docs/decisions.md, Actual's, Ghostfolio's and Inbox
-Zero's routers write no access log). CrowdSec loses little by that: every caller
-those routes admit is inside `lan-only`, which CrowdSec's whitelist holds, and a
-DMZ host refused there is still logged on every other route it tries.
+`ghostfolio`, `inbox-zero`, `nametag`, `opennutrition` and `aurral-subsonic`. A
+search is in its URL, each sign-in to Actual or Ghostfolio ends at a URL that
+carries a session, Inbox Zero's paths name the couple's correspondents,
+Nametag's searches the people they know and openNutrition's paths what they eat
+(docs/decisions.md, Actual's, Ghostfolio's and Inbox Zero's routers write no
+access log). Every call to Aurral's Subsonic API carries its player's password
+or a hash of it (docs/decisions.md, Aurral is at `music.${DOMAIN}` on
+`chain-internal`, with its onboarding refused). CrowdSec loses little by that:
+every caller those routes admit is inside `lan-only`, which CrowdSec's whitelist
+holds, and a DMZ host refused there is still logged on every other route it
+tries.
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated`,
