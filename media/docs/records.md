@@ -857,6 +857,14 @@ names.
   derived. Before the fix it left the secret alone, which `make validate`
   refuses without its ID.
 
+- Its trusted proxy. Aurral's own `clientAddress` middleware, run in its
+  image over requests from the Pi and from a neighbour's address, each with a
+  forged `X-Forwarded-For`, took the forged client from both with
+  `TRUST_PROXY` unset. With it set to the Pi's address, it took the client
+  from the Pi's requests, IPv4-mapped as Node gives them, and the peer itself
+  from the neighbour's, and trusted only the Pi's `X-Forwarded-Proto`. `make
+  validate` failed `TRUST_PROXY` dropped and `AUTH_PROXY_HEADER` added.
+
 Not run: a sign-in through Authentik's client `aurral`, an album fetched
 through any client into Aurral's library, a Soulseek login and Aurral's
 discovery against the internet's music data (docs/gaps.md, item 56).

@@ -106,6 +106,12 @@ services:
       # (backend/middleware/security.ts at v3.3.0): no page elsewhere is
       # handed a household member's session.
       AURRAL_APP_ORIGIN: https://music.${DOMAIN}
+      # Only the Pi may name the client in X-Forwarded-For. Unset, Aurral
+      # trusts every private address (backend/middleware/clientAddress.ts at
+      # v3.3.0), so a neighbouring container could forge the address its
+      # sign-in limit counts. No AUTH_PROXY_*: the gateway sends no user
+      # header Aurral could trust, and one set would sign in whoever forged it.
+      TRUST_PROXY: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
       # Empty, so Aurral never replaces the image's yt-dlp with a download
       # from GitHub (backend/services/ytdlpUpdate.ts at v3.3.0). The yt-dlp
       # source is off anyway (scripts/aurral.sh).

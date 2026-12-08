@@ -833,6 +833,14 @@ WANT = {
 for name, (value, why) in WANT.items():
     if svc and str(env.get(name)) != value:
         out.append(f"Aurral's {name} is {env.get(name)!r}, not {value!r}: {why}")
+if svc and not re.fullmatch(r"\$\{PI_LAN_IP(?::\?[^}]*)?\}", str(env.get("TRUST_PROXY"))):
+    now = repr(env["TRUST_PROXY"]) if "TRUST_PROXY" in env else "unset"
+    out.append(f"Aurral's TRUST_PROXY is {now}, not ${{PI_LAN_IP}}: unset it trusts every private address, so a"
+               " container beside it could forge the client its sign-in limit counts")
+proxy_auth = sorted(k for k in env if str(k).startswith("AUTH_PROXY_"))
+if proxy_auth:
+    out.append(f"Aurral sets {', '.join(proxy_auth)}: proxy sign-in would take a user from a header the gateway never"
+               " sends, so whoever forged it would be signed in")
 groups = {g.strip() for g in str(env.get("OIDC_ALLOWED_GROUPS") or "").split(",") if g.strip()}
 if svc and groups != {"jellyfin-users", "jellyfin-admins", "gateway-admins"}:
     out.append("Aurral's OIDC_ALLOWED_GROUPS is not jellyfin-users, jellyfin-admins and gateway-admins, the groups the"
@@ -867,7 +875,7 @@ if svc and set(svc.get("networks") or {}) != {"direct", "apps"}:
 print("\n".join(out))
 sys.exit(1 if out else 0)
 AURRAL
-)" && pass "Aurral's origin, folder browser, folders, plugin and administrators are the stack's" \
+)" && pass "Aurral's origin, trusted proxy, folder browser, folders, plugin and administrators are the stack's, and proxy sign-in is off" \
     || { bad "Aurral's service in stacks/library.yaml:"; printf '%s\n' "${aurral_svc_out}" | sed 's/^/      /'; }
 fi
 

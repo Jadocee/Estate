@@ -3739,7 +3739,9 @@ capability on a read-only root, `/tmp` a tmpfs, on `media_direct` at
 library, `media/aurral/`, Lidarr's root read-only and each download client's
 folder for it at the client's own path, and nothing else. Its folder browser
 opens `/data` alone, and its Lidarr plugin is the repository's, read-only.
-`validate.sh` holds each of these.
+`TRUST_PROXY` names the Pi, so only the Pi may name the client in
+`X-Forwarded-For`, and no `AUTH_PROXY_*` setting is given. `validate.sh`
+holds each of these.
 
 **Why.** It serves the household's music: discovery, requests and a player,
 beside Lidarr, which files what it is asked for. Jellyfin's route is the
@@ -3748,13 +3750,23 @@ its own apps and Subsonic players arrive with Aurral's credentials, which
 forward auth would refuse. `media_direct` gives it the internet its
 discovery reads and, from a fixed address, the Pi's 443 for Authentik. What
 Lidarr files, Aurral plays and never rewrites. `/config` holds every
-integration's key, so the folder browser stays out of it.
+integration's key, so the folder browser stays out of it. Unset,
+`TRUST_PROXY` trusts every private address
+(`backend/middleware/clientAddress.ts` at v3.3.0), and the address it
+settles on is the one Aurral's limits count, on sign-in and on every
+request, the Subsonic API's included, and its sessions record. Every request
+from the Pi, Traefik's and its containers' alike, arrives from `PI_LAN_IP`,
+as for Dispatcharr. Proxy sign-in takes the user from a header, and the
+gateway sends none Aurral could trust.
 
 **What a naive change would break.** Forward auth on its route: Aurral's
 apps and Subsonic players stop. Lidarr's root writable: Aurral's tagging and
 cleanup reach Lidarr's files. The folder browser rooted at `/`: it lists
 `/config` to whoever may browse. The plugin writable: Aurral could rewrite
-the code it runs.
+the code it runs. `TRUST_PROXY` dropped: a container beside Aurral sends a
+new `X-Forwarded-For` with each guess at a password, and the limit never
+counts it. `AUTH_PROXY_HEADER` set: whoever sends that header is signed in
+as the name in it.
 
 ### Aurral's image has no cloudflared (2026-12-08)
 
