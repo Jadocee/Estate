@@ -281,15 +281,15 @@ Jellyfin's does, where every other route sends `DENY`.
 ## The personal VM
 
 The personal VM runs [personal/](../../personal): the couple's budget,
-investments, subscriptions, bookmarks, contacts and workouts. Its README and
-docs are the reference for what runs there and why. This is the gateway's half
-of the contract.
+investments, subscriptions, bookmarks, contacts, workouts and food diary. Its
+README and docs are the reference for what runs there and why. This is the
+gateway's half of the contract.
 
-Every route is on `chain-personal`, which admits the same range as
-`chain-household` in the same way, and every application on it is bound to the
-group `personal` alone (AGENTS.md §4 and invariant 14). Being in the household
-does not open the couple's finances. An invitation puts an account in
-`jellyfin-users`, or in other groups marked for invitations, and never in
+Every route but `opennutrition-integration` is on `chain-personal`, which admits
+the same range as `chain-household` in the same way, and every application on it
+is bound to the group `personal` alone (AGENTS.md §4 and invariant 14). Being in
+the household does not open the couple's finances. An invitation puts an account
+in `jellyfin-users`, or in other groups marked for invitations, and never in
 `personal`. That group is given by hand, and holds no administrator unless one
 is added by hand like the other partner.
 
@@ -305,6 +305,10 @@ app leaves open to a first visitor is reached only through it:
   administrator
 - Inbox Zero's sign-up, which Google's sign-in and its list of the couple's
   addresses alone hold
+
+openNutrition has no OpenID sign-in at all. Behind forward auth each partner
+signs in to an account of their own there, the first made its admin and the
+second by that admin's invite, which works once.
 
 Some routes are refused outright, with Traefik's own 418 ahead of the app's
 route:
@@ -322,6 +326,20 @@ route:
   inside its container. It also refuses Nametag's maintenance call, its billing,
   its native apps' sign-in and its password routes (docs/decisions.md, Nametag's
   scheduled, billing, app and password routes are refused).
+- `opennutrition-refused`: openNutrition's AI settings, which outrank the VM's
+  `AI_PROVIDER=none` once saved, and its sign-in by one-time code for another
+  device, which serves its phone apps alone (docs/decisions.md, openNutrition's
+  AI settings and device sign-in are refused).
+
+One route skips forward auth on purpose. `opennutrition-integration` serves
+openNutrition's pairing redeem and summary, by their exact paths and methods,
+on `chain-internal`, so the LAN and the tunnel alone. openGym's web app calls
+both from the partner's browser, across origins and with no cookie, so forward
+auth would answer each with a redirect no fetch follows. Each takes
+openNutrition's own credential alone, a one-time code or a token that reads the
+day's totals and nothing else, and answers openGym's origin alone
+(docs/decisions.md, openNutrition's routes for openGym's web app skip forward
+auth).
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile | Sign-in through Authentik |
 |---|---|---|---|---|---|
@@ -332,37 +350,40 @@ route:
 | `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | client `opengym`, returning to `/api/oidc/callback` |
 | `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | none: Inbox Zero signs in through Google, the consent that grants the mailbox, for the addresses the VM's `.env` lists |
 | `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc` |
+| `opennutrition` | `nutrition.${DOMAIN}` | `8686:3000` | `/api/v1/health` | `nutrition` | none: openNutrition's own accounts, behind forward auth |
 
 Wallos's `/health.php` is the image's own healthcheck. openGym's `/api/health`
 passes through its nginx to its server, which answers 503 while it cannot write
 its data. Inbox Zero's `/api/health` answers 200 while its server
 runs, and asks its database only for a header the VM's own check sends.
-Nametag's answers 200 only while its database does. Neither Inbox Zero's route
-nor Nametag's writes an access log. Inbox Zero's paths name the couple's
-correspondents, and Google's sign-in returns a code through them. Nametag's name
-the people the couple knows.
+Nametag's and openNutrition's answer 200 only while their databases do. None of
+Inbox Zero's, Nametag's and openNutrition's routes writes an access log. Inbox
+Zero's paths name the couple's correspondents, and Google's sign-in returns a
+code through them. Nametag's name the people the couple knows, and
+openNutrition's carry the days of the diary and what the couple eats.
 
 | Concern | The gateway | personal/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the seven above on `chain-personal`. `ghostfolio-refused`, `inbox-zero-refused` and `nametag-refused` are on `chain-internal`, Traefik's own 418 for the routes refused above. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}` and nowhere else, in short syntax |
+| Routes | `config/templates/traefik/dynamic/personal.yaml.tmpl`: the eight above on `chain-personal`, and `opennutrition-integration` on `chain-internal`. `ghostfolio-refused`, `inbox-zero-refused`, `nametag-refused` and `opennutrition-refused` are on `chain-internal`, Traefik's own 418 for the routes refused above. Each forward-auth application, named `<App> forward auth` and hidden from Authentik's library where a client stands for it, admits `personal` alone | publishes each on `${VM_PERSONAL_HOST}` and nowhere else, in short syntax |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
 | OpenID clients | `access.yaml` declares six, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Each secret is required | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
 | Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal`, and openGym's maps `opengym`, whose `opengym_groups` lists `personal` for its members | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account. openGym asks for `opengym` too, and makes a profile only for whom `opengym_groups` places in `personal` |
 | The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
-| Monitoring | each service at its published port, on the path its healthcheck asks. openGym is asked only while `gym` is in `PERSONAL_PROFILES` and Nametag while `circle` is, as both ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=gym,circle`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
+| Monitoring | each service at its published port, on the path its healthcheck asks. openGym is asked only while `gym` is in `PERSONAL_PROFILES`, Nametag while `circle` is and openNutrition while `nutrition` is, as all three ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=gym,circle,nutrition`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the Actual Budget tile under Servers: Actual runs under no profile, so its status is the VM's. Its link answers `personal` alone, so an administrator outside it is refused there by design. The Personal VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
 | Shared values | `DOMAIN`, `VM_PERSONAL_HOST`, `PI_LAN_IP` and `ADMIN_SUBNET`, with `PERSONAL_SSO_SEED` | the same values, the seed as `SSO_SEED`. A client secret set here by hand before the seeds is copied as `<APP>_SSO_CLIENT_SECRET` |
 
 Forward auth costs the couple what it costs everyone, and more of it here. Every
 app's API gets a sign-in page from anything but a browser, as do linkding's
-browser extension and phone apps and Nametag's phone apps. No carve-out is made
-(docs/decisions.md, No route is carved out of forward auth for a client that is
-not a browser). A forward-auth session lasts
-about an hour, so Actual or Ghostfolio left open across it stops syncing until
-the page is reloaded (docs/decisions.md, Forward-auth sessions keep Authentik's
-default of an hour).
+browser extension and phone apps and Nametag's and openNutrition's phone apps.
+No carve-out is made for any client that is not a browser (docs/decisions.md, No
+route is carved out of forward auth for a client that is not a browser).
+openNutrition's two routes for openGym's web app are a browser's. A forward-auth
+session lasts about an hour, so Actual or Ghostfolio left open across it stops
+syncing until the page is reloaded (docs/decisions.md, Forward-auth sessions
+keep Authentik's default of an hour).
 
 Actual's sign-in ends at `/openid-cb?token=<session token>`, and Ghostfolio's at
 `/<language>/auth/<session token>`. So neither router writes an access log, and

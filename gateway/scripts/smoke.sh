@@ -904,6 +904,31 @@ elif need curl; then
     "POST /api/auth/native/login" "POST /api/auth/register"
 fi
 
+# openNutrition's AI settings, which outrank AI_PROVIDER on the personal VM,
+# and its device sign-in, which serves the native apps alone: Traefik answers
+# each itself, 418 from opennutrition-refused on chain-internal. Its pairing
+# redeem and summary are openGym's web app's to call cross-origin, so their
+# preflight must reach openNutrition, never forward auth's redirect, which no
+# fetch follows (config/templates/traefik/dynamic/personal.yaml.tmpl).
+if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
+  skip "openNutrition's routes: VM_PERSONAL_HOST is empty, so no personal route is rendered"
+elif need curl; then
+  refused_probes "nutrition.${DOMAIN}" opennutrition-refused openNutrition "openNutrition's AI settings and device sign-in" \
+    "a signed-in admin could send the couple's meals to an outside provider" \
+    "GET /api/v1/admin/ai" "PUT /API/V1/Admin/AI" "POST /api/v1/admin/ai/test" "POST /api/v1/auth/device-code"
+  if [[ ",${PERSONAL_PROFILES:-}," == *,nutrition,* ]]; then
+    code="$(http 8 -k --resolve "nutrition.${DOMAIN}:443:${PI_LAN_IP}" -X OPTIONS -H "Origin: https://gym.${DOMAIN}" \
+      -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' \
+      "https://nutrition.${DOMAIN}/api/v1/integration/summary")"
+    case "${code}" in
+      204) pass "openGym's preflight to openNutrition's summary reaches openNutrition, past forward auth" ;;
+      302) bad "forward auth answered openGym's preflight to openNutrition's summary: opennutrition-integration is not loaded, so no partner's openGym can read their meals" ;;
+      502 | 503) note "openNutrition answered openGym's preflight ${code}: it is off or not yet healthy on the personal VM" ;;
+      *) bad "openGym's preflight to openNutrition's summary answered ${code}, not 204" ;;
+    esac
+  fi
+fi
+
 if [[ "$(pm inspect -f '{{.State.Running}}' gw-traefik 2>/dev/null)" == true ]]; then
   # Traefik creates acme.json empty at start and fills it on its first save, so
   # an empty file is ACME that has not yet reached Let's Encrypt (observed with

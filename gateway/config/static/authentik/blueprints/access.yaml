@@ -3,7 +3,7 @@
 # route that carries forward auth, the embedded outpost that answers for them,
 # and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
 # VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign in
-# through.
+# through. openNutrition there has forward auth alone.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -1000,6 +1000,24 @@ entries:
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
       attrs: {order: 0}
 
+    # openNutrition has accounts of its own and no OpenID sign-in (0.3.1):
+    # forward auth, bound to personal alone, stands in front of them. The
+    # two routes openGym's web app calls cross-origin are on chain-internal,
+    # never here (personal.yaml.tmpl).
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-nutrition
+      identifiers: {name: openNutrition}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://nutrition.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-nutrition
+      identifiers: {slug: nutrition}
+      attrs: {name: openNutrition, group: Personal, provider: !KeyOf provider-nutrition, meta_icon: fa://fa-carrot}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-nutrition, group: !KeyOf personal}
+      attrs: {order: 0}
+
   outpost:
     # authentik_host is where the outpost sends a browser to sign in. Empty,
     # the embedded one sends it to http://localhost. Both attributes are
@@ -1047,3 +1065,4 @@ entries:
           - !KeyOf provider-gym
           - !KeyOf provider-inbox
           - !KeyOf provider-circle
+          - !KeyOf provider-nutrition

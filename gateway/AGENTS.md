@@ -29,8 +29,8 @@ change that widens exposure *silently* is not.
   login.
 - Authentik declared, not clicked: every route's provider, the administrators'
   group, the couple's group, the OpenID clients of Jellyfin, Homarr, qui and the
-  personal VM's apps (Nametag's while its secret is set) and invitation-only
-  sign-up.
+  personal VM's apps but openNutrition, which has none (Nametag's while its
+  secret is set), and invitation-only sign-up.
 - Nothing public but WireGuard: every router refuses the internet by itself, and
   the private zone publishes no records.
 - CrowdSec IPS + AppSec, the hub's virtual patches with no CRS, as a ban source
@@ -321,18 +321,21 @@ directories.
     whose application admits anything but the group `personal` alone, an unbound
     one included. It fails any router that forwards to `${VM_PERSONAL_HOST}` on
     a chain other than `chain-personal` or `chain-admin`, which invariant 12
-    already holds to `gateway-admins`. For every OpenID client that returns to a
-    `chain-personal` route or to the personal VM, or admits `personal` at all,
-    it also fails an application bound to anything but `personal` alone, a grant
-    other than `authorization_code`, a redirect URI matched by anything but
-    `strict`, or one that no `chain-personal` router takes. `personal` itself is
-    declared in `access.yaml`, is never the invitation's group and sits under no
-    group. No group sits under it either: a binding admits the members of the
-    bound group's descendants too, so either way round some group would pass the
-    other's bindings. A parent can be set in the UI, so `make smoke` names a
-    parent `personal` has there and `personal` among the ancestors of
-    `gateway-admins` or of any group a household binding or the invitation
-    names.
+    already holds to `gateway-admins`, but `opennutrition-integration` on
+    `chain-internal`, which it holds to openNutrition's pairing redeem and
+    summary, the two calls openGym's web app makes across origins with no
+    cookie, each taking openNutrition's own credential. For every OpenID client
+    that returns to a `chain-personal` route or to the personal VM, or admits
+    `personal` at all, it also fails an application bound to anything but
+    `personal` alone, a grant other than `authorization_code`, a redirect URI
+    matched by anything but `strict`, or one that no `chain-personal` router
+    takes. `personal` itself is declared in `access.yaml`, is never the
+    invitation's group and sits under no group. No group sits under it either: a
+    binding admits the members of the bound group's descendants too, so either
+    way round some group would pass the other's bindings. A parent can be set in
+    the UI, so `make smoke` names a parent `personal` has there and `personal`
+    among the ancestors of `gateway-admins` or of any group a household binding
+    or the invitation names.
 15. **Every VM is in every list of VMs.** `validate.sh`'s `vms` array
     (`VM_MEDIA_HOST`, `VM_APPS_HOST`, `VM_PERSONAL_HOST`) feeds every check that
     judges a VM (the address checks, the firewall walks, the recovery refusal,
@@ -406,13 +409,13 @@ flowchart LR
   R -->|"authentik,<br/>authentik-outpost"| CIDT
   R -->|"authentik-admin"| CIDA
   R -->|"jellyfin"| CINS
-  R -->|"dmz-web, seerr, security-txt,<br/>authentik-files, authentik-refused,<br/>homarr-refused, ghostfolio-refused,<br/>inbox-zero-refused, nametag-refused"| CINT
+  R -->|"dmz-web, seerr, security-txt,<br/>authentik-files, authentik-refused,<br/>homarr-refused, ghostfolio-refused,<br/>inbox-zero-refused, nametag-refused,<br/>opennutrition-refused,<br/>opennutrition-integration"| CINT
   R -->|"dashboard, adguard, adguard-theme,<br/>adguard-install-refused, wireguard,<br/>recovery-refused"| CREC
   R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS
-  R -->|"actual, ghostfolio, wallos, linkding,<br/>nametag, opengym, inbox-zero"| CPER
+  R -->|"actual, ghostfolio, wallos, linkding,<br/>nametag, opengym, inbox-zero,<br/>opennutrition"| CPER
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB

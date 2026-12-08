@@ -65,7 +65,7 @@ only root (or the stack's account on a rootless VM) can inspect the containers.
 
 | Kind | Examples | Rotating it |
 |---|---|---|
-| A database password | `JELLYSTAT_DB_PASSWORD`, `DISPATCHARR_DB_PASSWORD`, `GHOSTFOLIO_DB_PASSWORD`, `INBOX_ZERO_DB_PASSWORD`, `NAMETAG_DB_PASSWORD` | [Procedure B](#b-a-database-password), then the VM's `make reload` |
+| A database password | `JELLYSTAT_DB_PASSWORD`, `DISPATCHARR_DB_PASSWORD`, `GHOSTFOLIO_DB_PASSWORD`, `INBOX_ZERO_DB_PASSWORD`, `NAMETAG_DB_PASSWORD`, `OPENNUTRITION_DB_PASSWORD` | [Procedure B](#b-a-database-password), then the VM's `make reload` |
 | A signing key or salt | `JELLYSTAT_JWT_SECRET`, `CONVERTX_JWT_SECRET`, `SEARXNG_SECRET`, `GHOSTFOLIO_JWT_SECRET`, `INBOX_ZERO_AUTH_SECRET`, `NAMETAG_AUTH_SECRET` | `.env`, `make reload`: sessions signed with the old one end |
 | A secret two containers share | `INBOX_ZERO_INTERNAL_API_KEY`, `INBOX_ZERO_CRON_SECRET`, `INBOX_ZERO_PUBSUB_TOKEN`, `INBOX_ZERO_KV_TOKEN`, `INBOX_ZERO_CACHE_PASSWORD` | Empty it in `.env` and `make reload`, which generates another and restarts each container that holds it |
 | A secret one container presents to itself | `NAMETAG_CRON_SECRET`, which the VM's timer sends to Nametag from inside its container | Empty it in `.env` and `make reload`, which generates another and restarts Nametag |
@@ -128,6 +128,8 @@ sudo ./scripts/secret-files.sh
 ```
 
 On a VM, use the stack's own role, container and clients: Jellystat's,
-Dispatcharr's, Ghostfolio's, Inbox Zero's or Nametag's Postgres. Then run
-`make reload`. When typing the SQL by hand, double any single quote in the
-password.
+Dispatcharr's, Ghostfolio's, Inbox Zero's, Nametag's or openNutrition's
+Postgres. Then run `make reload`. Ghostfolio's, Nametag's and openNutrition's
+passwords travel in a URL unescaped, so `make validate` takes only 32 or more
+lowercase hex characters for them, as `openssl rand -hex 16` makes. When
+typing the SQL by hand, double any single quote in the password.

@@ -12,7 +12,7 @@ so it is never stale.
 | gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/dns.yaml:109 |
 | gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | gateway/stacks/dns.yaml:37 |
 | gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.2` | `sha256:825786a2ff8f` | standby-sync | gateway/stacks/dns.yaml:159 |
-| gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:0115267ab5a5` | always | gateway/stacks/identity.yaml:6 |
+| gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:4239b4eefbca` | always | gateway/stacks/identity.yaml:6 |
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:50 |
 | gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:147 |
 | gateway | cloudflare-ddns | `docker.io/favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:115 |
@@ -41,7 +41,7 @@ so it is never stale.
 | media | janitorr | `ghcr.io/schaka/janitorr` | `v1.8.0` | `sha256:96d4d3631509` | janitorr | media/stacks/automation.yaml:364 |
 | media | jellyfin | `ghcr.io/linuxserver/jellyfin` | `version-12.4ubu2604` | `sha256:9f26191bf812` | always | media/stacks/library.yaml:10 |
 | media | jellystat | `ghcr.io/cyfershepard/jellystat` | `1.1.12` | `sha256:e61c759ec706` | stats | media/stacks/stats.yaml:10 |
-| media | jellystat-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:cac45fb483ca` | stats | media/stacks/stats.yaml:68 |
+| media | jellystat-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | stats | media/stacks/stats.yaml:68 |
 | media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:3f8b3852b29b` | music | media/stacks/vpn.yaml:352 |
 | media | profilarr | `docker.io/santiagosayshey/profilarr` | `v1.1.5` | `sha256:8033e9c6d699` | profilarr | media/stacks/automation.yaml:204 |
 | media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:5411875d6011` | always | media/stacks/vpn.yaml:261 |
@@ -60,15 +60,18 @@ so it is never stale.
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.12.0` | `sha256:8d54b6672b0f` | always | personal/stacks/budget.yaml:10 |
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.103.0` | `sha256:1c4609aa9f44` | always | personal/stacks/wealth.yaml:10 |
 | personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.1-alpine` | `sha256:89a978dab433` | always | personal/stacks/wealth.yaml:156 |
-| personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:cac45fb483ca` | always | personal/stacks/wealth.yaml:120 |
+| personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | always | personal/stacks/wealth.yaml:120 |
 | personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.1-alpine` | `sha256:89a978dab433` | inbox | personal/stacks/inbox.yaml:178 |
-| personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:cac45fb483ca` | inbox | personal/stacks/inbox.yaml:144 |
+| personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | inbox | personal/stacks/inbox.yaml:144 |
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |
 | personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.69.0` | `sha256:d54f529e0416` | circle | personal/stacks/circle.yaml:14 |
-| personal | nametag-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:cac45fb483ca` | circle | personal/stacks/circle.yaml:117 |
-| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:115 |
+| personal | nametag-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | circle | personal/stacks/circle.yaml:117 |
+| personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:121 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:15 |
-| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.20.1` | `sha256:8c90c1ab6e10` | job | renovate/compose.yaml:16 |
+| personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.1` | `sha256:52a60ab74e08` | nutrition | personal/stacks/nutrition.yaml:16 |
+| personal | opennutrition-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | nutrition | personal/stacks/nutrition.yaml:137 |
+| personal | opennutrition-seed | `ghcr.io/duartesantos8/opennutrition-tools` | `0.3.1` | `sha256:94e160fde77f` | jobs | personal/stacks/nutrition.yaml:110 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.20.6` | `sha256:c60d43d666c2` | job | renovate/compose.yaml:16 |
 | renovate | trivy | `docker.io/aquasec/trivy` | `0.77.0` | `sha256:6c905f47039c` | scan | renovate/compose.yaml:66 |
 
 ## Images built here
@@ -162,6 +165,6 @@ from its Go module's source at that version, in `/usr/local/bin`.
 | standby | 2 | 0 |
 | media | 23 | 5 |
 | apps | 3 | 4 |
-| personal | 11 | 6 |
+| personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 61 | 16 |
+| all | 64 | 16 |

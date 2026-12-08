@@ -212,7 +212,7 @@ circular dependency:
 | Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
 | The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household`, IT-Tools on `chain-household-sameorigin`, the same chain framed by its own origin | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
-| The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, openGym, Inbox Zero, Nametag | `chain-personal` | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants. The six that sign in through Authentik themselves have clients bound the same way |
+| The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, openGym, Inbox Zero, Nametag, openNutrition | `chain-personal`, and openNutrition's pairing redeem and summary on `chain-internal`, for openGym's web app | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants. The six that sign in through Authentik themselves have clients bound the same way, and openNutrition keeps accounts of its own behind forward auth. Its two routes for openGym's web app take openNutrition's own code or token alone, from the LAN and peers |
 
 `chain-admin` is forward auth **and** a narrower source range: it uses
 `admin-only` (`${ADMIN_SUBNET}` plus `WG_ADMIN_SUBNET`, the administrators' own

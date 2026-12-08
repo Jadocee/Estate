@@ -7,7 +7,7 @@ STACK := ../tools/stack.sh .
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
         ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
-        failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag
+        failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag nutrition
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -125,7 +125,10 @@ renovate-key: ## Make the key the dashboard reads the Renovate VM with, where .e
 	@./scripts/renovate-key.sh $(if $(filter 1,$(SHOW)),--show,$(if $(filter 1,$(RENEW)),--renew))
 
 nametag: ## Nametag's client and monitor: add circle to PERSONAL_PROFILES and reload, which derives its secret (OFF=1 takes circle out)
-	@./scripts/nametag.sh $(if $(filter 1,$(OFF)),--off)
+	@./scripts/personal-profile.sh circle $(if $(filter 1,$(OFF)),--off)
+
+nutrition: ## openNutrition's monitor: add nutrition to PERSONAL_PROFILES and reload (OFF=1 takes it out)
+	@./scripts/personal-profile.sh nutrition $(if $(filter 1,$(OFF)),--off)
 
 check-tags: ## Report which pinned images have moved on upstream
 	@./scripts/check-tags.sh

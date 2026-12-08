@@ -15,8 +15,8 @@ The personal stack for one Proxmox VM on the LAN, behind the Raspberry Pi
 that runs gateway/. The Pi terminates TLS, authenticates and routes. This VM
 runs the couple's own apps: Actual Budget, Ghostfolio with its Postgres and
 Valkey, Wallos, linkding and the household ledger's job, which keeps the two
-partners' private budgets agreeing on who owes whom. openGym, Inbox Zero and
-Nametag are installs of their own, each behind a profile.
+partners' private budgets agreeing on who owes whom. openGym, Inbox Zero,
+Nametag and openNutrition are installs of their own, each behind a profile.
 
 The gateway's design assumes two things about the VM that only the VM can
 enforce: that it answers the Pi and nothing else, and that what runs on it,
@@ -59,12 +59,16 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 
  personal_folio (internal): ghostfolio, ghostfolio-db, ghostfolio-cache.
  personal_apps (internal): actual, and the household job while it runs.
- personal_gym (internal): opengym, opengym-api.
+ personal_gym (internal): opengym, and opengym-api at 172.29.6.10.
  personal_inbox (internal): inbox-zero, inbox-zero-db, inbox-zero-cache,
    inbox-zero-kv, inbox-zero-relay. inbox-zero and its relay are on
    personal_direct too, from dynamic addresses: Gmail, Google's sign-in,
    the model and Pub/Sub, pulled.
  personal_circle (internal): nametag, and nametag-db at 172.29.8.10.
+ personal_nutrition (internal): opennutrition, the seed while it runs, and
+   opennutrition-db at 172.29.9.10. opennutrition is on personal_direct
+   too, from a dynamic address, for Open Food Facts and NIH, and on
+   personal_gym at 172.29.6.11, which opens opengym-api's 3000 alone.
  the account's own sockets: an ad hoc podman run, and the household job's
    build, through pasta, held by table inet personal's output chain to
    DNS_SERVERS, the Pi's 443 and the internet, and no other address at home.
@@ -76,15 +80,17 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 | `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from the fixed addresses of Actual, Nametag and openGym's server, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Nametag's: it exists so a container can publish a port, openGym's nginx's among them |
 | `personal_apps` | `pers-apps` | 172.29.3.0/24, .128/25 | yes | on | none: Actual and the household job |
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |
-| `personal_gym` | `pers-gym` | 172.29.6.0/24, .128/25 | yes | on | none: openGym's nginx and its server |
+| `personal_gym` | `pers-gym` | 172.29.6.0/24, .128/25 | yes | on | none: openGym's nginx and its server, and openNutrition's fixed address to the server's 3000 alone, which nothing there may open |
 | `personal_inbox` | `pers-inbox` | 172.29.7.0/24, .128/25 | yes | on | none: Inbox Zero, its Postgres, its Valkey, the bridge and the relay |
 | `personal_circle` | `pers-circle` | 172.29.8.0/24, .128/25 | yes | on | none: Nametag and its Postgres |
+| `personal_nutrition` | `pers-nutrition` | 172.29.9.0/24, .128/25 | yes | on | none: openNutrition, its seed and its Postgres |
 
-The seven rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
+The eight rows are `PERSONAL_NETWORKS` in `scripts/lib.sh`, the fixed
 addresses `PERSONAL_FIXED` there, and the ports each app publishes on
 `VM_PERSONAL_HOST`, host to container, are Actual's 5006:5006, Ghostfolio's
 3333:3333, Wallos's 8282:80, linkding's 9090:9090, openGym's 8383:8080,
-Inbox Zero's 8484:3000 and Nametag's 8585:3000.
+Inbox Zero's 8484:3000, Nametag's 8585:3000 and openNutrition's
+8686:3000.
 
 ---
 
@@ -149,8 +155,9 @@ Inbox Zero's 8484:3000 and Nametag's 8585:3000.
    alone and no password in its account database, Ghostfolio's token sign-in
    off and its sign-up on for its sign-in through Authentik, Wallos with no
    password field and its one account keyed to the claim, no linkding
-   account with a usable password and openGym offering Authentik alone, its
-   server reaching the Pi's 443 and not the internet.
+   account with a usable password, openGym offering Authentik alone, its
+   server reaching the Pi's 443 and not the internet, and openNutrition
+   making an account by invite alone and answering openGym's origin alone.
 8. **Every database is dumped, never tarred.** `PERSONAL_DATABASES` in
    `scripts/lib.sh` names each server, and `EXCLUDES` in `scripts/backup.sh`
    leaves its data directory out of the archive. `validate.sh` ties the list
@@ -274,35 +281,46 @@ The contract, all of it:
 - `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN` mean the same
   thing in both `.env` files, and the gateway's `PERSONAL_PROFILES` is this
   `.env`'s `COMPOSE_PROFILES`, so its Uptime Kuma watches openGym only while
-  `gym` is on, Inbox Zero while `inbox` is and Nametag while `circle` is.
+  `gym` is on, Inbox Zero while `inbox` is, Nametag while `circle` is and
+  openNutrition while `nutrition` is.
   The router reserves `VM_PERSONAL_HOST`, 192.168.0.23 in the examples,
   outside its DHCP pool (the gateway's docs/05-router.md).
-- Each port the gateway routes to (5006, 3333, 8282, 9090, 8383, 8484 and
-  8585) is published here on `VM_PERSONAL_HOST`, in short syntax. Its
+- Each port the gateway routes to (5006, 3333, 8282, 9090, 8383, 8484, 8585
+  and 8686) is published here on `VM_PERSONAL_HOST`, in short syntax. Its
   `personal.yaml.tmpl` has one router per service here, named for it:
   `actual` at `budget.${DOMAIN}`, `ghostfolio` at `wealth.${DOMAIN}`,
   `wallos` at `subs.${DOMAIN}`, `linkding` at `links.${DOMAIN}`, `opengym`
-  at `gym.${DOMAIN}`, `inbox-zero` at `inbox.${DOMAIN}` and `nametag` at
-  `circle.${DOMAIN}`. Each router's health check, and its Uptime Kuma
-  monitor keyed by the same name, asks the path the service's healthcheck
-  here asks, read from `http://127.0.0.1:<container port><path>`: `/health`,
-  `/api/v1/health`, `/health.php`, `/health`, `/api/health`, `/api/health`
-  and `/api/health`. Inbox Zero's webhooks and scheduled routes are refused
+  at `gym.${DOMAIN}`, `inbox-zero` at `inbox.${DOMAIN}`, `nametag` at
+  `circle.${DOMAIN}` and `opennutrition` at `nutrition.${DOMAIN}`, with
+  `opennutrition-integration` beside it. Each router's health check, and its
+  Uptime Kuma monitor keyed by the same name, asks the path the service's
+  healthcheck here asks, read from
+  `http://127.0.0.1:<container port><path>`: `/health`, `/api/v1/health`,
+  `/health.php`, `/health`, `/api/health`, `/api/health`, `/api/health` and
+  `/api/v1/health`. Inbox Zero's webhooks and scheduled routes are refused
   there, 418, as only its relay here calls them, and so are Nametag's
   scheduled calls, which `scripts/circle.sh` makes on the VM, its billing
   and its own password sign-up and reset. Ghostfolio's sign-in by security
   token, its anonymous sign-up and the routes that issue a token are refused
   there too, so its sign-in through Authentik is the one way to an account.
-- Every route is on `chain-personal`, chain-household's composition
-  (security-headers, lan-only, compress, authentik), and every application
-  on it admits the group `personal` alone. Membership is given by hand in
-  Authentik, never by an invitation, which lands in `jellyfin-users` or
-  another group marked for invitations, and refuses `personal`.
-  `personal` has no parent and no child. Administrators are not in it unless
-  added like a partner. The gateway's `validate.sh` holds all of that (its
-  invariant 14). A partner who administers the gateway is added by an
-  everyday account, their `gateway-admins` account staying out
-  (docs/02-install.md, section 2), which nothing checks.
+  openNutrition's AI settings and its sign-in for another device are refused
+  there as well, as `AI_PROVIDER=none` here holds only until one save of the
+  first.
+- Every route but `opennutrition-integration` is on `chain-personal`,
+  chain-household's composition (security-headers, lan-only, compress,
+  authentik), and every application on it admits the group `personal` alone.
+  `opennutrition-integration` serves openNutrition's pairing redeem and
+  summary to openGym's web app on `chain-internal`, by their exact paths and
+  methods, for the origin `INTEGRATION_ORIGINS` names here. Every chain's
+  `security-headers` empties `CF-Connecting-IP`, which openNutrition's
+  throttles would read first. Membership is given by hand in Authentik,
+  never by an invitation, which lands in `jellyfin-users` or another group
+  marked for invitations, and refuses `personal`. `personal` has no parent
+  and no child. Administrators are not in it unless added like a partner.
+  The gateway's `validate.sh` holds all of that (its invariant 14). A
+  partner who administers the gateway is added by an everyday account, their
+  `gateway-admins` account staying out (docs/02-install.md, section 2),
+  which nothing checks.
 - Six OpenID clients are the gateway's: its `access.yaml` declares `actual`,
   `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`, each
   confidential, `authorization_code` alone, with one strict redirect URI on
@@ -358,11 +376,12 @@ The contract, all of it:
 - Actual's sign-in returns through `/openid-cb?token=<session token>` and
   Ghostfolio's through `/<language>/auth/<token>`, so neither router writes
   an access log. Nor do Inbox Zero's, whose paths name the senders and
-  threads of the couple's mail, or Nametag's, whose searches name the people
-  the couple knows. Wallos's sign-out sends the ID token to Authentik's
-  end-session endpoint as `id_token_hint`, which the gateway's Vector blanks
-  in its off-box copy of the access log. Its local log and that log's
-  archive keep it (the gateway's docs/decisions.md).
+  threads of the couple's mail, Nametag's, whose searches name the people
+  the couple knows, or openNutrition's, whose paths carry the diary's days
+  and what the couple eats. Wallos's sign-out sends the ID token to
+  Authentik's end-session endpoint as `id_token_hint`, which the gateway's
+  Vector blanks in its off-box copy of the access log. Its local log and
+  that log's archive keep it (the gateway's docs/decisions.md).
 
 ---
 

@@ -115,9 +115,9 @@ services:
 
   ghostfolio-db:
     <<: *hardening
-    # Held at 18 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
+    # Held at 19 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
     # there is data, not a tag.
-    image: docker.io/library/postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     container_name: personal-ghostfolio-db
     # The data directory belongs to the stack's account like every other
     # tree, so the backup and a restore need no second owner. As that

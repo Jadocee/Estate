@@ -200,6 +200,12 @@ GEN
     unbound NAMETAG_AUTH_SECRET 48
     unbound NAMETAG_CRON_SECRET hex32
   fi
+  # openNutrition's, only while its profile is on (make nutrition): its
+  # database's account, bound to its database.
+  if profile_on nutrition; then
+    bound OPENNUTRITION_DB_PASSWORD opennutrition-db hex \
+      "Postgres took it when it made the database, and no other opens it."
+  fi
 
   # Each OpenID client's secret, derived from SSO_SEED, the gateway's
   # PERSONAL_SSO_SEED, as the gateway derives its own copy: the seed is the
@@ -268,10 +274,12 @@ step_stack() {
   # no unit's, and left to finish.
   as_root "${stack}" "${ROOT}" up
   # What each app would otherwise ask its first visitor for: Wallos's one
-  # account, and Ghostfolio's currency and sign-up (scripts/wallos.sh and
-  # scripts/wealth.sh).
+  # account, Ghostfolio's currency and sign-up, and openNutrition's food
+  # data, while its profile is on (scripts/wallos.sh, scripts/wealth.sh and
+  # scripts/nutrition.sh).
   as_root ./scripts/wallos.sh
   as_root ./scripts/wealth.sh
+  as_root ./scripts/nutrition.sh --seed
 }
 # The mirror copies each partner's shares through rules and accounts the
 # converge made. On budgets without them it has nothing right to copy. The

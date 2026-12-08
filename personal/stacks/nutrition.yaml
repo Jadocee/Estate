@@ -1,0 +1,175 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+# openNutrition, the couple's food diary: meals, targets, supplements and
+# weigh-ins, with its Postgres beside it, both under the profile nutrition.
+# It reads each partner's body weight from openGym, and openGym's web app
+# reads each partner's daily totals from it, each only after that partner
+# links the two with a one-time code. Each of its values may be empty while
+# nutrition is off, and make validate asks for every one once it is on.
+services:
+  opennutrition:
+    <<: *hardening
+    image: ghcr.io/duartesantos8/opennutrition:0.3.1@sha256:52a60ab74e086518d0d0c297695380a5d83b8cddcbb393fb4e99ce15c38b76ae
+    container_name: personal-opennutrition
+    profiles: [nutrition]
+    # Its image runs as app, a system account, and starts Next.js's
+    # standalone server, which migrates the database first (AUTO_MIGRATE,
+    # src/instrumentation.ts at 0.3.1) and writes nothing but Next.js's image
+    # cache and the meal photos it keeps, under UPLOAD_DIR. So it runs as the
+    # stack's account on a read-only root with no capability.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      # Hex, so it needs no escaping in the URL (setup.sh generates it).
+      DATABASE_URL: postgres://opennutrition:${OPENNUTRITION_DB_PASSWORD:-}@opennutrition-db:5432/opennutrition
+      AUTO_MIGRATE: "true"
+      APP_URL: https://nutrition.${DOMAIN:?DOMAIN must be set in .env}
+      # Its own accounts, behind forward auth: it has no OpenID client of its
+      # own. The first account made is its admin, and every one after it
+      # needs a code the admin makes in Settings, Account, Invites
+      # (registrationMode in src/modules/account/service.ts at 0.3.1).
+      REGISTRATION_OPEN: "false"
+      LOGIN_REQUIRED: "true"
+      COOKIE_SECURE: "true"
+      # The Pi's Traefik is the one proxy, and it replaces X-Forwarded-For
+      # with the address it was reached from, so the throttles on sign-in,
+      # sign-up and the pairing code count each client rather than the Pi.
+      # It trusts CF-Connecting-IP before it (clientIp in src/server/http.ts),
+      # which the gateway's security-headers deletes from every request.
+      TRUST_PROXY: "true"
+      # openGym's server by its fixed address on gym, the one plain-HTTP
+      # address it accepts (normalizeBase in
+      # src/modules/integration/opengym.ts). The firewall lets this container
+      # open that port and nothing else there.
+      OPENGYM_URL: http://172.29.6.10:3000
+      # The one browser origin the summary and the pairing code answer, for
+      # openGym's web app. Each is a route the gateway leaves to the code or
+      # the token alone.
+      INTEGRATION_ORIGINS: https://gym.${DOMAIN}
+      # Open Food Facts asks each app to name itself and a contact.
+      OFF_USER_AGENT: openNutrition (self-hosted; ${OPENNUTRITION_CONTACT:-no contact given})
+      OFF_ENABLED: "true"
+      DSLD_ENABLED: "true"
+      USDA_ENABLED: "false"
+      # Meal photos would go to a model's provider. Off here, and the
+      # gateway refuses the admin's switch that would outrank it
+      # (loadAiConfig in src/modules/ai/settings.ts at 0.3.1).
+      AI_PROVIDER: none
+      PRIVACY_OPERATOR: ${OPENNUTRITION_CONTACT:-}
+      PRIVACY_CONTACT: ${OPENNUTRITION_CONTACT:-}
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8686:3000
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opennutrition:/data
+    # Its database and openGym's server by their fixed addresses, which no
+    # name service gives (scripts/lib.sh, PERSONAL_NETWORKS).
+    extra_hosts:
+      - "opennutrition-db:172.29.9.10"
+      - "opengym-api:172.29.6.10"
+    networks:
+      # Direct: its barcode lookups, its food and supplement searches and the
+      # push messages it sends go to the internet, and nothing it does needs
+      # an address at home.
+      direct: {}
+      nutrition: {}
+      # Fixed, outside the dynamic range, so the firewall's exception for
+      # openGym's server can never fall to another container.
+      gym:
+        ipv4_address: 172.29.6.11
+    depends_on:
+      opennutrition-db:
+        condition: service_healthy
+    # 200 only while its database answers (app/api/v1/health at 0.3.1).
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  # The bundled public-domain data: USDA's Foundation Foods and a set of NIH
+  # supplement labels, loaded by scripts/nutrition.sh when the profile is
+  # turned on, and by setup.sh while the database holds no food. It reaches
+  # nothing but the database, and is safe to run more than once
+  # (scripts/seed.ts at 0.3.1).
+  opennutrition-seed:
+    <<: *hardening
+    restart: "no"
+    image: ghcr.io/duartesantos8/opennutrition-tools:0.3.1@sha256:94e160fde77f42186846ef03b839140c854f3d5d963119645ca9eaef82598698
+    container_name: personal-opennutrition-seed
+    profiles: [jobs]
+    # Its image runs as root and needs nothing of it: tsx compiles into the
+    # temporary directory, and npm keeps its cache in HOME.
+    user: ${PUID}:${PGID}
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/npm
+      NODE_ENV: production
+      DATABASE_URL: postgres://opennutrition:${OPENNUTRITION_DB_PASSWORD:-}@opennutrition-db:5432/opennutrition
+    command: ["npm", "run", "--silent", "db:seed"]
+    extra_hosts:
+      - "opennutrition-db:172.29.9.10"
+    networks:
+      - nutrition
+
+  opennutrition-db:
+    <<: *hardening
+    # Held at 19 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
+    # there is data, not a tag.
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    container_name: personal-opennutrition-db
+    profiles: [nutrition]
+    # As the stack's account, like Nametag's, so the backup and a restore
+    # need no second owner.
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=${PUID},gid=${PGID},mode=2775
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_USER: opennutrition
+      POSTGRES_PASSWORD: ${OPENNUTRITION_DB_PASSWORD:-}
+      POSTGRES_DB: opennutrition
+    volumes:
+      - ${CONFIG_ROOT}/opennutrition-db:/var/lib/postgresql
+    # Fixed, where openNutrition's extra_hosts finds it.
+    networks:
+      nutrition:
+        ipv4_address: 172.29.9.10
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "opennutrition", "-d", "opennutrition"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+networks:
+  direct:
+    external: true
+    name: personal_direct
+  nutrition:
+    external: true
+    name: personal_nutrition
+  gym:
+    external: true
+    name: personal_gym

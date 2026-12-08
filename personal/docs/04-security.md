@@ -28,6 +28,9 @@ repository does.
 | openGym: OpenID alone, for the group `personal`, and a passkey bound to `gym.${DOMAIN}` for an administrator's profile alone. No password, no guest mode, no other sign-up without an administrator's code, nobody made admin by being first, no admin view of workouts, the AI Coach off | a profile made round Authentik, by a passkey, a password or whoever reaches the route, a profile taken over by an address that matches, workouts held in one browser, out of the backup, an admin who sees both profiles' workouts, and workouts sent to a model's provider | `validate.sh` pins `OIDC_ONLY`, `INVITE_ONLY`, `OIDC_ALLOWED_GROUPS`, `OIDC_EMAIL_LINKING`, `RP_ID`, `ORIGIN`, `ALLOW_GUEST`, `ADMIN_DATA_VIEW` and `COACH_DISABLED`, and fails `FIRST_USER_ADMIN` and `PASSWORD_LOGIN`. Smoke test: `/api/config` offers Authentik alone, with no guest mode and no other sign-up without a code, and `/api/oidc/start` sends the browser to the client `opengym` |
 | Nametag: OpenID alone (no password sign-in, sign-up or reset) for an address Authentik vouches for. The scheduled calls run by their secret alone | an account made round Authentik, by a password or by an address nobody vouched for. Reminders sent, or the trash emptied, by whoever calls the cron routes | `validate.sh` pins each setting (`PINS`) and holds Nametag to `personal_ingress` and `personal_circle`, its database to the second alone. Smoke test: `/api/auth/providers` offers `oidc` alone, a password sign-up answers 403 and a scheduled call without the secret 401. The gateway refuses `/api/cron/`, `/api/dev/`, the native apps' sign-in and the password routes with a 418, which its own smoke test probes |
 | openGym's server on `personal_gym`, and on `personal_ingress` at a fixed address for its sign-in, publishing nothing | anything but its web container reaching it, or choosing the address its throttle and activity log read. Both profiles' workouts and body weight leaving the VM | `validate.sh` holds the server to those two networks and no port, and nginx to `personal_ingress` and `personal_gym`. The firewall drops all `personal_gym` sends out, and lets the server's fixed address reach the Pi's 443 and nothing else. Smoke test: a probe on `personal_gym` reaches nothing, and the server reaches the Pi's 443 and not the internet |
+| openNutrition: forward auth, then accounts of its own, by invite alone after its first. Its AI off, and its AI settings and phone sign-in refused at the gateway | an account made by anyone who passes Authentik. The couple's meals sent to an AI provider by an admin's setting. A phone app's token outliving forward auth | `validate.sh` pins `REGISTRATION_OPEN`, `LOGIN_REQUIRED` and `AI_PROVIDER`, and refuses an AI provider's key. The gateway's `validate.sh` holds the refusals. Smoke test: sign-up asks for an invite |
+| openNutrition's fixed address on `personal_gym`: openGym's server's port and nothing else, and nothing of it from openGym | openNutrition reaching openGym's web container or anything else there. openGym's server reaching openNutrition | `validate.sh`'s walk of the namespace's firewall. Smoke test: probes both ways, and that openNutrition reaches the internet and not the Pi |
+| openNutrition's two routes for openGym's web app, without forward auth: its summary, and the redeeming of a pairing code | a page on another origin reading a partner's summary. A pairing code guessed, or the guesses' limit reset by a forged address | the gateway's `validate.sh` holds the route to those two paths and methods, and the gateway empties `CF-Connecting-IP`. Smoke test: a wrong code is refused with openGym's origin allowed, and another origin is allowed nothing |
 | `personal_direct`: internet only | a compromised Wallos, linkding or Ghostfolio reaching the router, the NAS, Proxmox or the Pi | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and the Authentik clients' 443. Smoke test: a dynamic address reaches the internet and `DNS_SERVERS`, and not the Pi's 443, 3128 or 80 |
 | Up's feed in two containers, by what each holds | Up's fetch, which reaches the internet, reaching Actual or holding its token. The household job, which holds it, holding an Up token | `validate.sh`: up-fetch is the job's image (never pulled), on `personal_direct` alone and mounting `household/feeds` alone. It is given no `HOUSEHOLD_TOKEN`, Actual URL or budget password. The job is given no Up token, and both run on read-only roots. Each made to fail on purpose (AGENTS.md section 8) |
 | `personal_ingress` and the internal networks: no way out | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but the fixed addresses' exceptions. Smoke test, one probe per network: no internet, no DNS, no Pi |
@@ -62,7 +65,8 @@ source as one Traefik forwarded after Authentik approved it.
 So forward authentication is not the only lock, and each app keeps a sign-in
 of its own behind it: Actual, Ghostfolio, Wallos, linkding, Nametag and
 openGym through Authentik again, by their own OpenID clients, and Inbox Zero
-by Google, for the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists. None trusts
+by Google, for the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists, and
+openNutrition by accounts and passwords of its own. None trusts
 a header naming the user, which anything on the Pi could send: linkding's
 header sign-in and Actual's are off, and `validate.sh` holds them off. And
 the gateway closes the gap from its side as well, by dropping WireGuard
@@ -140,6 +144,7 @@ nc -vz -w3 192.168.0.23 9090    # linkding: must time out
 nc -vz -w3 192.168.0.23 8383    # openGym: must time out
 nc -vz -w3 192.168.0.23 8484    # Inbox Zero: must time out
 nc -vz -w3 192.168.0.23 8585    # Nametag: must time out
+nc -vz -w3 192.168.0.23 8686    # openNutrition: must time out
 nc -vz -w3 192.168.0.23 22      # SSH: times out unless this machine is in ADMIN_SUBNET
 ping -c2 -W2 192.168.0.23       # times out unless this machine is in ADMIN_SUBNET: Proxmox's firewall
 curl -sI https://budget.${DOMAIN} # through the Pi: 302, on the way to Authentik's sign-in
@@ -172,6 +177,21 @@ outside `personal`.
   does not hold, and public 465 and 587. So none of those features works,
   and none reaches the LAN. Putting Nametag on `personal_direct` would make
   them work and give a taken-over server the internet.
+- **openNutrition holds an openGym session for each partner who pairs
+  them.** Pairing openNutrition to openGym gives its server a whole openGym
+  session for that partner, not a token that reads alone: openGym renews it
+  while it is used, and openNutrition keeps it in plain text in its
+  database, so in every archive too. openNutrition only reads with it, but
+  a taken-over openNutrition could write that partner's openGym data.
+  Disconnecting openGym in openNutrition deletes its copy, but not the
+  copies in archives already taken, and openGym honours the session for up
+  to 90 days after its last renewal: sign out everywhere in openGym as well,
+  which ends it. A partner who does not pair them gives it nothing.
+- **openNutrition's accounts are its own.** Behind forward auth, each
+  partner signs in with a password openNutrition keeps, which Authentik's
+  policies and second factor do not reach. Its admin makes the invites and
+  sees the server's settings, and the gateway refuses the AI settings among
+  them.
 - **openGym sends no notifications.** Its server reaches nothing outside the
   VM but Authentik, on the Pi's 443, so the rest timer's alerts and the
   workout-day reminders it would push to each browser's push service fail
@@ -214,10 +234,11 @@ outside `personal`.
   holds no grant to any: a notification names a mailbox and a history
   number, never mail.
 - **A non-browser client has no way in.** linkding's extension and apps,
-  Wallos's iCal feed, Nametag's phone apps and
-  every app's API from outside a browser meet Authentik's sign-in page, and
-  the gateway refuses Nametag's native sign-in outright, whose tokens would
-  outlive the session that made them. No carve-out is made.
+  Wallos's iCal feed, Nametag's and openNutrition's phone apps and every
+  app's API from outside a browser meet Authentik's sign-in page, and the
+  gateway refuses Nametag's native sign-in and openNutrition's device
+  sign-in outright, whose tokens would outlive the session that made them.
+  No carve-out is made.
 - **Every archive is on one disk** until `BACKUP_OFFBOX_REMOTE` is set,
   which `make validate` and `make smoke` say on every run.
 - **Proxmox's firewall is copied by hand.** Nothing on the VM may write to

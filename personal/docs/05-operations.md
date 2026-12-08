@@ -60,17 +60,17 @@ either, `make check-tags` reports as it always has.
 ```
 
 Several apps migrate their databases forward as they start, and never back:
-Ghostfolio through Prisma, Wallos by its start script and Nametag by its
-entrypoint, each at every start. So `make backup` before the move: the
-archive is the way back, with the previous pin. An older Wallos does start
-over a newer one's database, but never fills the tables the newer one added,
-so what it saves meanwhile is missing from them once the newer one is back:
-5.10.1's filters by category and payer then miss it (run on 2026-10-22).
-Actual migrates each budget in the copy every client keeps, the household
-job's included, and an older release refuses a copy a newer one migrated:
-going back, the job's copies go (docs/06-household.md, section 9). Wallos
-stays at 5.8.2 or later, the first release that refuses a posted password on
-the server.
+Ghostfolio through Prisma, Wallos by its start script, Nametag by its
+entrypoint and openNutrition by its server, each at every start. So
+`make backup` before the move: the archive is the way back, with the
+previous pin. An older Wallos does start over a newer one's database, but
+never fills the tables the newer one added, so what it saves meanwhile is
+missing from them once the newer one is back: 5.10.1's filters by category
+and payer then miss it (run on 2026-10-22). Actual migrates each budget in
+the copy every client keeps, the household job's included, and an older
+release refuses a copy a newer one migrated: going back, the job's copies go
+(docs/06-household.md, section 9). Wallos stays at 5.8.2 or later, the first
+release that refuses a posted password on the server.
 
 A pull that adds a variable the stacks require stops every command that
 renders them, the household timer's, `make smoke`'s and a restore's
@@ -95,6 +95,7 @@ alone, and holds:
 | `postgres/ghostfolio.dump` | Ghostfolio's Postgres, through `pg_dump`, in one transaction |
 | `postgres/inbox-zero.dump` | Inbox Zero's Postgres, the same way, while the profile `inbox` is on: each mailbox's encrypted tokens, the rules, the assistant's history and memories. The tokens open only with `INBOX_ZERO_EMAIL_ENCRYPT_SECRET` and `_SALT`, which `env.age` carries |
 | `postgres/nametag.dump` | Nametag's Postgres, the same way, while the profile `circle` is on: the people, how they know one another, their groups, dates, notes and reminders. Their photos are files, in `config.tar` |
+| `postgres/opennutrition.dump` | openNutrition's Postgres, the same way, while the profile `nutrition` is on: each partner's diary, targets, recipes, supplements and weigh-ins, the foods it loaded or looked up, and the openGym session of each partner who linked the two, in plain text (docs/04-security.md). Meal photos are files, in `config.tar` |
 | `config.tar` | the rest of `CONFIG_ROOT` as files, each with its owner by number: 33 for linkding's, the stack's for the rest |
 | `env.age` | `.env`, encrypted to `BACKUP_AGE_RECIPIENT` |
 
@@ -115,11 +116,11 @@ renamed over the last, so tar reads one whole, though two of them may be a
 moment apart.
 
 A database server that is not running fails the backup: Ghostfolio's always,
-Inbox Zero's and Nametag's while their profiles are on. Its data directory
-is never copied as files, so the archive would hold nothing of it. Until a
-backup passes again, what changed since the newest archive is in none. With
-its profile off, a stopped database that holds data is noted, and its data
-is in no archive from then on.
+Inbox Zero's, Nametag's and openNutrition's while their profiles are on. Its
+data directory is never copied as files, so the archive would hold nothing
+of it. Until a backup passes again, what changed since the newest archive is
+in none. With its profile off, a stopped database that holds data is noted,
+and its data is in no archive from then on.
 
 `BACKUP_AGE_RECIPIENT` is required, and `make validate` fails it empty or
 mistyped. On a night `backup.sh` cannot encrypt `.env`, it writes the
@@ -408,6 +409,13 @@ reminder at most hourly until a run succeeds, which clears the count
 | `make smoke` says Nametag's daily calls last ended failed | `journalctl -u personal-circle.service` names the call. Reminders that failed are named in `../tools/stack.sh . logs nametag`, most often the mail server refusing the account. `sudo scripts/circle.sh --run` tries again |
 | Nametag's reminders never arrive | `NAMETAG_MAIL_HOST` is empty, and each waits for it, which `make validate` notes, or the reminder is set to a channel other than mail, which the firewall stops (docs/03-services.md) |
 | `make smoke` says Nametag's database lacks migrations, or Nametag restarts at every start | Its entrypoint migrates at every start and stops at a failure: `../tools/stack.sh . logs nametag` names it. `make backup` keeps the dump of the database as it was |
+| `make smoke` says openNutrition's sign-up reads open, or allows another origin | `REGISTRATION_OPEN`, `LOGIN_REQUIRED` or `INTEGRATION_ORIGINS` in `stacks/nutrition.yaml` was changed, which `make validate` fails: put it back and `make reload` |
+| `make smoke` says openNutrition has no account yet | Nobody has made one, and the first made is its admin: make yours now (docs/02-install.md, section 9, step 3) |
+| `make smoke` says openNutrition's database lacks the bundled food data | Its load failed or never ran: `sudo scripts/nutrition.sh --seed` loads it, and `../tools/stack.sh . logs opennutrition-seed` names a failure |
+| `make smoke` says openNutrition's database lacks migrations, or openNutrition restarts at every start | Its server migrates at every start and stops at a failure: `../tools/stack.sh . logs opennutrition` names it. `make backup` keeps the dump of the database as it was |
+| openNutrition's **Connect openGym** says the code is wrong or expired, or `make smoke` says it cannot open openGym's server | A code from openGym lasts five minutes and works once: make another. Otherwise the profile `gym` is off, or openGym's server is down or not at its fixed address, which `make validate` fails |
+| openGym's **Sister apps** cannot reach openNutrition | The browser is not on the LAN or the VPN, which the gateway's route for it requires, or the code has lapsed after ten minutes: make another in openNutrition |
+| A partner wants openNutrition's hold on their openGym session ended | Disconnect openGym in openNutrition, then **Sign out everywhere** in openGym, which ends the session openNutrition copied (docs/04-security.md) |
 | `make validate` says the profile `inbox` is on and `.env` lacks a value, or `make inbox` refuses with no terminal | `make inbox` asks for each one on a terminal, a secret without echo, or takes them from a file with `FROM=`, as `KEY=VALUE` lines. While Inbox Zero is not wanted, `make inbox OFF=1` takes the profile out and keeps its data (docs/02-install.md, section 7) |
 | The household mirror alerts, or `make smoke` says its last run failed | docs/06-household.md, section 8 |
 | `make smoke` says the budgets differ from the household's model | A rule, the IOU account or the `Shared` group was changed in Actual, and the mirror copies whatever the rules now split. The lines after it are `make household-check`'s, naming each. `make household` puts back what is the job's and reports the rest (docs/06-household.md, section 3, step 6) |

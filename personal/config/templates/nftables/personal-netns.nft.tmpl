@@ -50,14 +50,20 @@ table inet personal_netns {
     # is code execution for whoever can send it. The internal networks join
     # an app to its own database or to the job that reads it, so on each the
     # bridge's traffic to itself passes. Nothing crosses from one network to
-    # another.
+    # another. openNutrition is on pers-gym for openGym's server alone, so
+    # its fixed address opens that port and nothing else there, and nothing
+    # there opens it.
     iifname "pers-direct" oifname "pers-direct" counter drop comment "no container on pers-direct reaches another"
     iifname "pers-ingress" oifname "pers-ingress" counter drop comment "no container on pers-ingress reaches another"
     iifname "pers-apps" oifname "pers-apps" accept comment "the household job to Actual"
     iifname "pers-folio" oifname "pers-folio" accept comment "Ghostfolio to its database and cache"
+    iifname "pers-gym" oifname "pers-gym" ip saddr 172.29.6.11 ip daddr 172.29.6.10 tcp dport 3000 accept comment "openNutrition to openGym's server, for the weigh-ins each partner links"
+    iifname "pers-gym" oifname "pers-gym" ip saddr 172.29.6.11 counter drop comment "openNutrition reaches nothing else on pers-gym"
+    iifname "pers-gym" oifname "pers-gym" ip daddr 172.29.6.11 counter drop comment "nothing on pers-gym opens openNutrition"
     iifname "pers-gym" oifname "pers-gym" accept comment "openGym's web container to its server"
     iifname "pers-inbox" oifname "pers-inbox" accept comment "Inbox Zero to its database and bridge, the bridge to its cache, the relay to Inbox Zero"
     iifname "pers-circle" oifname "pers-circle" accept comment "Nametag to its database"
+    iifname "pers-nutrition" oifname "pers-nutrition" accept comment "openNutrition and its seed to its database"
 
     # Direct egress is the internet and never the LAN: a compromised Wallos
     # or linkding can reach no host in the house but the resolvers, and the

@@ -847,6 +847,24 @@ query:
   Seerr on it (2026-12-05).
 - Not run: through Authentik, or `make smoke`'s probes on the Pi.
 
+### openNutrition's routes (2026-12-08)
+
+Traefik v3.8.1 on a file holding `opennutrition-integration` and
+`security-headers` as rendered, in front of openNutrition 0.3.1 under Podman
+4.9.3 in a test host, with a new `CF-Connecting-IP` on every wrong pairing code:
+
+- With the header emptied, ten answered 401 and the eleventh 429. With the line
+  taken out, all twelve answered 401, never limited. New values of
+  `X-Forwarded-For` and `X-Real-IP` were limited either way, as Traefik
+  replaces both.
+- `validate.sh` with four faults, each in a fresh copy: `opennutrition-refused`
+  removed, the integration router on `chain-personal`, its rule widened to the
+  prefix `/api/v1/integration`, and `opennutrition`'s access log on. Each
+  failed, naming the spellings or the router it let through. With the emptied
+  header taken out of both middlewares, it failed that alone, naming it.
+- Not run: the refusals and the preflight through the Pi
+  (personal/docs/gaps.md, item 50).
+
 ### The outpost's `rd` in the off-box log (2026-11-30)
 
 Read at Authentik 2026.8.7: the outpost sends a visitor with no session to
@@ -906,6 +924,16 @@ answered from inside and from a client. Neither gave its version. Each ran as
 failed once, on the rebuild with the standby's file, at its first lookup with no
 upstream, then passed six times in six on each build. It was taken before the
 three days the estate waits for a release.
+
+### Postgres 18's rebuild (2026-12-08)
+
+The tag `18-alpine`'s rebuild (`sha256:4239b4eefbca` in
+`sha256:0115267ab5a5`'s place) keeps 18.7 and moves to Alpine 3.25.0 and ICU
+78.3. As uid 1000 with no capability, it opened data the build before it made:
+a table of 20,000 rows, each name with a non-ASCII letter, and its index read
+back whole, the index's check with `amcheck` clean and no collation warning.
+The database's collation is the C library's, so no version was recorded either
+side and ICU's move touched nothing. Not run: Authentik over it, or the Pi.
 
 ### Dozzle v11.6.1 (2026-12-06)
 

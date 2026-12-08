@@ -326,7 +326,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── invite.sh             a single-use link that adds someone to the household
 │   ├── authentik-password.sh  akadmin's password, new and shown once, and a dead value in .env
 │   ├── wg-easy-totp.sh       TOTP on for wg-easy's admin, from a QR code, with a new password shown once
-│   ├── nametag.sh            Nametag on this side: circle in PERSONAL_PROFILES, then a reload
+│   ├── personal-profile.sh   Nametag or openNutrition on this side: its profile in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
 │   ├── render.sh             the one substitution list, host and container

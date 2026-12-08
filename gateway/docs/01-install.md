@@ -716,6 +716,10 @@ media VM in place of its reload.
 
 `make nametag` adds `circle` to `PERSONAL_PROFILES` and reloads, and
 `make nametag OFF=1` takes the profile out again, keeping the client.
+`make nutrition` does the same for openNutrition's `nutrition`, which has no
+client: its route and forward-auth application are there from the install, and
+the profile decides only whether Uptime Kuma watches it. Both run
+`scripts/personal-profile.sh`.
 
 Every client's secret and each seed is held to `[A-Za-z0-9._~-]{32,}`, since a
 secret crosses the stacks, the blueprint and a form-encoded token request, and a

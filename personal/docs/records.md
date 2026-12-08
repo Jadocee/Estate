@@ -172,9 +172,9 @@ stack was healthy:
   a core.
 - After a first start, Postgres's tree under `CONFIG_ROOT` took 49 MB.
 
-Inbox Zero's are in its entry below. Not run: under Podman. openGym and
-Nametag. On the VM. The stack's total and its images' size as it stands
-now.
+Inbox Zero's and openNutrition's are in their entries below. Not run: under
+Podman. openGym and Nametag. On the VM. The stack's total and its images'
+size as it stands now.
 
 ### Each container's account and limits (2026-11-16)
 
@@ -374,6 +374,13 @@ image against it under Podman 4.9.3.
   and with 18.7's: 19.0 writes archive format 1.16, as 18 does, and the
   same opening settings.
 
+- On 2026-12-08, the tag's rebuild (`sha256:5486f5ec5895` in
+  `sha256:cac45fb483ca`'s place) opened data the build before it made: a
+  table of 20,000 rows, each name with a non-ASCII letter, and its index
+  read back whole, the index's check with `amcheck` clean and no
+  collation warning. openNutrition 0.3.1 applied its 19 migrations on it
+  (openNutrition, below).
+
 Not run: on the VM, or a dump from 18 restored into 19.
 
 ### openGym (2026-12-05)
@@ -526,6 +533,58 @@ them, as the stack's account on a read-only root with no capability.
 
 Not run: the units under the account's own Podman. A sign-in through
 Authentik (docs/gaps.md, item 3). Mail.
+
+### openNutrition (2026-12-08)
+
+openNutrition 0.3.1 and its seed on their pinned images, with Postgres
+19.0, as `stacks/nutrition.yaml` runs them, beside openGym 1.4.6's server
+at its fixed address, under Podman 4.9.3 in a test host.
+
+- Postgres was ready in 4 seconds. The app applied 19 migrations of 19,
+  `pg_trgm` 1.6 among them, and was healthy in 3 seconds, as the stack's
+  account with no effective capability.
+- The seed loaded 363 USDA foods and 14 NIH supplement labels in 2
+  seconds. Run again, it left 363.
+- The first account was made its admin, 201, and a sign-up after it
+  without an invite was refused, 403 `invite_required`. The admin's
+  invite, 201, ran 7 days, made the second account, 201, and was refused
+  when used again, 403 `invite_invalid`. The session's cookie was
+  `on_session`: `Secure`, `HttpOnly`, `SameSite=Lax` and 30 days.
+- A pairing code of 8 characters, `summary:read` and 10 minutes. A
+  preflight from openGym's origin answered 204 with that origin allowed,
+  and from another 204 with none. A wrong code answered 401 with openGym's
+  origin, the code 200 and a second redeem 401. The summary answered 200
+  with the token and 401 without it, and the token on `/api/v1/me` and the
+  diary 403.
+- Asked directly from one address, the redeem answered 429 past its limit,
+  but with a new `CF-Connecting-IP` each time it was never limited.
+  Through Traefik v3.8.1 with `security-headers` as rendered, 10 wrong
+  codes answered 401 and the next 429. With the header's removal taken
+  out, 12 wrong codes with new values each answered 401. New values of
+  `X-Forwarded-For` and `X-Real-IP` were limited either way.
+- Linked to openGym's server at `http://172.29.6.10:3000`, from a pairing
+  code that server made for a test profile, openNutrition kept the session
+  in `opengym_links` in plain text. Another address over plain HTTP was
+  refused, 400 `invalid_url`. Two weigh-ins saved in openGym were both
+  imported at the next sync.
+- Stopped in 0.49 s with exit 143 and started over its data, it was
+  healthy in 1 second with no migration pending. In memory the app took 83
+  MB, its Postgres 37 MB and openGym's server 39 MB. The database's data
+  took 67 MB.
+- openGym's server stopped in 10.4 s without an init, waiting out Podman's
+  ten seconds for `SIGKILL`, and in 0.4 s with one.
+- `smoke.sh`'s six checks of openNutrition passed. Each fault planted
+  failed its line: registration open with another origin answered, the
+  seed's rows gone and a migration's row gone.
+- `validate.sh` with nine faults, each in a fresh copy: the gateway's
+  refusal removed, its route for openGym's web app on forward auth or
+  widened to a prefix, the access log on, either half of the firewall's
+  fence for openNutrition's address on `pers-gym` gone, registration open,
+  an AI provider with its key, and a database password that differs. Each
+  failed, naming its fault.
+
+Not run: on the VM, behind the gateway's Authentik, wildcard certificate
+and CrowdSec, or with the phone apps (docs/gaps.md, item 50).
 
 ## The household ledger
 

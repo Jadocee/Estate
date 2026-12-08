@@ -455,6 +455,47 @@ if profile_on circle && running personal-nametag; then
   fi
 fi
 
+# openNutrition's fixed address on personal_gym may open openGym's server's
+# port there and nothing else: not openGym's web container, which shares the
+# bridge. Nothing there may open openNutrition. On personal_direct it reaches
+# the internet and not the Pi's 443, which no fixed address of its own
+# claims. The server's port and the internet are the controls.
+if profile_on nutrition && profile_on gym && running personal-opennutrition && running personal-opengym; then
+  web="$(pm inspect -f '{{with index .NetworkSettings.Networks "personal_gym"}}{{.IPAddress}}{{end}}' personal-opengym 2>/dev/null)"
+  got="$(pm exec personal-opennutrition node -e '
+    const net = require("net");
+    const open = (host, port) => new Promise(done => {
+      const s = net.connect({ host, port: Number(port) });
+      const end = ok => { s.destroy(); done(ok); };
+      s.setTimeout(5000, () => end(false));
+      s.on("connect", () => end(true));
+      s.on("error", () => end(false));
+    });
+    (async () => {
+      const a = process.argv;
+      const r = await Promise.all([open("172.29.6.10", 3000), open(a[1], 8080), open(a[2], 443), open(a[3], a[4])]);
+      console.log(r.map(ok => ok ? "open" : "shut").join(" "));
+    })();
+  ' "${web:-172.29.6.254}" "${PI_LAN_IP}" "${trace_host}" "${trace_port}" 2>/dev/null)"
+  read -r server neighbour pi internet <<<"${got}"
+  back="$(pm exec personal-opengym wget -q -T 5 -O /dev/null http://172.29.6.11:3000/api/v1/health 2>&1 && echo open || echo shut)"
+  if [[ -z "${got}" || -z "${web}" ]]; then
+    bad "personal-opennutrition ran no probe, or personal-opengym has no address on personal_gym, so what openNutrition's addresses reach is unverified"
+  elif [[ "${server}" != open ]]; then
+    bad "openNutrition cannot open openGym's server, 172.29.6.10:3000, from its fixed address: no partner can link the two, and the checks of what it cannot reach lack their control"
+  elif [[ "${internet}" != open ]]; then
+    bad "openNutrition cannot open ${trace_host}:${trace_port} on personal_direct: its barcode lookups and searches fail"
+  elif [[ "${neighbour}" == open ]]; then
+    bad "openNutrition opened openGym's web container, ${web}:8080, from its fixed address: its exception on personal_gym is wider than the server's port"
+  elif [[ "${pi}" == open ]]; then
+    bad "openNutrition opened the Pi's 443 from personal_direct, where no fixed address of its own claims it"
+  elif [[ "${back}" == *open ]]; then
+    bad "openGym's web container opened openNutrition on personal_gym, which nothing there may"
+  else
+    pass "openNutrition's address opens openGym's server's port alone on personal_gym, which opens nothing of it, and it reaches the internet and not the Pi"
+  fi
+fi
+
 # --- the apps -----------------------------------------------------------------
 # Each is asked at its published port, as the Pi asks it. Anything sent with
 # a key or a token goes to curl on stdin, as a header file (-H @-): an
@@ -864,6 +905,61 @@ except ValueError:
     pass "Nametag's daily calls last ran cleanly"
   else
     bad "Nametag's daily calls last ended ${result:-unknown}: journalctl -u personal-circle.service"
+  fi
+fi
+
+# openNutrition: its health with its database, sign-up by invite alone once
+# its first account is made, the two routes openGym's web app calls refusing
+# a caller without a token or code and answering openGym's origin alone, its
+# migrations, and the bundled food data.
+if profile_on nutrition; then
+  if url="$(app_url personal-opennutrition 3000)"; then
+    health="$(curl -s -m 15 "${url}/api/v1/health")"
+    [[ "${health}" == *'"ok":true'* ]] && pass "openNutrition answers /api/v1/health with its database" ||
+      bad "openNutrition's /api/v1/health answered '${health:0:100}'"
+    mode="$(curl -s -m 15 "${url}/api/v1/auth/config" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print(d["registration"], "first" if d.get("first") else "made", "login" if d.get("login") else "nologin")
+except (ValueError, KeyError):
+    print("unread")' 2>/dev/null)"
+    case "${mode}" in
+      "invite made login") pass "openNutrition makes an account by invite alone" ;;
+      "open first login") note "openNutrition has no account yet: the first made is its admin, so make yours now (docs/02-install.md, section 9)" ;;
+      *) bad "openNutrition's sign-up reads '${mode:-nothing}', not invite alone with sign-in on: REGISTRATION_OPEN or LOGIN_REQUIRED did not take" ;;
+    esac
+    gym="https://gym.${DOMAIN}"
+    code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 "${url}/api/v1/integration/summary")"
+    [[ "${code}" == 401 ]] && pass "openNutrition refuses its summary without a token" ||
+      bad "openNutrition answered /api/v1/integration/summary without a token ${code}, not 401"
+    allowed="$(curl -s -o /dev/null -D - -m 15 -H "Origin: ${gym}" -H 'content-type: application/json' \
+      -d '{"code":"SMOKE000","app":"opengym","scopes":["summary:read"]}' "${url}/api/v1/integration/pair/redeem" |
+      tr -d '\r' | awk 'NR == 1 {print $2} tolower($1) == "access-control-allow-origin:" {print $2}' | paste -sd ' ')"
+    other="$(curl -s -o /dev/null -D - -m 15 -X OPTIONS -H 'Origin: https://elsewhere.invalid' \
+      -H 'Access-Control-Request-Method: POST' "${url}/api/v1/integration/pair/redeem" |
+      tr -d '\r' | awk 'tolower($1) == "access-control-allow-origin:" {print $2}')"
+    if [[ "${allowed}" != "401 ${gym}" ]]; then
+      bad "openNutrition answered a wrong pairing code from ${gym} '${allowed:-nothing}', not 401 with that origin allowed: INTEGRATION_ORIGINS did not take"
+    elif [[ -n "${other}" ]]; then
+      bad "openNutrition allows ${other} to call its pairing route: only openGym's origin may"
+    else
+      pass "openNutrition refuses a wrong pairing code, and answers openGym's origin and no other"
+    fi
+    applied="$(pm exec personal-opennutrition-db psql -U opennutrition -d opennutrition -tAc \
+      'select count(*) from drizzle.__drizzle_migrations' 2>/dev/null)"
+    shipped="$(pm exec personal-opennutrition sh -c 'ls /app/drizzle/*.sql | wc -l' 2>/dev/null)"
+    if [[ "${applied}" =~ ^[0-9]+$ && "${applied}" == "${shipped// /}" ]]; then
+      pass "openNutrition's database has every one of its ${applied} migrations applied"
+    else
+      bad "openNutrition's database has ${applied:-unknown} migrations applied of the image's ${shipped:-unknown}"
+    fi
+    seeded="$(pm exec personal-opennutrition-db psql -U opennutrition -d opennutrition -tAc \
+      "select count(*) from import_runs where source = 'usda' and status = 'done'" 2>/dev/null)"
+    [[ "${seeded}" =~ ^[1-9][0-9]*$ ]] && pass "openNutrition's database holds the bundled food data" ||
+      bad "openNutrition's database lacks the bundled food data: sudo ./scripts/nutrition.sh --seed"
+  else
+    bad "personal-opennutrition is not running, so openNutrition's checks did not run"
   fi
 fi
 

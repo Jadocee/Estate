@@ -2,15 +2,17 @@
 
 The personal stack for the Proxmox VM behind [gateway/](../gateway): the
 couple's own apps (Actual Budget, with a household ledger between two private
-budgets, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero and
-Nametag) reached through the gateway on the Pi, and by the two of them alone.
+budgets, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero,
+Nametag and openNutrition) reached through the gateway on the Pi, and by the
+two of them alone.
 The gateway publishes nothing to the internet: from outside the house, the
 stack is reached over WireGuard, under the private `${DOMAIN}`. Every route
 passes Authentik's forward authentication, bound to the gateway's group
 `personal`, with a second factor. Actual, Ghostfolio, Wallos, linkding,
 openGym and Nametag then sign each partner in through Authentik themselves, by
-OpenID clients the gateway declares, and Inbox Zero by Google, for the
-addresses `.env` lists.
+OpenID clients the gateway declares, Inbox Zero by Google, for the addresses
+`.env` lists, and openNutrition by accounts of its own, the second made by
+the first's invite.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM the two things the gateway's design
@@ -58,13 +60,16 @@ third account Actual's owner, so that neither of you is.
 | Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
 | Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone, SMTP submission on 465 and 587 and the DNS to find the server, and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |
 | Nametag's Postgres | `circle` | none | none |
+| openNutrition, a food diary with targets, supplements and weigh-ins | `nutrition` | direct: Open Food Facts and NIH, and openGym's server alone on `personal_gym` | `nutrition.${DOMAIN}`, chain-personal, and its pairing and summary for openGym's web app on chain-internal |
+| openNutrition's Postgres | `nutrition` | none | none |
+| openNutrition's food data load | `jobs`, run only | none: its Postgres alone | none |
 | The household job | `jobs`, run only | none: Actual alone, by name on `personal_apps` | none |
 | Up's fetch, for the household job | `jobs`, run only | direct: Up's API with each fed partner's token, and nothing of Actual's | none |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
 unit for each service it enables, as Compose would have chosen them
 (`../tools/quadlet.py`), and stops and removes the units of the rest.
-`.env.example` ships `gym` and `circle`. `jobs` is never listed
+`.env.example` ships `gym`, `circle` and `nutrition`. `jobs` is never listed
 there: its two services are one-shots that `make household`, `make mirror`,
 `make feeds` and `personal-household.timer` run once each, a container removed
 when it ends (`../tools/podman.sh`, `stack_run`), and `make validate` refuses
@@ -80,13 +85,14 @@ flowchart LR
   subgraph VM["the personal VM"]
     direction LR
     FW["table inet personal<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
-    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>inbox-zero, inbox-zero-relay,<br/>up-fetch, run only"]
+    DIRECT["personal_direct, icc off<br/>linkding, wallos, ghostfolio,<br/>inbox-zero, inbox-zero-relay,<br/>opennutrition, up-fetch, run only"]
     INGRESS["personal_ingress, icc off<br/>actual, opengym,<br/>opengym-api, nametag"]
     FOLIO["personal_folio, internal<br/>ghostfolio-db, ghostfolio-cache"]
     APPS["personal_apps, internal<br/>household, run only"]
     GYM["personal_gym, internal<br/>opengym, opengym-api"]
     INBOX["personal_inbox, internal<br/>inbox-zero, inbox-zero-db,<br/>inbox-zero-cache, inbox-zero-kv,<br/>inbox-zero-relay"]
     CIRCLE["personal_circle, internal<br/>nametag, nametag-db"]
+    NUTRITION["personal_nutrition, internal<br/>opennutrition, opennutrition-db,<br/>the seed, run only"]
 
     FW --> DIRECT
     FW --> INGRESS
@@ -95,6 +101,8 @@ flowchart LR
     INGRESS -.-|"opengym,<br/>opengym-api"| GYM
     DIRECT -.-|"inbox-zero,<br/>inbox-zero-relay"| INBOX
     INGRESS -.-|"nametag"| CIRCLE
+    DIRECT -.-|"opennutrition"| NUTRITION
+    DIRECT -.-|"opennutrition's fixed address:<br/>opengym-api's 3000 alone"| GYM
   end
 
   DIRECT -->|"internet only,<br/>DNS to DNS_SERVERS"| NET(["the internet"])
@@ -119,20 +127,22 @@ Three properties carry the design, each enforced twice:
   Everything else on the Pi arrives as `PI_LAN_IP` too (every WireGuard
   peer and every container there), so each app keeps a sign-in of its own
   behind the gateway's.
-- **What holds the finances reaches nothing at home.** Seven declared networks
+- **What holds the finances reaches nothing at home.** Eight declared networks
   with pinned bridge names give three egress classes: internet only, none and
   internal. The apps that fetch from the internet and Inbox Zero's relay are
-  internet only. Actual, Nametag and openGym's two containers have none. The
-  databases, the caches, the household job and Inbox Zero's bridge are
-  internal. The exceptions are keyed to fixed addresses no other container can
-  take: the six apps that sign in through Authentik may each open the Pi's
-  443, openGym from its server, and Nametag may reach SMTP submission and DNS.
-  A bridge Podman makes for an undeclared network is dropped both ways, and
-  what the stack's account starts outside them, a container run by hand and
-  the household job's build, leaves as its own sockets, which the VM's output
-  chain holds to the resolvers, the Pi's 443 and the internet, no other
-  address at home. Proxmox holds the VM itself to the internet, `DNS_SERVERS`
-  and the Pi's 443 and 3128, and `make smoke` proves it does.
+  internet only, openNutrition among them. Actual, Nametag and openGym's two
+  containers have none. The databases, the caches, the household job and Inbox
+  Zero's bridge are internal. The exceptions are keyed to fixed addresses no
+  other container can take: the six apps that sign in through Authentik may
+  each open the Pi's 443, openGym from its server, Nametag may reach SMTP
+  submission and DNS, and openNutrition may open openGym's server's port and
+  nothing else beside it. A bridge Podman makes for an undeclared network is
+  dropped both ways, and what the stack's account starts outside them, a
+  container run by hand and the household job's build, leaves as its own
+  sockets, which the VM's output chain holds to the resolvers, the Pi's 443
+  and the internet, no other address at home. Proxmox holds the VM itself to
+  the internet, `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke`
+  proves it does.
 - **No container reaches its neighbour on the two outward networks.** Podman
   has no option against it, so table inet personal_netns, inside the network
   namespace of the account the stack runs as, drops each of their bridges'
@@ -151,9 +161,12 @@ Three more carry what the couple meet:
   gateway refusing its other ways in, Wallos refuses a posted password, no
   linkding account has a usable one, openGym makes a profile only at a sign-in
   through Authentik, and Nametag has no password sign-in and makes an account
-  only for an address Authentik vouches for. The install makes Wallos's one
-  account for the two of you, keyed to a claim the gateway's client gives both
-  partners alike, and each Ghostfolio account takes `CURRENCY`.
+  only for an address Authentik vouches for. openNutrition, which has no
+  OpenID sign-in, makes an account only by its admin's invite, and the gateway
+  refuses its AI settings and its phone apps' sign-in. The install makes
+  Wallos's one account for the two of you, keyed to a claim the gateway's
+  client gives both partners alike, and each Ghostfolio account takes
+  `CURRENCY`.
 - **One ledger, two private budgets.** Each partner keeps a budget of their
   own in Actual. In each, an `IOU <partner>` account holds what the other
   owes, fed by rules that split every shared purchase and settle every bank
@@ -238,6 +251,7 @@ stacks/
   gym.yaml                openGym: its web container and its server
   inbox.yaml              Inbox Zero, its Postgres and Valkey, the bridge to that Valkey and Gmail's relay
   circle.yaml             Nametag and its Postgres
+  nutrition.yaml          openNutrition, its Postgres and the load of its food data
 config/
   static/household/       the Shared group's categories, read by the household job
   templates/nftables/     table inet personal, rendered by scripts/render.sh from .env
@@ -264,20 +278,20 @@ AGENTS.md                 the briefing: what the VM is and what must hold
 
 The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
-`chain-personal`, and its Authentik side (the group `personal`, a
+`chain-personal` but openNutrition's for openGym's web app, on
+`chain-internal`, and its Authentik side (the group `personal`, a
 forward-auth application per route and the six OpenID clients) in its
 `config/static/authentik/blueprints/access.yaml`. Its `make validate`
 compares the ports those routes use, its monitors' health paths, the
 clients' IDs, secrets and issuers, the redirect and scopes each app names in
 its settings (Wallos's redirect, and Ghostfolio's, Wallos's and linkding's
 scopes, Actual's built-in `openid email profile` and Nametag's
-`openid profile email` are not read) and the
-shared values with this directory, beside it in a full clone
-(`PERSONAL_REPO`, by default `../personal`). The two share four
-values, spelled identically in both `.env` files: `VM_PERSONAL_HOST`,
-`PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`, the gateway's private zone, under
-which every app and Authentik are found. The gateway keeps a copy of
-`COMPOSE_PROFILES` as `PERSONAL_PROFILES`, and each client's secret is its
-`<APP>_OIDC_CLIENT_SECRET`, derived here as `<APP>_SSO_CLIENT_SECRET` from
-`SSO_SEED`, the gateway's `PERSONAL_SSO_SEED`.
-AGENTS.md section 4 lists the whole contract.
+`openid profile email` are not read) and the shared values with this
+directory, beside it in a full clone (`PERSONAL_REPO`, by default
+`../personal`). The two share four values, spelled identically in both
+`.env` files: `VM_PERSONAL_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` and `DOMAIN`,
+the gateway's private zone, under which every app and Authentik are found.
+The gateway keeps a copy of `COMPOSE_PROFILES` as `PERSONAL_PROFILES`, and
+each client's secret is its `<APP>_OIDC_CLIENT_SECRET`, derived here as
+`<APP>_SSO_CLIENT_SECRET` from `SSO_SEED`, the gateway's
+`PERSONAL_SSO_SEED`. AGENTS.md section 4 lists the whole contract.
