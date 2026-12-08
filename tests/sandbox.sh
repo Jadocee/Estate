@@ -600,7 +600,7 @@ cmd_check() {
     work="$(mktemp -d)"
     (cd /tree && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "${work}"
     cp /tree/tests/fixtures/gateway.env "${work}/gateway/.env"
-    python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile "*" --images | grep -E "/(docker-socket-proxy|crowdsec):" | sort -u')"
+    python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile "*" --images | grep -E "/(docker-socket-proxy|crowdsec|vector):" | sort -u')"
   while IFS= read -r image; do
     if [[ -n "${image}" ]] && ! podman image exists "${image}"; then
       podman pull -q "${image}" >/dev/null || echo "note  could not pull ${image}: the gateway's runs will say its check did not run"

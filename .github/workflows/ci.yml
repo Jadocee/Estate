@@ -65,8 +65,9 @@ jobs:
           persist-credentials: false
 
       # Podman for Quadlet, which reads every unit the stacks render, and for
-      # the images the gateway holds its copies to: the socket proxy's template
-      # and CrowdSec's entrypoint.
+      # the images the gateway holds its copies to, the socket proxy's template
+      # and CrowdSec's entrypoint, and Vector's, which runs the off-box log's
+      # redaction on sample lines.
       - name: The tools validate.sh uses where it finds them
         run: |
           sudo apt-get update -q
