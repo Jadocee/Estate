@@ -1190,12 +1190,15 @@ the old Pi becomes the spare.
 
 `BACKUP_DEST` is on the Pi, so the backups survive a bad upgrade but not the SD
 card. Set both of these and `schedule.sh` installs `gateway-backup-push.timer`,
-which encrypts each night's backup and copies it off at 03:45:
+which encrypts each night's backup and copies it off at 03:45. The estate's
+[docs/backups.md](../../docs/backups.md) counts this copy against the 3-2-1
+rule and walks through a Backblaze B2 bucket, its lifecycle rules and a key for
+each host:
 
 ```bash
 # .env
-BACKUP_AGE_RECIPIENT=age1pq1...           # the public half, see above
-BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
+BACKUP_AGE_RECIPIENT=age1pq1...                  # the public half, see above
+BACKUP_OFFBOX_REMOTE=b2:house-backups/gateway    # a remote named in root's rclone.conf, and a path
 ```
 
 ```bash
@@ -1410,7 +1413,7 @@ retention prune removes that record with its own generation rather than leaving
 state behind. Getting one back:
 
 ```bash
-rclone copyto b2:house/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
+rclone copyto b2:house-backups/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
 age -d -i ~/.age/gateway.key 20260101-030000.tar.age | tar xf -
 sudo ./scripts/restore.sh --drill --from ./20260101-030000
 ```

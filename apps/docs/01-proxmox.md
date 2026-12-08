@@ -173,7 +173,9 @@ rebuild, with the newest archive over it for the nights since the dump.
    `.apps-delete-probe-<time>`, then tries to delete it and fails if it can.
    The read-back twice a month needs the reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
-   expire old versions and the probes, as the push only ever adds.
+   expire old versions and the probes, as the push only ever adds. The
+   estate's docs/backups.md, section 3, gives B2's rules, and a key for
+   each host held to that host's prefix.
 5. `make reload`. Its `schedule` step installs the timer, and
    `make backup-push` sends the newest archive now. Each run after it sends
    every archive made since the last one it sent (docs/05-operations.md).

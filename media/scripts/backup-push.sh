@@ -80,7 +80,7 @@ done
 # same reason.
 REMOTE_NAME="${BACKUP_OFFBOX_REMOTE%%:*}"
 if [[ "${BACKUP_OFFBOX_REMOTE}" != *:* || -z "${REMOTE_NAME}" || "${REMOTE_NAME}" == *[,=]* ]]; then
-  echo "BACKUP_OFFBOX_REMOTE must be a named rclone remote and a path, such as b2:house/media." >&2
+  echo "BACKUP_OFFBOX_REMOTE must be a named rclone remote and a path, such as b2:house-backups/media." >&2
   echo "An inline connection string or ',key=value' override puts the credential on rclone's" >&2
   echo "command line and in the journal. Configure the remote with: sudo rclone config" >&2
   exit 1

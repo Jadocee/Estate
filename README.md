@@ -92,6 +92,7 @@ person to read and merge ([renovate/](renovate/)).
 | [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
 | [docs/decisions.md](docs/decisions.md) | the decisions in force across the estate, and why |
 | [docs/operator-checklist.md](docs/operator-checklist.md) | what only the operator can do: settings outside the repository, values to choose, drills |
+| [docs/backups.md](docs/backups.md) | the 3-2-1 rule across the hosts: Backblaze B2 out of the house, copies kept in it and the keys to both |
 | [docs/estate-audit-2026-12-06.md](docs/estate-audit-2026-12-06.md) | the latest audit of the whole estate |
 | [docs/facts.md](docs/facts.md) | every image and host package, generated from the code |
 | [docs/podman.md](docs/podman.md) | how the stacks run under Podman |
