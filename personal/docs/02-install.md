@@ -15,6 +15,7 @@ rest of `.env` has working defaults, or is generated.
 | Each partner's everyday Authentik account, invited with the gateway's `make invite`, with an e-mail address, added to `personal` by hand and marked `email_verified: true` | an invitation never grants `personal`. linkding finds an account by its address, and Nametag refuses one not verified. An administrator's `gateway-admins` account stays out | the gateway's Authentik (section 2) |
 | Who owns Actual, and who administers Ghostfolio | the first account to sign in to each owns it. Actual's owner can open every budget on the server, so a third account may own it instead | the order of first sign-ins (section 4, steps 1 and 2, docs/06-household.md, section 3, Privacy) |
 | A mail provider for Nametag (its submission server, a user, an app password and a From address it lets you send as), or none yet | its reminders, birthdays and weekly digest. Without one, each waits unsent | `NAMETAG_MAIL_*` (section 8, step 4) |
+| Which of you makes openNutrition's first account, and a mail address of yours for Open Food Facts, or none | the first account is its admin, and invites the other. Open Food Facts asks every app that looks up a barcode for a contact | the order of first sign-ups, and `OPENNUTRITION_CONTACT` (section 9) |
 | Which of you is A, and each of your names | `HOUSEHOLD_SPLIT` is A's share. The names go into notes and into `IOU <name>` | `HOUSEHOLD_A_NAME`, `HOUSEHOLD_B_NAME` (docs/06-household.md, section 3) |
 | A's percentage of every shared purchase | rule S and the job split every shared purchase by it | `HOUSEHOLD_SPLIT` |
 | The `Shared` categories, agreed between you | a purchase in one is shared, and a share finds its category in the other budget by name. The shipped list is a proposal | `config/static/household/categories.txt`, before `make household` |
@@ -66,22 +67,25 @@ gateway makes. On the Pi:
   here, which the gateway ships empty. While it is, the gateway routes
   nothing here and watches none of it, so set it, then `make reload` there
   (the gateway's docs/08-proxmox.md, section 13). It also holds
-  `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here (`gym,circle` as
-  both ship), and `PERSONAL_SSO_SEED`, the seed of every client's secret
-  here. Its `make reload` makes the seed where its `.env` holds none,
-  derives each empty `<APP>_OIDC_CLIENT_SECRET` from it and gives each to
-  its client, and keeps a secret already set. Read the seed for section 3 in
-  the gateway's checkout: `sed -n 's/^PERSONAL_SSO_SEED=//p' .env`. The
-  router reserves `VM_PERSONAL_HOST` outside its DHCP pool (the gateway's
-  docs/05-router.md, section 1).
+  `PERSONAL_PROFILES`, a copy of `COMPOSE_PROFILES` here
+  (`gym,circle,nutrition` as both ship), and `PERSONAL_SSO_SEED`, the seed
+  of every client's secret here. Its `make reload` makes the seed where its
+  `.env` holds none, derives each empty `<APP>_OIDC_CLIENT_SECRET` from it
+  and gives each to its client, and keeps a secret already set. Read the
+  seed for section 3 in the gateway's checkout:
+  `sed -n 's/^PERSONAL_SSO_SEED=//p' .env`. The router reserves
+  `VM_PERSONAL_HOST` outside its DHCP pool (the gateway's docs/05-router.md,
+  section 1).
 - **Its routes** to this VM are in
   `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
-  `chain-personal`: `budget`, `wealth`, `subs`, `links`, `gym`, `inbox` and
-  `circle` under `${DOMAIN}`. AdGuard's `*.${DOMAIN}` rewrite already sends
-  every name to the Pi. A route whose service is not running answers 502.
-  `DOMAIN` is the gateway's private zone: none of these names resolve off
-  the LAN or the tunnel, and none is published. From outside the house,
-  connect WireGuard first.
+  `chain-personal`: `budget`, `wealth`, `subs`, `links`, `gym`, `inbox`,
+  `circle` and `nutrition` under `${DOMAIN}`, with openNutrition's two
+  routes that openGym's web app calls from the browser on `chain-internal`,
+  the LAN and the tunnel alone (section 9). AdGuard's `*.${DOMAIN}` rewrite
+  already sends every name to the Pi. A route whose service is not running
+  answers 502. `DOMAIN` is the gateway's private zone: none of these names
+  resolve off the LAN or the tunnel, and none is published. From outside the
+  house, connect WireGuard first.
 - **Its blueprints** declare everything Authentik needs: the group
   `personal`, a forward-auth application per route bound to it alone, and
   the OpenID clients, `actual`, `ghostfolio`, `wallos`, `linkding` and,
@@ -165,9 +169,9 @@ make setup
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret, never one bound to a database that already holds data, which it asks root to look for. Derives each client's empty secret from `SSO_SEED`, which it asks for on a terminal while it is empty too |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the seven networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the eight networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
-| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it makes Wallos's one account (`scripts/wallos.sh`) and sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) |
+| `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it makes Wallos's one account (`scripts/wallos.sh`), sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) and, with `nutrition` on, loads openNutrition's bundled food data once (`scripts/nutrition.sh --seed`) |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers, and Ghostfolio's every five minutes. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, the household mirror's with `HOUSEHOLD_MIRROR=true`, and Nametag's daily calls with `circle` on |
 | `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
@@ -298,6 +302,8 @@ app's own sign-in. Each partner signs in through Authentik as themselves.
    `HOUSEHOLD_*` values and converges both budgets (section 5 below).
 7. **Nametag** (`circle`) at `https://circle.${DOMAIN}`, each of you signing
    in through Authentik: section 8, step 3.
+8. **openNutrition** (`nutrition`) at `https://nutrition.${DOMAIN}`, its
+   first account before anyone else's: section 9, step 3.
 
 Then `sudo make smoke`, and from a LAN machine that is not the Pi, the one
 check the VM cannot make of itself (docs/04-security.md):
@@ -516,3 +522,89 @@ it back as it was. Then `make nametag OFF=1` on the Pi, which stops Uptime
 Kuma watching it and keeps the client. Its phone apps' sign-in is refused at
 the gateway, and its CardDAV sync, which it always offers, reaches no
 server: the firewall drops it (docs/03-services.md).
+
+## 9. openNutrition
+
+openNutrition is a diary of what you eat: meals by barcode, search or a
+saved recipe, daily targets for energy and each nutrient, supplements and
+body weight. It is optional, under the profile `nutrition`, which
+`.env.example` ships on, with its Postgres beside it on a network of its own
+that reaches nothing. It has no OpenID sign-in at 0.3.1, so the gateway's
+forward auth stands in front of it, for `personal` alone, and behind that
+each of you signs in to an account of your own there. Its AI features are
+off, and the gateway refuses its AI settings and its phone apps' sign-in,
+so nothing of your diary leaves for an outside provider (docs/decisions.md,
+"openNutrition behind forward auth").
+
+1. **The gateway's monitor**, on the Pi:
+
+   ```bash
+   make nutrition
+   ```
+
+   It adds `nutrition` to `PERSONAL_PROFILES` and runs `make reload` there,
+   which puts openNutrition's monitor into Uptime Kuma. The gateway's routes
+   and its forward-auth application are there from its install.
+
+2. **Turn it on**, on the VM:
+
+   ```bash
+   make nutrition
+   ```
+
+   It adds `nutrition` to `COMPOSE_PROFILES` and runs `make reload`: its
+   database's password is generated, its trees made, its two containers
+   started, the app once its migrations have applied, and the food data it
+   ships loaded once: USDA's Foundation Foods and a set of NIH supplement
+   labels. An install with `nutrition` in `COMPOSE_PROFILES` from the start
+   needs nothing more (section 3).
+
+3. **Your accounts.** The first of you opens `https://nutrition.${DOMAIN}`,
+   passes Authentik as `personal`, and makes an account there, with an
+   address and a password of its own: that account is openNutrition's
+   admin. From **Settings, Account, Invites** the admin makes an invite, a
+   code that works once within seven days, and gives it to the other, who
+   makes their account with it. A sign-up without one is refused. A sign-in
+   lasts 30 days, renewed while it is used. `sudo make smoke` then checks
+   its health, its migrations, that its food data is loaded, that a sign-up
+   needs an invite and that its pairing answers openGym's address and no
+   other.
+
+4. **Its contact**, if you like: in `.env`, `OPENNUTRITION_CONTACT` a mail
+   address of yours, then `make reload`. openNutrition sends it to Open
+   Food Facts with each barcode lookup, as Open Food Facts asks every app
+   to, and shows it on its privacy page. Empty, neither names anyone, and
+   `make validate` notes it.
+
+5. **openGym and openNutrition, linked**, each of you for your own
+   accounts, either way or both:
+
+   - **openGym shows your daily totals.** In openNutrition, **Settings,
+     Your data, Connected apps, Link openGym** gives a code that works once
+     within ten minutes. In openGym, **Settings, Integrations, Sister apps,
+     openNutrition** takes `https://nutrition.${DOMAIN}` and the code. From
+     then on openGym's web app reads, from your browser, your daily totals,
+     protein meals, body weight and fasting timer, and no food names or
+     photos, with a token that reads nothing else. Revoke it under
+     **Connected apps** whenever you like.
+   - **openNutrition reads your training.** Its **Connect openGym** finds
+     openGym's server by itself and asks for a pairing code, which openGym
+     gives under **Settings, Account, Pair the mobile app** once you have
+     signed in through Authentik again. openNutrition then takes your
+     weigh-ins, workouts, plan and weight goal, on its own each time you
+     open **Stats** and three hours have passed. It only reads, and a
+     weight you enter in openNutrition wins over openGym's. The pairing
+     gives openNutrition's server a whole openGym session of yours, though:
+     it is renewed while used, kept in openNutrition's database in plain
+     text, and so in every archive of it. To end it, disconnect openGym in
+     openNutrition and sign out everywhere in openGym (docs/04-security.md).
+
+`scripts/nutrition.sh --status` says whether it is on and, as root, whether
+its database holds the food data. `sudo scripts/nutrition.sh --seed` loads
+the food data where it is missing, and does nothing where it is there.
+`make nutrition OFF=1` turns it off: the profile leaves `COMPOSE_PROFILES`
+and its containers stop and go. Its database, its meal photos and its
+values in `.env` stay, so `make nutrition` brings it back as it was. Then
+`make nutrition OFF=1` on the Pi, which stops Uptime Kuma watching it. Its
+phone apps cannot pass the gateway's forward auth, so use it in a browser,
+which on a phone can add it to the home screen as an app of its own.

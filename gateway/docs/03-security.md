@@ -1344,6 +1344,11 @@ of the household's reach. The cost is the one above, accepted rather than carved
 out. Every one of those apps' APIs gets a sign-in page from anything but a
 browser, as do linkding's browser extension and phone apps (docs/decisions.md,
 No route is carved out of forward auth for a client that is not a browser).
+openNutrition has no OpenID sign-in, so behind forward auth each partner keeps
+an account of its own there. Its pairing redeem and summary are served to
+openGym's web app on `chain-internal`, each answering openNutrition's own code
+or token alone (docs/decisions.md, openNutrition's routes for openGym's web app
+skip forward auth).
 
 ### Reaching the media stack from outside
 

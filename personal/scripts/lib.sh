@@ -278,6 +278,7 @@ PERSONAL_NETWORKS=(
   "personal_gym|172.29.6.0/24|172.29.6.128/25|true|pers-gym|true"
   "personal_inbox|172.29.7.0/24|172.29.7.128/25|true|pers-inbox|true"
   "personal_circle|172.29.8.0/24|172.29.8.128/25|true|pers-circle|true"
+  "personal_nutrition|172.29.9.0/24|172.29.9.128/25|true|pers-nutrition|true"
 )
 
 # The fixed addresses: service | network | address. Each is below its
@@ -290,6 +291,8 @@ PERSONAL_NETWORKS=(
 #   nametag                                its single sign-on, and its mail:
 #                                          SMTP submission on 465 and 587
 #                                          and the DNS to find the server
+#   opennutrition                          openGym's server on its port,
+#                                          and nothing else on personal_gym
 # validate.sh ties this list to the stacks and to the namespace's template
 # both ways. An address the template names that no service fixes is an
 # exception waiting for whichever container gets it next.
@@ -301,6 +304,7 @@ PERSONAL_FIXED=(
   "ghostfolio|personal_direct|172.29.1.13"
   "nametag|personal_ingress|172.29.2.16"
   "opengym-api|personal_ingress|172.29.2.17"
+  "opennutrition|personal_gym|172.29.6.11"
 )
 
 # The backends, fixed below their networks' dynamic ranges so that each app
@@ -319,13 +323,14 @@ PERSONAL_NAMED=(
   "inbox-zero-kv|personal_inbox|172.29.7.12"
   "inbox-zero|personal_inbox|172.29.7.13"
   "nametag-db|personal_circle|172.29.8.10"
+  "opennutrition-db|personal_nutrition|172.29.9.10"
 )
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="gym inbox circle jobs"
+KNOWN_PROFILES="gym inbox circle nutrition jobs"
 
 # The profiles whose services are never started by `up`: each is a one-shot
 # that scripts/household.sh and its timer run once each time, as the
@@ -346,6 +351,7 @@ PERSONAL_DATABASES=(
   "personal-ghostfolio-db|postgres|ghostfolio|ghostfolio|ghostfolio|"
   "personal-inbox-zero-db|postgres|inboxzero|inboxzero|inbox-zero|inbox"
   "personal-nametag-db|postgres|nametag|nametag|nametag|circle"
+  "personal-opennutrition-db|postgres|opennutrition|opennutrition|opennutrition|nutrition"
 )
 
 # The trees every container expects to find, owned by PUID:PGID. Podman
@@ -354,8 +360,9 @@ PERSONAL_DATABASES=(
 # it is dumped, never archived, so after a restore only host-prep.sh makes it
 # again, and a database running as PUID cannot initialise one root owns.
 # Prints one absolute path per line, a parent before what it holds. Inbox
-# Zero's and Nametag's only while each one's profile is on: an install of its
-# own makes nothing while it is off. validate.sh asks with every profile on.
+# Zero's, Nametag's and openNutrition's only while each one's profile is on:
+# an install of its own makes nothing while it is off. validate.sh asks with
+# every profile on.
 personal_dirs() {
   local app
   for app in actual ghostfolio-db wallos wallos/db wallos/logos opengym household household/feeds; do
@@ -364,6 +371,9 @@ personal_dirs() {
   if profile_on inbox; then printf '%s\n' "${CONFIG_ROOT}/inbox-zero-db"; fi
   if profile_on circle; then
     printf '%s\n' "${CONFIG_ROOT}/nametag" "${CONFIG_ROOT}/nametag/photos" "${CONFIG_ROOT}/nametag-db"
+  fi
+  if profile_on nutrition; then
+    printf '%s\n' "${CONFIG_ROOT}/opennutrition" "${CONFIG_ROOT}/opennutrition/uploads" "${CONFIG_ROOT}/opennutrition-db"
   fi
 }
 
@@ -396,8 +406,8 @@ profile_on() {
 }
 
 # COMPOSE_PROFILES with one profile added at the end (+NAME) or taken out
-# (-NAME), the rest kept in their order: what make inbox and make circle
-# write to .env.
+# (-NAME), the rest kept in their order: what make inbox, make circle and
+# make nutrition write to .env.
 #   profiles_with +NAME|-NAME
 profiles_with() {
   python3 -I - "${1:?+NAME or -NAME}" "${COMPOSE_PROFILES:-}" <<'PROFILES'

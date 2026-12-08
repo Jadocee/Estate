@@ -136,9 +136,12 @@ if "inbox" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
     generated += """INBOX_ZERO_DB_PASSWORD INBOX_ZERO_EMAIL_ENCRYPT_SECRET INBOX_ZERO_EMAIL_ENCRYPT_SALT
 INBOX_ZERO_AUTH_SECRET INBOX_ZERO_INTERNAL_API_KEY INBOX_ZERO_CRON_SECRET INBOX_ZERO_PUBSUB_TOKEN
 INBOX_ZERO_KV_TOKEN INBOX_ZERO_CACHE_PASSWORD""".split()
-# Nametag's likewise, only while circle is on.
+# Nametag's likewise, only while circle is on, and openNutrition's while
+# nutrition is.
 if "circle" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
     generated += "NAMETAG_DB_PASSWORD NAMETAG_AUTH_SECRET NAMETAG_CRON_SECRET".split()
+if "nutrition" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
+    generated.append("OPENNUTRITION_DB_PASSWORD")
 missing = [k for k in required if not env.get(k)]
 if missing:
     fail("missing or empty in .env: " + ", ".join(missing))
@@ -220,10 +223,11 @@ if not re.fullmatch(r"[1-9][0-9]*", env.get("BACKUP_KEEP", "")):
     fail("BACKUP_KEEP must be a positive number of archives")
 
 # --- secrets --------------------------------------------------------------------
-# setup.sh makes both of these 32 hex characters: the database's sits inside
-# Ghostfolio's DATABASE_URL, where anything else would need escaping.
+# setup.sh makes each of these 32 hex characters: each database's sits inside
+# its app's DATABASE_URL, where anything else would need escaping.
 for k, why in (("GHOSTFOLIO_DB_PASSWORD", ", as DATABASE_URL carries it unescaped"), ("GHOSTFOLIO_REDIS_PASSWORD", ""),
-               ("NAMETAG_DB_PASSWORD", ", as DATABASE_URL carries it unescaped")):
+               ("NAMETAG_DB_PASSWORD", ", as DATABASE_URL carries it unescaped"),
+               ("OPENNUTRITION_DB_PASSWORD", ", as DATABASE_URL carries it unescaped")):
     if env.get(k) and not re.fullmatch(r"[0-9a-f]{32,}", env[k]):
         fail(f"{k} is not 32 or more lowercase hex characters, the form setup.sh generates{why}")
 # Nametag refuses to start with a session key under 32 characters or a cron
@@ -311,6 +315,15 @@ else:
              f" mail from it")
     if parsed(ipaddress.ip_address, nt["HOST"]) and not ipaddress.ip_address(nt["HOST"]).is_global:
         fail(f"NAMETAG_MAIL_HOST={nt['HOST']} is not on the internet, where the firewall lets Nametag's mail go, and nowhere else")
+
+# --- openNutrition's contact ----------------------------------------------------
+# A mail address, or empty: it goes into the User-Agent of every Open Food
+# Facts lookup and onto the privacy page, so nothing else belongs there.
+contact = env.get("OPENNUTRITION_CONTACT", "")
+if contact and not re.fullmatch(r"[^@\s()]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", contact):
+    fail(f"OPENNUTRITION_CONTACT={contact!r} is not a mail address, which Open Food Facts asks each app to send")
+elif not contact and "nutrition" in profiles:
+    note("OPENNUTRITION_CONTACT is empty: openNutrition's lookups name no contact, which Open Food Facts asks for")
 
 # --- the household ledger -------------------------------------------------------
 # Empty is allowed while the mirror is off. A value that is set is checked as
@@ -676,7 +689,9 @@ fi
 # internal networks reach nothing out. No
 # container on the two outward networks reaches its neighbour, each
 # internal network carries its bridge's own traffic, and nothing crosses
-# from one network to another. A bridge no network declares, Podman's own
+# from one network to another, but openNutrition's fixed address on
+# personal_gym, which opens openGym's server's port there and nothing else,
+# and which nothing there opens. A bridge no network declares, Podman's own
 # podman0 among them, to or from nothing.
 #
 # Every address and port a table names is walked at its edges, and a rule
@@ -685,7 +700,7 @@ fi
 # one would take effect unwalked, and a flush in one would empty netavark's.
 if [[ -s "${work}/nft.json" && -s "${work}/netns.json" ]]; then
   fwwalk="$(NETWORKS="$(printf '%s\n' "${PERSONAL_NETWORKS[@]}")" FIXED="$(printf '%s\n' "${PERSONAL_FIXED[@]}")" \
-            PERSONAL_PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
+            NAMED="$(printf '%s\n' "${PERSONAL_NAMED[@]}")" PERSONAL_PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
             python3 -I - "${work}/nft.json" "${work}/netns.json" "${work}/before.json" "${work}/after.json" \
             "${work}/ns-before.json" "${work}/ns-after.json" "${nft_file}" "${netns_file}" <<'FWWALK'
 import os, sys
@@ -711,6 +726,10 @@ if not published:
 # address would be the one a rule keyed on it lets through.
 AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag", "opengym-api"}
 MAIL = {"nametag"}
+# A fixed address on an internal network that opens one backend's port
+# there and nothing else, and that nothing there opens: service | the
+# backend, as PERSONAL_NAMED names it on the same network | its port.
+PEER = {"opennutrition": ("opengym-api", 3000)}
 OUTWARD = {"personal_direct": "internet", "personal_ingress": "none"}
 bridge_of, cls, icc, member, subnet = {}, {}, {}, {}, {}
 for row in env["NETWORKS"].splitlines():
@@ -718,13 +737,20 @@ for row in env["NETWORKS"].splitlines():
     bridge_of[name] = bridge
     cls[bridge] = OUTWARD.get(name, "none")
     icc[bridge], member[bridge], subnet[bridge] = on == "true", net(rng).network_address + 2, net(sub)
-auth, mail = set(), set()
+auth, mail, peer = set(), set(), {}
+backend = {tuple(row.split("|")[:2]): ip(row.split("|")[2]) for row in env["NAMED"].splitlines()}
 for row in env["FIXED"].splitlines():
     service, network, addr = row.split("|")
     if service in AUTH:
         auth.add(ip(addr))
     if service in MAIL:
         mail.add(ip(addr))
+    if service in PEER:
+        to, port = PEER[service]
+        if (to, network) not in backend:
+            fail(f"{service} keys an exception to {to} on {network}, which PERSONAL_NAMED does not place there")
+        else:
+            peer[ip(addr)] = (backend[(to, network)], port)
 STRAY, OUT = "podman0", "pasta0"
 cls[STRAY], icc[STRAY], member[STRAY], subnet[STRAY] = "nothing", False, ip("10.88.0.2"), net("10.88.0.0/16")
 
@@ -834,9 +860,16 @@ if not out:
         for o in cls:
             if o == b and icc[b]:
                 for src, to in ((s, t) for s in on_bridge[b] for t in on_bridge[o] if s != t):
-                    for proto, sport, dport in flows[:4]:
-                        w.expect(ns, "pass", "forward", f"{b} carries its own traffic", b, src, o, to, proto,
-                                 sport, dport)
+                    for proto, sport, dport in (flows + others[4] if src in peer or to in peer else flows[:4]):
+                        if src in peer:
+                            want = "pass" if (to, proto, dport) == (peer[src][0], "tcp", peer[src][1]) else "drop"
+                            label = (f"{src} on {b} to {peer[src][0]}'s {peer[src][1]}" if want == "pass" else
+                                     f"{src} on {b} reaches nothing else there")
+                        elif to in peer:
+                            want, label = "drop", f"nothing on {b} opens {to}"
+                        else:
+                            want, label = "pass", f"{b} carries its own traffic"
+                        w.expect(ns, want, "forward", label, b, src, o, to, proto, sport, dport)
                 continue
             label = ("a bridge no network declares sends and receives nothing" if STRAY in (b, o) else
                      "no container on an outward network reaches its neighbour" if o == b else
@@ -855,7 +888,8 @@ if not out:
                    " internet, nothing else at home. In its namespace personal_direct reaches DNS_SERVERS and the"
                    " internet, the Pi's 443 from the Authentik clients' addresses alone, personal_ingress its three"
                    " exceptions alone, and the internal networks nothing out. No neighbour on an outward network"
-                   " reaches another, nothing crosses networks, and an undeclared bridge reaches nothing")
+                   " reaches another, nothing crosses networks, openNutrition's address on personal_gym opens"
+                   " openGym's server's port alone, and an undeclared bridge reaches nothing")
 
 for own, before, after, raw in (("inet personal", sys.argv[3], sys.argv[4], sys.argv[7]),
                                 ("inet personal_netns", sys.argv[5], sys.argv[6], sys.argv[8])):
@@ -1210,8 +1244,9 @@ if extra:
 # icc off is a pair: the option host-prep.sh creates the network with, and the
 # template's drop of the bridge's traffic to itself, which outlives a network
 # recreated by hand without it. On a network with icc on, the same drop would
-# cut an app off from its own database.
-looped = set(re.findall(r'iifname\s+"(pers-[a-z0-9-]+)"\s+oifname\s+"\1"[^\n]*\bdrop\b', nft))
+# cut an app off from its own database. A drop that names an address is one
+# container's fence, not the bridge's, and the walk below judges it.
+looped = set(re.findall(r'iifname\s+"(pers-[a-z0-9-]+)"\s+oifname\s+"\1"\s+(?:counter\s+)?drop\b', nft))
 for name, (_, _, _, bridge, icc) in declared.items():
     if not icc and bridge not in looped:
         fail(f"PERSONAL_NETWORKS has icc off on {name}, and the firewall template does not drop {bridge}'s traffic"
@@ -1916,6 +1951,50 @@ if "nametag" in services:
     if not url or url.group(1) != env_of("nametag-db").get("POSTGRES_PASSWORD"):
         fail("nametag's DATABASE_URL is not nametag-db's database as its account, with its POSTGRES_PASSWORD:"
              " Postgres would refuse it")
+# openNutrition keeps accounts of its own behind forward auth, reads openGym's
+# server on its own network, and sends no meal photo to a model's provider
+# (src/server/config.ts and src/modules/integration/opengym.ts at 0.3.1).
+PINS["opennutrition"] = {
+    "APP_URL": (f"https://nutrition.{domain}", "its cookies, links and passkeys would name an address the route does"
+                                               " not serve"),
+    "REGISTRATION_OPEN": ("false", "anyone past forward auth could make an account after the first, with no invite"),
+    "LOGIN_REQUIRED": ("true", "whoever reached it would be its one user, with no account of their own"),
+    "COOKIE_SECURE": ("true", "its session cookie could be sent without TLS"),
+    "TRUST_PROXY": ("true", "its throttles on sign-in and the pairing code would count the Pi, so one client could"
+                            " lock everyone out"),
+    "OPENGYM_URL": ("http://172.29.6.10:3000", "it would look for openGym where the firewall lets it reach nothing, and"
+                                               " no partner could link the two"),
+    "INTEGRATION_ORIGINS": (f"https://gym.{domain}", "openGym's web app could not read its totals, or another origin"
+                                                     " could"),
+    "AI_PROVIDER": ("none", "meal photos would go to a model's provider"),
+}
+for k, why in (("ANTHROPIC_API_KEY", "meal photos sent to Anthropic"),
+               ("OPENAI_COMPAT_API_KEY", "meal photos sent to a model's provider"),
+               ("CLAUDE_CODE_BRIDGE_URL", "meal photos sent to a bridge outside the stack"),
+               ("CLAUDE_CODE_BRIDGE_SECRET", "meal photos sent to a bridge outside the stack"),
+               ("COMMERCIAL_BARCODE_API_KEY", "each barcode sent to a commercial provider"),
+               ("RP_ID", "its passkeys bound to a name other than its route's")):
+    if k in env_of("opennutrition"):
+        fail(f"opennutrition sets {k}: {why}")
+if "opennutrition" in services:
+    reach = {name: sorted(netname(k) for k in (services.get(name) or {}).get("networks") or {})
+             for name in ("opennutrition", "opennutrition-db", "opennutrition-seed")}
+    if reach["opennutrition"] != ["personal_direct", "personal_gym", "personal_nutrition"]:
+        fail(f"opennutrition is on {', '.join(map(str, reach['opennutrition'])) or 'no network'}, not personal_direct,"
+             " personal_gym and personal_nutrition: its lookups go to the internet on the first, it reads openGym's"
+             " server on the second, and its database on the third")
+    for name in ("opennutrition-db", "opennutrition-seed"):
+        if reach[name] != ["personal_nutrition"]:
+            fail(f"{name} is on {', '.join(map(str, reach[name])) or 'no network'}, not personal_nutrition alone: it"
+                 " needs nothing but the database there")
+    if (services.get("opennutrition-db") or {}).get("ports"):
+        fail("opennutrition-db publishes a port: openNutrition's own route is the one way in")
+    for name in ("opennutrition", "opennutrition-seed"):
+        url = re.match(r"postgres://opennutrition:([^@]*)@opennutrition-db:5432/opennutrition$",
+                       env_of(name).get("DATABASE_URL", ""))
+        if not url or url.group(1) != env_of("opennutrition-db").get("POSTGRES_PASSWORD"):
+            fail(f"{name}'s DATABASE_URL is not opennutrition-db's database as its account, with its"
+                 " POSTGRES_PASSWORD: Postgres would refuse it")
 for app, pins in PINS.items():
     if app not in services:
         fail(f"service {app} is gone, and its sign-in settings with it")

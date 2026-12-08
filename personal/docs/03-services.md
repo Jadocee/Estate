@@ -19,6 +19,9 @@
 | Inbox Zero's relay | `personal-inbox-zero-relay` | none | internet only: Google's token endpoint and Pub/Sub. Inbox Zero on `personal_inbox` | `PUID:PGID` | nothing |
 | Nametag | `personal-nametag` | 8585, its server's 3000 | its mail and Authentik alone, from `172.29.2.16`: 465 and 587 on the internet, DNS and the Pi's 443. Its Postgres on `personal_circle` | `PUID:PGID` | `nametag/photos/` |
 | Nametag's Postgres | `personal-nametag-db` | none | none, `personal_circle` only | `PUID:PGID` | `nametag-db/` |
+| openNutrition | `personal-opennutrition` | 8686, its server's 3000 | internet only: Open Food Facts and NIH's supplement labels. openGym's server on `personal_gym`, from `172.29.6.11`, and its Postgres on `personal_nutrition` | `PUID:PGID` | `opennutrition/uploads/` |
+| openNutrition's Postgres | `personal-opennutrition-db` | none | none, `personal_nutrition` only | `PUID:PGID` | `opennutrition-db/` |
+| openNutrition's food data load | `personal-opennutrition-seed`, while it runs | none | none: its Postgres alone, on `personal_nutrition` | `PUID:PGID` | nothing |
 | The household job | `personal-household-run-<id>`, while it runs | none | none: Actual alone, on `personal_apps` | `PUID:PGID` | `household/` |
 | Up's fetch | `personal-up-fetch-run-<id>`, while it runs | none | internet only: `api.up.com.au` | `PUID:PGID` | `household/feeds/` |
 
@@ -38,8 +41,9 @@ nothing else at home.
 
 ## Reaching one service from another
 
-No app reaches another app: each reaches its own database or cache by name
-on an internal network of its own, and Authentik through the Pi.
+No app reaches another app but openNutrition, which reads openGym's server
+for each partner who links the two: each reaches its own database or cache
+by name on an internal network of its own, and Authentik through the Pi.
 
 | From | To | Address |
 |---|---|---|
@@ -52,6 +56,10 @@ on an internal network of its own, and Authentik through the Pi.
 | Inbox Zero's relay | Google | `https://oauth2.googleapis.com/token`, with an assertion its key signs, then `https://pubsub.googleapis.com/v1/<subscription>:pull` and `:acknowledge` |
 | Inbox Zero's relay | Inbox Zero | `http://inbox-zero:3000/api/google/webhook?token=<INBOX_ZERO_PUBSUB_TOKEN>`, and the scheduled routes with `INBOX_ZERO_CRON_SECRET` |
 | Nametag | its Postgres | `nametag-db:5432`, in `DATABASE_URL`, with `NAMETAG_DB_PASSWORD` |
+| openNutrition | its Postgres | `opennutrition-db:5432`, in `DATABASE_URL`, with `OPENNUTRITION_DB_PASSWORD` |
+| openNutrition | openGym's server, for each linked partner's training | `http://172.29.6.10:3000`, its `OPENGYM_URL`, from `172.29.6.11` on `personal_gym`, with the openGym session that partner's pairing gave it |
+| openNutrition | Open Food Facts | each barcode lookup, its user agent naming `OPENNUTRITION_CONTACT`, found through `DNS_SERVERS` |
+| openGym's web app, in a partner's browser | openNutrition | `https://nutrition.${DOMAIN}/api/v1/integration/summary` through the Pi, with the token that partner's pairing gave it, which reads nothing else |
 | Nametag | itself, for its two daily calls | `http://127.0.0.1:3000/api/cron/send-reminders` and `/purge-deleted`, with `NAMETAG_CRON_SECRET`, asked inside its container by `personal-circle.timer` |
 | The household job | Actual | `http://actual:5006`, with `HOUSEHOLD_TOKEN`: neither Traefik nor Authentik is in the way |
 | Up's fetch | Up's API | `https://api.up.com.au/api/v1`, with each fed partner's `HOUSEHOLD_<X>_UP_TOKEN`, found through `DNS_SERVERS` |
@@ -292,6 +300,50 @@ off.
 **Nametag's Postgres.** As Ghostfolio's: Postgres 19 as the stack's account,
 at its fixed address on `personal_circle`, which reaches nothing, its data
 in `CONFIG_ROOT/nametag-db`, dumped nightly and never archived as files.
+
+**openNutrition.** Each partner's diary of what they eat: meals by barcode,
+search or a saved recipe, daily targets, supplements and body weight.
+Upstream's 0.3.1 image, a Next.js server run as the stack's account on a
+read-only root with no capability, which applies its migrations at each
+start (`AUTO_MIGRATE`), after which `/api/v1/health` answers 200 only while
+its database does. It has no OpenID sign-in, so the gateway's forward auth
+holds it to `personal`, and behind that it keeps accounts of its own, each
+with an address and a password. The first made is its admin, and with
+`REGISTRATION_OPEN=false` every other needs an invite the admin makes, which
+works once within seven days. Its session cookie, `on_session`, is `Secure`,
+`HttpOnly` and `SameSite=Lax`, and lasts 30 days, renewed while used. Its AI
+features are off (`AI_PROVIDER=none`), and the gateway refuses
+`/api/v1/admin/ai`, where an admin's settings would outrank that, and
+`/api/v1/auth/device-code`, its phone apps' sign-in, which forward auth
+would stop anyway. USDA's online lookups need a key and are off. Open Food
+Facts' and NIH's are on, through `personal_direct`, which reaches the
+internet and not the Pi. The food data it ships, USDA's Foundation Foods and
+14 NIH supplement labels, is loaded once by `scripts/nutrition.sh --seed`,
+from the `stack` step, in a one-off container of upstream's tools image, and
+its `import_runs` table records the load. Meal photos are in
+`CONFIG_ROOT/opennutrition/uploads`, the one state outside its database.
+
+It and openGym reach each other two ways, each for a partner who links them.
+openGym's web app reads openNutrition's summary from the browser,
+cross-origin, so the gateway serves those two paths on `chain-internal`,
+without forward auth, and openNutrition answers them for
+`INTEGRATION_ORIGINS`, openGym's address, alone, and only with a token a
+pairing gave, which reads the summary and nothing else. The other way,
+openNutrition's server reads openGym's at its fixed address on
+`personal_gym`, where the firewall opens openGym's server's port to it and
+nothing of it to openGym. It holds a whole openGym session for each partner
+who pairs, in plain text in its `opengym_links` table, which
+docs/04-security.md weighs. Its rate limits key on the client's address,
+`CF-Connecting-IP` first, which the gateway empties on every request, as
+Traefik writes `X-Forwarded-For` itself (gateway/docs/decisions.md). The
+gateway keeps no access log of it. docs/02-install.md, section 9, sets it
+up, and `make nutrition OFF=1` turns it off.
+
+**openNutrition's Postgres.** As Ghostfolio's: Postgres 19 as the stack's
+account, at its fixed address on `personal_nutrition`, which reaches
+nothing, its data in `CONFIG_ROOT/opennutrition-db`, dumped nightly and
+never archived as files. openNutrition's migrations add the `pg_trgm`
+extension, for its food search.
 
 **The household job.** Not a service that runs: `scripts/household.sh`, its
 `make` targets and `personal-household.timer` run it once, a container of

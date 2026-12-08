@@ -6279,8 +6279,15 @@ for name in sorted(n for n, c in chain_of.items() if c == ["chain-personal"]):
                                        or "anyone who can sign in"))
 # With no personal VM no router forwards to it: its routes file is not
 # rendered, and a route left elsewhere to an address it no longer has is
-# another host's, judged as that host's.
+# another host's, judged as that host's. openNutrition's two routes that
+# openGym's web app calls cross-origin, which no preflight could pass through
+# forward auth, are on chain-internal, and that router alone may be: each
+# takes openNutrition's own credential, and the checks of nutrition.${DOMAIN}
+# below hold it to those two paths.
+CROSS_ORIGIN = {"opennutrition-integration"}
 for name in sorted(to_personal):
+    if name in CROSS_ORIGIN and chain_of[name] == ["chain-internal"]:
+        continue
     if chain_of[name] not in (["chain-personal"], ["chain-admin"]):
         problems.append("router %s forwards to the personal VM (%s) on %s, not chain-personal or chain-admin: the "
                         "household would reach the couple's apps" % (name, personal_vm,
@@ -6720,13 +6727,61 @@ for method, path, refused in (
         problems.append("%s is refused by router %s: Nametag's own pages and sign-in are refused with it"
                         % (what, winner[0]))
 
+# openNutrition: the admin's AI settings, which outrank AI_PROVIDER on the VM,
+# and the one-time code sign-in for another device are refused in any case.
+# The pairing code's redeem and the summary, with the methods openGym's web
+# app and its preflight send, take the cross-origin router, which passes no
+# forward auth. Everything else, those two paths with another method or
+# spelling included, passes forward auth on chain-personal.
+nutrition_host = "nutrition.%s" % domain
+for method, path, kind in (
+        ("GET", "/api/v1/admin/ai", "refused"), ("PUT", "/api/v1/admin/ai", "refused"),
+        ("DELETE", "/api/v1/admin/ai", "refused"), ("POST", "/API/V1/Admin/AI/test", "refused"),
+        ("GET", "/api/v1/admin/ai/models", "refused"), ("POST", "/api/v1/auth/device-code", "refused"),
+        ("POST", "/api/v1/auth/device-code/redeem", "refused"),
+        ("GET", "/api/v1/integration/summary", "cross"), ("OPTIONS", "/api/v1/integration/summary", "cross"),
+        ("POST", "/api/v1/integration/pair/redeem", "cross"),
+        ("OPTIONS", "/api/v1/integration/pair/redeem", "cross"),
+        ("POST", "/api/v1/integration/summary", "auth"), ("GET", "/api/v1/integration/pair/redeem", "auth"),
+        ("GET", "/API/v1/integration/summary", "auth"), ("GET", "/api/v1/integration/summary/", "auth"),
+        ("POST", "/api/v1/integration/pair", "auth"), ("GET", "/api/v1/integration/opengym", "auth"),
+        ("POST", "/api/v1/integration/opengym/sync", "auth"), ("GET", "/", "auth"),
+        ("GET", "/api/v1/health", "auth"), ("GET", "/api/v1/auth/config", "auth"),
+        ("POST", "/api/v1/auth/login", "auth"), ("POST", "/api/v1/auth/register", "auth"),
+        ("GET", "/api/v1/admin/invites", "auth"), ("POST", "/api/v1/me/tokens", "auth"),
+        ("GET", "/api/v1/ai/status", "auth"), ("GET", "/api/v1/share", "auth")):
+    if not os.environ.get("VM_PERSONAL_HOST") or nutrition_host in waiting:
+        break
+    what = "%s %s on %s" % (method, path, nutrition_host)
+    winner, why = taken({"host": nutrition_host, "path": path, "method": method, "headers": {}})
+    if winner is None:
+        problems.append("whether %s is %s cannot be read from Traefik's routers: %s" % (what, {
+            "refused": "refused", "cross": "openGym's to call", "auth": "behind forward auth"}[kind], why))
+    elif kind == "refused" and winner[1] != "noop@internal":
+        problems.append("%s reaches router %s, not a refusal on noop@internal: %s" % (what, winner[0], (
+            "the device sign-in serves the native apps alone, none of which passes forward auth"
+            if "device-code" in path.lower() else
+            "one save of the AI settings sends the couple's meals to an outside provider")))
+    elif kind == "cross" and (winner[0] not in CROSS_ORIGIN or chain_of.get(winner[0]) != ["chain-internal"]):
+        problems.append("%s reaches router %s on %s, not opennutrition-integration on chain-internal: openGym's web "
+                        "app calls it cross-origin, and forward auth answers its preflight with a redirect no fetch "
+                        "follows" % (what, winner[0], ", ".join(chain_of.get(winner[0]) or []) or "no chain"))
+    elif kind == "auth" and (winner[1] == "noop@internal" or chain_of.get(winner[0]) != ["chain-personal"]):
+        problems.append("%s reaches router %s on %s, not forward auth on chain-personal: %s" % (
+            what, winner[0], ", ".join(chain_of.get(winner[0]) or []) or "no chain",
+            "openNutrition's own pages and sign-in are refused with it" if winner[1] == "noop@internal" else
+            "only the pairing redeem and the summary may skip forward auth"))
+
 # The routes whose URLs carry a sign-in's session token, Actual's
 # /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
 # log, so no token of theirs reaches the log, its archive or the off-box copy.
-# Nor do Inbox Zero's, whose paths name the couple's correspondents, and
-# Nametag's, whose searches name the people the couple knows.
+# Nor do Inbox Zero's, whose paths name the couple's correspondents,
+# Nametag's, whose searches name the people the couple knows, and
+# openNutrition's, whose paths carry the days of the couple's diary and the
+# barcodes and searches of what they eat.
 for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "its sign-in's session token"),
-                      ("inbox-zero", "the couple's correspondents"), ("nametag", "the people the couple knows")):
+                      ("inbox-zero", "the couple's correspondents"), ("nametag", "the people the couple knows"),
+                      ("opennutrition", "the days of the couple's food diary and what they eat")):
     if not os.environ.get("VM_PERSONAL_HOST"):
         break
     key = next((k for k in http["routers"] if k.rsplit("@", 1)[0] == name), None)
@@ -6752,6 +6807,20 @@ if variant:
                         % ", ".join(sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))))
     if str(variant.get("customframeoptionsvalue", "")).upper() != "SAMEORIGIN" or variant.get("framedeny"):
         problems.append("security-headers-sameorigin does not send X-Frame-Options: SAMEORIGIN alone")
+# Traefik replaces X-Forwarded-For and X-Real-Ip, as no entry point trusts
+# another's, but passes CF-Connecting-IP, which no Cloudflare sets here.
+# openNutrition reads it before either (TRUST_PROXY on the personal VM), so a
+# caller naming a new address each time would pass its throttles on sign-in
+# and pairing codes. security-headers empties it, which takes it off, and
+# both chains openNutrition's routers take carry security-headers.
+sent = {str(k).lower(): v for k, v in (base.get("customrequestheaders") or {}).items()}
+if base and sent.get("cf-connecting-ip") != "":
+    problems.append("security-headers does not empty CF-Connecting-IP: openNutrition reads it as the client's "
+                    "address, so a caller could name a new one each time and pass its sign-in and pairing throttles")
+for chain in ("chain-personal", "chain-internal"):
+    held = [m.split("@")[0] for m in ((middlewares.get(chain) or {}).get("chain") or {}).get("middlewares") or []]
+    if held and "security-headers" not in held:
+        problems.append("%s lacks security-headers, so CF-Connecting-IP reaches openNutrition as sent" % chain)
 SAMEORIGIN = (("chain-household-sameorigin", "chain-household", "it-tools", "IT-Tools"),
               ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"))
 for framed, plain, router, app in SAMEORIGIN:
@@ -9744,7 +9813,11 @@ elif yaml:
 # builds its links, redirects, CSRF origins and OpenID return address from the
 # public address its environment gives it, so every https name in DOMAIN it is
 # given, Authentik's apart, is the one the gateway routes it at. Another is a
-# name whose links lead to some other route, or to nothing.
+# name whose links lead to some other route, or to nothing. A variable that
+# names another app of the VM, as openNutrition's INTEGRATION_ORIGINS names
+# openGym's origin, which its routes answer cross-origin, must name a route
+# here to that VM.
+PEER_ORIGINS = {("opennutrition", "INTEGRATION_ORIGINS")}
 model = load(sys.argv[3])
 hosts, checks = {}, {}
 if model is None:
@@ -9781,7 +9854,11 @@ else:
                 if label_.lower() == "auth":
                     continue
                 naming.add(key)
-                if "%s.%s" % (label_.lower(), domain) not in hosts[router]:
+                if (key, k) in PEER_ORIGINS:
+                    if not any("%s.%s" % (label_.lower(), domain) in h for h in hosts.values()):
+                        wrong.append("%s's %s names https://%s.${DOMAIN} (%s), which no route here to %s serves" % (
+                            name, key, label_, k, name))
+                elif "%s.%s" % (label_.lower(), domain) not in hosts[router]:
                     wrong.append("%s's %s gives it https://%s.${DOMAIN} (%s), and router %s serves it at %s" % (
                         name, key, label_, k, router, ", ".join(sorted(hosts[router])) or "no host"))
     for w in wrong:
@@ -10354,7 +10431,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh nametag.sh log-prune.sh proxmox-host.sh proxmox-vm.sh)
+outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

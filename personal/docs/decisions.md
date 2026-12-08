@@ -96,8 +96,8 @@ passed-through card pins it, so the VMs that can give memory back do. This
 one measured 0.9 to 1.1 GiB idle with its first nine containers
 (docs/records.md). 3 GiB leaves the household job, the backup and the
 databases' page cache their room, and the 2 GiB floor keeps them clear of
-the balloon. Inbox Zero adds about 0.6 GiB idle (docs/01-proxmox.md, section
-1).
+the balloon. Inbox Zero adds about 0.6 GiB idle and openNutrition about 0.12
+GiB (docs/01-proxmox.md, section 1).
 
 The gateway's docs/08-proxmox.md, section 10, has the whole budget. 32 GB in
 the host, the cheapest change in it, gives this VM 4 GiB.
@@ -138,24 +138,27 @@ hand drifts, refusing the Pi a port published later. Exempting the account's
 sockets from the output chain lets a container reach another app at home
 round Authentik.
 
-### Seven networks, three egress classes (2026-12-04)
+### Eight networks, three egress classes (2026-12-08)
 
-The seven networks are declared once, in `PERSONAL_NETWORKS` in
+The eight networks are declared once, in `PERSONAL_NETWORKS` in
 `scripts/lib.sh`. `personal_direct` reaches the internet. `personal_ingress`
-publishes ports and reaches only its exceptions. The five internal networks
+publishes ports and reaches only its exceptions. The six internal networks
 reach nothing out (AGENTS.md section 2).
 
 **Why.** Each container gets the least that works. Ghostfolio fetches quotes
 and exchange rates. Wallos fetches rates, logos and its newest release's
 number. linkding fetches each bookmark's page. Inbox Zero and its relay
-reach Gmail, Google's sign-in, the model and Pub/Sub. So these five sit on
+reach Gmail, Google's sign-in, the model and Pub/Sub. openNutrition looks
+up barcodes at Open Food Facts and supplements at NIH. So these six sit on
 `personal_direct`. Actual, Nametag and openGym's nginx need nothing from the
 internet but sign-in and mail, or nothing at all, so they sit on
 `personal_ingress`, which exists so a container can publish a port. The
 databases, the caches, the household job, openGym's server and Inbox Zero's
 bridge sit on internal networks, one per app, so no app reaches another's
 data. openGym's server is on `personal_ingress` too, at a fixed address, for
-its sign-in alone.
+its sign-in alone. openNutrition is on `personal_gym` too, at a fixed
+address, from which the firewall opens openGym's server's port and nothing
+else, for the partners who link the two.
 
 **What a naive change would break.** One network gives every container the
 egress of the most demanding one, and every database every app.
@@ -1413,6 +1416,142 @@ hold, and to public 465 and 587, so none reaches the internet or the LAN.
 and a taken-over server, or a partner's mistyped server, would reach the
 internet with the couple's people.
 
+## openNutrition
+
+### openNutrition on this VM, under the profile `nutrition` (2026-12-08)
+
+openNutrition runs under the profile `nutrition`, shipped on, at
+`nutrition.${DOMAIN}` behind forward auth bound to `personal`, with its
+Postgres 19 beside it on `personal_nutrition`. Its image is upstream's,
+`ghcr.io/duartesantos8/opennutrition`, by tag and digest. It runs as the
+stack's account on a read-only root with no capability, `init` reaping
+what its server leaves, and migrates its database at each start
+(`AUTO_MIGRATE`). It sits on `personal_direct`, on the internal
+`personal_nutrition` with its database alone, and on `personal_gym` from a
+fixed address (`172.29.6.11`) for openGym's server.
+
+**Why.** It keeps each partner's food diary: meals by barcode, search or
+recipe, daily targets, supplements, body weight and a fasting timer. Its
+server looks up each barcode at Open Food Facts and each supplement at
+NIH's label database and sends its own browser push, so it needs the
+internet, and nothing it does needs an address at home. USDA's live search
+needs a key of its own and stays off (`USDA_ENABLED`), the bundled
+Foundation Foods standing in. Its meal photos sit in
+`CONFIG_ROOT/opennutrition`, which the backup keeps beside its dumps.
+
+**What a naive change would break.** On `personal_ingress` every lookup
+fails at the firewall. Without the fixed address on `personal_gym` the
+link to openGym fails there too.
+
+### openNutrition behind forward auth (2026-12-08)
+
+openNutrition has no OpenID sign-in at 0.3.1, so the gateway puts
+`chain-personal` in front of it, and behind that each partner signs in to
+an account of their own. `REGISTRATION_OPEN=false`: the first account made
+is its admin, and each after it needs an invite the admin makes, which
+works once within seven days. `LOGIN_REQUIRED` and `COOKIE_SECURE` are
+true, and `validate.sh` pins all three.
+
+**Why.** Forward auth brings Authentik's second factor and the group
+`personal`: nothing reaches its sign-up, its sign-in or its API without an
+Authentik session there. Its own accounts keep each partner's diary apart.
+A sign-in lasts 30 days, renewed while used, in a cookie that is `Secure`,
+`HttpOnly` and `SameSite=Lax`. With registration closed, once the admin
+exists nothing waits for whoever reaches the route next. The gateway also
+empties `CF-Connecting-IP` on every request, which `TRUST_PROXY` would
+otherwise read before Traefik's own `X-Forwarded-For`, so its throttles on
+sign-in, sign-up and the pairing code count each client (the gateway's
+docs/decisions.md). Its phone apps, which forward auth turns away, are the
+cost: a phone uses it in the browser, from the home screen.
+
+**What a naive change would break.** Registration open lets anyone past
+forward auth make an account. `LOGIN_REQUIRED` off makes it a server of
+one local account with no sign-in, the two diaries one
+(`src/modules/account/local.ts`).
+
+### The gateway refuses openNutrition's AI settings and device sign-in (2026-12-08)
+
+`AI_PROVIDER=none`, and the gateway's `opennutrition-refused` router
+answers 418, ahead of openNutrition's routes, for the admin's AI settings
+and the sign-in by one-time code for another device, in any case.
+
+**Why.** Its AI would send meal photos and descriptions to a model's
+provider. The admin's AI settings are kept in its database and outrank
+`AI_PROVIDER` (`loadAiConfig` in `src/modules/ai/settings.ts`), so the
+switch alone holds only until one save. The device sign-in serves the
+phone apps, and would mint a session for a device on a code typed in a
+browser that has passed forward auth.
+
+**What a naive change would break.** The admin's route open lets one save
+send the couple's meal photos out. The device sign-in open gives a phone a
+session that Authentik cannot end.
+
+### openGym's web app reaches two of openNutrition's routes without forward auth (2026-12-08)
+
+The gateway's `opennutrition-integration` router puts `chain-internal` in
+front of the pairing code's redeem and the summary, by their exact paths
+and methods, above openNutrition's own router and below its refusals.
+`INTEGRATION_ORIGINS` names openGym's origin alone.
+
+**Why.** openGym's web app calls both from the partner's browser,
+cross-origin and with no cookie, so forward auth would answer each with a
+redirect no fetch follows. Each takes openNutrition's own credential
+alone: a one-time code that works within ten minutes, wrong ones refused
+10 to an address each 15 minutes, or a token with `summary:read` alone.
+That token reads daily totals, protein meals, body weight and the fasting
+timer, no food names or photos, and is refused everywhere else (403 on
+`/api/v1/me` and the diary in the run, docs/records.md). `chain-internal`
+holds both routes to the LAN and the VPN, and their answers carry
+openGym's origin alone, so no other site's script reads them.
+
+**What a naive change would break.** A prefix for either path leaves more
+of openNutrition to a token or to nothing. Another origin in
+`INTEGRATION_ORIGINS` lets that site's scripts redeem a code and read the
+summary in a partner's browser.
+
+### openNutrition holds an openGym session for each partner who links them, accepted (2026-12-08)
+
+`OPENGYM_URL` is openGym's server by its fixed address on `personal_gym`,
+the one plain-HTTP address openNutrition accepts (`normalizeBase` in
+`src/modules/integration/opengym.ts`). The firewall lets openNutrition's
+address open that port and nothing else there, and nothing there open
+openNutrition.
+
+**Why.** openNutrition reads a partner's weigh-ins, workouts, plan and
+weight goal by redeeming a pairing code openGym gives under its settings,
+which hands it a whole openGym session. It keeps that session in its
+database in plain text, so in every archive of it, and it is renewed while
+used and honoured up to 90 days unused. Disconnecting in openNutrition
+deletes its copy alone, so ending it takes signing out everywhere in
+openGym too (docs/04-security.md). It was accepted because the session
+reaches only that partner's own training, the firewall holds openNutrition
+to openGym's one port, every archive is encrypted, and each partner
+chooses whether to link at all. The other direction, openGym showing the
+day's meals, holds no session of either.
+
+**What a naive change would break.** openGym's public name in
+`OPENGYM_URL` puts forward auth in front of a server-to-server call that
+has no Authentik session, and the link fails. The firewall's exception
+widened to the bridge lets a taken-over openNutrition reach openGym's web
+container too.
+
+### openNutrition's food data loaded once by its tools image (2026-12-08)
+
+`opennutrition-seed`, under the profile `jobs`, runs the seed from
+upstream's tools image against the database. `scripts/nutrition.sh --seed`
+runs it while the database holds no food, from `make nutrition` and from
+setup.
+
+**Why.** The app's image carries no seed, and the tools image's scripts run
+from TypeScript as root by default. As the stack's account on a read-only
+root, with `HOME` and npm's cache in `/tmp`, on `personal_nutrition`
+alone, it loaded USDA's 363 Foundation Foods and 14 NIH supplement labels
+in 2 seconds, and a second run changed nothing (docs/records.md).
+
+**What a naive change would break.** Without the load the food search has
+none of the bundled foods, and `make smoke` fails. On `personal_direct` the
+seed would have the internet for nothing.
+
 ## Containers, secrets and backups
 
 ### Each service's account, declared (2026-10-09)
@@ -1527,7 +1666,7 @@ lags it, and fails every week from the day the stack moves to an archive
 format its `pg_restore` does not know. `--list` in its place passes a dump
 cut short.
 
-### Postgres 19 for Ghostfolio, Inbox Zero and Nametag (2026-12-07)
+### Postgres 19 for Ghostfolio, Inbox Zero, Nametag and openNutrition (2026-12-07)
 
 Each database runs `postgres:19.0-alpine`, pinned by digest, with its volume
 on `/var/lib/postgresql`.
@@ -1541,7 +1680,11 @@ reaches them: no RADIUS, MD5 password, `btree_gist` index on `inet` or
 upstream's schedule puts 19.1 in February 2027, which `check-tags.sh`
 reports within the held line. The gateway stays at 18, because Authentik
 documents 14 to 18 (gateway/docs/decisions.md, Postgres at 18), so the
-estate runs two majors, each inside its software's range.
+estate runs two majors, each inside its software's range. openNutrition
+came on 19 from its first start (2026-12-08), though upstream's own Compose
+file runs 17: its migrations use nothing 18 or 19 changed, and 0.3.1
+applied all 19 of them, `pg_trgm` among them, on 19.0 (docs/records.md,
+openNutrition).
 
 **What a naive change would break.** The image keeps its data under
 `19/docker` below the mount. Putting 18 back starts an empty cluster under

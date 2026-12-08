@@ -3,7 +3,7 @@
 The gaps still open on the personal VM. Each keeps its number, so a
 reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
-next number, 50.
+next number, 51.
 
 ### 3. Only openGym's sign-in here has run through Authentik itself
 
@@ -210,3 +210,15 @@ Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
 their ports from the Pi alone (the estate's docs/estate-audit-2026-12-06.md,
 finding 6). Each closes with a release of its app on a fixed Next.js, which
 Renovate moves in. Inbox Zero's waits on a numbered release (item 44).
+
+### 50. openNutrition has not run with openGym through Authentik
+
+openNutrition ran beside openGym's server in a test host, linked by a
+pairing code that server made for a test profile (docs/records.md,
+openNutrition). Not run: openGym's pairing code for a partner who signs in
+through Authentik, which asks for a fresh sign-in there (`proveOwner` in
+`api/server.js`), the sync of workouts, plan and goal, openGym's web app
+redeeming a code and reading the summary through the gateway, the
+gateway's smoke check of the summary's preflight through the Pi, and
+openNutrition's phone apps, which forward auth should turn away. Each
+closes with a run on the VM.

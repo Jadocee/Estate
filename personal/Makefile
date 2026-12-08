@@ -5,7 +5,8 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull update logs ps smoke \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall \
-        check-tags household household-check settle mirror feeds inbox inbox-google circle
+        check-tags household household-check settle mirror feeds inbox inbox-google circle \
+        nutrition
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -120,6 +121,12 @@ inbox: ## Turn Inbox Zero on, asking for what .env lacks, then reload (OFF=1 tur
 # keeps its data.
 circle: ## Turn Nametag on and reload, its sign-in secret derived from SSO_SEED (OFF=1 turns it off)
 	@./scripts/circle.sh $(if $(filter 1,$(OFF)),--off)
+
+# openNutrition needs nothing from you either: its accounts are its own,
+# behind forward auth, and its food data is loaded once its database is up.
+# OFF=1 removes its containers and keeps its data.
+nutrition: ## Turn openNutrition on and reload, which loads its food data (OFF=1 turns it off)
+	@./scripts/nutrition.sh $(if $(filter 1,$(OFF)),--off)
 
 # Inbox Zero's Pub/Sub topic, subscription and the relay's service account,
 # made with gcloud in the household's Google project. Run where gcloud is

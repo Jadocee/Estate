@@ -3050,8 +3050,10 @@ stolen cookie for every app it is lengthened for.
 ### No route is carved out of forward auth for a client that is not a browser (2026-11-30)
 
 None for linkding's extension and phone apps, Wallos's iCal feed, Actual's
-desktop app, Ghostfolio's API or SearXNG's OpenSearch description and
-suggestions.
+desktop app, Ghostfolio's API, Nametag's and openNutrition's phone apps or
+SearXNG's OpenSearch description and suggestions. openNutrition's two routes
+for openGym's web app are a browser's, and stand on their own (openNutrition's
+routes for openGym's web app skip forward auth).
 
 **Why.** A carve-out is a router on the same host for some paths on a chain
 without forward auth, so each exempted prefix is trusted to the application and
@@ -3243,6 +3245,27 @@ and a router moved, and each failed it.
 stay safe only while every binding survives every edit, with nothing to fail the
 one that does not. A narrower range on `chain-personal`, `admin-only` say,
 refuses the couple from their own phones.
+
+### `security-headers` empties `CF-Connecting-IP` (2026-12-08)
+
+`security-headers`, and so `security-headers-sameorigin`, sets
+`CF-Connecting-IP` to an empty value on every request, which Traefik takes as
+removing it.
+
+**Why.** Traefik replaces `X-Forwarded-For` and `X-Real-Ip` with the address it
+was reached from, since no entry point trusts another's, but passes any other
+header as sent. openNutrition, behind `TRUST_PROXY`, reads `CF-Connecting-IP`
+before either (`clientIp` in `src/server/http.ts` at 0.3.1), so a caller naming
+a new address each time passed its throttles on sign-in, sign-up and the
+pairing code. No Cloudflare stands in front of this gateway, so no request
+carries the header honestly. Through Traefik v3.8.1, with the header emptied,
+ten wrong pairing codes answered 401 and the eleventh 429, and without it twelve
+with new values each answered 401 (docs/records.md). `make validate` fails a
+`security-headers` that keeps it, or a chain of openNutrition's without it.
+
+**What a naive change would break.** Without it anyone on the LAN or the tunnel
+guesses pairing codes without limit, and whoever passes forward auth
+openNutrition's passwords.
 
 ### IT-Tools is framed by its own origin (2026-11-30)
 
@@ -3560,6 +3583,58 @@ opens the scheduled calls to every signed-in session, one secret away from
 sending the reminders or emptying the trash, and gives a phone a session
 Authentik cannot end.
 
+### openNutrition's AI settings and device sign-in are refused (2026-12-08)
+
+At `nutrition.${DOMAIN}`, `opennutrition-refused`, on Traefik's `noop@internal`
+and `chain-internal` at priority 500, refuses by any method and in any case
+everything under `/api/v1/admin/ai` and `/api/v1/auth/device-code`, each alone
+or followed by `/`.
+
+**Why.** openNutrition's AI would send the couple's meal photos and words to a
+model's provider. The VM sets `AI_PROVIDER=none`, but the admin's AI settings
+are kept in its database and outrank it (`loadAiConfig` at 0.3.1), so one save
+there would undo it. The sign-in by one-time code for another device serves the
+phone apps, none of which passes forward auth, and would mint a session on a
+code typed in a browser that had.
+
+Next.js matches a path's case exactly, so `(?i)` only widens the refusal. At 500
+the router ranks above openNutrition's own two and below the outpost's 1000.
+`make validate` reads 27 spellings against the routers: 7 refused, 4 for
+openGym's web app and 16 behind forward auth. `make smoke` asks for four from
+the Pi and fails any answer but 418. The router is `unmonitored`, with nothing
+behind it.
+
+**What a naive change would break.** Removing it, or ranking it below
+`opennutrition`, lets one save by the admin send the couple's meals out, and
+gives a phone a session Authentik cannot end.
+
+### openNutrition's routes for openGym's web app skip forward auth (2026-12-08)
+
+At `nutrition.${DOMAIN}`, `opennutrition-integration`, on `chain-internal` at
+priority 400, takes `GET` and `OPTIONS` of `/api/v1/integration/summary` and
+`POST` and `OPTIONS` of `/api/v1/integration/pair/redeem`, each by its exact
+path. Every other path and method there passes forward auth on
+`chain-personal`, and its access log is kept.
+
+**Why.** openGym's web app at `gym.${DOMAIN}` calls both from the partner's
+browser, to link the two apps and to show the day's meals. Each is a call across
+origins with no cookie, and its preflight carries none either, so forward auth
+would answer it with a redirect to Authentik that no fetch follows. Each takes
+openNutrition's own credential alone. The redeem takes a one-time code that
+lasts ten minutes, wrong ones refused ten to an address each 15 minutes. The
+summary takes a token with `summary:read` alone, which reads the day's totals,
+protein meals, body weight and fasting timer and is refused on every other
+route. openNutrition answers both for openGym's origin alone
+(`INTEGRATION_ORIGINS` on the VM), and `chain-internal` keeps both to the LAN
+and the tunnel. Unlike the carve-outs No route is carved out of forward auth for
+a client that is not a browser refuses, the caller is a browser, and each path
+is a credential check of openNutrition's own that answers nothing without one.
+
+**What a naive change would break.** A prefix in its rule hands the rest of
+`/api/v1/integration/`, the link to openGym among it, to whatever openNutrition
+answers there with no session. Moved onto `chain-personal`, the router stops
+every partner's openGym reading their meals, which `make smoke` reports.
+
 ### The API pages at `qbit.${DOMAIN}` and `iptv.${DOMAIN}` are refused (2026-12-01)
 
 At `qbit.${DOMAIN}`, `qbittorrent-refused` refuses qui's Swagger UI,
@@ -3628,7 +3703,10 @@ library gives two tiles that open the same page.
 
 The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
 behind forward auth and sign in through OpenID clients of their own: `actual`,
-`ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`.
+`ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`. openNutrition has
+no OpenID sign-in at 0.3.1, so its forward-auth application, `openNutrition`,
+shown in the library, is the gateway's only part in its sign-in, and behind it
+each partner keeps an account of openNutrition's own.
 
 **Why.** Forward auth decides who reaches an app, not who they are inside it,
 and each partner needs an account of their own in these apps. Forward auth stays
@@ -3746,7 +3824,8 @@ access log off globally blinds CrowdSec, and loses the record, for every route.
 ### Actual's, Ghostfolio's and Inbox Zero's routers write no access log (2026-12-01)
 
 The routers `actual`, `ghostfolio` and `inbox-zero` set
-`observability.accessLogs: false`.
+`observability.accessLogs: false`, as `nametag` (2026-12-02) and
+`opennutrition` (2026-12-08) do.
 
 **Why.** Each sign-in to Actual or Ghostfolio ends at a URL carrying a session:
 Actual's at `/openid-cb?token=<session token>`, a token that by default never
@@ -3755,9 +3834,11 @@ expires, and Ghostfolio's at `/<language>/auth/<JWT>`, valid 180 days. Vector's
 archive would keep them, and anyone who could read `gw_logs_archive` would hold
 a session for each sign-in kept there. Inbox Zero's paths name the couple's
 senders and threads, and Google's sign-in returns its code through them, so its
-log would be a record of their mail. CrowdSec loses what it loses at `searxng`
-(SearXNG's router writes no access log): every caller the routes admit is inside
-`lan-only`, which its whitelist holds.
+log would be a record of their mail. Nametag's searches name the people the
+couple knows, and openNutrition's paths carry the days of the diary and the
+barcodes and searches of what they eat. CrowdSec loses what it loses at
+`searxng` (SearXNG's router writes no access log): every caller the routes admit
+is inside `lan-only`, which its whitelist holds.
 
 The refusal in front of Ghostfolio's token sign-in is still logged (Ghostfolio's
 token sign-in and every route that makes a token are refused). The outpost's
@@ -3765,8 +3846,8 @@ token sign-in and every route that makes a token are refused). The outpost's
 
 **What a naive change would break.** Removing the option puts a lasting session
 for the couple's budget, or a 180-day one for their portfolio, in the archive at
-every sign-in. Removing it from Inbox Zero's router archives a record of their
-mail.
+every sign-in. Removing it from Inbox Zero's, Nametag's or openNutrition's
+router archives a record of their mail, their people or what they eat.
 
 ### Traefik logs what it answers itself (2026-10-17)
 

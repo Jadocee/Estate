@@ -847,6 +847,24 @@ query:
   Seerr on it (2026-12-05).
 - Not run: through Authentik, or `make smoke`'s probes on the Pi.
 
+### openNutrition's routes (2026-12-08)
+
+Traefik v3.8.1 on a file holding `opennutrition-integration` and
+`security-headers` as rendered, in front of openNutrition 0.3.1 under Podman
+4.9.3 in a test host, with a new `CF-Connecting-IP` on every wrong pairing code:
+
+- With the header emptied, ten answered 401 and the eleventh 429. With the line
+  taken out, all twelve answered 401, never limited. New values of
+  `X-Forwarded-For` and `X-Real-IP` were limited either way, as Traefik
+  replaces both.
+- `validate.sh` with four faults, each in a fresh copy: `opennutrition-refused`
+  removed, the integration router on `chain-personal`, its rule widened to the
+  prefix `/api/v1/integration`, and `opennutrition`'s access log on. Each
+  failed, naming the spellings or the router it let through. With the emptied
+  header taken out of both middlewares, it failed that alone, naming it.
+- Not run: the refusals and the preflight through the Pi
+  (personal/docs/gaps.md, item 50).
+
 ### The outpost's `rd` in the off-box log (2026-11-30)
 
 Read at Authentik 2026.8.7: the outpost sends a visitor with no session to

@@ -71,6 +71,7 @@ unmonitored:
   ghostfolio-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   inbox-zero-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   nametag-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  opennutrition-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
 
 # The status page the admin dashboard's Uptime Kuma tile reads its tally from:
@@ -366,6 +367,12 @@ monitors:
     profile: circle
     url: http://${VM_PERSONAL_HOST}:8585/api/health
     routers: [nametag]
+  opennutrition:
+    name: openNutrition
+    group: personal
+    profile: nutrition
+    url: http://${VM_PERSONAL_HOST}:8686/api/v1/health
+    routers: [opennutrition, opennutrition-integration]
 
   # end block
   # The Renovate VM serves nothing, so its SSH is what is asked: it answers
