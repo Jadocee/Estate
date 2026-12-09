@@ -39,7 +39,7 @@ linux/amd64 ghcr.io/gchq/cyberchef:11.7.0@sha256:a9a35401a497fa2319d920e06b9e9bf
 linux/amd64 ghcr.io/haveagitgat/tdarr:3.11.00@sha256:c6af95b1f9392d0590fbc7a0ff97f6c208ca1f3e5cc770d0c6fec5785c23caf9 media/tdarr's build
 linux/amd64 ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc media/homarr's build
 linux/amd64 ghcr.io/linuxserver/bazarr:1.6.2@sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6 media/bazarr's build
-linux/amd64 ghcr.io/linuxserver/jellyfin:version-12.4ubu2604@sha256:9f26191bf81291cc4b5daf8459813b28bbeec8f3ded052d0c17cba892b261f6d media/jellyfin
+linux/amd64 ghcr.io/linuxserver/jellyfin:version-12.4ubu2604@sha256:649412fe26b130d0c1bb534d815f411f9cbf220f4fb4bb1d70b18d1c2a48f760 media/jellyfin
 linux/amd64 ghcr.io/linuxserver/lidarr:3.1.6@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af media/lidarr
 linux/amd64 ghcr.io/linuxserver/prowlarr:3.1.0@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628 media/prowlarr
 linux/amd64 ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a media/qbittorrent

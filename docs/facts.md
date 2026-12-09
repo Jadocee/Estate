@@ -39,7 +39,7 @@ so it is never stale.
 | media | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | logs | media/stacks/logs.yaml:97 |
 | media | gluetun | `ghcr.io/qdm12/gluetun` | `v3.41.3` | `sha256:fa19cc76b2af` | always | media/stacks/vpn.yaml:50 |
 | media | janitorr | `ghcr.io/schaka/janitorr` | `v1.8.0` | `sha256:96d4d3631509` | janitorr | media/stacks/automation.yaml:367 |
-| media | jellyfin | `ghcr.io/linuxserver/jellyfin` | `version-12.4ubu2604` | `sha256:9f26191bf812` | always | media/stacks/library.yaml:10 |
+| media | jellyfin | `ghcr.io/linuxserver/jellyfin` | `version-12.4ubu2604` | `sha256:649412fe26b1` | always | media/stacks/library.yaml:10 |
 | media | jellystat | `ghcr.io/cyfershepard/jellystat` | `1.1.12` | `sha256:e61c759ec706` | stats | media/stacks/stats.yaml:10 |
 | media | jellystat-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | stats | media/stacks/stats.yaml:69 |
 | media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:3f8b3852b29b` | music | media/stacks/vpn.yaml:353 |

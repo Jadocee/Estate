@@ -298,15 +298,19 @@ backend (docs/gaps.md, item 27). pve-firewall 6.0.7's changes were read on
 
 ## The services
 
-### Jellyfin 12.4 (2026-12-02)
+### Jellyfin 12.4 (2026-12-09)
 
-Its new build, on a test host's Docker with the stack's flags. Its libexpat,
-SQLite library and tzdata had moved, and jellyfin-ffmpeg8 8.1.3 was kept
-with its chromaprint muxer.
+Its build `12.4ubu2604-ls63` of 2026-12-08, under Podman 4.9.3 with the
+stack's flags. Against `ls62` its Kerberos, libexpat, SQLite, nghttp2,
+util-linux and CA certificates had moved, and Mesa had gone from 26.0.8 to
+26.2.4 on LLVM 22, with its VA-API drivers added. jellyfin-ffmpeg 8.1.3
+was kept.
 
-- From an empty `/config`, it was healthy in 8 seconds by the stack's check,
-  its 61 migrations applied and every file under `/config` `PUID`'s. It ran
-  as `PUID` and logged nothing as an error.
+- From an empty `/config`, it passed the stack's check in 1 second, while
+  its own check still said degraded, and logged its start complete in 6.3,
+  its 61 migrations applied
+  and every file under `/config` `PUID`'s. It ran as `PUID`, logged nothing
+  as an error, and stopped in 3.6 s with exit 0.
 - With Intro Skipper 12.0.8.0 in its plugins, on 2026-11-27, the plugin
   loaded, its `meta.json` written as Active with targetAbi 12.4.0.0.
 
