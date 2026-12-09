@@ -261,7 +261,7 @@ if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
   bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': the stacks interpolate it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
 fi
 # Traefik's plugin checks its key against a header-token pattern when it builds
-# the middleware (validateParamsAPIKey, configuration.go:399-405 at v1.8.3):
+# the middleware (validateParamsAPIKey, configuration.go:401-407 at v1.8.4):
 # letters, digits, space and ! # $ % & ' * + , - . / = ^ _ ` | ~, so ( ) : ; < >
 # ? @ [ \ ] { } and '"' are refused. CrowdSec registers any string, so such a
 # key is accepted by the LAPI while every router on chain-identity and
@@ -2767,6 +2767,53 @@ CAPSPY
   fi
 fi
 
+# Podman runs a plain health check first a whole interval after the start,
+# so a service read as starting until then, and what waits on it waited too.
+# start_interval becomes a startup check, run at that pace until it first
+# passes, which lets the interval stay long (docs/decisions.md, Health checks
+# start fast, then run every two minutes).
+if command -v python3 >/dev/null; then
+  healthpace="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'HEALTHPY'
+import json, re, sys
+
+def seconds(text):
+    parts = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?", str(text or ""))
+    if not parts or not any(parts.groups()):
+        return None
+    h, m, s = (int(p or 0) for p in parts.groups())
+    return h * 3600 + m * 60 + s
+
+try:
+    services = json.load(open(sys.argv[1]))["services"]
+except (OSError, ValueError, KeyError):
+    print("UNREADABLE")
+    sys.exit(0)
+problems = []
+for name, svc in sorted(services.items()):
+    hc = svc.get("healthcheck") or {}
+    test = hc.get("test") or []
+    if hc.get("disable") or not test or str(test[0] if isinstance(test, list) else test).upper() == "NONE":
+        continue
+    every, start = seconds(hc.get("interval") or "30s"), seconds(hc.get("start_interval"))
+    if start is None or not 0 < start <= 10:
+        problems.append("%s's health check has no start_interval from 1s to 10s, so it reads starting for a whole "
+                        "interval after each start" % name)
+    elif every is None or every <= start:
+        problems.append("%s's health check runs every %s, no slower than its start_interval, %s"
+                        % (name, hc.get("interval"), hc.get("start_interval")))
+print("\n".join(problems) if problems else "CLEAN")
+HEALTHPY
+)"
+  if [[ "${healthpace}" == CLEAN ]]; then
+    pass "every health check has a start_interval of at most 10 seconds, so each service reads healthy as soon as it is"
+  elif [[ "${healthpace}" == UNREADABLE ]]; then
+    bad "could not read the services from the stacks' model: their health checks' pace is unverified"
+  else
+    bad "a health check would hold its service at starting for a whole interval:"
+    printf '%s\n' "${healthpace}" | sed 's/^/      /'
+  fi
+fi
+
 if command -v python3 >/dev/null; then
   akmedia="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'AKMEDIAPY'
 import json, sys
@@ -3180,7 +3227,7 @@ fi
 # every caller, so the CrowdSec plugin judges the TCP peer as lan-only does.
 # Trusted, the header reaches the plugin, which takes the client from it
 # whatever the sender, since with forwardedHeadersTrustedIPs unset it trusts
-# every peer's (pkg/ip/ip.go at v1.8.3): a caller naming a WG_SUBNET
+# every peer's (pkg/ip/ip.go at v1.8.4): a caller naming a WG_SUBNET
 # address would skip the bouncer and the WAF, and AppSec would file its alerts,
 # and the bans they raise, against an address of the caller's choosing. The
 # plugin's forwardedHeadersCustomName reaches the same end through a header

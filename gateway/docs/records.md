@@ -285,6 +285,72 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### The env step's questions (2026-12-09)
+
+`setup.sh --only env` ran in a copy of the checkout with no `.env`, its Podman
+a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
+
+- Driven prompt by prompt on a pseudo-terminal, the step showed the LAN it read
+  and took the five answers. The Cloudflare token appeared nowhere in what the
+  terminal showed, and was in `.env`, which stayed at mode 600. With every value
+  set, the run went on and ended `Step 'env' done.`
+- Fed all at once, it asked again after `Example.COM`, `not-an-email`, a token
+  of five letters and a `WG_HOST` inside `DOMAIN`, and `SECURITY_CONTACT`
+  defaulted to `mailto:` and `ACME_EMAIL`.
+- With no terminal it asked nothing, wrote the LAN and paused after `env`,
+  naming the five values still to set. Run again on a terminal over that
+  `.env`, it asked for those five alone, and with four left empty it paused
+  again, naming the four.
+- A stand-in `ip` giving a route by `end0` on 192.168.1.0/24 wrote
+  `PI_LAN_IP=192.168.1.57`, `ROUTER_IP=192.168.1.1` and
+  `ADMIN_SUBNET=192.168.1.224/28`. The host's own route, on 192.0.2.0/24, which
+  is not private, left the example's LAN and named its five keys as still to
+  set.
+- `validate.sh` on the `.env` the terminal run wrote passed every check of
+  the five values and of the LAN's addresses. Seven firewall checks failed,
+  each because 192.0.2.0/24 is not a private range, which the step now refuses.
+- Not run: on a Pi, where `timedatectl` gives the zone, or through `make setup`
+  to its end.
+
+### Health checks at two minutes (2026-12-09)
+
+The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,
+under the units of the stacks before the change and after it.
+
+- Ten runs of each check by `podman healthcheck run` inside the box took 91 to
+  118 ms of CPU each, CrowdSec's 332, where `podman exec` of `true` alone took
+  139. Times the runs a second, the eleven checks came to 43 ms of CPU a second
+  at the old intervals and 12 at two minutes.
+- Measured at rest, the old checks added 36 ms of CPU a second over three
+  minutes. The new ones, Traefik stopped, since it restarts without its plugin
+  there, and Unbound's check stopped, added 4 over six minutes, within what the
+  rest of the stack varies by.
+- Every unit was stopped and `gateway.target` started, and the time from that
+  to each container reading healthy noted:
+
+| Container                              | Old units | New units |
+|----------------------------------------|-----------|-----------|
+| AdGuard Home                           | 1.4 s     | 2.6 s     |
+| AdGuard's theme                        | 1.4 s     | 1.4 s     |
+| security.txt                           | 2.6 s     | 2.6 s     |
+| Postgres                               | 23.2 s    | 1.4 s     |
+| Authentik's server and worker, started | 23.2 s    | 2.6 s     |
+| Dozzle                                 | 32.1 s    | 7.2 s     |
+| Vector                                 | 34.2 s    | 8.3 s     |
+| Homepage                               | 35.4 s    | 9.4 s     |
+| Uptime Kuma                            | 61.4 s    | 7.2 s     |
+| CrowdSec                               | 96.3 s    | 68.9 s    |
+
+- Unbound, which cannot recurse in an isolated box, read unhealthy under the old
+  units and starting under the new, and the stack step's wait named it so after
+  600 seconds. Twenty minutes after its start, `smoke.sh` failed with
+  `containers running but unhealthy: gw-unbound(starting for 20 min)`.
+- At rest, the proportional set sizes were Authentik's server 382 MiB, its
+  worker 154 and its Postgres 75, Uptime Kuma 165, Homepage 153, CrowdSec 106,
+  Vector 90, Dozzle 47, Squid 37, AdGuard Home 27 and Unbound 17. The box used
+  1.6 GiB in all, Traefik stopped.
+- Not run: the Pi.
+
 ## The network and the firewall
 
 ### The rendered firewall, walked in namespaces (2026-12-03)
@@ -858,6 +924,27 @@ here, where one set serves every router. Every later run here used v3.8.1.
   template without the line failed it, and the message named the service.
 - Not run: HTTP/3, or the Pi.
 
+### The CrowdSec plugin v1.8.4 (2026-12-09)
+
+Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the
+rendered `crowdsec` middleware, against CrowdSec v1.8.3 at its pin with the
+estate's collections, `acquis.yaml` and whitelist. A tap logged what reached
+AppSec, and a stand-in backend what passed.
+
+- Both refused a ban from the LAPI, and `/.env` through AppSec
+  (`crowdsecurity/vpatch-env-access`), with 403, and let a trusted address
+  through uninspected. A `DELETE` over h2 with no `Content-Length` reached
+  AppSec with its headers alone, and a gRPC `POST` with none was refused.
+- An absolute-form request over HTTP/1.1, `GET https://localhost:18443/ok?x=1`,
+  reached AppSec as that whole URL under v1.8.3. CrowdSec logged
+  `protocol error malformed_uri (unexpected scheme "https")`, answered 403 and
+  filed a WAF alert against the caller for a harmless request. Under v1.8.4
+  AppSec was sent `/ok?x=1`, and the request reached the backend. An
+  absolute-form `/.env` was still refused, by `vpatch-env-access`.
+- Every 403 from v1.8.4 carried `Cache-Control: no-store, private`, and none
+  from v1.8.3 did.
+- Not run: HTTP/3, the captcha page or the Pi.
+
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 
 Beside v1.8.2, each fetched from Traefik's catalogue by Traefik v3.8.0 with the
@@ -877,6 +964,31 @@ estate waits for a release.
   AppSec was sent the first 65536 bytes and the backend all 102400. v1.8.2
   refused both. A gRPC one was refused under both.
 - Not run: HTTP/3, or the Pi.
+
+### Compression (2026-12-09)
+
+Traefik v3.8.1 at its pin, on a test host with 4 vCPUs, compressed two of the
+Omada controller's assets from a stand-in backend: ECharts' script of 1,012,066
+bytes and an Ant Design stylesheet of 379,889. Each encoding answered 100
+requests, twice, and the CPU is Traefik's own.
+
+| Asset      | Encoding | Bytes   | CPU per request | Wall per request |
+|------------|----------|---------|-----------------|------------------|
+| Script     | none     | 1012066 | 2.6 to 2.8 ms   | 8.4 to 11.5 ms   |
+| Script     | zstd     | 364117  | 12.2 ms         | 17.8 to 19.3 ms  |
+| Script     | gzip     | 339712  | 19.4 to 20.1 ms | 26.2 to 26.6 ms  |
+| Script     | Brotli   | 303450  | 56.7 to 58.9 ms | 63.5 to 68.0 ms  |
+| Stylesheet | none     | 379889  | 1.9 to 2.2 ms   | 8.1 to 8.4 ms    |
+| Stylesheet | zstd     | 56678   | 4.1 to 4.5 ms   | 9.6 to 10.0 ms   |
+| Stylesheet | gzip     | 50914   | 5.3 to 5.5 ms   | 10.9 to 11.1 ms  |
+| Stylesheet | Brotli   | 40977   | 12.3 to 12.4 ms | 17.4 to 18.1 ms  |
+
+- With `compress: {}`, `Accept-Encoding: gzip, deflate, br, zstd` was answered
+  with gzip, as were `gzip, deflate, br` and `gzip, deflate`.
+- With the template's list, zstd then gzip, the first was answered with zstd,
+  the other two and `zstd;q=0.5, gzip` with gzip, and `br` alone and `identity`
+  uncompressed.
+- Not run: the Pi, HTTP/3, or an answer under Traefik's 1,024-byte minimum.
 
 ### Capabilities dropped (2026-11-16)
 

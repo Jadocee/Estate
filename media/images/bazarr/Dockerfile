@@ -5,7 +5,7 @@
 # fallback becomes the first address. Nothing is fetched to build it.
 # stacks/vpn.yaml builds this as media-bazarr, tagged with the release
 # upstream names: move the two together.
-FROM ghcr.io/linuxserver/bazarr:1.6.2@sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6 AS upstream
+FROM ghcr.io/linuxserver/bazarr:1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada AS upstream
 
 # The site stage rewrites. The image is upstream's with only the file that
 # stage changed copied over it.

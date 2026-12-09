@@ -79,7 +79,8 @@ services:
         ipv4_address: 172.28.4.10
     healthcheck:
       test: ["CMD", "cscli", "lapi", "status"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s

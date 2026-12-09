@@ -174,17 +174,20 @@ every other call to `curl`. A step that checks the download's checksum checks
 the file too, so serve the file at the pin.
 
 **Images.** With `--images`, a box also reads this machine's image store,
-read-only. Images pulled once here serve every box, and an isolated box needs
-no registry. This works for the hosts whose stacks run under root's Podman.
-The apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls
-the base of each image the host builds, so the setup step that runs
-`tools/images.sh` can build it in the box. An isolated VM's box can pull
-nothing, so the units its account enabled, which start at each boot as on the
-VM, wait on images it does not hold. Load each image a test needs into the
-account's store first, and stop the units it does not need. An image a test
-puts in place of a pulled one is named with a registry, such as `sb.test/`,
-since `tools/quadlet.py` renders no unit for a name without one, `localhost/`
-among them.
+read-only. Images pulled once here serve every box, and an isolated box needs no
+registry. This works for the hosts whose stacks run under root's Podman. The
+apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls the
+base of each image the host builds, so the setup step that runs
+`tools/images.sh` can build it in the box. The gateway's stack step builds
+Uptime Kuma's image for linux/arm64, the Pi's, and an amd64 box needs one for
+amd64. Build it here first, under the name that `tools/images.sh gateway --list`
+gives, and the box takes it from the store it reads. An isolated VM's box can
+pull nothing, so the units its account enabled, which start at each boot as on
+the VM, wait on images it does not hold. Load each image a test needs into the
+account's store first, and stop the units it does not need. An image a test puts
+in place of a pulled one is named with a registry, such as `sb.test/`, since
+`tools/quadlet.py` renders no unit for a name without one, `localhost/` among
+them.
 
 **Devices and modules.** A box's `/dev` is its own. Its set-up opens
 `/dev/net/tun` to every account, as udev does on a host, since a rootless

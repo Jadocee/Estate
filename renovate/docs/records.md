@@ -71,22 +71,20 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.23.2 (2026-12-09)
+### Renovate at its pin, 45.24.5 (2026-12-09)
 
-Its 12 commits since 45.20.6 were read: three newer base images, a
-monorepo group, changes to the `gitlabci-include`, `mise` and `npm`
-managers and to vulnerability alerts, none of which the estate uses, and a
-guard that keeps a pull request from automerging in the run that opens it,
-where the estate automerges nothing. The five files cited here are byte for
-byte 45.20.6's. It was taken before the three days the estate waits for a
-release. Under Podman 4.9.3 it validated `renovate.json5` strictly, as a
-global and as a repository configuration. Its image took 1.3 GB. The lookup
-of this tree on 45.23.2 itself, with the local platform, exited 0 after 55
-seconds, at most 631 MB and 14 processes, sampled each second. It read 120
-dependencies in 63 files and looked 106 of them up. It proposed four moves:
-itself to 45.23.2, taken here, the VMs' cloud image, taken here, the
-gateway's Postgres 19 major, which the estate holds back, and Wallos 6.0.1,
-a major published that day, taken here before its three days.
+Its npm package beside 45.23.2's: three built files differ, the sidecar
+image's default (`ghcr.io/renovatebot/base-image` 14.8.14 to 14.9.5), the
+generated defaults that carry it and a bundler's shim for `punycode`, with
+newer `@renovatebot/pgp` and `tar` among its dependencies. The estate runs
+no sidecar. The files cited here are, as built, byte for byte 45.23.2's.
+It was taken before the three days the estate waits for a release. Under Podman 4.9.3 it validated
+`renovate.json5` strictly, as a global and as a repository configuration.
+Its image took 1.32 GB. The lookup of this tree on 45.24.5 itself, with the
+local platform, exited 0 after 64 seconds, at most 696 MB and 14 processes,
+sampled each second. It read 121 dependencies in 64 files and looked 107 of
+them up. It proposed one move, the gateway's Postgres 19 major, which the
+estate holds back.
 
 Not run: on this VM. Against GitHub.
 

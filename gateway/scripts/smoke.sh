@@ -234,6 +234,11 @@ for entry in "${enabled[@]}"; do
         reported+="${name}(${count}) "
       fi
       [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
+      # A startup check holds a container at starting until it first passes,
+      # so one that never passes reads starting, never unhealthy. Fifteen
+      # minutes is past every service's start period and retries.
+      [[ "${health}" == "starting" && $((listed_now - started)) -gt 900 ]] &&
+        unhealthy+="${name}(starting for $(( (listed_now - started) / 60 )) min) "
       ;;
     # Each unit removes its container as it stops, so one stopped, failed or
     # never started has none: removed by hand, or never started by an 'up'
@@ -1761,7 +1766,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
   esac
 
   # The README switches AppSec off with crowdsecAppsecEnabled "false", the
-  # plugin's default when unset (configuration.go:156 at v1.8.3). The plugin
+  # plugin's default when unset (configuration.go:159 at v1.8.4). The plugin
   # then asks nothing on 7422, and silence there is no fault. Traefik matches
   # the key in any case and reads the value with strconv.ParseBool, so the key
   # spelt any way with a value ParseBool takes for true means it asks.
@@ -1840,7 +1845,7 @@ fi
 # works. The plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
 # The plugin starts its decision stream once per process, with the key it read
-# then (bouncer.go at v1.8.3). A route rebuild hands AppSec a new key, never the
+# then (bouncer.go at v1.8.4). A route rebuild hands AppSec a new key, never the
 # stream. So when the LAPI accepts the key in .env and Traefik still is not
 # pulling, it is pulling with an older one, and only recreating it helps.
 stale_stream_hint() {

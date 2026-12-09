@@ -10,7 +10,7 @@
 # upstream names: move the two together.
 FROM ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195 AS upstream
 
-FROM docker.io/valkey/valkey:9.2.1-trixie@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70 AS valkey
+FROM docker.io/valkey/valkey:9.2.2-trixie@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 AS valkey
 
 # The site stage writes what changes. The image is upstream's with Redis's
 # packages purged and only the files that stage wrote copied over it.

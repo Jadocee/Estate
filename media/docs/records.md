@@ -546,6 +546,11 @@ turned Homarr's PID limit off.
 - Every process ran as `PUID` with no capability left, Valkey's among them,
   and `/appdata` was `PUID`'s. An icon was served from Homarr's own origin. A
   key Valkey saved was there after a restart.
+- On 2026-12-09, Valkey 9.2.2's server and client over v2.16.0's image, the
+  rest of the image unbuilt: no library was missing, and the server started
+  as `PUID` with no capability on `valkey.conf`. A key it saved to
+  `valkey.rdb` was there after a restart. Redis 8.8.4's dump, RDB format 14,
+  still made 9.2.2 exit.
 - v2.16.0 ships Redis 8.8.4 and DOMPurify 3.4.17, as v2.15.0 did. At v2.15.0
   on 2026-11-30, on a test host's Docker: Redis's dump, RDB format 14, made
   Valkey 9.2.1 exit, hence `valkey.rdb`. `interact` on a qBittorrent
@@ -585,11 +590,13 @@ through the gateway (docs/gaps.md, item 39).
   `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations recorded.
   Each time Postgres refused `secret` over TCP and took the generated
   password.
-- Its image built on Valkey 9.2.1's build of 2026-12-05, with Valkey's server
-  and client in place of Redis's, run under Podman 4.9.3 with the stack's
-  flags and no network: the web answered in 13 seconds and the API 200. uWSGI
+- On 2026-12-09, its image built on Valkey 9.2.2, with Valkey's server and
+  client in place of Redis's, run under Podman 4.9.3 with the stack's flags
+  and no network: the web answered in 17 seconds and the API 200. uWSGI
   started `valkey-server` as `PUID`, both Celery workers answered and Valkey
-  held 19 keys. No Redis package was left, and `PUID` owned all of `/data`.
+  held 20 keys. No Redis package was left. `PUID` owned `/data` but for two
+  paths upstream's entrypoint makes as root: the secret `jwt`, mode 0600,
+  and `uploads`, whose two directories are `PUID`'s.
 - On 2026-11-30, its recordings on the HDD: with `DATA_ROOT/recordings` at
   `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it, a
   file written there as `PUID` landed in it. Podman 5.4.2 mounted the two in
@@ -642,9 +649,11 @@ authentication, on a test host's Docker unless a line names Podman.
   gave its version in a second and refused its queue without a key and with a
   wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
   read-only plugins directory stayed empty.
-- On 2026-12-04, Bazarr 1.6.2's new build, with the same package changes,
-  under `images/bazarr`'s rewrite: its page answered in 13 seconds, and its
-  status without a key 401.
+- On 2026-12-09, Bazarr 1.6.2's build ls376, under Podman 4.9.3 with no
+  network, which changes Alpine's packages alone: apk-tools 3.0.11, BusyBox
+  1.37.0-r31, libffi 3.8.3 and xz 5.8.5, its Python packages as they were.
+  Under `images/bazarr`'s rewrite its page answered in 18 seconds, and it
+  asked GitHub for its announcements.
 - On 2026-12-07, Radarr 7.0.3's and qBittorrent 5.3.1's builds of
   2026-12-06, under Podman 4.9.3 with no network, which change Alpine's
   packages alone: OpenSSL 3.5.10, apk-tools 3.0.11, BusyBox 1.37.0-r32 and

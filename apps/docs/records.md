@@ -382,6 +382,13 @@ set, its data and logs bound from an empty directory:
   shutdown within 10 seconds of SIGTERM, and the controller's own hook said
   it had stopped. A dump of the threads while one waited showed Spring closing a
   task scheduler and waiting for it to end.
+- The same release's rebuild of 2026-12-09, `sha256:09226ee2ed2c`, which
+  moves MongoDB from 8.0.38 to 8.0.40 and takes Ubuntu's updates to glibc,
+  Expat, HarfBuzz and zstd: over the data the earlier build wrote,
+  `/api/info` answered in 34 seconds, `configured` as it was. Both builds'
+  stops ran out the grace period and were killed, exit 137, after MongoDB
+  logged its shutdown at SIGTERM, and neither start found an unclean
+  shutdown.
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a

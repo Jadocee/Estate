@@ -30,7 +30,7 @@ root, and every later command as you could not read it.
 | Step | Root | What it does |
 |---|---|---|
 | `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a release other than Debian 13 (trixie) before it writes anything, and takes away the backports source and pin an earlier run wrote for that release. It also refuses a package past its pin, and a host with Docker's engine |
-| `env` | no | creates `.env` at mode 600 and generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
+| `env` | no | creates `.env` at mode 600, reads the LAN and the zone from this host and, on a terminal, asks for the values only you know. It generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
 | `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), and SSH, installed if it is not and held to the estate's policy ([03-security.md](03-security.md#ssh-on-every-host)), keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for. Without one, password logins stay on and `make smoke` fails |
@@ -48,13 +48,24 @@ root, and every later command as you could not read it.
 | `filters` | no | the default AdGuard blocklists, eighteen of them |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
 
-The first run stops after `env`, because the values only you know (domain,
-addresses, Cloudflare token, WireGuard host, the security contact) cannot be
-generated. Fill them in and resume, with your SSH public key in
-`ADMIN_SSH_KEYS`, ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or
-more: the `host` step adds it to your `authorized_keys`, then holds SSH to the
-estate's policy, keys alone among it. Left empty, on a terminal, it asks you to
-paste one. Without a key there, password logins stay on and `make smoke` fails.
+The `env` step reads the LAN from this host's default route: `LAN_IF`,
+`LAN_SUBNET`, `PI_LAN_IP` as the address the Pi has now, `ROUTER_IP` and
+`ADMIN_SUBNET` as the LAN's `.224/28`. It takes them only from an interface on
+a private /24, and on a terminal it shows them first. `TZ` becomes the host's
+zone unless that is UTC. Then, on a terminal, it asks for the values only you
+know: `DOMAIN`, `ACME_EMAIL`, `CF_DNS_API_TOKEN`, which is not shown as you type
+it, `WG_HOST` and `SECURITY_CONTACT`. Each is checked as `validate.sh` would
+check it, so a typo, a placeholder or a `WG_HOST` inside `DOMAIN` is asked
+again. Once all are set the install carries on. Enter leaves one for later, and
+without a terminal none is asked. The run then stops after `env` and names
+what is still to set: fill it in `.env`, and resume with
+`./scripts/setup.sh --from env`, which asks on a terminal for any still unset.
+
+Your SSH public key goes in `ADMIN_SSH_KEYS`, ML-DSA-44 with Ed25519, Ed25519,
+ECDSA or RSA of 3072 bits or more: the `host` step adds it to your
+`authorized_keys`, then holds SSH to the estate's policy, keys alone among it.
+Left empty, on a terminal, it asks you to paste one. Without a key there,
+password logins stay on and `make smoke` fails.
 Your SSH client must be OpenSSH 9.0 or later, or PuTTY 0.78 or later, for the
 post-quantum key exchange the policy alone offers
 ([03-security.md](03-security.md#ssh-on-every-host)).
@@ -71,7 +82,7 @@ protects.
 
 ```bash
 ${EDITOR:-nano} .env
-./scripts/setup.sh --from preflight
+./scripts/setup.sh --from env
 ```
 
 The order is not arbitrary. `bouncer` registers against the LAPI that
@@ -467,8 +478,8 @@ the firmware's throttling, and any container's tasks past `HEALTH_PIDS_PCT`
 of its PID limit, 85, 10, 80 and 75 unless `.env` says otherwise.
 `alert.sh` holds its first failure and reports the second, naming what it
 crossed, then reminds hourly. Each success tells Uptime Kuma's push monitor,
-which pages when twenty minutes pass silent. On 8 GB, with Authentik alone
-wanting about 2, memory is the one to watch.
+which pages when twenty minutes pass silent. On 8 GB, with 2 GB kept for
+Authentik, the minimum it states, memory is the one to watch.
 
 The daily `gateway-smoke.timer` runs it with `--strict`, where a check that
 could not run is a failure. Unset `ADGUARD_*` or `STANDBY_ADGUARD_*` is a
