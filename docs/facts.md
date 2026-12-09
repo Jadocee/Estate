@@ -142,7 +142,7 @@ from its Go module's source at that version, in `/usr/local/bin`.
 | libsubid5 | debian | `>=1:4.17.4-2+deb13u1` | all | packages step |
 | passt | debian | `>=0.0~git20250503.587980c-2+deb13u1` | apps, personal, renovate | packages step |
 | uidmap | debian | `>=1:4.17.4-2+deb13u1` | apps, personal, renovate | packages step |
-| dbus-user-session | debian | `>=1.16.2-2` | apps, personal, renovate | packages step |
+| dbus-user-session | debian | `>=1.16.6-0+deb13u1` | apps, personal, renovate | packages step |
 | python3-yaml | debian | `>=6.0.2-1` | all | packages step |
 | bind9-dnsutils | debian | `>=1:9.20.30-1~deb13u1` | gateway, standby | packages step |
 | openssl | debian | `>=3.5.10-1~deb13u1` | gateway, standby | packages step |
