@@ -175,7 +175,7 @@ def load_yaml(path):
     try:
         doc = yaml.load(path.read_text(encoding="utf-8"), Loader=Yaml12Loader)
     except (OSError, yaml.YAMLError) as e:
-        raise ModelError("%s: %s" % (path, e))
+        raise ModelError("%s: %s" % (path, e)) from None
     if doc is None:
         return {}
     if not isinstance(doc, dict):

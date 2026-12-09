@@ -612,7 +612,7 @@ def cmd_typography():
         text = "\n".join(line for _, line in prose)
         for rx in TYPOGRAPHY_MASKS:
             text = rx.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
-        cells = [(n, re.sub(r"\|\s*-\s*(?=\|)", "|", line)) for (n, _), line in zip(prose, text.split("\n"))]
+        cells = [(n, re.sub(r"\|\s*-\s*(?=\|)", "|", line)) for (n, _), line in zip(prose, text.split("\n"), strict=True)]
         for n, line, where in [c + ("prose",) for c in cells] + [l + ("a diagram's label",) for l in labels]:
             for what, rx in TYPOGRAPHY_FOUND:
                 m = rx.search(line)
@@ -1319,7 +1319,7 @@ def cmd_floors(write, as_json, cache):
     if cache:
         cache = pathlib.Path(cache)
         cache.mkdir(parents=True, exist_ok=True)
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    now = datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     try:
         newest = {}
         for src, suites in FLOOR_SOURCES.items():

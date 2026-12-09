@@ -175,7 +175,7 @@ def collect(list_path, work, state):
     for i in images:
         for f in i["findings"]:
             f["new"] = (i["platform"], name_of(i["ref"]), f["id"], f["pkg"]) in new
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    now = datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat()
     write_json(os.path.join(state, "findings.json"),
                {"version": 1, "scanned": now, "first": first, "images": images, "failed": failed}, indent=1)
     write_json(os.path.join(state, "known.next.json"),
