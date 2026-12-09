@@ -15,7 +15,8 @@
 #
 # A '!' marks a candidate whose leading version component differs from the pin.
 # Those are not drop-in: wg-easy 14 to 15 replaced its environment
-# configuration, and a Postgres major is a migration once there is data.
+# configuration, and a Postgres major moves only with its data carried to a
+# new cluster (scripts/pg-upgrade.sh).
 #
 #   check-tags.sh                 every pin, as above
 #   check-tags.sh --min-age DAYS  a newer release counts only once it was
@@ -379,12 +380,16 @@ for path in (".env.example", ".env"):
                 k, _, v = line.strip().partition("=")
                 env[k] = v
 
-# Pins held deliberately, each by its reference as the stacks write it. The
-# reason lives beside the pin in the stack file and in AGENTS.md §5. This list
-# only stops a decided question being re-asked daily.
+# Pins held deliberately, each by its reference as the stacks write it, to the
+# tags its pattern matches: a newer one there is reported like any other, and
+# one beyond it is shown and not counted. The reason lives beside the pin in
+# the stack file and in docs/decisions.md. This list only stops a decided
+# question being re-asked daily.
 HELD = {
-    "docker.io/library/postgres": "a major is a pg_upgrade once there is data, not a tag",
-    "docker.io/ubuntu/squid": "tracks the 26.04 LTS rock, as a 26.10 or 27.04 track is an interim base, not a supported upgrade",
+    "docker.io/library/postgres": (r"^19\.", "a major moves with its release notes read and the upgrade run "
+                                             "(scripts/pg-upgrade.sh), not with a tag"),
+    "docker.io/ubuntu/squid": (r"-26\.04_edge$", "tracks the 26.04 LTS rock, as a 26.10 or 27.04 track is an "
+                                                "interim base, not a supported upgrade"),
 }
 SEEN = set()
 
@@ -464,6 +469,10 @@ for line in sys.stdin:
 
     rx = shape(tag)
     candidates = sorted({t for t in tags if rx.fullmatch(t)}, key=version)
+    line, why = HELD.get(repo, ("", ""))
+    beyond = [t for t in candidates if version(t) > version(tag) and not re.search(line, t)] if line else []
+    if line:
+        candidates = [t for t in candidates if re.search(line, t)]
     newest = candidates[-1] if candidates else tag
 
     if version(newest) <= version(tag):
@@ -488,32 +497,19 @@ for line in sys.stdin:
                 record(name, image, tag, "unverified", note="could not read the digest its tag names: %s" % exc)
                 behind += 1
                 continue
+            # A hold keeps the version, not the bytes. A tag rebuilt under it
+            # is the weekly digest refresh, as it is for any other pin.
             if moved:
                 say("  ~> %-46s rebuilt: the tag names %s now, not %s" % (image, moved[:19], digest[:19]))
-                record(name, image, tag, "rebuilt", tag, note="the tag now names %s" % moved)
+                record(name, image, tag, "rebuilt", tag,
+                       note="the tag now names %s%s" % (moved, ", and %s" % why if why else ""))
                 behind += 1
+            elif beyond:
+                say("  -- %-46s held at %s: %s" % (image, tag, why))
+                record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (why, beyond[-1]))
             else:
                 say("  ok %-46s current" % image)
                 record(name, image, tag, "current")
-    elif repo in HELD:
-        # A hold keeps the version, not the bytes. A tag rebuilt under it is
-        # the weekly digest refresh, as it is for any other pin.
-        try:
-            moved = rebuilt("ghcr.io" if ghcr else "docker.io",
-                            repo[len("ghcr.io/"):] if ghcr else hub_repo(plain), tag, digest)
-        except Exception as exc:                       # noqa: BLE001 - report, count
-            say("  ?  %-46s could not read the digest its tag names: %s" % (image, exc))
-            record(name, image, tag, "unverified", note="could not read the digest its tag names: %s" % exc)
-            behind += 1
-            continue
-        if moved:
-            say("  ~> %-46s rebuilt, held at %s: the tag names %s now, not %s"
-                % (image, tag, moved[:19], digest[:19]))
-            record(name, image, tag, "rebuilt", tag, note="the tag now names %s, and %s" % (moved, HELD[repo]))
-            behind += 1
-        else:
-            say("  -- %-46s held at %s: %s" % (image, tag, HELD[repo]))
-            record(name, image, tag, "held", note="%s (newest beyond the hold: %s)" % (HELD[repo], newest))
     else:
         newer = [t for t in reversed(candidates) if version(t) > version(tag)]
         if report(image, name, tag, newer, date_of, known, lambda c, tag=tag: version(c)[:1] != version(tag)[:1], "newer"):
@@ -543,8 +539,8 @@ if os.path.exists(template):
             say("  ok %-46s current (%s)" % (label, pinned))
             record(name, module, pinned, "current")
         elif module in HELD:
-            say("  -- %-46s held at %s: %s" % (label, pinned, HELD[module]))
-            record(name, module, pinned, "held", note="%s (newest beyond the hold: %s)" % (HELD[module], latest))
+            say("  -- %-46s held at %s: %s" % (label, pinned, HELD[module][1]))
+            record(name, module, pinned, "held", note="%s (newest beyond the hold: %s)" % (HELD[module][1], latest))
         else:
             def info(ver, escaped=escaped):
                 return stamp(fetch("https://proxy.golang.org/%s/@v/%s.info" % (escaped, ver)).get("Time"))

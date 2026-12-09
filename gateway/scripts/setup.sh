@@ -708,6 +708,7 @@ READ_RECORD="${ROOT}/config/rendered/.readers"
 # too, Homepage of config/rendered/homepage as well as its header. validate.sh
 # fails a file mounted from config/static missing here.
 STATIC_READS=(
+  "authentik-postgres|postgres/start.sh"
   "crowdsec|crowdsec/acquis.yaml"
   "crowdsec|crowdsec/start.sh"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
@@ -793,7 +794,7 @@ bridges_unknown() {
 step_stack() {
   local before after state_before state_after line svc seen start_ns stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: scripts/secret-files.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
+    printf '    would run: scripts/secret-files.sh, scripts/pg-upgrade.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
   fi
   # The host step writes them too, but --only stack and --from stack leave it out.
@@ -812,6 +813,10 @@ step_stack() {
   # upstream release, not the Dockerfile, and a pull or a build that nothing
   # changed takes seconds.
   as_root "${ROOT}/../tools/images.sh" "${ROOT}" || return 1
+  # Authentik's database carried to the Postgres major the stack now pins,
+  # when an older one holds it, before the units name the new image: it
+  # refuses to start beside an older cluster (scripts/pg-upgrade.sh).
+  as_root ./scripts/pg-upgrade.sh || return 1
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the DDNS updater
   # whose token was cleared among them, config-render run again, the rest

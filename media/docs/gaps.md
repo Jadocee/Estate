@@ -3,7 +3,7 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-57.
+59.
 
 ### 5. No GPU has run here
 
@@ -215,3 +215,19 @@ no access log, so no guess or password is kept. A limit at Traefik sized to
 a player's bursts of covers would allow nearly as many. It closes with a
 limit on failures in Aurral, or a long password for each account a player
 signs in with.
+
+### 58. Dispatcharr's own Postgres is 17, at its defaults
+
+Dispatcharr's all-in-one image installs PostgreSQL 17 from Postgres's own
+repository (`docker/DispatcharrBase` at v0.34.1), and its entrypoint
+starts it with `pg_ctl`, a port its only setting
+(`docker/entrypoint.sh`). So it runs neither the estate's major nor
+`config/static/postgres/start.sh`, which sizes every other Postgres to its
+host and refuses an empty cluster beside a full one (the estate's
+docs/decisions.md, Every Postgres starts through one start script). Its
+database holds channels, guide data and recordings' metadata, small
+enough that the defaults cost little, and the image built here changes
+Redis alone. It closes with upstream's modular mode, whose Postgres runs
+in a container of its own, which would then be a `postgres` image through
+the script, Dispatcharr's data carried to it by a dump and replay.
+

@@ -2490,8 +2490,8 @@ ignoring certificate errors.
 `postgres:19.0-alpine`, pinned by digest.
 
 **Why.** As on the personal VM, the major moved while nothing held data, the
-one time it costs a tag rather than a migration, and the gateway stays at 18
-for Authentik. Jellystat 1.1.12 ran on 19.0 from empty as on 18.7, with the
+one time it costs a tag rather than a migration. The gateway's Authentik runs
+19 as well. Jellystat 1.1.12 ran on 19.0 from empty as on 18.7, with the
 same tables and migrations (docs/records.md). None of 19's incompatibilities
 reaches it. The user is named `jfstat` like its database, because Jellystat
 first connects to a database named after its user. The image keeps its
@@ -2499,9 +2499,11 @@ socket in `/run/postgresql`, which `/var/run` links to. The drill reads each
 dump with the image the stacks pin, so the two cannot drift.
 
 **What a naive change would break.** Naming the user differently logs an
-error at every start. Putting 18 back starts an empty cluster under
-`18/docker` beside this one's `19/docker`, silently, and Jellystat migrates
-it from nothing.
+error at every start. Putting 18 back would start an empty cluster under
+`18/docker` beside this one's `19/docker`, and Jellystat would migrate it
+from nothing. `start.sh` refuses that start, and the next major's beside 19
+alike, until the data is carried across by hand
+(../../docs/decisions.md, Every Postgres starts through one start script).
 
 ### Profilarr V1, Seerr in Jellyseerr's place and Bookshelf in Readarr's (2026-10-08)
 

@@ -19,6 +19,10 @@
                                       comment, a docstring or a message
     tools/estate.py parity            fail a file kept in several directories
                                       whose copies no longer match
+    tools/estate.py postgres          fail a Postgres that does not start
+                                      through start.sh with its share of the
+                                      host's memory, or a host whose shares
+                                      add up past half of it
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -728,8 +732,10 @@ def code_typography():
 
 
 # Each VM keeps its own copy, so a VM's directory stands alone, and the copies
-# are one file: a change to one is a change to all three.
-PARITY = [("scripts/proxmox-firewall.sh", ("apps", "media", "personal"))]
+# are one file: a change to one is a change to all three. Likewise the start
+# script of every Postgres, in each directory that runs one.
+PARITY = [("scripts/proxmox-firewall.sh", ("apps", "media", "personal")),
+          ("config/static/postgres/start.sh", ("gateway", "media", "personal"))]
 
 
 def cmd_parity():
@@ -750,6 +756,61 @@ def cmd_parity():
     if not found:
         print("OK    %d %s kept in several directories, every copy alike"
               % (len(PARITY), "file" if len(PARITY) == 1 else "files"))
+
+# Every Postgres starts through its directory's copy of start.sh, which
+# refuses an empty cluster beside an older major's and sizes the server to its
+# host (config/static/postgres/start.sh). Each names its share of the host's
+# memory, and a host's shares together leave the most of it to the rest.
+POSTGRES_IMAGE = "docker.io/library/postgres:"
+POSTGRES_START = "config/static/postgres/start.sh"
+POSTGRES_ENTRY = ["/bin/sh", "/estate/start.sh"]
+POSTGRES_SHARES = 50
+
+
+def cmd_postgres():
+    try:
+        import yaml
+    except ImportError:
+        report("error", "tools/estate.py", 1, "PyYAML is missing, and the Postgres check reads the stacks with it")
+        return
+    found = total = 0
+    for d in DIRS:
+        shares = []
+        for f in sorted((ROOT / d / "stacks").glob("*.yaml")):
+            rel = str(f.relative_to(ROOT))
+            text = f.read_text(encoding="utf-8")
+            model = yaml.safe_load(text) or {}
+            for name, svc in (model.get("services") or {}).items():
+                if not str((svc or {}).get("image") or "").startswith(POSTGRES_IMAGE):
+                    continue
+                total += 1
+                at = re.search(r"^  %s:" % re.escape(name), text, re.M)
+                line = text.count("\n", 0, at.start()) + 1 if at else 1
+                why = []
+                if svc.get("entrypoint") != POSTGRES_ENTRY:
+                    why.append("starts with %s, not %s" % (json.dumps(svc.get("entrypoint")), json.dumps(POSTGRES_ENTRY)))
+                if svc.get("command") != ["postgres"]:
+                    why.append("runs %s, not [\"postgres\"], which start.sh tunes" % json.dumps(svc.get("command")))
+                mounts = [v for v in svc.get("volumes") or [] if isinstance(v, str) and ":/estate/start.sh" in v]
+                if mounts != ["../%s:/estate/start.sh:ro" % POSTGRES_START]:
+                    why.append("does not mount ../%s at /estate/start.sh read-only" % POSTGRES_START)
+                if not any(isinstance(v, str) and v.endswith(":/var/lib/postgresql") for v in svc.get("volumes") or []):
+                    why.append("keeps its data elsewhere than /var/lib/postgresql, the one place start.sh looks")
+                share = str((svc.get("environment") or {}).get("PG_MEMORY_PERCENT", ""))
+                if not re.fullmatch(r"[1-9][0-9]?", share):
+                    why.append("names no PG_MEMORY_PERCENT from 1 to 99")
+                else:
+                    shares.append(int(share))
+                if why:
+                    found += 1
+                    report("error", rel, line, "%s %s" % (name, ", and ".join(why)))
+        if sum(shares) > POSTGRES_SHARES:
+            found += 1
+            report("error", "%s/stacks" % d, 1, "its Postgres servers plan for %d%% of the host's memory together, "
+                   "past the %d%% that leaves the most to the rest" % (sum(shares), POSTGRES_SHARES))
+    if not found:
+        print("OK    %d Postgres servers start through start.sh, each with its share of its host's memory" % total)
+
 
 def cmd_sync_local_tags():
     pulled, built = inventory()
@@ -1385,9 +1446,9 @@ def cmd_floors(write, as_json, cache):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "diagrams", "digests",
-                                   "packages", "schedules", "workflows", "sync-local-tags", "floors", "vm-image",
-                                   "check"):
+    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "postgres", "diagrams",
+                                   "digests", "packages", "schedules", "workflows", "sync-local-tags", "floors",
+                                   "vm-image", "check"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     cmd = argv[0]
@@ -1401,6 +1462,8 @@ def main(argv):
         cmd_typography()
     if cmd in ("parity", "check"):
         cmd_parity()
+    if cmd in ("postgres", "check"):
+        cmd_postgres()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
     if cmd in ("digests", "check"):

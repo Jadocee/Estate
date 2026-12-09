@@ -860,8 +860,8 @@ What stays, either way:
 
 The rest goes: every `gw-` container, `gw_` volume and `gw_` network, the
 `gateway-*` units and the logrotate file `schedule.sh` installed, the
-failure counters, the heartbeat's and the smoke test's state, and the
-rendered configuration.
+failure counters, the heartbeat's and the smoke test's state, the dumps a
+Postgres upgrade kept and the rendered configuration.
 
 With failover on, the standby answers the LAN from the stop until this Pi's
 AdGuard answers again with its rewrite. The standby sync pushes nothing
@@ -1100,8 +1100,8 @@ sudo podman volume rm gw_authentik_db_prerestore
 ```
 
 Going back to the copy instead puts back the database alone: the other volumes
-stay as the backup had them, and after a Postgres major bump the image has to
-go back first too.
+stay as the backup had them. A copy from an older Postgres major is carried to
+the pinned one by the `make up` below, as any older cluster is.
 
 ```bash
 make down
@@ -1495,6 +1495,20 @@ visible). `make backup && make up` leaves a pre-migration snapshot for
 into the older Authentik: upstream supports no downgrade, and `restore.sh`
 refuses the attempt rather than replaying a dump that would leave the schema
 ahead of the code.
+
+**A Postgres major moves by `make up` or `make reload`.** Each runs
+`pg-upgrade.sh` ahead of the stack: Authentik stops, the old cluster is dumped
+by its own major and replayed into the new one beside it, every table's row
+count is compared, and only then does the new cluster go where the image looks
+([decisions.md](decisions.md), Postgres 19, carried between majors by
+`pg-upgrade.sh`). `../tools/stack.sh . up` does not run it, and the new image
+then refuses to start rather than make an empty database
+([failure-modes.md](failure-modes.md), Backups and restores). The old cluster
+and its dump stay as the way back until Authentik works on the new major:
+
+```bash
+make pg-upgrade DROP_OLD=1
+```
 
 ## Post-install
 

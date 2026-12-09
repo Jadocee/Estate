@@ -331,6 +331,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── personal-profile.sh   Nametag or openNutrition on this side: its profile in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
+│   ├── pg-lib.sh             Authentik's Postgres helpers, for restore.sh, pg-upgrade.sh and smoke.sh
+│   ├── pg-upgrade.sh         Authentik's database carried to the Postgres major the stack pins
 │   ├── render.sh             the one substitution list, host and container
 │   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
 │   ├── host-prep.sh          networks, volumes, sysctls and Podman's settings

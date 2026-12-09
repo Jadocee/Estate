@@ -1182,15 +1182,56 @@ failed once, on the rebuild with the standby's file, at its first lookup with no
 upstream, then passed six times in six on each build. It was taken before the
 three days the estate waits for a release.
 
-### Postgres 18's rebuild (2026-12-08)
+### PostgreSQL 19 on the Pi (2026-12-09)
 
-The tag `18-alpine`'s rebuild (`sha256:4239b4eefbca` in
-`sha256:0115267ab5a5`'s place) keeps 18.7 and moves to Alpine 3.25.0 and ICU
-78.3. As uid 1000 with no capability, it opened data the build before it made:
-a table of 20,000 rows, each name with a non-ASCII letter, and its index read
-back whole, the index's check with `amcheck` clean and no collation warning.
-The database's collation is the C library's, so no version was recorded either
-side and ICU's move touched nothing. Not run: Authentik over it, or the Pi.
+19.0 (`sha256:5486f5ec5895`) under Authentik 2026.11.0 in a box, its database
+carried from 18.7 by `pg-upgrade.sh`, with `config/static/postgres/start.sh` as
+its entrypoint. The box held Authentik as setup made it from empty: 241 tables,
+4 users, 46 applications and 17 flows.
+
+- `make up` stopped Authentik, dumped 18's cluster with 18 itself, replayed the
+  dump into a new 19 cluster in one transaction, gathered statistics, found
+  every table's row count equal and moved the cluster into place. Authentik
+  started on 19, the flows kept their titles, and `make smoke` said
+  `Authentik's Postgres runs 19, the major the stack pins, with start.sh's
+  settings`. A second `make up` changed nothing and said 18's cluster was kept.
+  `make pg-upgrade DROP_OLD=1` removed it and its dump, named the clusters set
+  aside, which it left, and changed nothing when run again.
+- 19 applied by `../tools/stack.sh . up authentik-postgres` alone was refused
+  by start.sh, `/var/lib/postgresql/18/docker holds PostgreSQL 18's cluster and
+  /var/lib/postgresql/19/docker none`, with nothing written. `make up` then
+  read 18's cluster through a one-off container of the 18 image, carried it as
+  above and left no container behind.
+- A TERM during the replay (exit 143) and a replay planted to fail (exit 1)
+  each removed the staging cluster and the one-off container, left 18's
+  cluster as it was and started Authentik on it again, which they said. Both
+  had first said that Authentik could not be started, when it had been:
+  `pm_ctl`'s bare `return`, run from the trap, passed on the trap's own status.
+  `tools/podman.sh` now returns the command's.
+- The pin reverted to 18 beside 19's cluster was refused by `pg-upgrade.sh` and
+  by start.sh, and no cluster was made. With 19's cluster renamed `19.aside`,
+  18 started on its own data, and the next pin of 19 carried it again, passing
+  over `19.aside`. Under this machine's Podman, 17.12, whose `PGDATA` is
+  `/var/lib/postgresql/data`, was refused beside 19's cluster too.
+- A backup taken on 18, its `MANIFEST` naming `postgres_major=18`, drilled into
+  19: 241 tables, 4 users, 46 applications and 17 flows.
+- pgbench at scale 20, four clients for 90 seconds, on 19.0 with four CPUs of a
+  16 GB machine and 12% planned for: 4,099.9 transactions a second and 446 MB
+  of WAL at the image's defaults, against 4,176.9 and 205 MB under start.sh.
+  Neither run reached a checkpoint, so the WAL saved is lz4's compression of
+  full page images. start.sh logged `16087 MiB, 12% planned for:
+  shared_buffers 482MB, effective_cache_size 1447MB, maintenance_work_mem
+  120MB, work_mem 14MB`, and Postgres reported each value. A share of `abc`
+  fell back to 10% with a warning, and `postgres --version` and `pg_dump
+  --version` passed straight through.
+- `make smoke`'s outpost check had answered 404 for all 36 forward-auth hosts
+  since Authentik 2026.11.0, on the Pi too. Authentik takes `X-Forwarded-Host`
+  only from `TRUSTED_PROXY_CIDRS`, which holds Traefik's address alone
+  (`packages/ak-axum/src/extract/host.rs`), so the check now sends the host in
+  `Host` as well, and all 36 were sent to sign in.
+
+Not run: the Pi, a memory limit under cgroup v2, which this machine's cgroups
+do not give a container, or a database larger than the box's.
 
 ### Dozzle v11.6.1 (2026-12-06)
 

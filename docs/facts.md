@@ -12,9 +12,9 @@ so it is never stale.
 | gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/dns.yaml:111 |
 | gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | gateway/stacks/dns.yaml:38 |
 | gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.2` | `sha256:825786a2ff8f` | standby-sync | gateway/stacks/dns.yaml:162 |
-| gateway | authentik-postgres | `docker.io/library/postgres` | `18-alpine` | `sha256:4239b4eefbca` | always | gateway/stacks/identity.yaml:6 |
-| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:51 |
-| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:148 |
+| gateway | authentik-postgres | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | always | gateway/stacks/identity.yaml:8 |
+| gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:63 |
+| gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:160 |
 | gateway | cloudflare-ddns | `docker.io/favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:115 |
 | gateway | config-render | `docker.io/library/alpine` | `3.25` | `sha256:694479177966` | always | gateway/stacks/core.yaml:3 |
 | gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.3` | `sha256:37c8e8120838` | always | gateway/stacks/security.yaml:3 |
@@ -60,9 +60,9 @@ so it is never stale.
 | apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:432163f3560a` | paste | apps/stacks/extras.yaml:16 |
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.12.0` | `sha256:8d54b6672b0f` | always | personal/stacks/budget.yaml:10 |
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.103.0` | `sha256:1c4609aa9f44` | always | personal/stacks/wealth.yaml:10 |
-| personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | always | personal/stacks/wealth.yaml:156 |
+| personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | always | personal/stacks/wealth.yaml:164 |
 | personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | always | personal/stacks/wealth.yaml:120 |
-| personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | inbox | personal/stacks/inbox.yaml:178 |
+| personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | inbox | personal/stacks/inbox.yaml:186 |
 | personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | inbox | personal/stacks/inbox.yaml:144 |
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |
 | personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.69.0` | `sha256:d54f529e0416` | circle | personal/stacks/circle.yaml:14 |

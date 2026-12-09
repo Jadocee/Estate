@@ -1,24 +1,36 @@
 services:
   authentik-postgres:
-    # A major is a pg_upgrade once there is data, not a tag. restore.sh spins
-    # its drill instance from this image line and this volume's mount target,
-    # so the two cannot diverge.
-    image: docker.io/library/postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    # A major moves with scripts/pg-upgrade.sh, which setup.sh's stack step and
+    # make up, update and restart run first: it carries the data to a new
+    # cluster before this image starts. restore.sh spins its drill instance
+    # from this image line and this volume's mount target, so the two cannot
+    # diverge.
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     container_name: gw-authentik-postgres
     restart: unless-stopped
+    # start.sh runs first: it refuses to make an empty cluster beside an older
+    # major's, and sizes the server to the Pi, then runs the image's own
+    # entrypoint (config/static/postgres/start.sh). validate.sh holds the
+    # three together.
+    entrypoint: ["/bin/sh", "/estate/start.sh"]
+    command: ["postgres"]
     environment:
       POSTGRES_DB: authentik
       POSTGRES_USER: authentik
       # Read once, as the cluster is made. The server keeps it after that,
       # so a rotation is an ALTER ROLE as well (docs/secrets.md).
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_pass
+      # The share of the Pi's memory start.sh plans for: about an eighth, beside
+      # Authentik's server and worker, which take more than this database.
+      PG_MEMORY_PERCENT: "12"
       TZ: ${TZ}
     volumes:
-      # The parent, not .../data. From 18 the image keeps its cluster in a
-      # major-versioned subdirectory (PGDATA=/var/lib/postgresql/18/docker) and
-      # refuses to start with a mount at the old path, so a later major can
-      # sit beside this one for pg_upgrade --link on the same filesystem.
+      # The parent, not .../data. The image keeps its cluster in a
+      # major-versioned subdirectory (PGDATA=/var/lib/postgresql/19/docker) and
+      # refuses to start with a mount at the old path, so the next major's
+      # cluster is made beside this one by pg-upgrade.sh.
       - authentik-db:/var/lib/postgresql
+      - ../config/static/postgres/start.sh:/estate/start.sh:ro
       # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/postgres

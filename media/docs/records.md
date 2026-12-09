@@ -740,8 +740,16 @@ the fixture's renders.
   `PUID` with no capability: a table of 20,000 rows, each name with a
   non-ASCII letter, and its index read back whole, the index's check with
   `amcheck` clean and no collation warning.
+- On 2026-12-09, Jellystat's Postgres through `start.sh`, as `PUID` with no
+  capability and `PG_MEMORY_PERCENT` 8, under Podman 4.9.3 on a 16 GB
+  machine: it logged `16087 MiB, 8% planned for: shared_buffers 321MB,
+  effective_cache_size 964MB, maintenance_work_mem 80MB, work_mem 9MB`,
+  Postgres reported them with `jit` off, and it stopped cleanly. The
+  script's refusals and measurements are the gateway's
+  (gateway/docs/records.md, PostgreSQL 19 on the Pi).
 
-Not run: Decluttarr acting on a download, or Janitorr deleting anything.
+Not run: Decluttarr acting on a download, Janitorr deleting anything, or
+Postgres under a memory limit.
 
 ### qui (2026-12-01)
 

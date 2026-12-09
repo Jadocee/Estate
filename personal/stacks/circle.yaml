@@ -112,10 +112,15 @@ services:
 
   nametag-db:
     <<: *hardening
-    # Held at 19 (scripts/check-tags.sh, HELD): a major is a pg_upgrade once
-    # there is data, not a tag.
+    # Held at 19 (scripts/check-tags.sh, HELD): a major moves once its data
+    # is carried to a new cluster, which start.sh insists on, not with a tag.
     image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     container_name: personal-nametag-db
+    # start.sh first: it refuses an empty cluster beside an older major's
+    # and sizes the server to the VM, then runs the image's entrypoint
+    # (config/static/postgres/start.sh, tools/estate.py postgres).
+    entrypoint: ["/bin/sh", "/estate/start.sh"]
+    command: ["postgres"]
     profiles: [circle]
     # As the stack's account, like Ghostfolio's, so the backup and a restore
     # need no second owner.
@@ -130,8 +135,11 @@ services:
       POSTGRES_USER: nametag
       POSTGRES_PASSWORD: ${NAMETAG_DB_PASSWORD:-}
       POSTGRES_DB: nametag
+      # The share of the VM's memory start.sh sizes the server for.
+      PG_MEMORY_PERCENT: "4"
     volumes:
       - ${CONFIG_ROOT}/nametag-db:/var/lib/postgresql
+      - ../config/static/postgres/start.sh:/estate/start.sh:ro
     # Fixed, where Nametag's extra_hosts finds it.
     networks:
       circle:

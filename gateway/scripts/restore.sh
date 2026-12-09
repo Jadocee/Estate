@@ -20,6 +20,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/pg-lib.sh
+source "${ROOT}/scripts/pg-lib.sh"
 require_root
 load_env "${ROOT}/.env"
 # load_env exports each value as the file spells it, and the stack's model
@@ -123,8 +125,7 @@ manifest() {
 is_number() { [[ "$1" =~ ^(0|[1-9][0-9]{0,17})$ ]]; }
 
 mapfile -t VOLUMES < <(manifest volumes | tr ' ' '\n' | sed '/^$/d')
-PG_IMAGE="$(sed -n 's/^[[:space:]]*image:[[:space:]]*\(docker\.io\/library\/postgres:[^[:space:]]*\)$/\1/p' \
-            "${ROOT}/stacks/identity.yaml" | head -n1)"
+PG_IMAGE="$(pg_image)"
 [[ -n "${PG_IMAGE}" ]] ||
   { echo "stacks/identity.yaml names no docker.io/library/postgres image for the dump to replay into." >&2; exit 1; }
 # The mount target moves with the major: 18 refuses to start with a volume at
@@ -361,45 +362,8 @@ fi
 # dump replayed in one transaction, and the same assertions on the result.
 # ---------------------------------------------------------------------------
 
-# Over TCP, never the socket. On an empty volume the entrypoint runs initdb,
-# then a temporary server that listens on the socket alone, creates the
-# database and stops with a fast shutdown before the real server starts
-# (docker-entrypoint.sh, docker_temp_server_start, in postgres:18-alpine at
-# 18.6). pg_isready on the socket answered that temporary server, and a query
-# straight after it met 'database "authentik" does not exist': three times in
-# three on 18.6. Only the real server listens on 127.0.0.1, which the image's
-# pg_hba trusts, and it must answer a query in the database the dump goes into.
-pg_ready() {
-  local deadline=$(( SECONDS + 180 ))
-  while (( SECONDS < deadline )); do
-    if timeout 15 podman exec "$1" pg_isready -q -h 127.0.0.1 -U authentik -d authentik </dev/null &&
-       [[ "$(timeout 15 podman exec "$1" psql -X -h 127.0.0.1 -tAq -U authentik -d authentik \
-               -c 'select 1' </dev/null 2>/dev/null)" == 1 ]]; then
-      return 0
-    fi
-    sleep 1
-  done
-  return 1
-}
-
-# One transaction (-1), so a replay that stops part way commits nothing. As
-# postgres rather than root, so a psql meta-command in a forged dump runs with
-# no more than the database's own rights.
-pg_replay() {
-  gzip -dc "${FROM}/authentik.sql.gz" |
-    pm exec -i -u postgres "$1" \
-      psql -X -h 127.0.0.1 -1 -v ON_ERROR_STOP=1 -q -U authentik -d authentik >/dev/null
-}
-
-# What comes back is data from a database the dump has just built. The search
-# path is pinned, so a role setting in a dump cannot put its own count() first,
-# but a login event trigger in one still can (shown on 18.6): what stops a
-# payload is that every answer must be a number before it is compared.
-pg_query() {
-  timeout 60 podman exec -u postgres -e PGOPTIONS='-c search_path=pg_catalog' "$1" \
-    psql -X -h 127.0.0.1 -tAq -v ON_ERROR_STOP=1 -U authentik -d authentik -c "$2" </dev/null 2>/dev/null
-}
-
+# pg_ready, pg_replay and pg_query are pg-lib.sh's, shared with pg-upgrade.sh.
+# Every answer pg_query gives here must be a number before it is compared.
 pg_verify() {
   local tables count name
   tables="$(pg_query "$1" "select count(*) from information_schema.tables where table_schema = 'public'")" || tables=""
@@ -459,7 +423,7 @@ throwaway_replay() {
     err "the throwaway database never became ready"
     return 1
   fi
-  if pg_replay "${THROWAWAY_CONTAINER}"; then
+  if pg_replay "${THROWAWAY_CONTAINER}" "${FROM}/authentik.sql.gz"; then
     ok "dump replayed without error, in one transaction"
   else
     err "the dump could not be replayed: this backup would not restore"
@@ -755,7 +719,7 @@ if ! pg_ready gw-authentik-postgres; then
   echo "      Investigate with: ../tools/stack.sh . logs authentik-postgres" >&2
   exit 1
 fi
-if ! pg_replay gw-authentik-postgres; then
+if ! pg_replay gw-authentik-postgres "${FROM}/authentik.sql.gz"; then
   err "the dump could not be replayed. Nothing of it was committed"
   exit 1
 fi

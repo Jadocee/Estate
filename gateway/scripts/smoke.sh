@@ -59,6 +59,8 @@ skip() {
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/pg-lib.sh
+source "${ROOT}/scripts/pg-lib.sh"
 require_root
 load_env "${ROOT}/.env"
 # timeout runs a program, never a shell function, so under it this names
@@ -2343,11 +2345,14 @@ except (ValueError, KeyError, TypeError, AttributeError):
     pass
 ' | sort -u | grep .)"
 # Sets ak_code, ak_where, ak_cookie and its session id ak_sid from the outpost's
-# answer for host $1, sending cookie $2 when given.
+# answer for host $1, sending cookie $2 when given. The host goes in Host too:
+# Authentik takes X-Forwarded-Host only from TRUSTED_PROXY_CIDRS, Traefik's
+# address, and this host's bridge address is not among them, so the outpost
+# reads Host instead (packages/ak-axum/src/extract/host.rs at 2026.11.0).
 outpost_ask() {
   local cookie=() head signed
   [[ -n "${2:-}" ]] && cookie=(-H "Cookie: $2")
-  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "X-Forwarded-Proto: https" \
+  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "Host: $1" -H "X-Forwarded-Proto: https" \
             -H "X-Forwarded-Host: $1" -H "X-Forwarded-Uri: /" -H "X-Forwarded-Method: GET" \
             "http://${ak_ip}:9000/outpost.goauthentik.io/auth/traefik" 2>/dev/null | tr -d '\r')"
   ak_code="$(awk 'NR == 1 {print $2}' <<<"${head}")"
@@ -2873,6 +2878,27 @@ fi
     pass "the secret files under /etc/selfhost-gateway/secrets are root's, readable by their container's group alone"
   fi
 }
+
+# Authentik's Postgres: the major the stack pins, started through start.sh,
+# whose settings it holds, and any cluster an upgrade kept beside it
+# (config/static/postgres/start.sh, scripts/pg-upgrade.sh).
+pg_want="$(pm image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(pg_image)" 2>/dev/null |
+           sed -n 's/^PG_MAJOR=//p')"
+pg_have="$(pm exec gw-authentik-postgres psql -X -tAq -U authentik -d authentik -c \
+           "select current_setting('server_version_num')::int / 10000 || ' ' || current_setting('wal_compression') || ' ' || current_setting('jit')" \
+           2>/dev/null)"
+if [[ -z "${pg_have}" ]]; then
+  bad "Authentik's Postgres did not answer a query: ../tools/stack.sh . logs authentik-postgres"
+elif [[ "${pg_have}" != "${pg_want} lz4 off" ]]; then
+  bad "Authentik's Postgres runs as '${pg_have}', not '${pg_want} lz4 off': the pinned major, started through start.sh. make up"
+else
+  pass "Authentik's Postgres runs ${pg_want}, the major the stack pins, with start.sh's settings"
+fi
+pg_kept="$(find "$(volume_path gw_authentik_db 2>/dev/null)" -mindepth 1 -maxdepth 1 -regex '.*/[0-9]+' \
+           ! -name "${pg_want:-x}" -printf '%f ' 2>/dev/null)"
+if [[ -n "${pg_kept}" ]]; then
+  note "gw_authentik_db keeps PostgreSQL ${pg_kept% }'s cluster from an upgrade. Once Authentik works: make pg-upgrade DROP_OLD=1"
+fi
 
 # --- the operating system -----------------------------------------------------
 # The system, security updates, sudo and SSH's policy, as

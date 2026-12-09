@@ -262,7 +262,7 @@
       prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],
     },
     {
-      description: "Held, as each check-tags.sh holds it: a Postgres major is a pg_upgrade once there is data, not a tag.",
+      description: "Held, as each check-tags.sh holds it: a Postgres major moves once its data is carried to a new cluster, not with a tag.",
       matchPackageNames: ["postgres", "docker.io/library/postgres"],
       matchUpdateTypes: ["major"],
       enabled: false,

@@ -1691,17 +1691,21 @@ as well (docs/records.md, PostgreSQL 19.0). None of 19's incompatibilities
 reaches them: no RADIUS, MD5 password, `btree_gist` index on `inet` or
 `standard_conforming_strings` off. 19.0 came out on 2026-11-19, and
 upstream's schedule puts 19.1 in February 2027, which `check-tags.sh`
-reports within the held line. The gateway stays at 18, because Authentik
-documents 14 to 18 (gateway/docs/decisions.md, Postgres at 18), so the
-estate runs two majors, each inside its software's range. openNutrition
+reports within the held line. The gateway's Authentik runs 19 as well
+(gateway/docs/decisions.md, Postgres 19, carried between majors by
+`pg-upgrade.sh`), so the estate runs one major. openNutrition
 came on 19 from its first start (2026-12-08), though upstream's own Compose
 file runs 17: its migrations use nothing 18 or 19 changed, 0.3.1 applied
 all 19 of them, `pg_trgm` among them, on 19.0, and 0.3.2 the three after
 them (docs/records.md, openNutrition).
 
 **What a naive change would break.** The image keeps its data under
-`19/docker` below the mount. Putting 18 back starts an empty cluster under
-`18/docker` beside it, silently, and each app migrates it from nothing.
+`19/docker` below the mount. Putting 18 back would start an empty cluster
+under `18/docker` beside it, and each app would migrate it from nothing.
+`start.sh` refuses that start, and the next major's beside 19 alike, until
+the data is carried to the new cluster by hand: a dump with the old major,
+a replay into the new (../../docs/decisions.md, Every Postgres starts
+through one start script).
 
 ### A restore puts every file's owner and mode back as recorded, never `chown -R` (2026-10-09)
 

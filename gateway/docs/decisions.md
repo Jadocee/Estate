@@ -1973,52 +1973,65 @@ base URL, and Authentik, once set up, does not start without one
 run another Authentik than the one pinned, unseen. Without the IPv4 listeners, a
 Pi booted without IPv6 has no Authentik.
 
-### Postgres at 18, mounted at `/var/lib/postgresql` (2026-10-03)
+### Postgres 19, carried between majors by `pg-upgrade.sh` (2026-12-09)
 
-Postgres runs at 18, with its volume mounted at `/var/lib/postgresql`.
+Postgres runs at 19, with its volume mounted at `/var/lib/postgresql`. A new
+major reaches the data through `scripts/pg-upgrade.sh`, which setup's stack step
+runs, and `make up`, `make restart` and `make update` before they start
+anything. Every start goes through `config/static/postgres/start.sh`
+(../../docs/decisions.md, Every Postgres starts through one start script).
 
-**Why.** The major was chosen while nothing was deployed, the one time a major
-costs a tag rather than a migration. Authentik documents PostgreSQL 14 to 18,
-and upstream develops against `postgres:18`, though its production compose ships
-16, so this is inside the supported range and ahead of the stock install.
-Authentik applies every migration to a fresh 18 cluster, and a 16 dump of that
-schema replays into 18 through `restore.sh --drill`. PostgreSQL 19.0 came out on
-2026-11-19, and Authentik 2026.11.0 still documents 14 to 18
-(website/docs/install-config/configuration/configuration.mdx), so the Pi stays
-at 18 while the VMs' databases run 19.
+**Why.** Authentik 2026.11.0 documents PostgreSQL 14 to 18
+(website/docs/install-config/configuration/configuration.mdx), but nothing in
+its code sets a ceiling: Django 5.2.20 asks for 14 or newer, and Authentik
+checks no version of its own. On 19.0 it applied every migration to an empty
+cluster and every blueprint, and an 18 install carried to 19 kept every row
+and signed in as before (docs/records.md, PostgreSQL 19 on the Pi). None of
+19's incompatibilities reaches it: no RADIUS, MD5 password, `btree_gist` index
+on `inet` or `standard_conforming_strings` off. The estate then runs one major,
+the VMs' and the Pi's alike.
 
-The image changed its layout at 18. `PGDATA` is `/var/lib/postgresql/18/docker`,
-and the entrypoint refuses to start with anything mounted at
-`/var/lib/postgresql/data`, empty or not, so the volume goes on the parent,
-which also lets a later major sit beside this one. `restore.sh` reads the mount
-as well as the image from the stack, and `validate.sh` fails a pairing of the
-two that disagrees.
+The image changed its layout at 18. `PGDATA` is
+`/var/lib/postgresql/<major>/docker`, and the entrypoint refuses to start with
+anything mounted at `/var/lib/postgresql/data`, empty or not, so the volume
+goes on the parent, which lets each major's cluster sit beside the last.
+`restore.sh` reads the mount as well as the image from the stack, and
+`validate.sh` fails a pairing of the two that disagrees.
+
+`pg-upgrade.sh` does nothing while the newest cluster on `gw_authentik_db` is
+the pinned image's major. When the image is newer, it stops Authentik's server
+and worker, dumps the old cluster with its own major's image, replays the dump
+in one transaction into a new cluster made under `<major>/upgrade` on no
+network, and compares every table's row count with the old cluster's. Only then
+does it move the new cluster to `<major>/docker`, where the image looks, so a
+run stopped at any point leaves the old cluster in use, and the units it stopped
+start again on it. The old cluster and the dump, in
+`/var/lib/gateway-pg-upgrade`, stay until `make pg-upgrade DROP_OLD=1`, and
+`make smoke` notes them meanwhile. A dump and replay, not `pg_upgrade`: that
+needs both majors' binaries in one image, which upstream's are not, and the
+replay is the path `restore.sh --drill` proves every week. It also rebuilds
+every index, so no release's call for a `REINDEX` outlives the move.
 
 New clusters initdb with data checksums on. On an SD card that is the point: a
 damaged heap page fails `pg_dump` with `invalid page in block`, which fails
 `gateway-backup.service` and alerts, where 16's default dumped the same page
-with exit 0. 18.7's notes ask for a `REINDEX` of btree indexes on unbounded
-`bpchar` columns, of `gist_trgm_ops` indexes and of any GIN index a multi-pass
-`VACUUM` may have left pointing at the wrong sections, and Authentik's schema
-holds none of the three.
+with exit 0.
 
-**What a naive change would break.** Mounting the volume back at `.../data`
-stops Postgres starting at all. Reverting only the tag is worse, because it is
-silent. An image older than 18 with the mount on the parent puts its own
-`VOLUME /var/lib/postgresql/data` on an anonymous volume and initdbs an empty
-cluster there. Authentik migrates it, makes `akadmin` from the bootstrap
-password, records its setup and applies the blueprints, and it looks like a
-working install with every household account gone. A dump of it passes the
-drill, and the real cluster sits untouched under `18/docker`.
+**What a naive change would break.** Moving the tag and starting the stack by
+hand, past `pg-upgrade.sh`, used to initdb an empty cluster beside the full one.
+Authentik migrated it, made `akadmin` from the bootstrap password and applied
+the blueprints, and it looked like a working install with every household
+account gone, while a dump of it passed the drill. `start.sh` now refuses that
+start and names the cluster it found. Putting the old tag back after the move
+is refused too, by both scripts, since it would serve the data as it stood
+before the upgrade: going back is the procedure in docs/failure-modes.md.
+Mounting the volume back at `.../data` stops Postgres starting at all.
 
 The move is one-way once there is data. `pg_dump` 18 emits
-`SET transaction_timeout = 0;` unconditionally and 16 rejects it, so no dump
-taken under 18 replays into 16. `backup.sh` records `postgres_major` in the
-`MANIFEST`, and `restore.sh` refuses a dump from a newer major before it stops
-anything. The next major is `make backup`, the bump, then `make restore FROM=…`,
-which is the path the drill already proves every week. `pg_upgrade --link`
-becomes possible from 18, but needs an image carrying both majors' binaries and
-matching checksum settings, and nothing here tests it.
+`SET transaction_timeout = 0;` unconditionally and 16 rejects it, and a newer
+major's dump is not promised to replay into an older one. `backup.sh` records
+`postgres_major` in the `MANIFEST`, and `restore.sh` refuses a dump from a
+newer major before it stops anything.
 
 ### Redis is removed (2026-10-03)
 
@@ -2030,8 +2043,8 @@ service. A container whose every option is ignored by the software beside it is
 §6's failure exactly: indistinguishable from one that works, and costing a
 health check, a volume, a `depends_on` and memory on the Pi. Upstream notes
 Postgres carries roughly 50% more connections after the change. This deployment
-runs `postgres:18-alpine` at its defaults, and nothing here sizes
-`max_connections`, which is the thing to watch.
+keeps `max_connections` at Postgres's own 100 (Every Postgres starts through one
+start script, in ../../docs/decisions.md), which is the thing to watch.
 
 **What a naive change would break.** Re-adding it "because the docs used to say
 so" restores a dependency the identity provider cannot see.
@@ -6378,9 +6391,10 @@ registry and each upstream's own tags rather than taken from `check-tags.sh`
 alone, which can report a stale pin as current.
 
 `HELD` in `check-tags.sh` names two future holds, not pins behind today. A
-Postgres major is a `pg_upgrade` once there is data (Postgres at 18, mounted at
-`/var/lib/postgresql`). Squid tracks the 26.04 LTS rock, since a 26.10 or 27.04
-track is an interim base (Squid runs on Ubuntu's 26.04 rock).
+Postgres major moves only with its data carried to a new cluster, a step of its
+own (Postgres 19, carried between majors by `pg-upgrade.sh`). Squid tracks the
+26.04 LTS rock, since a 26.10 or 27.04 track is an interim base (Squid runs on
+Ubuntu's 26.04 rock).
 
 **What a naive change would break.** Holding a pin needs a reason written in
 three places (the stack file, `HELD` and this page), or `make check-tags`

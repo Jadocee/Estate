@@ -84,7 +84,7 @@ CREATED = "org.opencontainers.image.created"
 # personal/ holds its pins and renovate.json5 its majors. The reason is also
 # beside the pin in its stack file and in AGENTS.md section 5.
 HELD = {
-    "docker.io/library/postgres": ("19.", "a major is a pg_upgrade once there is data, not a tag"),
+    "docker.io/library/postgres": ("19.", "a major moves once its data is carried to a new cluster, not with a tag"),
     "docker.io/santiagosayshey/profilarr": ("v1.", "V2 is published but upstream calls it a closed beta"),
 }
 

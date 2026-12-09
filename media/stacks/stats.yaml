@@ -68,6 +68,11 @@ services:
     <<: *hardening
     image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     container_name: media-jellystat-db
+    # start.sh first: it refuses an empty cluster beside an older major's
+    # and sizes the server to the VM, then runs the image's entrypoint
+    # (config/static/postgres/start.sh, tools/estate.py postgres).
+    entrypoint: ["/bin/sh", "/estate/start.sh"]
+    command: ["postgres"]
     profiles: [stats]
     # The data directory belongs to the stack's account like every other
     # tree, so the backup and a restore need no second owner. As that
@@ -79,10 +84,13 @@ services:
       POSTGRES_USER: jfstat
       POSTGRES_PASSWORD: ${JELLYSTAT_DB_PASSWORD}
       POSTGRES_DB: jfstat
+      # The share of the VM's memory start.sh sizes the server for.
+      PG_MEMORY_PERCENT: "8"
     volumes:
       # Postgres keeps its data under a versioned subdirectory of this
       # path, so a later major can sit beside it.
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/jellystat-db:/var/lib/postgresql
+      - ../config/static/postgres/start.sh:/estate/start.sh:ro
     # Fixed, where jellystat's extra_hosts finds it.
     networks:
       db:
