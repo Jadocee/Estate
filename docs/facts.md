@@ -24,7 +24,7 @@ so it is never stale.
 | gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:382 |
 | gateway | homepage | `docker.io/gethomepage/homepage` | `v2.9.1` | `sha256:62d91aa40aaa` | always | gateway/stacks/observability.yaml:260 |
 | gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:215 |
-| gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:5c111d4efdde` | always | gateway/stacks/access.yaml:71 |
+| gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:d8e75e1a8f5a` | always | gateway/stacks/access.yaml:71 |
 | gateway | traefik | `docker.io/library/traefik` | `v3.8.1` | `sha256:e7db1d52872c` | always | gateway/stacks/core.yaml:129 |
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:8443262fa41f` | always | gateway/stacks/dns.yaml:6 |
 | gateway | vector | `docker.io/timberio/vector` | `0.63.0-alpine` | `sha256:de96ff111a4a` | always | gateway/stacks/observability.yaml:136 |
@@ -72,7 +72,7 @@ so it is never stale.
 | personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.2` | `sha256:717fd807f37f` | nutrition | personal/stacks/nutrition.yaml:16 |
 | personal | opennutrition-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | nutrition | personal/stacks/nutrition.yaml:137 |
 | personal | opennutrition-seed | `ghcr.io/duartesantos8/opennutrition-tools` | `0.3.2` | `sha256:767a3fc58702` | jobs | personal/stacks/nutrition.yaml:110 |
-| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.24.5` | `sha256:7b3a6f51331b` | job | renovate/compose.yaml:16 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.25.0` | `sha256:649f85f5fcca` | job | renovate/compose.yaml:16 |
 | renovate | trivy | `docker.io/aquasec/trivy` | `0.77.0` | `sha256:6c905f47039c` | scan | renovate/compose.yaml:66 |
 
 ## Images built here

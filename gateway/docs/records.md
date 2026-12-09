@@ -1231,13 +1231,16 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-07)
+### Squid (2026-12-09)
 
-- The tag's build of 2026-12-07 against the pin's of 2026-12-05, under Podman
-  4.9.3: Squid 7.7 in both, the chisel manifest the same byte for byte, and
-  every one of the 5,352 paths alike but `.rock/metadata.yaml`, which carries
-  the build's date. `squid-gnutls -k parse` read the rendered `gateway.conf`
-  alike in each.
+- The tag's build of 2026-12-09 against the pin's of 2026-12-07, under Podman
+  4.9.3, taken before the three days the estate waits: Squid 7.7 in both. Of
+  4,763 files, 28 differ. They are Ubuntu's security builds of glibc
+  (2.43-2ubuntu2.8), libzstd1 (1.5.7+dfsg-3ubuntu0.1) and libdbi-perl
+  (1.647-1ubuntu0.26.04.6), Pebble v1.33.4 for v1.33.3, the chisel manifest
+  and `.rock/metadata.yaml`. `squid-gnutls -k parse` read the rendered
+  `gateway.conf` in each and exited 0, and under Pebble, with
+  `PEBBLE_VERBOSE`, the new build started Squid.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.
