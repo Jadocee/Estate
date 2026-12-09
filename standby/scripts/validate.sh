@@ -84,7 +84,7 @@ fi
 # ---------------------------------------------------------------------------
 if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" \
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
-               IOT_SUBNET="${IOT_SUBNET:-}" python3 - <<'ADDRPY'
+               IOT_SUBNET="${IOT_SUBNET:-}" WORK_SUBNET="${WORK_SUBNET:-}" python3 - <<'ADDRPY'
 import ipaddress, os, re
 
 env = os.environ
@@ -144,59 +144,73 @@ for i, a in enumerate(names):
             out.append("FAIL %s and %s are the same address (%s): two hosts answering ARP for one address "
                        "is an outage, not an error" % (a, b, addr[a]))
 
-# The gateway's IoT network, when it has one (its docs/09-iot.md): the router
-# routes the segment's queries here with their sources intact while this host
-# holds DNS_VIP, and standby.nft admits them to AdGuard by this range. The
-# gateway's validate.sh holds its own IOT_SUBNET to the same rules, and the
-# two must be one value. Python and nft read it alike only as plain dotted
-# quads, which ip_network insists on.
-iot, net = env.get("IOT_SUBNET", ""), None
-if iot:
-    try:
-        net = ipaddress.ip_network(iot)
-    except ValueError:
-        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24: "
-                   "standby.nft admits the IoT network to AdGuard by it" % iot)
-if net is not None:
-    rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+# The gateway's IoT and work networks, when it has them (its docs/09-iot.md
+# and docs/10-work-devices.md): the router routes each segment's queries here
+# with their sources intact while this host holds DNS_VIP, and standby.nft
+# admits them to AdGuard by these ranges. The gateway's validate.sh holds its
+# own values to the same rules, and each pair must be one value. Python and
+# nft read a range alike only as plain dotted quads, which ip_network insists
+# on.
+rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+bridges = []
+block = re.search(r"^NETWORKS=\((.*?)^\)", open("scripts/host-prep.sh").read(), re.S | re.M)
+for line in block.group(1).splitlines() if block else []:
+    row = line.strip().strip('"').split("|")
+    if len(row) in (3, 4):
+        try:
+            bridges.append((row[0], ipaddress.ip_network(row[1])))
+        except ValueError:
+            pass
+segments = []
+for name, example, label, room in (
+        ("IOT_SUBNET", "192.168.30.0/24", "the IoT network", "an appliance"),
+        ("WORK_SUBNET", "192.168.40.0/24", "the work network", "a work device")):
+    raw, net = env.get(name, ""), None
+    if raw:
+        try:
+            net = ipaddress.ip_network(raw)
+        except ValueError:
+            out.append("FAIL %s %r is not a network with its host bits clear, such as %s: standby.nft admits "
+                       "%s to AdGuard by it" % (name, raw, example, label))
+    if net is None:
+        continue
     if net.version != 4:
-        out.append("FAIL IOT_SUBNET is %s: IPv6 is disabled end to end" % net)
-    elif not any(net.subnet_of(r) for r in rfc1918):
-        out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the "
-                   "router's segment is private, and a public range is somebody's internet" % net)
-    elif net.prefixlen > 30:
-        out.append("FAIL IOT_SUBNET %s holds no room for the router, an access point and an appliance" % net)
-    else:
-        others = [("LAN_SUBNET", lan, "the router routes the IoT network as a segment of its own, and nft "
-                   "refuses the two as conflicting intervals of AdGuard's set"),
-                  ("ADMIN_SUBNET", admin, "an appliance there would hold the credential for SSH here")]
-        block = re.search(r"^NETWORKS=\((.*?)^\)", open("scripts/host-prep.sh").read(), re.S | re.M)
-        for line in block.group(1).splitlines() if block else []:
-            row = line.strip().strip('"').split("|")
-            if len(row) in (3, 4):
-                try:
-                    others.append((row[0], ipaddress.ip_network(row[1]),
-                                   "this host would route AdGuard's answers to the IoT network into that bridge"))
-                except ValueError:
-                    pass
-        clash = [(name, other, why) for name, other, why in others if other is not None and net.overlaps(other)]
-        for name, other, why in clash:
-            out.append("FAIL IOT_SUBNET %s overlaps %s %s: %s" % (net, name, other, why))
-        if not clash and len(others) == 2:
-            out.append("FAIL could not read the container bridge's subnet from host-prep.sh's NETWORKS, so "
-                       "whether IOT_SUBNET overlaps it is unverified")
-        elif not clash and lan is not None and admin is not None:
-            out.append("IOTOK IOT_SUBNET %s is a private range apart from LAN_SUBNET, ADMIN_SUBNET and the "
-                       "container bridge, so AdGuard answers the gateway's IoT network while this host holds "
-                       "DNS_VIP" % net)
+        out.append("FAIL %s is %s: IPv6 is disabled end to end" % (name, net))
+        continue
+    if not any(net.subnet_of(r) for r in rfc1918):
+        out.append("FAIL %s %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the router's "
+                   "segment is private, and a public range is somebody's internet" % (name, net))
+        continue
+    if net.prefixlen > 30:
+        out.append("FAIL %s %s holds no room for the router, an access point and %s" % (name, net, room))
+        continue
+    others = [("LAN_SUBNET", lan, "the router routes %s as a segment of its own, and nft refuses the two as "
+               "conflicting intervals of AdGuard's set" % label),
+              ("ADMIN_SUBNET", admin, "%s there would hold the credential for SSH here" % room)]
+    others += [(seg, other, "the router keeps the two segments apart, and nft refuses them as conflicting "
+                "intervals of AdGuard's set") for seg, other in segments]
+    others += [(bridge, other, "this host would route AdGuard's answers to %s into that bridge" % label)
+               for bridge, other in bridges]
+    clash = [(other_name, other, why) for other_name, other, why in others
+             if other is not None and net.overlaps(other)]
+    for other_name, other, why in clash:
+        out.append("FAIL %s %s overlaps %s %s: %s" % (name, net, other_name, other, why))
+    if not clash and not bridges:
+        out.append("FAIL could not read the container bridge's subnet from host-prep.sh's NETWORKS, so "
+                   "whether %s overlaps it is unverified" % name)
+    elif not clash and lan is not None and admin is not None:
+        out.append("SEGOK %s %s is a private range apart from LAN_SUBNET, ADMIN_SUBNET, the other segment and "
+                   "the container bridge, so AdGuard answers the gateway's %s while this host holds "
+                   "DNS_VIP" % (name, net, label[4:]))
+    segments.append((name, net))
 
 print("\n".join(out))
 ADDRPY
   )"; then
   addrs="FAIL the address check did not run to completion: unverified, not passed"
 fi
-iot_ok="$(sed -n 's/^IOTOK //p' <<<"${addrs}")"
-addrs="$(sed '/^IOTOK /d' <<<"${addrs}")"
+segments_ok="$(sed -n 's/^SEGOK //p' <<<"${addrs}")"
+addrs="$(sed '/^SEGOK /d' <<<"${addrs}")"
 if [[ -z "${addrs//[[:space:]]/}" ]]; then
   pass "STANDBY_LAN_IP, DNS_VIP and PI_LAN_IP are distinct LAN addresses, none the router's or in ADMIN_SUBNET"
 else
@@ -204,18 +218,24 @@ else
     [[ -n "${line}" ]] && bad "${line#FAIL }"
   done <<<"${addrs}"
 fi
-if [[ -n "${iot_ok}" ]]; then
-  pass "${iot_ok}"
-elif [[ -z "${IOT_SUBNET:-}" ]]; then
-  note "no IoT network is declared (IOT_SUBNET is empty): AdGuard here answers the LAN alone, so give it the gateway's IOT_SUBNET if the gateway has one"
+while IFS= read -r line; do
+  [[ -n "${line}" ]] && pass "${line}"
+done <<<"${segments_ok}"
+if [[ -z "${IOT_SUBNET:-}" ]]; then
+  note "no IoT network is declared (IOT_SUBNET is empty): AdGuard here answers no IoT segment, so give it the gateway's IOT_SUBNET if the gateway has one"
+fi
+if [[ -z "${WORK_SUBNET:-}" ]]; then
+  note "no work network is declared (WORK_SUBNET is empty): AdGuard here answers no work segment, so give it the gateway's WORK_SUBNET if the gateway has one"
 fi
 
 # Whom AdGuard answers is derived in dns-clients.sh alone, for every script
 # that renders nftables, so the rendering below is what firewall-setup.sh
 # would load. A second derivation would go unseen: render.sh fails a rendering
 # that lacks the value, not one given it from somewhere else.
-dns_clients 2>/dev/null ||
-  bad "IOT_SUBNET '${IOT_SUBNET}' is not a dotted-quad network: dns-clients.sh derives nothing from it, so standby.nft cannot render and firewall-setup.sh refuses it"
+if ! refused="$(dns_clients 2>&1)"; then
+  bad "${refused%.}: dns-clients.sh derives nothing from it, so standby.nft cannot render and firewall-setup.sh refuses it"
+fi
+dns_clients 2>/dev/null || true
 derived="$(grep -nE '\bDNS_CLIENTS(\+|:)?=|-v +DNS_CLIENTS\b' scripts/*.sh Makefile 2>/dev/null |
            grep -v '^scripts/dns-clients\.sh:')"
 if [[ -n "${derived}" ]]; then
@@ -523,7 +543,7 @@ fi
 if [[ -s "${NFT}" ]]; then
   if ! rules="$(PI_LAN_IP="${PI_LAN_IP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
                  LAN_IF="${LAN_IF:-}" LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
-                 python3 - "${NFT}" <<'NFTPY'
+                 WORK_SUBNET="${WORK_SUBNET:-}" python3 - "${NFT}" <<'NFTPY'
 import ipaddress, os, re, socket, sys
 
 pi, standby, vip, lan_if = (os.environ[k] for k in ("PI_LAN_IP", "STANDBY_LAN_IP", "DNS_VIP", "LAN_IF"))
@@ -822,10 +842,11 @@ for r in dnat:
     if 'iifname "%s"' % lan_if not in r:
         out.append("FAIL a published-port grant is not scoped iifname \"%s\": %s" % (lan_if, r))
 
-# Whom AdGuard answers: LAN_SUBNET, and IOT_SUBNET with it when the gateway has
-# an IoT network. dns-clients.sh derives the set, and each DNS grant is held to
-# exactly those ranges, so neither the derivation nor the template can widen
-# or drop one unseen. No source test, a negation or an unread set is no match.
+# Whom AdGuard answers: LAN_SUBNET, with IOT_SUBNET and WORK_SUBNET when the
+# gateway has those networks. dns-clients.sh derives the set, and each DNS
+# grant is held to exactly those ranges, so neither the derivation nor the
+# template can widen or drop one unseen. No source test, a negation or an
+# unread set is no match.
 def sources(r):
     m = re.search(r"\bip saddr\s+(!=\s*)?(@\w+|\{[^}]*\}|[\d./]+)", r)
     if not m or m.group(1) or (m.group(2).startswith("@") and m.group(2)[1:] not in sets):
@@ -838,7 +859,7 @@ def sources(r):
         return None
 
 want = set()
-for name in ("LAN_SUBNET", "IOT_SUBNET"):
+for name in ("LAN_SUBNET", "IOT_SUBNET", "WORK_SUBNET"):
     try:
         if os.environ[name]:
             want.add(ipaddress.ip_network(os.environ[name], strict=False))
@@ -851,7 +872,7 @@ if want:
             out.append("FAIL forward admits DNS from %s, not %s alone: scripts/dns-clients.sh derives whom "
                        "AdGuard answers, as the set dns_clients: %s"
                        % (", ".join(map(str, sorted(got))) if got else "any source",
-                          " and ".join(map(str, sorted(want))), r))
+                          ", ".join(map(str, sorted(want))), r))
 
 # AdGuard's API is the one grant whose port alone decides what crosses the LAN
 # in clear, so its ports are read as nft reads them: hex, octal, ranges, sets,
@@ -941,7 +962,7 @@ NFTPY
     rules="FAIL the standby.nft structure check did not run to completion: unverified, not passed"
   fi
   if [[ -z "${rules//[[:space:]]/}" ]]; then
-    pass "standby.nft owns only its table, judges VRRP before conntrack, grants published ports on ct status dnat, admits DNS from ${LAN_SUBNET}${IOT_SUBNET:+ and ${IOT_SUBNET}} alone, the Pi's SSH only at STANDBY_LAN_IP, and AdGuard's API only over HTTPS"
+    pass "standby.nft owns only its table, judges VRRP before conntrack, grants published ports on ct status dnat, admits DNS from ${DNS_CLIENTS:-${LAN_SUBNET}} alone, the Pi's SSH only at STANDBY_LAN_IP, and AdGuard's API only over HTTPS"
   else
     while IFS= read -r line; do
       [[ -n "${line}" ]] && bad "${line#FAIL }"

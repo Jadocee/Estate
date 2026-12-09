@@ -357,7 +357,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
-│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's rules, idempotently
+│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's and work network's rules, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works

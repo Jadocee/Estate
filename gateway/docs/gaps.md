@@ -149,11 +149,13 @@ inventory the household for its employer, and the household's AdGuard logs the
 employer's lookups.
 
 docs/10-work-devices.md plans a network of their own, VLAN 40, routed by the
-ER7206 and closed in both directions, with public resolvers and nothing asked of
-the Pi. Three of its nine decisions are taken: that network, a work SSID on the
-household's Omada EAP723 and the Omada switch, which holds both docks. Six are
-open, and the network is not built. Until the switch's VLANs are set, the docks
-are on VLAN 1 like every other port.
+ER7206 and closed in both directions. It resolves through AdGuard, unlogged and
+with none of the household's lists, refusing SVLive's reports alone, once
+`WORK_SUBNET` names it on the Pi and the standby. Four of its nine decisions
+are taken: that network, a work SSID on the household's Omada EAP723, the Omada
+switch, which holds both docks, and AdGuard for its DNS. Five are open, and the
+network is not built. Until the switch's VLANs are set, the docks are on VLAN 1
+like every other port.
 
 ### 44. Six security findings stay open on the Pi
 

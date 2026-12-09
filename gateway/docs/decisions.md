@@ -7127,3 +7127,51 @@ the robot whatever AdGuard holds.
 The CNAMEs need no entry of their own. Adding `amazonaws.com` to the list for
 them would let the robot resolve every name on AWS.
 
+
+### The work network resolves through AdGuard, unlogged, and may not reach SVLive (2026-12-09)
+
+The work network resolves through AdGuard while `WORK_SUBNET` names it. A
+persistent client, *Work network*, keyed by the range, keeps it out of the query
+log and the statistics, with safe browsing, parental control, safe search and
+blocked services off. A block of Custom filtering rules, between
+`! BEGIN selfhost-gateway work` and `! END selfhost-gateway work`, excepts the
+range from every list with `@@*$client=<range>`, and refuses it each name of
+`config/static/adguard/work.txt` with `||<name>^$client=<range>,important`.
+
+`adguard-filters.sh` writes the block and the client at the filters step of
+setup and of every reload. It proves the block with `check_host`, asking as an
+address in the range, and the client by reading it back. `make smoke` holds
+AdGuard to both daily. The standby takes the range into its DNS grant from its
+own `.env`, and adguardhome-sync carries the rules and the client to it.
+
+**Why.** SVLive Presence Service, Serraview's occupancy agent on Windows work
+laptops, reports the name, BSSID and signal strength of every Wi-Fi access point
+in range, with the user and the device's addresses, to one endpoint per
+customer under `svlive.serraview.com` (Eptura Knowledge Center, *Data Collected
+by SVLive* and *SVLive Network Access and Ports*). Its server accepts only the
+employer's own addresses, so a report from home places no one and still carries
+the household's access points and the neighbours' out of the house. Public
+resolvers, the earlier plan, cannot refuse a name to one network. AdGuard can,
+and its client keeps the other promise that plan made: no household record of
+an employer's lookups. The exception keeps every household list off the work
+devices, so the one refusal is all the household decides for them.
+
+The refusal is `important`, which urlfilter ranks over an exception without it
+(`rules/network.go`), so the exception never lets a listed name through. The
+block is keyed by the range, as the vacuum's is by its address, so it holds
+whatever AdGuard's clients are called. urlfilter loads `@@*` only with a
+`$client` restriction, which the block always carries. AdGuard lets no two
+persistent clients share an identifier, so the script refuses to take the range
+from a client an operator made, and names it instead. Empty, as `.env.example`
+ships it, `WORK_SUBNET` writes nothing, and emptying it removes the block and
+the client. The latest run is in docs/records.md, under The work network's
+rules.
+
+**What a naive change would break.** Dropping `important` lets the exception
+resolve every listed name. Writing the refusal without `$client` makes the
+household's own devices subject to a list kept for an employer's. Leaving the
+client out puts every work lookup in the query log. Turning the client's
+filtering off takes the refusal away with the lists: AdGuard then matches that
+client against no rule, its user rules included. Naming the standby's
+`WORK_SUBNET` differently from the Pi's leaves the segment without DNS whenever
+the standby holds `${DNS_VIP}`.

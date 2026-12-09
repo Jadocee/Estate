@@ -738,9 +738,11 @@ AGHPY
           esac
         done <<<"${verdict}"
       fi
-      # The robot vacuum's rules, which make reload writes from IOT_VACUUM_HOST
-      # and vacuum.txt: held as those give them, and applied (docs/09-iot.md
-      # §8.3). A check that says nothing while the vacuum is named failed.
+      # The robot vacuum's rules and the work network's rules and client, which
+      # make reload writes from IOT_VACUUM_HOST, WORK_SUBNET, vacuum.txt and
+      # work.txt: held as those give them, and applied (docs/09-iot.md §8.3,
+      # docs/10-work-devices.md §7). A check that says nothing while either is
+      # named failed.
       said=0
       while IFS= read -r line; do
         case "${line}" in
@@ -749,8 +751,8 @@ AGHPY
           note*) note "AdGuard: ${line#note  }"; said=1 ;;
         esac
       done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
-      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}" ]]; then
-        bad "AdGuard: the vacuum's rules were not checked: ./scripts/adguard-filters.sh --check says why"
+      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}${WORK_SUBNET:-}" ]]; then
+        bad "AdGuard: the rules for the vacuum and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
       fi
       # Its look, under the names of the release it runs, which make adguard
       # writes again after an update (scripts/adguard-setup.sh). The settings

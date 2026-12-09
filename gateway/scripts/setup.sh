@@ -58,7 +58,7 @@ STEPS=(
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
   "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
-  "filters|no|Apply the default AdGuard blocklists, and the robot vacuum's rules (scripts/adguard-filters.sh)"
+  "filters|no|Apply the default AdGuard blocklists, and the rules for the robot vacuum and the work network (scripts/adguard-filters.sh)"
   "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
@@ -767,10 +767,12 @@ step_adguard() {
 # new install. This never fails the install: it either applies them or
 # explains when to.
 # A reload leaves the blocklists as the operator keeps them and writes only the
-# vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
+# rules for the vacuum and the work network, which follow .env's
+# IOT_VACUUM_HOST and WORK_SUBNET (docs/09-iot.md §8.3, docs/10-work-devices.md
+# §7).
 step_filters() {
-  local args=() what="blocklists and the vacuum's rules"
-  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the vacuum's rules"
+  local args=() what="blocklists and the rules for the vacuum and the work network"
+  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the rules for the vacuum and the work network"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
     skip "AdGuard's account is not in .env: run 'make adguard-filters' once it is"
     return 0
@@ -817,7 +819,8 @@ done
 
 if [[ ${RELOAD} -eq 1 ]]; then
   echo "Applying .env to the running install. The env and preflight steps belong to an"
-  echo "install and are left out, and the filters step writes the vacuum's rules alone."
+  echo "install and are left out, and the filters step writes the rules for the vacuum"
+  echo "and the work network alone."
 fi
 status=0
 
