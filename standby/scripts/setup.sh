@@ -168,6 +168,7 @@ PY
       STANDBY_LAN_IP      this Zero's own address
       DNS_VIP             the floating address the router's DHCP advertises
       IOT_SUBNET          the gateway's when it has an IoT network, else empty
+      WORK_SUBNET         the gateway's when it has a work network, else empty
       ALERT_URL           optional: its own ntfy topic, not the gateway's
       HEARTBEAT_URL       optional: its own healthchecks check, not the gateway's,
       HEALTHCHECKS_API_KEY  or a project's key, from which setup makes that check

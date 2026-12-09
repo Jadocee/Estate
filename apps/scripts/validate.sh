@@ -657,8 +657,9 @@ fi
 # AGENTS.md records.
 #
 # The VM's table, table inet apps. In: SSH from the Pi and ADMIN_SUBNET on
-# LAN_IF, the Pi to the ports the stacks publish on VM_APPS_HOST, and nothing
-# else but the ICMP types the input chain lists, with its policy drop. This
+# LAN_IF, the Pi to the ports the stacks publish on VM_APPS_HOST, the Omada
+# controller's own ports aside, which OMADA_DEVICES reaches instead, and
+# nothing else but the ICMP types the input chain lists, with its policy drop. This
 # VM routes nothing. Out: every account as before but the one the stack runs
 # as, PUID, which reaches DNS_SERVERS' 53, then HTTP, HTTPS and HTTP/3 on the
 # internet over IPv4, and never home.
@@ -677,7 +678,7 @@ fi
 # own table: firewall.sh loads each whole, so another table in one would
 # take effect unwalked, and a flush in one would empty netavark's.
 if [[ -s "${work}/nft.json" && -s "${work}/netns.json" ]]; then
-  fwwalk="$(NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" APPS_PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
+  fwwalk="$(NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" PORTS="$(published_ports)" STACK_TOOLS="${STACK_TOOLS}" \
             python3 -I - "${work}/nft.json" "${work}/netns.json" scripts/smoke.sh "${work}/before.json" \
             "${work}/after.json" "${work}/ns-before.json" "${work}/ns-after.json" "${nft_file}" "${netns_file}" <<'FWWALK'
 import os, re, sys
@@ -690,9 +691,11 @@ vm, pi = ip(env["VM_APPS_HOST"]), ip(env["PI_LAN_IP"])
 admin = net(env["ADMIN_SUBNET"], strict=False)
 resolvers = {ip(s.strip()) for s in env["DNS_SERVERS"].split(",") if s.strip()}
 account = int(env["PUID"])
-published = {int(p) for p in env.get("APPS_PORTS", "").replace(" ", "").split(",") if p}
+published, omada_tcp, omada_udp = ({int(p) for p in line.replace(" ", "").split(",") if p}
+                                    for line in (env.get("PORTS", "").splitlines() + ["", "", ""])[:3])
 if not published:
     fail("the stacks publish no port, so the walk has no published port to hold the Pi's accept to")
+devices = {ip(d.strip()) for d in env.get("OMADA_DEVICES", "").split(",") if d.strip()} if omada_tcp else set()
 
 # Each declared network's class is smoke.sh's, which it proves on the running
 # VM. A container on it is walked from an address in its dynamic range, and
@@ -733,7 +736,7 @@ if "forward" not in ns.hooks:
     fail("table inet apps_netns has no chain on the forward hook")
 
 if not out:
-    named, flows, others = flows_for((host, ns), published)
+    named, flows, others = flows_for((host, ns), published | omada_tcp | omada_udp)
     lan = net(f"{vm}/24", strict=False)
     near = [pi, *sorted(resolvers), lan.network_address + 1, vm - 1, vm + 1, admin.network_address,
             admin.broadcast_address, lan.broadcast_address - 1, ip("1.1.1.1"), ip("8.8.8.8")]
@@ -753,14 +756,17 @@ if not out:
                 continue
             ssh = proto == "tcp" and dport == 22 and src.version == 4 and (src == pi or src in admin)
             port = proto == "tcp" and dport in published and src == pi
+            device = src in devices and dport in (omada_tcp if proto == "tcp" else omada_udp if proto == "udp" else ())
             label = ("SSH from the Pi and ADMIN_SUBNET" if ssh else "the Pi, to a published port" if port else
+                     "an Omada device, to the controller's ports" if device else
                      "nothing else from the LAN reaches this VM")
-            w.expect(host, "pass" if ssh or port else "drop", "input", label, lan_if, src, None,
+            w.expect(host, "pass" if ssh or port or device else "drop", "input", label, lan_if, src, None,
                      vm if src.version == 4 else ip("fe80::2"), proto, sport, dport)
-    for proto, sport, dport in [(p, 40000, d) for p in ("tcp", "udp") for d in published]:
-        for to in (vm + 1, lan.network_address + 1):
-            w.expect(host, "drop", "input", "the Pi's accept is for VM_APPS_HOST alone", lan_if, pi, None, to,
-                     proto, sport, dport)
+    for proto, sport, dport in [(p, 40000, d) for p in ("tcp", "udp") for d in published | omada_tcp | omada_udp]:
+        for src in (pi, *sorted(devices)):
+            for to in (vm + 1, lan.network_address + 1):
+                w.expect(host, "drop", "input", "each accept is for VM_APPS_HOST alone", lan_if, src, None, to,
+                         proto, sport, dport)
 
     # The VM routes nothing.
     for src in sources:
@@ -826,9 +832,11 @@ if not out:
     else:
         held = ", ".join(f"{b} {'DNS_SERVERS and the web' if c == 'web' else 'nothing'}" for b, c in bridges.items()
                          if b != STRAY)
+        theirs = ", and the Omada controller's from OMADA_DEVICES" if devices else ""
         out.append(f"OK both tables hold their model, walked over {w.total} flows. In come SSH from the Pi and ADMIN_SUBNET"
                    f" and the ICMP listed, alone, and the published ports, {', '.join(map(str, sorted(published)))},"
-                   f" from the Pi alone. Nothing is routed. UID {account} reaches DNS_SERVERS and the web, never home. In"
+                   f" from the Pi alone{theirs}. Nothing is"
+                   f" routed. UID {account} reaches DNS_SERVERS and the web, never home. In"
                    f" its namespace {held}, no container another, and an undeclared bridge nothing")
 
 # Each file holds its own table and nothing else. firewall.sh loads each
@@ -880,7 +888,7 @@ fi
 if ! pvefw="$(proxmox_firewall 2>&1)"; then
   bad "Proxmox's firewall for this VM did not render: ${pvefw}"
 else
-  pvewalk="$(PVEFW="${pvefw}" NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" \
+  pvewalk="$(PVEFW="${pvefw}" PORTS="$(published_ports)" NETWORKS="$(printf '%s\n' "${APPS_NETWORKS[@]}")" \
              python3 -I - config/templates/nftables/apps.nft.tmpl <<'PVEWALK'
 import ipaddress, os, re, sys
 env, out = os.environ, []
@@ -978,7 +986,8 @@ def allowed(dst, proto, port):
 def edges(n):
     lo, hi = int(n.network_address), int(n.broadcast_address)
     return {ipaddress.IPv4Address(p) for p in (lo - 1, lo, (lo + hi) // 2, hi, hi + 1) if 0 <= p < 2 ** 32}
-# 8080 to 8086 are the ports stacks/*.yaml publish.
+# 8080 to 8086 are the ports stacks/*.yaml publish for the Pi. The Omada
+# controller's are walked at the edges of the rules that grant them.
 published = tuple(range(8080, 8087))
 probes = [("tcp", p) for p in (22, 53, 80, 443, 445, 3128, 8006, *published)] + \
          [("udp", p) for p in (53, 67, 68, 123, 137, 1900, 5353)] + [("icmp", None)]
@@ -1047,14 +1056,24 @@ for a in strangers:
         expect(False, "IN", a, vm, proto, port, "any other host")
 for proto, port in (("tcp", 22), ("udp", 53), ("icmpv6", None)):
     expect(False, "IN", ip("fe80::1"), ip("fe80::2"), proto, port, "IPv6 in")
+# The Omada devices, while the omada profile is on: to the controller's ports,
+# TCP and UDP as it publishes each, and to nothing else.
+_, omada_tcp, omada_udp = ({int(p) for p in line.replace(" ", "").split(",") if p}
+                           for line in (env.get("PORTS", "").splitlines() + ["", "", ""])[:3])
+devices = [ip(d.strip()) for d in env.get("OMADA_DEVICES", "").split(",") if d.strip()] if omada_tcp else []
+for d in devices:
+    for proto, port in dict.fromkeys(probes + [("tcp", p) for p in omada_tcp] + [("udp", p) for p in omada_udp]):
+        want = (proto == "tcp" and port in omada_tcp) or (proto == "udp" and port in omada_udp)
+        expect(want, "IN", d, vm, proto, port, "an Omada device, to the controller's ports and nothing else")
 
 if groups["wrong"]:
     fail(f"the Proxmox file decides {len(groups['wrong'])} of {len(groups['must'])} walked flows wrongly:")
     out.extend("FAIL   " + w for w in groups["wrong"][:12])
 elif not out:
     out.append(f"OK Proxmox's firewall for this VM, walked over {len(groups['must'])} flows. In, the Pi and "
-               f"ADMIN_SUBNET's SSH and ping. Out, DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 "
-               f"internet. Nothing over IPv6, nothing sent as another address, and so whatever the policies read")
+               f"ADMIN_SUBNET's SSH and ping{', and the Omada devices to the controller' if devices else ''}. Out, "
+               f"DNS_SERVERS, the Pi's 443 and 3128, and the public IPv4 internet. Nothing over IPv6, nothing sent "
+               f"as another address, and so whatever the policies read")
 print("\n".join(out))
 PVEWALK
 )" || pvewalk+="${nl}FAIL the walk of Proxmox's firewall stopped on the error above, so the file was NOT checked"
@@ -1262,9 +1281,10 @@ for row in filter(None, os.environ["DATABASES"].splitlines()):
 
 # The one network with a way out of the VM, and who joins it. The static
 # tools run in the browser and PrivateBin and ConvertX are handed what they
-# work on, so none of them starts a connection: a new member here is a
-# decision, made here and recorded in AGENTS.md.
-EGRESS = {"apps_direct": {"searxng", "changedetection"}}
+# work on, so none of them starts a connection. The Omada controller fetches
+# its devices' firmware from TP-Link. A new member here is a decision, made
+# here and recorded in AGENTS.md.
+EGRESS = {"apps_direct": {"searxng", "changedetection", "omada"}}
 # Capabilities a service may add back after dropping ALL. None does today.
 CAP_ADD = {}
 # Services exempt from a read-only root, and from a numeric account other
@@ -1312,7 +1332,7 @@ PINS = {
 ABSENT = {"convertx": {"PUID": "its entrypoint would renumber its account in /etc/passwd and chown its trees,"
                                " which the read-only root and the missing capabilities refuse, and stop",
                        "PGID": "its entrypoint refuses to start on PGID without PUID, and with PUID stops as above"}}
-HEALTH = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)")
+HEALTH = re.compile(r"https?://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)")
 mounted = set()
 for name, s in sorted(services.items()):
     where = f"service {name}"
@@ -1374,7 +1394,7 @@ for name, s in sorted(services.items()):
         health = HEALTH.search(test)
         targets = {int(p.get("target") or 0) for p in s["ports"]}
         if not health or int(health.group(1)) not in targets:
-            fail(f"{where}'s healthcheck asks no port it publishes as http://localhost:PORT/PATH: the gateway's"
+            fail(f"{where}'s healthcheck asks no port it publishes as http(s)://localhost:PORT/PATH: the gateway's"
                  " Uptime Kuma reads it there, and asks the published port at the same path")
     # An exact release names its version whole, major.minor.patch. A shorter
     # tag (alpine:3.25, gluetun:v3) is an alias that moves with each release.
@@ -1505,12 +1525,14 @@ else:
     if not hidden.search("/short-urls-expander"):
         fail("IT-Tools shows its Short URL expander, which sends what it fetches through cors.outils-libre.org:"
              " exclude ^/short-urls-expander$ in tools-filter.json")
-    for shown in ("/my-ip", "/currency-converter", "/ocr-image"):
-        if hidden.search(shown):
-            fail(f"IT-Tools' tools-filter.json hides {shown}, which reaches no outside host it should not")
+    for tool in ("/my-ip", "/currency-converter", "/ocr-image"):
+        if hidden.search(tool):
+            fail(f"IT-Tools' tools-filter.json hides {tool}, which reaches no outside host it should not")
     if "jsdelivr" in json.dumps([its, itf]).lower():
         fail("IT-Tools' settings in config/static/it-tools name jsDelivr")
-for d in sorted(dirs - mounted):
+# A tree that only holds others, as the Omada controller's holds its data and
+# its logs, is mounted through them.
+for d in sorted(d for d in dirs - mounted if not any(m.startswith(d + os.sep) for m in mounted)):
     fail(f"apps_dirs in scripts/lib.sh lists {shown(d)}, which no service mounts")
 
 # And the other way: an address the firewall keys an exception on, left behind

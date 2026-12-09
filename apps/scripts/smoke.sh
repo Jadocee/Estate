@@ -121,17 +121,17 @@ mapfile -t rows < <(python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --fo
 import json, os, re, sys
 model = json.load(sys.stdin)
 root = os.path.normpath(os.environ.get("CONFIG_ROOT") or "/nonexistent")
-health = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s\x27\"|]*)")
+health = re.compile(r"(https?)://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s\x27\"|]*)")
 for name, s in sorted(model.get("services", {}).items()):
     test = (s.get("healthcheck") or {}).get("test") or []
     found = health.search(" ".join(map(str, test)) if isinstance(test, list) else str(test))
-    target, path = (found.group(1), found.group(2)) if found else ("", "")
+    scheme, target, path = found.groups() if found else ("", "", "")
     published = next((str(p.get("published")) for p in s.get("ports") or []
                       if str(p.get("target")) == target), "")
     state = next(((v["source"], v.get("target") or "") for v in s.get("volumes") or []
                   if v.get("type") == "bind" and os.path.normpath(v.get("source") or "").startswith(root + os.sep)),
                  ("", ""))
-    print("|".join((name, s.get("container_name") or "", target, published, path, *state)))
+    print("|".join((name, s.get("container_name") or "", target, published, scheme + path, *state)))
 ' 2>/dev/null)
 if (( ${#rows[@]} == 0 )); then
   bad "the stacks' model lists no services: the checks below did not run"
@@ -425,14 +425,37 @@ for svc in "${services[@]}"; do
     bad "${svc}'s healthcheck asks no port it publishes, so neither this test nor the gateway's monitor has a path to ask: make validate"
     continue
   fi
-  url="http://${VM_APPS_HOST}:${published[${svc}]}${hpath[${svc}]}"
-  code="$(curl -s -L --max-redirs 5 -o /dev/null -w '%{http_code}' -m 10 "${url}")"
+  # The Omada controller answers HTTPS alone, over its own certificate, as
+  # Traefik's insecure transport to it accepts.
+  scheme="${hpath[${svc}]%%/*}"
+  url="${scheme}://${VM_APPS_HOST}:${published[${svc}]}/${hpath[${svc}]#*/}"
+  code="$(curl -s -k -L --max-redirs 5 -o /dev/null -w '%{http_code}' -m 10 "${url}")"
   if [[ "${code}" == 2?? ]]; then
     pass "${svc} answers ${url} (${code}), as the gateway asks it"
   else
     bad "${svc} answered ${url} with ${code}: ../tools/stack.sh . logs ${svc} says why"
   fi
 done
+
+# The Omada controller's wizard makes its first account, and until someone
+# finishes it, whoever reaches 8043 first does. Only the gateway's admins and
+# the Omada devices can, so this asks that one of them finish it. Its own
+# automatic backups are what backup.sh archives of it: none yet means the
+# controller's configuration is in no archive at all.
+if profile_on omada; then
+  configured="$(curl -s -k -m 10 "https://${VM_APPS_HOST}:8043/api/info" |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["configured"])' 2>/dev/null)"
+  case "${configured}" in
+    True) pass "the Omada controller's wizard is finished" ;;
+    False) bad "the Omada controller's wizard is not finished: open https://omada.${DOMAIN}/ and finish it (docs/03-services.md)" ;;
+    *) bad "the Omada controller's /api/info did not say whether its wizard is finished" ;;
+  esac
+  if compgen -G "${CONFIG_ROOT}/omada/data/autobackup/*" >/dev/null; then
+    pass "the Omada controller keeps automatic backups for backup.sh to archive"
+  else
+    bad "the Omada controller has made no automatic backup, so no archive holds its configuration: turn on its Backup Schedule (docs/03-services.md)"
+  fi
+fi
 
 # Each tree in CONFIG_ROOT belongs to PUID:PGID, the account every service
 # with state runs as (stacks/extras.yaml), and a restore gives it back to

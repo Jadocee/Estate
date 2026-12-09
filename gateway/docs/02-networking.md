@@ -80,7 +80,7 @@ reaches AdGuard, Traefik and the internet alone).
 
 | Target | Works | Why |
 |---|---|---|
-| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
+| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin`, `chain-admin-sameorigin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
 | AdGuard at `${PI_LAN_IP}:53` | yes | a published port, so the split-horizon rewrite and the blocklists follow the device |
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
@@ -182,6 +182,7 @@ its way to Traefik.
 | `chain-identity` | LAN and WireGuard | Authentik itself |
 | `chain-identity-admin` | LAN and WireGuard | Authentik's admin interface's page, without Apple's script |
 | `chain-admin` | `${ADMIN_SUBNET}` and the peers in `WG_ADMIN_SUBNET`, after Authentik | every administrative surface |
+| `chain-admin-sameorigin` | as `chain-admin` | the Omada controller, whose report export frames its own page |
 | `chain-status` | as `chain-admin` | Uptime Kuma, its fonts from Kuma alone |
 | `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, with the apps VM's utilities. Anyone who can sign in |
 | `chain-household-sameorigin` | as `chain-household` | IT-Tools, whose page frames itself |
@@ -209,7 +210,7 @@ circular dependency:
 | Dozzle | `chain-admin` | logs expose paths, hosts and occasionally tokens |
 | Uptime Kuma | `chain-status`: `chain-admin`'s, with a policy taking fonts from Kuma alone | it maps every host, port and job. It can also be made to probe any address. It need not be reachable while Authentik is down, because its alerts go out through `ALERT_URL` regardless. Kuma serves its page's flag font itself, from the image built here (`images/uptime-kuma`). The policy refuses one from anywhere else (AGENTS.md §4) |
 | Homepage, the admin dashboard | `chain-admin` | it lists every admin tool and the address behind each, and the Pi's own load. It holds no credential, so it is a map, not a key |
-| Proxmox, \*arr stack, application UIs | `chain-admin` | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
+| Proxmox, \*arr stack, the Omada controller, application UIs | `chain-admin`, the controller on `chain-admin-sameorigin`, the same chain framed by its own origin | `${ADMIN_SUBNET}` or `WG_ADMIN_SUBNET` **and** Authentik |
 | Homarr, the household's dashboard | `chain-household` | every LAN device and peer **and** Authentik, with no rate limit, which a board's first load exceeds (AGENTS.md §4) |
 | The apps VM's utilities: SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX, changedetection.io | `chain-household`, IT-Tools on `chain-household-sameorigin`, the same chain framed by its own origin | the household's, so anyone who can sign in. Most have no sign-in of their own, so forward auth keeps them from every appliance on the LAN |
 | The personal VM's apps: Actual Budget, Ghostfolio, Wallos, linkding, openGym, Inbox Zero, Nametag, openNutrition | `chain-personal`, and openNutrition's pairing redeem and summary on `chain-internal`, for openGym's web app | every LAN device and peer **and** Authentik, but each application bound to `personal` alone, which an invitation never grants. The six that sign in through Authentik themselves have clients bound the same way, and openNutrition keeps accounts of its own behind forward auth. Its two routes for openGym's web app take openNutrition's own code or token alone, from the LAN and peers |

@@ -688,6 +688,21 @@ entries:
       id: app-watch
       identifiers: {slug: watch}
       attrs: {name: changedetection.io, group: Apps, provider: !KeyOf provider-watch, meta_icon: fa://fa-eye}
+    # The Omada controller, the gateway's admins' alone, as Proxmox's
+    # interface is: it holds every Wi-Fi passphrase and switch port.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-omada
+      identifiers: {name: Omada controller}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://omada.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-omada
+      identifiers: {slug: omada}
+      attrs: {name: Omada controller, group: Apps, provider: !KeyOf provider-omada, meta_icon: fa://fa-wifi}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-omada, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
 
   personal:
     # The e-mail scope the personal VM's clients share, in place of
@@ -1100,6 +1115,7 @@ entries:
           - !KeyOf provider-paste
           - !KeyOf provider-convert
           - !KeyOf provider-watch
+          - !KeyOf provider-omada
           - !KeyOf provider-budget
           - !KeyOf provider-wealth
           - !KeyOf provider-subs

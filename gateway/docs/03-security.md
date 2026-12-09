@@ -61,7 +61,7 @@ protects no backend here: it yields alerts and decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal,<br/>chain-internal-sameorigin,<br/>chain-recovery, chain-admin,<br/>chain-status, chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal, its<br/>variant and chain-recovery"])
+  CH -->|"chain-internal,<br/>chain-internal-sameorigin,<br/>chain-recovery, chain-admin,<br/>chain-admin-sameorigin,<br/>chain-status, chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal, its<br/>variant and chain-recovery"])
   CH -->|"chain-authenticated,<br/>chain-identity or<br/>chain-identity-admin"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}

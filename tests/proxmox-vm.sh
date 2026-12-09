@@ -122,6 +122,8 @@ expect "root as the operator: refused" test "${rc}" -eq 1
 expect "... saying why" has "${out}" "no name for the operator"
 out="$(apply media "${NET[@]}" alex --convert)"; rc=$?
 expect "--convert for the media VM: refused" has "${out}" "--convert is the apps VM's alone"
+out="$(apply personal "${NET[@]}" alex --omada)"; rc=$?
+expect "--omada for the personal VM: refused" has "${out}" "--omada is the apps VM's alone"
 out="$(apply apps 10.0.2.315/24 alex --gateway 10.0.2.2 --dns 10.0.2.3)"; rc=$?
 expect "an address past 255: refused" has "${out}" "is no IPv4 address"
 out="$(apply apps 10.0.2.15/31 alex --gateway 10.0.2.2 --dns 10.0.2.3)"; rc=$?

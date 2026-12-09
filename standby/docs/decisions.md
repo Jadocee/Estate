@@ -225,29 +225,35 @@ has `OOMScoreAdjust=-900`.
 - Raise `mem_limit` to fit more lists. It spends memory the rest of the host
   needs.
 
-### AdGuard answers `dns_clients`: the LAN, and the gateway's IoT network (2026-10-07)
+### AdGuard answers `dns_clients`: the LAN, and the gateway's routed segments (2026-10-07)
 
-AdGuard answers `LAN_SUBNET`, and the gateway's IoT network with it when
-`IOT_SUBNET` names one (the gateway's docs/09-iot.md).
+AdGuard answers `LAN_SUBNET`, with the gateway's IoT network when
+`IOT_SUBNET` names one and its work network when `WORK_SUBNET` does (the
+gateway's docs/09-iot.md and docs/10-work-devices.md). The work network
+joined the set on 2026-12-09.
 
-**Why.** The router routes the IoT network's queries to `DNS_VIP` with their
+**Why.** The router routes each segment's queries to `DNS_VIP` with their
 sources intact. While this host holds the address they arrive from outside
 `LAN_SUBNET`, so a grant naming the LAN alone cut every appliance's DNS
-during a takeover.
+during a takeover, and would cut every work device's.
 
-- `scripts/dns-clients.sh` derives `DNS_CLIENTS` from the two, for
+- `scripts/dns-clients.sh` derives `DNS_CLIENTS` from the three, for
   `firewall-setup.sh` and `validate.sh`. It is kept out of `lib.sh`, which is
   the gateway's byte for byte.
-- `make validate` refuses a range that is not private or is longer than /30. It
-  also refuses one that overlaps `LAN_SUBNET`, `ADMIN_SUBNET` or `sb_dns`. It
-  holds every DNS grant to exactly the LAN and the segment.
-- The router's rules keep the segment from `STANDBY_LAN_IP`, so it reaches
+- `make validate` refuses a range that is not private or is longer than /30.
+  It also refuses one that overlaps `LAN_SUBNET`, `ADMIN_SUBNET`, the other
+  segment or `sb_dns`. It holds every DNS grant to exactly the LAN and the
+  segments.
+- The router's rules keep each segment from `STANDBY_LAN_IP`, so it reaches
   this AdGuard at `DNS_VIP` alone.
+- adguardhome-sync brings the gateway's rules and clients for the work
+  network, so its lookups stay out of this host's query log too and SVLive's
+  names stay refused.
 
-**Do not** leave `IOT_SUBNET` empty here while the gateway sets it. It is
-silent until a takeover: neither host reads the other's `.env`. Nor admit
-the segment anywhere but the DNS grant, `admin_nets` above all, which would
-hand an appliance SSH here.
+**Do not** leave `IOT_SUBNET` or `WORK_SUBNET` empty here while the gateway
+sets it. It is silent until a takeover: neither host reads the other's
+`.env`. Nor admit a segment anywhere but the DNS grant, `admin_nets` above
+all, which would hand an appliance or a work device SSH here.
 
 ### AdGuard's API from `PI_LAN_IP` alone, over HTTPS (2026-10-03)
 

@@ -7,3 +7,5 @@ include:
     env_file: .env
   - path: stacks/extras.yaml
     env_file: .env
+  - path: stacks/omada.yaml
+    env_file: .env

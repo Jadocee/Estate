@@ -250,12 +250,6 @@ stack_ps() {
   done < <(stack_services)
 }
 
-stack_exec() {
-  local svc="$1"
-  shift
-  pm exec "$(stack_container "${svc}")" "$@"
-}
-
 # Podman's settings file for the stacks: root's drop-in, or the account's.
 stack_conf() {
   if [[ "${STACK_ROOTLESS:-0}" == 1 ]]; then

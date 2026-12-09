@@ -17,6 +17,7 @@ linux/amd64 docker.io/ghostfolio/ghostfolio:3.103.0@sha256:1c4609aa9f44d8fc7f0b4
 linux/amd64 docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc media/config-render
 linux/amd64 docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb personal/household's build, personal/up-fetch's build
 linux/amd64 docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa media/jellystat-db, personal/ghostfolio-db, personal/inbox-zero-db, personal/nametag-db, personal/opennutrition-db
+linux/amd64 docker.io/mbentley/omada-controller:6.3.0.112@sha256:34ad0298d79d5f7bd964c244939699de9176e53092fc3337b3d6b69aff051edd apps/omada
 linux/amd64 docker.io/mrusse08/soularr:v1.2.3@sha256:e448d49d0ca6091a35653ff9198ebb4a3acf42abfc2f2056490a9a0f0cffd210 media/soularr
 linux/amd64 docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:432163f3560adcb2179a2d73a4f94c9665fa17d8e2f73ea98e895bd5a459c83d apps/privatebin
 linux/amd64 docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f media/profilarr

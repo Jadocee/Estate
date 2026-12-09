@@ -30,6 +30,14 @@ table inet apps {
     type ipv4_addr
     elements = { ${DNS_SERVERS} }
   }
+#% if omada
+
+  # The Omada EAP723 and switch, by their reserved LAN addresses.
+  set omada {
+    type ipv4_addr
+    elements = { ${OMADA_DEVICES} }
+  }
+#% end
 
   set private {
     type ipv4_addr
@@ -68,6 +76,16 @@ table inet apps {
     # next make reload and refused until then. The Pi also stands for every
     # WireGuard peer, which wg-easy masquerades to PI_LAN_IP.
     iifname "${LAN_IF}" ip saddr @pi ip daddr ${VM_APPS_HOST} tcp dport { ${APPS_PORTS} } accept comment "Traefik on the Pi"
+#% if omada
+
+    # The Omada controller's own ports, which the Pi never reaches, its
+    # interface on 8043 aside: the devices dial these to be found, adopted,
+    # managed and upgraded (stacks/omada.yaml). Nothing else on the LAN does,
+    # so a phone on the Wi-Fi cannot reach the controller but through the
+    # gateway's sign-in.
+    iifname "${LAN_IF}" ip saddr @omada ip daddr ${VM_APPS_HOST} tcp dport { ${OMADA_PORTS} } accept comment "the Omada devices"
+    iifname "${LAN_IF}" ip saddr @omada ip daddr ${VM_APPS_HOST} udp dport { ${OMADA_UDP_PORTS} } accept comment "the Omada devices' discovery"
+#% end
 
     limit rate 5/minute log prefix "apps-input-drop " level info
     counter comment "dropped-input"

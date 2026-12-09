@@ -221,7 +221,8 @@ this unit. What each step must achieve is stated beside it, and §10 proves it.
 
 ### 4.2 Under an Omada controller
 
-Not used: there is no Omada controller (docs/decisions.md, No Omada controller).
+Not used: the household's Omada controller never adopts the router
+(docs/decisions.md, An Omada controller for the access point and the switch).
 This stays for a change of mind, which first needs a managed switch beside the
 router (05-router.md §4, step 1).
 
@@ -311,10 +312,11 @@ SSID and passphrase after it rather than before.
 ports hold the Pi, the Proxmox host, the main Wi-Fi router and the uplink of an
 Omada managed switch. Every other wired device hangs off that switch: the access
 point, the two work docks, PC 1, PC 2, the TV and an unmanaged gigabit switch
-with the Steam Machine and the PlayStation 5. It runs standalone, with no
-controller (docs/decisions.md, No Omada controller). Until its VLANs are set,
-every port is on VLAN 1, so the access point's appliances are LAN members. Set
-it like this:
+with the Steam Machine and the PlayStation 5. The Omada controller on the apps
+VM adopts it and sets its ports by port profile (docs/decisions.md, An Omada
+controller for the access point and the switch, and apps/docs/03-services.md).
+Until its VLANs are set, every port is on VLAN 1, so the access point's
+appliances are LAN members. Set it like this:
 
 | Port | VLAN 1 | VLAN 30 | VLAN 40 | PVID |
 |---|---|---|---|---|
@@ -325,13 +327,31 @@ it like this:
 | the unmanaged gigabit switch, with the Steam Machine and the PlayStation 5 | untagged | not a member | not a member | 1 |
 | any spare | untagged, or disabled | not a member | not a member | 1 |
 
+In the controller, before the switch is adopted, that table is three networks
+and five port profiles, at **Settings > Wired & Wireless Networks > LAN**:
+
+- The networks: `Default`, VLAN 1, which the controller makes itself, then
+  `IoT`, VLAN 30, and `Work`, VLAN 40, each of purpose *VLAN*. Never one for
+  VLAN `${DMZ_VLAN_ID}`.
+- The profiles, each named for what it carries. `Uplink`: native network
+  `Default`, with `IoT` and `Work` tagged. `IoT`: native network `IoT`,
+  nothing tagged. `Work`: native network `Work`, nothing tagged. The
+  controller's own `Default` for PC 1, PC 2, the TV and the gaming switch, and
+  its `Disable` for every spare.
+- No port keeps the controller's `All`, which adoption gives every port. It
+  takes untagged frames into `Default` and carries every other network
+  tagged, so the access point or a dock on one puts its devices on the LAN.
+  Unplug the access point and both docks before adoption, and plug each back
+  in once its port holds its profile.
+
 At the router end, the uplink's port becomes a trunk to match (§4.1, steps 2
 and 3): VLAN 1 untagged with PVID 1 and VLAN 30 tagged, and VLAN 40 tagged
 once the work network is built (10-work-devices.md §6). The main Wi-Fi
 router's port stays VLAN 1 alone. The switch's own address belongs in VLAN 1,
-reserved on the router, behind a password of its own. It is one more device
-holding configuration that nothing here backs up (§12). Label the access
-point's port and both ends of the uplink's cable.
+reserved on the router and listed in the apps VM's `OMADA_DEVICES`. Its login
+is the controller's Device Account, and the controller's own backups hold its
+settings (§12). Label the access point's port and both ends of the uplink's
+cable.
 
 Four arrangements look equivalent and are not:
 
@@ -646,7 +666,7 @@ phone joins that network only to pair one, and forgets it afterwards.
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| VLAN 30's one member on the router is the Omada switch's uplink port, tagged, which keeps VLAN 1 untagged with PVID 1. On the switch, the uplink is tagged and the access point's port alone untagged, with PVID 30 and out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling and any new LAN entry, which tags its VLAN on every port again |
+| VLAN 30's one member on the router is the Omada switch's uplink port, tagged, which keeps VLAN 1 untagged with PVID 1. On the switch, the uplink is tagged and the access point's port alone untagged, with PVID 30 and out of VLAN 1, and no port on the profile `All` | the router's VLAN pages, the controller's port profiles | a firmware update, an Omada re-adoption, a restore of the controller, recabling and any new LAN entry, which tags its VLAN on every port again |
 | VLAN 30 is on none of the Pi's, Proxmox's or the main Wi-Fi router's router ports, and on no switch port but the uplink and the access point's | the same | the same |
 | The three rules exist, are enabled and are in order | the router's access control | a firmware update or a re-adoption, either of which can re-push a configuration without them |
 | The segment's DHCP still hands out `${DNS_VIP}` alone | the IoT network's DHCP | an adoption: controllers default to the gateway |
@@ -657,8 +677,9 @@ phone joins that network only to pair one, and forgets it afterwards.
 | `IOT_VACUUM_HOST` is the robot's reserved address, and AdGuard holds its rules as `vacuum.txt` gives them | the Pi's `.env` and `config/static/adguard/vacuum.txt`. `make smoke` daily, `make vacuum-report` | a new reservation, a new robot, an edit to Custom filtering rules in AdGuard's UI, and the app losing the robot |
 
 Export the router's configuration after the change, encrypted, as 05-router.md
-§11 describes. The access point's configuration is in no backup: keep its
-settings beside its password in the password manager.
+§11 describes. The controller's own backups hold the switch's settings. The
+IoT access point's configuration is in no backup: keep its settings beside its
+password in the password manager.
 
 ## 13. What this does not do
 

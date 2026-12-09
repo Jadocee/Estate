@@ -706,7 +706,7 @@ if ! addrs="$(LAN_SUBNET="${LAN_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP
                PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
                ADMIN_SUBNET="${ADMIN_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
                WG_SUBNET="${WG_SUBNET:-}" DOCKER_SUBNET="${DOCKER_SUBNET:-}" NARROW="${NARROW}" \
-               IOT_SUBNET="${IOT_SUBNET:-}" env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'ADDRPY'
+               IOT_SUBNET="${IOT_SUBNET:-}" WORK_SUBNET="${WORK_SUBNET:-}" env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'ADDRPY'
 import ipaddress, os, re
 
 env = os.environ
@@ -846,28 +846,35 @@ for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET"):
         out.append("FAIL %s %r is not an IPv4 network" % (name, env.get(name, "")))
     else:
         segments[name] = net
-# The IoT network, when there is one, is a segment like the others: iot.nft
-# drops it by this range from everything the Pi forwards but AdGuard, so a
-# range that is not the router's segment confines the wrong hosts. Python and
-# nft read it alike only as plain dotted quads, which ip_network insists on.
-iot = env.get("IOT_SUBNET", "")
-if iot:
+# The IoT network and the work network, when there are, are segments like the
+# others: iot.nft drops the first by its range from everything the Pi
+# forwards but AdGuard, and AdGuard's rules and client name the second by
+# its, so a range that is not the router's segment confines or excuses the
+# wrong hosts. Python and nft read each alike only as plain dotted quads,
+# which ip_network insists on.
+for name, example, reader, room in (
+        ("IOT_SUBNET", "192.168.30.0/24", "iot.nft drops the IoT network by it", "an appliance"),
+        ("WORK_SUBNET", "192.168.40.0/24", "AdGuard's rules and client name the work network by it",
+         "a work device")):
+    value = env.get(name, "")
+    if not value:
+        continue
     try:
-        net = ipaddress.ip_network(iot)
+        net = ipaddress.ip_network(value)
     except ValueError:
-        out.append("FAIL IOT_SUBNET %r is not a network with its host bits clear, such as 192.168.30.0/24: "
-                   "iot.nft drops the IoT network by it" % iot)
+        out.append("FAIL %s %r is not a network with its host bits clear, such as %s: %s"
+                   % (name, value, example, reader))
+        continue
+    rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    if net.version != 4:
+        out.append("FAIL %s is %s: IPv6 is disabled end to end (AGENTS.md 7.2)" % (name, net))
+    elif not any(net.subnet_of(r) for r in rfc1918):
+        out.append("FAIL %s %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the "
+                   "router's segment is private, and a public range is somebody's internet" % (name, net))
+    elif net.prefixlen > 30:
+        out.append("FAIL %s %s holds no room for the router, an access point and %s" % (name, net, room))
     else:
-        rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-        if net.version != 4:
-            out.append("FAIL IOT_SUBNET is %s: IPv6 is disabled end to end (AGENTS.md 7.2)" % net)
-        elif not any(net.subnet_of(r) for r in rfc1918):
-            out.append("FAIL IOT_SUBNET %s is not inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16: the "
-                       "router's segment is private, and a public range is somebody's internet" % net)
-        elif net.prefixlen > 30:
-            out.append("FAIL IOT_SUBNET %s holds no room for the router, an access point and an appliance" % net)
-        else:
-            segments["IOT_SUBNET"] = net
+        segments[name] = net
 names = sorted(segments)
 for i, a in enumerate(names):
     for b in names[i + 1:]:
@@ -908,7 +915,7 @@ elif [[ -z "${addrs//[[:space:]]/}" ]]; then
   pass "PI_LAN_IP, ROUTER_IP and the VMs are hosts on LAN_SUBNET, each VM at an address of its own"
 fi
 if [[ -z "${addrs//[[:space:]]/}" ]]; then
-  pass "the LAN, WireGuard, DMZ and container subnets are disjoint, and DOCKER_SUBNET holds every network host-prep.sh makes"
+  pass "the LAN, WireGuard, DMZ${IOT_SUBNET:+, IoT}${WORK_SUBNET:+, work} and container subnets are disjoint, and DOCKER_SUBNET holds every network host-prep.sh makes"
 else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
@@ -1127,7 +1134,7 @@ fi
 # SQUID_7_2): files in glob order, a line ended at a \r, a leading # a
 # comment, a trailing backslash joining the next line.
 if ! squid="$(LAN_SUBNET="${LAN_SUBNET:-}" WG_SUBNET="${WG_SUBNET:-}" DMZ_SUBNET="${DMZ_SUBNET:-}" \
-              DOCKER_SUBNET="${DOCKER_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
+              DOCKER_SUBNET="${DOCKER_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" WORK_SUBNET="${WORK_SUBNET:-}" \
               python3 - "${RENDERED}/squid" 2>&1 <<'SQUIDPY'
 import glob, ipaddress, os, sys
 
@@ -1185,7 +1192,7 @@ def uncovered(target, nets):
         remaining = keep
     return remaining
 
-for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET"):
+for name in ("LAN_SUBNET", "WG_SUBNET", "DMZ_SUBNET", "DOCKER_SUBNET", "IOT_SUBNET", "WORK_SUBNET"):
     try:
         target = ipaddress.ip_network(os.environ[name], strict=False)
     except ValueError:
@@ -6920,11 +6927,12 @@ for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", 
                         "with it: observability.accessLogs false" % (name, carried))
 
 # security-headers-sameorigin is security-headers but for X-Frame-Options,
-# SAMEORIGIN for DENY. Two routes take it, each through a chain that is its
+# SAMEORIGIN for DENY. Three routes take it, each through a chain that is its
 # base chain's composition but for it: IT-Tools', whose subnet calculator
-# frames a page of its own, and Jellyfin's, whose SSO plugin frames Jellyfin's
-# web client to finish a sign-in, and must, or every browser's sign-in stops
-# on the plugin's page.
+# frames a page of its own, Jellyfin's, whose SSO plugin frames Jellyfin's web
+# client to finish a sign-in, and must, or every browser's sign-in stops on
+# the plugin's page, and the Omada controller's, whose report export frames
+# the controller's own page, and must, or no report is exported.
 base = (middlewares.get("security-headers") or {}).get("headers") or {}
 variant = (middlewares.get("security-headers-sameorigin") or {}).get("headers") or {}
 if variant:
@@ -6950,7 +6958,8 @@ for chain in ("chain-personal", "chain-internal"):
     if held and "security-headers" not in held:
         problems.append("%s lacks security-headers, so CF-Connecting-IP reaches openNutrition as sent" % chain)
 SAMEORIGIN = (("chain-household-sameorigin", "chain-household", "it-tools", "IT-Tools"),
-              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"))
+              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"),
+              ("chain-admin-sameorigin", "chain-admin", "omada", "the Omada controller"))
 for framed, plain, router, app in SAMEORIGIN:
     mine = [m.split("@")[0] for m in ((middlewares.get(framed) or {}).get("chain") or {}).get("middlewares") or []]
     theirs = [m.split("@")[0] for m in ((middlewares.get(plain) or {}).get("chain") or {}).get("middlewares") or []]
@@ -6964,9 +6973,14 @@ if "jellyfin" in chain_of and chain_of["jellyfin"] != ["chain-internal-sameorigi
     problems.append("router jellyfin is on %s, not chain-internal-sameorigin alone: the SSO plugin's page frames "
                     "Jellyfin's web client to finish a sign-in, which security-headers' X-Frame-Options: DENY refuses"
                     % (", ".join(chain_of["jellyfin"]) or "no chain"))
+if "omada" in chain_of and chain_of["omada"] != ["chain-admin-sameorigin"]:
+    problems.append("router omada is on %s, not chain-admin-sameorigin alone: the controller's report export "
+                    "frames its own page, which security-headers' X-Frame-Options: DENY refuses"
+                    % (", ".join(chain_of["omada"]) or "no chain"))
 framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
+framed_list = " and ".join(filter(None, [", ".join(framed_apps[:-1]), framed_apps[-1]])) if framed_apps else ""
 framed_said = ("%s alone may be framed, and by %s own origin alone"
-               % (" and ".join(framed_apps), "its" if len(framed_apps) == 1 else "each one's")
+               % (framed_list[:1].upper() + framed_list[1:], "its" if len(framed_apps) == 1 else "each one's")
                if framed_apps else "No route may be framed")
 
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here
@@ -9306,8 +9320,10 @@ fi
 # robot by its own address, and at none of the estate's own, whose lookups
 # the rules would cut to Roborock's and the time servers'. Inside
 # ADMIN_SUBNET the robot would pass admin-only too.
-if ! vacuum_rules="$(./scripts/adguard-filters.sh --print-rules 2>&1)"; then
-  bad "the vacuum's rules cannot be written: ${vacuum_rules}"
+rules_written=1
+vacuum_rules="$(./scripts/adguard-filters.sh --print-rules 2>&1)" || rules_written=0
+if (( rules_written == 0 )); then
+  bad "AdGuard's rules cannot be written: ${vacuum_rules}"
 elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
   pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
 elif ! placed="$(IOT_VACUUM_HOST="${IOT_VACUUM_HOST}" LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
@@ -9356,6 +9372,21 @@ else
   while IFS= read -r line; do
     [[ -n "${line}" ]] && bad "${line#FAIL }"
   done <<<"${placed}"
+fi
+
+# The work network's rules (docs/10-work-devices.md §7), from the same
+# --print-rules, which refuses a work.txt it cannot write rules from and a
+# WORK_SUBNET that is not a plain network. Where the range may lie is judged
+# with the other segments, above.
+if (( rules_written == 1 )); then
+  if [[ -z "${WORK_SUBNET:-}" ]]; then
+    pass "the work network's names in config/static/adguard/work.txt are well formed, and no rules are written while WORK_SUBNET is empty"
+  elif grep -qxF "@@*\$client=${WORK_SUBNET}" <<<"${vacuum_rules}"; then
+    refused="$(grep -c '^||' <<<"${vacuum_rules}")"
+    pass "the work network's rules are written for WORK_SUBNET ${WORK_SUBNET}, which may not resolve the ${refused} $( ((refused == 1)) && echo name || echo names) of work.txt and those under them, and meets no household list"
+  else
+    bad "the work network's rules for WORK_SUBNET ${WORK_SUBNET} lack the exception that keeps the household's lists off it"
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -9447,7 +9478,8 @@ if [[ -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]]; then
 elif [[ ! -f "${STANDBY_REPO}/compose.yaml" ]]; then
   note "standby parity NOT checked: no standby/ at ${STANDBY_REPO} (set STANDBY_REPO)"
 else
-  parity="$(IOT_SUBNET="${IOT_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
+  parity="$(IOT_SUBNET="${IOT_SUBNET:-}" WORK_SUBNET="${WORK_SUBNET:-}" DNS_VIP="${DNS_VIP:-}" \
+            python3 - "${STANDBY_REPO}" 2>&1 <<'PARITYPY'
 import os, pathlib, re, sys
 
 gw, sb = pathlib.Path("."), pathlib.Path(sys.argv[1])
@@ -9678,34 +9710,37 @@ else:
         print("OK   the standby publishes, admits from the Pi and serves HTTPS on %s, where REPLICA1_URL "
               "pushes" % port)
 
-# The IoT network's DNS while the standby holds DNS_VIP: the router routes it
-# there as it does here, and the standby answers it only if its firewall takes
-# IOT_SUBNET into the set its DNS grant names. Its own .env must give the same
-# value, which this checkout cannot see. Its validate.sh holds the rendered
-# grant to it.
-iot = os.environ.get("IOT_SUBNET", "")
-if iot and os.environ.get("DNS_VIP"):
-    def text(path):
-        return "\n".join(re.sub(r"#.*", "", l) for l in (read(sb / path) or b"").decode(errors="replace").splitlines())
+# The IoT and work networks' DNS while the standby holds DNS_VIP: the router
+# routes each there as it does here, and the standby answers it only if its
+# firewall takes the range into the set its DNS grant names. Its own .env must
+# give the same value, which this checkout cannot see. Its validate.sh holds
+# the rendered grant to it.
+def text(path):
+    return "\n".join(re.sub(r"#.*", "", l) for l in (read(sb / path) or b"").decode(errors="replace").splitlines())
+
+for name, label in (("IOT_SUBNET", "the IoT network"), ("WORK_SUBNET", "the work network")):
+    net = os.environ.get(name, "")
+    if not net or not os.environ.get("DNS_VIP"):
+        continue
     tmpl = text("config/templates/nftables/standby.nft.tmpl")
     sets = {}
-    for name, body in re.findall(r"(?ms)^\s*set (\w+) \{\n(.*?)^\s*\}", tmpl):
+    for set_name, body in re.findall(r"(?ms)^\s*set (\w+) \{\n(.*?)^\s*\}", tmpl):
         m = re.search(r"\belements\s*=\s*\{\s*\$\{(\w+)\}\s*\}", body)
-        sets[name] = m.group(1) if m else None
+        sets[set_name] = m.group(1) if m else None
     grant = re.search(r"\bth dport 53 ip saddr @(\w+) accept\b", tmpl)
     missing = []
     if not grant or sets.get(grant.group(1)) != "DNS_CLIENTS":
         missing.append("standby.nft.tmpl's DNS grant does not take its sources from ${DNS_CLIENTS}")
-    if not re.search(r"(?m)^\s*export DNS_CLIENTS=.*\$\{IOT_SUBNET\b", text("scripts/dns-clients.sh")):
-        missing.append("scripts/dns-clients.sh does not derive DNS_CLIENTS from IOT_SUBNET")
-    if not re.search(r"(?m)^IOT_SUBNET=", text(".env.example")):
-        missing.append(".env.example declares no IOT_SUBNET")
+    if not re.search(r"(?m)^\s*export DNS_CLIENTS=.*\$\{%s\b" % name, text("scripts/dns-clients.sh")):
+        missing.append("scripts/dns-clients.sh does not derive DNS_CLIENTS from %s" % name)
+    if not re.search(r"(?m)^%s=" % name, text(".env.example")):
+        missing.append(".env.example declares no %s" % name)
     if missing:
-        print("FAIL the standby cannot answer the IoT network %s while it holds DNS_VIP: update its checkout: %s"
-              % (iot, "; ".join(missing)))
+        print("FAIL the standby cannot answer %s %s while it holds DNS_VIP: update its checkout: %s"
+              % (label, net, "; ".join(missing)))
     else:
-        print("OK   the standby answers the IoT network's DNS while it holds DNS_VIP, once its own .env "
-              "names IOT_SUBNET=%s" % iot)
+        print("OK   the standby answers %s's DNS while it holds DNS_VIP, once its own .env "
+              "names %s=%s" % (label, name, net))
 print("DONE")
 PARITYPY
 )"
@@ -9804,10 +9839,11 @@ def load(path):
 
 
 # The ports, read as the routes and the stacks write them: a route here is a
-# single-quoted http://${VAR}:<port>, a publish there a short-syntax list item,
-# quoted or not, whose variable has at most a :? modifier.
+# single-quoted http(s)://${VAR}:<port>, a publish there a short-syntax list
+# item, quoted or not, whose variable has at most a :? modifier, and whose
+# protocol, if named, follows the container's port.
 routes = template.read_text() if template.is_file() else ""
-routed = {int(p) for p in re.findall(r"url:\s*'http://\$\{%s\}:(\d+)'" % var, routes)}
+routed = {int(p) for p in re.findall(r"url:\s*'https?://\$\{%s\}:(\d+)'" % var, routes)}
 published = {}
 for stack in sorted(repo.glob("stacks/*.yaml")):
     for host, inner in re.findall(r"(?m)^\s*-\s*[\"']?\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, stack.read_text()):
@@ -9838,7 +9874,8 @@ for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
         # service: a publish this cannot read is one the route check above
         # cannot see either.
         for entry in svc.get("ports") or []:
-            m = re.fullmatch(r"\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, str(entry)) if isinstance(entry, str) else None
+            m = re.fullmatch(r"\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)(?:/(?:tcp|udp))?" % var, str(entry)) \
+                if isinstance(entry, str) else None
             if m:
                 owner[int(m.group(1))] = svc_name
             else:
@@ -9860,6 +9897,13 @@ if yaml is None:
         print("NOTE %s's port%s %s NOT compared with the routes: PyYAML is missing, so a Dozzle agent's publish "
               "cannot be told from a service's" % (name, "s" if len(agent_ports) > 1 else "",
                                                      ", ".join(map(str, sorted(agent_ports)))))
+# Nor is a port the Omada controller publishes for its devices: they dial it
+# from the LAN, and the VM's own firewall admits them alone to it. Its
+# interface is a route like any other, and the one port of it compared here.
+device_ports = {p for p, who in owner.items()
+                if re.sub(r"^docker\.io/", "", str(theirs[who].get("image") or "")).split(":")[0]
+                == "mbentley/omada-controller"} - routed
+agent_ports |= device_ports
 if not routed:
     print("FAIL %s routes no http://${%s}:<port>: the pattern this check reads has changed" % (template.name, hostvar))
 elif not published:
@@ -9872,9 +9916,10 @@ else:
     if dangling:
         print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
     if not unrouted and not dangling:
-        print("OK   the %d routed ports are the %d %s publishes%s" % (
+        print("OK   the %d routed ports are the %d %s publishes%s%s" % (
             len(routed), len(published) - len(agent_ports), name,
-            ", beside its Dozzle agent's" if agent_ports else ""))
+            ", beside its Dozzle agent's" if agent_ports - device_ports else "",
+            ", beside the Omada devices' own" if device_ports else ""))
 
 # A monitor of this VM is keyed by its service's name there. It waits for the
 # profile that service runs under, asks a port that service publishes, or the
@@ -9912,18 +9957,21 @@ elif yaml:
         if url.port in owner and owner[url.port] not in shares:
             wrong.append("monitor %s asks :%s, which %s publishes for %s" % (key, url.port, name, owner[url.port]))
         test = " ".join(str(t) for t in ((svc.get("healthcheck") or {}).get("test") or []))
-        health = re.search(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
+        health = re.search(r"(https?)://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
         inner = published.get(url.port, (url.port, None))[0]
         if not health:
             unchecked.append(key)
             continue
-        asks[key] = (int(health.group(1)), health.group(2))
+        asks[key] = (int(health.group(2)), health.group(3))
         # With its query, which some health routes need: SABnzbd's version
         # is mode=version on its API.
         path = (url.path or "/") + ("?" + url.query if url.query else "")
         if asks[key] != (inner, path):
             wrong.append("monitor %s asks :%s%s (the container's :%s), and %s's healthcheck for %s asks :%s%s"
-                         % (key, url.port, path, inner, name, key, health.group(1), health.group(2)))
+                         % (key, url.port, path, inner, name, key, health.group(2), health.group(3)))
+        if url.scheme != health.group(1):
+            wrong.append("monitor %s asks over %s, and %s's healthcheck for %s asks over %s"
+                         % (key, url.scheme, name, key, health.group(1)))
     unknown = sorted(mine - used)
     if unknown:
         wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))
@@ -9934,8 +9982,8 @@ elif yaml:
               "service publishes, and the %d whose healthchecks name a URL ask what those ask"
               % (len(watched), label, len(watched) - len(unchecked)))
     if unchecked:
-        print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http://127.0.0.1 or localhost "
-              "URL" % (", ".join(unchecked), name))
+        print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http(s)://127.0.0.1 or "
+              "localhost URL" % (", ".join(unchecked), name))
 
 # The names each routed service goes by here, from Traefik's routers. An app
 # builds its links, redirects, CSRF origins and OpenID return address from the

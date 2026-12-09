@@ -6581,7 +6581,9 @@ verify.
 
 The router's configuration is exported by hand after each change. `make smoke`
 notes an export never made or more than 90 days old, and fails one kept in the
-clear. The access points and the Omada switch are exported by no one.
+clear. The EAP723's and the Omada switch's settings are in the Omada
+controller's own backups (An Omada controller for the access point and the
+switch), and the IoT network's access point is exported by no one.
 
 **Why.** Only the router's own UI exports its configuration, so no script can.
 The smoke reads `backup.sh`'s own directory, `${BACKUP_DEST}/router`, every day.
@@ -6933,29 +6935,61 @@ Bridging also enlarges the trusted set: every wireless device is then
 individually inside every rendered `${LAN_SUBNET}` enumeration
 (docs/02-networking.md, What LAN membership grants).
 
-### No Omada controller (2026-10-25)
+### An Omada controller for the access point and the switch (2026-12-09)
 
-No Omada controller. The household's Omada EAP723 runs standalone and carries
-the household's SSID untagged and the work network's on VLAN 40. The IoT network
-keeps its own access point, an old TP-Link router in bridge mode.
+An Omada controller manages the household's Omada EAP723 and Omada switch. It
+runs on the apps VM behind its `omada` profile (apps/docs/decisions.md). The
+main Wi-Fi router stays standalone, and the controller holds no network for
+VLAN 20. The IoT network keeps its own access point, an old TP-Link router in
+bridge mode, which no controller adopts.
 
-**Why.** A controller would tag VLAN 20 onto every LAN port of the router, the
-main Wi-Fi router's and the Omada switch's uplink among them (docs/05-router.md
-§4), and would be one more service holding every device's configuration.
-Standalone, each device is set on its own and works with the WAN down
-(docs/06-segments.md §3.7). The old router's firmware, which may no longer be
-maintained, is confined to the segment trusted least, where its compromise
-reaches what the appliances already reach.
+**Why.** The access point and the switch are set in one place, and the
+controller's own nightly backups hold the settings of both, archived by the
+apps VM's `backup.sh`, where before each was exported by no one. An adopted
+device keeps its settings and keeps forwarding with the controller down, so the
+VM's restarts and the WAN's outages do not reach the Wi-Fi or the switch. A
+controller that adopts the router tags VLAN 20 onto every LAN port of it
+(docs/05-router.md §4), so the router stays out. The old router's firmware,
+which may no longer be maintained, is confined to the segment trusted least,
+where its compromise reaches what the appliances already reach.
 
 On the LAN, the old router would hold every grant of docs/06-segments.md §1. The
-EAP723 holds no address in a client VLAN, and with Layer-3 accessibility off its
-UI answers the LAN's subnet alone.
+EAP723 holds no address in a client VLAN. The controller's interface, which
+holds every Wi-Fi passphrase and every switch port's VLANs, is on the gateway's
+`chain-admin-sameorigin`, its application bound to `gateway-admins` (The Omada
+controller is framed by its own origin). The devices reach the controller at its
+own ports alone, admitted by address (the apps VM's `OMADA_DEVICES`).
 
-**What a naive change would break.** Adopting any device into a controller puts
-VLAN 20 on the main Wi-Fi router's port and the Omada switch's uplink until a
-switch beside the router carries them (docs/05-router.md §4, step 1). Giving the
-old router a household SSID, or the EAP723 an IoT one, puts the weaker firmware
-or the segment trusted least beside the household's.
+**What a naive change would break.** Adopting the router puts VLAN 20 on the
+main Wi-Fi router's port and the Omada switch's uplink until a switch beside the
+router carries them (docs/05-router.md §4, step 1). A VLAN 20 network in the
+controller does the same through the switch's port profiles. A port left on the
+default profile, All, takes untagged frames into the LAN, so the IoT access
+point or a work dock on one puts its devices on the LAN. Cloud access hands
+TP-Link's cloud the house's configuration and a second way in. A route on a
+chain without `admin-only` hands every member the passphrases and the VLANs.
+Giving the old router a household SSID, or the EAP723 an IoT one, puts the
+weaker firmware or the segment trusted least beside the household's.
+
+### The Omada controller is framed by its own origin (2026-12-09)
+
+Its router is on `chain-admin-sameorigin`, `chain-admin`'s middlewares with
+`security-headers-sameorigin` in place of `security-headers`, as IT-Tools' is on
+`chain-household`'s (IT-Tools is framed by its own origin).
+
+**Why.** The controller exports a report by loading its own page at
+`#/reportPdf` in a hidden frame and printing it from there (`index-C2d7CARP.js`
+at 6.3.0.112). It sends `X-Frame-Options: SAMEORIGIN` itself, with a policy of
+its own whose `frame-src` is `'self'` and which names no `frame-ancestors`
+(apps/docs/records.md). `security-headers` replaces that header with `DENY`,
+under which the browser refuses the frame. `SAMEORIGIN` lets `omada.${DOMAIN}`
+frame itself and no other origin frame it. The controller's own policy passes
+through, since `security-headers` sets none.
+
+**What a naive change would break.** Back on `chain-admin`, no report can be
+exported. `make validate` fails the controller on any chain but this one, the
+chain unless it is `chain-admin`'s with the variant in its place, and any other
+router on it.
 
 ### No guest access (2026-10-03)
 
@@ -7127,3 +7161,51 @@ the robot whatever AdGuard holds.
 The CNAMEs need no entry of their own. Adding `amazonaws.com` to the list for
 them would let the robot resolve every name on AWS.
 
+
+### The work network resolves through AdGuard, unlogged, and may not reach SVLive (2026-12-09)
+
+The work network resolves through AdGuard while `WORK_SUBNET` names it. A
+persistent client, *Work network*, keyed by the range, keeps it out of the query
+log and the statistics, with safe browsing, parental control, safe search and
+blocked services off. A block of Custom filtering rules, between
+`! BEGIN selfhost-gateway work` and `! END selfhost-gateway work`, excepts the
+range from every list with `@@*$client=<range>`, and refuses it each name of
+`config/static/adguard/work.txt` with `||<name>^$client=<range>,important`.
+
+`adguard-filters.sh` writes the block and the client at the filters step of
+setup and of every reload. It proves the block with `check_host`, asking as an
+address in the range, and the client by reading it back. `make smoke` holds
+AdGuard to both daily. The standby takes the range into its DNS grant from its
+own `.env`, and adguardhome-sync carries the rules and the client to it.
+
+**Why.** SVLive Presence Service, Serraview's occupancy agent on Windows work
+laptops, reports the name, BSSID and signal strength of every Wi-Fi access point
+in range, with the user and the device's addresses, to one endpoint per
+customer under `svlive.serraview.com` (Eptura Knowledge Center, *Data Collected
+by SVLive* and *SVLive Network Access and Ports*). Its server accepts only the
+employer's own addresses, so a report from home places no one and still carries
+the household's access points and the neighbours' out of the house. Public
+resolvers, the earlier plan, cannot refuse a name to one network. AdGuard can,
+and its client keeps the other promise that plan made: no household record of
+an employer's lookups. The exception keeps every household list off the work
+devices, so the one refusal is all the household decides for them.
+
+The refusal is `important`, which urlfilter ranks over an exception without it
+(`rules/network.go`), so the exception never lets a listed name through. The
+block is keyed by the range, as the vacuum's is by its address, so it holds
+whatever AdGuard's clients are called. urlfilter loads `@@*` only with a
+`$client` restriction, which the block always carries. AdGuard lets no two
+persistent clients share an identifier, so the script refuses to take the range
+from a client an operator made, and names it instead. Empty, as `.env.example`
+ships it, `WORK_SUBNET` writes nothing, and emptying it removes the block and
+the client. The latest run is in docs/records.md, under The work network's
+rules.
+
+**What a naive change would break.** Dropping `important` lets the exception
+resolve every listed name. Writing the refusal without `$client` makes the
+household's own devices subject to a list kept for an employer's. Leaving the
+client out puts every work lookup in the query log. Turning the client's
+filtering off takes the refusal away with the lists: AdGuard then matches that
+client against no rule, its user rules included. Naming the standby's
+`WORK_SUBNET` differently from the Pi's leaves the segment without DNS whenever
+the standby holds `${DNS_VIP}`.

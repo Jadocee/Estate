@@ -450,6 +450,27 @@ with CNAMEs for AWS load balancers.
   `IOT_VACUUM_HOST` emptied, the block went and the operator's rules stayed.
 - Not run: against a Roborock.
 
+### The work network's rules (2026-12-09)
+
+AdGuard Home v1.0.2 on two bridges standing in for the work network,
+`192.168.40.0/24`, and the LAN, one client on each, with `WORK_SUBNET` naming
+the first and `IOT_VACUUM_HOST` set beside it.
+
+- `adguard-filters.sh --rules` wrote the vacuum's block and the work network's,
+  and made the *Work network* client. `check_host`, asked as `192.168.40.3`,
+  found a name under `svlive.serraview.com` refused by the block's rule and
+  every other name excepted. Asked for anyone else, it found the first name
+  untouched. A second run changed nothing, and `--check` passed.
+- On the wire, busybox `nslookup` from `192.168.40.23` got `0.0.0.0` for
+  `acme-svlive.svlive.serraview.com` and an answer for `ads.example`, which a
+  household rule refuses. From `192.168.77.23`, on the LAN bridge, it got the
+  reverse. The query log held the LAN client's lookups alone.
+- Four faults, each failed by `--check` and put right by the next run: the
+  client's settings edited, the block deleted, the range given to another
+  client first, which the run named and left alone, and `WORK_SUBNET` emptied,
+  after which the run removed the block and the client.
+- Not run: against SVLive on a Windows laptop.
+
 ### The Proxmox host's script (2026-12-07)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
