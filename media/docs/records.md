@@ -920,6 +920,34 @@ discovery against the internet's music data (docs/gaps.md, item 56).
 Aurral's import of Jellyfin's play history needs Jellyfin's Playback
 Reporting plugin, which this VM does not install (docs/decisions.md).
 
+### Aurral's limit on Subsonic guesses (2026-12-09)
+
+images/aurral built under Podman 4.9.3 on the test host, and its patch
+reported `api-WIKPpVc8.mjs` as the file it changed. Each image ran with a
+fresh `/config`, its onboarding completed by the same request
+`aurral.sh --onboard` makes, and `TRUST_PROXY` set to the loopback
+address, from which a probe named each client in `X-Forwarded-For` and
+called `/rest/ping.view` as a player does.
+
+- Upstream's image answered the eleventh wrong password from one address
+  with 200 and error 40, as the first ten, and then signed the right one
+  in.
+- The built image answered ten wrong passwords with 200 and error 40, and
+  the eleventh with 429 and a `Retry-After` of 900 seconds. The right
+  password from that address was then refused 429 too, and was signed in
+  from another address.
+- Wrong tokens, a name with no account and a password Aurral cannot decode
+  each counted, and the eleventh of each was refused. Fifteen calls missing
+  `u`, error 10, counted nothing, and the right password from that address
+  was signed in after them.
+- Ten wrong passwords from `2001:db8:0:a::1` refused the next from
+  `2001:db8:0:b::9`, in the same /56.
+- The patch failed, naming why, on a copy of Aurral's server with the call
+  reshaped, with the function's error for tokens renamed, and on its own
+  output run a second time.
+- Not run: under Podman 5.4.2, the VM, or a player's whole session through
+  the gateway.
+
 ### Every service's tasks (2026-11-16)
 
 Each image started with the least it needs and its tasks, threads included,

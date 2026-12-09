@@ -547,8 +547,9 @@ fi
 # and until then its folder browser answers anyone (backend/routes/
 # onboarding.ts and filesystem.ts at v3.3.0). aurral.sh completes it on a
 # one-off before Aurral serves. Its image has no cloudflared, so a share link
-# opens no tunnel past the gateway (images/aurral). Its sources, security and
-# Lidarr plugin are as aurral.sh gives them, each tested through Aurral.
+# opens no tunnel past the gateway, and limits wrong passwords at its Subsonic
+# API (images/aurral). Its sources, security and Lidarr plugin are as aurral.sh
+# gives them, each tested through Aurral.
 if profile_on aurral; then
   aurral_boot="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:3001/api/health/bootstrap")" || aurral_boot=""
   case "${aurral_boot}" in
@@ -558,10 +559,17 @@ if profile_on aurral; then
   esac
   if ! pm container exists media-aurral; then
     bad "media-aurral does not exist, so its image is unchecked: make up"
-  elif aurral_tunnel="$(pm exec media-aurral sh -c 'command -v cloudflared' 2>/dev/null)"; then
-    bad "Aurral holds cloudflared at ${aurral_tunnel}, by which a share link opens a tunnel past the gateway: it runs an image not built from images/aurral: make build, then make up"
   else
-    pass "Aurral has no cloudflared, so no share link opens a tunnel past the gateway"
+    if aurral_tunnel="$(pm exec media-aurral sh -c 'command -v cloudflared' 2>/dev/null)"; then
+      bad "Aurral holds cloudflared at ${aurral_tunnel}, by which a share link opens a tunnel past the gateway: it runs an image not built from images/aurral: make build, then make up"
+    else
+      pass "Aurral has no cloudflared, so no share link opens a tunnel past the gateway"
+    fi
+    if pm exec media-aurral sh -c 'test -s /app/backend/dist/estate-subsonic-guard.mjs && grep -qF "from\"./estate-subsonic-guard.mjs\"" /app/backend/dist/*.mjs' >/dev/null 2>&1; then
+      pass "Aurral's Subsonic API runs the estate's limit, 429 after ten wrong passwords from an address in a quarter hour"
+    else
+      bad "Aurral's Subsonic API runs without the estate's limit, so it takes 20,000 password guesses an hour from one address: it runs an image not built from images/aurral: make build, then make up"
+    fi
   fi
   if aurral_out="$("${ROOT}/scripts/aurral.sh" --check 2>&1)"; then
     pass "Aurral's sources, security and Lidarr plugin are as aurral.sh gives them, $(grep -c '^OK' <<<"${aurral_out}") checks"

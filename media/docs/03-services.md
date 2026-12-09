@@ -368,8 +368,9 @@ Lidarr's, so Jellyfin plays both.
   `music.${DOMAIN}` alone (`AURRAL_APP_ORIGIN`), not the hosted player at
   music.aurral.org. Its image is upstream's without cloudflared
   (images/aurral), so a share link opens no tunnel around the gateway, and
-  `make smoke` fails while the program is there. Its folder browser opens
-  nothing outside `/data`.
+  `make smoke` fails while the program is there. Its Subsonic API answers
+  429 to an address after ten wrong passwords in a quarter hour, as its
+  sign-in does. Its folder browser opens nothing outside `/data`.
 - **Jellyfin's play history** is not imported. Aurral reads it through
   Jellyfin's Playback Reporting plugin, and Jellyfin here runs no plugin but
   its two pinned ones (below), so Aurral learns the household's taste from

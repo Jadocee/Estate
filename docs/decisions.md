@@ -88,9 +88,9 @@ otherwise ([registry.md](registry.md)).
 Fourteen of the fifteen images made here change upstream's image. Nine serve a
 file from the household's own origin that a page or job asked a third party
 for. The others run Valkey in Redis's place, Debian's current Chromium or Inbox
-Zero on a read-only root, leave out Aurral's tunnel program or carry Traefik's
-CrowdSec plugin. Each change is small, and its build asserts what it changes
-([upstream.md](upstream.md)).
+Zero on a read-only root, leave out Aurral's tunnel program and limit guesses at
+its Subsonic API, or carry Traefik's CrowdSec plugin. Each change is small, and
+its build asserts what it changes ([upstream.md](upstream.md)).
 
 **Why.** Apps that need no patch were weighed against the two that need the
 most, changedetection.io and BentoPDF. Each patch is small, and its build

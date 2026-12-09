@@ -3800,6 +3800,37 @@ request for a setting.
 **What a naive change would break.** Upstream's image: a share link
 publishes Aurral to the internet.
 
+### Aurral's Subsonic API limits wrong passwords (2026-12-09)
+
+images/aurral sends the one call of Subsonic's authentication in Aurral's
+server through `subsonic-guard.mjs`. After ten wrong passwords or tokens
+from an address in a quarter hour, Subsonic's errors 40 and 41, the API
+answers that address 429 until the quarter hour ends. An IPv6 address
+counts with the rest of its /56, as at Aurral's own limits. Its build fails
+unless `patch-subsonic.mjs` finds the call exactly once, in the function
+that answers with those errors, and the patched files parse. `make smoke`
+fails a running Aurral without it.
+
+**Why.** Aurral allows ten failed sign-ins a quarter hour at
+`/api/auth/login`, but its Subsonic API answers a wrong password with 200
+and the error in the body, under no limit but its 5000 requests a quarter
+hour from one address (`backend/routes/subsonic.ts` and `backend/app.ts`
+at v3.3.0). That was 20,000 guesses an hour from one address inside
+`chain-internal`, and CrowdSec cannot see a 200, nor `aurral-subsonic`,
+which writes no access log so that no password in a query is kept. A
+limit at Traefik sized to a player's bursts of covers would allow nearly
+as many. The limit counts failures alone, so a player's own requests
+never reach it, and it keys on the address `TRUST_PROXY` settles, which a
+forged `X-Forwarded-For` cannot reset. A call refused before
+authentication, such as one missing `u`, is no guess and is not counted.
+The estate's docs/upstream.md holds the request for this in Aurral.
+
+**What a naive change would break.** Upstream's image: 20,000 guesses an
+hour at each account. A patch matched on Aurral's minified names: the next
+release renames them and the patch silently misses, where this one's
+build fails. A limit on every `/rest` request: a player loading covers is
+refused.
+
 ### Aurral's onboarding is completed before it serves anyone (2026-12-08)
 
 `scripts/aurral.sh --onboard`, which `make up`, `make restart`, `make
