@@ -1,0 +1,31 @@
+# requires: DMZ_API_HOST
+#
+# The DMZ's API host, behind forward auth, as dmz-web.yaml's site is not.
+# Rendered only while DMZ_API_HOST is set: the DMZ's hosts run on the Proxmox
+# host, which is optional (docs/08-proxmox.md §13).
+http:
+  routers:
+    dmz-api:
+      rule: 'Host(`api.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: dmz-api
+      middlewares:
+        - chain-authenticated
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    dmz-api:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${DMZ_API_HOST}:8080'
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          timeout: 5s

@@ -1,0 +1,17 @@
+# requires: IOT_SUBNET
+#
+# The IoT network's rules, appended to gateway.nft by dmz-setup.sh into the
+# chain it declares empty and jumps to. Rendered only while IOT_SUBNET is set.
+# docs/09-iot.md.
+
+table inet gateway {
+  # The router routes the segment and keeps its sources, so its queries arrive
+  # on LAN_IF from IOT_SUBNET and are DNAT'd to AdGuard like the LAN's. That is
+  # all the segment needs of this Pi. Without the drop, every port published
+  # here, now or later, would answer it through the container-bridge accept.
+  # Traefik alone is kept from it by the drop of callers outside lan_nets.
+  chain iot_forward {
+    iifname "${LAN_IF}" ip saddr ${IOT_SUBNET} ip daddr @docker_nets ct status dnat meta l4proto { tcp, udp } th dport 53 accept comment "the IoT network resolves through AdGuard"
+    ip saddr ${IOT_SUBNET} drop comment "and reaches nothing else this Pi forwards"
+  }
+}

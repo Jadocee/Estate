@@ -1,0 +1,19 @@
+name: personal
+
+include:
+  - path: stacks/budget.yaml
+    env_file: .env
+  - path: stacks/wealth.yaml
+    env_file: .env
+  - path: stacks/subscriptions.yaml
+    env_file: .env
+  - path: stacks/bookmarks.yaml
+    env_file: .env
+  - path: stacks/gym.yaml
+    env_file: .env
+  - path: stacks/inbox.yaml
+    env_file: .env
+  - path: stacks/circle.yaml
+    env_file: .env
+  - path: stacks/nutrition.yaml
+    env_file: .env

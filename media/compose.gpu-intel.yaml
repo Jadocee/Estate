@@ -1,0 +1,14 @@
+# Intel QSV and VA-API, or AMD VA-API, through the VM's render node. Add this
+# file to COMPOSE_FILE only once /dev/dri exists in the VM: a devices entry for
+# an absent device stops the container starting at all. Each image adds its
+# own user to the device's group at start, so no GID is configured here.
+services:
+  jellyfin:
+    devices:
+      - /dev/dri:/dev/dri
+  tdarr:
+    devices:
+      - /dev/dri:/dev/dri
+  dispatcharr:
+    devices:
+      - /dev/dri:/dev/dri

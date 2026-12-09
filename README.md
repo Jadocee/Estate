@@ -1,266 +1,101 @@
-# Raspberry Pi 4 Gateway Stack
+# The household's estate
 
-Containerised edge gateway: Traefik (ingress), CrowdSec (IPS + WAF, enforced
-both in Traefik and in the host's nftables), AdGuard Home + Unbound (DNS),
-Authentik (SSO), Squid (egress proxy), WireGuard via wg-easy (inbound remote
-access — it does nothing for a device that stays at home; see
-[docs/02-networking.md](docs/02-networking.md)),
-Dozzle and Vector (live logs and a durable archive), and docker-socket-proxy
-(no raw socket exposure).
+One repository for the machines that serve the household:
 
-## Topology
+- a Raspberry Pi 4 at the boundary
+- three VMs on one Proxmox host (for media, apps and personal records) and a
+  fourth VM for Renovate alone
+- if wanted, a Pi Zero 2 W that stands by for the Pi's DNS
 
-```mermaid
-flowchart TB
-  NET(["Internet"])
-  RTR["Edge router<br/>forwards 80/tcp, 443/tcp, 443/udp, ${WG_PORT}/udp — nothing else"]
-  LANC(["LAN clients<br/>route to the router, not to the Pi"])
+Each machine's stack is a directory of its own, with its own Compose files,
+scripts, checks and pages. Its containers run as systemd units under Podman
+([docs/podman.md](docs/podman.md)). The gateway's `make validate` reads each
+sibling directory and holds equal what crosses between them: routes, sign-in
+clients, monitors, shared addresses and the resolver's pins.
 
-  subgraph PI["Raspberry Pi 4 — ${PI_LAN_IP}"]
-    direction TB
-    PRE["netfilter prerouting<br/>Docker DNATs a published port here,<br/>which is why it is filtered in forward, never in input"]
-    CS{"table crowdsec — priority -20<br/>the host bouncer, hooked ahead of everything below"}
-    GW["table inet gateway<br/>input priority 0, forward priority -10, both policy drop"]
-    TFK["Traefik<br/>CrowdSec plugin in-process — sees HTTP, and only HTTP"]
-    WGE["wg-easy — host netns, so wg0 really terminates here"]
-    AG["AdGuard Home"]
-    UB["Unbound"]
-    SQ["Squid"]
-  end
+| Directory | Host | Runs | Start with |
+|---|---|---|---|
+| [gateway/](gateway/) | Raspberry Pi 4 | the boundary: Traefik, CrowdSec, AdGuard and Unbound, Authentik, WireGuard, Squid, Dozzle and Vector, Uptime Kuma, Homepage | [README](gateway/README.md), [install](gateway/docs/01-install.md) |
+| [standby/](standby/) | Raspberry Pi Zero 2 W, optional | AdGuard and Unbound at the gateway's pins, holding `DNS_VIP` when the Pi cannot | [README](standby/README.md), [runbook](gateway/docs/07-standby.md) |
+| [media/](media/) | the media VM | Jellyfin, the \*arr apps, downloads behind a commercial VPN | [README](media/README.md), [install](media/docs/02-install.md) |
+| [apps/](apps/) | the apps VM | the household's browser tools and search | [README](apps/README.md), [install](apps/docs/02-install.md) |
+| [personal/](personal/) | the personal VM | budget, investments, subscriptions, bookmarks, contacts, gym | [README](personal/README.md), [install](personal/docs/02-install.md) |
+| [renovate/](renovate/) | the Renovate VM | Renovate, weekly: a pull request into `dev` for each pin's move | [README](renovate/README.md), [install](renovate/docs/02-install.md) |
 
-  DROP(["DROP<br/>one decision costs HTTP, DNS, WireGuard, SSH and Squid alike"])
-  ROOT(["Root servers"])
-
-  NET --> RTR --> PRE
-  LANC -->|"only what is addressed to the Pi:<br/>DNS 53, Squid 3128, ingress 80/443,<br/>SSH and the wg-easy UI from @trusted_admin"| PRE
-  PRE --> CS
-  CS -->|"this source has a decision"| DROP
-  CS -->|"no decision"| GW
-  GW -->|"forward — oifname gw-*"| TFK
-  GW -->|"forward — oifname gw-*"| AG
-  GW -->|"forward — oifname gw-*"| SQ
-  GW -->|"input — udp ${WG_PORT}"| WGE
-  AG -->|"upstream unbound:53"| UB --> ROOT
-  TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
-```
-
-Order is the part the box diagram has to earn. The bouncer's `crowdsec` table
-hooks at priority `-20`, below the gateway table's own hooks, so a ban is
-enforced before any gateway rule can accept the packet — and because it hooks
-`forward` as well as `input`, one decision costs the source DNS and Squid too,
-not just HTTP. Docker's DNAT happens earlier still, in `prerouting`: by the
-time a packet for a published port reaches a filter hook its destination is
-already the container's address and it is being *forwarded*, which is why
-Traefik, AdGuard and Squid are granted in `forward` and a rule for them in
-`input` would never match (invariant 11).
-
-The Pi is not the LAN's default gateway. LAN clients route to the router, so
-the only LAN traffic in this picture is traffic addressed to the Pi on purpose
-— which is also why AdGuard is *advertised* to the LAN by DHCP and *enforced*
-only on the DMZ, the one segment the Pi actually routes.
-
-
-| Network | Purpose | Internal |
-|---|---|---|
-| `gw_edge` | Traefik to any routed service | no |
-| `gw_dns` | AdGuard to Unbound | no |
-| `gw_identity` | Authentik to Postgres | yes |
-| `gw_socket` | Traefik/Dozzle/Vector to docker-socket-proxy | yes |
-| `gw_security` | Traefik to CrowdSec LAPI + AppSec | no |
-
-The table gives membership. Three things it cannot show are worth a picture,
-and drawing the full membership graph on top of them only produces crossings:
-
-```mermaid
-flowchart LR
-  SOCK[("/var/run/docker.sock")] --> DSP["docker-socket-proxy<br/>the only container that mounts it, POST=0"]
-  DSP --- NS{{"gw_socket — internal"}}
-  NS --- USERS["traefik, dozzle, vector<br/>read Docker's API and cannot create a container"]
-
-  CS["crowdsec"] --- NSEC{{"gw_security — NOT internal"}}
-  NSEC -.->|"the agent needs hub updates and<br/>the community blocklist"| OUT(["the internet"])
-
-  SQ["squid"] --- NEDGE{{"gw_edge"}}
-  NEDGE -.->|"so Squid can resolve and reach every other<br/>container by name — which is why its own config<br/>denies internal_dst"| ANY(["authentik-server, dozzle,<br/>everything else on it"])
-```
-
-`gw_security` is deliberately not `internal`: sealing it would break detection
-rather than harden it. And Squid sitting on `gw_edge` is why its configuration
-has to deny `internal_dst` — without that deny a LAN client could proxy to
-`gw-dozzle` or `authentik-server` by name and arrive behind the Traefik chain
-that was supposed to authenticate them.
-
-## Design decisions
-
-1. **No raw Docker socket.** Traefik reaches `tcp://docker-socket-proxy:2375`
-   with `POST=0`, so a Traefik compromise cannot create containers.
-2. **Templated configuration.** Traefik static/dynamic config and Squid config
-   cannot interpolate environment variables natively, so a throwaway
-   `config-render` init container renders `config/templates/**/*.tmpl` into
-   named volumes before the services start. One `.env` drives everything, and
-   `scripts/render.sh` is the only place that knows how — the host scripts use
-   the same renderer, so the firewall and the proxy cannot disagree about what
-   `LAN_SUBNET` means.
-3. **Split DNS.** AdGuard is authoritative for the LAN, forwards to a private
-   recursive Unbound (no third-party resolver sees your queries), and holds a
-   DNS rewrite `*.${DOMAIN} -> ${PI_LAN_IP}` so internal clients reach services
-   directly rather than hairpinning through the router.
-4. **Five middleware chains, one per router.** `chain-public`,
-   `chain-authenticated` (both require a DMZ backend), `chain-identity`
-   (Authentik's own routes, the single recorded exception), `chain-internal`
-   (LAN/VPN source ranges) and `chain-admin` (a narrower admin range, plus
-   forward auth — a television on the LAN is not in the admin range, so
-   `pve.${DOMAIN}`, Dozzle and the \*arr UIs refuse it; a direct connection to
-   `${PROXMOX_HOST}:8006` is switched LAN traffic and unaffected).
-   Every router picks exactly one, and validation fails if any router has none.
-5. **CrowdSec as a Traefik plugin, not a sidecar.** The bouncer runs in-process
-   inside Traefik rather than as a separate container, which removes a network
-   hop on every request — material on a Pi 4. CrowdSec itself only needs to be
-   reachable on `gw_security`, which is why that network is not `internal`:
-   the agent requires egress for hub updates and the community blocklist.
-6. **Decisions are also enforced in the kernel.** The Traefik plugin only sees
-   HTTP. `crowdsec-firewall-bouncer-nftables` runs on the host, hooked ahead of
-   the gateway's own tables, so a banned address loses DNS, WireGuard, SSH and
-   Squid as well. The LAPI is published on loopback for it and nowhere else.
-7. **Default-deny at every layer.** `input` and `forward` are both default-drop;
-   Traefik exposes nothing without an explicit router; admin interfaces carry a
-   source restriction regardless of whether authentication also protects them,
-   and `chain-admin`'s is narrower than the LAN.
-8. **Modular Compose.** `compose.yaml` uses `include:` so stacks can be reasoned
-   about separately while remaining a single project. Networks and volumes are
-   external, created once by `host-prep.sh`, so no stack owns shared state.
-9. **Backups are verified, not assumed.** `restore.sh --drill` replays the
-   Authentik dump into a throwaway Postgres and asserts the tables come back
-   populated, weekly, without touching the running gateway. Neither database is
-   tarred: Postgres is dumped and CrowdSec's SQLite is taken through its own
-   online-backup API, because the pinned agent runs in rollback-journal mode and
-   a plain copy of it restores while being wrong. Set `BACKUP_OFFBOX_REMOTE` and
-   an age recipient and each night's backup is encrypted and copied off the
-   device too — `copyto`, never `sync`, so this host cannot erase the copy that
-   is meant to outlive it.
-
-## Repository layout
-
-```
-.
-├── compose.yaml              project root; includes the six stacks
-├── .env.example              single source of truth for all substitution
-├── Makefile                  common operations
-├── stacks/                   one Compose file per concern
-│   ├── core.yaml             config renderer, docker-socket-proxy, Traefik
-│   ├── security.yaml         CrowdSec agent, AppSec, LAPI
-│   ├── dns.yaml              AdGuard Home, Unbound
-│   ├── identity.yaml         Authentik server, worker, Postgres
-│   ├── access.yaml           wg-easy, Squid
-│   └── observability.yaml    Dozzle (live), Vector (archive)
-├── config/
-│   ├── templates/            rendered from .env — never edit the output
-│   │   ├── traefik/          static config plus dynamic/ routers
-│   │   ├── nftables/         host firewall policy
-│   │   ├── network/          systemd-networkd VLAN units
-│   │   ├── squid/            forward proxy policy
-│   │   ├── crowdsec/         whitelist, derived from the real subnets
-│   │   ├── vector/           log archive and the optional remote sink
-│   │   └── bouncer/          host firewall bouncer configuration
-│   ├── static/               bind-mounted verbatim, no substitution
-│   │   ├── unbound/
-│   │   ├── adguard/          default DNS blocklists, one per line
-│   │   └── crowdsec/         acquisition
-│   └── rendered/             gitignored; output that must be bind-mounted
-├── scripts/
-│   ├── setup.sh              the install order — start here
-│   ├── lib.sh                shared .env parsing and rendering helpers
-│   ├── render.sh             the one substitution list, host and container
-│   ├── host-prep.sh          networks, volumes, sysctls, Docker daemon
-│   ├── dmz-setup.sh          VLAN and firewall, with 120 s auto-revert
-│   ├── bouncer-setup.sh      host CrowdSec firewall bouncer
-│   ├── schedule.sh           rotation, pruning, nightly backup, weekly drill
-│   ├── validate.sh           pre-flight checks — run before every change
-│   ├── smoke.sh              post-deployment: is the running system actually working
-│   ├── client-check.sh       run on a LAN client: is THIS device using AdGuard, and does the chain split hold
-│   ├── lan-inventory.sh      who is on the LAN, what it grants them, what is new
-│   ├── alert.sh              reports a failed unit to ALERT_URL, via systemd OnFailure=
-│   ├── check-tags.sh         registry drift for every pinned image
-│   ├── cache-report.sh       who uses Squid, and what the cache saves
-│   ├── adguard-filters.sh    apply the default blocklists, idempotently
-│   ├── backup.sh             volumes, Postgres dump, SQLite snapshot, manifest
-│   ├── backup-push.sh        encrypted off-box copy of the newest backup
-│   └── restore.sh            restore, and --drill to prove one works
-├── AGENTS.md                 handover briefing: decisions, invariants, roadmap
-├── docs/                     detailed reference, see index below
-└── vms/media/                NOT for the Pi — copy to the Proxmox VM
-```
-
-The distinction that matters: **`config/templates/` is rendered, `config/static/`
-is not.** Anything needing a value from `.env` belongs in the former, and its
-variable must be added to `VARS` in `scripts/render.sh`. A variable that is used
-but not set fails the render rather than substituting an empty string, because
-an empty `ipAllowList` or ACL does not look like a failure until it is one.
-
-`vms/media/` is deliberately inside this tree so the whole deployment is
-versioned together, but it is deployed to the media VM rather than the Pi.
-
-## Documentation
-
-| Document | Covers |
-|---|---|
-| [AGENTS.md](AGENTS.md) | invariants, decision log, known gaps — read before changing anything |
-| [docs/01-install.md](docs/01-install.md) | bring-up, secrets, post-install wizards, backup and restore |
-| [docs/02-networking.md](docs/02-networking.md) | WireGuard reachability, exposure model, DMZ, Squid |
-| [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, forward auth, logging |
-| [docs/04-services.md](docs/04-services.md) | Proxmox backends, media stack with VPN-only egress |
-| [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20, static routes |
-| [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, and what LAN membership grants |
-
-## Common operations
-
-```bash
-make validate     # pre-flight checks — variables, rendering, Compose, nftables, invariants
-make smoke        # post-deployment: containers, DNS, certificates, bouncer
-                  # set ALERT_URL in .env to be told when a scheduled one fails
-make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
-                  # is it a real LAN member, does the chain split hold (smoke cannot see these)
-make inventory    # who is on the LAN, what membership grants them, what is new
-make up           # start everything
-make render       # re-render config after editing a template
-make logs         # follow all logs
-make ban IP=x     # add a CrowdSec decision
-make backup       # snapshot volumes, Postgres and CrowdSec's SQLite
-make backup-push  # copy it off the device, encrypted (needs BACKUP_OFFBOX_REMOTE)
-make drill        # prove the newest backup restores
-```
-
-Installing, or resuming an install:
-
-```bash
-make setup                          # every step, in order, idempotent
-./scripts/setup.sh --list           # what the steps are
-./scripts/setup.sh --from bouncer   # resume after fixing something
-./scripts/setup.sh --dry-run        # print what would run, change nothing
-```
-
-The order matters — the bouncer cannot register before the LAPI is published,
-and the schedule needs the volumes to exist — so it lives in one script rather
-than in prose. Validation fails if a script is added without being wired into
+The Proxmox host itself is configured by hand, from
+[gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md). No directory runs on
 it.
 
-## Sizing and alternatives
+## Optional hosts
 
-Authentik (server + worker + Postgres) wants ~2 GB RAM, CrowdSec a
-further ~200–400 MB with AppSec enabled, and Vector under 100 MB; an 8 GB Pi 4
-is comfortable, 4 GB is tight, 2 GB is not viable.
-**Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
-makes authentication depend on Proxmox being up — including the route you use
-to reach Proxmox when it is misbehaving. The gateway should not require the
-thing it is a gateway to. Budget for the 8 GB board.
+- **The standby.** Failover is off while the gateway's `DNS_VIP` and
+  `STANDBY_LAN_IP` are empty, as `.env.example` ships them. The Pi then needs
+  nothing of `standby/`. The cost is DNS: while the Pi's AdGuard is down, the
+  LAN resolves nothing. To add the standby later, follow
+  [gateway/docs/07-standby.md](gateway/docs/07-standby.md) §8.
+- **The Proxmox host and each of its guests.** While the gateway's
+  `PROXMOX_HOST` and a guest's address are empty, the Pi routes to, watches
+  and compares nothing of that guest. To add one later, set its address and
+  run `make reload`
+  ([gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md) §13).
 
-If genuinely constrained, drop the two AppSec collections and set
-`crowdsecAppsecEnabled: "false"`; IP-based detection is retained at a fraction
-of the memory cost. Vector can be scaled down by archiving only the Traefik
-access log — remove the `container_stream` input from the archive sink.
+CI proves both: it runs the gateway without the standby and without the
+Proxmox host.
 
-Every image carries an explicit tag, and `make check-tags` reports which have
-moved on upstream — including deliberately held pins and their reasons, so the
-output stays actionable rather than perpetually noisy. All images are
-arm64-capable. Unbound uses `mvance/unbound` for 64-bit Raspberry Pi OS — use
-`mvance/unbound-rpi` only on a 32-bit installation.
+## Checkouts
+
+Every host clones this repository to `/opt/selfhost` and runs from its own
+directory. The Pi holds the whole estate, since its checks and dashboard read
+every sibling. The Zero holds `standby/` and the VMs hold their own directory,
+each with `tools/`, the scripts the hosts share.
+
+```bash
+sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
+
+# the Pi
+git clone https://github.com/Jadocee/Estate.git /opt/selfhost
+
+# the Zero, if there is one
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set standby tools
+
+# each VM: <dir> is media, apps, personal or renovate
+git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
+git -C /opt/selfhost sparse-checkout set <dir> tools
+```
+
+Each directory's install page takes it from there, on a clean Debian 13. A
+host is never moved in place: it is installed again from nothing, and its
+backup restored where it holds anything worth keeping.
+
+## Changing it
+
+1. Read [AGENTS.md](AGENTS.md), then the briefing of each directory the change
+   touches.
+2. Make one branch and one pull request per change, however many directories
+   it touches.
+3. Run `tests/validate.sh --strict` and `python3 tools/estate.py check` before
+   pushing. Neither touches a real `.env`. CI runs the same on a pull request
+   into `main`.
+4. Run a change on a host's own stacks in the sandbox before a host does
+   ([docs/sandbox.md](docs/sandbox.md)).
+
+Two things happen without a person. CI builds the images made here once, into
+the repository's private packages ([docs/registry.md](docs/registry.md)).
+Renovate proposes each pin's move weekly as a pull request into `dev`, for a
+person to read and merge ([renovate/](renovate/)).
+
+## The estate's own pages
+
+| Page | What it holds |
+|---|---|
+| [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
+| [docs/decisions.md](docs/decisions.md) | the decisions in force across the estate, and why |
+| [docs/operator-checklist.md](docs/operator-checklist.md) | what only the operator can do: settings outside the repository, values to choose, drills |
+| [docs/estate-audit-2026-12-06.md](docs/estate-audit-2026-12-06.md) | the latest audit of the whole estate |
+| [docs/facts.md](docs/facts.md) | every image and host package, generated from the code |
+| [docs/podman.md](docs/podman.md) | how the stacks run under Podman |
+| [docs/registry.md](docs/registry.md) | the images made here: built once by CI, pulled by the hosts that have their files |
+| [docs/sandbox.md](docs/sandbox.md) | each host as a box of Debian 13 under systemd, to install into, snapshot, break and restore |
+| [docs/secrets.md](docs/secrets.md) | every secret: where it lives, who can read it and how to rotate it |
+| [docs/upstream.md](docs/upstream.md) | what each image made here changes in upstream's, and what would retire it |

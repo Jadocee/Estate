@@ -1,0 +1,319 @@
+// Renovate, run weekly on a VM of its own (renovate/), on Monday mornings in
+// Sydney, and by hand from .github/workflows/renovate.yml when that VM
+// cannot, each from renovate/compose.yaml's image, pinned by digest: a pull
+// request to dev for each pin with a release at least three days old, the
+// rule the dashboard's Updates group keeps. CI runs on a pull request into
+// main alone, so each is proved by the checks run locally until it reaches
+// one (AGENTS.md §4 and §6). It merges nothing. The holds here are those each
+// check-tags.sh keeps, and docs/decisions.md says why it runs there rather
+// than as GitHub's app or on GitHub's runners.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "docker:pinDigests", "helpers:pinGitHubActionDigests"],
+  baseBranchPatterns: ["dev"],
+  timezone: "Australia/Sydney",
+  minimumReleaseAge: "3 days",
+  internalChecksFilter: "strict",
+  prHourlyLimit: 0,
+  prConcurrentLimit: 15,
+  // Commits and pull requests in Conventional Commits' form, as the estate
+  // writes its own (AGENTS.md §5): build(deps) for a pin's move and ci(deps)
+  // for an Action's, typed by the first two package rules. The action is
+  // written in lower case and the line left as it is, since Renovate would
+  // otherwise lower all of it, a name's capitals too (compileCommitMessage,
+  // lib/workers/repository/updates/generate.ts at 45.20.6). The scope is not
+  // a directory: a branch takes its scope from whichever move sorts first by
+  // its place in its own file (generateBranchConfig, in the same file), so a
+  // pin two directories share, AdGuard's or Postgres's, would carry either
+  // name.
+  semanticCommits: "enabled",
+  semanticCommitScope: "deps",
+  commitMessageAction: "move",
+  commitMessageLowerCase: "never",
+  labels: ["pins"],
+  dependencyDashboard: {
+    title: "Pins: what Renovate proposes, and what waits",
+  },
+
+  // config:recommended skips every path under tests/, and with it the tests'
+  // Debian and the sandbox's Containerfile, which run the hosts' own pins.
+  // Only what is never committed is skipped here.
+  ignorePaths: ["**/node_modules/**"],
+
+  // The stacks are included by each directory's compose.yaml, and named for
+  // their concern, not compose*.yaml. Renovate's own image is
+  // renovate/compose.yaml's, so it moves itself like any other pin.
+  "docker-compose": {
+    managerFilePatterns: ["/(^|/)stacks/[^/]+\\.yaml$/", "/(^|/)compose\\.yaml$/"],
+  },
+
+  // Each image built here is named for the release it builds from. Every
+  // validate.sh holds the two together, and this moves the name with the pin.
+  // docs/facts.md and the image scan's list, renovate/estate-images.txt, are
+  // generated from the files, and CI fails either stale.
+  postUpgradeTasks: {
+    commands: [
+      "python3 tools/estate.py sync-local-tags",
+      "python3 tools/estate.py facts --write",
+    ],
+    fileFilters: [
+      "**/stacks/*.yaml",
+      "docs/facts.md",
+      "renovate/estate-images.txt",
+    ],
+    executionMode: "branch",
+  },
+
+  // Debian's cloud images, a directory for each weekly build of a release,
+  // which Renovate reads as a page of links. Only the dated builds are kept:
+  // latest/ and daily/ move under one name.
+  customDatasources: {
+    "debian-cloud": {
+      defaultRegistryUrlTemplate: "https://cloud.debian.org/images/cloud/{{packageName}}/",
+      format: "html",
+      transformTemplates: ["{\"releases\": [releases.{\"version\": $substringBefore(version, \"/\")}[$contains(version, /^[0-9]{8}-[0-9]+$/)]]}"],
+    },
+  },
+
+  customManagers: [
+    {
+      // The CrowdSec plugin Traefik fetches at start, a Go module, not an image.
+      customType: "regex",
+      managerFilePatterns: ["/^gateway/config/templates/traefik/traefik\\.yaml\\.tmpl$/"],
+      matchStrings: ["moduleName: (?<depName>github\\.com/maxlerebourg/crowdsec-bouncer-traefik-plugin)\\s+version: (?<currentValue>v\\S+)"],
+      datasourceTemplate: "go",
+    },
+    {
+      // The package the gateway runs outside its containers from its
+      // vendor's repository: tools/host-packages.sh installs it at the
+      // version given and holds it there. arm64's index, the Pi's.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\ncrowdsec[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>[^ \\t\\n]+)"],
+      datasourceTemplate: "deb",
+      versioningTemplate: "deb",
+      registryUrlTemplate: "https://packagecloud.io/crowdsec/crowdsec/any?suite=any&components=main&binaryArch=arm64",
+    },
+    {
+      // The commands the hosts build from a Go module's source:
+      // tools/host-packages.sh builds each at the version given, at the next
+      // make reload.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\ngo[ \\t]+[a-z0-9.+-]+[ \\t]+=(?<currentValue>v[^ \\t\\n]+)[^\\n]*[ \\t]mod=(?<depName>[^ \\t\\n]+)"],
+      datasourceTemplate: "go",
+    },
+    {
+      // The images a script, a test or a workflow runs by name, outside every
+      // stack: the smoke tests' probes, the gateway's throwaway container in
+      // scripts/lib.sh, the tests' Debian and the image build's binfmt. Each is
+      // written name:tag@sha256:<index digest>, which tools/estate.py check
+      // holds them to, so a reference without its digest is never matched and
+      // a message's example of a tag's shape is never moved.
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)scripts/[^/]+\\.sh$/", "/^tests/[^/]+\\.sh$/", "/^tools/[^/]+\\.sh$/", "/^\\.github/workflows/[^/]+\\.yml$/"],
+      matchStrings: ["(?<depName>(?:[a-z0-9-]+\\.)+[a-z]{2,}/[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      datasourceTemplate: "docker",
+    },
+    {
+      // The Debian cloud image each VM is made from. The build is in its
+      // directory and its file name, and both move.
+      customType: "regex",
+      managerFilePatterns: ["/^gateway/scripts/proxmox-vm\\.sh$/"],
+      matchStrings: ["IMAGE_URL=\"https://cloud\\.debian\\.org/images/cloud/(?<packageName>[a-z]+)/(?<currentValue>\\d{8}-\\d+)/debian-\\d+-generic-amd64-\\d{8}-\\d+\\.qcow2\""],
+      depNameTemplate: "debian-cloud-image",
+      datasourceTemplate: "custom.debian-cloud",
+      versioningTemplate: "regex:^(?<major>\\d{8})-(?<minor>\\d+)$",
+    },
+    {
+      // The ShellCheck CI runs, the version the scripts were last checked with.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/ci\\.yml$/"],
+      matchStrings: ["(?<depName>shellcheck-py)==(?<currentValue>[\\d.]+)"],
+      datasourceTemplate: "pypi",
+    },
+    // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile,
+    // nor Debian's floors in tools/host-packages.txt. Debian's security
+    // archive publishes Packages.xz alone, and the deb datasource asks for
+    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.20.6), so
+    // the media VM's check-tags.sh reports the first, and tools/estate.py
+    // floors, on the dashboard, the rest.
+  ],
+
+  packageRules: [
+    {
+      description: "Every move is build(deps), not config:recommended's chore or fix (its :semanticPrefixFixDepsChoreOthers): a pin is what the hosts run.",
+      matchPackageNames: ["*"],
+      semanticCommitType: "build",
+    },
+    {
+      description: "An Action's move changes CI alone, so ci(deps).",
+      matchManagers: ["github-actions"],
+      semanticCommitType: "ci",
+    },
+    {
+      description: "Images built here are on no registry. Their upstream stages are pinned in their Dockerfiles.",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["/^(gw|sb|media|apps|personal)-/"],
+      enabled: false,
+    },
+    {
+      description: "Not images: the sandbox's build contexts, which its Containerfile copies from by name (tests/sandbox.sh).",
+      matchFileNames: ["tests/sandbox/Containerfile"],
+      matchDepNames: ["tools", "gobin"],
+      enabled: false,
+    },
+    {
+      description: "binfmt's tags name the QEMU release they carry after a prefix, which Docker's versioning cannot read.",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["docker.io/tonistiigi/binfmt"],
+      versioning: "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+    },
+    {
+      description: "A tag rebuilt upstream, its release unchanged: one pull request a week for all of them, on the Monday morning Renovate's VM runs it.",
+      matchUpdateTypes: ["digest"],
+      groupName: "digests of images rebuilt under their tags",
+      schedule: ["* 0-5 * * 1"],
+    },
+    {
+      description: "A Debian archive dates no release, so the three days' age cannot be counted: the request is proposed at once, and waits for a person, who merges it.",
+      matchDatasources: ["deb"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+    },
+    {
+      matchDatasources: ["deb"],
+      matchPackageNames: ["crowdsec-firewall-bouncer-nftables"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["The gateway's validate.sh holds the bouncer's template to the keys one release reads: read this release's source against config/templates/bouncer/ before merging. The bouncer step installs the pin at the next make reload."],
+    },
+    {
+      matchDatasources: ["go"],
+      matchPackageNames: ["filippo.io/age"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["Every host's backups are encrypted with it: read this release's notes for its recipients and its format before merging. tools/go/Containerfile builds it with Debian's Go from trixie-backports, so a release whose go.mod asks for a newer Go than that package fails the build until the Containerfile names it. Each host builds the pin at its next make reload, and tests/sandbox.sh build proves it first."],
+    },
+    {
+      description: "A major release is asked for on the dashboard before it is proposed.",
+      matchUpdateTypes: ["major"],
+      dependencyDashboardApproval: true,
+    },
+    {
+      description: "The hub and the media VM's agent move together, as the gateway's validate.sh holds them to one release.",
+      matchPackageNames: ["amir20/dozzle", "docker.io/amir20/dozzle"],
+      groupName: "Dozzle, the hub and the media VM's agent",
+    },
+    {
+      description: "Actual's server and the household job's API move together, and the job's tag with them.",
+      matchPackageNames: ["docker.io/actualbudget/actual-server", "@actual-app/api"],
+      groupName: "Actual Budget, the server and the household job's API",
+    },
+    {
+      description: "Read before merging: what each guards is the boundary itself.",
+      matchPackageNames: [
+        "traefik",
+        "ghcr.io/goauthentik/server",
+        "crowdsecurity/crowdsec",
+        "adguard/adguardhome",
+        "klutchell/unbound",
+        "ghcr.io/wg-easy/wg-easy",
+        "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin",
+      ],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging."],
+    },
+    {
+      matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],
+      prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on. CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
+    },
+    {
+      matchPackageNames: ["ghcr.io/tecnativa/docker-socket-proxy"],
+      prBodyNotes: ["The gateway's validate.sh fails until the template it holds is upstream's at the new tag: copy that tag's haproxy.cfg, put the marked block back, and record the tag and its hash there."],
+    },
+    {
+      matchPackageNames: ["docker.io/bentopdfteam/bentopdf-simple"],
+      prBodyNotes: ["Move the packages apps/images/bentopdf/Dockerfile adds to those this release names."],
+    },
+    {
+      matchPackageNames: ["docker.io/dgtlmoon/changedetection.io"],
+      prBodyNotes: ["Move the scripts apps/images/changedetection/Dockerfile adds to those this release's diff page names, and read its two patches against the new requests fetcher and __init__.py: certificates checked on every fetch and redirect, and no default watches. Its build fails when either line moves."],
+    },
+    {
+      matchPackageNames: ["ghcr.io/homarr-labs/homarr"],
+      prBodyNotes: ["Fetch in media/images/homarr/Dockerfile the icon of any integration the boards gain."],
+    },
+    {
+      matchPackageNames: ["ghcr.io/haveagitgat/tdarr"],
+      prBodyNotes: ["Fetch in media/images/tdarr/Dockerfile the Monaco release its page asks for."],
+    },
+    {
+      matchPackageNames: ["ghcr.io/dispatcharr/dispatcharr"],
+      prBodyNotes: ["media/images/dispatcharr/Dockerfile purges this release's Redis packages and has docker/uwsgi.ini start valkey-server in Redis's place: its build fails when that line moves."],
+    },
+    {
+      matchPackageNames: ["docker.io/valkey/valkey"],
+      matchFileNames: ["media/images/**"],
+      prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],
+    },
+    {
+      description: "Held, as each check-tags.sh holds it: a Postgres major is a pg_upgrade once there is data, not a tag.",
+      matchPackageNames: ["postgres", "docker.io/library/postgres"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
+      description: "Held: Profilarr's V2 is published, but upstream calls it a closed beta.",
+      matchPackageNames: ["docker.io/santiagosayshey/profilarr"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
+      // media/scripts/check-tags.sh passes over the same relics: each live
+      // linuxserver release also carries a -ls<N> build tag, and these none.
+      description: "Not releases: linuxserver keeps years-old tags in the shape of today's, qBittorrent's 20.04.1 among them.",
+      matchPackageNames: ["ghcr.io/linuxserver/qbittorrent"],
+      allowedVersions: "/^[1-9]\\.\\d+\\.\\d+$/",
+    },
+    {
+      description: "Not releases: Lidarr's 8.1.2135 is a relic of 2021 in the shape of today's tags.",
+      matchPackageNames: ["ghcr.io/linuxserver/lidarr"],
+      allowedVersions: "/^[1-7]\\.\\d+\\.\\d+$/",
+    },
+    // Three tag shapes Docker versioning cannot order, so it proposed none of
+    // their releases. Each check-tags.sh orders them as these do.
+    {
+      description: "SearXNG tags each build with its date and commit. The commit is not a flavour, and the date orders them.",
+      matchPackageNames: ["docker.io/searxng/searxng"],
+      versioning: "regex:^(?<major>\\d{4})\\.(?<minor>\\d{1,2})\\.(?<patch>\\d{1,2})-[0-9a-f]{7,40}$",
+    },
+    {
+      description: "Jellyfin's release behind linuxserver's version- prefix, on the Ubuntu its tag names.",
+      matchPackageNames: ["ghcr.io/linuxserver/jellyfin"],
+      versioning: "regex:^version-(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?<compatibility>ubu\\d{4})$",
+    },
+    {
+      description: "Bookshelf's softcover build, its four-part release behind the flavour's name.",
+      matchPackageNames: ["ghcr.io/pennydreadful/bookshelf"],
+      versioning: "regex:^softcover-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$",
+    },
+    {
+      description: "Held at Node 26, the LTS line the household job is built and tested on.",
+      matchPackageNames: ["docker.io/library/node"],
+      allowedVersions: "/^26\\./",
+    },
+    {
+      // Last, so that no rule above takes it back: its every build reads as
+      // a major, and the listing dates none.
+      description: "Debian's cloud image, built weekly: the newest proposed in a month's first week, since each VM upgrades its packages on its first boot. The move's IMAGE_SHA512 is set from Debian's SHA512SUMS beside it.",
+      matchDepNames: ["debian-cloud-image"],
+      schedule: ["* 0-5 1-7 * 1"],
+      minimumReleaseAgeBehaviour: "timestamp-optional",
+      dependencyDashboardApproval: false,
+      postUpgradeTasks: {
+        commands: ["python3 tools/estate.py vm-image --write"],
+        fileFilters: ["gateway/scripts/proxmox-vm.sh"],
+        executionMode: "branch",
+      },
+      prBodyNotes: ["tests/proxmox-vm.sh boots this image under QEMU: run it before merging. A VM made already keeps its disk, so the move reaches only the next one made."],
+    },
+  ],
+}

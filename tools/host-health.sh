@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# A host's resources against thresholds: each local filesystem's space and
+# inodes, the memory available, each container's tasks against its PID limit
+# and, where there is a sensor, the SoC's temperature, with a Raspberry Pi's
+# throttling (docs/decisions.md). Up or down said nothing of a
+# disk at 97% until Postgres failed on it, and a container held at its PID
+# limit stays up while it can start nothing.
+#
+#   tools/host-health.sh <dir>            what <host>-health.timer runs
+#   tools/host-health.sh <dir> --check    the same, and the timer itself. Each
+#                                         smoke.sh reads it
+#
+# The timer runs it every five minutes, and a breach fails the unit, which
+# each alert.sh holds once, so a moment's spike pages nobody, then reports
+# with the breach named, then reminds hourly. On the Pi each success also
+# reaches Uptime Kuma's push monitor, so a timer that stopped shows too.
+# Thresholds, in <dir>/.env, each with its default when empty:
+#   HEALTH_DISK_PCT=85    a filesystem's space or inodes used, per cent. Then
+#                         any mount=per-cent pairs, such as /srv/media=95
+#   HEALTH_MEM_PCT=10     memory available, per cent of the total, at least
+#   HEALTH_TEMP_C=80      the hottest thermal zone, in degrees Celsius
+#   HEALTH_PIDS_PCT=75    a container's tasks, threads included, per cent of
+#                         its PID limit, at most
+# The breaches go to /run/selfhost-health/<dir>.breaches for the alert, and
+# the file goes when all is well.
+#
+# It prints OK, FAIL and note lines, as the smoke tests do.
+set -uo pipefail
+
+dir="$(cd "${1:?usage: tools/host-health.sh <dir> [--check]}" && pwd)"
+mode="${2:-run}"
+[[ "${mode}" == run || "${mode}" == --check ]] ||
+  { echo "usage: tools/host-health.sh <dir> [--check]" >&2; exit 2; }
+host="$(basename "${dir}")"
+# The host's Podman, as its lib.sh says it runs the stacks: root's, or the
+# service account's (../tools/podman.sh).
+# shellcheck disable=SC2034  # read by the lib.sh sourced next
+ROOT="${dir}"
+stacks=0
+# shellcheck source=/dev/null
+[[ -f "${dir}/scripts/lib.sh" ]] && source "${dir}/scripts/lib.sh" && declare -F pm >/dev/null && stacks=1
+
+# The value .env gives a key, the last line's, as each host's load_env reads it.
+env_value() { sed -n "s/^$1=//p" "${dir}/.env" 2>/dev/null | tail -n1; }
+read -r -a disk_spec <<<"$(env_value HEALTH_DISK_PCT)"
+mem_pct="$(env_value HEALTH_MEM_PCT)"
+temp_c="$(env_value HEALTH_TEMP_C)"
+pids_pct="$(env_value HEALTH_PIDS_PCT)"
+disk_pct="${disk_spec[0]:-85}"
+mem_pct="${mem_pct:-10}"
+temp_c="${temp_c:-80}"
+pids_pct="${pids_pct:-75}"
+declare -A disk_at=()
+for pair in "${disk_spec[@]:1}"; do
+  [[ "${pair}" =~ ^(/[^=]*)=([0-9]{1,3})$ ]] ||
+    { echo "HEALTH_DISK_PCT: '${pair}' is not a mount and a per cent, as /srv/media=95." >&2; exit 2; }
+  disk_at["${BASH_REMATCH[1]}"]="${BASH_REMATCH[2]}"
+done
+for value in "${disk_pct}" "${mem_pct}" "${temp_c}" "${pids_pct}"; do
+  [[ "${value}" =~ ^[0-9]{1,3}$ ]] ||
+    { echo "HEALTH_DISK_PCT, HEALTH_MEM_PCT, HEALTH_TEMP_C and HEALTH_PIDS_PCT take whole numbers. One is '${value}'." >&2; exit 2; }
+done
+
+breaches=()
+ok()   { printf 'OK    %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; breaches+=("$1"); }
+note() { printf 'note  %s\n' "$1"; }
+
+# Every local filesystem that holds files: the root, a backup partition, a
+# library, the Pi's /boot/firmware, which a kernel upgrade writes. Not the
+# pseudo and image ones, and not Docker's overlays, each its host's own disk.
+fs_types=(-x tmpfs -x devtmpfs -x overlay -x squashfs -x iso9660 -x efivarfs -x nsfs -x ramfs)
+declare -A seen=()
+while read -r source _ _ _ used mount; do
+  [[ -n "${seen[${source}]:-}" ]] && continue
+  seen["${source}"]=1
+  limit="${disk_at[${mount}]:-${disk_pct}}"
+  used="${used%\%}"
+  if (( used > limit )); then
+    bad "${mount} is ${used}% full, past ${limit}%"
+  else
+    ok "${mount} is ${used}% full"
+  fi
+done < <(df -P --local "${fs_types[@]}" 2>/dev/null | tail -n +2)
+unset seen
+declare -A seen=()
+while read -r source _ _ _ used mount; do
+  [[ "${used}" == - || -n "${seen[${source}]:-}" ]] && continue
+  seen["${source}"]=1
+  limit="${disk_at[${mount}]:-${disk_pct}}"
+  used="${used%\%}"
+  (( used > limit )) && bad "${mount} has used ${used}% of its inodes, past ${limit}%: no file can be made once they are gone"
+done < <(df -Pi --local "${fs_types[@]}" 2>/dev/null | tail -n +2)
+
+total="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+avail="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"
+if [[ "${total}" =~ ^[0-9]+$ && "${avail}" =~ ^[0-9]+$ ]] && (( total > 0 )); then
+  pct=$(( avail * 100 / total ))
+  if (( pct < mem_pct )); then
+    bad "$(( avail / 1024 )) MiB of memory available, ${pct}% of $(( total / 1024 )) MiB, under ${mem_pct}%"
+  else
+    ok "$(( avail / 1024 )) MiB of memory available, ${pct}%"
+  fi
+else
+  bad "/proc/meminfo gives no MemAvailable, so the memory available is unknown"
+fi
+
+# Every running container's tasks, threads included, against the PID limit
+# its stack gives it (each validate.sh holds one on every service): one held
+# there by a fork bomb or a thread leak keeps running, and can start nothing.
+if (( stacks )) && command -v podman >/dev/null; then
+  if mapfile -t ids < <(pm ps -q 2>/dev/null) && pm info >/dev/null 2>&1; then
+    declare -A pid_limit=()
+    if (( ${#ids[@]} )); then
+      while IFS=$'\t' read -r cname climit; do
+        pid_limit["${cname#/}"]="${climit}"
+      done < <(pm inspect --format '{{.Name}}{{"\t"}}{{.HostConfig.PidsLimit}}' "${ids[@]}" 2>/dev/null)
+    fi
+    seen_pids=0
+    near=0
+    while IFS=$'\t' read -r cname cpids; do
+      climit="${pid_limit[${cname}]:-}"
+      [[ "${cpids}" =~ ^[0-9]+$ && "${climit}" =~ ^[0-9]+$ ]] && (( climit > 0 )) || continue
+      seen_pids=$(( seen_pids + 1 ))
+      if (( cpids * 100 > climit * pids_pct )); then
+        bad "${cname} runs ${cpids} tasks, past ${pids_pct}% of its PID limit of ${climit}: a fork bomb, a thread leak, or a limit too low for it"
+        near=1
+      fi
+    done < <( (( ${#ids[@]} )) && pm stats --no-stream --format '{{.Name}}\t{{.PIDs}}' 2>/dev/null)
+    (( near )) || ok "${seen_pids} containers' tasks within ${pids_pct}% of their PID limits"
+  else
+    note "Podman did not answer, so no container's tasks were read against its PID limit"
+  fi
+fi
+
+hottest=""
+for zone in /sys/class/thermal/thermal_zone*/temp; do
+  [[ -r "${zone}" ]] || continue
+  t="$(cat "${zone}" 2>/dev/null)"
+  [[ "${t}" =~ ^-?[0-9]+$ ]] || continue
+  if [[ -z "${hottest}" ]] || (( t > hottest )); then
+    hottest="${t}"
+  fi
+done
+if [[ -n "${hottest}" ]]; then
+  if (( hottest / 1000 >= temp_c )); then
+    bad "the hottest sensor reads $(( hottest / 1000 ))°C, at or past ${temp_c}°C"
+  else
+    ok "the hottest sensor reads $(( hottest / 1000 ))°C"
+  fi
+fi
+# A Raspberry Pi's own account of its supply and its heat: the low bits are
+# now, the high ones since boot (the firmware's get_throttled).
+if command -v vcgencmd >/dev/null; then
+  throttled="$(vcgencmd get_throttled 2>/dev/null | sed -n 's/^throttled=//p')"
+  if [[ "${throttled}" =~ ^0x[0-9a-fA-F]+$ ]]; then
+    now=""
+    (( throttled & 0x1 )) && now+="under-voltage, "
+    (( throttled & 0x2 )) && now+="the CPU's frequency capped, "
+    (( throttled & 0x4 )) && now+="throttled, "
+    (( throttled & 0x8 )) && now+="at the soft temperature limit, "
+    if [[ -n "${now}" ]]; then
+      bad "the firmware reports ${now%, } now (get_throttled ${throttled}): the supply or the cooling is failing"
+    elif (( throttled & 0xF0000 )); then
+      note "the firmware reports under-voltage or throttling since boot, not now (get_throttled ${throttled})"
+    fi
+  fi
+fi
+
+if [[ "${mode}" == --check ]]; then
+  if [[ "$(systemctl is-active "${host}-health.timer" 2>/dev/null)" == active &&
+        "$(systemctl is-enabled "${host}-health.timer" 2>/dev/null)" == enabled ]]; then
+    ok "${host}-health.timer checks these every five minutes"
+  else
+    bad "${host}-health.timer is not running, so a disk filling or memory running out is seen only by this test: setup's schedule step installs it"
+  fi
+  exit 0
+fi
+
+state=/run/selfhost-health
+install -d -m 0755 "${state}" 2>/dev/null || true
+if (( ${#breaches[@]} )); then
+  printf '%s\n' "${breaches[@]}" >"${state}/${host}.breaches" 2>/dev/null || true
+  exit 1
+fi
+rm -f "${state}/${host}.breaches"

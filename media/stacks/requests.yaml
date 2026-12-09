@@ -1,0 +1,69 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+services:
+  seerr:
+    <<: *hardening
+    # Overseerr and Jellyseerr merged into Seerr. Jellyseerr's last release was
+    # 2.7.3. Seerr migrates a Jellyseerr configuration directory in place.
+    image: ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
+    container_name: media-seerr
+    profiles: [requests]
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    init: true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      LOG_LEVEL: info
+      PORT: "5055"
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/seerr:/app/config
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:5055:5055
+    networks:
+      direct: {}
+      apps:
+        ipv4_address: 172.30.3.12
+    # media_apps' names, the list stacks/vpn.yaml explains.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5055/api/v1/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  apps:
+    external: true
+    name: media_apps

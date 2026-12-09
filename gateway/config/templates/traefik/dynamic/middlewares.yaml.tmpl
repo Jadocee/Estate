@@ -1,0 +1,302 @@
+http:
+  middlewares:
+    security-headers:
+      headers:
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: strict-origin-when-cross-origin
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+          # Next.js skips its middleware for a request whose
+          # X-Prerender-Revalidate holds the preview key the image was built
+          # with, which every copy of a tag shares. Up to v2.5.0 that skipped
+          # Homepage's Host check on every path (GHSA-qxcr-4rv3-v23r). No
+          # browser sends it, and Homarr and Seerr are Next.js too, so it is
+          # taken off every request here: an empty value deletes the header
+          # (pkg/middlewares/headers/header.go L128-L129 at v3.8.1).
+          X-Prerender-Revalidate: ""
+          # Traefik replaces the client's X-Forwarded-For and X-Real-Ip with
+          # its own, since no entry point trusts another's, but passes
+          # CF-Connecting-IP, which no Cloudflare sets here. openNutrition
+          # reads it before either (clientIp, server/http.ts at 0.3.1), so a
+          # caller could name a new address each time and pass its limits on
+          # sign-in and pairing codes. Taken off every request.
+          CF-Connecting-IP: ""
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+    # security-headers with X-Frame-Options: SAMEORIGIN for DENY, for IT-Tools
+    # and Jellyfin alone, each of which frames a page of its own: IT-Tools'
+    # visual subnet calculator, and the SSO plugin's page after Authentik,
+    # which frames Jellyfin's web client to finish the sign-in. Neither sends
+    # frame-ancestors, so DENY blocks both. Another origin still cannot frame
+    # them. Every other field is security-headers', which validate.sh holds
+    # (decided on 2026-11-30 and 2026-12-05).
+    security-headers-sameorigin:
+      headers:
+        customFrameOptionsValue: SAMEORIGIN
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: strict-origin-when-cross-origin
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+          X-Prerender-Revalidate: ""
+          CF-Connecting-IP: ""
+        customResponseHeaders:
+          Server: ""
+          X-Powered-By: ""
+
+    lan-only:
+      ipAllowList:
+        sourceRange:
+          - "${LAN_SUBNET}"
+          - "${WG_SUBNET}"
+
+    # The LAN alone, for chain-recovery: tools that must work while Authentik
+    # is down, so they sit behind no second factor, and therefore answer
+    # nothing a WireGuard key alone can reach.
+    home-only:
+      ipAllowList:
+        sourceRange:
+          - "${LAN_SUBNET}"
+
+    # Narrower than lan-only, and used only by chain-admin. Everything on the
+    # LAN is trusted by position in five other places, and that set includes
+    # every consumer appliance in the house. The administrative surfaces do not
+    # have to accept it. Nor every peer: ADMIN_PEERS is WG_ADMIN_SUBNET, the
+    # administrators' own devices, whose addresses wg-easy hands out last, or
+    # with none ADMIN_SUBNET again, so no peer is admitted. Either way
+    # Authentik's second factor and gateway-admins still stand behind it.
+    admin-only:
+      ipAllowList:
+        sourceRange:
+          - "${ADMIN_SUBNET}"
+          - "${ADMIN_PEERS}"
+
+    rate-limit:
+      rateLimit:
+        average: 100
+        period: 1s
+        burst: 50
+
+    compress:
+      compress: {}
+
+    authentik:
+      forwardAuth:
+        address: http://authentik-server:9000/outpost.goauthentik.io/auth/traefik
+        trustForwardHeader: true
+        # Authentik's largest answer here is its ~4 KiB error page. A redirect
+        # or a 200 has no body at all. Traefik allocates the whole cap on every
+        # forward-auth request, so it is sized to that, not generously. Unset,
+        # the read is uncapped and Traefik warns once per router on every
+        # reload. Over the cap it answers 401: closed, not open.
+        maxResponseBodySize: 65536
+        # The outpost is sent the session cookie and, with trustForwardHeader,
+        # Traefik's X-Forwarded-* set, never Authorization. Sent one, the
+        # 2026.11.0 outpost signs in an app password with no second factor,
+        # whatever intercept_header_auth says (src/outpost/proxy/auth.rs:
+        # 226-269). Empty, the list sends every header. The application still
+        # receives Authorization: Traefik forwards the request, not this list.
+        authRequestHeaders:
+          - Cookie
+          - User-Agent
+        authResponseHeaders:
+          - X-authentik-username
+          - X-authentik-groups
+          - X-authentik-entitlements
+          - X-authentik-email
+          - X-authentik-name
+          - X-authentik-uid
+          - X-authentik-jwt
+          - X-authentik-meta-jwks
+          - X-authentik-meta-outpost
+          - X-authentik-meta-provider
+          - X-authentik-meta-app
+          - X-authentik-meta-version
+
+    # Nothing here is published to the internet: the router forwards the
+    # WireGuard port alone, and every chain admits the LAN and wg0 at most.
+    # crowdsec stays first on the two chains that carry it as a tripwire. It
+    # inspects only callers outside the trusted ranges, its clientTrustedIPs
+    # being lan-only's: DMZ hosts, which gateway.nft lets reach 80 and 443, and
+    # the Pi's own containers, whose connections arrive from a bridge address.
+    # lan-only refuses all of them next. A forward put back on the router
+    # brings no one this far: gateway.nft drops it first.
+    chain-authenticated:
+      chain:
+        middlewares:
+          - crowdsec
+          - security-headers
+          - lan-only
+          - rate-limit
+          - compress
+          - authentik
+
+    # Authentik's own routes. Every household device signs in here, so it
+    # admits the whole of lan-only rather than admin-only, and it cannot sit
+    # behind the authentication it provides. Nothing else may use it. No rate
+    # limit: the sign-in page's first load is some 90 requests within half a
+    # second, which rate-limit answers 429 in part, and the page never draws.
+    chain-identity:
+      chain:
+        middlewares:
+          - crowdsec
+          - security-headers
+          - authentik-csp
+          - lan-only
+          - compress
+
+    # The admin interface's page alone: chain-identity's composition, middleware
+    # for middleware, with authentik-csp-admin in authentik-csp's place. Its one
+    # router is authentik-admin (authentik.yaml).
+    chain-identity-admin:
+      chain:
+        middlewares:
+          - crowdsec
+          - security-headers
+          - authentik-csp-admin
+          - lan-only
+          - compress
+
+    # What Authentik's pages may load, which Authentik leaves to the proxy: its
+    # security hardening guide's minimum, narrowed. Frames from nowhere, as
+    # security-headers' DENY already says, and connections to the page's own
+    # host alone, its WebSocket named, since a browser older than CSP Level 3
+    # does not take 'self' to cover it. Images from Authentik and data: alone,
+    # where the guide allows any HTTPS host, since an image's address carries
+    # whatever an injected page puts in it. Avatars are drawn from initials, as
+    # data: (authentik-blueprints.sh), and an icon must be uploaded, not
+    # linked. One script from elsewhere, Apple's, which the sign-in loads
+    # before it sends someone to Apple
+    # (web/src/flow/sources/apple/AppleLoginInit.ts at 2026.11.0), named down to
+    # its path. Inline script and style stay, which Authentik's pages need, so
+    # this bounds what an injected page could load and send, not whether it
+    # runs. Traefik sets the header over any the backend sent (unrolled/secure
+    # v1.0.9 secure.go ModifyResponseHeaders), so the uploads Authentik serves
+    # under its own, stricter policy take a router without it (authentik.yaml).
+    authentik-csp:
+      headers:
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
+    # The admin interface's policy: authentik-csp's without Apple's script,
+    # which only the sign-in loads. Its help panels, the Applications page's
+    # guide beside the list, a user's or a group's notes, a blueprint's
+    # description and a provider's instructions, are rendered by a Markdown
+    # parser that runs no text as script (web/src/elements/ak-mdx/markdown.ts
+    # at 2026.11.0), so no script is built from a string here either.
+    authentik-csp-admin:
+      headers:
+        contentSecurityPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://auth.${DOMAIN}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+
+    # The household's apps that sign their users in themselves, so every LAN
+    # device and peer reaches them.
+    chain-internal:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - compress
+
+    # chain-internal with the frame its sign-in needs, for Jellyfin alone:
+    # every television and phone on the LAN and VPN reaches it.
+    chain-internal-sameorigin:
+      chain:
+        middlewares:
+          - security-headers-sameorigin
+          - lan-only
+          - compress
+
+    # The recovery tools, Traefik's dashboard, AdGuard and wg-easy: no
+    # Authentik, so they work while it is down, and home-only, so from home
+    # alone. Traefik's dashboard has no login of its own.
+    chain-recovery:
+      chain:
+        middlewares:
+          - security-headers
+          - home-only
+          - compress
+
+    chain-admin:
+      chain:
+        middlewares:
+          - security-headers
+          - admin-only
+          - compress
+          - authentik
+
+    # Uptime Kuma's: chain-admin's composition, middleware for middleware,
+    # and a policy that takes fonts from Kuma alone. Its page adds a font of
+    # country flags from cdn.jsdelivr.net wherever the system draws none,
+    # Windows above all (country-flag-emoji-polyfill 0.1.10's default
+    # address, called with none in dist/assets/index-BaiO5Z1x.js at 2.5.13),
+    # and no browser here reaches jsDelivr. There a flag shows as its two
+    # letters.
+    chain-status:
+      chain:
+        middlewares:
+          - security-headers
+          - admin-only
+          - compress
+          - authentik
+          - fonts-self
+
+    fonts-self:
+      headers:
+        contentSecurityPolicy: "font-src 'self' data:"
+
+    # Household apps used in a browser: Homarr, which also signs people in
+    # through Authentik itself, and the apps VM's utilities, most of which
+    # have no sign-in of their own, so forward auth is all that is before them.
+    # chain-admin's composition with chain-internal's range, so every LAN
+    # device and WireGuard peer reaches them, and only through forward auth.
+    # No rate limit, which a single-page app's first load exceeds, and no
+    # CrowdSec, as chain-admin and chain-internal carry none: lan-only refuses
+    # every caller it would judge.
+    chain-household:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - compress
+          - authentik
+
+    # The personal VM's apps: the couple's finances, bookmarks and contacts.
+    # The same composition as chain-household, for the same reasons: their
+    # own devices and peers reach them, through forward auth, with no rate
+    # limit. What narrows it is not here but in access.yaml, where every
+    # application on this chain is bound to the personal group alone. A chain
+    # of its own is what lets make validate hold each of its routes to that
+    # binding: on chain-household, one that had lost it would look like
+    # Homarr's, unbound by design.
+    chain-personal:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - compress
+          - authentik
+
+    # chain-household with the frame its own page needs, for IT-Tools alone.
+    chain-household-sameorigin:
+      chain:
+        middlewares:
+          - security-headers-sameorigin
+          - lan-only
+          - compress
+          - authentik
+
+  serversTransports:
+    insecure:
+      insecureSkipVerify: true
+      maxIdleConnsPerHost: 42
+      forwardingTimeouts:
+        dialTimeout: 10s

@@ -1,0 +1,100 @@
+# requires: DNS_VIP STANDBY_LAN_IP
+#
+# Rendered by scripts/failover-setup.sh into /etc/keepalived/, and only while
+# failover is configured. Options checked against keepalived v2.3.3, the Debian
+# trixie package, and run under v2.2.7, bookworm's. docs/07-standby.md has the
+# reasoning. The standby's template must agree on vrrp_version, VRID,
+# advert_int, the scripts and the VIP, which make validate compares.
+
+global_defs {
+    vrrp_version 2
+    # A script that is missing, or that keepalived_script cannot run, is
+    # dropped silently and the instance runs on without it. failover-setup.sh
+    # installs root-owned copies and treats any complaint in the journal as a
+    # failed install.
+    enable_script_security
+    script_user keepalived_script
+    # Adverts must keep their one-second cadence while AdGuard rebuilds filters.
+    max_auto_priority
+}
+
+# Weights, never FAULT: a lone node always keeps DNS_VIP, so a probe that
+# misfires cannot take the LAN's DNS away when there is nowhere to move it.
+# With both nodes up, a healthy Pi (150) beats any standby (at most 100). A Pi
+# whose Unbound or clock is failing (90) loses to a healthy standby. A shared
+# clock or Unbound fault keeps the Pi ahead (90 against 40).
+vrrp_script adguard {
+    script "/etc/keepalived/dns-health.sh adguard ${PI_LAN_IP} vrrp-probe.${DOMAIN} ${PI_LAN_IP}"
+    interval 2
+    timeout 3
+    fall 3
+    rise 5
+    weight -120
+    init_fail
+}
+
+vrrp_script unbound {
+    script "/etc/keepalived/dns-health.sh unbound 172.28.1.53"
+    interval 5
+    timeout 3
+    fall 3
+    rise 3
+    weight -60
+    init_fail
+}
+
+vrrp_script clock {
+    script "/etc/keepalived/dns-health.sh clock"
+    interval 10
+    timeout 3
+    fall 3
+    rise 3
+    weight -60
+    init_fail
+}
+
+# make handover writes 1, make reclaim writes 0. At 50 the Pi yields to a
+# healthy standby and keeps DNS_VIP if there is none. Reset at every start, so
+# a reboot in the middle of maintenance reclaims on its own.
+track_file handover {
+    file "/etc/keepalived/handover"
+    weight -100
+    init_file 0 overwrite
+}
+
+vrrp_instance DNS {
+    state BACKUP
+    interface ${LAN_IF}
+    virtual_router_id 53
+    priority 150
+    advert_int 1
+    # Hysteresis only: AdGuard answers no query until its filters have loaded,
+    # so a passing probe already means a complete resolver.
+    preempt_delay 30
+
+    # Unicast, and only from the standby at TTL 255 (min_ttl also turns on the
+    # source check), matching gateway.nft's input rule. No authentication: v2's
+    # PASS is eight cleartext bytes and adds nothing to the address and TTL.
+    unicast_src_ip ${PI_LAN_IP}
+    unicast_peer {
+        ${STANDBY_LAN_IP} min_ttl 255 max_ttl 255
+    }
+
+    # Inside the LAN prefix, so the kernel adds it as a secondary and it never
+    # becomes the source address of this Pi's own traffic.
+    virtual_ipaddress {
+        ${DNS_VIP}/24 dev ${LAN_IF}
+    }
+
+    higher_prio_send_advert
+    garp_master_refresh 60
+
+    track_script {
+        adguard
+        unbound
+        clock
+    }
+    track_file {
+        handover
+    }
+}

@@ -1,0 +1,29 @@
+# requires: GEO_ALLOW
+#
+# The WireGuard geoblock, appended to gateway.nft by dmz-setup.sh into the
+# chain it declares empty and jumps to. Rendered only while GEO_ALLOW names
+# countries. docs/03-security.md.
+
+table inet gateway {
+  # GEO_ALLOW's countries, as scripts/geo-allow.sh loads them in one
+  # transaction. Declared as every address: each load of this file. Make dmz,
+  # a boot, an nftables restart or reload. Admits every country until
+  # gateway-geo-restore.service, or dmz-setup.sh, puts the list back, so a list
+  # that cannot be fetched leaves WireGuard as it was, never shut. WireGuard
+  # answers nothing that is not a peer's handshake either way. This narrows
+  # where a stolen peer key, or a flaw in that answer, can be used from.
+  set geo_allow {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/0 }
+  }
+
+  # The private ranges are the LAN's own handshakes, through the router's NAT
+  # loopback to WG_HOST or straight to this Pi, which no country holds. IPv6
+  # is off end to end (AGENTS.md §5), and the list places none of it, so a
+  # handshake over IPv6 is no country's either.
+  chain geo_input {
+    udp dport ${WG_PORT} ip saddr != @geo_allow ip saddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } counter drop comment "WireGuard from outside GEO_ALLOW's countries"
+    udp dport ${WG_PORT} meta nfproto ipv6 counter drop comment "WireGuard over IPv6, which geo_allow cannot place"
+  }
+}

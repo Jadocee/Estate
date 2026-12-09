@@ -1,0 +1,80 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+services:
+  jellyfin:
+    <<: *hardening
+    image: ghcr.io/linuxserver/jellyfin:version-12.4ubu2604@sha256:9f26191bf81291cc4b5daf8459813b28bbeec8f3ded052d0c17cba892b261f6d
+    container_name: media-jellyfin
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+      - KILL
+    environment:
+      PUID: ${PUID:?PUID must be set in .env}
+      PGID: ${PGID:?PGID must be set in .env}
+      UMASK: ${UMASK:?UMASK must be set in .env}
+      TZ: ${TZ:?TZ must be set in .env}
+      JELLYFIN_PublishedServerUrl: https://media.${DOMAIN:?DOMAIN must be set in .env}
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/jellyfin:/config
+      # Read-only: the most exposed service in the stack cannot delete or
+      # rewrite the library it serves. Artwork and NFOs stay under /config.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/media:/data/media:ro
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096:8096
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's one exception to
+      # "direct egress is internet only" (single sign-on exchanging its code
+      # with Authentik on the Pi's 443) can never fall to another container.
+      direct:
+        ipv4_address: 172.30.1.96
+      apps:
+        ipv4_address: 172.30.3.11
+    # media_apps' names, the list stacks/vpn.yaml explains.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8096/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+networks:
+  direct:
+    external: true
+    name: media_direct
+  apps:
+    external: true
+    name: media_apps

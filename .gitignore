@@ -1,7 +1,4 @@
 .env
-vms/*/.env
 *.bak
 *.tmp
-acme.json
-config/rendered/**
-!config/rendered/**/.gitkeep
+__pycache__/

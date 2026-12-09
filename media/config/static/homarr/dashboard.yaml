@@ -1,0 +1,178 @@
+# Homarr as this deployment declares it. scripts/homarr.sh converges Homarr on
+# this file on every install and reload, and its --check, which make smoke
+# runs, names every difference in what it reads back (AGENTS.md section 5).
+# Nothing is set in Homarr's UI: only homarr-converge, the script's own
+# account, may change anything there.
+#
+# A string may use ${DOMAIN} and nothing else from .env. A secret names its
+# .env variable. An entry with a profile exists while COMPOSE_PROFILES
+# enables it.
+
+# Every other server setting is held to Homarr's default.
+settings:
+  analytics: {enableGeneral: false}
+  board: {homeBoardId: null, mobileHomeBoardId: null, enableStatusByDefault: false, forceDisableStatus: false}
+  user: {enableGravatar: false}
+  culture: {defaultLocale: en-gb}
+  appearance: {defaultColorScheme: auto}
+  search: {defaultSearchEngineId: null}
+  # The sign-in pages' backdrop draws every integration's icon, and the image
+  # built here serves the boards' alone (images/homarr), so most would draw
+  # nothing. From v2.10.0 it can be hidden
+  # (packages/onboarding/src/onboarding-auth-shell.tsx), as here.
+  branding: {showSignInMarquee: false}
+
+# Homarr's custom CSS, the file named here beside this one: from v2.13.0 a
+# custom theme's, Homarr's own with this CSS, which homarr.sh makes the
+# branding setting's theme. Homarr puts it in a <style> in the head of every
+# page, the sign-in page included (apps/nextjs/src/app/[locale]/layout.tsx),
+# and keeps to 16,384 characters. To change the look, change that file, then
+# make dashboard.
+css: custom.css
+
+# The household's banner across the top of every board: the image named here,
+# beside this file. homarr.sh uploads it to Homarr as a media named for its
+# content (header-, the start of its SHA-256), removes the one it replaces,
+# and ends the custom CSS with a rule naming its address, which Homarr gives
+# only at upload. custom.css's banner rule draws it. Homarr takes PNG, JPEG,
+# WebP, GIF or SVG up to 32 MiB, each but SVG checked by its first bytes
+# (packages/validation/src/media.ts at v2.16.0).
+# To change it, replace the file or name another, then make dashboard.
+header: purplecoral-header.jpg
+
+# Every icon below is one Homarr serves itself, at /icons/ on its own origin,
+# from the image this VM builds for it (images/homarr/Dockerfile names each).
+# validate.sh fails one it lacks, and homarr.sh any address elsewhere.
+
+# One search engine, the library's. Homarr seeds Google's, YouTube's and its
+# documentation's again at every start that finds none (packages/db/
+# migrations/seed.ts at v2.16.0), so none would not last past a restart. This
+# one sends a search to Jellyfin and nowhere else.
+search_engines:
+  jellyfin: {name: Jellyfin, short: jf, url: "https://media.${DOMAIN}/web/#/search?query=%s", icon: "/icons/dashboard-icons/svg/jellyfin.svg"}
+
+# Authentik's group names: at every sign-in Homarr puts a user in each group
+# the groups claim names, and takes them out of the rest. What each may see
+# is a board's, below. interact: true is the one permission a group may hold,
+# Homarr's integration-interact-all: acting through every integration, as
+# pausing torrents or testing indexers. It is not granted integration by
+# integration: up to v2.6.0 Homarr let anyone who named an integration act
+# through a grant any group held on it (packages/api/src/middlewares/
+# integration.ts), and the one permission is all the split needs. Only
+# gateway-admins may hold it, and only a board they alone view may show
+# qBittorrent, SABnzbd, Prowlarr, Jellyfin or Seerr: homarr.sh refuses any of
+# them otherwise. First in this list wins the home board for someone in both.
+groups:
+  gateway-admins: {home: admin, interact: true}
+  jellyfin-users: {home: media}
+
+# Links, opened in the browser. ping is asked from Homarr, on media_apps, at
+# the path the service's own healthcheck asks. None, no status dot.
+apps:
+  jellyfin:    {name: Jellyfin, href: "https://media.${DOMAIN}", ping: "http://jellyfin:8096/health", icon: "/icons/dashboard-icons/svg/jellyfin.svg"}
+  seerr:       {profile: requests, name: Seerr, href: "https://requests.${DOMAIN}", ping: "http://seerr:5055/api/v1/status", icon: "/icons/dashboard-icons/svg/seerr.svg"}
+  qbittorrent: {name: qBittorrent, href: "https://qbit.${DOMAIN}", ping: "http://qbittorrent:8080/", icon: "/icons/dashboard-icons/svg/qbittorrent.svg"}
+  sabnzbd:     {profile: usenet, name: SABnzbd, href: "https://sabnzbd.${DOMAIN}", ping: "http://sabnzbd:8085/api?mode=version", icon: "/icons/dashboard-icons/svg/sabnzbd.svg"}
+  slskd:       {profile: soulseek, name: slskd, href: "https://slskd.${DOMAIN}", ping: "http://slskd:5030/health", icon: "/icons/dashboard-icons/svg/slskd.svg"}
+  prowlarr:    {name: Prowlarr, href: "https://prowlarr.${DOMAIN}", ping: "http://prowlarr:9696/ping", icon: "/icons/dashboard-icons/svg/prowlarr.svg"}
+  sonarr:      {name: Sonarr, href: "https://sonarr.${DOMAIN}", ping: "http://sonarr:8989/ping", icon: "/icons/dashboard-icons/svg/sonarr.svg"}
+  radarr:      {name: Radarr, href: "https://radarr.${DOMAIN}", ping: "http://radarr:7878/ping", icon: "/icons/dashboard-icons/svg/radarr.svg"}
+  lidarr:      {profile: music, name: Lidarr, href: "https://lidarr.${DOMAIN}", ping: "http://lidarr:8686/ping", icon: "/icons/dashboard-icons/svg/lidarr.svg"}
+  bazarr:      {profile: subtitles, name: Bazarr, href: "https://bazarr.${DOMAIN}", ping: "http://bazarr:6767/", icon: "/icons/dashboard-icons/svg/bazarr.svg"}
+  bookshelf:   {profile: books, name: Bookshelf, href: "https://bookshelf.${DOMAIN}", ping: "http://bookshelf:8787/ping", icon: "/icons/dashboard-icons/png/readarr.png"}
+  autobrr:     {profile: autobrr, name: autobrr, href: "https://autobrr.${DOMAIN}", ping: "http://autobrr:7474/api/healthz/liveness", icon: "/icons/dashboard-icons/svg/autobrr.svg"}
+  profilarr:   {profile: profilarr, name: Profilarr, href: "https://profilarr.${DOMAIN}", icon: "/icons/dashboard-icons/svg/profilarr.svg"}
+  tdarr:       {profile: tdarr, name: Tdarr, href: "https://tdarr.${DOMAIN}", icon: "/icons/dashboard-icons/png/tdarr.png"}
+  dispatcharr: {profile: iptv, name: Dispatcharr, href: "https://iptv.${DOMAIN}", icon: "/icons/dashboard-icons/svg/dispatcharr.svg"}
+  jellystat:   {profile: stats, name: Jellystat, href: "https://stats.${DOMAIN}", icon: "/icons/dashboard-icons/svg/jellystat.svg"}
+
+# Each by its name on media_apps, the download side by its gluetun alias,
+# with its key from .env. Each links to its app, so a widget's links open the
+# public route. gateway-admins act through them by their group's interact,
+# above. Bookshelf answers as Readarr, whose API it kept. A key made in its
+# own app (Jellyfin's, Seerr's, Jellystat's, autobrr's or Bazarr's) may be
+# empty: the integration then waits for it, with any widget it leaves with
+# none, and make validate says so. Homarr v2.16.0 has no integration for
+# Profilarr or Dispatcharr, and none here reads Tdarr, on the direct network
+# alone, or gluetun, whose control server answers on its own loopback
+# (AGENTS.md section 5). Nor slskd: Homarr tests its key on slskd's
+# /api/v0/server, which slskd 0.26.2 answers for an administrator's key
+# alone, and a dashboard holds no administrator's key.
+integrations:
+  sonarr:      {name: Sonarr, kind: sonarr, url: "http://sonarr:8989", secret: SONARR_API_KEY, app: sonarr}
+  radarr:      {name: Radarr, kind: radarr, url: "http://radarr:7878", secret: RADARR_API_KEY, app: radarr}
+  lidarr:      {profile: music, name: Lidarr, kind: lidarr, url: "http://lidarr:8686", secret: LIDARR_API_KEY, app: lidarr}
+  bookshelf:   {profile: books, name: Bookshelf, kind: readarr, url: "http://bookshelf:8787", secret: BOOKSHELF_API_KEY, app: bookshelf}
+  prowlarr:    {name: Prowlarr, kind: prowlarr, url: "http://prowlarr:9696", secret: PROWLARR_API_KEY, app: prowlarr}
+  qbittorrent: {name: qBittorrent, kind: qBittorrent, url: "http://qbittorrent:8080", secret: QBITTORRENT_API_KEY, app: qbittorrent}
+  sabnzbd:     {profile: usenet, name: SABnzbd, kind: sabNzbd, url: "http://sabnzbd:8085", secret: SABNZBD_API_KEY, app: sabnzbd}
+  bazarr:      {profile: subtitles, name: Bazarr, kind: bazarr, url: "http://bazarr:6767", secret: BAZARR_API_KEY, app: bazarr}
+  autobrr:     {profile: autobrr, name: autobrr, kind: autobrr, url: "http://autobrr:7474", secret: AUTOBRR_API_KEY, app: autobrr}
+  jellyfin:    {name: Jellyfin, kind: jellyfin, url: "http://jellyfin:8096", secret: JELLYFIN_API_KEY, app: jellyfin}
+  seerr:       {profile: requests, name: Seerr, kind: seerr, url: "http://seerr:5055", secret: SEERR_API_KEY, app: seerr}
+  jellystat:   {profile: stats, name: Jellystat, kind: jellystat, url: "http://jellystat:3000", secret: JELLYSTAT_API_KEY, app: jellystat}
+
+# What it costs to keep all this running, in Australian dollars, as the media
+# board's notebook shows it to everyone who views that board: each line per
+# month and per year, each part's subtotal and the total. homarr.sh works the
+# table out from these figures at every converge, and make smoke fails while
+# Homarr's copy differs. A figure not yet known is null: its line shows a dash
+# and counts in no total, and make validate lists it. Move as_at to the day
+# the figures were last checked.
+costs:
+  as_at: 2026-10-05
+  # The bill's tariff, in cents per kWh, and each device's average draw in
+  # watts, as a plug-in meter reads it over a day. Each counts as running all
+  # year.
+  cents_per_kwh: null
+  electricity:
+    - {name: Proxmox host and its drives, watts: null}
+    - {name: Raspberry Pi 4 gateway, watts: null}
+    - {name: Raspberry Pi Zero 2 W standby, watts: null}
+  # Each bill as it is charged, per month or per year.
+  subscriptions:
+    - {name: Commercial VPN, amount: null, per: month}
+    - {name: Domain name, amount: null, per: year}
+    - {name: Off-site backup storage, amount: null, per: month}
+  # What each cost to buy, spread over the years it is expected to last.
+  hardware:
+    - {name: Proxmox host, price: null, years: 5}
+    - {name: Media drives, price: null, years: 5}
+    - {name: Raspberry Pi 4 gateway, price: null, years: 5}
+
+# Positions are [x, y, width, height] on the base layout (12 columns, from
+# 768 px) and the mobile one (3 columns). Tiles are the apps listed, laid out
+# left to right from "tiles", skipping any whose profile is off. A widget on
+# a profile's integrations alone carries that profile.
+boards:
+  media:
+    view: [jellyfin-users, gateway-admins]
+    tiles: {base: {from: [0, 0], size: [2, 2], per_row: 6}, mobile: {from: [0, 0], size: [1, 1], per_row: 3}}
+    apps: [jellyfin, seerr]
+    widgets:
+      # What is coming, read through the *arrs. Being on a board a group can
+      # view lets that group query these integrations, read-only, through
+      # every widget Homarr has for them, not only this one.
+      media-calendar: {kind: calendar, integrations: [sonarr, radarr, lidarr, bookshelf], base: [0, 2, 8, 4], mobile: [0, 1, 3, 4]}
+      # Plays in the last 30 days by kind, as Jellystat counts them: four
+      # numbers, which are all Homarr can ask Jellystat for.
+      media-plays: {kind: stats, profile: stats, integrations: [jellystat], base: [8, 2, 4, 2], mobile: [0, 5, 3, 2]}
+      # costs, above, as a table. A notebook shows nothing else here.
+      media-costs: {kind: notebook, content: costs, base: [0, 6, 8, 6], mobile: [0, 7, 3, 8]}
+  admin:
+    view: [gateway-admins]
+    widgets:
+      admin-downloads: {kind: downloads, integrations: [qbittorrent, sabnzbd], base: [0, 0, 8, 4], mobile: [0, 0, 3, 4]}
+      admin-indexers:  {kind: indexerManager, integrations: [prowlarr], base: [8, 0, 4, 4], mobile: [0, 4, 3, 3]}
+      admin-calendar:  {kind: calendar, integrations: [sonarr, radarr, lidarr, bookshelf], base: [0, 4, 6, 4], mobile: [0, 7, 3, 4]}
+      admin-missing:   {kind: mediaMissing, integrations: [sonarr, radarr], base: [6, 4, 6, 4], mobile: [0, 11, 3, 3]}
+      # Who is watching what, and what was added last.
+      admin-streams:   {kind: mediaServer, integrations: [jellyfin], base: [0, 8, 6, 4], mobile: [0, 14, 3, 4]}
+      admin-recent:    {kind: mediaReleases, integrations: [jellyfin], base: [0, 12, 6, 4], mobile: [0, 18, 3, 4]}
+      # Everyone's requests, which gateway-admins may approve or decline.
+      admin-requests:  {kind: mediaRequests-requestList, profile: requests, integrations: [seerr], base: [6, 8, 6, 4], mobile: [0, 22, 3, 4]}
+      admin-request-stats: {kind: mediaRequests-requestStats, profile: requests, integrations: [seerr], base: [6, 12, 3, 4], mobile: [0, 26, 3, 4]}
+      admin-subtitles: {kind: bazarr, profile: subtitles, integrations: [bazarr], base: [9, 12, 3, 2], mobile: [0, 30, 3, 2]}
+      admin-autobrr:   {kind: stats, profile: autobrr, integrations: [autobrr], base: [9, 14, 3, 2], mobile: [0, 32, 3, 2]}
+    tiles: {base: {from: [0, 16], size: [2, 2], per_row: 6}, mobile: {from: [0, 34], size: [1, 1], per_row: 3}}
+    apps: [qbittorrent, sabnzbd, slskd, prowlarr, sonarr, radarr, lidarr, bazarr, bookshelf, autobrr, profilarr, tdarr, dispatcharr, jellystat]

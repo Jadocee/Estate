@@ -1,0 +1,24 @@
+# The names the robot vacuum may resolve while IOT_VACUUM_HOST gives its
+# address in .env: each name here and every name under it, whatever it is a
+# CNAME for. AdGuard refuses that one address every other name, and the
+# household's phones, which run the Roborock app, are not touched
+# (docs/09-iot.md §8.3).
+#
+# One name a line, lower case, with no wildcard: each covers the names under
+# it, so a name under another adds nothing. make vacuum-report lists what the
+# robot asked AdGuard for and whether this file allows it. A name it needs
+# goes here, then make reload, which rewrites the rules.
+
+# Roborock's cloud, whose names are its own: the region's API, euiot and
+# usiot, which hands the robot the rest, and its MQTT brokers on 8883,
+# mqtt-eu-3 and the like, CNAMEs for AWS load balancers.
+roborock.com
+
+# Time. The robot's clock must be right before any certificate verifies, its
+# cloud's included.
+pool.ntp.org
+time.google.com
+time.cloudflare.com
+time.windows.com
+time.apple.com
+time.nist.gov

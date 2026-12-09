@@ -1,0 +1,15 @@
+# The only engine whitelist: stacks/security.yaml removes the image's
+# crowdsecurity/whitelists, which spared every private address. The DMZ is left
+# out on purpose. It is the segment trusted least, and gateway.nft lets it reach
+# Traefik, so a DMZ host that probes the routes earns a decision, and the host
+# bouncer then drops everything it sends through this Pi, its replies to its
+# own routes included. Loopback stays whitelisted, as the image's list had it.
+name: gateway/trusted-networks
+description: "Never ban internal sources"
+whitelist:
+  reason: "internal network"
+  cidr:
+    - ${LAN_SUBNET}
+    - ${WG_SUBNET}
+    - ${DOCKER_SUBNET}
+    - 127.0.0.0/8

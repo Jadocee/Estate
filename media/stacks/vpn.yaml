@@ -1,0 +1,499 @@
+# Everything that talks to indexers, trackers, subtitle sites or IPTV
+# providers shares gluetun's network namespace. None of these containers has an
+# interface of its own, so none can be configured onto a path that bypasses
+# the tunnel: there is no second path. AGENTS.md section 5 has the reasoning.
+# MEDIA_TUNNELLED in scripts/lib.sh names them, and validate.sh holds this
+# file to it.
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+# The linuxserver init chowns /config and drops to PUID, and needs nothing
+# beyond this to do it. NET_RAW is the notable absence: nothing in the
+# namespace may craft packets on a bridge it shares with other containers.
+x-lsio-caps: &lsio-caps
+  cap_drop:
+    - ALL
+  cap_add:
+    - CHOWN
+    - DAC_OVERRIDE
+    - FOWNER
+    - SETGID
+    - SETUID
+    - KILL
+
+x-lsio-env: &lsio-env
+  PUID: ${PUID:?PUID must be set in .env}
+  PGID: ${PGID:?PGID must be set in .env}
+  UMASK: ${UMASK:?UMASK must be set in .env}
+  TZ: ${TZ:?TZ must be set in .env}
+
+# A member's unit Requires= gluetun's, and restart: true makes it PartOf= it
+# too (../tools/quadlet.py), so systemd restarts every member whenever it
+# restarts gluetun, gluetun's own Restart= included. A member left holding
+# an old namespace has no interfaces at all: it fails closed, and
+# scripts/heal.sh restarts it when something outside systemd restarted
+# gluetun.
+x-namespace: &namespace
+  network_mode: service:gluetun
+  depends_on:
+    gluetun:
+      condition: service_healthy
+      restart: true
+
+services:
+  gluetun:
+    <<: *hardening
+    image: ghcr.io/qdm12/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+    container_name: media-gluetun
+    # The image's own check, its config's at v3.41.3, written out so that
+    # the members' units wait for the tunnel as Compose waited for it.
+    healthcheck:
+      test: ["CMD-SHELL", "/gluetun-entrypoint healthcheck"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      VPN_SERVICE_PROVIDER: ${VPN_SERVICE_PROVIDER:?VPN_SERVICE_PROVIDER must be set in .env}
+      VPN_TYPE: wireguard
+      # .env's WIREGUARD_PRIVATE_KEY, from the file host-prep.sh writes, never
+      # this environment, which container inspect hands to whoever reads
+      # the API, the gateway's Dozzle through the agent among them. gluetun
+      # reads secret files before its environment (sources/secrets/reader.go
+      # at v3.41.3).
+      WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key
+      # .env's WIREGUARD_PRESHARED_KEY, which a provider such as AirVPN gives
+      # each device, mixed into every handshake: a recording of the tunnel
+      # stays unreadable once Curve25519 falls. The same way, and empty when
+      # .env has none, which gluetun reads as no key (run at v3.41.3).
+      WIREGUARD_PRESHARED_KEY_SECRETFILE: /run/secrets/wireguard_preshared_key
+      WIREGUARD_ADDRESSES: ${WIREGUARD_ADDRESSES:?WIREGUARD_ADDRESSES must be set in .env}
+      WIREGUARD_PUBLIC_KEY: ${WIREGUARD_PUBLIC_KEY:-}
+      WIREGUARD_ENDPOINT_IP: ${WIREGUARD_ENDPOINT_IP:-}
+      WIREGUARD_ENDPOINT_PORT: ${WIREGUARD_ENDPOINT_PORT:-}
+      WIREGUARD_MTU: ${WIREGUARD_MTU:-}
+      SERVER_COUNTRIES: ${SERVER_COUNTRIES:-}
+      SERVER_CITIES: ${SERVER_CITIES:-}
+      # Spelled out, not left to defaults: DOT is only a retro alias for
+      # DNS_SERVER at v3.41, and the upstream type is its own switch.
+      DNS_SERVER: "on"
+      DNS_UPSTREAM_RESOLVER_TYPE: dot
+      BLOCK_MALICIOUS: "on"
+      FIREWALL_OUTBOUND_SUBNETS: ${FIREWALL_OUTBOUND_SUBNETS:-}
+      FIREWALL_VPN_INPUT_PORTS: ${FIREWALL_VPN_INPUT_PORTS:-}
+      VPN_PORT_FORWARDING: ${VPN_PORT_FORWARDING:-off}
+      VPN_PORT_FORWARDING_UP_COMMAND: /bin/sh /gluetun-hooks/qbittorrent-port.sh {{PORT}}
+      QBITTORRENT_API_KEY: ${QBITTORRENT_API_KEY:?QBITTORRENT_API_KEY must be set in .env}
+      # With no role file the control server answers anything on its networks
+      # without authentication, PUT /v1/vpn/status included. Loopback plus a
+      # role file that grants only the version route leaves it nothing to give.
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8000
+      HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH: /gluetun-auth/config.toml
+      UPDATER_PERIOD: 24h
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/gluetun:/gluetun
+      - ../config/static/gluetun/auth.toml:/gluetun-auth/config.toml:ro
+      - ../config/static/gluetun/qbittorrent-port.sh:/gluetun-hooks/qbittorrent-port.sh:ro
+      - ../config/static/gluetun/post-rules.txt:/iptables/post-rules.txt:ro
+      # Root's, 0600. Missing, Podman refuses to create gluetun rather than
+      # start it without one.
+      - type: bind
+        source: /etc/selfhost-media/wireguard_private_key
+        target: /run/secrets/wireguard_private_key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/selfhost-media/wireguard_preshared_key
+        target: /run/secrets/wireguard_preshared_key
+        read_only: true
+        bind:
+          create_host_path: false
+    # The namespace's ports are published by the container that owns it. Every
+    # one binds to VM_MEDIA_HOST, and the VM firewall admits only the Pi to any
+    # of them. A port whose profile is off answers nothing.
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8080:8080
+      - ${VM_MEDIA_HOST}:9696:9696
+      - ${VM_MEDIA_HOST}:8989:8989
+      - ${VM_MEDIA_HOST}:7878:7878
+      - ${VM_MEDIA_HOST}:8686:8686
+      - ${VM_MEDIA_HOST}:8787:8787
+      - ${VM_MEDIA_HOST}:6767:6767
+      - ${VM_MEDIA_HOST}:7474:7474
+      - ${VM_MEDIA_HOST}:9191:9191
+      - ${VM_MEDIA_HOST}:8085:8085
+      - ${VM_MEDIA_HOST}:5030:5030
+    networks:
+      vpn: {}
+      apps:
+        ipv4_address: 172.30.3.10
+    # No network here has a name service (scripts/lib.sh, MEDIA_NETWORKS), so
+    # each service on media_apps holds a fixed address there, outside the
+    # dynamic range, and this list names them all: each member at gluetun's
+    # address under its own service name, every other app at its own. So
+    # every URL in docs/03-services.md reads http://<service>:<port> wherever
+    # it is typed. The members share these lines of gluetun's /etc/hosts, and
+    # every other container on media_apps holds the same list. validate.sh
+    # holds each copy to the addresses the stacks fix.
+    extra_hosts:
+      - "gluetun:172.30.3.10"
+      - "qbittorrent:172.30.3.10"
+      - "prowlarr:172.30.3.10"
+      - "flaresolverr:172.30.3.10"
+      - "sonarr:172.30.3.10"
+      - "radarr:172.30.3.10"
+      - "lidarr:172.30.3.10"
+      - "bookshelf:172.30.3.10"
+      - "bazarr:172.30.3.10"
+      - "autobrr:172.30.3.10"
+      - "dispatcharr:172.30.3.10"
+      - "sabnzbd:172.30.3.10"
+      - "slskd:172.30.3.10"
+      - "jellyfin:172.30.3.11"
+      - "seerr:172.30.3.12"
+      - "unpackerr:172.30.3.13"
+      - "decluttarr:172.30.3.14"
+      - "profilarr:172.30.3.15"
+      - "qui:172.30.3.16"
+      - "janitorr:172.30.3.17"
+      - "jellystat:172.30.3.18"
+      - "homarr:172.30.3.19"
+      - "soularr:172.30.3.20"
+
+  qbittorrent:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a
+    container_name: media-qbittorrent
+    environment:
+      <<: *lsio-env
+      WEBUI_PORT: "8080"
+    volumes:
+      - ${CONFIG_ROOT}/qbittorrent:/config
+      # The download client sees downloads and nothing else: it can neither
+      # read nor damage the library.
+      - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  sabnzbd:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
+    container_name: media-sabnzbd
+    profiles: [usenet]
+    # The image gives SABnzbd a host and no port, so it listens where
+    # sabnzbd.ini says, and 8080, its default, is qBittorrent's in this
+    # namespace. seed.sh writes the file, port 8085 in it, before the first
+    # start, and downloads.sh converges the rest through the API.
+    environment:
+      <<: *lsio-env
+    volumes:
+      - ${CONFIG_ROOT}/sabnzbd:/config
+      # Usenet's downloads alone, at the path every *arr sees them by, so an
+      # import is a move within one filesystem. The library stays out of reach.
+      - ${DATA_ROOT}/usenet:/data/usenet
+    # The version needs no key (sabnzbd/interface.py, check_apikey, at 5.1.3).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8085/api?mode=version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  slskd:
+    <<: [*hardening, *namespace]
+    image: ghcr.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
+    container_name: media-slskd
+    profiles: [soulseek]
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+      config-render:
+        condition: service_completed_successfully
+    # Started as PUID by Podman, the image's entrypoint takes the account it
+    # is given and changes nothing, and refuses PUID and PGID beside it
+    # (entrypoint.sh at 0.26.2).
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+      SLSKD_UMASK: ${UMASK}
+      # The rendered configuration, read-only: slskd cannot rewrite its own
+      # settings, and remote_configuration stays off in the template.
+      SLSKD_CONFIG: /config/slskd.yml
+      SLSKD_APP_DIR: /app
+      # .NET unpacks its bundle under / by default, which is read-only here.
+      DOTNET_BUNDLE_EXTRACT_BASE_DIR: /app/.net
+    volumes:
+      # The directory, not the file, so a render that replaces the file is
+      # what slskd reads, and its watcher sees.
+      - ${CONFIG_ROOT}/rendered/slskd:/config:ro
+      - ${CONFIG_ROOT}/slskd:/app
+      - ${DATA_ROOT}/soulseek:/data/soulseek
+    # The image's own check, on the port the template gives the web server.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5030/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  prowlarr:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628
+    container_name: media-prowlarr
+    environment:
+      <<: *lsio-env
+      # Forms authentication, always. DisabledForLocalAddresses would exempt
+      # every private source, and on this VM every request (Traefik's and
+      # every Pi container's alike) arrives from PI_LAN_IP.
+      PROWLARR__AUTH__APIKEY: ${PROWLARR_API_KEY:?PROWLARR_API_KEY must be set in .env}
+      PROWLARR__AUTH__METHOD: Forms
+      PROWLARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/prowlarr:/config
+      # The estate's own definitions (config/static/prowlarr), read-only. The
+      # directory, not each file, so that a file a pull replaces is the one
+      # Prowlarr reads, where a file's own mount would keep the old one.
+      - ../config/static/prowlarr:/config/Definitions/Custom:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9696/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  flaresolverr:
+    <<: [*hardening, *namespace]
+    # Upstream's image with Debian's current packages over it, Chromium among
+    # them, and its browser checking certificates (images/flaresolverr).
+    # Tagged with the release images/flaresolverr/Dockerfile builds from: move
+    # the two together. Nothing pulls it by this name: make build and
+    # setup's stack step take it from the estate's registry where CI built it
+    # from these files, or build it (../tools/images.sh).
+    image: media-flaresolverr:v3.5.2
+    build:
+      context: ../images/flaresolverr
+    pull_policy: never
+    container_name: media-flaresolverr
+    profiles: [flaresolverr]
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+      LOG_LEVEL: info
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8191/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  sonarr:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/sonarr:4.0.20@sha256:8f4571cb63ab8f187723a0aa23c9346f5d12b85352e864267e1885ccbafca535
+    container_name: media-sonarr
+    environment:
+      <<: *lsio-env
+      SONARR__AUTH__APIKEY: ${SONARR_API_KEY:?SONARR_API_KEY must be set in .env}
+      SONARR__AUTH__METHOD: Forms
+      SONARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/sonarr:/config
+      # The whole tree in one mount, so an import is a hardlink or an atomic
+      # move. Two mounts of the same filesystem are two devices to link().
+      - ${DATA_ROOT}:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8989/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  radarr:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/radarr:7.0.3@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda
+    container_name: media-radarr
+    environment:
+      <<: *lsio-env
+      RADARR__AUTH__APIKEY: ${RADARR_API_KEY:?RADARR_API_KEY must be set in .env}
+      RADARR__AUTH__METHOD: Forms
+      RADARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/radarr:/config
+      - ${DATA_ROOT}:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:7878/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  lidarr:
+    <<: [*hardening, *lsio-caps, *namespace]
+    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
+    container_name: media-lidarr
+    profiles: [music]
+    environment:
+      <<: *lsio-env
+      LIDARR__AUTH__APIKEY: ${LIDARR_API_KEY:?LIDARR_API_KEY must be set in .env}
+      LIDARR__AUTH__METHOD: Forms
+      LIDARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/lidarr:/config
+      - ${DATA_ROOT}:/data
+      # From 3.1.6 Lidarr loads any plugin under /config/plugins at every
+      # start, code run as Lidarr with the whole of /data, and installs one
+      # from any GitHub repository for whoever holds its key: Homarr,
+      # Unpackerr and Decluttarr among them (src/NzbDrone.Host/Bootstrap.cs
+      # at v3.1.6.5079). Empty and read-only, it has nothing to load and
+      # nowhere to write one. PUID's, so the image's chown at start passes it
+      # by. A directory host-prep.sh makes, not a tmpfs: Podman gives a tmpfs
+      # to the container's user alone, and Lidarr's starts as root.
+      - ${CONFIG_ROOT}/.empty:/config/plugins:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8686/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  bookshelf:
+    <<: [*hardening, *lsio-caps, *namespace]
+    # Readarr was retired upstream in 2025. Bookshelf is its maintained fork.
+    # The softcover tags take metadata from Goodreads, hardcover from Hardcover.
+    image: ghcr.io/pennydreadful/bookshelf:softcover-v0.4.21.182@sha256:23defe59522d0591ade31b2a59c674648f43be47fae769d93d32bb1e038c7170
+    container_name: media-bookshelf
+    profiles: [books]
+    environment:
+      <<: *lsio-env
+      READARR__AUTH__APIKEY: ${BOOKSHELF_API_KEY:?BOOKSHELF_API_KEY must be set in .env}
+      READARR__AUTH__METHOD: Forms
+      READARR__AUTH__REQUIRED: Enabled
+    volumes:
+      - ${CONFIG_ROOT}/bookshelf:/config
+      - ${DATA_ROOT}:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8787/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  bazarr:
+    <<: [*hardening, *lsio-caps, *namespace]
+    # Upstream's image with its announcements asked of GitHub, not jsDelivr
+    # (images/bazarr). Tagged with the release images/bazarr/Dockerfile builds
+    # from: move the two together. Nothing pulls it by this name: make
+    # build and setup's stack step take it from the estate's registry where CI
+    # built it from these files, or build it (../tools/images.sh).
+    image: media-bazarr:1.6.2
+    build:
+      context: ../images/bazarr
+    pull_policy: never
+    container_name: media-bazarr
+    profiles: [subtitles]
+    environment:
+      <<: *lsio-env
+    volumes:
+      - ${CONFIG_ROOT}/bazarr:/config
+      - ${DATA_ROOT}/media:/data/media
+    # Under Basic authentication, which make smoke accepts, Bazarr answers /
+    # with 401. Under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://localhost:6767/ | grep -qxE '200|401'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  autobrr:
+    <<: [*hardening, *namespace]
+    image: ghcr.io/autobrr/autobrr:v1.92.0@sha256:31e3bddf14c9e9ade98610b3f105626dbc67e99b9574e03f3c3866dac01f5fb4
+    container_name: media-autobrr
+    profiles: [autobrr]
+    user: ${PUID}:${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ}
+      AUTOBRR__HOST: 0.0.0.0
+      AUTOBRR__PORT: "7474"
+      # Updates arrive as a new pin, never from inside the container.
+      AUTOBRR__CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ${CONFIG_ROOT}/autobrr:/config
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:7474/api/healthz/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  dispatcharr:
+    <<: [*hardening, *namespace]
+    # Upstream's image with Valkey in Redis's place (images/dispatcharr). The
+    # tag is the upstream release it is built from: move the two together.
+    image: media-dispatcharr:0.34.1
+    build:
+      context: ../images/dispatcharr
+    pull_policy: never
+    container_name: media-dispatcharr
+    profiles: [iptv]
+    # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
+    # v0.34.1), keeps Podman's other default capabilities. Those leave out
+    # NET_RAW, which would let it craft packets in the namespace, and the drop
+    # keeps it out should they change.
+    cap_drop:
+      - NET_RAW
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      # All-in-one: Postgres, Valkey, uWSGI and a websocket server inside the
+      # container, each listening on every interface of the namespace.
+      # config/static/gluetun/post-rules.txt refuses them to anything but
+      # loopback, which every member of the namespace still shares, the price
+      # of keeping IPTV in the tunnel, recorded in AGENTS.md.
+      DISPATCHARR_ENV: aio
+      # Postgres takes this at its first start. The image's default is 'secret'.
+      POSTGRES_PASSWORD: ${DISPATCHARR_DB_PASSWORD:?DISPATCHARR_DB_PASSWORD must be set in .env}
+      REDIS_HOST: localhost
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      DISPATCHARR_LOG_LEVEL: info
+      # Only the Pi may name the client in X-Forwarded-For.
+      DISPATCHARR_TRUSTED_PROXIES: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
+    volumes:
+      - ${CONFIG_ROOT}/dispatcharr:/data
+      # Its DVR writes to /data/recordings, fixed (apps/channels/tasks.py at
+      # v0.34.1), which its init makes and owns like its other data
+      # directories, a mount of their own included
+      # (docker/init/03-init-dispatcharr.sh). So recordings fill the HDD, not
+      # the 64 GiB OS disk, and nothing else of DATA_ROOT is mounted here.
+      - ${DATA_ROOT}/recordings:/data/recordings
+
+networks:
+  vpn:
+    external: true
+    name: media_vpn
+  apps:
+    external: true
+    name: media_apps

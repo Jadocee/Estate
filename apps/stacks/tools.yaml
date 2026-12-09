@@ -1,0 +1,112 @@
+# Three static sites. Every tool in them runs in the browser: a PDF, a
+# CyberChef recipe or a password to hash never reaches this VM, so the
+# containers keep nothing, mount only their configuration and are backed up
+# by nothing, and their network starts no connection at all. None sends a
+# browser to jsDelivr: BentoPDF is built here with the files its tools would
+# fetch from there (images/bentopdf), and IT-Tools reads its sources from
+# two settings files in this repository. What a browser still fetches for
+# them from elsewhere (fonts from Google, IT-Tools' address lookups and
+# currency rates) is the browser's own, and docs/03-services.md names it.
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+# Each is nginx on nginx-unprivileged's base, already uid 101 in its image.
+# Pinned here as well, so a later image that started as root would still not
+# run as one. Read-only, with /tmp, where these images keep nginx's pid and
+# temporary files, as the one writable place. The tmpfs belongs to 101: a
+# root-owned one leaves nginx unable to start. BentoPDF and IT-Tools listen
+# on [::]:8080 as well, which stops nginx at start on a kernel without IPv6.
+# Their entrypoints would take the line out, and a read-only root refuses
+# them, so the VM keeps IPv6 in its kernel (docs/01-proxmox.md), with
+# nothing over it allowed in or out by Proxmox.
+x-static: &static
+  user: "101:101"
+  read_only: true
+  cap_drop:
+    - ALL
+  tmpfs:
+    - /tmp:size=16m,uid=101,gid=101,mode=0700,noexec,nosuid,nodev
+  networks:
+    - ingress
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+    interval: 30s
+    timeout: 10s
+    retries: 3
+    start_period: 30s
+
+services:
+  bentopdf:
+    <<: [*hardening, *static]
+    # Upstream's self-hosted build, every tool and none of bentopdf.com's own
+    # pages, rebuilt here so that its PDF engines, its OCR and its editor's
+    # fonts come from this VM, not jsDelivr (images/bentopdf). The tag is the
+    # upstream release it is built from: move the two together. Nothing pulls
+    # it by this name: make build and setup's stack step take it from the
+    # estate's registry where CI built it from these files, or build it
+    # (../tools/images.sh), in seconds when nothing changed.
+    image: apps-bentopdf:2.8.12
+    build:
+      context: ../images/bentopdf
+      args:
+        ORIGIN: https://pdf.${DOMAIN:?DOMAIN must be set in .env}
+    pull_policy: never
+    container_name: apps-bentopdf
+    # Its own nginx.conf keeps the pid under /etc/nginx/tmp and nginx's
+    # temporary files under /var/cache/nginx, not /tmp. Its PORT and
+    # DISABLE_IPV6 rewrite files at start, which a read-only root refuses,
+    # so each stays at its default. ROBOTS_NOINDEX, from 2.8.11 a header
+    # written to /etc/nginx/tmp, stays off: the site is the household's.
+    tmpfs:
+      - /tmp:size=16m,uid=101,gid=101,mode=0700,noexec,nosuid,nodev
+      - /var/cache/nginx:size=64m,uid=101,gid=101,mode=0700,noexec,nosuid,nodev
+      - /etc/nginx/tmp:size=1m,uid=101,gid=101,mode=0700,noexec,nosuid,nodev
+    ports:
+      - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8081:8080
+
+  it-tools:
+    <<: [*hardening, *static]
+    # The maintained fork. corentinth/it-tools last released in 2024 and runs
+    # as root on an nginx of that year. Upstream's image with My IP's country
+    # data served by IT-Tools itself, not jsDelivr (images/it-tools). Tagged
+    # with the release images/it-tools/Dockerfile builds from: move the two
+    # together. Nothing pulls it by this name: make build and setup's stack
+    # step take it from the estate's registry where CI built it from these
+    # files, or build it (../tools/images.sh).
+    image: apps-it-tools:2026.11.22
+    build:
+      context: ../images/it-tools
+    pull_policy: never
+    container_name: apps-it-tools
+    environment:
+      # Its entrypoint would rewrite nginx.conf for the core count, which a
+      # read-only root refuses with an error line at every start.
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: ""
+    volumes:
+      # Read once by each browser that opens it, as the site's own files:
+      # the currency converter's rates from the same dataset's Cloudflare
+      # copy, OCR languages from this VM, and the Short URL expander hidden,
+      # the one tool that sends what it fetches through a public CORS proxy
+      # (docs/03-services.md).
+      - ../config/static/it-tools/tools-settings.json:/usr/share/nginx/html/tools-settings.json:ro
+      - ../config/static/it-tools/tools-filter.json:/usr/share/nginx/html/tools-filter.json:ro
+    ports:
+      - ${VM_APPS_HOST}:8082:8080
+
+  cyberchef:
+    <<: [*hardening, *static]
+    # GCHQ publishes the image on GHCR alone. Docker Hub has rebuilds by
+    # third parties only.
+    image: ghcr.io/gchq/cyberchef:11.7.0@sha256:a9a35401a497fa2319d920e06b9e9bfeecb19b99fc9331ce21a5eefc61256c87
+    container_name: apps-cyberchef
+    ports:
+      - ${VM_APPS_HOST}:8083:8080
+
+networks:
+  ingress:
+    external: true
+    name: apps_ingress

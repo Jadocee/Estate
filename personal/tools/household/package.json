@@ -1,0 +1,15 @@
+{
+  "name": "personal-household",
+  "private": true,
+  "description": "The household ledger's job: converges two Actual budgets on the shared model, mirrors each partner's shares into the other's IOU account, and says who owes whom.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@actual-app/api": "26.12.0"
+  }
+}

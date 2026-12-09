@@ -1,0 +1,419 @@
+# 8. What was run, and what it showed
+
+The latest run of each part of the apps VM that no automated check repeats:
+when it ran, what ran, what it showed and what it did not run. A new run
+replaces its part's entry. Earlier runs, the stand-in house of 2026-10-09
+among them, are in this page's history up to commit 6e0eafe. `make validate`
+and `../tests/validate.sh` repeat the rest on every change. Nothing here has
+run on the VM itself (docs/gaps.md, item 17).
+
+## The install
+
+### The install under Podman, in a test host (2026-11-28)
+
+The whole install ran in a Debian 13 test host under systemd 257, on Podman
+5.4.2 rootless as on the VM (the estate's docs/podman.md), `setup.sh` step
+by step on the VM's addressing with the Pi on its LAN.
+
+- The account and its units came up, and each unit applied the namespace's
+  table as its container started.
+- changedetection.io, CyberChef and SearXNG were healthy.
+- Each published port answered the Pi and no other LAN host.
+- A backup and its drill passed, and so did `make smoke`, with 27 checks.
+- It found three faults, since fixed: `tools/stack.sh` and `tools/images.sh`
+  lost `PUID` through sudo, a build's copy was handed to the account by a
+  bare UID, which chown refuses, and the units waited for
+  `network-online.target`, which nothing on a netinst VM asks for.
+
+Not run: BentoPDF, IT-Tools and PrivateBin, whose nginx stops at start
+without IPv6, which the test kernel lacks (docs/gaps.md, item 8).
+`smoke.sh`'s egress probes, which want the internet.
+
+### The timers and alerts under systemd (2026-11-30)
+
+In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
+`ALERT_URL` at a local listener.
+
+- The health timer fired on its own five minutes after start, and its check
+  passed.
+- The drill, started by hand with no archive to read, failed and reached
+  `alert.sh` through `OnFailure=`. The listener received "apps-drill.service
+  ended with result 'exit-code'".
+- `alert.sh` sent nothing on a push's first failure and an alert on its
+  second. A drill's failure, which nothing holds, alerted at once.
+- The night the clocks go forward, with the host's zone UTC: on 2027-10-03
+  the timer's 02:40 falls on the Monday and its 03:40 on the Sunday, and the
+  timer loaded with both. `backup.sh --nightly` backed up with only the
+  night before's archive in `BACKUP_DEST`, did nothing with that night's
+  there, and refused an unknown option. A run with no option backed up
+  regardless.
+
+Not run: a calendar timer at its time. On the VM.
+
+### Setup from nothing, as far as the test kernel allows (2026-12-07)
+
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
+with the fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
+
+- `make purge YES=1` on a box no install had touched found nothing and
+  exited 0. Before the fix the Renovate VM's records give, it refused, the
+  service account not yet made.
+- `setup.sh` ran packages, preflight, validate and firewall from nothing.
+  Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's address.
+  The firewall step applied `table inet apps` and kept it. A purge after
+  them exited 0.
+- `fresh` skipped the host step, which stops at its first check on a kernel
+  without IPv6 (docs/gaps.md, item 8), and with it the login and the checks
+  that judge it, and said why.
+- Not run: the host step and the steps after it.
+
+### A clean install (2026-12-01)
+
+`make purge` and `make reinstall` run `../tools/reinstall.sh`, which the
+personal VM's docs/records.md records running in a test host for that VM,
+rootless as this one is. That run found that `restore.sh` set the directory
+holding the account's home to 0700 as it wrote the marker of an unfinished
+restore, which locked the account out of its Podman. Here `restore.sh` now
+keeps that directory 0755, as `host-prep.sh` makes it.
+
+Not run: on this VM's stack.
+
+### The Proxmox VM's page (2026-11-07)
+
+Beside the media VM's, whose docs/records.md has the run: every package
+docs/01-proxmox.md installs exists at Debian 13.7's version, and
+`qemu-guest-agent`'s unit is static, started by udev, so the page starts it
+rather than enabling it.
+
+Not run: a Proxmox host.
+
+### sudo-rs in sudo's place (2026-11-23)
+
+The host step's OS baseline puts sudo-rs in sudo's place once it reads this
+VM's policy cleanly (`../tools/sudo-rs.sh`), and `make smoke` fails until it
+does. A command run as root through it gets the original's umask, so the
+files the steps write keep their modes. Run in a Debian 13 container, as
+docs/01-proxmox.md, section 1, records.
+
+Not run: on this VM.
+
+### `.env`'s mode (2026-12-03)
+
+`validate.sh` fails a `.env` that any account but its owner can read.
+Through `../tests/validate.sh` on a copy of the tree, the fixture installed
+at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
+
+Not run: on this VM.
+
+## The firewall
+
+### The namespace's drops (2026-11-27)
+
+In a scratch namespace with the rendered table, removing the four drops
+between and within the networks made exactly the four matching probes fail.
+
+Not run: on the VM, with its own bridges.
+
+### A firewall file's own text held to its table (2026-11-30)
+
+A copy of the template given `table inet f2b-table`, then
+`delete table inet f2b-table`, which leaves the scratch namespace as it
+found it, failed `validate.sh` by the name, and the template passed.
+
+### The input chain's echo-reply line (2026-10-09)
+
+The template rendered by `render_trees` with a veth as `LAN_IF` passed
+`nft -c`, and the table loaded whole in `unshare --net --mount` listed the
+line between `ct state established,related accept` and
+`ct state invalid drop`. With no IPv6 on the test host, its IPv4 analogue
+stood in: a raw-socket broadcast echo sent to a second namespace with a
+fresh identifier each time. The real table heard no broadcast reply and
+answered a unicast ping. The analogue inserted at the line's place heard the
+replies, and placed after the invalid drop, none.
+
+Not run: with IPv6 (docs/gaps.md, item 25).
+
+## The services
+
+### Memory and disk (2026-10-09)
+
+Under Docker 29.8.2's cgroup v1 accounting, every profile on.
+
+- Idle after a minute: SearXNG 95 MiB, changedetection.io 61 MiB, PrivateBin
+  29 MiB, ConvertX 27 MiB, IT-Tools 5 MiB, CyberChef's stand-in 5 MiB and
+  BentoPDF 3 MiB, some 225 MiB for all seven.
+- ConvertX's peak, page cache and its `/tmp` tmpfs included, converting six
+  documents to PDF with LibreOffice: 182 MiB at `MAX_CONVERT_PROCESS` 2 and
+  113 MiB at 1. At 2, the six documents gave three PDFs, ConvertX logging
+  `Command failed: soffice --headless --convert-to pdf` for the first of
+  each pair. At 1, six of six.
+- A one-minute 1080p H.264 clip to WebM: 518 MiB, in 554 seconds at about
+  200% CPU.
+
+Not run: under Podman. On the VM.
+
+### Each service's tasks (2026-11-16)
+
+Each image started with the least it needs on a test host with 4 vCPUs, its
+tasks, threads included, read six to eight times over about half a minute:
+ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
+`validate.sh` failed with the limit taken out of `tools.yaml`'s
+`x-hardening`, naming BentoPDF, CyberChef and IT-Tools.
+
+Not run: on this VM, or ConvertX converting.
+
+### SearXNG (2026-12-06)
+
+At its pin, built here from this tree's Dockerfile and run in the sandbox's
+media box on Podman 5.4.2, with this stack's flags as `tools/quadlet.py`
+renders them, `settings.yml` and `limiter.toml`. The box has no network and
+cannot apply a PID limit, so neither was there.
+
+- The tracker list asked GitHub first, then ClearURLs' two hosts. Python
+  3.14.8 on Void Linux.
+- The healthcheck as the stack runs it passed, and `/healthz` answered 10
+  seconds after a restart. 80 engines were on of 258, Wikipedia's,
+  Wikidata's and OpenStreetMap's among them, with the limiter off. A search
+  page was 200 in 3 seconds with no engine reachable. No engine is new in
+  `searx/settings.yml`.
+- OpenStreetMap's labels read back after loading in 0.09 seconds, in German,
+  French and English, and `/tmp` then held 3.4 MB of its 64.
+- At the build of 2026-11-29: the contact in Wikipedia's and Wikidata's
+  User-Agent alone, and without a contact those engines and OpenStreetMap
+  refused to load.
+
+Not run: a search that reaches an engine. On this VM.
+
+### changedetection.io (2026-12-02)
+
+At its pin, both images built from their Dockerfiles, the pin's and the one
+before, each started with the stack's flags as 2000:2000 on Docker 29.9.2.
+
+- In the image built here: `verify=True` twice and `verify=False` nowhere in
+  the fetcher, a fresh datastore's own watches off, no jsDelivr in the app
+  and both scripts in its `static/js`.
+- The pin before, from empty: healthy after 1 second, no watch and `/` open
+  with no password. With a password set as **Settings > General** stores
+  one, `/` with no session went to `/login?redirect=/`, and a sign-in set
+  two cookies.
+- The pin over that datastore: healthy after 9 seconds. It kept a copy of
+  the datastore before each of updates 35 and 36, applied both, and made
+  `notifications/`, every file 2000's. The older cookies went to
+  `/login?redirect=/`. A new sign-in set both cookies `SameSite=Lax`. The
+  API refused a request with no key or a wrong one, 403. The diff page's two
+  scripts answered 200 with no session.
+- From empty: `/mcp/v1`, both `/.well-known/oauth-*` routes,
+  `/oauth/authorize` and `/oauth/token` each 404, with a password or
+  without. `flaskapi_guard` is not installed.
+- With `ALLOW_IANA_RESTRICTED_ADDRESSES` true for this start alone and a
+  test CA in `REQUESTS_CA_BUNDLE`: a watch on an HTTPS stand-in under a
+  self-signed certificate was refused, `CERTIFICATE_VERIFY_FAILED`, with
+  nothing recorded, and one under the test CA was fetched and recorded. No
+  HAR file was written.
+
+Not run: a notification sent or retried, and its live updates in a browser
+across a password change, which were read. On this VM.
+
+### changedetection.io's stop (2026-12-05)
+
+At its pin, the image built here before and after its stop was bounded, each
+started as the stack starts it, as 2000:2000 with `SALTED_PASS` set. On
+Podman 4.9.3 `/tmp` was open to all, and on Podman 5.4.2, in the sandbox's
+media box, the pids limit was left off, as the box cannot set one. A watch,
+with `ALLOW_IANA_RESTRICTED_ADDRESSES` true for these starts alone, named a
+stand-in site that answered after 90 seconds.
+
+- Stopped with no check running, each ended within about a second, exit 0,
+  whether or not a WebSocket was held open, as a browser's tab holds one.
+- Stopped during a check of the stand-in, the image before ran its handler,
+  then waited until Podman killed it, as on 2026-12-04: after 10.2 and 10.5
+  seconds at the default timeout and 30.6 at 30, exit 137. A dump of its
+  threads while it waited showed Python, at exit, joining the thread whose
+  fetch was still reading the stand-in's answer.
+- The image now: 5.2 to 5.5 seconds, exit 0, its warning logged.
+- A title set through the API during a check, just before the stop, was in
+  the watch's file after the restart, under the kill and the timer alike.
+- The check left unfinished ran again at the next start. Once a save during
+  a check had stored its start time, it waited for its interval instead.
+
+Not run: a stop through the stack's units, or this VM.
+
+### PrivateBin (2026-12-07)
+
+The pin's rebuild of 2.1.1 moved its base from Alpine 3.24.4 to 3.25.0,
+with OpenSSL 3.5.10 and nginx 1.30.8, and kept PHP 8.5.13. As the stack
+runs it, on a copy of its nginx file without the `[::]` listen the test
+kernel lacks: serving in 1 second, the healthcheck as the stack runs it
+passing, a paste written as the stack's account with its five files owned
+2000:2000, the same client's next refused for ten seconds, and no error.
+
+Not run: on its own nginx file (docs/gaps.md, item 8). A paste read back in
+a browser. Trivy, which the weekly scan runs. On this VM.
+
+### IT-Tools (2026-11-23)
+
+At its pin, built here, with the stack's flags on a copy of its nginx file
+without the `[::]` listen: serving in 2 seconds, the healthcheck as the
+stack runs it passing, `iplookup.js` asking for its data beside itself, the
+country data and both settings files answering 200, the service worker's
+cache under the build's own name, and no error logged. On its own file,
+nginx stopped at start for want of IPv6.
+
+Not run: its tools in a browser. On this VM.
+
+### CyberChef (2026-12-07)
+
+11.7.0, read in its changelog: dependency updates, many dependencies'
+CVEs removed by updates and overrides, vendored code in place of a fix-up
+and `font-display: swap` for its icons. It was taken before the three days
+the estate waits for a release. Its own image, pulled from GHCR, under the
+read-only root, dropped capabilities and the stack's account: its page
+served, 200 and 74,908 bytes, the healthcheck as the stack runs it passing,
+and no error logged.
+
+Not run: its operations in a browser. On this VM.
+
+### BentoPDF (2026-11-19)
+
+At its pin, as built here: the build's own checks passed, and the page, a
+package and a font came from the site, which named neither jsDelivr nor
+githack and whose policy names no other host. On 2026-11-03, in Chromium,
+merge, PDF to text, PDF/A, compression and OCR each worked, and the browser
+asked no host but the site.
+
+Not run: its tools in a browser at the pin. On this VM.
+
+### ConvertX (2026-10-30)
+
+At its pin, read-only as 2000:2000 with `init`, no capability and
+`no_new_privs`, its `/tmp` tmpfs, the stack's environment and
+`config/static/convertx/soffice` mounted read-only, over the data the pin
+before wrote:
+
+- Healthy at once, the old session still valid.
+- `/` sent an anonymous visitor to `/setup` until the first account was
+  made, and to `/login` after. `/register`, and a second account posted to
+  it, went to `/login`.
+- `command -v soffice` named the wrapper, with `/usr/bin/soffice` and
+  `flock` there.
+- LibreOffice, ImageMagick, pandoc, calibre, Inkscape and ffmpeg each
+  converted a file, 0664 and 2000:2000, and a restart kept the session.
+
+On 2026-11-30, in the same image as the stack's account: a document
+converted, a hung `soffice` ended at the time limit with no `soffice.bin` or
+`oosplash` left, and the conversion queued behind it then ran.
+
+Not run: on this VM.
+
+### ConvertX's account and changedetection.io's password (2026-12-04)
+
+ConvertX v0.20.0, the pinned digest, as 2000:2000, read-only with no
+capability, registration and plain HTTP off:
+
+- From empty, `/` answered 302 to `/setup`. `convertx-account.sh` made
+  `household@home.fixture.test`'s account, and `/` then answered 302 to
+  `/login`. Run again it said nothing, and so it did after a restart.
+- `smoke.sh`'s sign-in, its form encoded by Python and sent on curl's
+  stdin, was answered 302 to `/`, and a wrong password 403. A second
+  account posted to `/register` went to `/login`. The database held one
+  account, its password an argon2id hash.
+- Planted: the profile off, and the script said nothing and passed.
+  `CONVERTX_PASSWORD` empty, and it named both variables and failed. An
+  account made by hand first, and the script passed in silence while
+  `smoke.sh`'s sign-in met 403. ConvertX stopped, and the script named the
+  refused connection after a minute and failed.
+
+changedetection.io 0.71.1, the pinned digest, as the stack runs it:
+
+- A password set as **Settings > General** stores it signed in. The env
+  step read its 88-character hash from `changedetection.json` and kept it
+  in `CHANGEDETECTION_SALTED_PASS`, the password left empty. Restarted with
+  `SALTED_PASS`, the session from before stayed signed in, and a new
+  visitor signed in with the same password.
+- A hash made from a generated password: the session from before went to
+  `/login`, a wrong password and the datastore's old one were each refused,
+  and `.env`'s signed in. Settings showed no button that removes the
+  password, and a restart kept the session.
+
+The env step, run as an operator who is not root, with a stand-in for
+sudo: from empty it set `household@<DOMAIN>`, generated both passwords and
+made a hash that verifies. Run again, it changed nothing. A password
+changed by hand gave a new hash that verifies it. Both empty, with a
+password in the datastore, kept that hash byte for byte and the password
+empty, and `validate.sh` passed. A datastore whose password is false, and
+one that is not JSON, each had a password generated.
+
+`validate.sh`, planted: an empty hash, one that is not 64 bytes, one that
+does not match the password, `convert` on without `CONVERTX_EMAIL`, and
+`CONVERTX_EMAIL` of `household`, each failed.
+
+Not run: on this VM, and ConvertX's account through the gateway's route.
+
+## Backups and checks
+
+### Every file's owner held to the account (2026-11-30)
+
+The check as `restore.sh` holds it, on archives made as `backup.sh` makes
+them: a tree all the account's passed, 8 entries. A file of root's deep in a
+tree, one of the account's with root's group, twelve of another account's,
+named ten with the count of the rest, and a tree of root's each failed.
+
+Not run: on this VM.
+
+### The copy off the VM, against S3 (2026-12-02)
+
+Against SeaweedFS 4.56's S3 gateway with versioning on, as the gateway's
+docs/records.md records it, with rclone 1.60.1 and age 1.1.1 as Debian 13
+ships them, this VM's push and `../tools/offbox-verify.sh`.
+
+- The scope docs/01-proxmox.md, section 4, gave before had every upload
+  refused: rclone sends an ACL with each, `private` when none is set, which
+  needs `s3:PutObjectAcl`, and reads each upload's head back by the version
+  it returned, which needs `s3:GetObjectVersion`. The push now passes
+  `--s3-acl bucket-owner-full-control`, and the page grants both,
+  `s3:PutObjectAcl` for that ACL alone.
+- Under that scope, the first push sent the one archive there was, its
+  probe's delete refused. With the next archive made, the push caught up to
+  it, and a run with nothing new probed again, each exit 0.
+- The read-back passed, and both copies, fetched with the key and decrypted,
+  were their archives byte for byte.
+- Under a key that could delete, `--force` pushed and then failed, exit 1.
+  After the newest copy was written over with another key, the read-back
+  failed, exit 1.
+
+Not run: against B2 or AWS itself (docs/gaps.md, item 19). On this VM.
+
+### The smoke test's probe on Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 without a capability (the gateway's
+docs/records.md, under Alpine 3.25.0, for what changed): the probe's
+listener and the checks it runs beside it at once, `nc` to a listening, a
+closed and an unanswering port and `nslookup` with and without a server,
+gave the same status in the same time on both, and `wget` read a page
+whole.
+
+Not run: the HTTPS trace from Cloudflare, which the test host could not
+reach directly.
+
+### `check-tags.sh --json` and `--min-age` (2026-10-23)
+
+Against the registries, from copies of the tree with current, older and held
+pins.
+
+- With no option, and with `--min-age 0`, each copy printed byte for byte
+  what the script printed before the change, with the same exit status.
+- `--min-age 3` reported a five-hour-old SearXNG build as waiting (`~`, not
+  counted) and exited 0. Over an older pin, it passed the newest builds and
+  took the first one old enough as the update. Images pushed again within
+  the three days were waiting.
+- A hold covering the newest release was `held` at any age, and one short of
+  it left the newer release an update or waiting. A missing `PROBE=` line, a
+  digest pin and a pin naming a variable were each `unverified`.
+- `--json` printed one document that `python3 -m json.tool` read, a `pins`
+  entry for each line of the text in its order, nothing on stderr, exit 0. A
+  usage error exited 2 with nothing on stdout.
+
+Not run: a GHCR image dated by its config, which the test host's proxy
+refused.

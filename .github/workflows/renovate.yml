@@ -1,0 +1,63 @@
+# Renovate's fallback, by hand alone. Renovate runs weekly on a VM of its
+# own (renovate/, and AGENTS.md §6)
+# from renovate/compose.yaml through renovate/scripts/run.sh, and this runs
+# that same file and script on GitHub's runner when the VM cannot, started
+# from the Actions tab. It has no schedule: a second Renovate beside the
+# VM's would push over its work, and the account's Actions minutes are
+# counted.
+#
+# It needs one secret, RENOVATE_TOKEN, the kind the VM's .env holds: a
+# fine-grained token on this repository alone, with Contents, Pull
+# requests, Issues, Workflows and Commit statuses read and write, and
+# Dependabot alerts read (renovate/docs/02-install.md, section 2).
+# GITHUB_TOKEN cannot stand in: Renovate moves the Actions' pins in the
+# workflows, which that token may not change.
+name: Renovate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: RENOVATE_TOKEN is set
+        env:
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          if [ -z "${RENOVATE_TOKEN}" ]; then
+            echo "::error::RENOVATE_TOKEN is not set: Renovate cannot run. The comment at the top of .github/workflows/renovate.yml says what it needs."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            renovate
+            tools
+
+      # The runner's own Podman, rootless as the job's user, and what the run
+      # needs beside it: pasta for its network, and PyYAML for
+      # tools/quadlet.py, which reads compose.yaml as the VM does.
+      - name: Podman, pasta and PyYAML
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends podman passt python3-yaml
+          podman --version
+
+      # The VM's run, from the same compose.yaml, image and settings. The
+      # repository is this one, as the VM's .env names it.
+      - name: Renovate, as its VM runs it
+        env:
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_REPOSITORY: ${{ github.repository }}
+        run: renovate/scripts/run.sh

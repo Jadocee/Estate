@@ -1,0 +1,852 @@
+# 8. What was run, and what it showed
+
+The latest run of each part of the personal VM that no automated check
+repeats: when it ran, what ran, what it showed and what it did not run. A
+new run replaces its part's entry. Earlier runs, the stand-in house of
+2026-10-09 among them, are in this page's history up to commit 6e0eafe.
+`make validate` and `../tests/validate.sh` repeat the rest on every change.
+Nothing here has run on the VM itself (docs/gaps.md, item 41).
+
+Runs dated before 2026-11-27 used Docker, before the estate moved to Podman
+(the estate's docs/podman.md). Later runs name their engine.
+
+## The install
+
+### The install under Podman, in a test host (2026-11-28)
+
+The whole install ran in a Debian 13 test host under systemd 257, on Podman
+5.4.2 rootless as on the VM, `setup.sh` step by step on the VM's addressing
+with the Pi on its LAN.
+
+- All eleven services then in the stack were healthy on their units in the
+  account's session.
+- The namespace's table let Ghostfolio's database answer `personal_folio`
+  and refused it every other network.
+- Each published port was the account's own relay.
+- A backup and its drill passed, and so did `make smoke`, with 35 checks.
+- It found two faults, since fixed: Podman filled a tmpfs from the image,
+  where Docker's starts empty, so openGym's nginx could not write its
+  configuration, and openGym's web container asked Docker's own resolver for
+  its server by name.
+
+Not run: the household job's image built by the account, whose `npm ci`
+wants the internet (docs/gaps.md, item 5). The single sign-on and egress
+checks, which want the gateway and the internet. The first accounts, which a
+person makes in a browser. Inbox Zero and Nametag, added since, on their
+units.
+
+### The timers and alerts under systemd (2026-11-30)
+
+In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
+`ALERT_URL` at a local listener.
+
+- The health timer fired on its own five minutes after start, and its check
+  passed.
+- The drill, started by hand with no archive to read, failed and reached
+  `alert.sh` through `OnFailure=`. The listener received
+  "personal-drill.service ended with result 'exit-code'".
+- `alert.sh` sent nothing on a push's first failure and an alert on its
+  second. A drill's failure alerted at once.
+- The night the clocks go forward, with the host's zone UTC: on 2027-10-03
+  the timer's 02:00 falls on the Monday and its 03:00 on the Sunday, and the
+  timer loaded with both. `backup.sh --nightly` is the apps VM's step under
+  this VM's archive name, and ran there (apps/docs/records.md).
+
+Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
+`backup.sh --nightly`.
+
+### Setup from nothing, and after a purge (2026-12-07)
+
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
+with the fixture's `.env` and the run's own Ed25519 key set over it as
+`ADMIN_SSH_KEYS`.
+
+- `make purge YES=1` on a box no install had touched found nothing and
+  exited 0. Before the fix the Renovate VM's records give, it refused, the
+  service account not yet made.
+- `setup.sh` ran packages, preflight, validate, host and firewall from
+  nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's
+  address. The host step made the account, the trees and the 7 networks, put
+  sudo-rs in place and applied the SSH policy. `estate` then logged in over
+  SSH by the key, and `host-baseline.sh --check` and
+  `host-packages.sh --check` passed with no FAIL line. The firewall step
+  applied `table inet personal` and kept it.
+- `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
+  exited 0. The host step ran again from there, and the baseline's check
+  passed again.
+- Found and fixed in `fresh`: the fixture gives no key, so the host step had
+  left passwords on, and both checks exit 0, so their FAIL lines had gone
+  unread. The entry this replaces said the policy was applied, which it was
+  not. `fresh` now gives each box a key, logs in with it and fails a step on
+  a FAIL line.
+- Not run: the stack and the steps after it, which need the internet.
+
+### A clean install (2026-12-01)
+
+`make purge` and `make reinstall` ran in a Debian 13.8 test host under
+systemd with Podman 5.4.2 rootless. The stores sat on tmpfs, since rootless
+overlay storage refuses an overlayfs below it, and `modprobe` was stood in
+for, the kernel there having no module files.
+
+- `host-prep.sh` made the account and its six networks, and `tools/stack.sh
+  install` its units. Planted on them were a running container, a one-off
+  run's, a volume, a timer and its service, the alert template, data in
+  `CONFIG_ROOT`, a failure counter, a key file beside the stack's
+  environment and an archive.
+- `make purge` removed `CONFIG_ROOT` and the stack's units, environment
+  files and target, with the timer and its service, both containers, the
+  volume, the six networks and the unit files. It kept `.env`, the archive,
+  the key file, the account and its image. A second purge found nothing to
+  do.
+- It found two faults, since fixed. `systemctl list-unit-files` exits 1 when
+  nothing matches, which ended the check for leftovers silently. The run's
+  record, made with `install -d -m 0700 /var/lib/selfhost-personal`, locked
+  the account out of its own home, and so out of its Podman. The record now
+  has a directory of its own, and `restore.sh`, here and on the apps VM,
+  keeps that directory 0755 as it writes the marker of an unfinished
+  restore, as `host-prep.sh` makes it.
+- `make reinstall`, against stand-ins for `validate.sh`, `setup.sh`,
+  `backup.sh` and `restore.sh`: from nothing it ran a backup, its drill, the
+  purge and the install, cleared the record and named the archive for `make
+  restore`. With the install failing, it kept the record and named the line
+  to run again, `FROM=` that archive. A plain run was then refused. That
+  line then ran with no new backup. `RESTORE=1` added the restore.
+  `RESTORE=1` with `NO_BACKUP=1` and no archive was refused, and so was
+  `make purge RESTORE=1`. The account's Podman answered throughout.
+
+Not run: the whole of a host's own `setup.sh` after a purge, and a real
+backup and restore.
+
+### The Proxmox VM's page (2026-11-07)
+
+Beside the media VM's, whose docs/records.md has the run: every package
+docs/01-proxmox.md installs exists at Debian 13.7's version, and
+`qemu-guest-agent`'s unit is static, started by udev, so the page starts it
+rather than enabling it.
+
+Not run: a Proxmox host.
+
+### sudo-rs in sudo's place (2026-11-23)
+
+The host step's OS baseline puts sudo-rs in sudo's place once it reads this
+VM's policy cleanly (`../tools/sudo-rs.sh`), and `make smoke` fails until it
+does. A command run as root through it gets the original's umask, so the
+files the steps write keep their modes. Run in a Debian 13 container, as
+docs/01-proxmox.md, section 1, records.
+
+Not run: on this VM.
+
+### `.env`'s mode (2026-12-03)
+
+`validate.sh` fails a `.env` that any account but its owner can read.
+Through `../tests/validate.sh` on a copy of the tree, the fixture installed
+at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
+
+Not run: on this VM.
+
+## The firewall
+
+### A firewall file's own text held to its table (2026-11-30)
+
+The check is the apps VM's, whose docs/records.md has the copy that failed
+it by the table's name. Here the fixture's files passed.
+
+### Proxmox's firewall for this VM (2026-10-09)
+
+`proxmox_firewall` printed byte for byte what the media VM's prints for the
+same values, 31 lines with two resolvers, and refused a VM address that was
+none. `validate.sh` walks the rendered rules.
+
+Not run: the rules loaded on a Proxmox host (docs/gaps.md, item 12).
+
+## The services
+
+### Memory and disk (2026-10-09)
+
+Idle with no data, two to four minutes after every service then in the
+stack was healthy:
+
+- Ghostfolio 400 to 436 MiB, Actual 48 to 240 MiB, linkding 151 to 178 MiB,
+  Postgres 39 to 45 MiB, Wallos 15 MiB and Valkey 4 MiB, each under 0.5% of
+  a core.
+- After a first start, Postgres's tree under `CONFIG_ROOT` took 49 MB.
+
+Inbox Zero's and openNutrition's are in their entries below. Not run: under
+Podman. openGym and Nametag. On the VM. The stack's total and its images'
+size as it stands now.
+
+### Each container's account and limits (2026-11-16)
+
+- Read from each container's `/proc` on 2026-10-09: Actual, Ghostfolio, its
+  Postgres and Valkey ran as 2000 with no effective capability. Wallos's
+  nginx master ran as root with its six capabilities and its php-fpm workers
+  as 2000. linkding's supervisord ran as root with its five, and uWSGI and
+  the task worker as 33. Every read-only root took.
+- Each image's tasks, threads included, read six times over about half a
+  minute on a test host with 4 vCPUs: Ghostfolio 11 at rest, its Postgres 9
+  and its Valkey 8. Every service's limit is 2048 (docs/decisions.md).
+  `validate.sh` failed with the limit taken out of `wealth.yaml`'s
+  `x-hardening`, naming Ghostfolio, its Postgres and its Valkey.
+
+Not run: on this VM, or under load.
+
+### Each app's sign-in, without Authentik (2026-10-09)
+
+- Actual's configuration resolved to `trustedProxies` the Pi, login method
+  and allowed methods `openid`, token expiry `never` and user creation
+  `login`. With no identity provider, `needs-bootstrap` read `bootstrapped:
+  false`, the hazard `smoke.sh` fails.
+- Ghostfolio's `/api/auth/oidc` answered 302 to `/application/o/authorize/`
+  on `auth.<domain>`.
+- linkding's `/oidc/authenticate/` answered 302 with PKCE and the redirect
+  `https://links.<domain>/oidc/callback/`.
+- Wallos, against a stand-in token and user-info server, offered Authentik
+  alone. The first partner's sign-in linked the `wallos_account` claim to
+  the household account, and the second's, with another `sub` and address
+  and the same claim, signed in to that account. A missing claim was
+  refused, and so was a posted password.
+
+Not run: a sign-in through Authentik itself (docs/gaps.md, item 3).
+
+### Actual 26.12.0 over 26.11.0's data (2026-12-02)
+
+Under Docker 29.9.2 in place of the account's Podman, actual-server ran as
+2000:2000, read-only, with every capability dropped, against a stand-in
+OpenID provider.
+
+- Under 26.11.0 from an empty `/data`, alice signed in as owner and
+  administrator, and bob and `actual-bot` as ordinary users. Alice made a
+  budget through the 26.11.0 API, which the bot could not see until she
+  granted it access, then wrote to.
+- 26.12.0 over that `/data` was healthy in 1.6 s, with its two migrations
+  applied, the rest of `.migrate` kept and OpenID alone in
+  `needs-bootstrap`. The three sessions were valid with their roles, and a
+  request with no token answered 401. A password sign-in and
+  `/account/bootstrap` were refused, and a new sign-in made an ordinary
+  user. The bot wrote through the 26.12.0 API to its 26.11.0 copy, and its
+  token stayed valid after that API's `shutdown`.
+- The API keys: bob's request for one to alice's budget was refused
+  with a 403. Alice's was made (201) and stored as its SHA-256 alone.
+  It listed that budget and nothing else. A key the bot made for the
+  budget it had been granted was refused once alice took the access
+  away, and stayed refused when she gave it back. Alice's own, revoked,
+  answered 401. No session's token and no key was in the server's log.
+- Back to 26.11.0 over that data, it refused to start,
+  `Missing migration file: 1793059200000-create-api-keys.js`. With the three
+  tables dropped and the two entries taken out of `.migrate`
+  (docs/06-household.md, section 9), 26.11.0 started with its 8 migrations.
+  26.12.0 started after it and applied both again.
+- With `ACTUAL_HOSTNAME` unset, on a kernel without IPv6, 26.11.0 logged
+  `Listening on :::5008...` and exited 0, and 26.12.0 logged `Listening on
+  0.0.0.0:5008...` and was healthy.
+
+Not run: a disabled user's key and a switched login method, which were read.
+On this VM.
+
+### Ghostfolio 3.103.0 (2026-12-06)
+
+In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
+Ghostfolio, its Postgres 18.7 and its Valkey 9.2.1, the pin's build of
+2026-12-04, under their units with the stack's flags, each image loaded by
+name, as the box has no registry, and `scripts/wealth.sh` and `smoke.sh`'s
+Ghostfolio checks as the tree has them, with `CURRENCY` AUD. The box had no
+network.
+
+- 3.102.0 from empty, with 133 migrations: `wealth.sh` added AUD and
+  restarted Ghostfolio, and a second run changed and printed nothing. Two
+  accounts made by the anonymous sign-up, which calls the same `createUser`
+  as a first sign-in through Authentik, were given AUD as their base
+  currency and their first accounts moved to it. `smoke.sh`'s checks then
+  failed naming the 2 of 2 accounts holding a security token, which the
+  sign-up hands its maker, and passed once the remedy in
+  docs/05-operations.md cleared them.
+- 3.103.0 over that database: healthy after its unit's restart, with 134
+  migrations, the new one a column on `Access` for the hash of the refresh
+  token that MCP's OAuth issues. The accounts kept AUD and held no token,
+  `wealth.sh` changed nothing and the checks passed. An account the sign-up
+  made then was moved to AUD by the next run, and a second run changed
+  nothing.
+- With MCP off, `/mcp`, both OAuth discovery documents and the token route
+  answered 404, and a made-up security token was refused, 403.
+- 3.103.0 from an empty database: as 3.102.0 from empty, with 134
+  migrations.
+- On 2026-12-04, against 3.102.0 under Podman 4.9.3, as 2000:2000 with a
+  read-only root and no capability: Ghostfolio from empty gathered rates for
+  USD and USX alone. Each account the sign-up made had no base currency, so
+  USD, and a first account in USD, and the first was an administrator. The
+  script left the account of a user holding a balance of 100, a user's two
+  accounts, an account with an activity and the base currency of a user who
+  had chosen EUR. With `CURRENCY` USD, nothing moved and no currency was
+  added.
+- On 2026-12-04, with sign-up switched off in the admin page, `smoke.sh`'s
+  check failed naming it, and a sign-up was refused, 403. The script turned
+  it on. Ghostfolio refused sign-ups until it read its settings again, then
+  took one 65 seconds later, 201, and the check passed. With the setting
+  absent, as on a fresh install, the script left it absent and a sign-up was
+  taken. With `CURRENCY` unset, or with the database stopped, it ended 1
+  with one message naming each.
+- `smoke.sh`'s count of accounts holding a security token found 15 of 15 on
+  2026-12-04, each made by the anonymous sign-up. On 2026-11-30, against
+  3.101.0's database, it found none of 2 OpenID accounts, "1 of 2" once a
+  token was given to one and none of 2 once the remedy cleared it. With the
+  database stopped it said NOT checked.
+
+The run of 2026-12-04 found three faults in the script, since fixed: it
+wrote the sign-up setting where none was, which Ghostfolio already reads as
+on, it did not say that Ghostfolio takes up to a minute to read the change,
+and with `CURRENCY` unset it blamed the database.
+
+Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
+runs the script. On this VM.
+
+### Wallos 5.13.1 (2026-12-06)
+
+In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
+Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
+`smoke.sh`'s Wallos checks as each tree has them. Each image was built here
+from its tree's `tools/wallos`. The box had no network and no IPv6.
+
+- Both images passed their own build's checks: the logo search asks GitHub,
+  and no file of Wallos's but its tests names jsDelivr.
+- 5.13.0 from empty: `smoke.sh`'s checks failed with no account yet.
+  `wallos.sh` registered `household` in AUD and keyed it to the claim. A
+  second run changed nothing and printed its closing line alone, and the
+  checks then passed. 71 migrations, and 11 cron jobs with `crond` running.
+- 5.13.1 over that data: healthy after its unit's restart, with 73
+  migrations. 0073 rebuilt the user table with `AUTOINCREMENT`, so a deleted
+  account's id is never handed out again, and 0074 added a column for the
+  calendar feed's own token. The account kept its id, its key and its mark.
+  `wallos.sh` changed nothing, and the checks passed.
+- 5.13.1 from an empty database: as 5.13.0 from empty, with 73 migrations.
+- On 5.13.1, five passwords posted to `login.php` with password sign-in off
+  were each refused, none signed in, and its throttle counted none.
+- Each start moved nginx to IPv4 alone, which `startup.sh` does where the
+  kernel has no IPv6.
+- At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
+  couple's session saw it, said the password is managed by the identity
+  provider and offered no password field. Without the script's mark it asked
+  for the current password, which nobody holds. An account registered first
+  in a browser, in EUR, was keyed and left as it was. A second account
+  beside the couple's was named as one no sign-in reaches, the script ending
+  0 while `smoke.sh` failed counting two. Both keyed to the claim: it ended
+  1 naming both. The first keyed to another claim: it ended 1 naming it, and
+  once every key was cleared with docs/05-operations.md's command, keyed it
+  again. It ended 1 without making an account, naming the fault each time,
+  with `CURRENCY` XYZ, the container stopped, Wallos's nginx stopped and its
+  database read-only to Wallos, whose registration then answered 200. With
+  `CURRENCY` unset it ended 1 naming it.
+- The logo search, run by PHP's command line in the image on 2026-11-03,
+  took every picture from `raw.githubusercontent.com`.
+- A subscription's name set in the database to
+  `<img src=x onerror=alert(1)>`, as a payload stored past the form would
+  be, ran in Chromium on 5.10.2's subscriptions page, and showed as text on
+  5.10.4's (2026-11-03). With password sign-in off, the list endpoint
+  refused an anonymous request with a 401.
+
+Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
+stand-in of 2026-10-09 covers. With IPv6 (docs/gaps.md, item 6). A logo
+search from a browser behind the gateway. On this VM.
+
+### Valkey (2026-11-27)
+
+9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
+the password and refused without it.
+
+### PostgreSQL 19.0 (2026-12-07)
+
+19.0 beside 18.7, each from empty as the stacks run it, as uid 1000 with no
+capability and its volume on `/var/lib/postgresql`, with each app's pinned
+image against it under Podman 4.9.3.
+
+- Ghostfolio 3.103.0 applied 134 migrations, made 22 tables and answered its
+  health check under both.
+- Inbox Zero 2.30.0, upstream's image started as the estate's build starts
+  it, applied 213 migrations and made 65 tables and 224 indexes, their
+  columns alike under both. Its deep health check answered
+  `database: healthy`.
+- Nametag 0.69.0 applied 36 migrations, made 39 tables and was healthy in 10
+  seconds on 18.7 and 7 on 19.0. Each Postgres logged one error,
+  `relation "users" does not exist`, from a query Nametag makes before it
+  migrates.
+
+- A 19.0 dump, read as the drill reads it, parsed with 19.0's `pg_restore`
+  and with 18.7's: 19.0 writes archive format 1.16, as 18 does, and the
+  same opening settings.
+
+- On 2026-12-08, the tag's rebuild (`sha256:5486f5ec5895` in
+  `sha256:cac45fb483ca`'s place) opened data the build before it made: a
+  table of 20,000 rows, each name with a non-ASCII letter, and its index
+  read back whole, the index's check with `amcheck` clean and no
+  collation warning. openNutrition 0.3.1 applied its 19 migrations on it
+  (openNutrition, below).
+
+Not run: on the VM, or a dump from 18 restored into 19.
+
+### openGym (2026-12-05)
+
+openGym 1.4.6's server and web container on their pinned images under the
+account's own Podman 5.4.2 in the sandbox's personal box, each started with
+the arguments its unit gives it but the pids limit, which the box's cgroup
+lacks, the server also trusting the run's CA. In front of it, the sandbox's
+gateway box: Authentik 2026.11.0 with the gateway's blueprint, and the
+gateway's own rendered routes and forward authentication on its pinned
+Traefik, CrowdSec's plugin left out and a certificate from the run's CA in
+place of Let's Encrypt's. A link between the boxes stood in for the LAN, and
+the namespace's table was loaded as rendered. Chromium, on the gateway box's
+network, signed each account in by password and a code from its
+authenticator app, and made passkeys with a virtual authenticator.
+
+- A member of `personal` passed forward auth, and openGym offered **Sign in
+  with Authentik** and **Admin? Use your passkey**. The server made its code
+  exchange from its fixed address and made a profile at that first sign-in,
+  keyed on Authentik's issuer and hashed subject. It held no e-mail address,
+  as Authentik's mapping marks it unverified, and was no administrator. Its
+  session cookie was `__Host-gymsid`, secure and HTTP only, and a new
+  browser came back to the same profile.
+- An account outside `personal` was refused at forward auth and at openGym's
+  client asked directly. Let past Authentik by planted bindings, removed
+  after, it was refused by openGym itself, `group`, with no profile and no
+  session. With the server's address taken out of the namespace's exception
+  for the Pi's 443, a member's sign-in ended `provider` with no session, and
+  with it put back, signed in.
+- `make smoke`'s four checks of openGym passed, beside failures for the
+  services not running. With `OIDC_ONLY` off, its check of Authentik alone
+  failed, and with the exception taken out, its check of Authentik's
+  discovery. Its control probe could not reach the internet from the
+  isolated box, so there its check that the server cannot reach the internet
+  showed only the box's isolation.
+- Two profiles made by passkey as before 2026-12-04, with the sign-in
+  through Authentik off and sign-up open. Under the stack's settings with
+  both IDs in `OPENGYM_ADMIN_UIDS`, **Admin? Use your passkey** signed each
+  in as an administrator. **Settings > Account > Sign in with Authentik**,
+  then **Confirm with a passkey**, asked for the passkey and went to
+  Authentik.
+- Each link failed while its Authentik account held another profile: "That
+  Authentik account is already linked to another profile here." One account
+  held the profile made at its first sign-in above. The other held an empty
+  one, made by a stray first sign-in through Authentik, and once an
+  administrator had deleted it in the admin dashboard, the link went
+  through.
+- With the IDs taken out, the linked account signed in through Authentik to
+  its old profile, no longer an administrator, and its passkey was refused,
+  `oidc-only`. A passkey whose signature counter went back, a copy of its
+  key from before its last use, was refused as well.
+- `recover.js` in the server's container gave an administrator's profile
+  with no link a code, good once for a day, and signed it out everywhere.
+  The sign-in screen had no **Lost access?**: with Authentik the only way
+  in, it offers Authentik and an administrator's passkey alone.
+  `https://gym.home.fixture.test/?link=` and the code opened the code's
+  sheet, naming the profile, and **Create passkey** signed the device in
+  with a new passkey.
+- On 2026-12-04, the server 1.4.5 from empty, then 1.4.6 over its `/data`,
+  as 2000 with a read-only root and no capability: healthy in 6 seconds.
+  With the stack's settings, `GET /api/tokens`, `POST /api/tokens/revoke`,
+  both OAuth discovery documents and `POST /api/oauth/register` answered
+  404, and a gzipped `PUT /api/data`, new at 1.4.6, was refused without a
+  session, 401. With 1.4.6's own defaults the two token routes answered 401,
+  present and asking for a session, and with `MCP` on as well the discovery
+  documents answered 200.
+- On 2026-12-04, the web container 1.4.6 before the stack's server:
+  `/api/health` and the app answered 200 through nginx, and `/api/tokens`
+  404. Its new start step found no IPv6 and left nginx on 8080 alone.
+- In Chromium with a virtual passkey, on 2026-11-06: a profile made on
+  1.4.3, a workout and a weigh-in saved, then both containers recreated on
+  1.4.4. The records read back and `/api/me` answered 401 once signed out.
+  The passkey then signed in again. No host but the page's own was asked.
+  The server found no name to resolve, a fetch to the internet failing
+  `EAI_AGAIN`. A made-up watch code answered 400, and with
+  `OPENGYM_INVITE_ONLY=1` a profile with no code 403.
+
+Not run: openGym on the VM, behind the gateway's wildcard certificate and
+CrowdSec, or with IPv6 (docs/gaps.md, item 6). Its backup and restore, and
+its memory under use (docs/gaps.md, item 39).
+
+### Inbox Zero (2026-12-02)
+
+Under Docker on its pinned images, the stack's settings and the fixtures'
+domain, as uid 2000 on read-only roots with no capability.
+
+- The image built from upstream's 2.30.0 in 66 seconds, with all eleven page
+  settings decided in the Dockerfile. A copy whose list left one out failed
+  the build, naming `NEXT_PUBLIC_BASE_URL`, and so did an origin over plain
+  HTTP. The helpers' 20 tests pass in the build.
+- The app applied 213 migrations in 9 seconds, then served. Its health
+  answered `database: healthy`, and Google's sign-in began with the
+  redirect URI `https://inbox.fixture.test/api/auth/callback/google` and
+  the scopes `gmail.modify` and `gmail.settings.basic`. The webhook refused
+  a wrong token with a 403, and the scheduled routes refused a missing
+  secret with a 401. With the ten unused features off, the external API
+  answered 400 and follow-up reminders answered that they are disabled.
+  Microsoft's sign-in was not offered.
+- The bridge: the real `@upstash/redis` 1.38.0, the release Inbox Zero
+  bundles, ran 19 checks through it against Valkey 9.2.1, among them the
+  OAuth lock's `set` with `ex` and `nx`, scripts loaded on `NOSCRIPT`,
+  pipelines, transactions and 2 MB values, with `FLUSHALL`, `CONFIG` and a
+  wrong token refused. It found that the bridge sent `HGETALL`'s reply as
+  null, since fixed and tested.
+- The relay, against a stand-in for Google's token endpoint and Pub/Sub
+  under a test CA: one token, the notification pulled, posted to the webhook
+  and acknowledged.
+- Faults planted at run time, each caught: Pub/Sub refusing the pull, a
+  wrong verification token, a key Google does not hold, a key naming another
+  token endpoint, Valkey stopped and a database that refused the app's
+  password.
+- `make inbox` through a terminal, with a stand-in for `setup.sh`: a bad
+  address or client ID was asked for again and neither secret reached the
+  screen. `.env` gained each value with the profile on. `OFF=1` took the
+  profile out and kept the values. With values lacking and no terminal it
+  refused, naming them.
+- `scripts/inbox-google.sh` against a stand-in for gcloud made everything
+  and wrote a key only its owner reads. It kept that key on a second run,
+  and refused an existing file and a malformed project ID.
+- Idle, the app took 491 MiB, its Postgres 55 MiB and Valkey 4 MiB. The
+  bridge and the relay took 20 MiB each, and no container ran more than 12
+  processes.
+
+Not run: these units under the account's own Podman. Google itself
+(docs/gaps.md, item 45). The gateway's refusal through a running Traefik,
+which its validate reads from the routers alone.
+
+### Nametag (2026-12-02)
+
+Under Docker with Postgres 18.7 and the settings `stacks/circle.yaml` gives
+them, as the stack's account on a read-only root with no capability.
+
+- 0.68.0 from an empty database applied 35 migrations and was healthy in 16
+  seconds. 0.69.0 over it applied its one new migration and was healthy in 3
+  seconds. Stopped in 0.17 s with exit 0 and started again over its data, it
+  was healthy in 4 seconds with no migration pending. 0.69.0 from an empty
+  database applied 36.
+- At each version, `/api/health` reported its database connected and
+  `/api/auth/providers` listed `oidc` alone, named Authentik. Password
+  sign-in was off. A password sign-up and a reset answered 403, and a
+  password posted through NextAuth's own sign-in was refused. The scheduled
+  calls answered 401 without the secret and with a wrong one, and 200 with
+  it.
+- Behind one proxy, the address Nametag recorded for a request was the last
+  in `X-Forwarded-For`, the one Traefik writes.
+- `make circle` through a terminal, with a stand-in for `setup.sh`: the
+  secret did not reach the screen, and `.env` gained it, the client's ID and
+  the profile, keeping its mode, 600. With no terminal it refused, naming
+  what to copy. `OFF=1` took the profile out and kept the secret.
+
+Not run: the units under the account's own Podman. A sign-in through
+Authentik (docs/gaps.md, item 3). Mail.
+
+### openNutrition (2026-12-08)
+
+openNutrition 0.3.1 and its seed on their pinned images, with Postgres
+19.0, as `stacks/nutrition.yaml` runs them, beside openGym 1.4.6's server
+at its fixed address, under Podman 4.9.3 in a test host.
+
+- Postgres was ready in 4 seconds. The app applied 19 migrations of 19,
+  `pg_trgm` 1.6 among them, and was healthy in 3 seconds, as the stack's
+  account with no effective capability.
+- The seed loaded 363 USDA foods and 14 NIH supplement labels in 2
+  seconds. Run again, it left 363.
+- The first account was made its admin, 201, and a sign-up after it
+  without an invite was refused, 403 `invite_required`. The admin's
+  invite, 201, ran 7 days, made the second account, 201, and was refused
+  when used again, 403 `invite_invalid`. The session's cookie was
+  `on_session`: `Secure`, `HttpOnly`, `SameSite=Lax` and 30 days.
+- A pairing code of 8 characters, `summary:read` and 10 minutes. A
+  preflight from openGym's origin answered 204 with that origin allowed,
+  and from another 204 with none. A wrong code answered 401 with openGym's
+  origin, the code 200 and a second redeem 401. The summary answered 200
+  with the token and 401 without it, and the token on `/api/v1/me` and the
+  diary 403.
+- Asked directly from one address, the redeem answered 429 past its limit,
+  but with a new `CF-Connecting-IP` each time it was never limited.
+  Through Traefik v3.8.1 with `security-headers` as rendered, 10 wrong
+  codes answered 401 and the next 429. With the header's removal taken
+  out, 12 wrong codes with new values each answered 401. New values of
+  `X-Forwarded-For` and `X-Real-IP` were limited either way.
+- Linked to openGym's server at `http://172.29.6.10:3000`, from a pairing
+  code that server made for a test profile, openNutrition kept the session
+  in `opengym_links` in plain text. Another address over plain HTTP was
+  refused, 400 `invalid_url`. Two weigh-ins saved in openGym were both
+  imported at the next sync.
+- Stopped in 0.49 s with exit 143 and started over its data, it was
+  healthy in 1 second with no migration pending. In memory the app took 83
+  MB, its Postgres 37 MB and openGym's server 39 MB. The database's data
+  took 67 MB.
+- openGym's server stopped in 10.4 s without an init, waiting out Podman's
+  ten seconds for `SIGKILL`, and in 0.4 s with one.
+- `smoke.sh`'s six checks of openNutrition passed. Each fault planted
+  failed its line: registration open with another origin answered, the
+  seed's rows gone and a migration's row gone.
+- `validate.sh` with nine faults, each in a fresh copy: the gateway's
+  refusal removed, its route for openGym's web app on forward auth or
+  widened to a prefix, the access log on, either half of the firewall's
+  fence for openNutrition's address on `pers-gym` gone, registration open,
+  an AI provider with its key, and a database password that differs. Each
+  failed, naming its fault.
+
+Not run: on the VM, behind the gateway's Authentik, wildcard certificate
+and CrowdSec, or with the phone apps (docs/gaps.md, item 50).
+
+## The household ledger
+
+### The harness against Actual 26.12.0 (2026-12-06)
+
+Under root's Podman 4.9.3, the engine the harness runs unless told another.
+
+- The image on node:26.14.0-alpine's new build, from a copy of the
+  Dockerfile differing only in its `npm ci` line, which read a cache filled
+  that day from npm's registry, `--offline`, with no network: Node v26.14.0
+  on Alpine 3.25.0, `better-sqlite3` loading its prebuilt binary, SQLite
+  3.54.1, no compiler and no npm cache, `/app` the tree's 18 files. As 2000,
+  read-only, with no capability, the job answered with its usage and
+  `up-fetch` refused for want of tokens.
+- The tree as committed: 64 of 64 in 153 s through that image.
+- On 2026-12-02, under Docker 29.9.2, the lock, moved as
+  docs/06-household.md, section 9, says, on Node 26.14.0: `@actual-app/api`
+  and `@actual-app/core` to 26.12.0, and `@sqlite.org/sqlite-wasm` added,
+  which core declares for the browser and the API's Node bundle never names.
+  35 packages, each from registry.npmjs.org with a sha512 integrity. The
+  tree then passed 64 of 64 from source in 108 s, and 64 of 64 in 135 s
+  through its image.
+- On 2026-12-02, through the image the harness first failed 3 of 63. The job
+  there shares the server's network namespace, so its requests count
+  against that namespace's loopback, which the harness's wait for Actual's
+  limit of 500 requests a minute did not watch. The wait now asks the
+  server's own container too (`headroom()` in `test/household.test.mjs`).
+- On 2026-12-02, P4 (docs/06-household.md, section 7) became a step of the
+  harness: the API's edit of a split's line changed that line and that field
+  alone and kept its transfer. Its edit and its deletion had each written
+  when they answered.
+
+Not run: the job through Podman against a running stack. The image built on
+the VM from npm's registry (docs/gaps.md, item 5). The P4 step against an
+older release.
+
+### `make household` and 2Up (2026-12-01)
+
+Against actual-server 26.11.0 under Docker.
+
+- Read in 26.11.0's source: a token is checked against `sessions` and
+  `users` alone, and the first named OpenID sign-in becomes the owner while
+  no named user exists. `POST /admin/access` for the owner answered 400,
+  `user-already-have-access`.
+- `scripts/household.sh identity`, as root, against a database the stack's
+  account owned under a running server: with no owner it failed, naming
+  `https://budget.<DOMAIN>`, and made nothing. With one, it made
+  `actual-bot`, its session and the token in `.env`, keeping the file's
+  owner and mode 0600. Actual took the token as `actual-bot`. A second run
+  changed nothing, and the database stayed the account's, with no journal
+  left.
+- `tools/household/test/setup.test.mjs` made the job's account and session,
+  then each budget, handed to its partner with the job's access, then opened
+  the joint budget to both. A partner saw their own and the joint budget
+  alone. The access was taken away and given back, and two budgets of one
+  name were refused. A bot disabled, made an administrator or made the owner
+  was refused, as was another partner's token, and an expired session was
+  renewed.
+- 2Up read once with one partner's token: contributions in `Contributions`
+  under each name, joint purchases noted `by` who made them, a hold left,
+  starting balances the day before the cut-over and every balance agreeing
+  with Up's. A second run changed nothing. A partner's own account named as
+  the joint one was refused.
+- Five faults planted in turn, each failing its step: contributions
+  uncategorised, a handover without the job's access, the starting balance
+  on the cut-over, the joint account picked as any and an administrator
+  taken as the bot.
+- `make validate` with values for the joint budget and 2Up, good and each
+  wrong: a partner named `actual-bot`, a joint owner C, a joint budget that
+  is a partner's, the joint feed's two values apart and a joint feed with no
+  budget or no token, each named.
+
+Not run: on this VM. Against Up itself (docs/gaps.md, items 38 and 42).
+
+### The ledger's cases (2026-11-30)
+
+Each a test of the household job's own, against actual-server 26.11.0:
+
+- a third line added by hand left one share with line 1's category and
+  stamped all three lines
+- two IOU legs in one purchase became two shares, each naming its leg
+- a closed IOU account and one taken off budget were refused by `converge
+  --check` and the mirror, which copied nothing
+- two budgets of one name were refused by name
+
+The closed account's first run found the mirror would write into it:
+`openIou` now refuses a closed account as converge does. All 56 of the job's
+tests then passed.
+
+### Up's feed (2026-10-27)
+
+- `tools/household/test/up.test.mjs`, against a stand-in for Up's API on a
+  loopback port: 19 of 19, from source and again with each step in the built
+  image.
+- What the first runs found, each fixed and then held by a step: Actual's
+  import counts a split's lines among the rows it adds. Re-importing a row
+  already there wrote a split purchase's category again at every run.
+  ActualQL's default `inline` splits leave a split's parent out. The feed
+  now skips every row whose Up ID the account holds, read with `splits:
+  'all'` and the deleted rows.
+- P5's hazard: with a split's lines unstamped, a dry run counted a new
+  purchase of a line's amount as a match. Stamped first, the run added it.
+- `validate.sh` failed each of 23 changes for its own reason alone. Among
+  them were the feed's switches neither true nor false or on with no partner
+  fed, malformed tokens and accounts, impossible cut-overs and the job's
+  secrets given to `up-fetch` or Up's to the job. The rest changed
+  `up-fetch` itself: its network, image, entrypoint, mounts or root.
+
+Not run: Up itself (docs/gaps.md, item 38). `household.sh`'s fetch and
+`smoke.sh`'s Up block against a running stack.
+
+### The tests under Podman (2026-11-27)
+
+The tests run their containers with Podman unless `HOUSEHOLD_TEST_ENGINE`
+names another, each rootless one given the caller's own IDs with `--userns
+keep-id`. The test server's tmpfs is owned by its user with `U`, as Podman
+refuses the `uid=` and `gid=` Docker took. In a Debian 13 test host under
+systemd, as an account of UID 2000 on Podman 5.4.2 with actual-server
+26.11.0, all 52 then in the suite passed and no container was left.
+
+Not run: the steps in the built image. On this VM.
+
+### The harness's cancellation (2026-10-30)
+
+On Node 26.13.0, SIGINT to the run's process group after six and after
+twenty tests, npm exiting 130, and SIGTERM after twelve, 143, each left
+neither server nor work directory. Where the handler sits, and why, is in
+docs/decisions.md. Why one run was cancelled whole is docs/gaps.md, item 37.
+
+### The guards broken on purpose (2026-10-09)
+
+- Ten mutations, each on a scratch copy, each made the harness fail: no
+  stamping of split lines (#4805), a check that always agrees, a mirror
+  touching any row, no pending allowance, an amount in the output,
+  `HOUSEHOLD_SINCE` ignored, no drift reported, no stray detection, rules
+  recreated rather than corrected and the lock opened without `O_EXCL`.
+- Three cases added after review each failed against the code before them.
+  In one, a settlement's two sides were dated 20 and 22 days ago. In
+  another, T lost its text condition, and then a copy of T moved to another
+  stage. In the third, a category of a `Shared` name was added in a group
+  after `Shared`.
+- The worked example of docs/06-household.md, section 2, imported and
+  mirrored through `scripts/household.sh`, gave "Bob owes Alice 54.00" from
+  both budgets, "IOU Bob and IOU Alice agree" and the category totals that
+  section states. Of two runs at once, the second waited for the lock and
+  both exited 0, leaving no lock.
+- No line of the mirror's output carried an amount or a payee.
+
+## Backups and checks
+
+### Backups, the drill and a restore (2026-10-09)
+
+On the real stack under Docker, with data seeded in each app. Under Podman,
+the install of 2026-11-28 ran a backup and its drill.
+
+- `backup.sh` wrote five SQLite databases, linkding's in WAL mode among
+  them, Postgres's dump, a `MANIFEST`, `OWNERS` and `config.tar`, with
+  numeric owners and no live database. Its `env.age` decrypted with the test
+  key.
+- It failed as designed with Ghostfolio's Postgres stopped, `BACKUP_KEEP=0`,
+  the restore marker present or the recipient empty.
+- The drill passed, and each of these tamperings failed it: a `MANIFEST`
+  mismatch, a corrupted page, an `OWNERS` line (missing, extra or garbled),
+  a truncated dump, a bad statement, an appended `DELETE`, a `DROP` with
+  foreign keys off, every `INSERT` removed, an archive with no database and
+  an image that could not be pulled.
+- A restore, after the apps' data had changed, brought each app's data back
+  with every service healthy and the owners and modes of every archived
+  entry as before.
+
+Not run: a restore under Podman (docs/gaps.md, item 28).
+
+### A file rewritten while it is archived (2026-11-30)
+
+The tar step as `backup.sh` holds it, against a 64 MiB `file-a.blob` of
+Actual's rewritten in place: a rewrite through the first pass alone was
+archived whole by the second, a minute later, and one through all three kept
+the third, each with tar's warning.
+
+### The copy off the VM, against S3 (2026-12-02)
+
+Against SeaweedFS 4.56's S3 gateway with versioning on, as the gateway's
+docs/records.md records it, with rclone 1.60.1 and age 1.1.1 as Debian 13
+ships them. This VM's push and `../tools/offbox-verify.sh` ran from the
+tree.
+
+- The scope docs/05-operations.md gave had every upload refused. rclone
+  1.60.1 sends an ACL with each, `private` when none is set, which needs
+  `s3:PutObjectAcl`, and reads each upload's head back by the version it
+  returned, which needs `s3:GetObjectVersion`. The push now passes `--s3-acl
+  bucket-owner-full-control`, and the page grants both, `s3:PutObjectAcl`
+  for that ACL alone.
+- Under that scope the push exited 0 with its probe's delete refused, and a
+  second run with nothing new probed again. The read-back passed. The copy,
+  fetched with the key and decrypted, was the archive byte for byte.
+- Under a key that could delete, `--force` pushed and then failed, exit 1,
+  naming docs/05-operations.md.
+
+Not run: on this VM. Against B2 (docs/gaps.md, item 11) or AWS itself.
+
+### The smoke test's probe on Alpine 3.25.0 (2026-12-04)
+
+On it and on 3.24.4, on Docker 29.9.2 (the gateway's docs/records.md, under
+Alpine 3.25.0, for what changed): checks run at once in one probe, each
+printing its label and status, gave the same statuses on both. `nc` told an
+open, a refused and an unanswered port apart, `wget` a page from a 404, and
+`timeout` stopped a command that ran on.
+
+Not run: the HTTPS trace from Cloudflare, which the test host could not
+reach directly.
+
+### `check-tags.sh --json` and `--min-age` (2026-10-23)
+
+- With no option, and with `--min-age 0`, each tree's report and exit status
+  were the unchanged script's, byte for byte.
+- With `--min-age 3`, releases out for hours were waiting and not counted,
+  and a pin was behind on the newest release at least three days old, with
+  the newer one named as waiting. A major behind was marked `major`. With
+  100000, every update was waiting.
+- Every `--json` run printed one document, which `python3 -m json.tool`
+  read, and exited 0, with the registries unreachable as well. A usage error
+  exited 2 with nothing on stdout.
+
+### `validate.sh` made to fail (2026-10-09)
+
+210 crafted breakages, each a fresh copy with one change, each gave its
+failure or note, and none a note where a failure belonged: `.env`'s syntax,
+the firewall's values, the values check, rendering and nft, the Proxmox
+walk, the stacks, the invariants, the live networks and the scripts. With
+`.env.example` copied as `.env` it failed on the generated secrets, the
+sign-in secrets and the recipient. Later rounds planted their own, above.
+
+Not run: the whole set again since the move to Podman.
+
+### `smoke.sh` made to fail (2026-11-30)
+
+- On 2026-10-09, nine runs drove each check's pass and its failures. Faults
+  planted each failed their line: the firewall widened four ways,
+  Ghostfolio's database on `personal_direct`, Valkey without its password, a
+  client's discovery slug removed, a password row in Actual's `auth` table
+  and an administrator's `HOUSEHOLD_TOKEN`, Wallos's password sign-in back,
+  a linkding account with a usable password, a DHCP lease, the Pi's 80
+  answering, an archive 30 hours old with no `.pushed` mark, an undeclared
+  network, a missing or stray timer, an Actual started while discovery
+  answered 404 and a household run that failed, went stale or never ran.
+- On 2026-11-30, the faults those runs had not driven, each check run as
+  `smoke.sh` holds it: Wallos's page with no link to Authentik and a
+  listener on 9000, Ghostfolio's `/api/v1/info` without `enableAuthOidc` and
+  with `enableAuthToken`, linkding's accounts unreadable, Ghostfolio's
+  database publishing 5432, its cache on `personal_direct` and an engine
+  `smoke.sh` does not know. Each failed naming its fault, and each control
+  passed.
+
+Not run: on this VM.
+
+### Read in the source, not run (2026-10-10)
+
+- Actual's interface menus named in docs/06-household.md, and its category
+  learning, pitfall P11 there.
+- Where Actual runs rules: the web interface's save of a new row alone and
+  the phone's the same, but never the server's batch update. **Run Rules**
+  in the register's selection menu.
+- `validateSession`, which checks a token against Actual's own sessions and
+  `users.enabled` alone, so `actual-bot` deactivated in Authentik keeps its
+  token (docs/decisions.md).

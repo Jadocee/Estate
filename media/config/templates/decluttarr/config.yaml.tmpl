@@ -1,0 +1,83 @@
+# profile: declutter
+# Rendered by scripts/render.sh on every `up`. Edit this template, not the
+# output. A client named here that does not answer is skipped, with a warning
+# at every cycle, which is why each optional one is guarded by its profile.
+general:
+  log_level: INFO
+  test_run: ${DECLUTTARR_TEST_RUN}
+  timer: 10
+  # A private tracker counts ratio and seeding time against the account, and
+  # removing a torrent early there earns a hit-and-run. Tag it instead.
+  # remove_done_seeding takes it once qBittorrent stops it at the Seed Ratio
+  # its indexer gave it (docs/03-services.md, seeding).
+  private_tracker_handling: obsolete_tag
+  public_tracker_handling: remove
+  obsolete_tag: Obsolete
+  protected_tag: "Don't Kill"
+
+job_defaults:
+  max_strikes: 3
+  min_days_between_searches: 7
+  max_concurrent_searches: 3
+
+jobs:
+  # Unselects in qBittorrent each file no *arr imports, and removes a torrent
+  # left with none. Archives stay selected for Unpackerr, with it on.
+#% if unpack
+  remove_bad_files:
+    keep_archives: true
+#% else
+  remove_bad_files:
+#% end
+  remove_done_seeding:
+    target_tags:
+      - Obsolete
+  remove_failed_downloads:
+  remove_failed_imports:
+    message_patterns:
+      - "Not a Custom Format upgrade for existing*"
+      - "Not an upgrade for existing*"
+      - "*Found potentially dangerous file with extension*"
+      - "Invalid video file*"
+      - "No files found are eligible for import*"
+  remove_metadata_missing:
+  remove_missing_files:
+  remove_orphans:
+  remove_slow:
+    min_speed: 100
+  remove_stalled:
+  remove_unmonitored:
+  search_missing:
+
+instances:
+  sonarr:
+    - base_url: "http://sonarr:8989"
+      api_key: "${SONARR_API_KEY}"
+  radarr:
+    - base_url: "http://radarr:7878"
+      api_key: "${RADARR_API_KEY}"
+#% if music
+  lidarr:
+    - base_url: "http://lidarr:8686"
+      api_key: "${LIDARR_API_KEY}"
+#% end
+#% if books
+  readarr:
+    - base_url: "http://bookshelf:8787"
+      api_key: "${BOOKSHELF_API_KEY}"
+#% end
+
+# The name must match the download client's name in each *arr, which
+# Decluttarr checks at start: call it qBittorrent there, and SABnzbd, the
+# name Decluttarr assumes for one, which make downloads gives it. Each signs
+# in by its API key, as every other client does, so no password is rendered
+# here.
+download_clients:
+  qbittorrent:
+    - base_url: "http://qbittorrent:8080"
+      api_key: "${QBITTORRENT_API_KEY}"
+#% if usenet
+  sabnzbd:
+    - base_url: "http://sabnzbd:8085"
+      api_key: "${SABNZBD_API_KEY}"
+#% end

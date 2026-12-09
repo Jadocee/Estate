@@ -1,0 +1,109 @@
+# Durable log archive. Dozzle is a live view and keeps nothing. This writes a
+# compressed, day-partitioned copy that survives a container being recreated.
+#
+# The Traefik access log is read from the same file CrowdSec parses. Do not
+# change its path or format without updating config/static/crowdsec/acquis.yaml.
+data_dir: /var/lib/vector
+
+api:
+  enabled: true
+  address: 127.0.0.1:8686
+
+sources:
+  traefik_access:
+    type: file
+    include:
+      - /var/log/traefik/access.log
+    read_from: beginning
+    # Fingerprinting is left at the 0.61 default (checksum over the first line).
+    # device_and_inode resumes at the stale checkpoint offset when logrotate's
+    # create hands the new file a recycled inode, silently dropping everything
+    # written before the next restart.
+
+  containers:
+    type: docker_logs
+    docker_host: tcp://docker-socket-proxy:2375
+    exclude_containers:
+      - gw-vector
+
+transforms:
+  traefik_stream:
+    type: remap
+    inputs:
+      - traefik_access
+    # Filed by the time Traefik wrote each line, not the time Vector read it, so
+    # a backlog read after a restart across midnight lands in its own day. The
+    # time field is logrus's RFC 3339 stamp, taken as the line is written and
+    # carrying Traefik's own offset (logrus v1.9.4 entry.go L229-L230,
+    # json_formatter.go L93, formatter.go L7). A line without a readable one
+    # keeps the time it was read, is marked gw_time_from: read, and is reported
+    # at warn.
+    source: |
+      .gw_stream = "traefik-access"
+      .gw_host = "pi-gateway"
+      access, err = parse_json(string(.message) ?? "")
+      recorded, err = parse_timestamp(string(access.time) ?? "", "%+")
+      if err == null {
+        .timestamp = recorded
+      } else {
+        .gw_time_from = "read"
+        log("Traefik access log line has no readable time, so it is archived under the day Vector read it", level: "warn", rate_limit_secs: 60)
+      }
+
+  # docker_logs follows a container from a whole second before its last line
+  # and takes a line stamped as the last one, in the same generation of the
+  # container, as new (log_since and new_event, src/sources/docker_logs/mod.rs
+  # L1028-L1033 and L1069 at v0.63.0). When a container it is following exits
+  # it asks again and again, and that container's last line reached the archive
+  # 69 to 128 times (docs/records.md, under Vector). A line already seen, with
+  # the same container, stream, stamp and text, is dropped. Podman's journald
+  # log driver stamps each line with the time the journal took it, to the
+  # microsecond, so two lines a container wrote match on all four only if it
+  # wrote the same text twice within one microsecond, and then the archive
+  # keeps one. The keys of the last 5000 lines from all containers, Vector's
+  # default, are held in memory: a container that exits after more lines than
+  # that since its own last one gets a single repeat through.
+  container_once:
+    type: dedupe
+    inputs:
+      - containers
+    fields:
+      match:
+        - container_id
+        - stream
+        - timestamp
+        - message
+    cache:
+      num_events: 5000
+
+  container_stream:
+    type: remap
+    inputs:
+      - container_once
+    # The journal stamps each line as the container writes it, which files these
+    # by record time already. Squid's too: it writes its logs to stderr
+    # (squid/gateway.conf), so they reach the journal as they happen. Until
+    # 2026-12-02 the image's entrypoint tailed them in from files, repeating the
+    # last ten lines of each at every start, and each was filed by Squid's own
+    # stamp (AGENTS.md §5).
+    source: |
+      .gw_stream = string!(.container_name)
+      .gw_host = "pi-gateway"
+
+sinks:
+  archive:
+    type: file
+    inputs:
+      - traefik_stream
+      - container_stream
+    path: "/archive/%Y-%m-%d/{{ gw_stream }}.ndjson.gz"
+    # Without this the day directories are cut on UTC days, ten or eleven hours
+    # out from Sydney's and from logrotate's daily boundary. The offset is fixed
+    # when the sink is built (v0.63.0 src/sinks/util/mod.rs
+    # timezone_to_offset), so where TZ keeps daylight saving, as Sydney's does,
+    # the boundary is an hour out from each change until Vector next starts,
+    # which any recreate or reboot does.
+    timezone: local
+    compression: gzip
+    encoding:
+      codec: json

@@ -1,0 +1,32 @@
+# requires: DMZ_WEB_HOST
+#
+# The DMZ's web host. The DMZ keeps its hosts away from the LAN. It no longer
+# makes them public. They are served like everything else here, to the LAN and
+# over WireGuard. Rendered only while DMZ_WEB_HOST is set: the DMZ's hosts run
+# on the Proxmox host, which is optional (docs/08-proxmox.md §13).
+http:
+  routers:
+    dmz-web:
+      rule: 'Host(`www.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: dmz-web
+      middlewares:
+        - chain-internal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    dmz-web:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${DMZ_WEB_HOST}:8080'
+        healthCheck:
+          path: /
+          interval: 30s
+          timeout: 5s

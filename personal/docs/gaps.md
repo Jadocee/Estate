@@ -1,0 +1,224 @@
+# 7. Known gaps
+
+The gaps still open on the personal VM. Each keeps its number, so a
+reference such as "section 7, item 17" reads here. A gap that closes is
+removed, and its fix is described where it now lives. A new gap takes the
+next number, 51.
+
+### 3. Only openGym's sign-in here has run through Authentik itself
+
+openGym's ran through the pinned Authentik behind the gateway's own forward
+authentication, clicked in Chromium (item 39). A stand-in serving
+Authentik's paths over TLS under a test CA, its clients bound to `personal`
+as the gateway's blueprint binds them, signed both partners in to Actual,
+Ghostfolio, Wallos and linkding, each app making its code exchange from its
+own fixed address, and refused an account outside `personal`. The gateway's
+blueprint has since been applied to the pinned Authentik from empty and as
+an upgrade. Its `Personal email` and `Wallos household account` mappings ran
+for both partners and an account outside `personal` (the gateway's
+docs/records.md). Nametag's sign-in has run against neither. Not run: a
+sign-in through Authentik itself into Actual, Ghostfolio, Wallos, linkding
+or Nametag, and any with the gateway's wildcard certificate in front. Each
+of theirs was driven over HTTP by a script, never clicked in a browser.
+
+### 5. The household job's image has not been built on the VM
+
+Build containers here reach npm's registry only through the test
+environment's proxy, so each build here used a copy of the Dockerfile
+differing only in its `npm ci` line, which read an npm cache filled from the
+lock, `--offline`, with no network (docs/records.md). On the VM the build's
+steps leave through pasta as the account's own sockets, which table inet
+personal's output chain holds to `DNS_SERVERS`, the Pi's 443 and the
+internet, and then through Proxmox's grant of the internet. That path was
+read from the template and walked by `validate.sh`, not run on a VM. `make
+setup` on the VM is the proof (item 41).
+
+### 6. Wallos's and openGym's nginx have not run with IPv6
+
+The test kernels had no IPv6. Wallos's start script binds nginx to IPv4
+itself when the kernel has none (`startup.sh`), and openGym's leaves its
+nginx on IPv4 alone (`web/30-listen-on-ipv6.sh`), both of which ran here.
+The VM's case with IPv6 on, Wallos's nginx on `[::]:80` for both families
+and openGym's on `[::]:8080` beside its IPv4 listen, has not run here.
+
+### 7. No calendar timer has fired at its time
+
+A Debian 13 test host under systemd 257 as PID 1 ran the whole install,
+`make smoke` included (item 41). The health timer fired there on its own,
+five minutes after start, and a failed drill reached `alert.sh` through
+`OnFailure=`, which alerted a stand-in for `ALERT_URL` with the unit and its
+result (docs/records.md). No calendar timer was left to fire at its time.
+
+### 8. `nftables.service` has not loaded the firewall at a boot
+
+The whole install changed a Debian 13 test host itself: its account,
+Podman's settings, the firewall (applied and kept) and the units (item 41).
+`nftables.service` has not loaded the file at a boot. Proxmox's firewall is
+item 12.
+
+### 11. The copy off the VM has not run against B2
+
+The push ran against an S3 gateway with versioning on, with rclone and age
+as Debian 13 ships them (docs/records.md). Under a key holding the scope
+docs/05-operations.md gives, the push and a night with nothing new passed,
+the probe's delete was refused, the read-back passed and the copy decrypted
+to its archive. A key that could delete failed the unit. B2's behaviour,
+`--b2-hard-delete` among it, is the gateway's, ported and read here. AWS
+itself was not reached.
+
+### 12. Proxmox's firewall was walked, not loaded
+
+`validate.sh` walks the file over 3,869 flows with the example values, and
+`proxmox_firewall` prints byte for byte what the media VM's does, whose
+output Proxmox's own compiler parsed and compiled (media/docs/records.md).
+No Proxmox host was in reach.
+
+### 28. The rebuild after a lost disk has not run end to end
+
+docs/01-proxmox.md, section 4, orders steps that were each run on their own:
+setup's steps one by one, a restore over a fresh tree and the push's fetch
+and decryption. With `BACKUP_OFFBOX_REMOTE` set, root's rclone remote is
+gone with the disk, and the steps there configure it again. The smoke test
+fails the copy off the VM until the first push.
+
+### 37. Why one run of the household harness was cancelled whole is not known
+
+One run of six drained its event loop about a second into `before()`, inside
+`startServer()`'s wait for `/health`, with a request that never settled. The
+runs that followed, and some thousands of health requests made as that wait
+makes them, never did it again. The harness now aborts each request of that
+wait after ten seconds and removes its server whatever happens
+(docs/decisions.md). A request deaf to its abort still cancels the suite,
+the server removed. A shutdown that never settles leaves the test process
+running on the API's own handles until it is killed, and the server is
+removed after a minute.
+
+### 38. Up's feed has not run against Up
+
+Its stand-in serves what Up's published API and tim-smart's sync describe.
+Round-ups are transactions of their own, named "Round Up", each a transfer
+to the saver. Cashback sits inside the purchase it paid back, and a
+payment's reference in its `message`. Where the app makes a token, under
+Data sharing, is from search results. The first real month settles each,
+with a week of dry runs beside the statements imported by hand
+(docs/06-household.md, section 11, steps 4 and 5). Meanwhile the balance
+check notes any account where the stand-in was wrong.
+
+### 39. openGym's backup and restore have not run
+
+Its sign-in through Authentik, behind the gateway's own routes and forward
+authentication, ran in the sandbox: a member's first sign-in and a later
+one, the refusals of an account outside `personal`, an administrator's
+passkey, the link of a profile made before 2026-12-04, `recover.js` and
+`make smoke`'s checks, which failed on the faults planted for them
+(docs/records.md). Not run:
+
+- the backup and restore of `CONFIG_ROOT/opengym`
+- the two containers' memory under use
+- any of it on the VM, with the gateway's wildcard certificate and CrowdSec
+  in front (item 41)
+
+### 41. The stack has not run on the VM
+
+On 2026-11-28 the whole install ran in a Debian 13 test host under systemd
+257, rootless as on the VM, `setup.sh` step by step on the VM's addressing
+with the Pi on its LAN (docs/records.md):
+
+- every service then in the stack healthy on its unit in the account's
+  session
+- the namespace's table letting Ghostfolio's database answer
+  `personal_folio` and refusing it every other network
+- each published port the account's own relay
+- a backup and its drill
+- `make smoke`, 35 checks passing
+
+Inbox Zero and Nametag, added since, ran in this container under Docker, not
+on the account's units. Not run there:
+
+- the household job's image built by the account, whose `npm ci` wants the
+  internet
+- the single sign-on and egress checks, which want the gateway and the
+  internet
+- each partner's first sign-in, which makes their accounts, and
+  `personal-wealth.timer` moving each first Ghostfolio account to `CURRENCY`
+  after it
+
+`make setup` then `make smoke` on the VM is the proof.
+
+### 42. 2Up has not run against Up
+
+The joint feed reads 2Up with one partner's token and tells each partner's
+contribution by the account it came from, as that 2Up transaction's
+`transferAccount`. Up's published API marks 2Up `ownershipType` `JOINT` and
+lists it for both customers. Whether it names the other partner's own
+account there, read with one partner's token, is the stand-in's assumption
+(`tools/household/test/setup.test.mjs`), not read from Up. Should Up leave
+it out, that partner's contributions arrive uncategorised under Up's
+description, the balance check still agreeing, and the fix is to tell them
+by the `performingCustomer` Up names instead. The first real month settles
+it (docs/06-household.md, section 12).
+
+### 43. The job's own account is made in a database Actual has open
+
+The identity step writes `account.sqlite` while Actual runs, as the stack's
+account, through SQLite's own locking, and Actual reads sessions and access
+from the database at every request (`validate-user.ts`, `user-service.ts`).
+That ran here against actual-server, by the household tests and by
+`household.sh identity` as root against a database the stack's account
+owned. It has not run on the VM's own Podman, whose `make household` is the
+proof.
+
+### 44. Upstream has numbered no Inbox Zero image since 2.30.0
+
+Its registry holds `latest` and a tag per commit after 2026-05-18, and
+`latest` of 2026-12-01 carries 334 migrations to 2.30.0's 213. The estate
+pins releases, so the pin stays at 2.30.0, and `make check-tags` calls it
+current while nothing numbered is newer. A numbered release closes it: move
+the Dockerfile's upstream stage and the stack's tag together, then `make
+build`, whose checks and tests read the new release (docs/decisions.md).
+
+### 45. Inbox Zero has not run against Google
+
+Its image, its 213 migrations, the bridge with the real Upstash client and
+the scheduled calls ran here against Valkey, Postgres and a stand-in for
+Google's token endpoint and Pub/Sub, under a test CA, as did the relay's
+signed assertion, pull, delivery and acknowledgement (docs/records.md). Not
+run: a Google sign-in, the list of allowed addresses refusing another, a
+mailbox's watch with Gmail, a real notification and a mail read by a model.
+The first mailbox linked on the VM is the proof, and `make smoke` then fails
+a lapsed watch or a relay whose pulls Google stops answering.
+
+### 46. Inbox Zero writes its webhook's verification token to its log
+
+The token rides in the webhook's URL, as Pub/Sub's push would send it, and
+Inbox Zero logs that URL with each notification (`app/api/google/webhook`),
+so the journal holds it. It lets its holder post a notification, which makes
+Inbox Zero read the mailbox again and nothing more, on `personal_inbox`
+alone, as the gateway refuses the path. The journal is root's and `adm`'s. A
+token passed another way needs a change upstream.
+
+### 49. Nametag's and Inbox Zero's Next.js lack upstream's fixes
+
+Nametag 0.69.0 runs Next.js 16.1.6 and Inbox Zero 2.30.0 runs 16.2.6, each
+the newest release of its app. Both carry flaws of code execution that
+Next.js 16.4.1 fixes: an AVIF image optimised through `sharp`'s `libheif`,
+a `use cache` function returning typed arrays and, in Inbox Zero,
+`next/og` given a visitor's values. `sharp`'s flaw on glibc does not
+apply, as both images are Alpine's. Each app is reached through the
+gateway's `chain-personal` alone, so by a member of `personal` signed in to
+Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
+their ports from the Pi alone (the estate's docs/estate-audit-2026-12-06.md,
+finding 6). Each closes with a release of its app on a fixed Next.js, which
+Renovate moves in. Inbox Zero's waits on a numbered release (item 44).
+
+### 50. openNutrition has not run with openGym through Authentik
+
+openNutrition ran beside openGym's server in a test host, linked by a
+pairing code that server made for a test profile (docs/records.md,
+openNutrition). Not run: openGym's pairing code for a partner who signs in
+through Authentik, which asks for a fresh sign-in there (`proveOwner` in
+`api/server.js`), the sync of workouts, plan and goal, openGym's web app
+redeeming a code and reading the summary through the gateway, the
+gateway's smoke check of the summary's preflight through the Pi, and
+openNutrition's phone apps, which forward auth should turn away. Each
+closes with a run on the VM.

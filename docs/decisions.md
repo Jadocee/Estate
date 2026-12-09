@@ -1,0 +1,769 @@
+# Decisions across the estate
+
+Each section is a decision in force for every host: what it is, why it stands
+and what a naive change would break. Each directory's own decisions are in its
+`docs/decisions.md`.
+
+A change to behaviour a section describes updates that section in the same
+commit. A decision that is reversed is replaced, with the reason, so the page
+holds only what is in force.
+
+## Layout
+
+### One repository, a directory per host (2026-11-06)
+
+The estate is one repository. Each host's stack is a directory of its own:
+`gateway/`, `standby/`, `media/`, `apps/`, `personal/` and `renovate/`.
+
+**Why.** A change across the Pi and a VM is one commit and one review. The
+gateway's parity checks always find their sibling in a full clone. One CI
+covers every directory.
+
+**Do not** split a directory back out. Each change across hosts would need a
+pull request per repository again, and a parity check that finds no sibling
+only notes it.
+
+### Each host checks out what it runs (2026-11-06)
+
+The Pi holds a full clone at `/opt/selfhost`. The Zero and each VM hold a
+sparse clone of their own directory and `tools/`, the scripts the hosts share.
+
+**Why.** The Pi's checks and dashboard read every sibling. No other host needs
+another's configuration, and none should hold it.
+
+**Do not** give a VM a full clone to save a step. It would carry the Pi's and
+the other VMs' configuration for nothing.
+
+## Images
+
+### Every image pinned by tag and digest (2026-11-06)
+
+Each stack and each Dockerfile's upstream stage names an image as
+`name:tag@sha256:<index digest>`.
+
+**Why.** A tag is a pointer its publisher may move, and some publishers move
+theirs by design. The digest names the bytes of the multi-platform index, so
+every host runs the same image whatever the registry later does. Every
+`validate.sh` and `tools/estate.py digests` refuse an image pulled without a
+digest. Each `check-tags.sh` reports a tag that now names another image as
+`rebuilt`.
+
+**Do not** drop a digest to save a step. The pin would then mean whatever the
+tag names at the next pull.
+
+### A private registry: this repository's packages on GHCR (2026-11-06)
+
+CI builds the images made here from each directory's Dockerfiles. A host
+pulls the image built from exactly its own files and domain, and builds it
+otherwise ([registry.md](registry.md)).
+
+**Why.**
+
+- The images are not neutral. Homarr's and BentoPDF's carry the household's
+  domain, and the set of them says what the household runs.
+- GHCR's packages take the repository's access. CI publishes on a push to
+  `main` alone, with the workflow's own token and no stored secret. A pull
+  request into `main` builds the same images and publishes nothing.
+- A host reads with a token that can read packages and nothing else, or has
+  no token and builds.
+- An image's reference is a hash of its inputs: its files, its build
+  arguments and its platform. No host runs an image built from other files,
+  and CI never writes a reference twice.
+- No signatures. A keyless signature would publish the repository's identity
+  to a public transparency log, and a key would be one more secret that
+  nothing here verifies.
+
+**Do not:**
+
+- Make the packages public. The domain and the inventory go with them.
+- Pull by tag alone. A host could run an image built from other files.
+- Drop the local build. A host without the token, or with the registry down,
+  could not deploy.
+- Publish from every branch again. A reference is written once, so a branch
+  that wrote it first, before the reviewed change merged, would be what every
+  host ran.
+
+### Patched upstream images are kept (2026-11-06)
+
+Twelve of the thirteen images made here change upstream's image. Nine serve
+a file from the household's own origin that a page or job asked a third party
+for. The others run Valkey in Redis's place, Debian's current Chromium, or
+Inbox Zero on a read-only root. Each change is small, and its build asserts
+what it changes ([upstream.md](upstream.md)).
+
+**Why.** Apps that need no patch were weighed against the two that need the
+most, changedetection.io and BentoPDF. Each patch is small, and its build
+fails when upstream moves what it changes, so a release cannot silently undo
+it.
+
+**Do not** drop a patch's assertion to make a build pass. The patch would
+then do nothing, unnoticed.
+
+## Hosts
+
+### Debian 13 (trixie) on every host (2026-11-23)
+
+- **The VMs** run Debian 13's generic cloud image, which a script on the
+  Proxmox host installs (the next decision). Root has a password that only
+  the console takes. The operator is a member of `sudo`.
+- **The Pis** run 64-bit Raspberry Pi OS Lite, which is Debian 13 with the
+  Pi's own archive beside it.
+- `tools/host-baseline.sh --check` fails a host on any other system.
+- The estate moves to Debian 14 all at once, after 14's first point release
+  and before trixie's full support ends on 2028-08-09. Once Debian names 14
+  stable, `tools/estate.py floors` and the dashboard's Host packages tile say
+  so.
+
+**Why.** One system keeps one of everything: one archive for the floors, one
+baseline and one Podman. trixie has full support until 2028-08-09 and LTS
+until 2030-06-30. It packages NVIDIA's 550 driver, the last for the media
+VM's Pascal card, which DKMS builds against trixie's own kernel. The root
+password is the way back in through Proxmox's console when sudo or SSH fails.
+
+**Weighed and set aside:**
+
+- Ubuntu 26.04 LTS: a second system, with its own archive, Podman, snap,
+  netplan and Pro's prompts.
+- Fedora CoreOS and Flatcar: their own container engine, NVIDIA's driver only
+  as a module built apart, and no apt for the baseline.
+- Alpine: NVIDIA's driver is not supported on musl, and OpenRC runs none of
+  the units.
+- Proxmox's containers instead of VMs: they share the host's kernel and need
+  a container engine nested inside.
+
+**Do not:**
+
+- Install a VM from another system. The floors and the baseline are trixie's,
+  and `--check` fails it.
+- Move one host to Debian 14 alone. The floors are read for one codename at a
+  time.
+- Give the media VM a kernel from trixie-backports. The 550 module does not
+  build against it (media/docs/01-proxmox.md, section 3).
+
+### The LAN VMs made by script from Debian's cloud image (2026-12-07)
+
+- `gateway/scripts/proxmox-vm.sh` makes each of the four LAN VMs on the
+  Proxmox host, from Debian 13's generic cloud image pinned by URL and
+  SHA-512 (the gateway's docs/08-proxmox.md §10).
+- Renovate proposes Debian's newest weekly build in a month's first week,
+  and `tools/estate.py vm-image --write` sets the SHA-512 from Debian's
+  `SHA512SUMS` on the move's branch. Each VM upgrades its packages on its
+  first boot, so a newer build each week would buy little.
+- cloud-init runs the first boot alone, from two files the script writes as
+  snippets: the address on `ens18`, the operator with keys and a password,
+  root's password, OpenSSH from trixie-backports and what `make setup` needs.
+  The script checks the result through the guest agent, then turns cloud-init
+  off for good and removes its drive.
+- The generic image, not `genericcloud`, for Debian's full kernel.
+- The network is the image's own: netplan, systemd-networkd and
+  systemd-resolved. IPv6 keeps its link-local address and takes no router
+  advertisement.
+- Secure Boot is on, with Microsoft's keys enrolled in the EFI disk, as
+  Proxmox's wizard sets it.
+
+**Why.** The clean install is run again and again until the estate is stable,
+and the installer was the part of it done at a console by hand, a screen at a
+time. The image needs no console. The script holds the settings each VM's
+page sets out, so a VM is one command, and `tests/proxmox-vm.sh` boots the
+script's own files on the pinned image under QEMU. With cloud-init off after
+the first boot, nothing rewrites the VM at boot, as nothing did after the
+installer.
+
+**Weighed and set aside:**
+
+- The netinst installer with a preseed file: the installer's boot line edited
+  at the console or a remastered ISO, and the whole installer run each time.
+- Proxmox's own cloud-init fields (`ciuser`, `ipconfig0`, `sshkeys`): they
+  name the NIC `eth0` where the estate's pages and checks expect `ens18`, and
+  cannot pin OpenSSH, install the agent or give root a password of its own.
+- A template VM, cloned for each: a fifth disk to keep current, with one
+  machine ID and one set of host keys in every clone until each is reset.
+- `genericcloud`: its kernel is Debian's cloud flavour, cut down to virtual
+  hardware, and the media VM holds a real card.
+- cloud-init left on: it would look for a datasource at every boot, and a
+  drive put back later with a new instance ID would rewrite the network and
+  the accounts.
+
+**Do not:**
+
+- Leave the cloud-init drive or `cicustom` on a VM once it is made.
+- Write a password into the snippets in the clear. They hold SHA-512 crypt
+  hashes, and the passwords are shown once, at the end.
+- Hand a VM over without the agent's check. A first boot that half failed
+  would leave one with no operator, no agent or OpenSSH below its floor.
+
+### One operating-system baseline for every host (2026-11-06)
+
+`tools/host-baseline.sh` runs from each `host-prep.sh`, and each `smoke.sh`
+reads it with `--check`. It sets:
+
+- unattended-upgrades for Debian's security suite and point updates, and on
+  the Pis for Raspberry Pi OS's archive, which alone carries the kernel and
+  firmware
+- a reboot at `HOST_REBOOT_TIME`: 01:30 on the Zero and the VMs, the
+  operator's choice on the Pi
+- the SSH policy and sudo-rs, each a section below
+
+**Why.** The containers were pinned and read release by release, while the
+systems under them were patched when someone remembered. On 2026-11-05 an
+OpenSSH advisory left nothing able to say whether any host still took
+passwords.
+
+The SSH policy is written only while an account that can sudo holds a key the
+policy accepts, or while no SSH server runs. So the baseline never locks the
+operator out, and the smoke test fails until it is written. `ADMIN_SSH_KEYS`
+in `.env` installs the operator's public keys first, added and never removed.
+
+The gateway's CrowdSec bouncer stays out of unattended-upgrades, held at its
+pin. The Proxmox host gets the same baseline as steps
+(gateway/docs/08-proxmox.md §6), with root's logins by key, since the VMs'
+pages reach it as root.
+
+**Do not:**
+
+- Turn on the Pi's automatic reboots without choosing the time. Ingress,
+  sign-in and the VPN stop with it.
+- Write the SSH policy without the key check. A host set up with a password
+  would lock its operator out.
+- Add a vendor's repository to the origins. A night's upgrade would move a
+  package nobody read.
+
+### Each host's packages at versions the repository names (2026-11-07)
+
+`tools/host-packages.txt` names every package a host runs outside its
+containers. Each `setup.sh` installs them in its first step, `packages`, and
+again at each `make reload` or the standby's `make setup`. Each `smoke.sh`
+reads them.
+
+- **The gateway's CrowdSec bouncer** is pinned exactly, from its vendor's
+  repository, and held with apt-mark.
+- **Debian's packages**, Podman's among them, have floors: the archive's
+  newest build when last raised. `tools/estate.py floors` and the
+  dashboard's Host packages tile report a newer build, and
+  `floors --write` raises the floors (2026-11-20).
+- **age**, where Debian builds no release the estate needs, is built from
+  its Go module's source at an exact version and installed in
+  `/usr/local/bin` (2026-12-07). Renovate proposes each release.
+
+**Why.**
+
+- A host rebuilt today ran other packages than one built a month before,
+  while the images were pinned to bytes. An exact pin, held, is what a person
+  chose. Renovate proposes each bouncer release, and each host's next reload
+  installs it once merged.
+- The vendors' keys are committed and their fingerprints held by
+  `tools/estate.py`, so no install trusts that day's download.
+- Debian's archive keeps only the newest build of each package. An exact pin
+  would stop installing at the next security release, and a hold would keep
+  that release off the host.
+- A floor still has to move, or a host that stopped updating would pass every
+  check. `tools/estate.py` reads trixie, its point updates and its security
+  suite, which Renovate's deb datasource cannot. It counts a build only once
+  amd64 and arm64 both have it.
+- A package newer than its pin is refused, not downgraded. A host with
+  Docker's engine is refused, as its rules would filter the containers'
+  traffic beside Podman's.
+
+**Do not:**
+
+- Pin Debian's packages exactly. A fresh install fails at the next security
+  release, and a hold keeps the security updates off.
+- Drop the bouncer's hold. An upgrade by hand would move it onto a release
+  nobody read.
+- Fetch the keys at install time. What is trusted would be whatever that
+  day's download serves.
+- Install a package by a vendor's script. It runs as root and installs the
+  newest release, not the pin.
+- Raise a floor to one architecture's build. The other architecture's hosts
+  would stop at the packages step.
+
+### Podman, from Debian 13, with Quadlet, on every host (2026-11-27)
+
+Root's Podman runs the stacks on the Pi, the Zero and the media VM. A service
+account's Podman runs them on the apps, personal and Renovate VMs. Each
+container is a systemd unit that Quadlet makes from the directory's
+`compose.yaml` ([podman.md](podman.md)).
+
+**Why.**
+
+- No daemon holds every container as root. systemd starts each unit at boot,
+  restarts it and keeps its log in the journal. On three VMs nothing of the
+  stacks is root at all.
+- Podman's packages are Debian's and move with its security updates. Docker's
+  engine was six packages from a vendor's repository, moved by hand.
+- Every floor is raised to trixie's newest build as the archive moves on,
+  Podman's dependencies have floors too since 2026-12-02, and
+  `tools/host-packages.sh --check` fails a host whose Podman runs a binary that
+  is not those packages' own.
+- The stacks stay Compose files, read as Compose read them by
+  `tools/quadlet.py`. Their syntax, Renovate's manager, every check and
+  `docs/facts.md` stayed as they were.
+
+**Weighed and set aside:**
+
+- Podman 6, upstream's line. A static build or one made in CI is no package
+  that Debian's security team patches.
+- trixie-backports. It is outside the security suite.
+- Docker rootless. It is still a daemon per account, from a vendor's
+  packages.
+- podman-compose. It reimplements Compose, with no units of its own.
+- Kubernetes manifests for `podman kube play`. Every stack would be
+  rewritten for nothing on a single host.
+- k3s or Nomad. Each is an orchestrator, for hosts that each run alone.
+
+**Do not:**
+
+- Run Compose against Podman's socket. A long-lived service would hold every
+  container's life again, and the units, their ordering and their restarts
+  would be lost.
+- Give a rootless VM's account a sudo rule. The stacks would be root's in all
+  but name.
+- Turn a network's name service back on. An internal network's containers
+  would resolve nothing outside, and the rest would ask through the host,
+  where the firewall cannot tell them apart.
+- Install Podman from another repository than Debian's. The floors and the
+  security updates would no longer cover it.
+- Leave a newer Podman (or a helper of its) under `/usr/local`, or point a
+  `containers.conf` at one. Podman looks there for netavark and aardvark-dns
+  first, and `make smoke` fails the host.
+
+### sudo is sudo-rs on every host (2026-11-23)
+
+`tools/sudo-rs.sh` puts Debian 13's sudo-rs in the original's place. The
+baseline runs it at each `host-prep.sh`, so at a host's next `make reload` or
+the standby's `make setup`.
+
+- The original stays installed. dpkg diverts it to `sudo.ws`, and a
+  `dpkg-statoverride` on `/usr/bin/sudo` holds it without its setuid bit.
+- `/usr/bin/sudo` is a two-command wrapper. It adds 022 to the caller's
+  umask, as the original does, then runs sudo-rs. `visudo` is visudo-rs.
+- `selfhost-sudo-rs`, an empty package built on the host, depends on both
+  and is protected, so neither apt nor dpkg removes either.
+- Raspberry Pi OS's `010_global-tty` is set aside, and `sudoedit` is gone.
+- `--undo` puts the original back and holds it there. `--release` ends the
+  hold.
+- The Proxmox host has no sudo to replace. Its shell is root's.
+
+**Why.**
+
+- The original is C and setuid root. Its memory errors have given ordinary
+  accounts root before, Baron Samedit (CVE-2021-3156) among them. sudo-rs is
+  memory-safe, reads the same `/etc/sudoers` and PAM files, and has Debian
+  13's security support.
+- Nothing changes until sudo-rs reads the host's policy without a warning and
+  lets root, the group `sudo` and the setup account run commands as root. A
+  later failure puts the original back, so the switch cannot lock the
+  operator out (`tests/sudo-rs.sh`).
+- The original stays because Raspberry Pi OS's `rpi-eeprom` needs it, and
+  because its policy and PAM files are what sudo-rs reads.
+- The override sits on `/usr/bin/sudo` because dpkg looks an override up by
+  the file's packaged name. One on `sudo.ws` was undone by the original's
+  first reinstall.
+- sudo-rs 0.2.5 runs a command with its caller's umask, 002 on Debian 13, so
+  root's files would be writable by their group, which logrotate refuses.
+  The wrapper restores 022. From sudo-rs 0.2.7 it is redundant.
+- The first sudo after the switch asks for the password again, since sudo-rs
+  keeps its own record.
+
+**Do not:**
+
+- Remove the original. The Pi's bootloader updates go with it, and so do the
+  policy and PAM files.
+- Put the override on `sudo.ws`. The original's next upgrade would be setuid
+  again.
+- Link `/usr/bin/sudo` to sudo-rs while sudo-rs is older than 0.2.7. Every
+  file root makes would be writable by its group.
+- Take sudo-rs from trixie-backports. The security suite's updates would no
+  longer reach it.
+- Count on `sudoedit`, `--askpass` or I/O logging. sudo-rs 0.2.5 has none of
+  them.
+
+### SSH hardened on every host, and installed where it is not (2026-12-02)
+
+The baseline's SSH policy:
+
+- Keys alone: ML-DSA-44 with Ed25519, Ed25519 or ECDSA in a file or on a
+  FIDO key and RSA from 3072 bits, read from `~/.ssh/authorized_keys` alone.
+- Logins for the groups `sudo` and `ssh-users` alone. `renovate-status` is in
+  the second.
+- Post-quantum key exchange alone: ML-KEM and sntrup761, each with X25519.
+- AES-GCM alone, and no compression.
+- The post-quantum host key, ML-DSA-44 with Ed25519, first, then Ed25519 and
+  an RSA one of 3072 bits or more where a host already has it.
+- Local forwarding alone. Three tries, 30 seconds to log in and each login's key
+  in the journal.
+
+A host with no SSH server gets Debian's, with the policy written before the
+package is unpacked. With no key in place, on a terminal, the step asks for
+one. From an SSH session, a changed policy is kept only once a fresh login
+works, and is put back otherwise or at a hang-up
+(gateway/docs/03-security.md, "SSH on every host", and `tests/ssh.sh`).
+
+**Why.**
+
+- The firewalls admit SSH from the admin range alone. The policy guards what
+  they cannot: a key copied off a laptop, a session recorded now and
+  decrypted later, and a LAN device's guesses.
+- Post-quantum key exchange protects a recorded session from a later quantum
+  computer. Every client the household uses speaks it: OpenSSH from 9.0 and
+  PuTTY from 0.78.
+- AES-GCM is out of the Terrapin attack's reach (CVE-2023-48795) whatever the
+  client. ChaCha20-Poly1305 needs strict key exchange at both ends, which
+  OpenSSH added in 9.6.
+- Compression shares one dictionary across a session's channels, which
+  OpenSSH 10.6 shows leaks one channel's secrets to another. A LAN link gains
+  nothing from it.
+- RSA under 3072 bits falls short of NIST's 128-bit strength.
+- `AllowGroups` makes the group the grant, so a service account given a key
+  by mistake logs in nowhere.
+- A reload spares the session it runs in, so only a fresh login proves a new
+  policy. `make smoke` reads `sshd -T` back setting by setting.
+
+**Weighed and set aside:**
+
+- curve25519-sha256 as a fallback. A recorded session would not survive it.
+- An SSH certificate authority. It is a signing key to guard, for six hosts
+  and one operator.
+- A second factor through PAM. It is a second lock on a door the firewall
+  already keeps to the admin range.
+- CrowdSec on `auth.log`. Every source that reaches sshd is whitelisted.
+- Another port. It hides nothing on the LAN.
+
+**Do not:**
+
+- Add curve25519-sha256 back for an old client. Update the client.
+- Add chacha20-poly1305. Clients before OpenSSH 9.6 would be open to
+  Terrapin.
+- Offer or make an ECDSA host key. It adds nothing that Ed25519 lacks.
+- Set `AllowTcpForwarding no`. `ssh -J` through the Pi and `ssh -L` to the
+  standby's AdGuard need local forwarding.
+- Write the policy without the key check, or keep a changed one unconfirmed
+  from an SSH session.
+
+### OpenSSH from Debian's backports, pinned to it alone (2026-12-07)
+
+Every host takes OpenSSH from trixie-backports, 10.6 or later, where trixie
+itself has 10.0. The `packages` step writes the suite as an apt source and
+pins `src:openssh` to it at 990 (`tools/host-packages.sh`), so OpenSSH's
+packages come from there and nothing else does. Its floors are the suite's
+newest build, which `python3 tools/estate.py floors` checks with the
+release's, and unattended-upgrades takes the suite's OpenSSH as it does the
+security suite.
+
+**Why.**
+
+- 10.6 signs with ML-DSA-44 joined to Ed25519, so a host's identity and a
+  login key outlast a quantum computer as the key exchange already does.
+  10.0 refuses the algorithm by name.
+- 10.6 has fixes 10.0 lacks: compression's side channel between channels,
+  usernames that reach a shell through `ProxyCommand` and a pattern matcher
+  that no longer takes exponential time.
+- Debian's own OpenSSH maintainers upload the backport, built from the same
+  packaging as the release's, and the suite is signed by the archive's key.
+- The pin names one source package. The suite's `NotAutomatic` keeps
+  everything else in it out of apt's reach even so.
+
+**Weighed and set aside:**
+
+- trixie's 10.0 with the hardening it can take. It has no post-quantum
+  signature.
+- OpenSSH built from source, or Debian's unstable package. Neither has a
+  maintainer's security updates for trixie.
+- Every package from trixie-backports. The suite is outside the security
+  suite, so only what needs its newer build comes from it.
+
+**Do not:**
+
+- Pin more than OpenSSH to the suite, or raise the pin above 1000, which
+  would downgrade a package newer than the suite's.
+- Leave the policy naming the post-quantum host key under an older sshd. The
+  baseline leaves it out there, and `make smoke` fails until the `packages`
+  step has run.
+- Make ML-DSA-44 the only host key. Clients before OpenSSH 10.6 know Ed25519
+  alone.
+
+### Resources checked every five minutes on every host (2026-11-06)
+
+`tools/host-health.sh` runs from each host's `<host>-health.timer` and alerts
+through the host's own `alert.sh`. Its thresholds are in `.env`:
+
+- each filesystem's space or inodes past 85 %
+- memory available under 10 %
+- a container past 75 % of its PID limit (2026-11-16)
+- a Pi's SoC at 80 °C, or throttled by its firmware
+
+**Why.** Status was up or down, so a disk filling or memory running out first
+showed as an outage. Every host already alerts on a failed unit, so the check
+is a unit that fails. `alert.sh` holds the first failure, reports the second
+with the breach named, and reminds hourly. On the Pi each success also
+reaches Uptime Kuma, so a stopped timer pages there. On the other hosts,
+`make smoke` fails while the timer is not running.
+
+A push to Uptime Kuma from each VM was weighed and left. It needs an
+unauthenticated route and a token on each VM, for what the VM's own alert
+already says. The Proxmox host's temperatures stay unwatched, since no guest
+can read them.
+
+**Do not:**
+
+- Give each resource its own timer. It is five times the units for one
+  decision.
+- Alert at the first breach. A library scan would page the household.
+
+### Each off-box copy read back twice a month (2026-11-06)
+
+`tools/offbox-verify.sh` runs from a `<host>-offbox-verify.timer` beside each
+host's push. It reads every byte of the newest off-box copy and compares the
+size and SHA-256 its push recorded.
+
+**Why.** The push checks only the size the remote reports. An object expired
+by a lifecycle rule, replaced or truncated, or a key that can no longer read,
+would otherwise show only on the day the archive is needed. One script serves
+the four hosts that push, since their markers share a format. It streams, so
+it needs no room. Twice a month shows a bad copy within about a fortnight.
+
+It cannot show that a copy decrypts. The private key is never on a host, so
+that drill stays the operator's
+([operator-checklist.md](operator-checklist.md)).
+
+**Do not:**
+
+- Read back monthly. A bad copy could go unseen for a month.
+- Decrypt on the host. The private key would sit beside what it protects.
+
+### Backups encrypted to post-quantum age alone (2026-12-07)
+
+Each host that backs up encrypts `.env`, and every off-box copy, with age to
+`BACKUP_AGE_RECIPIENT`, and that recipient is age's post-quantum one alone:
+ML-KEM-768 joined to X25519, `age1pq1` and 1952 more characters. Each
+`validate.sh` asks `tools/age_recipient.py`, which refuses an X25519
+recipient, a plugin's, a private key and a mistyped one by its checksum. The
+`packages` step builds age at v1.4.0 from its module's source
+(`tools/host-packages.txt`, `tools/go/Containerfile`), and age alone: keys are
+made on a machine of the operator's own, never on a host.
+
+**Why.**
+
+- An archive copied from the bucket today could be opened by whoever breaks
+  X25519 later, and the archives hold every credential the hosts have. SSH,
+  TLS and WireGuard already hold against that.
+- Debian's age, 1.2.1, in trixie and its backports alike, has no
+  post-quantum recipient. age 1.3 added it, and 1.4 makes it age-keygen's
+  default.
+- The build trusts little beyond Debian: Debian's Go from trixie-backports,
+  signed by the archive's key, fetches the module through Go's proxy and
+  checks it against Go's checksum database, a log kept apart from the
+  module's host, so a release changed after publication fails the build. It
+  runs in a throwaway container, and only the static binary leaves it.
+
+**Weighed and set aside:**
+
+- age's release archives. Their checksums come from the same page as the
+  archives.
+- An X25519 recipient beside the post-quantum one. age encrypts to each, so
+  the X25519 one would still open every archive.
+- Debian's age until a release of it carries 1.3. Every archive made before
+  then stays exposed.
+
+**Do not:**
+
+- Encrypt to anything but the one post-quantum recipient.
+- Keep the private key on a host. It opens every archive and every `.env`.
+- Merge a move of age's pin before `tests/sandbox.sh build` has built it. A
+  release whose `go.mod` asks for a newer Go than trixie-backports carries
+  fails there first.
+
+### Every timer keeps `TZ`'s time (2026-11-28)
+
+Each `OnCalendar=` that a host's `schedule.sh` writes names `${TZ}` from the
+host's `.env`, whatever zone the host itself keeps. Renovate's run alone
+names Sydney's.
+
+**Why.** Nothing in the estate sets a host's own zone. The test hosts kept
+UTC, where the Pi's 03:00 backup would run in Sydney's afternoon. systemd
+refuses a timer whose zone it cannot read, so each `schedule.sh` refuses such
+a `TZ` before it writes a unit, and each `validate.sh` asks
+`systemd-analyze`.
+
+`TZ`'s clock changes still apply. On the night Sydney's clocks go forward, no
+time from 02:00 to 02:59 exists, and systemd skips a timer set there. The apps
+and personal VMs' backups are set there, so each timer runs
+`backup.sh --nightly` again an hour later (2026-11-29). That run does nothing
+when tonight's archive exists. When the clocks go back, such a timer runs
+once.
+
+**Do not:**
+
+- Write an `OnCalendar=` without `${TZ}`. `tools/estate.py check` fails it.
+- Give `TZ` POSIX's `:Area/City` or a rule string. systemd refuses both.
+
+`systemctl list-timers` shows each time in the host's own zone.
+
+## Optional hosts
+
+### The standby is optional (2026-11-19)
+
+With the gateway's `DNS_VIP` and `STANDBY_LAN_IP` empty, as `.env.example`
+ships them, failover is off. The Pi then reads, runs, monitors and waits for
+nothing of `standby/`, the parity check included.
+
+**Why.** The Zero buys one thing: the LAN's DNS while the Pi's AdGuard is
+down. It costs a second host to patch, power and watch. The parity check runs
+again as soon as failover is turned on, before anything takes the address.
+CI runs the gateway both ways, the off run without `standby/` beside it.
+
+**Do not:**
+
+- Read `standby/` from the gateway with failover off. A Pi without a Zero
+  would come to need one.
+- Drop the failover-on run from CI. The two would drift unseen until the day
+  the Zero takes over.
+
+### The Proxmox host is optional, and each of its guests (2026-11-20)
+
+With the gateway's `PROXMOX_HOST`, a VM's `VM_*_HOST`, `DMZ_WEB_HOST` or
+`DMZ_API_HOST` empty, as `.env.example` ships them, the Pi routes to,
+watches, tiles and compares nothing of that guest. Authentik keeps every
+provider and client ready.
+
+**Why.** A Pi installed before its Proxmox host answered the guests' routes
+with 502, and Uptime Kuma paged for some thirty monitors until the host came.
+Each address now guards everything that names it: a route file, a tile, a
+monitor, a firewall set and a parity check. Guests can come one at a time.
+Authentik's side stays declared, so a guest added later needs its address and
+`make reload` alone (gateway/docs/08-proxmox.md §13). CI runs the gateway with
+every address empty, beside the full run.
+
+**Do not:**
+
+- Require an address again. A Pi with no Proxmox host could not be installed,
+  and CI's `gateway-pi` run would fail.
+- Gate Authentik's providers on the guests too. Adding a guest would then
+  change Authentik as well, and its routes would answer 404 until the
+  `authentik` step ran.
+
+### A cold spare Pi, not a warm standby (2026-11-06)
+
+A second Pi is kept imaged, current and powered down. The switch onto it runs
+`setup.sh` around `restore.sh`, as gateway/docs/01-install.md, "A cold spare",
+gives.
+
+**Why.** Nothing takes over Traefik, Authentik, WireGuard, Squid or the DMZ's
+routing when the Pi stops. A warm standby for all of that, with keepalived on
+443 and 51820 and Authentik's database replicated, is a large change for an
+uncommon failure.
+
+**Do not** count on the spare before its switch has been rehearsed and timed.
+
+## Updates and CI
+
+### Renovate, self-hosted, on a VM of its own (2026-11-19)
+
+Renovate runs weekly from `renovate/`, on Monday mornings at 04:47 in Sydney
+in either season. Its timer is written in Sydney's zone. The workflow
+`.github/workflows/renovate.yml` is kept, started by hand alone, as the
+fallback. Placement is argued in renovate/docs/decisions.md.
+
+**Why.**
+
+- It runs from its own image, pinned by digest and moved like any other pin,
+  so no third party holds a token to this repository.
+- It runs `tools/estate.py` after each move, which keeps the built images'
+  tags at their upstream release, and `docs/facts.md` and the image scan's
+  list current. The hosted app's sandbox would not.
+- Its rules are the estate's: three days' age, the holds each `check-tags.sh`
+  keeps, shared pins moved in one request and digests refreshed weekly.
+- Its one secret, `RENOVATE_TOKEN`, pushes to the branch every host deploys.
+  It lives in the `.env` of a VM that runs nothing else but a weekly scan of
+  the estate's images, which is given no secret. It is handed to Renovate's
+  container for one run.
+- It merges nothing. From 2026-12-03, `renovate/`'s `validate.sh` fails a
+  `renovate.json5` that would merge, wait less or pin by tag alone.
+
+**Do not:**
+
+- Run it from `GITHUB_TOKEN`. That token may not change a workflow, and
+  Renovate moves the Actions' pins.
+- Give the workflow a schedule again. Two Renovates would push over each
+  other's branches.
+- Move the VM's run out of Monday's first six hours in Sydney. The week's
+  digest refresh, scheduled there, would never be proposed.
+- Move it onto another host. The token would sit beside services that fetch
+  untrusted content, or beside the boundary.
+- Merge without reading. A security release's notes and a patched image's
+  assumptions still need a person.
+
+### CI and publishing on `main` alone (2026-11-17)
+
+CI runs on a pull request into `main`, and the images are built there. They
+are published on a push to `main`. Each workflow can also be started by hand.
+
+**Why.** Every push to every branch ran CI's jobs, and the month's Actions
+minutes were spent by 15 November, after which no job started at all. `main`
+is the branch `dev` is released to, so every check is kept there.
+
+- A pull request into `dev`, Renovate's included, is proved by
+  `tests/validate.sh --strict` and `python3 tools/estate.py check`, run
+  locally (AGENTS.md §4).
+- The hosts deploy `dev`, so a merge reaches them before CI has run. A
+  release that breaks an image's patch shows when a host builds it, and
+  `make update` stops before anything is replaced.
+- Publishing from `main` alone ties the registry to what CI checked. A host
+  on `dev` builds any image whose inputs `main` has not published.
+
+**Do not:**
+
+- Start CI on a push again. The minutes would go on every branch.
+- Keep a pull request from `dev` into `main` open. Each push to `dev` would
+  run CI on it again. Open it when `dev` is to be released.
+
+## Testing
+
+### The sandbox: each host a box of root's Podman (2026-12-02)
+
+`tests/sandbox.sh` makes each host a box: Debian 13 with systemd as PID 1,
+every package `tools/host-packages.txt` names, and Podman inside, root's or
+the host's account's as on the host. A box holds the synced working tree and
+the host's fixture as `.env`. Its LAN interface has the name the host's
+`LAN_IF` gives. It is kept, snapshotted and restored with its volumes. `check`
+runs `tests/validate.sh --strict` in a box of its own, and `fresh` installs
+hosts from nothing, a line for each step ([sandbox.md](sandbox.md)).
+
+**Why.** Each round of testing built its test host by hand, and the next round
+could not start where one left off. A box runs a host's own `setup.sh`, units
+and timers under the hosts' systemd and Podman, so what passes there is what
+a host would run. A snapshot taken before a risky step is restored in a
+minute.
+
+**Do not:**
+
+- Run a box's commands with `podman exec` rather than `run`. On cgroup v1,
+  logind refuses them a session, and a container they start loses its
+  `conmon` when they end.
+- Point `--env` at a real `.env`. A box is not a host, and its values are
+  copied into it.
+- Answer the gateway's firewall step for the operator in `fresh`. It asks
+  whether a new SSH login from another host still gets in, and only someone
+  who made one can say.
+- Set `LAN_IF` over a fixture to suit a box. The box takes the fixture's name,
+  so a preflight that fails there fails on a host too.
+
+### The installers' progress bar prints whole lines (2026-11-19)
+
+`tools/progress.sh` gives each step's heading its number among the run's, a
+bar of the steps done and the time taken. The run ends with the bar full, or
+where it stopped.
+
+**Why.** A footer pinned to the screen's last line, as apt draws one, needs a
+scrolling region. A run killed part way leaves the region set, a pager resets
+it, and not every terminal keeps it in the scrollback, where a failed step is
+read. Whole lines leave a step's output, its prompts and sudo's question as
+they were, and a log reads the same. Steps differ too widely to estimate the
+time left, so the bar shows the time taken.
+
+**Do not:**
+
+- Pin the bar with a scrolling region. The scrollback that failure messages
+  rely on may go with it.
+- Estimate the time left from the step count. The gateway's stack step alone
+  can take most of a run.

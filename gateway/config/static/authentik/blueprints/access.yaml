@@ -1,0 +1,1068 @@
+# Who reaches what, declared here rather than clicked together in Authentik's
+# UI: the four groups, a forward-auth provider and application for every
+# route that carries forward auth, the embedded outpost that answers for them,
+# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
+# VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign in
+# through. openNutrition there has forward auth alone.
+#
+# Every chain-admin router has an application here bound to gateway-admins,
+# and every chain-personal router one bound to personal. An application with
+# no binding admits anyone who can sign in, which is what chain-authenticated
+# and chain-household mean and nothing else may. make validate fails on a
+# router without its provider, a provider without its router, and an admin
+# application without its binding.
+#
+# Each application the user interface's library shows wears an icon from the
+# Font Awesome set Authentik's pages already carry (fa://, elements/AppIcon.ts
+# at 2026.11.0), in place of its initial, so the library fetches no image from
+# another site, which the pages' content security policy would refuse anyway.
+# make validate fails on a shown application without one.
+#
+# The worker applies this when it first finds it and whenever the file
+# changes. DOMAIN and the clients' secrets arrive through the worker's
+# environment, which the file's hash does not see, so setup.sh applies it again
+# on every install and reload (scripts/authentik-blueprints.sh).
+version: 1
+metadata:
+  name: Gateway - Access
+context:
+  domain: !Env GATEWAY_DOMAIN
+  provider_flows: &provider-flows
+    authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+    invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+    # Unset, the brand's flow signs people in: the one require-mfa.yaml makes
+    # ask for a second factor. A provider's own flow would replace it.
+    authentication_flow: null
+  forward_auth: &forward-auth
+    <<: *provider-flows
+    mode: forward_single
+    # Off, as upstream advises where the application reads Authorization
+    # itself, as the *arrs and Proxmox do. It does not stop an app password
+    # signing in without the second factor: the 2026.11.0 outpost takes the
+    # header either way, and this picks only a 401 over the sign-in redirect
+    # (src/outpost/proxy/auth.rs and application/handlers/mod.rs). What stops
+    # it is Traefik sending the outpost no Authorization at all
+    # (authRequestHeaders, and the outpost router leaving out /auth/). On
+    # 2026-12-04 an app password sent to the outpost as Basic came back 200 as
+    # akadmin, and the same through Traefik a 302 to sign in (docs/records.md,
+    # under Hardened by Authentik's own guide).
+    intercept_header_auth: false
+    # Stated empty so an apply undoes an edit in the UI. A path here is let
+    # through with no session at all. A cookie domain hands this host's
+    # session to every name under it, the DMZ's included.
+    skip_path_regex: ""
+    cookie_domain: ""
+entries:
+  dependencies:
+    # Not Authentik's bootstrap blueprint, which akadmin comes from: applied,
+    # it makes a deleted or renamed akadmin again, a superuser with
+    # AUTHENTIK_BOOTSTRAP_PASSWORD. The worker runs it as it starts, before it
+    # takes any task, so akadmin exists before this file is first applied.
+    # authentik-blueprints.sh keeps its instance disabled after that.
+    - model: authentik_blueprints.metaapplyblueprint
+      attrs:
+        identifiers:
+          name: Default - Provider authorization flow (implicit consent)
+        required: true
+    - model: authentik_blueprints.metaapplyblueprint
+      attrs:
+        identifiers:
+          name: Default - Provider invalidation flow
+        required: true
+    - model: authentik_blueprints.metaapplyblueprint
+      attrs:
+        identifiers:
+          name: System - OAuth2 Provider - Scopes
+        required: true
+    # A proxy provider takes its scopes once, when it is saved. One saved
+    # before these exist sends the applications no X-authentik-* headers.
+    - model: authentik_blueprints.metaapplyblueprint
+      attrs:
+        identifiers:
+          name: System - Proxy Provider - Scopes
+        required: true
+
+  groups:
+    # akadmin joins when the group is created and never again, so membership
+    # changed in the UI stands. The !If keeps a deleted akadmin from failing
+    # the whole blueprint: the entry is validated even when it is skipped.
+    - model: authentik_core.group
+      id: gateway-admins
+      state: created
+      identifiers:
+        name: gateway-admins
+      attrs:
+        users: !If [!Find [authentik_core.user, [username, akadmin]], [!Find [authentik_core.user, [username, akadmin]]], []]
+    # Jellyfin's SSO plugin admits both and makes jellyfin-admins
+    # administrators. The media repository's JELLYFIN_SSO_*_GROUP must name
+    # them. make validate compares the two when it can see both. The mark on
+    # jellyfin-users lets an invitation name it, and enrollment.yaml declares
+    # the group identically, since an apply sets its attributes whole.
+    - model: authentik_core.group
+      id: jellyfin-users
+      identifiers:
+        name: jellyfin-users
+      attrs:
+        attributes:
+          gateway_invitable: true
+    - model: authentik_core.group
+      id: jellyfin-admins
+      identifiers:
+        name: jellyfin-admins
+    # The couple. Every application on chain-personal, and each of the
+    # personal VM's OpenID clients, admits this group alone, so a household
+    # account reaches none of the couple's finances. Membership is given by
+    # hand in Authentik, never by an invitation, which refuses this group
+    # whatever its mark: a leaked link then opens the household's apps at
+    # most.
+    # akadmin is not put in it, since administering the network is no reason
+    # to read the budget. An administrator who is one of the couple is added
+    # by hand like the other. No users here, so an apply never changes who is
+    # in it. A binding admits the members of the bound group's descendants as
+    # well (User.all_groups), so personal sits under no group, which would
+    # hand the couple that group's routes, and no household group sits under
+    # personal, which would hand its members the couple's.
+    - model: authentik_core.group
+      id: personal
+      identifiers:
+        name: personal
+
+  proxmox:
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-pve
+      identifiers: {name: Proxmox VE}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://pve.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-pve
+      identifiers: {slug: pve}
+      attrs: {name: Proxmox VE, group: Proxmox, provider: !KeyOf provider-pve, meta_icon: fa://fa-server}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-pve, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+  gateway:
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-logs
+      identifiers: {name: Dozzle}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://logs.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-logs
+      identifiers: {slug: logs}
+      attrs: {name: Dozzle, group: Gateway, provider: !KeyOf provider-logs, meta_icon: fa://fa-stream}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-logs, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-status
+      identifiers: {name: Uptime Kuma}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://status.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-status
+      identifiers: {slug: status}
+      attrs: {name: Uptime Kuma, group: Gateway, provider: !KeyOf provider-status, meta_icon: fa://fa-heartbeat}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-status, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-admin
+      identifiers: {name: Homepage}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://admin.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-admin
+      identifiers: {slug: admin}
+      attrs: {name: Homepage, group: Gateway, provider: !KeyOf provider-admin, meta_icon: fa://fa-tachometer-alt}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-admin, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+  media:
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-qbit
+      identifiers: {name: qBittorrent}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://qbit.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-qbit
+      identifiers: {slug: qbit}
+      attrs: {name: qBittorrent, group: Media, provider: !KeyOf provider-qbit, meta_icon: fa://fa-magnet}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-qbit, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-prowlarr
+      identifiers: {name: Prowlarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://prowlarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-prowlarr
+      identifiers: {slug: prowlarr}
+      attrs: {name: Prowlarr, group: Media, provider: !KeyOf provider-prowlarr, meta_icon: fa://fa-binoculars}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-prowlarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-sonarr
+      identifiers: {name: Sonarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://sonarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-sonarr
+      identifiers: {slug: sonarr}
+      attrs: {name: Sonarr, group: Media, provider: !KeyOf provider-sonarr, meta_icon: fa://fa-tv}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-sonarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-radarr
+      identifiers: {name: Radarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://radarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-radarr
+      identifiers: {slug: radarr}
+      attrs: {name: Radarr, group: Media, provider: !KeyOf provider-radarr, meta_icon: fa://fa-film}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-radarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-bazarr
+      identifiers: {name: Bazarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://bazarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-bazarr
+      identifiers: {slug: bazarr}
+      attrs: {name: Bazarr, group: Media, provider: !KeyOf provider-bazarr, meta_icon: fa://fa-closed-captioning}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-bazarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-lidarr
+      identifiers: {name: Lidarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://lidarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-lidarr
+      identifiers: {slug: lidarr}
+      attrs: {name: Lidarr, group: Media, provider: !KeyOf provider-lidarr, meta_icon: fa://fa-music}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-lidarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-bookshelf
+      identifiers: {name: Bookshelf}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://bookshelf.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-bookshelf
+      identifiers: {slug: bookshelf}
+      attrs: {name: Bookshelf, group: Media, provider: !KeyOf provider-bookshelf, meta_icon: fa://fa-book}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-bookshelf, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-sabnzbd
+      identifiers: {name: SABnzbd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://sabnzbd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-sabnzbd
+      identifiers: {slug: sabnzbd}
+      attrs: {name: SABnzbd, group: Media, provider: !KeyOf provider-sabnzbd, meta_icon: fa://fa-cloud-download-alt}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-sabnzbd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-slskd
+      identifiers: {name: slskd}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://slskd.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-slskd
+      identifiers: {slug: slskd}
+      attrs: {name: slskd, group: Media, provider: !KeyOf provider-slskd, meta_icon: fa://fa-compact-disc}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-slskd, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-autobrr
+      identifiers: {name: autobrr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://autobrr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-autobrr
+      identifiers: {slug: autobrr}
+      attrs: {name: autobrr, group: Media, provider: !KeyOf provider-autobrr, meta_icon: fa://fa-bolt}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-autobrr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-iptv
+      identifiers: {name: Dispatcharr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://iptv.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-iptv
+      identifiers: {slug: iptv}
+      attrs: {name: Dispatcharr, group: Media, provider: !KeyOf provider-iptv, meta_icon: fa://fa-broadcast-tower}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-iptv, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-stats
+      identifiers: {name: Jellystat}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://stats.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-stats
+      identifiers: {slug: stats}
+      attrs: {name: Jellystat, group: Media, provider: !KeyOf provider-stats, meta_icon: fa://fa-chart-bar}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-stats, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-tdarr
+      identifiers: {name: Tdarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://tdarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-tdarr
+      identifiers: {slug: tdarr}
+      attrs: {name: Tdarr, group: Media, provider: !KeyOf provider-tdarr, meta_icon: fa://fa-cogs}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-tdarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-profilarr
+      identifiers: {name: Profilarr}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://profilarr.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-profilarr
+      identifiers: {slug: profilarr}
+      attrs: {name: Profilarr, group: Media, provider: !KeyOf provider-profilarr, meta_icon: fa://fa-sliders-h}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-profilarr, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+  dmz:
+    # chain-authenticated: anyone who can sign in, so deliberately unbound.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-api
+      identifiers: {name: DMZ API}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://api.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-api
+      identifiers: {slug: api}
+      attrs: {name: DMZ API, group: DMZ, provider: !KeyOf provider-api, meta_icon: fa://fa-plug}
+
+  jellyfin:
+    # Upstream's profile scope, but preferred_username is sso-<username>. The
+    # SSO plugin signs that claim in as whichever Jellyfin account bears the
+    # name, ignoring case, and links the two for good. The bare username would
+    # let an invitee who chose the name of the media VM's local administrator
+    # sign in as it. No local account may be called sso-anything.
+    # The rest is upstream's code verbatim, its comment included, and
+    # authentik-blueprints.sh --check names any line where Authentik's own now
+    # differs: after an upgrade that changes it, copy it again, keeping sso-.
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-jellyfin-profile
+      identifiers: {name: Jellyfin profile}
+      attrs:
+        scope_name: profile
+        description: General Profile Information
+        expression: |
+          avatar = request.user.avatar
+          return delete_none_values({
+              "name": request.user.name,
+              "given_name": ak_obj_attr(request.user, "given_name", "name"),
+              "family_name": ak_obj_attr(request.user, "family_name"),
+              "preferred_username": "sso-" + request.user.username,
+              "nickname": request.user.username,
+              "groups": [group.name for group in request.user.groups.all()],
+              # Only expose URL-based avatars: generated avatars are inline base64
+              # SVG data URIs, which would bloat the ID/access token for every
+              # user without a real avatar URL (OIDC expects a URL here).
+              "picture": avatar if avatar and not avatar.startswith("data:") else None,
+          })
+    # The client the media repository's jellyfin-sso.sh configures: its
+    # JELLYFIN_SSO_CLIENT_ID is this client_id, and its secret this secret.
+    # The discovery document is served under the application's slug.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-jellyfin
+      identifiers: {name: Jellyfin}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: jellyfin
+        client_secret: !Env JELLYFIN_OIDC_CLIENT_SECRET
+        # Authorize refuses any grant not listed. The plugin exchanges one
+        # code per sign-in and never refreshes.
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://media.%s/sso/OID/redirect/authentik, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-email]]
+          - !KeyOf scope-jellyfin-profile
+    - model: authentik_core.application
+      id: app-jellyfin
+      identifiers: {slug: jellyfin}
+      attrs: {name: Jellyfin, group: Media, provider: !KeyOf provider-jellyfin, meta_icon: fa://fa-play-circle}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-jellyfin, group: !KeyOf jellyfin-users}
+      attrs: {order: 0}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-jellyfin, group: !KeyOf jellyfin-admins}
+      attrs: {order: 1}
+
+  homarr:
+    # Forward auth on mediahub.DOMAIN, unbound like the DMZ API's: anyone who
+    # can sign in passes the edge, and the client below decides who gets a
+    # Homarr identity. Hidden from the library, where the client's tile stands
+    # for it.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-mediahub
+      identifiers: {name: Homarr forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://mediahub.%s, !Context domain]
+    # Until 2026-10-05 Homarr was at home.DOMAIN, and this provider's
+    # application was home. An application holds its provider alone, so the
+    # old one goes before the new one takes it. Where it never existed, this
+    # does nothing. Remove this entry before another application takes the
+    # slug home.
+    - model: authentik_core.application
+      identifiers: {slug: home}
+      state: absent
+    - model: authentik_core.application
+      id: app-mediahub
+      identifiers: {slug: mediahub}
+      attrs: {name: Homarr forward auth, group: Media, provider: !KeyOf provider-mediahub, meta_hide: true}
+    # The client the media repository's Homarr signs in through: its
+    # HOMARR_SSO_CLIENT_ID is this client_id, and its secret this secret.
+    # Upstream's profile scope, unprefixed: Homarr keeps an OpenID account
+    # apart from a local one of the same name (packages/auth/adapter.ts), and
+    # syncs its groups from that scope's groups claim. No e-mail scope.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-homarr
+      identifiers: {name: Homarr}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: homarr
+        client_secret: !Env HOMARR_OIDC_CLIENT_SECRET
+        # Homarr exchanges one code per sign-in and keeps its own session.
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://mediahub.%s/api/auth/callback/oidc, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    - model: authentik_core.application
+      id: app-homarr
+      identifiers: {slug: homarr}
+      attrs: {name: Homarr, group: Media, provider: !KeyOf provider-homarr, meta_icon: fa://fa-home}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-homarr, group: !KeyOf jellyfin-users}
+      attrs: {order: 0}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-homarr, group: !KeyOf gateway-admins}
+      attrs: {order: 1}
+
+  qui:
+    # Until 2026-12-01 qui had a route of its own, qui.DOMAIN, behind this
+    # forward-auth provider. It answers qbit.DOMAIN now, as qBittorrent's
+    # frontend, behind qBittorrent's provider. Gone first, it frees its name
+    # for the client below, and its application, slug qui, which the client
+    # holds from here. Where it never existed, this does nothing.
+    - model: authentik_providers_proxy.proxyprovider
+      identifiers: {name: qui}
+      state: absent
+    # The client the media repository's qui signs in through: its
+    # QUI_SSO_CLIENT_ID is this client_id, and its secret this secret. qui
+    # keeps one account, which whoever this client lets through signs in as,
+    # so it admits gateway-admins alone, as qbit.DOMAIN's forward auth does.
+    # Upstream's profile scope, and no e-mail: qui asks for one, and
+    # Authentik sends only the scopes a client maps.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-qui
+      identifiers: {name: qui}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: qui
+        client_secret: !Env QUI_OIDC_CLIENT_SECRET
+        # qui exchanges one code per sign-in, with PKCE, and keeps its own
+        # session.
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://qbit.%s/api/auth/oidc/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    # Hidden from the library, where qBittorrent's tile opens qui already.
+    - model: authentik_core.application
+      id: app-qui
+      identifiers: {slug: qui}
+      attrs: {name: qui, group: Media, provider: !KeyOf provider-qui, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
+
+  apps:
+    # Until 2026-10-09 apps.DOMAIN was the apps VM's placeholder route, on
+    # chain-admin, and this was its application. Gone, it takes its binding
+    # with it. Its provider, Apps VM, is not declared absent: the comparison in
+    # authentik-blueprints.sh counts every provider entry as declared, whatever
+    # its state, and would look for its router. The outpost drops it at the
+    # next apply, since its list is replaced, so it serves nothing. Delete it
+    # by hand under Applications, Providers. Remove this entry before another
+    # application takes the slug apps.
+    - model: authentik_core.application
+      identifiers: {slug: apps}
+      state: absent
+
+    # The apps VM's utilities, on chain-household: anyone who can sign in, so
+    # deliberately unbound. Each slug is its host's first label.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-search
+      identifiers: {name: SearXNG}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://search.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-search
+      identifiers: {slug: search}
+      attrs: {name: SearXNG, group: Apps, provider: !KeyOf provider-search, meta_icon: fa://fa-search}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-pdf
+      identifiers: {name: BentoPDF}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://pdf.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-pdf
+      identifiers: {slug: pdf}
+      attrs: {name: BentoPDF, group: Apps, provider: !KeyOf provider-pdf, meta_icon: fa://fa-file-pdf}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-tools
+      identifiers: {name: IT-Tools}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://tools.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-tools
+      identifiers: {slug: tools}
+      attrs: {name: IT-Tools, group: Apps, provider: !KeyOf provider-tools, meta_icon: fa://fa-toolbox}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-chef
+      identifiers: {name: CyberChef}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://chef.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-chef
+      identifiers: {slug: chef}
+      attrs: {name: CyberChef, group: Apps, provider: !KeyOf provider-chef, meta_icon: fa://fa-utensils}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-paste
+      identifiers: {name: PrivateBin}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://paste.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-paste
+      identifiers: {slug: paste}
+      attrs: {name: PrivateBin, group: Apps, provider: !KeyOf provider-paste, meta_icon: fa://fa-paste}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-convert
+      identifiers: {name: ConvertX}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://convert.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-convert
+      identifiers: {slug: convert}
+      attrs: {name: ConvertX, group: Apps, provider: !KeyOf provider-convert, meta_icon: fa://fa-exchange-alt}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-watch
+      identifiers: {name: changedetection.io}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://watch.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-watch
+      identifiers: {slug: watch}
+      attrs: {name: changedetection.io, group: Apps, provider: !KeyOf provider-watch, meta_icon: fa://fa-eye}
+
+  personal:
+    # The e-mail scope the personal VM's clients share, in place of
+    # upstream's, which has sent email_verified false for everyone since
+    # 2025.10. Wallos will neither link nor create an account without true,
+    # and an invitee types any address they like at enrolment, unverified, so
+    # a blanket true would vouch for it. Instead it is true only where an
+    # administrator has set the attribute email_verified: true on the account,
+    # under Directory, Users, having seen the address is that partner's.
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-personal-email
+      identifiers: {name: Personal email}
+      attrs:
+        scope_name: email
+        description: Email address
+        expression: |
+          return {
+              "email": request.user.email,
+              "email_verified": request.user.attributes.get("email_verified", False),
+          }
+    # Wallos ties one account to one value of the claim its
+    # OIDC_USER_IDENTIFIER names, and the couple keep one account between
+    # them: this claim is the same for both, so each partner's own Authentik
+    # identity signs in to that one account. Only for members of personal,
+    # counted through inherited groups as a binding counts them
+    # (ak_is_group_member reads User.all_groups at 2026.11.0), so the claim
+    # stays the couple's whatever else Wallos's client is ever bound to.
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-wallos
+      identifiers: {name: Wallos household account}
+      attrs:
+        scope_name: wallos
+        description: The household's shared Wallos account
+        expression: |
+          if ak_is_group_member(request.user, name="personal"):
+              return {"wallos_account": "household"}
+          return {}
+
+    # Each route on chain-personal: forward auth bound to personal alone, and
+    # where the app signs people in through Authentik itself, its OpenID
+    # client bound the same way. Forward auth's own application is hidden from
+    # the library, where the client's tile stands for it, as Homarr's is. Each
+    # forward-auth slug is its host's first label. Each client's slug is its
+    # client ID, and decides its issuer, https://auth.DOMAIN/application/o/
+    # <slug>/, and its discovery document below that, which the personal VM's
+    # .env names: rename neither without the other. Every client exchanges one
+    # code per sign-in and keeps its own session after it, so authorize offers
+    # nothing but authorization_code. Each has the signing key, since Actual
+    # checks the ID token's signature and linkding checks it against the JWKS.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-budget
+      identifiers: {name: Actual Budget forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://budget.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-budget
+      identifiers: {slug: budget}
+      attrs: {name: Actual Budget forward auth, group: Personal, provider: !KeyOf provider-budget, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-budget, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Actual asks for openid, email and profile with PKCE (S256), and names
+    # the account by preferred_username, the Authentik username: renaming one
+    # there orphans that partner's Actual account. Its first sign-in becomes
+    # the server's owner.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-actual
+      identifiers: {name: Actual Budget}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: actual
+        client_secret: !Env ACTUAL_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://budget.%s/openid/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+    - model: authentik_core.application
+      id: app-actual
+      identifiers: {slug: actual}
+      attrs: {name: Actual Budget, group: Personal, provider: !KeyOf provider-actual, meta_icon: fa://fa-wallet}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-actual, group: !KeyOf personal}
+      attrs: {order: 0}
+    # actual-bot, the name the personal VM's household job holds in Actual,
+    # kept by an account no one can sign in as. Actual signs in whoever
+    # Authentik names actual-bot as the job, which opens both partners'
+    # budgets, and the invitation flow lets a guest choose their username: so
+    # long as this account holds the name, no one can enrol under it or be
+    # given it (personal/docs/06-household.md, section 3). It was the job's
+    # own account until 2026-12-01, which this deactivates where it remains.
+    - model: authentik_core.user
+      identifiers: {username: actual-bot}
+      attrs: {name: Kept for the household job, is_active: false}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-wealth
+      identifiers: {name: Ghostfolio forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://wealth.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-wealth
+      identifiers: {slug: wealth}
+      attrs: {name: Ghostfolio forward auth, group: Personal, provider: !KeyOf provider-wealth, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-wealth, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Ghostfolio asks for openid alone, without PKCE (passport-openidconnect
+    # 0.1.2), keys its account on sub, and refuses an ID token whose iss is
+    # not its OIDC_ISSUER exactly, trailing slash included.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-ghostfolio
+      identifiers: {name: Ghostfolio}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: ghostfolio
+        client_secret: !Env GHOSTFOLIO_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://wealth.%s/api/auth/oidc/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+    - model: authentik_core.application
+      id: app-ghostfolio
+      identifiers: {slug: ghostfolio}
+      attrs: {name: Ghostfolio, group: Personal, provider: !KeyOf provider-ghostfolio, meta_icon: fa://fa-chart-line}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-ghostfolio, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-subs
+      identifiers: {name: Wallos forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://subs.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-subs
+      identifiers: {slug: subs}
+      attrs: {name: Wallos forward auth, group: Personal, provider: !KeyOf provider-subs, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-subs, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Wallos takes the code back on any page, index.php the one it names,
+    # without PKCE, and asks for openid, email, profile and wallos, the
+    # shared account's claim above.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-wallos
+      identifiers: {name: Wallos}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: wallos
+        client_secret: !Env WALLOS_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://subs.%s/index.php, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+          - !KeyOf scope-wallos
+    - model: authentik_core.application
+      id: app-wallos
+      identifiers: {slug: wallos}
+      attrs: {name: Wallos, group: Personal, provider: !KeyOf provider-wallos, meta_icon: fa://fa-receipt}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-wallos, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-links
+      identifiers: {name: linkding forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://links.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-links
+      identifiers: {slug: links}
+      attrs: {name: linkding forward auth, group: Personal, provider: !KeyOf provider-links, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-links, group: !KeyOf personal}
+      attrs: {order: 0}
+    # linkding asks for openid, email and profile with PKCE, and finds an
+    # existing account by e-mail address alone: the binding to personal is
+    # what keeps a household account that typed a partner's address out.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-linkding
+      identifiers: {name: linkding}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: linkding
+        client_secret: !Env LINKDING_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://links.%s/oidc/callback/, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+    - model: authentik_core.application
+      id: app-linkding
+      identifiers: {slug: linkding}
+      attrs: {name: linkding, group: Personal, provider: !KeyOf provider-linkding, meta_icon: fa://fa-bookmark}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-linkding, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    # Until 2026-12-04 openGym signed in by passkey alone, behind this
+    # forward-auth provider under the name openGym, which the client below
+    # takes. Authentik keeps a forward-auth provider as a client with more
+    # to it, so a client of the same name would find and change this one:
+    # it goes first, as qui's did. Where it never existed, this does
+    # nothing.
+    - model: authentik_providers_proxy.proxyprovider
+      identifiers: {name: openGym}
+      state: absent
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-gym
+      identifiers: {name: openGym forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://gym.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-gym
+      identifiers: {slug: gym}
+      attrs: {name: openGym forward auth, group: Personal, provider: !KeyOf provider-gym, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-gym, group: !KeyOf personal}
+      attrs: {order: 0}
+    # openGym admits whom the claim its OIDC_GROUPS_CLAIM names places in one
+    # of its OIDC_ALLOWED_GROUPS. Upstream's profile scope lists the groups a
+    # user is in directly, and none they inherit (2026.11.0), so this claim
+    # counts membership of personal as a binding does, through inherited
+    # groups too (ak_is_group_member).
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-opengym
+      identifiers: {name: openGym household}
+      attrs:
+        scope_name: opengym
+        description: Whether you are in the household
+        expression: |
+          if ak_is_group_member(request.user, name="personal"):
+              return {"opengym_groups": ["personal"]}
+          return {"opengym_groups": []}
+    # openGym asks for openid, profile, email and opengym with PKCE (S256),
+    # sends its secret by HTTP Basic, and accepts an ID token only from the
+    # issuer its discovery document names, exactly (api/oidc at 1.4.6). It
+    # keys a profile on iss and sub, and makes one at a first sign-in only
+    # for someone the claim above places in personal.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-opengym
+      identifiers: {name: openGym}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: opengym
+        client_secret: !Env OPENGYM_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://gym.%s/api/oidc/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+          - !KeyOf scope-opengym
+    - model: authentik_core.application
+      id: app-opengym
+      identifiers: {slug: opengym}
+      attrs: {name: openGym, group: Personal, provider: !KeyOf provider-opengym, meta_icon: fa://fa-dumbbell}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-opengym, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    # Inbox Zero signs in through Google, the same consent that grants the
+    # mailbox, and admits the addresses the personal VM's .env lists: forward
+    # auth, bound to personal alone, stands in front of that.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-inbox
+      identifiers: {name: Inbox Zero}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://inbox.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-inbox
+      identifiers: {slug: inbox}
+      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox, meta_icon: fa://fa-inbox}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-circle
+      identifiers: {name: Nametag forward auth}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://circle.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-circle
+      identifiers: {slug: circle}
+      attrs: {name: Nametag forward auth, group: Personal, provider: !KeyOf provider-circle, meta_hide: true}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-circle, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Nametag asks for openid, email and profile with PKCE, refuses a sign-in
+    # whose email_verified is not true, and finds an account by e-mail
+    # address, making one where none has it, whatever its registration switch
+    # says (handleOAuthSignIn in lib/auth.ts at 0.69.0): the binding to
+    # personal, and an address an administrator has vouched for, decide who
+    # has one.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-nametag
+      identifiers: {name: Nametag}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: nametag
+        client_secret: !Env NAMETAG_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://circle.%s/api/auth/callback/oidc, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-personal-email
+    - model: authentik_core.application
+      id: app-nametag
+      identifiers: {slug: nametag}
+      attrs: {name: Nametag, group: Personal, provider: !KeyOf provider-nametag, meta_icon: fa://fa-user-friends}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
+      attrs: {order: 0}
+
+    # openNutrition has accounts of its own and no OpenID sign-in (0.3.1):
+    # forward auth, bound to personal alone, stands in front of them. The
+    # two routes openGym's web app calls cross-origin are on chain-internal,
+    # never here (personal.yaml.tmpl).
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-nutrition
+      identifiers: {name: openNutrition}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://nutrition.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-nutrition
+      identifiers: {slug: nutrition}
+      attrs: {name: openNutrition, group: Personal, provider: !KeyOf provider-nutrition, meta_icon: fa://fa-carrot}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-nutrition, group: !KeyOf personal}
+      attrs: {order: 0}
+
+  outpost:
+    # authentik_host is where the outpost sends a browser to sign in. Empty,
+    # the embedded one sends it to http://localhost. Both attributes are
+    # replaced rather than merged, so a provider attached here by hand is
+    # dropped at the next apply: a new route's provider belongs above. Last,
+    # since Authentik resolves !KeyOf only to an entry it has already applied.
+    - model: authentik_outposts.outpost
+      identifiers:
+        managed: goauthentik.io/outposts/embedded
+      attrs:
+        config:
+          authentik_host: !Format [https://auth.%s, !Context domain]
+        providers:
+          - !KeyOf provider-pve
+          - !KeyOf provider-logs
+          - !KeyOf provider-status
+          - !KeyOf provider-admin
+          - !KeyOf provider-qbit
+          - !KeyOf provider-prowlarr
+          - !KeyOf provider-sonarr
+          - !KeyOf provider-radarr
+          - !KeyOf provider-bazarr
+          - !KeyOf provider-lidarr
+          - !KeyOf provider-bookshelf
+          - !KeyOf provider-sabnzbd
+          - !KeyOf provider-slskd
+          - !KeyOf provider-autobrr
+          - !KeyOf provider-iptv
+          - !KeyOf provider-stats
+          - !KeyOf provider-tdarr
+          - !KeyOf provider-profilarr
+          - !KeyOf provider-mediahub
+          - !KeyOf provider-api
+          - !KeyOf provider-search
+          - !KeyOf provider-pdf
+          - !KeyOf provider-tools
+          - !KeyOf provider-chef
+          - !KeyOf provider-paste
+          - !KeyOf provider-convert
+          - !KeyOf provider-watch
+          - !KeyOf provider-budget
+          - !KeyOf provider-wealth
+          - !KeyOf provider-subs
+          - !KeyOf provider-links
+          - !KeyOf provider-gym
+          - !KeyOf provider-inbox
+          - !KeyOf provider-circle
+          - !KeyOf provider-nutrition

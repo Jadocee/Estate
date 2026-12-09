@@ -1,0 +1,26 @@
+# Blocklists applied to the standby's AdGuard Home by scripts/adguard-setup.sh.
+#
+# Format: name <TAB> url, as in the gateway's filters.tsv. Comment a line out
+# with '#' to stop adding that list. The script adds each list here that AdGuard
+# does not already hold, matched by exact URL, and never removes one, so a list
+# removed in the UI returns at the next run unless it is commented out here too,
+# and a list disabled in the UI stays disabled.
+#
+# Deliberately not the gateway's set, and not mirrored from it: the standby owns
+# its blocklists. The gateway's fourteen lists were well over 2.3 million rules
+# on 25 September 2026, 2.29 million of them HaGeZi's full Threat Intelligence
+# Feeds, and AdGuard v1.0.0 builds a second filter engine beside the first at
+# every refresh, roughly 930 MiB at that peak, on a board with 512 MB. These
+# three are HaGeZi's own low-memory recipe (Pro mini with TIF mini) plus the
+# bypass list, which is in no HaGeZi tier: 318,975 rules on 16 October 2026,
+# and anywhere from 271,000 to 324,000 in the three weeks before, estimated at
+# 80 MiB steady and 133 MiB at a rebuild with compose.yaml's GOGC=20. make
+# smoke fails above 380,000 rules, because each list's size changes with every
+# build (AGENTS.md §5).
+#
+# AdGuard's own default list, the AdGuard DNS filter (about 183,000 rules), is
+# switched off by adguard-setup.sh for the same budget.
+
+HaGeZi's Pro mini DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.mini.txt
+HaGeZi's Threat Intelligence Feeds mini DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.mini.txt
+HaGeZi's DoH/VPN/TOR/Proxy Bypass DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh-vpn-proxy-bypass.txt

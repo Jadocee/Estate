@@ -1,0 +1,20 @@
+---
+# The Pi itself. Homepage reads /proc, the root filesystem and
+# /sys/class/thermal from inside its container, which show the host's, its own
+# network apart. No search widget: its suggestions are fetched server-side.
+- resources:
+    label: Pi
+    cpu: true
+    memory: true
+    disk: /
+    cputemp: true
+    tempmin: 0
+    tempmax: 85
+    units: metric
+    uptime: true
+- datetime:
+    text_size: md
+    format:
+      dateStyle: medium
+      timeStyle: short
+      hourCycle: h23

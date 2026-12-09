@@ -1,0 +1,117 @@
+/* AdGuard Home in the household's liquid glass, as the admin dashboard and
+   Homarr are: translucent panes over a slow field of purplecoral's colours,
+   lit along their upper edge and lifted by a soft shadow, with AdGuard's
+   green as the household's violet.
+
+   gw-adguard-theme serves this file at the addresses of AdGuard's own
+   stylesheets, /main.<hash>.css and /login.<hash>.css, by Traefik's
+   adguard-theme router. Its first line brings AdGuard's stylesheet in from
+   the same address with ?original added, which Traefik sends on to AdGuard
+   itself, so the rules below come after AdGuard's and are read with the
+   session of whoever is signed in. Should gw-adguard-theme stop, Traefik
+   sends those addresses to AdGuard, and the page loses only this look.
+
+   It sets AdGuard's design tokens and the page itself, and never a class:
+   AdGuard's build names its classes anew in every release, and its tokens
+   are the names its own light and dark themes set (main.<hash>.css at
+   v1.0.2). AdGuard marks the theme on the html element, data-theme. */
+
+@import url("?original");
+
+:root {
+  --lg-violet: 139 92 246;
+  --lg-orchid: 217 70 239;
+  --lg-coral: 255 107 91;
+  --lg-aqua: 56 189 248;
+  --lg-field: #f4f1ff;
+  --lg-orb: 0.32;
+  --lg-text: rgb(28 22 52);
+  --lg-text-dim: rgb(62 54 96 / 0.8);
+  --lg-pane: rgb(255 255 255 / 0.58);
+  --lg-pane-hover: rgb(255 255 255 / 0.72);
+  --lg-pane-press: rgb(255 255 255 / 0.84);
+  --lg-side: rgb(255 255 255 / 0.42);
+  --lg-sheet: rgb(252 251 255 / 0.95);
+  --lg-well: rgb(255 255 255 / 0.62);
+  --lg-edge: rgb(46 32 104 / 0.12);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-shadow: rgb(76 50 150 / 0.38);
+  --lg-stat: rgb(46 32 104 / 0.08);
+}
+
+:root[data-theme="dark"] {
+  --lg-field: #0b0918;
+  --lg-orb: 0.58;
+  --lg-text: rgb(246 244 255);
+  --lg-text-dim: rgb(218 213 244 / 0.74);
+  --lg-pane: rgb(255 255 255 / 0.09);
+  --lg-pane-hover: rgb(255 255 255 / 0.15);
+  --lg-pane-press: rgb(255 255 255 / 0.21);
+  --lg-side: rgb(255 255 255 / 0.05);
+  --lg-sheet: rgb(24 20 44 / 0.97);
+  --lg-well: rgb(8 6 22 / 0.4);
+  --lg-edge: rgb(255 255 255 / 0.12);
+  --lg-rim: rgb(255 255 255 / 0.4);
+  --lg-shadow: rgb(4 2 16 / 0.72);
+  --lg-stat: rgb(255 255 255 / 0.1);
+}
+
+/* :root[data-theme] outranks AdGuard's own [data-theme='dark'] rule. */
+:root,
+:root[data-theme] {
+  --product-primary-0: #f7f4ff;
+  --product-primary-10: #ede6fe;
+  --product-primary-20: #ddd0fd;
+  --product-primary-30: #c6b0fb;
+  --product-primary-40: #a98af8;
+  --product-primary-50: #8b5cf6;
+  --product-primary-60: #7c4ee8;
+  --product-primary-70: #6d40d4;
+  --product-primary-80: #5a34b0;
+  --product-primary-90: #48298c;
+  --product-primary-100: #2e1a5c;
+
+  --default-page-background: transparent;
+  --hovered-page-background: var(--lg-pane-hover);
+  --pressed-page-background: var(--lg-pane-press);
+  --page-background-additional: var(--lg-side);
+  --page-background-additional-hovered: var(--lg-pane-hover);
+  --page-background-additional-pressed: var(--lg-pane-press);
+  --default-cards-background: var(--lg-pane);
+  --default-cards-box-shadow: inset 0 1px 0 var(--lg-rim), 0 0 0 1px var(--lg-edge),
+    0 22px 44px -26px var(--lg-shadow);
+  --main-box-shadow: var(--lg-edge);
+  --dropdown-box-shadow: var(--lg-shadow);
+  --default-popup-background: var(--lg-sheet);
+  --default-dropdown-menu-background: var(--lg-sheet);
+  --hovered-dropdown-menu-background: var(--lg-pane-hover);
+  --pressed-dropdown-menu-background: var(--lg-pane-press);
+  --default-footer-background: var(--lg-side);
+  --default-item-divider: var(--lg-edge);
+  --default-main-text: var(--lg-text);
+  --default-description-text: var(--lg-text-dim);
+  --default-labels: var(--lg-text-dim);
+  --default-input-background: var(--lg-well);
+  --default-input-on-card-background: var(--lg-well);
+  --default-inactive-input-stroke: var(--lg-edge);
+  --default-secondary-button: var(--lg-pane);
+  --hovered-secondary-button: var(--lg-pane-hover);
+  --pressed-secondary-button: var(--lg-pane-press);
+  --default-secondary-card-button: var(--lg-pane);
+  --hovered-secondary-card-button: var(--lg-pane-hover);
+  --pressed-secondary-card-button: var(--lg-pane-press);
+  --default-stats-background: var(--lg-stat);
+  --default-loaders-background: var(--lg-stat);
+}
+
+/* The field: four pools of colour fixed to the window, as Homarr's. */
+html body {
+  color: var(--lg-text);
+  background-color: var(--lg-field);
+  background-image:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / calc(var(--lg-orb) * 0.9)), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / calc(var(--lg-orb) * 0.72)), transparent 60%),
+    radial-gradient(64rem 46rem at 14% 106%, rgb(var(--lg-aqua) / calc(var(--lg-orb) * 0.5)), transparent 60%),
+    radial-gradient(56rem 40rem at 94% 98%, rgb(var(--lg-orchid) / calc(var(--lg-orb) * 0.55)), transparent 60%);
+  background-attachment: fixed;
+}

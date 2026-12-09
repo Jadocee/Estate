@@ -1,0 +1,927 @@
+#!/usr/bin/env bash
+# The gateway's install order, in one place.
+#
+# Bringing this deployment up means running six things in an order that
+# matters: the bouncer cannot register before the LAPI is published, keepalived
+# cannot hear the standby before the firewall admits VRRP, the schedule needs
+# the volumes to exist, and the firewall must not be applied before there is
+# something to protect. That order used to live only in docs/01-install.md,
+# where it could drift from the scripts it describes.
+#
+# Every step is idempotent and re-runnable. Run the whole thing, or one step:
+#
+#   ./scripts/setup.sh                 all steps, in order
+#   ./scripts/setup.sh --list          what the steps are
+#   ./scripts/setup.sh --only stack    just one
+#   ./scripts/setup.sh --from bouncer  that step and everything after it
+#   ./scripts/setup.sh --dry-run       print what would run, change nothing
+#   ./scripts/setup.sh --reload        apply a changed .env to a running install
+#   ./scripts/setup.sh --reload --renumber
+#                                      and move wg-easy's peers to WG_SUBNET
+#
+# A reload is the same order with the install-only steps left out: it never
+# writes .env, skips the preflight and the blocklists, though not the robot
+# vacuum's AdGuard rules, which follow .env, and runs the firewall step only
+# when what it would install differs from what is loaded. Changing a value
+# after the install is otherwise the same as installing it.
+#
+# Steps needing root call sudo themselves, so run this as the user who owns
+# the checkout rather than as root.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${ROOT}" || exit 1
+# shellcheck source=scripts/lib.sh
+source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/trusted-admin.sh
+source "${ROOT}/scripts/trusted-admin.sh"
+# shellcheck source=../tools/progress.sh
+source "${ROOT}/../tools/progress.sh" ||
+  { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
+
+# name|needs root|description
+STEPS=(
+  "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
+  "env|no|Create .env from the example and generate the secrets it needs"
+  "sso|no|Each VM's seed, and every OpenID client's secret derived from it, where .env holds none (../tools/sso-secret.py)"
+  "preflight|no|Check the tools, a 64-bit host, and that .env is private and describes this LAN"
+  "validate|no|Run every pre-flight check (scripts/validate.sh)"
+  "host|yes|Networks, volumes, sysctls, Podman's settings and socket, the OS baseline (scripts/host-prep.sh)"
+  "stack|yes|Start the containers, and restart any still running on an older render or config/static file"
+  "adguard|yes|Complete AdGuard's setup wizard from this host, and hold its upstream, rate limit, cache, rewrite and look (scripts/adguard-setup.sh)"
+  "authentik|yes|Converge Authentik on its blueprints: every route's access, Jellyfin's client, invitations (scripts/authentik-blueprints.sh)"
+  "monitors|yes|Converge Uptime Kuma on its declared monitors, status page and alert channel (scripts/uptime-kuma.sh)"
+  "vpn|yes|Keep wg-easy's host, port, DNS, masquerade device and keepalive to .env (scripts/wg-easy-config.sh)"
+  "firewall|yes|VLAN and default-drop policy, auto-reverting (scripts/dmz-setup.sh)"
+  "bouncer|yes|CrowdSec decisions enforced in nftables (scripts/bouncer-setup.sh)"
+  "crowdsec|yes|CrowdSec registered with the Central API, sending no alert context or bans by hand, and never banning the allowlist's ranges (scripts/crowdsec-setup.sh)"
+  "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
+  "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
+  "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
+  "filters|no|Apply the default AdGuard blocklists, and the robot vacuum's rules (scripts/adguard-filters.sh)"
+  "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
+)
+
+DRY_RUN=0
+ONLY=""
+FROM=""
+RELOAD=0
+RENUMBER=0
+
+usage() { sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \?//'; }
+
+list_steps() {
+  printf '%-10s %-5s %s\n' STEP ROOT DESCRIPTION
+  local entry name root desc
+  for entry in "${STEPS[@]}"; do
+    IFS='|' read -r name root desc <<<"${entry}"
+    printf '%-10s %-5s %s\n' "${name}" "${root}" "${desc}"
+  done
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1 ;;
+    --reload) RELOAD=1 ;;
+    --renumber) RENUMBER=1 ;;
+    --only) ONLY="${2:?--only needs a step name}"; shift ;;
+    --from) FROM="${2:?--from needs a step name}"; shift ;;
+    --list) list_steps; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
+  esac
+  shift
+done
+
+# A loop, not a pipe into 'grep -q': under pipefail grep's early exit could
+# fail the writer with SIGPIPE, rejecting a real step about once in a thousand.
+is_step() { local e; for e in "${STEPS[@]}"; do [[ "${e%%|*}" == "$1" ]] && return 0; done; return 1; }
+if [[ -n "${ONLY}" ]] && ! is_step "${ONLY}"; then
+  echo "No such step: ${ONLY}" >&2; list_steps >&2; exit 1
+fi
+if [[ -n "${FROM}" ]] && ! is_step "${FROM}"; then
+  echo "No such step: ${FROM}" >&2; list_steps >&2; exit 1
+fi
+
+# What a stopped or failed run says to resume with. It keeps this run's flags,
+# so following it after a dry run is another dry run, not the real install.
+RESUME="./scripts/setup.sh"
+[[ ${RELOAD} -eq 1 ]] && RESUME+=" --reload"
+[[ ${RENUMBER} -eq 1 ]] && RESUME+=" --renumber"
+[[ ${DRY_RUN} -eq 1 ]] && RESUME+=" --dry-run"
+resume_at() {
+  if [[ -n "${ONLY}" ]]; then echo "${RESUME} --only $1"; else echo "${RESUME} --from $1"; fi
+}
+
+skip() { printf '    skipped: %s\n' "$1"; }
+
+# Root steps escalate individually rather than the whole script running as
+# root, so .env and the checkout stay the user's who owns them. The stack is
+# root's Podman, run by systemd (../tools/stack.sh).
+as_root() {
+  if [[ $EUID -eq 0 ]]; then
+    "$@"
+  elif command -v sudo >/dev/null; then
+    sudo "$@"
+  else
+    echo "This step needs root and sudo is not installed. Re-run as root." >&2
+    return 1
+  fi
+}
+
+run() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: %s\n' "$*"
+    return 0
+  fi
+  "$@"
+}
+
+# --- steps ------------------------------------------------------------------
+
+# First: the env step asks Podman for an earlier install's volumes, and every
+# step after it runs something this installs. A changed pin moves at the next
+# make reload (../tools/host-packages.txt).
+step_packages() {
+  local tool
+  tool="$(cd "${ROOT}/.." && pwd)/tools/host-packages.sh"
+  if [[ ! -x "${tool}" ]]; then
+    echo "    tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2
+    return 1
+  fi
+  run as_root "${tool}" "${ROOT}"
+}
+
+step_env() {
+  if [[ -f .env ]]; then
+    skip ".env already exists, not touching it"
+    return 0
+  fi
+
+  # The secrets below are new, and an earlier install's volumes keep state bound
+  # to that install's: wg-easy's account to its WG_ADMIN_PASSWORD, Postgres's
+  # role to its PG_PASS, CrowdSec's bouncers to its two keys, Uptime Kuma's
+  # account to its UPTIME_KUMA_PASSWORD. Each would refuse the new value later,
+  # in a step that cannot see why. The volumes outlive the checkout and the
+  # stack's down, which never removes one. Unable to ask Podman is not the
+  # same as Podman having none, so a refusal stops here.
+  local vol vols kept=()
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    vols="$(as_root podman volume ls -q 2>/dev/null)" ||
+      { printf '    would stop: Podman did not answer, so volumes from an earlier install cannot be looked for\n'; return 0; }
+  elif ! vols="$(as_root podman volume ls -q 2>/dev/null)"; then
+    cat >&2 <<'NOPODMAN'
+    Podman did not answer, so whether an earlier install's volumes survive
+    cannot be checked, and secrets generated over them would be refused later.
+    Install it (./scripts/setup.sh --only packages), then run this step again.
+NOPODMAN
+    return 1
+  fi
+  for vol in gw_wg_easy gw_authentik_db gw_crowdsec_data gw_uptime_kuma; do
+    grep -qx "${vol}" <<<"${vols}" && kept+=("${vol}")
+  done
+  if [[ ${#kept[@]} -gt 0 ]]; then
+    if [[ ${DRY_RUN} -eq 1 ]]; then
+      printf '    would stop: %s survive from an earlier install\n' "${kept[*]}"
+      return 0
+    fi
+    cat <<LEFT
+    These volumes survive from an earlier install: ${kept[*]}
+    They hold that install's secrets and .env would get new ones, which
+    wg-easy, Postgres, CrowdSec and Uptime Kuma would each refuse. Either put
+    back the .env that made them and resume:
+
+      ./scripts/setup.sh --from preflight
+
+    or remove them and run this step again:
+
+      sudo podman rm -f --filter name=^gw-
+      sudo podman volume rm ${kept[*]}
+
+    Only these need to go. Keeping gw_traefik_acme keeps the certificate, which
+    Let's Encrypt reissues for the same names only five times a week.
+LEFT
+    return 1
+  fi
+
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would create .env from .env.example and fill in the generated secrets\n'
+    return 0
+  fi
+
+  # Made at 600 rather than narrowed to it: a reader that opened it while it
+  # was wider would keep that descriptor, and read the secrets written below.
+  ( umask 077 && cp .env.example .env ) || { rm -f .env; return 1; }
+  chmod 600 .env
+
+  # Generated here so the placeholders validate.sh rejects are never the thing
+  # standing between a fresh checkout and a working gateway.
+  # The bootstrap password is safe to generate here: this step refuses above
+  # while gw_authentik_db survives, and on any other database it does nothing.
+  local secret pg csb csf wgpw akpw agpw kuma value written=0
+  # Nothing below stops on its own failure, and a half-written .env is skipped
+  # by the next run, so every failure removes it. An empty
+  # AUTHENTIK_BOOTSTRAP_PASSWORD is the dangerous one: Authentik would start
+  # with its initial-setup flow open to the first visitor.
+  if ! command -v openssl >/dev/null || ! command -v python3 >/dev/null; then
+    rm -f .env
+    echo "    openssl and python3 generate the secrets. Install them and run this step again" >&2
+    return 1
+  fi
+  secret="$(openssl rand -base64 60 | tr -d '\n')"
+  pg="$(openssl rand -base64 36 | tr -d '\n')"
+  csb="$(openssl rand -hex 32)"
+  csf="$(openssl rand -hex 32)"
+  wgpw="$(openssl rand -base64 24 | tr -d '\n')"
+  akpw="$(openssl rand -base64 24 | tr -d '\n')"
+  agpw="$(openssl rand -base64 24 | tr -d '\n')"
+  kuma="$(openssl rand -base64 24 | tr -d '\n')"
+  # On stdin, one per line, by printf, a builtin: in an argument each would
+  # be readable from /proc by every local user while python ran.
+  printf '%s\n' "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$kuma" |
+    python3 -c '
+import sys, re, pathlib
+secret, pg, csb, csf, wgpw, akpw, agpw, kuma = sys.stdin.read().split("\n")[:8]
+p = pathlib.Path(".env"); s = p.read_text()
+for key, value in (("AUTHENTIK_SECRET_KEY", secret), ("PG_PASS", pg),
+                   ("CROWDSEC_BOUNCER_KEY", csb),
+                   ("CROWDSEC_FIREWALL_BOUNCER_KEY", csf),
+                   ("WG_ADMIN_PASSWORD", wgpw),
+                   ("AUTHENTIK_BOOTSTRAP_PASSWORD", akpw),
+                   ("ADGUARD_PASSWORD", agpw),
+                   ("UPTIME_KUMA_PASSWORD", kuma)):
+    s = re.sub(r"(?m)^%s=.*$" % key, lambda _: "%s=%s" % (key, value), s)
+p.write_text(s)
+' && written=1
+  for value in "$secret" "$pg" "$csb" "$csf" "$wgpw" "$akpw" "$agpw" "$kuma"; do
+    [[ -n "${value}" ]] || written=0
+  done
+  # Each VM's seed, and every OpenID client's secret derived from it, by the
+  # tool the sso step and the VMs use, so each side computes the same value.
+  if [[ ${written} -eq 1 ]] && ! python3 -I ../tools/sso-secret.py gateway .env >/dev/null; then
+    written=0
+  fi
+  # And the pair Dozzle and its agents authenticate each other with, by the
+  # script make dozzle-pair runs.
+  if [[ ${written} -eq 1 ]] && ! ./scripts/dozzle-pair.sh >/dev/null; then
+    written=0
+  fi
+  if [[ ${written} -ne 1 ]] || grep -q 'generate-with' .env ||
+     ! grep -qE '^AUTHENTIK_BOOTSTRAP_PASSWORD=.' .env ||
+     ! grep -qE '^OPENGYM_OIDC_CLIENT_SECRET=.' .env ||
+     ! grep -qE '^DOZZLE_AGENT_KEY=.' .env; then
+    rm -f .env
+    echo "    the secrets were not all generated and written, so .env was removed. Run this step again" >&2
+    return 1
+  fi
+
+  cat <<'NEXT'
+    .env created at mode 600, with its generated secrets, each VM's seed, the
+    OpenID clients' secrets derived from them and Dozzle's certificate pair
+    filled in.
+    Note two of them now: UPTIME_KUMA_PASSWORD is Uptime Kuma's login as
+    'admin', and ADGUARD_PASSWORD is AdGuard's as 'admin', which the adguard
+    step makes. WG_ADMIN_PASSWORD opens wg-easy as 'admin', and
+    AUTHENTIK_BOOTSTRAP_PASSWORD opens Authentik as 'akadmin', only until
+    make wg-easy-totp and make authentik-password give each account a
+    password of its own, shown once, as the end of the install says. Each
+    VM's seed goes into its .env as SSO_SEED when you install it:
+    MEDIA_SSO_SEED into media/.env and PERSONAL_SSO_SEED into personal/.env.
+    Each VM derives its OpenID clients' secrets from it, as this .env's
+    were. DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY go into media/.env as they
+    are, for its logs profile, with that VM's address and 7007 in
+    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). Each
+    VM's COMPOSE_PROFILES comes back here: the media VM's as MEDIA_PROFILES,
+    the apps VM's as APPS_PROFILES and the personal VM's as
+    PERSONAL_PROFILES.
+
+    Still to do by hand, because only you know them:
+      DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
+      LAN_IF, LAN_SUBNET, PI_LAN_IP, ROUTER_IP
+      WG_HOST
+
+    Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
+    each runs. Set them then, and make reload (docs/08-proxmox.md §13).
+
+    Then re-run: ./scripts/setup.sh --from preflight
+NEXT
+  return 10   # stop the run: the operator has to edit .env before anything else
+}
+
+# Every client's secret comes from its VM's seed, so a client added to the
+# blueprints is given its secret by the next make reload, on this side and on
+# the VM alike. One already set is kept. Before preflight, whose checks
+# include them.
+step_sso() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would make each VM seed and derive each OpenID client secret that .env lacks\n'
+    return 0
+  fi
+  local made
+  made="$(python3 -I ../tools/sso-secret.py gateway .env)" || return 1
+  if [[ -z "${made}" ]]; then
+    echo "    every seed and client secret is already in .env"
+    return 0
+  fi
+  echo "    made in .env: $(paste -sd' ' <<<"${made}")"
+  if grep -q '_SSO_SEED$' <<<"${made}"; then
+    cat <<'SEED'
+    Copy each new seed once into its VM's .env as SSO_SEED: PERSONAL_SSO_SEED
+    into personal/.env and MEDIA_SSO_SEED into media/.env. The VM's next
+    make reload derives from it every client secret its .env lacks.
+SEED
+  fi
+}
+
+step_preflight() {
+  local missing=0 tool
+  env_private || return 1
+  for tool in podman python3; do
+    command -v "${tool}" >/dev/null || { echo "    missing: ${tool}"; missing=1; }
+  done
+  if command -v python3 >/dev/null && ! python3 -c 'import yaml' 2>/dev/null; then
+    echo "    missing: PyYAML, which the validate, authentik and monitors steps read YAML with: sudo apt install python3-yaml"
+    missing=1
+  fi
+  # Needed by later steps rather than this one, so they are reported now
+  # instead of failing halfway through a firewall change.
+  for tool in nft logrotate; do
+    command -v "${tool}" >/dev/null ||
+      echo "    WARNING: ${tool} absent. The firewall and schedule steps need it"
+  done
+  # The failover step installs dig, and with failover off nothing does, while
+  # the schedule step installs no timer at all without it once HEARTBEAT_URL
+  # is set, or once the heartbeat step sets it from HEALTHCHECKS_API_KEY. A
+  # subshell, so .env never reaches the steps after this one.
+  if ! command -v dig >/dev/null && [[ -f .env ]] &&
+     ( load_env "${ROOT}/.env"
+       [[ -n "${HEARTBEAT_URL:-}${HEALTHCHECKS_API_KEY:-}" && -z "${DNS_VIP:-}${STANDBY_LAN_IP:-}" ]] ); then
+    echo "    WARNING: dig absent. The schedule step needs it for HEARTBEAT_URL: sudo apt install bind9-dnsutils"
+  fi
+  [[ ${missing} -eq 0 ]] || { echo "    Install the missing tools and re-run." >&2; return 1; }
+  echo "    prerequisites present"
+  arch_ok || return 1
+  lan_matches_env
+}
+
+# .env holds every secret here. The env step makes it 600, but a restore
+# decrypted with a redirect, or a copy from another machine, leaves it at the
+# umask, readable by every local account, and an install resumed from here
+# never passes the env step again. No other account has a reason to read it.
+env_private() {
+  local mode
+  [[ -f .env ]] || return 0
+  mode="$(stat -L -c %a .env)" || return 1
+  (( 8#${mode} & 8#077 )) || return 0
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: chmod 600 .env, which other local accounts can read at mode %s\n' "${mode}"
+  elif chmod 600 .env 2>/dev/null; then
+    echo "    .env was mode ${mode}, readable by other local accounts. It is 600 now"
+  else
+    echo "    .env is mode ${mode}, readable by other local accounts, and belongs to $(stat -L -c %U .env)," >&2
+    echo "    not $(id -un), who runs every later step: sudo chown $(id -un): .env && chmod 600 .env" >&2
+    return 1
+  fi
+}
+
+# Every pin publishes linux/arm64, and wg-easy 15 and Authentik publish nothing
+# for 32-bit ARM. Podman on a 32-bit OS asks for linux/arm/v7, and the pull then
+# fails as "no image found in manifest list for architecture", which reads as a
+# wrong image name rather than the wrong operating system. Podman asks for the
+# architecture its own build is, which is the system's packages', so dpkg says
+# it with no root and no Podman: the operator's own podman is rootless, not
+# root's that pulls, and asking it would set up a store in the operator's home.
+arch_ok() {
+  local arch
+  arch="$(dpkg --print-architecture 2>/dev/null)"
+  case "${arch}" in
+    arm64|amd64)
+      echo "    Podman pulls linux/${arch} images" ;;
+    "")
+      echo "    WARNING: the host's architecture not checked. dpkg did not answer" ;;
+    *)
+      echo "    This system's packages are ${arch}, so Podman asks for 32-bit images." >&2
+      echo "    wg-easy 15 and Authentik publish only arm64 and amd64 images, so their" >&2
+      echo "    pulls fail whatever the tag. Install the 64-bit Raspberry Pi OS." >&2
+      return 1 ;;
+  esac
+}
+
+# host-prep.sh points this host's resolver at PI_LAN_IP and dmz-setup.sh makes
+# the addressing static, both from .env. validate.sh reads only the file, so an
+# .env that agrees with itself but describes another LAN: the example's, or a
+# router's before it was renumbered: passes there, and fails later as image
+# pulls that cannot resolve their registry. A subshell, so the values never
+# reach the environment later steps inherit.
+lan_matches_env() {
+  (
+    load_env "${ROOT}/.env"
+    if [[ ! -e "/sys/class/net/${LAN_IF:-}" ]]; then
+      echo "    LAN_IF '${LAN_IF:-}' is not an interface on this host; 'ip -br link' lists them" >&2
+      exit 1
+    fi
+    HAVE="$(ip -4 -o addr show dev "${LAN_IF}" | awk '{print $4}')" \
+    VIA="$(ip -4 route show default dev "${LAN_IF}" |
+             awk '{for (i = 1; i < NF; i++) if ($i == "via") print $(i + 1)}')" \
+    python3 - <<'PY'
+import ipaddress, os, sys
+
+env = os.environ
+iface = env["LAN_IF"]
+try:
+    lan = ipaddress.ip_network(env.get("LAN_SUBNET", ""), strict=False)
+    router = ipaddress.ip_address(env.get("ROUTER_IP", ""))
+    pi = ipaddress.ip_address(env.get("PI_LAN_IP", ""))
+except ValueError as e:
+    print("    .env: %s" % e, file=sys.stderr)
+    sys.exit(1)
+
+have = [ipaddress.ip_interface(a) for a in env.get("HAVE", "").split()]
+via = [ipaddress.ip_address(g) for g in env.get("VIA", "").split()]
+ok = True
+if not any(a.ip in lan for a in have):
+    print("    %s has %s, but LAN_SUBNET is %s: .env describes another network"
+          % (iface, ", ".join(map(str, have)) or "no IPv4 address", lan), file=sys.stderr)
+    ok = False
+if router not in via:
+    print("    this host's default route on %s is via %s, but ROUTER_IP is %s"
+          % (iface, " and ".join(map(str, via)) or "nothing", router), file=sys.stderr)
+    ok = False
+if not ok:
+    print("    Set LAN_SUBNET, PI_LAN_IP and ROUTER_IP in .env to this network; 'ip -4 addr show %s'"
+          " and 'ip route' show it." % iface, file=sys.stderr)
+    sys.exit(1)
+print("    %s is on LAN_SUBNET %s, routing via ROUTER_IP %s" % (iface, lan, router))
+if not any(a.ip == pi for a in have):
+    print("    note: PI_LAN_IP %s is not on %s yet. The firewall step assigns it, so reserve it"
+          " for this Pi on the router first (docs/05-router.md, section 1)" % (pi, iface))
+PY
+  )
+}
+
+step_validate() { run ./scripts/validate.sh; }
+step_host()     { run as_root ./scripts/host-prep.sh; }
+step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
+step_crowdsec() { run as_root ./scripts/crowdsec-setup.sh; }
+step_failover() { run as_root ./scripts/failover-setup.sh; }
+step_schedule() { run as_root ./scripts/schedule.sh; }
+
+# Before the schedule step, which installs the timer that pings what this
+# stores. A refused key fails the step. healthchecks.io out of reach leaves .env
+# as it was, and the next make reload asks again.
+step_heartbeat() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would make the heartbeat check from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty\n'
+    return 0
+  fi
+  python3 -I ../tools/healthchecks.py .env gateway
+  case $? in
+    0) return 0 ;;
+    2) echo "    The next make reload asks again." >&2; return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+step_authentik() { run as_root ./scripts/authentik-blueprints.sh; }
+step_monitors()  { run as_root ./scripts/uptime-kuma.sh; }
+
+step_vpn() {
+  if [[ ${RENUMBER} -eq 1 ]]; then
+    run as_root ./scripts/wg-easy-config.sh --renumber
+  else
+    run as_root ./scripts/wg-easy-config.sh
+  fi
+}
+
+# config-render rewrites every file on each up, but an up restarts only the
+# services whose own unit or environment changed. The others go on with what
+# they read at their last start: Squid, Vector and CrowdSec with all of it, and
+# Traefik with its static file and, for its decision stream, the LAPI key. Its
+# routes it watches, and each rebuild of them re-reads the key for AppSec alone
+# (bouncer.go at plugin v1.8.3 starts the stream once per process). So a
+# changed .env or template reached the routes and nothing else, and after a
+# plain 'make up' it still does. The stack step restarts each reader whose
+# files now differ from what it started with. That is recorded in READ_RECORD
+# at the end of every stack step, against the container and the moment it
+# started. A reader started since by anything else: a reboot, 'make up',
+# 'make restart': read what its files held just before this 'up', provided
+# nothing rewrote them after it started. Otherwise what it read is not known,
+# and it is restarted. Each tree is named after the service that reads it.
+READERS=(traefik squid vector crowdsec)
+READ_RECORD="${ROOT}/config/rendered/.readers"
+# Each file a service mounts from config/static, as service|path under it.
+# Read at the service's start like a render, and no up restarts it for a
+# changed one, since a bind mount's contents are no part of its unit:
+# acquis.yaml changed by a 'git pull' reached CrowdSec only at its next
+# restart, and so did the socket proxies' configurations and Unbound's. Each
+# counts as part of its service's tree, which makes that service a reader
+# too, Homepage of config/rendered/homepage as well as its header. validate.sh
+# fails a file mounted from config/static missing here.
+STATIC_READS=(
+  "crowdsec|crowdsec/acquis.yaml"
+  "crowdsec|crowdsec/start.sh"
+  "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
+  "dashboard-socket-proxy|socket-proxy/dashboard.cfg"
+  "dozzle-socket-proxy|socket-proxy/dozzle.cfg"
+  "dozzle|dozzle/dozzle.yml"
+  "homepage|homepage/purplecoral-header.jpg"
+  "unbound|unbound/unbound.conf"
+)
+# Every reader the stack step follows, the rendered trees' first, and the
+# files STATIC_READS gives each, as rendered_state names them, between spaces.
+TRACKED=("${READERS[@]}")
+declare -A STATIC_OF=()
+for entry in "${STATIC_READS[@]}"; do
+  [[ " ${TRACKED[*]} " == *" ${entry%%|*} "* ]] || TRACKED+=("${entry%%|*}")
+  STATIC_OF[${entry%%|*}]+=" ./${entry#*|} "
+done
+
+# One line per rendered file, its hash and path, then one per file, '@', its
+# mtime in seconds and as a date to the nanosecond, and its path. Nothing when
+# config-render could not be read, so the caller's check of that still holds.
+rendered_state() {
+  local out
+  out="$(as_root "${ROOT}/../tools/stack.sh" "${ROOT}" run config-render sh -c '
+    cd /out && find . -type f ! -name ".*" ! -name "*.rendering" | sort > /tmp/files &&
+      xargs -r sha256sum < /tmp/files && xargs -r stat -c "@ %Y %y %n" < /tmp/files' 2>/dev/null </dev/null)"
+  [[ -n "${out}" ]] || return 0
+  printf '%s\n' "${out}"
+  (cd "${ROOT}/config/static" && for f in "${STATIC_READS[@]#*|}"; do
+     sha256sum "${f}" | sed 's|  |  ./|'; stat -c '@ %Y %y ./%n' "${f}"; done)
+}
+
+# A reader's tree in a rendered_state listing, without Traefik's dynamic
+# routes, which it watches: its files below its own name and those
+# STATIC_READS gives it, the hash of them, and its newest mtime in
+# nanoseconds, nineteen digits compared as strings so awk loses none of them.
+tree_hash() {
+  awk -v t="./$2/" -v s="${STATIC_OF[$2]:-}" '$1 != "@" &&
+      (index($2, t) == 1 && $2 !~ /^\.\/traefik\/dynamic\// || index(s, " " $2 " ")) {print $1, $2}' <<<"$1" |
+    sha256sum | cut -d' ' -f1
+}
+tree_written() {
+  awk -v t="./$2/" -v s="${STATIC_OF[$2]:-}" '$1 == "@" &&
+      (index($6, t) == 1 && $6 !~ /^\.\/traefik\/dynamic\// || index(s, " " $6 " ")) {
+      f = $4; sub(/^[^.]*\.?/, "", f); v = $2 substr(f "000000000", 1, 9) ""
+      if (m == "" || v > m) m = v
+    } END {print (m == "" ? 0 : m)}' <<<"$1"
+}
+
+# Each reader has now read this render: started by the 'up', recreated, or
+# found to be on it already.
+record_readers() {
+  local line
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] || printf '%s %s\n' "${line}" "$(tree_hash "$2" "${line%% *}")"
+  done <<<"$1"
+}
+
+# Each reader's container and the nanosecond it started, a new one at each
+# start of its unit.
+reader_state() {
+  local svc state
+  for svc in "${TRACKED[@]}"; do
+    state="$(as_root podman inspect -f '{{.Id}} {{.State.StartedAt.UnixNano}}' "gw-${svc}" 2>/dev/null)"
+    [[ -n "${state}" ]] && printf '%s %s\n' "${svc}" "${state}"
+  done
+}
+
+# The bridges host-prep.sh declares that the loaded table inet gateway does
+# not name, one per line. Nothing when it names them all or is not loaded.
+# forward drops every bridge it does not name, the traffic between containers
+# on one bridge included, so containers moved onto a new network by the stack
+# step would be cut off until the firewall step, four steps on, loaded rules
+# that name it, and for good if those rules were then reverted.
+bridges_unknown() {
+  local loaded bridge
+  loaded="$(as_root nft list table inet gateway 2>/dev/null)" || return 0
+  while IFS= read -r bridge; do
+    grep -qF "\"${bridge}\"" <<<"${loaded}" || echo "${bridge}"
+  done < <(sed -n 's/^  "[^|]*|[^|]*|[^|]*|[^|]*|\([^"]*\)"$/\1/p' scripts/host-prep.sh)
+}
+
+step_stack() {
+  local before after state_before state_after line svc seen start_ns stale=() why=() unknown
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: scripts/secret-files.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
+    return 0
+  fi
+  # The host step writes them too, but --only stack and --from stack leave it out.
+  as_root ./scripts/secret-files.sh || return 1
+  unknown="$(bridges_unknown | xargs)"
+  if [[ -n "${unknown}" ]]; then
+    echo "    the loaded ruleset does not name ${unknown}, so it would drop the traffic of their containers: the firewall step comes first"
+    step_firewall || return
+  fi
+  before="$(rendered_state)"
+  state_before="$(reader_state)"
+  as_root "${ROOT}/../tools/stack.sh" "${ROOT}" pull || return 1
+  # Uptime Kuma's image is made from images/uptime-kuma: pulled from the
+  # estate's registry where CI published it for exactly these files, else
+  # built here (tools/images.sh). Every time, not once: its tag names the
+  # upstream release, not the Dockerfile, and a pull or a build that nothing
+  # changed takes seconds.
+  as_root "${ROOT}/../tools/images.sh" "${ROOT}" || return 1
+  # The units, rendered from the stacks and .env: those of services
+  # COMPOSE_PROFILES no longer enables stopped and removed, the DDNS updater
+  # whose token was cleared among them, config-render run again, the rest
+  # started, each restarted whose unit or environment changed, or that
+  # started before Podman's settings or a secret file it binds last did, and
+  # each waited for until it is healthy (../tools/stack.sh).
+  as_root "${ROOT}/../tools/stack.sh" "${ROOT}" up || return 1
+  after="$(rendered_state)"
+  if [[ -z "${after}" ]]; then
+    echo "    could not read what config-render wrote: sudo ../tools/stack.sh . run config-render ls -R /out" >&2
+    return 1
+  fi
+  state_after="$(reader_state)"
+  for svc in "${TRACKED[@]}"; do
+    line="$(grep "^${svc} " <<<"${state_after}")"
+    # Absent, or started by this 'up', after config-render had finished.
+    [[ -z "${line}" || "${line}" != "$(grep "^${svc} " <<<"${state_before}")" ]] && continue
+    seen="$(awk -v k="${line}" '$1 " " $2 " " $3 == k {print $4}' "${READ_RECORD}" 2>/dev/null)"
+    if [[ -z "${seen}" && -n "${before}" ]]; then
+      start_ns="${line##* }"
+      if [[ "${start_ns}" =~ ^[0-9]{19}$ && "$(tree_written "${before}" "${svc}")" -le ${start_ns} ]]; then
+        seen="$(tree_hash "${before}" "${svc}")"
+      fi
+    fi
+    if [[ -z "${seen}" ]]; then
+      stale+=("${svc}"); why+=("${svc}: started before its files were last written, and what it read then is not recorded")
+    elif [[ "${seen}" != "$(tree_hash "${after}" "${svc}")" ]]; then
+      stale+=("${svc}"); why+=("${svc}: its configuration changed since it started")
+    fi
+  done
+  if [[ ${#stale[@]} -eq 0 ]]; then
+    echo "    every service that reads a render or a file from config/static has read the current one"
+  else
+    printf '    %s\n' "${why[@]}"
+    echo "    restarting ${stale[*]}"
+    as_root "${ROOT}/../tools/stack.sh" "${ROOT}" restart "${stale[@]}" || return 1
+    state_after="$(reader_state)"
+  fi
+  if ! { record_readers "${state_after}" "${after}" > "${READ_RECORD}.new" &&
+         mv -f "${READ_RECORD}.new" "${READ_RECORD}"; } 2>/dev/null; then
+    echo "    note: ${READ_RECORD} could not be written, so the next stack step may recreate a reader that is already current"
+  fi
+}
+
+# In a reload, and in an install once the stack step has run it already, the
+# firewall step runs only when what it would install differs from what is
+# installed, or the ruleset is not loaded. Applying it asks for 'keep' within
+# 120 seconds and reloads every rule, a cost worth paying for a change and not
+# for a re-run. 'make dmz' applies it regardless. A subshell, so .env never
+# reaches the environment later steps inherit.
+firewall_current() {
+  (
+    load_env "${ROOT}/.env"
+    trusted_admin_lan || exit 1
+    stage="$(mktemp -d)"
+    trap 'rm -rf "${stage}"' EXIT
+    render_trees "${ROOT}" "${stage}" nftables network >/dev/null || exit 1
+    cat "${stage}/nftables/gateway.nft" > "${stage}/candidate"
+    for part in standby iot geo; do
+      if [[ -f "${stage}/nftables/${part}.nft" ]]; then
+        cat "${stage}/nftables/${part}.nft" >> "${stage}/candidate"
+      fi
+    done
+    same=0
+    if cmp -s "${stage}/candidate" /etc/nftables.conf; then
+      same=1
+    else
+      echo "    /etc/nftables.conf differs from what .env renders:"
+      diff -U1 /etc/nftables.conf "${stage}/candidate" 2>&1 | sed -n '1,80p' | sed 's/^/      /'
+    fi
+    for unit in "${stage}"/network/*; do
+      installed="/etc/systemd/network/$(basename "${unit}")"
+      if ! cmp -s "${unit}" "${installed}"; then
+        echo "    ${installed} differs from what .env renders:"
+        diff -U1 "${installed}" "${unit}" 2>&1 | sed -n '1,40p' | sed 's/^/      /'
+        same=0
+      fi
+    done
+    # Without nftables.service's own stop, an nftables upgrade flushes
+    # netavark's table and every ban, so a stop that differs is applied too.
+    for f in "gateway-stop.nft|/etc/nftables-gateway-stop.nft" \
+             "nftables.service.d/gateway.conf|/etc/systemd/system/nftables.service.d/gateway.conf"; do
+      if ! cmp -s "${ROOT}/config/static/nftables/${f%%|*}" "${f#*|}"; then
+        echo "    ${f#*|} is missing or differs from config/static/nftables/${f%%|*}"
+        same=0
+      fi
+    done
+    if [[ ${same} -eq 1 ]] && ! as_root nft list table inet gateway >/dev/null 2>&1; then
+      echo "    the installed ruleset matches, but table inet gateway is not loaded"
+      same=0
+    fi
+    # A DROP Docker's engine left on iptables' FORWARD policy, which outlives it
+    # until a reboot, is dmz-setup.sh's to set back.
+    if [[ ${same} -eq 1 ]] && grep -qx -- '-P FORWARD DROP' <<<"$(as_root iptables -S FORWARD 2>/dev/null)"; then
+      echo "    the installed ruleset is loaded, but iptables' FORWARD policy is DROP, which drops the DMZ's forwarded traffic"
+      same=0
+    fi
+    [[ ${same} -eq 1 ]]
+  )
+}
+
+# Set once dmz-setup.sh has run here. The stack step runs the firewall step
+# ahead of itself when the loaded ruleset leaves out a bridge, and an install's
+# own firewall step, four steps on, would otherwise apply the same rules again
+# and ask for 'keep' a second time.
+FIREWALL_RAN=0
+
+step_firewall() {
+  if [[ ${RELOAD} -eq 1 && ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run, if what it installs differs from what is loaded: as_root ./scripts/dmz-setup.sh\n'
+    return 0
+  fi
+  if [[ ${RELOAD} -eq 1 || ${FIREWALL_RAN} -eq 1 ]] && firewall_current; then
+    skip "the ruleset and the network units already match .env, and the ruleset is loaded"
+    return 0
+  fi
+  run as_root ./scripts/dmz-setup.sh || return
+  [[ ${DRY_RUN} -eq 1 ]] || FIREWALL_RAN=1
+  # The DDNS updater's last cycle ran under the ruleset this one replaced: on
+  # the reload that first loads gw-ddns's rules, a first cycle that reached
+  # nothing, and its next is five minutes away, after the smoke step reads it.
+  # Restarted, it runs one now.
+  if [[ ${DRY_RUN} -eq 0 && "$(systemctl is-active gw-cloudflare-ddns.service 2>/dev/null)" == active ]]; then
+    echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
+    as_root "${ROOT}/../tools/stack.sh" "${ROOT}" restart cloudflare-ddns >/dev/null || return 1
+  fi
+}
+
+# AdGuard's wizard, completed from the host with .env's account, and the
+# settings the estate depends on. An install whose wizard was done by hand
+# and whose .env never named that account is left as it is, with a note:
+# the account cannot be guessed, and AdGuard locks out a host that tries.
+step_adguard() {
+  if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env ||
+     ! grep -qE '^[[:space:]]*ADGUARD_PASSWORD=.' .env; then
+    skip "AdGuard's account is not in .env: put the one its wizard made there as ADGUARD_USER and ADGUARD_PASSWORD, then make adguard"
+    return 0
+  fi
+  run as_root ./scripts/adguard-setup.sh
+}
+
+# Blocklists need AdGuard's admin account, which the adguard step makes on a
+# new install. This never fails the install: it either applies them or
+# explains when to.
+# A reload leaves the blocklists as the operator keeps them and writes only the
+# vacuum's rules, which follow .env's IOT_VACUUM_HOST (docs/09-iot.md §8.3).
+step_filters() {
+  local args=() what="blocklists and the vacuum's rules"
+  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the vacuum's rules"
+  if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
+    skip "AdGuard's account is not in .env: run 'make adguard-filters' once it is"
+    return 0
+  fi
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: ./scripts/adguard-filters.sh%s\n' "${args[*]/#/ }"
+    return 0
+  fi
+  ./scripts/adguard-filters.sh "${args[@]}" ||
+    echo "    ${what} not applied, for the reason above: make adguard-filters applies them once it is put right"
+  return 0
+}
+
+step_smoke() {
+  if [[ ${DRY_RUN} -eq 1 ]]; then
+    printf '    would run: sudo ./scripts/smoke.sh\n'
+    return 0
+  fi
+  # Advisory, not fatal: several of its checks depend on the post-install
+  # steps in docs/01-install.md, which cannot be automated, so a first run
+  # legitimately fails on acme.json, and, as root or where sudo does not ask,
+  # on wg-easy's TOTP,
+  # which needs a code from the operator's authenticator, so no script here
+  # turns it on, and which goes on only after the vpn step above. The install
+  # has already happened by this point either way.
+  as_root ./scripts/smoke.sh ||
+    echo "    smoke test not clean: finish the post-install steps in docs/01-install.md, then 'make smoke'"
+  return 0
+}
+
+# --- driver -----------------------------------------------------------------
+
+SELECTED=()
+started=0
+[[ -z "${FROM}" ]] && started=1
+for entry in "${STEPS[@]}"; do
+  name="${entry%%|*}"
+  [[ -n "${FROM}" && "${name}" == "${FROM}" ]] && started=1
+  [[ ${started} -eq 1 ]] || continue
+  [[ -z "${ONLY}" || "${ONLY}" == "${name}" ]] || continue
+  [[ ${RELOAD} -eq 1 && " env preflight " == *" ${name} "* ]] && continue
+  SELECTED+=("${entry}")
+done
+
+if [[ ${RELOAD} -eq 1 ]]; then
+  echo "Applying .env to the running install. The env and preflight steps belong to an"
+  echo "install and are left out, and the filters step writes the vacuum's rules alone."
+fi
+status=0
+
+progress_start "${#SELECTED[@]}"
+for entry in "${SELECTED[@]}"; do
+  IFS='|' read -r name needs_root desc <<<"${entry}"
+
+  label="${name}"
+  [[ "${needs_root}" == "yes" ]] && label+=" (needs root)"
+  progress_step "${label}" "${desc}"
+  "step_${name}"
+  rc=$?
+
+  if [[ ${rc} -eq 10 ]]; then
+    progress_end "paused after ${name}"
+    echo "Stopping here: the next step needs your input."
+    exit 0
+  fi
+  if [[ ${rc} -ne 0 ]]; then
+    progress_fail "stopped at ${name}"
+    echo "Step '${name}' failed (exit ${rc}). Fix it, then resume with:" >&2
+    echo "  $(resume_at "${name}")" >&2
+    status=1
+    break
+  fi
+done
+[[ ${status} -eq 0 ]] && progress_end "done"
+
+if [[ ${status} -eq 0 && ${RELOAD} -eq 1 ]]; then
+  cat <<'RELOADED'
+
+Reload complete. What .env also names, and no script here can change:
+
+  Router      PI_LAN_IP: its reservation, the WireGuard forward, the
+              advertised DNS and the static route to the DMZ. WG_PORT: the
+              one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
+  Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
+              gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set. Its
+              proxy status stays as you leave it. DOMAIN: no address records
+              at all, publicly
+  AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
+              directly (docs/01-install.md, Changing .env after the install).
+              The *.<domain> rewrite follows DOMAIN and PI_LAN_IP by itself
+  Media VM    DOMAIN, MEDIA_SSO_SEED or a JELLYFIN_, HOMARR_ or
+              QUI_OIDC_CLIENT_SECRET set by hand: the same value in
+              media/.env, the seed as SSO_SEED and a secret as
+              <APP>_SSO_CLIENT_SECRET, then its make reload, and its
+              make sso for Jellyfin
+  Personal VM DOMAIN, PERSONAL_SSO_SEED or an <APP>_OIDC_CLIENT_SECRET
+              of its clients set by hand: the same value in
+              personal/.env, the seed as SSO_SEED and a secret as
+              <APP>_SSO_CLIENT_SECRET, then its make reload
+  VMs         DOMAIN, PI_LAN_IP, ADMIN_SUBNET or a VM's address
+              (VM_APPS_HOST, VM_MEDIA_HOST, VM_PERSONAL_HOST): the same value
+              in each VM's .env, then its make reload. A VM's address also
+              needs the router's reservation, outside its DHCP pool
+  Uptime Kuma UPTIME_KUMA_PASSWORD: the admin account's password, changed
+              in Kuma's settings too, or the monitors step is refused
+  Devices     DMZ hosts after a changed DMZ_PI_IP or PI_LAN_IP. WireGuard peers
+              after a changed WG_HOST, WG_PORT, PI_LAN_IP or WG_SUBNET, which the
+              vpn step lists above. An administrator's own device, given an
+              address inside a changed WG_ADMIN_SUBNET in wg-easy
+RELOADED
+elif [[ ${status} -eq 0 ]]; then
+  cat <<'DONE'
+
+Setup complete. AdGuard needs nothing by hand: the adguard step completed its
+wizard as 'admin' with ADGUARD_PASSWORD, and set its upstream, rate limit,
+cache, rewrite and look. What is not automated, because it needs a browser or
+a router:
+
+  1. Router    docs/05-router.md: the WireGuard forward and nothing else,
+               DHCP DNS = <PI_LAN_IP> alone
+               (<DNS_VIP> alone once failover is on), VLAN 20, static route.
+               Change the DNS once make smoke's DNS lines pass
+  2. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
+               a QR code, and a new password shown once. WG_ADMIN_PASSWORD
+               stays in .env as it is. sudo make smoke and the daily run fail
+               until it is done. After that no script can write to wg-easy:
+               make reload names any value to set by hand (docs/01-install.md)
+  3. Authentik make authentik-password: a new password for akadmin, shown
+               once, and a value in .env that opens nothing. Then sign in at
+               https://auth.<domain> as akadmin and enrol a second factor.
+               The routes, groups and Jellyfin's client are already there.
+               make invite adds someone to the household (docs/01-install.md)
+  4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
+               To turn it on: set both and make reload. Then build
+               standby/ on a Pi Zero 2 W, put its AdGuard
+               account in .env as STANDBY_ADGUARD_USER and
+               STANDBY_ADGUARD_PASSWORD, copy its tls/adguard.crt here,
+               naming it in STANDBY_ADGUARD_CERT, and make reload again.
+               docs/07-standby.md §8
+
+Then confirm the parts that fail silently:
+
+  https://status.<domain>  Uptime Kuma, as admin with UPTIME_KUMA_PASSWORD:
+                        every route, service and scheduled job, alerting
+                        through ALERT_URL
+  make smoke            does the running deployment actually work
+  make failover-status  with failover on: who holds <DNS_VIP>, and does the
+                        standby answer
+  make cache-report     is anything using the proxy
+  make drill            does the newest backup actually restore
+  systemctl list-timers 'gateway-*'
+DONE
+fi
+exit "${status}"

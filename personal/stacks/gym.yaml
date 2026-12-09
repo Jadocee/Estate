@@ -1,0 +1,170 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+services:
+  # openGym's server: each profile, its passkeys, its workouts and body weight,
+  # as JSON files in /data. Its web container alone reaches it, on
+  # personal_gym, and it reaches Authentik alone, on the Pi's 443 from its
+  # fixed address on personal_ingress: the pushes it would send for its rest
+  # timer and workout-day reminders fail on the server, which logs each one.
+  opengym-api:
+    <<: *hardening
+    image: ghcr.io/duartesantos8/opengym-api:1.4.6@sha256:1913df42d97a3187a02281359b4b8b4835c844ea0f6665cb17cca07e74ec7f00
+    container_name: personal-opengym-api
+    profiles: [gym]
+    # The image runs as root, which it needs only for the Coach's jobs to drop
+    # to an account of their own (api/coach/adapters/spawn.js at 1.4.6), and
+    # the Coach is off.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    # Node as the first process ignores SIGTERM, and the server sets no
+    # handler for it, so every stop waited out Podman's ten seconds for
+    # SIGKILL (10.4 s, against 0.4 s with an init, on 2026-12-08). Its files
+    # are written whole or not at all (api/durable.js at 1.4.6), so a prompt
+    # stop loses nothing.
+    init: true
+    read_only: true
+    # Where its admin socket lives, in a directory of its own under the
+    # temporary one, which recover.js asks for a recovery code
+    # (api/admin-socket.js).
+    tmpfs:
+      - /tmp:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      PORT: "3000"
+      DATA_DIR: /data
+      # A passkey is bound to this name, and made only over HTTPS: the
+      # gateway's route.
+      RP_ID: gym.${DOMAIN:?DOMAIN must be set in .env}
+      ORIGIN: https://gym.${DOMAIN}
+      RP_NAME: openGym
+      # Profiles live on the server, where the backup reaches them. A guest's
+      # stay in one browser.
+      ALLOW_GUEST: "0"
+      # Sign-in through Authentik, by the gateway's client, the one way in.
+      # OIDC_ONLY refuses a passkey or a password sign-up, and a passkey
+      # sign-in to any profile but an admin's. INVITE_ONLY makes every other
+      # sign-up need a code, which only an admin makes, while a sign-in
+      # through Authentik makes a profile for whom the claim below places in
+      # personal, invite or not (api/oidc at 1.4.6). The gateway's scope
+      # opengym sends that claim, counting inherited groups, which
+      # upstream's groups claim does not.
+      OIDC_ISSUER: https://auth.${DOMAIN}/application/o/opengym/
+      # Named rather than made from ORIGIN, so it is exactly the address the
+      # gateway's client allows, which its validate.sh compares.
+      OIDC_REDIRECT_URI: https://gym.${DOMAIN}/api/oidc/callback
+      # Read whole whatever the profiles, so empty while gym is off. With it
+      # on, validate.sh requires both.
+      OIDC_CLIENT_ID: ${OPENGYM_SSO_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OPENGYM_SSO_CLIENT_SECRET:-}
+      OIDC_SCOPES: openid profile email opengym
+      OIDC_GROUPS_CLAIM: opengym_groups
+      OIDC_ALLOWED_GROUPS: personal
+      OIDC_LABEL: Authentik
+      OIDC_ONLY: "1"
+      INVITE_ONLY: "1"
+      # Off, as by default: on, a first sign-in would take over the profile
+      # whose address matches, which a passkey sign-up chose unverified.
+      OIDC_EMAIL_LINKING: "0"
+      # Whom the admin dashboard admits: invite codes, accounts disabled, and
+      # each profile's counts, storage and roles. Empty, nobody. The first
+      # profile is made admin by nothing (FIRST_USER_ADMIN is off).
+      ADMIN_UIDS: ${OPENGYM_ADMIN_UIDS:-}
+      # Off, as by default from 1.4.5: on, the dashboard would show an admin
+      # every profile's workouts and body weight too (api/server.js at 1.4.6).
+      ADMIN_DATA_VIEW: "0"
+      # The AI Coach would hand workouts to a model's provider. This outranks
+      # the admin dashboard's switch.
+      COACH_DISABLED: "1"
+      # Only the web container reaches it, and it overwrites X-Forwarded-For
+      # with its own peer, the Pi.
+      TRUST_PROXY: "1"
+      # New at 1.4.5, and on unless set: scoped tokens a member makes in
+      # Settings, each a bearer key to their workouts that outlives the
+      # session that made it, and Authentik's. Off, the routes answer 404.
+      API_TOKENS: "0"
+      # Off by default, and written down for the same reason as Ghostfolio's:
+      # on, openGym serves OAuth sign-in and discovery for an AI assistant's
+      # connector, and trainer and gym accounts that members share their
+      # data with (api/server.js at 1.4.6).
+      MCP: "0"
+      TRAINERS: "0"
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/opengym:/data
+    # Pinned rather than resolved, so the token exchange goes to the Pi
+    # whatever answers DNS, as every other client of Authentik here does.
+    extra_hosts:
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
+    networks:
+      # Fixed, outside the dynamic range, so the firewall's exception for its
+      # single sign-on can never fall to another container.
+      ingress:
+        ipv4_address: 172.29.2.17
+      # Fixed, where the web container's extra_hosts finds it.
+      gym:
+        ipv4_address: 172.29.6.10
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # nginx, serving the app and passing /api to opengym-api. The passkey
+  # ceremony needs the two on one origin.
+  opengym:
+    <<: *hardening
+    image: ghcr.io/duartesantos8/opengym-web:1.4.6@sha256:0090133859add25df7e53d707176071d10654bac4611ab57924430b76f6b0d53
+    container_name: personal-opengym
+    profiles: [gym]
+    # nginx-unprivileged, as the stack's account: its master writes nothing
+    # but its pid and temporary files under /tmp, and the configuration its
+    # entrypoint renders from the template into conf.d (web/Dockerfile).
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp:uid=${PUID},gid=${PGID}
+      - /etc/nginx/conf.d:uid=${PUID},gid=${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      NGINX_PORT: "8080"
+      # The server's fixed address, not its name. The template resolves
+      # BACKEND at each request through RESOLVER, Docker's own 127.0.0.11
+      # unless set, and no network here has a name service, so a name
+      # answered 502 on Podman (observed). An address needs no lookup.
+      BACKEND: 172.29.6.10
+      PORT: "3000"
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8383:8080
+    # Ingress: it answers the Pi and reaches nothing but opengym-api, by its
+    # fixed address on gym, which no name service gives (scripts/lib.sh,
+    # PERSONAL_NETWORKS).
+    networks:
+      - ingress
+      - gym
+    extra_hosts:
+      - "opengym-api:172.29.6.10"
+    depends_on:
+      opengym-api:
+        condition: service_healthy
+    # Through nginx to the server, which answers 503 while /data cannot be
+    # written.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+networks:
+  ingress:
+    external: true
+    name: personal_ingress
+  gym:
+    external: true
+    name: personal_gym

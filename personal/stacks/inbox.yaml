@@ -1,0 +1,275 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+# Inbox Zero, its database and cache, and the estate's two helpers beside it,
+# all under the profile inbox, an install of its own: make inbox turns it on,
+# and nothing here is needed while it is off. Each of its values may be empty
+# then, and make validate asks for every one once it is on. The app, the
+# bridge to its cache and the relay are one image, built here
+# (tools/inbox-zero), each as the stack's account on a read-only root with no
+# capability.
+x-inbox-zero: &inbox-zero
+  # Upstream's 2.30.0 with its pages' settings written in, and the helpers.
+  # The tag is the upstream release it is built from: move the two together.
+  # Nothing pulls it by this name: make build and setup's stack step build it
+  # here (../tools/images.sh), as its build argument names the household's
+  # own origin.
+  image: personal-inbox-zero:2.30.0
+  pull_policy: never
+  profiles: [inbox]
+  user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+  read_only: true
+  cap_drop:
+    - ALL
+
+services:
+  inbox-zero:
+    <<: [*hardening, *inbox-zero]
+    build:
+      context: ../tools/inbox-zero
+      args:
+        ORIGIN: https://inbox.${DOMAIN:?DOMAIN must be set in .env}
+    container_name: personal-inbox-zero
+    # The image's start runs every migration, then the server, which hands
+    # its own work on to itself in the background (QUEUE_BACKEND unset is
+    # internal at 2.30.0). A minute to finish that work on a stop, where
+    # Podman's ten seconds would end a model's answer half written.
+    init: true
+    stop_grace_period: 1m
+    # Next.js keeps its image and fetch caches under .next/cache, the one
+    # place in the image it writes.
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache:uid=${PUID},gid=${PGID},mode=0700
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      NODE_ENV: production
+      # Every interface: Podman sets HOSTNAME to the container's name, which
+      # Next.js would otherwise listen on alone, and the server calls itself
+      # on 127.0.0.1 below.
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      # Prisma's CLI, which migrates the database at every start, otherwise
+      # asks checkpoint.prisma.io for updates.
+      CHECKPOINT_DISABLE: "1"
+      # Hex, so it needs no escaping in the URL (setup.sh generates it).
+      DATABASE_URL: postgresql://inboxzero:${INBOX_ZERO_DB_PASSWORD:-}@inbox-zero-db:5432/inboxzero?connect_timeout=300
+      # Its cache through the bridge, which speaks the HTTP its Upstash client
+      # asks for (tools/inbox-zero/kv.mjs). Without it, linking a mailbox
+      # fails at its lock, and much else on its way.
+      UPSTASH_REDIS_URL: http://inbox-zero-kv:8079
+      UPSTASH_REDIS_TOKEN: ${INBOX_ZERO_KV_TOKEN:-}
+      # Work it queues for itself goes to itself, not through the gateway,
+      # whose forward authentication would answer it.
+      INTERNAL_API_URL: http://127.0.0.1:3000
+      INTERNAL_API_KEY: ${INBOX_ZERO_INTERNAL_API_KEY:-}
+      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET:-}
+      # Signs the sessions. Another value signs everyone out and loses nothing
+      # else: the tokens are encrypted with the two below.
+      AUTH_SECRET: ${INBOX_ZERO_AUTH_SECRET:-}
+      # Encrypt each mailbox's Google tokens in the database (AES-256-GCM).
+      # Another value opens none, and each mailbox must be linked again.
+      # Never generated over a database that exists.
+      EMAIL_ENCRYPT_SECRET: ${INBOX_ZERO_EMAIL_ENCRYPT_SECRET:-}
+      EMAIL_ENCRYPT_SALT: ${INBOX_ZERO_EMAIL_ENCRYPT_SALT:-}
+      # The features its server reads from here, every one upstream built with
+      # no placeholder. The eleven it did are written into the image at build
+      # (tools/inbox-zero), the server's code with the pages', and none is
+      # set here. Each is off but the referral signature's switch, on, which
+      # keeps upstream's referral link out of every reply. No public booking
+      # page, which nobody outside could reach, no filing into Drive, no
+      # follow-up reminders, whose scheduled call the relay does not make, no
+      # contacts, no external API, no sign-in but Google's and nothing run
+      # from a command line in place of a model (make validate holds each).
+      NEXT_PUBLIC_BOOKING_LINKS_ENABLED: "false"
+      NEXT_PUBLIC_SMART_FILING_ENABLED: "false"
+      NEXT_PUBLIC_FOLLOW_UP_REMINDERS_ENABLED: "false"
+      NEXT_PUBLIC_CONTACTS_ENABLED: "false"
+      NEXT_PUBLIC_EXTERNAL_API_ENABLED: "false"
+      NEXT_PUBLIC_WELCOME_UPGRADE_ENABLED: "false"
+      NEXT_PUBLIC_DISABLE_REFERRAL_SIGNATURE: "true"
+      SSO_LOGIN_ENABLED: "false"
+      APP_REVIEW_DEMO_ENABLED: "false"
+      CLI_LLM_ENABLED: "false"
+      # Sign-in is Google's, the same consent that grants the mailbox, and
+      # only the addresses listed here may make an account. The gateway's
+      # forward authentication stands in front, bound to personal.
+      AUTH_ALLOWED_EMAILS: ${INBOX_ZERO_ALLOWED_EMAILS:-}
+      GOOGLE_CLIENT_ID: ${INBOX_ZERO_GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${INBOX_ZERO_GOOGLE_CLIENT_SECRET:-}
+      # The topic each mailbox's watch names. The relay pulls what Gmail
+      # publishes there and posts it to the webhook with this token.
+      GOOGLE_PUBSUB_TOPIC_NAME: ${INBOX_ZERO_PUBSUB_TOPIC:-}
+      GOOGLE_PUBSUB_VERIFICATION_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN:-}
+      # The model that reads the mail, at its provider on the internet.
+      DEFAULT_LLM_PROVIDER: ${INBOX_ZERO_LLM_PROVIDER:-anthropic}
+      DEFAULT_LLM_MODEL: ${INBOX_ZERO_LLM_MODEL:-}
+      LLM_API_KEY: ${INBOX_ZERO_LLM_API_KEY:-}
+      # Each new mailbox masks what looks like a credential or a card number
+      # before the model reads it. Either of you may change it in settings.
+      SENSITIVE_DATA_POLICY_DEFAULT: REDACT
+    ports:
+      - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8484:3000
+    # Its database and the bridge by their fixed addresses on inbox, which no
+    # name service gives (scripts/lib.sh, PERSONAL_NETWORKS).
+    extra_hosts:
+      - "inbox-zero-db:172.29.7.10"
+      - "inbox-zero-kv:172.29.7.12"
+    # Direct: Gmail's API, Google's sign-in and the model's provider are on
+    # the internet. Nothing it reaches there needs a fixed address.
+    networks:
+      direct: {}
+      # Fixed, where the relay's extra_hosts finds it.
+      inbox:
+        ipv4_address: 172.29.7.13
+    depends_on:
+      inbox-zero-db:
+        condition: service_healthy
+      inbox-zero-kv:
+        condition: service_healthy
+    # The header asks for the database as well: 200 only while it answers
+    # (app/api/health at 2.30.0). Without one it would answer 200 regardless.
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "--header", "x-health-api-key: deep", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+
+  inbox-zero-db:
+    <<: *hardening
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    container_name: personal-inbox-zero-db
+    profiles: [inbox]
+    # As Ghostfolio's: the stack's account, no capability, nothing written
+    # outside its data directory and its socket's.
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=${PUID},gid=${PGID},mode=2775
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_USER: inboxzero
+      POSTGRES_PASSWORD: ${INBOX_ZERO_DB_PASSWORD:-}
+      POSTGRES_DB: inboxzero
+    volumes:
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/inbox-zero-db:/var/lib/postgresql
+    networks:
+      inbox:
+        ipv4_address: 172.29.7.10
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "inboxzero", "-d", "inboxzero"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Inbox Zero's caches, locks and counters, nothing durable: every key it
+  # writes is a cache of the database or expires within hours, so a restart
+  # starts it empty. As Ghostfolio's, every client presents the password,
+  # passed through the shell rather than on the unit's command line.
+  inbox-zero-cache:
+    <<: *hardening
+    image: docker.io/valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    container_name: personal-inbox-zero-cache
+    profiles: [inbox]
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /data:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --save '' --appendonly no"]
+    environment:
+      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD:-}
+      REDISCLI_AUTH: ${INBOX_ZERO_CACHE_PASSWORD:-}
+    # Fixed, where the bridge's extra_hosts finds it.
+    networks:
+      inbox:
+        ipv4_address: 172.29.7.11
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -qx PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # The HTTP Inbox Zero's cache client speaks, answered from Valkey
+  # (tools/inbox-zero/kv.mjs). It refuses every request without the token,
+  # and the commands that would stall the connection it shares or reach
+  # Valkey's administration.
+  inbox-zero-kv:
+    <<: [*hardening, *inbox-zero]
+    container_name: personal-inbox-zero-kv
+    command: ["node", "/opt/estate/kv.mjs"]
+    tmpfs:
+      - /tmp
+    environment:
+      KV_TOKEN: ${INBOX_ZERO_KV_TOKEN:-}
+      VALKEY_HOST: inbox-zero-cache
+      VALKEY_PASSWORD: ${INBOX_ZERO_CACHE_PASSWORD:-}
+    extra_hosts:
+      - "inbox-zero-cache:172.29.7.11"
+    # Fixed, where Inbox Zero's extra_hosts finds it.
+    networks:
+      inbox:
+        ipv4_address: 172.29.7.12
+    depends_on:
+      inbox-zero-cache:
+        condition: service_healthy
+    # 200 only while Valkey answers its PING.
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8079/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Gmail's notifications, pulled from the household's Pub/Sub subscription
+  # and posted to Inbox Zero's webhook, and the calls upstream's cron makes
+  # (tools/inbox-zero/relay.mjs). It starts every connection it holds, so
+  # nothing on the internet needs to reach this VM.
+  inbox-zero-relay:
+    <<: [*hardening, *inbox-zero]
+    container_name: personal-inbox-zero-relay
+    command: ["node", "/opt/estate/relay.mjs"]
+    tmpfs:
+      - /tmp
+    environment:
+      APP_URL: http://inbox-zero:3000
+      CRON_SECRET: ${INBOX_ZERO_CRON_SECRET:-}
+      PUBSUB_TOKEN: ${INBOX_ZERO_PUBSUB_TOKEN:-}
+      PUBSUB_SUBSCRIPTION: ${INBOX_ZERO_PUBSUB_SUBSCRIPTION:-}
+      # The service account's JSON key, base64-encoded on one line: it may
+      # pull from the subscription and nothing else (docs/02-install.md).
+      PUBSUB_KEY: ${INBOX_ZERO_PUBSUB_KEY:-}
+    extra_hosts:
+      - "inbox-zero:172.29.7.13"
+    # Direct for Google's Pub/Sub and token endpoint, inbox for the app.
+    networks:
+      direct: {}
+      inbox: {}
+    depends_on:
+      inbox-zero:
+        condition: service_healthy
+    # Fresh while each pull is answered: stale after five minutes of
+    # refusals, a wrong key or a lost route to Google.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/relay.pulled -mmin -5 2>/dev/null)\""]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+networks:
+  direct:
+    external: true
+    name: personal_direct
+  inbox:
+    external: true
+    name: personal_inbox

@@ -1,0 +1,436 @@
+services:
+  dozzle:
+    image: docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d
+    container_name: gw-dozzle
+    restart: unless-stopped
+    depends_on:
+      dozzle-socket-proxy:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      # Its own socket proxy's Unix socket, which no network reaches: read
+      # only, and refusing every write whatever Dozzle's switches say.
+      DOCKER_HOST: unix:///run/dozzle/docker.sock
+      DOZZLE_ADDR: ":8080"
+      DOZZLE_HOSTNAME: pi-gateway
+      DOZZLE_LEVEL: info
+      DOZZLE_NO_ANALYTICS: "true"
+      DOZZLE_ENABLE_ACTIONS: "false"
+      # From v11.1 a start with an empty /data opens a 15-minute window in which
+      # anyone who reaches Dozzle, Uptime Kuma on gw_logs as well as through
+      # Traefik, may write dozzle.yml and users.yml through /api/setup and ask
+      # it to restart. From v11.3 also attach a remote agent, which has Dozzle
+      # dial whatever address it is given, and mint an agent certificate. No
+      # variable locks those two. /data is a tmpfs, so every start would
+      # qualify: the dozzle.yml mounted below keeps it from ever being empty,
+      # and so keeps the window shut. Each key set here is locked as well, and
+      # the wizard answers 409 for it, should the file go. The values are the
+      # defaults, UPDATE_CONTAINERS's aside: the lock is the point, and
+      # validate.sh asserts all six and the mount.
+      DOZZLE_AUTH_PROVIDER: "none"
+      DOZZLE_ENABLE_SHELL: "false"
+      DOZZLE_AUTO_UPDATE: "off"
+      # Which containers auto-update replaces, which it does only with actions
+      # and a schedule, and neither is on. Anything but off, labelled or all
+      # stops Dozzle at start.
+      DOZZLE_UPDATE_CONTAINERS: "off"
+      # The clean-up schedule, which prunes unused images, stopped containers
+      # and build cache on every host: from v11.3.5 a variable locks it, where
+      # before the wizard alone wrote it. It runs only with actions on, and
+      # anything but off, daily or weekly stops Dozzle at start.
+      DOZZLE_AUTO_CLEANUP: "off"
+      # The image-update check added in v10.9 begins with GET /images/{id}/json,
+      # which its socket proxy refuses (dozzle.cfg allows no image path): at
+      # its default it fails on every container view and logs at ERROR, into
+      # the archive. "off" is the only value that removes the endpoint and the
+      # UI affordances. Allowing images in dozzle.cfg would make it work by
+      # widening the proxy and adding registry HEADs from an admin container,
+      # the wrong repair.
+      DOZZLE_IMAGE_CHECK_MODE: "off"
+      # The release check fetched api.github.com hourly from the Pi. make
+      # check-tags does that on demand. "manual" is the only non-automatic
+      # value the binary accepts: main.go log.Fatals on anything else, so
+      # "off" here would be a crash loop, not a disabled feature, and it means
+      # the client fetches only when someone clicks the announcements button.
+      DOZZLE_RELEASE_CHECK_MODE: "manual"
+      # Deliberately NOT set, at v11: DOZZLE_HOST_ID (the derived id is already
+      # correct for a host that is no swarm, so pinning it would freeze a value
+      # that needs no freezing). Nor does dozzle.cfg allow services (v11 calls
+      # ServiceList, which its proxy refuses, but it returns early unless the
+      # host is a swarm manager, and logs at Debug, so it never fires here) or
+      # /system/df (v11.3 asks it for volume sizes, Dozzle logs the refusal at
+      # Debug and shows no reclaimable space).
+      DOZZLE_REMOTE_HOST: ${DOZZLE_REMOTE_HOSTS:-}
+      # Its agents, the media VM's with its logs profile on, and the pair it
+      # and they authenticate each other with, as host-prep.sh writes it from
+      # .env: root's files, never this environment, which Traefik and Vector
+      # read through container inspect. Without the files Dozzle presents the
+      # pair built into every copy of its image, which no agent here accepts
+      # (docs/03-security.md, "Dozzle's agents").
+      DOZZLE_REMOTE_AGENT: ${DOZZLE_REMOTE_AGENTS:-}
+      DOZZLE_CERT: /run/dozzle-pair/cert.pem
+      DOZZLE_KEY: /run/dozzle-pair/key.pem
+    networks:
+      # gw_logs, internal, with Traefik and Uptime Kuma alone: Dozzle asks no
+      # one to sign in, so whoever reaches it reads every container's logs
+      # here and through its agents. gw_dozzle, Dozzle alone, for dialling its
+      # agents and remote hosts, which gateway.nft narrows to the VMs on 7007
+      # and 2375 (docs/03-security.md, "Dozzle's network"). Fixed on gw_logs,
+      # where Uptime Kuma's hosts lines find it.
+      logs:
+        ipv4_address: 172.28.6.10
+      dozzle: {}
+    healthcheck:
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Dozzle persists UI preferences server-side under /data. Read-only with
+      # no /data, every settings change failed with EROFS at ERROR level. A
+      # tmpfs here means preferences last until a restart and the archive is
+      # quiet, which is all a log viewer's preferences need. Dozzle counts any
+      # mount here as persisted, and a start that finds it empty as a fresh
+      # install, which the dozzle.yml mounted into it rules out. From v11.6.0
+      # it also keeps an install ID here, which goes to Dozzle Cloud alone and
+      # only once a key links it (internal/cloud/install_id.go and client.go).
+      - /data
+    volumes:
+      # Comments only, and read-only. Dozzle writes dozzle.yml from its setup
+      # routes and, from v11.6.0, at a fresh install's first start, to record
+      # the setup window. A /data holding this file is never a fresh install,
+      # so nothing Dozzle does fails for it (internal/web/setup.go and
+      # setup_agents.go at v11.6.1).
+      - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
+      - dozzle-socket:/run/dozzle:ro
+      - type: bind
+        source: /etc/selfhost-gateway/dozzle-pair
+        target: /run/dozzle-pair
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      # The pair's public half. A new pair changes the container's
+      # configuration, so the next up recreates it, to read the new files.
+      selfhost.dozzle-pair: ${DOZZLE_AGENT_CERT:-}
+      traefik.enable: "true"
+      traefik.docker.network: gw_logs
+      traefik.http.routers.dozzle.rule: Host(`logs.${DOMAIN}`)
+      traefik.http.routers.dozzle.entrypoints: websecure
+      traefik.http.routers.dozzle.middlewares: chain-admin@file
+      traefik.http.routers.dozzle.tls.certresolver: letsencrypt
+      traefik.http.routers.dozzle.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.dozzle.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.dozzle.loadbalancer.server.port: "8080"
+
+  vector:
+    image: docker.io/timberio/vector:0.63.0-alpine@sha256:de96ff111a4a060b655d75d0d2a3ced2e6d8c83399803b726e4800fc2a1dd343
+    container_name: gw-vector
+    restart: unless-stopped
+    command: ["--config-dir", "/etc/vector"]
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      docker-socket-proxy:
+        condition: service_started
+    environment:
+      TZ: ${TZ}
+      VECTOR_LOG: warn
+    volumes:
+      - vector-conf:/etc/vector:ro
+      - vector-data:/var/lib/vector
+      - traefik-logs:/var/log/traefik:ro
+      - logs-archive:/archive
+    networks:
+      # gw_socket for container logs. gw_edge only because the optional remote
+      # sink needs egress. Vector publishes no port and carries no Traefik
+      # label, so being on gw_edge does not make it reachable.
+      - socket
+      - edge
+    extra_hosts:
+      - "docker-socket-proxy:172.28.3.10"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8686/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+
+  uptime-kuma:
+    # Upstream's image with the flag font its page adds served by Kuma
+    # itself, not jsDelivr (images/uptime-kuma). Tagged with the release
+    # images/uptime-kuma/Dockerfile builds from: move the two together. No
+    # registry holds it, so it is never pulled. setup.sh's stack step and
+    # make update build it, in seconds when nothing changed.
+    image: gw-uptime-kuma:2.5.13-slim-rootless
+    build:
+      context: ../images/uptime-kuma
+    pull_policy: never
+    container_name: gw-uptime-kuma
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      # Skips the first-start page that asks which database to use. The monitor
+      # history needs nothing SQLite cannot hold.
+      UPTIME_KUMA_DB_TYPE: sqlite
+    volumes:
+      - uptime-kuma:/app/data
+    networks:
+      # gw_edge: every other container it checks is on it, and it reaches the
+      # LAN, the DMZ and the VMs by the egress every gw_edge container has.
+      # gw_logs, internal, for Dozzle, which is on no other network it shares.
+      # Fixed on gw_edge, where Homepage's hosts lines find it.
+      edge:
+        ipv4_address: 172.28.0.13
+      logs: {}
+    extra_hosts:
+      # The gateway's containers resolve through public resolvers, where the
+      # private zone has no records. The certificate monitor asks for this
+      # name, so it is pinned where AdGuard's rewrite sends the LAN.
+      - "auth.${DOMAIN}:${PI_LAN_IP}"
+      # And each container it checks by name, at its address on a network the
+      # two share: no network here has a name service.
+      - "traefik:172.28.0.10"
+      - "authentik-server:172.28.0.11"
+      - "adguardhome:172.28.0.12"
+      - "homepage:172.28.0.14"
+      - "security-txt:172.28.0.15"
+      - "squid:172.28.0.16"
+      - "dozzle:172.28.6.10"
+    # Upstream's own check, at its own timings. Its image declares it, and a
+    # Podman build drops it: the image it writes is OCI's, which holds no
+    # check. The program asks http://127.0.0.1:3001 and fails only when
+    # nothing answers there.
+    healthcheck:
+      test: ["CMD", "/app/extra/healthcheck"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 180s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.status.rule: Host(`status.${DOMAIN}`)
+      traefik.http.routers.status.entrypoints: websecure
+      traefik.http.routers.status.middlewares: chain-status@file
+      traefik.http.routers.status.tls.certresolver: letsencrypt
+      traefik.http.routers.status.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.status.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.status.loadbalancer.server.port: "3001"
+
+  # The admin dashboard at admin.${DOMAIN}: a tile and a link for each admin
+  # tool, with a live status for each it can reach, Dozzle not among them,
+  # Uptime Kuma's tally from its status page, a Security
+  # group summarising CrowdSec, an Updates group naming the pins with a
+  # release three days old, every container's state, and the Pi's own CPU,
+  # memory, disk, temperature and uptime. It reads config/rendered/homepage,
+  # which config-render writes from config/templates/homepage, read-only, as
+  # nobody, with no capabilities and no port of its own. It holds no
+  # credential and is on no socket network:
+  # every other widget for a tool here wants that tool's admin password or a
+  # token, and docker-socket-proxy would make it a fourth reader of every
+  # container's environment. Podman's API reaches it through
+  # dashboard-socket-proxy below instead (AGENTS.md §5).
+  homepage:
+    image: docker.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e
+    container_name: gw-homepage
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+      dashboard-socket-proxy:
+        condition: service_started
+    # The image runs as root unless given PUID, and then starts as root only to
+    # chown its directories and drop with su-exec. Started as nobody it chowns
+    # nothing and needs no capability.
+    user: "65534:65534"
+    environment:
+      TZ: ${TZ}
+      # The image's default, ::, takes both families after a trial bind.
+      # gw_edge carries IPv4 alone.
+      HOSTNAME: 0.0.0.0
+      # The Host values it answers, exactly. Any other gets 400. Traefik sends
+      # admin.${DOMAIN}, Uptime Kuma homepage:3000, and the health check
+      # 127.0.0.1:3000, which Homepage always admits.
+      HOMEPAGE_ALLOWED_HOSTS: admin.${DOMAIN},homepage:3000
+      # stdout alone: the default also writes logs/ inside its configuration,
+      # which is mounted read-only.
+      LOG_TARGETS: stdout
+    volumes:
+      # The directory, not its files, so each render is read at once.
+      - ../config/rendered/homepage:/app/config:ro
+      # dashboard-socket-proxy's socket, docker.yaml's one server.
+      - dashboard-socket:/run/dashboard:ro
+      # The household's banner, which custom.css draws above the widgets.
+      # Homepage serves /app/public/images at /images/, the file alone, since
+      # the directory holds the image's own, which mounting it would hide.
+      # make reload recreates the container for a changed one (STATIC_READS).
+      - ../config/static/homepage/purplecoral-header.jpg:/app/public/images/purplecoral-header.jpg:ro
+      # The Security group's summary of CrowdSec, which the host's
+      # gateway-crowdsec-summary.timer writes and Homepage serves at
+      # /security/crowdsec.json for its own widgets to read. A volume, not a
+      # file, since each summary replaces the last by a rename, which a mount
+      # of the file alone would never see.
+      - dashboard-security:/app/public/security:ro
+      # The Updates group's summary of the pins with a release at least three
+      # days old, which gateway-updates-summary.timer writes and Homepage
+      # serves at /updates/updates.json, as the Security group's above.
+      - dashboard-updates:/app/public/updates:ro
+    networks:
+      # gw_edge alone, for Traefik and for the addresses its tiles ask, fixed
+      # where Uptime Kuma's hosts lines find it.
+      edge:
+        ipv4_address: 172.28.0.14
+    # Each container a tile asks by name, itself among them, at its address on
+    # gw_edge: no network here has a name service.
+    extra_hosts:
+      - "traefik:172.28.0.10"
+      - "authentik-server:172.28.0.11"
+      - "adguardhome:172.28.0.12"
+      - "uptime-kuma:172.28.0.13"
+      - "homepage:172.28.0.14"
+    # From v2.6.0 the page is rendered per request from the configuration a
+    # start reads into memory, so a start's first view is the configured one
+    # and the health check no longer rebuilds it, as it did up to v2.5.0
+    # (docs/03-security.md, "The first view").
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null -Y off http://127.0.0.1:3000/api/healthcheck || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Next's image cache: the first image request creates it, and if it
+      # cannot, the error ends the process.
+      - /app/.next/cache:uid=65534,gid=65534,mode=0700,size=16m
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.homepage.rule: Host(`admin.${DOMAIN}`)
+      traefik.http.routers.homepage.entrypoints: websecure
+      traefik.http.routers.homepage.middlewares: chain-admin@file
+      traefik.http.routers.homepage.tls.certresolver: letsencrypt
+      traefik.http.routers.homepage.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.homepage.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.homepage.loadbalancer.server.port: "3000"
+
+  # Podman's API as the admin dashboard sees it: GET /containers/json and
+  # one-shot stats, which are all Homepage's container states and figures ask
+  # for, and 403 for everything else, inspect above all, whose Config.Env is
+  # every container's environment. It answers on a Unix socket in
+  # gw_dashboard_socket, which Homepage alone mounts beside it, and has no
+  # network at all (config/static/socket-proxy/dashboard.cfg).
+  dashboard-socket-proxy:
+    # docker-socket-proxy's image, for its HAProxy. The configuration is this
+    # repository's own, whole, in place of upstream's template.
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    container_name: gw-dashboard-socket-proxy
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
+      - ../config/static/socket-proxy/dashboard.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - dashboard-socket:/socket
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # Where the entrypoint renders the configuration at each start.
+      - /tmp
+
+  dozzle-socket-proxy:
+    # docker-socket-proxy's image, for its HAProxy. The configuration is this
+    # repository's own, whole: the reads Dozzle makes and 403 for the rest, so
+    # neither Traefik and Vector's proxy nor its network serves Dozzle, and
+    # nothing on gw_socket reaches Dozzle.
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    container_name: gw-dozzle-socket-proxy
+    restart: unless-stopped
+    network_mode: none
+    volumes:
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
+      - ../config/static/socket-proxy/dozzle.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - dozzle-socket:/socket
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # Where the entrypoint renders the configuration at each start.
+      - /tmp
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  socket:
+    external: true
+    name: gw_socket
+  logs:
+    external: true
+    name: gw_logs
+  dozzle:
+    external: true
+    name: gw_dozzle
+
+volumes:
+  vector-conf:
+    external: true
+    name: gw_vector_conf
+  vector-data:
+    external: true
+    name: gw_vector_data
+  logs-archive:
+    external: true
+    name: gw_logs_archive
+  traefik-logs:
+    external: true
+    name: gw_traefik_logs
+  uptime-kuma:
+    external: true
+    name: gw_uptime_kuma
+  dashboard-socket:
+    external: true
+    name: gw_dashboard_socket
+  dashboard-security:
+    external: true
+    name: gw_dashboard_security
+  dashboard-updates:
+    external: true
+    name: gw_dashboard_updates
+  dozzle-socket:
+    external: true
+    name: gw_dozzle_socket

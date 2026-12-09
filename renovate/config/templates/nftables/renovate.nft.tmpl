@@ -1,0 +1,73 @@
+#!/usr/sbin/nft -f
+
+# Replaces its own table and nothing else, so this file is applied only by
+# scripts/firewall.sh. Renovate runs rootless, on pasta, so no bridge of its
+# own reaches the forward hook: its containers' connections are its account's
+# sockets, which the output chain polices.
+
+table inet renovate
+delete table inet renovate
+
+table inet renovate {
+  # The Pi may lie inside the admin range, which nft refuses in an interval
+  # set as conflicting unless it merges the two.
+  set ssh_from {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    elements = { ${PI_LAN_IP}, ${ADMIN_SUBNET} }
+  }
+
+  set resolvers {
+    type ipv4_addr
+    elements = { ${DNS_SERVERS} }
+  }
+
+  set private {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif lo accept
+
+    ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem,
+                  echo-request, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept
+    udp sport 67 udp dport 68 accept comment "DHCP, while the address is a lease"
+
+    # SSH is the VM's one service. Nothing here listens for anything else,
+    # and no container publishes a port.
+    iifname "${LAN_IF}" ip saddr @ssh_from tcp dport 22 accept comment "SSH, from the Pi and the admin range"
+
+    limit rate 5/minute log prefix "renovate-input-drop " level info
+    counter comment "dropped-input"
+  }
+
+  chain forward {
+    # Nothing on this VM routes, so nothing is forwarded.
+    type filter hook forward priority filter; policy drop;
+    counter comment "nothing is forwarded on this VM"
+  }
+
+  chain output {
+    # The account Renovate runs as, by its UID, reaches DNS through the
+    # resolvers and HTTPS on the internet over IPv4, and nothing at home, this
+    # VM's own loopback included, as on the apps VM. Its image pulls are its
+    # own HTTPS too. Every other account's traffic passes as before.
+    type filter hook output priority filter; policy accept;
+    ct state established,related accept
+    meta skuid != ${STACK_UID} accept
+    oifname "${LAN_IF}" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the resolvers"
+    meta nfproto ipv6 counter drop comment "the account has no IPv6"
+    ip daddr @private counter drop comment "the account's egress is internet only"
+    tcp dport 443 accept comment "HTTPS to the internet"
+    counter drop comment "Renovate's account reaches HTTPS on the internet and nothing else"
+  }
+}

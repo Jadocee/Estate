@@ -1,0 +1,406 @@
+/* The household's dashboard in liquid glass, as the gateway's admin
+   dashboard is (its config/templates/homepage/custom.css.tmpl): translucent
+   panes, blurred and saturated over a slow field of purplecoral's colours,
+   lit along their upper edge and lifted by a soft shadow. CSS alone, the
+   banner aside. Homarr keeps 16,384 characters of this with the banner's
+   rule (homarr.sh holds that), so comments stay short.
+
+   The board is drawn in a canvas Homarr zooms to fit the window, giving
+   --board-canvas-inverse-scale, so lengths inside it are multiplied by that
+   to hold on screen at any zoom. A variable naming another takes its value
+   where it is declared, so the scaled lengths are declared again inside the
+   canvas. Outside it the scale is 1. */
+
+:root {
+  --lg-violet: 139 92 246;
+  --lg-orchid: 217 70 239;
+  --lg-coral: 255 107 91;
+  --lg-amber: 255 184 107;
+  --lg-aqua: 56 189 248;
+  --lg-s: 1;
+  --lg-radius: 22px;
+  --lg-radius-inner: 12px;
+  --lg-blur: 22px;
+  --lg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --lg-field: #f4f1ff;
+  --lg-orb: 0.32;
+  --lg-text: rgb(28 22 52);
+  --lg-text-dim: rgb(62 54 96 / 0.8);
+  --lg-fill-top: rgb(255 255 255 / 0.72);
+  --lg-fill-bottom: rgb(255 255 255 / 0.4);
+  --lg-fill-hover: rgb(255 255 255 / 0.86);
+  --lg-solid: rgb(250 249 255 / 0.97);
+  --lg-sheet: rgb(252 251 255 / 0.84);
+  --lg-edge: rgb(46 32 104 / 0.1);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-rim-low: rgb(255 255 255 / 0.25);
+  --lg-sheen: rgb(255 255 255 / 0.55);
+  --lg-well: rgb(255 255 255 / 0.5);
+  --lg-shadow: rgb(76 50 150 / 0.4);
+}
+
+[data-mantine-color-scheme="dark"] {
+  --lg-field: #0b0918;
+  --lg-orb: 0.58;
+  --lg-text: rgb(246 244 255);
+  --lg-text-dim: rgb(218 213 244 / 0.74);
+  --lg-fill-top: rgb(255 255 255 / 0.13);
+  --lg-fill-bottom: rgb(255 255 255 / 0.04);
+  --lg-fill-hover: rgb(255 255 255 / 0.19);
+  --lg-solid: rgb(24 20 44 / 0.96);
+  --lg-sheet: rgb(22 18 40 / 0.82);
+  --lg-edge: rgb(255 255 255 / 0.11);
+  --lg-rim: rgb(255 255 255 / 0.5);
+  --lg-rim-low: rgb(255 255 255 / 0.06);
+  --lg-sheen: rgb(255 255 255 / 0.16);
+  --lg-well: rgb(8 6 22 / 0.32);
+  --lg-shadow: rgb(4 2 16 / 0.75);
+}
+
+[data-board-canvas-content],
+.board-grid-item-content {
+  --lg-s: var(--board-canvas-inverse-scale, 1);
+  --lg-radius: calc(22px * var(--lg-s));
+  --lg-radius-inner: calc(12px * var(--lg-s));
+  --lg-blur: calc(22px * var(--lg-s));
+}
+
+/* The field: four pools fixed to the window, two orbs drifting through. */
+html body {
+  color: var(--lg-text);
+  background-color: var(--lg-field) !important;
+  background-image:
+    radial-gradient(70rem 48rem at 6% -8%, rgb(var(--lg-violet) / calc(var(--lg-orb) * 0.9)), transparent 62%),
+    radial-gradient(60rem 42rem at 98% 2%, rgb(var(--lg-coral) / calc(var(--lg-orb) * 0.72)), transparent 60%),
+    radial-gradient(64rem 46rem at 14% 106%, rgb(var(--lg-aqua) / calc(var(--lg-orb) * 0.5)), transparent 60%),
+    radial-gradient(56rem 40rem at 94% 98%, rgb(var(--lg-orchid) / calc(var(--lg-orb) * 0.55)), transparent 60%) !important;
+  background-attachment: fixed !important;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  width: 40vmax;
+  height: 40vmax;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: var(--lg-orb);
+  pointer-events: none;
+  will-change: transform;
+}
+
+body::before {
+  top: -12vmax;
+  left: 18vw;
+  background: radial-gradient(circle at 32% 30%, rgb(var(--lg-orchid)), rgb(var(--lg-violet) / 0) 70%);
+  animation: lg-drift-a 40s var(--lg-ease) infinite alternate;
+}
+
+body::after {
+  right: 10vw;
+  bottom: -16vmax;
+  background: radial-gradient(circle at 62% 38%, rgb(var(--lg-amber)), rgb(var(--lg-coral) / 0) 70%);
+  animation: lg-drift-b 52s var(--lg-ease) infinite alternate;
+}
+
+@keyframes lg-drift-a { to { transform: translate3d(22vw, 16vh, 0) scale(1.15); } }
+@keyframes lg-drift-b { to { transform: translate3d(-24vw, -14vh, 0) scale(0.88); } }
+
+.mantine-AppShell-main,
+.mantine-AppShell-root {
+  background: transparent !important;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--lg-violet) / 0.45) transparent;
+}
+
+/* The material: a fill lighter above, blur and saturation behind, a
+   hairline, a lit upper rim and a lifting shadow. */
+.mantine-AppShell-header,
+.mantine-AppShell-navbar,
+.board-grid-item-content {
+  color: var(--lg-text);
+  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) !important;
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  backdrop-filter: blur(var(--lg-blur)) saturate(1.8);
+  border: 0 !important;
+}
+
+.mantine-AppShell-header {
+  box-shadow: inset 0 -1px 0 var(--lg-edge), 0 10px 30px -18px var(--lg-shadow);
+}
+
+.mantine-AppShell-navbar {
+  box-shadow: inset -1px 0 0 var(--lg-edge);
+}
+
+.board-grid-item-content {
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--lg-radius) !important;
+  box-shadow:
+    inset 0 calc(1px * var(--lg-s)) 0 var(--lg-rim),
+    inset 0 calc(-1px * var(--lg-s)) 0 var(--lg-rim-low),
+    inset 0 0 0 calc(1px * var(--lg-s)) var(--lg-edge),
+    0 calc(14px * var(--lg-s)) calc(34px * var(--lg-s)) calc(-14px * var(--lg-s)) var(--lg-shadow) !important;
+  transition: transform 0.5s var(--lg-spring), background 0.35s var(--lg-ease);
+}
+
+/* The rim, brightest where the light falls, and the sheen pooled there. */
+.board-grid-item-content::before,
+.board-grid-item-content::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.board-grid-item-content::before {
+  padding: calc(1px * var(--lg-s));
+  background: linear-gradient(140deg, var(--lg-rim), transparent 34%, transparent 66%, var(--lg-rim-low));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.board-grid-item-content::after {
+  background: radial-gradient(120% 70% at 12% -12%, var(--lg-sheen), transparent 55%);
+  transition: transform 0.6s var(--lg-ease);
+}
+
+.board-grid-item-content:hover {
+  transform: translateY(calc(-2px * var(--lg-s)));
+  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom)) !important;
+}
+
+.board-grid-item-content:hover::after {
+  transform: translate(4%, 6%);
+}
+
+.app-wrapper:active {
+  transform: scale(0.97);
+  transition-duration: 0.12s;
+}
+
+/* Inside a pane, Homarr's own fills give way to the glass. Progress bars,
+   badges, table cells and what sets its colour inline keep theirs. */
+.board-grid-item-content *:not([style*="background"]):not(.mantine-Progress-root):not(.mantine-Progress-section):not(.mantine-Badge-root):not(.mantine-ThemeIcon-root):not(.homarr-notebook td) {
+  background-color: transparent !important;
+}
+
+.board-grid-item-content .mantine-Progress-root {
+  background-color: var(--lg-well) !important;
+}
+
+.board-grid-item-content .mantine-Progress-section {
+  background: linear-gradient(90deg, rgb(var(--lg-violet)), rgb(var(--lg-coral))) !important;
+}
+
+/* An app: its icon a lit object on the glass, its name above it. */
+.app-wrapper img,
+.app-wrapper svg {
+  filter: drop-shadow(0 calc(6px * var(--lg-s)) calc(12px * var(--lg-s)) rgb(0 0 0 / 0.28));
+  transition: transform 0.5s var(--lg-spring);
+}
+
+.app-wrapper:hover img,
+.app-wrapper:hover svg {
+  transform: scale(1.05);
+}
+
+.app-wrapper .mantine-Text-root {
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* The clock and the calendar: figures that line up, weekends in coral. */
+.clock-wrapper .mantine-Text-root {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.board-grid-item-content [data-weekend]:not([data-outside]) {
+  color: rgb(var(--lg-coral)) !important;
+}
+
+.board-grid-item-content [data-today] {
+  color: #fff !important;
+  border-color: transparent !important;
+  border-radius: var(--lg-radius-inner) !important;
+  background-image: linear-gradient(135deg, rgb(var(--lg-violet) / 0.85), rgb(var(--lg-coral) / 0.75)) !important;
+  box-shadow: 0 0 calc(14px * var(--lg-s)) rgb(var(--lg-orchid) / 0.55);
+}
+
+/* The notebook's tables: rows in wells, figures aligned. */
+.homarr-notebook table {
+  border-collapse: separate !important;
+  border-spacing: 0 calc(4px * var(--lg-s));
+}
+
+.homarr-notebook td,
+.homarr-notebook th {
+  border: 0 !important;
+  background: var(--lg-well) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.homarr-notebook td:first-child { border-radius: var(--lg-radius-inner) 0 0 var(--lg-radius-inner); }
+.homarr-notebook td:last-child { border-radius: 0 var(--lg-radius-inner) var(--lg-radius-inner) 0; }
+
+/* The notebook's count of words and characters, which no option of
+   Homarr's hides and the costs have no use for. */
+.homarr-notebook > .mantine-Group-root > p.mantine-Text-root {
+  display: none;
+}
+
+/* Sheets over the board: menus, popovers, the search and dialogs. */
+.mantine-Popover-dropdown,
+.mantine-HoverCard-dropdown,
+.mantine-Menu-dropdown,
+.mantine-Spotlight-content,
+.mantine-Modal-content,
+[data-board-selection-toolbar] {
+  color: var(--lg-text);
+  background: var(--lg-sheet) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  backdrop-filter: blur(24px) saturate(1.8);
+  border: 1px solid var(--lg-edge) !important;
+  border-radius: 18px !important;
+  box-shadow: inset 0 1px 0 var(--lg-rim), 0 24px 60px -20px var(--lg-shadow) !important;
+}
+
+.mantine-Modal-overlay,
+.mantine-Spotlight-overlay {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.mantine-Input-input {
+  color: var(--lg-text);
+  background: var(--lg-well) !important;
+  border: 1px solid var(--lg-edge) !important;
+  border-radius: 999px;
+  transition: box-shadow 0.25s var(--lg-ease);
+}
+
+textarea.mantine-Input-input {
+  border-radius: 12px;
+}
+
+.mantine-Input-input:focus {
+  box-shadow: 0 0 0 3px rgb(var(--lg-aqua) / 0.3) !important;
+}
+
+.mantine-Button-root[data-variant="filled"] {
+  background: linear-gradient(120deg, rgb(var(--lg-violet)), rgb(var(--lg-coral))) !important;
+  border: 0 !important;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 20px -10px rgb(var(--lg-orchid) / 0.8);
+  transition: transform 0.4s var(--lg-spring), filter 0.25s;
+}
+
+.mantine-Button-root[data-variant="filled"]:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--lg-aqua)) !important;
+  outline-offset: 2px;
+}
+
+/* The banner: the household's header atop every board. The image
+   dashboard.yaml names as header: homarr.sh uploads it and ends this
+   stylesheet with a rule setting --header-image to its address and
+   --header-content to "". Without that rule, content stays none and nothing
+   is drawn. It sits in the board's canvas, so its corners are the panes'
+   and it pushes them down, and its lengths are multiplied by the inverse
+   scale, as Homarr's own 10px inset of each card is. */
+main[data-advanced-focus-background] [data-board-canvas-content]::before {
+  content: var(--header-content, none);
+  display: block;
+  height: 0;
+  /* Height from width, as padding is: 35% on a phone, at most 208px, and
+     never under an eighth of the width, past which cover would crop the
+     brand. */
+  padding-top: clamp(12.5%, 35%, calc(208px * var(--lg-s)));
+  margin: calc(10px * var(--lg-s));
+  border-radius: var(--lg-radius);
+  background: var(--header-image) center / cover no-repeat, #1a1e29;
+  box-shadow:
+    inset 0 0 0 calc(1px * var(--lg-s)) rgb(255 255 255 / 0.1),
+    0 calc(14px * var(--lg-s)) calc(34px * var(--lg-s)) calc(-14px * var(--lg-s)) var(--lg-shadow);
+}
+
+/* A short window, a phone on its side: the eighth alone. */
+@media (max-height: 480px) {
+  main[data-advanced-focus-background] [data-board-canvas-content]::before {
+    padding-top: 12.5%;
+  }
+}
+
+@media (max-width: 40rem) {
+  :root { --lg-blur: 16px; }
+  [data-board-canvas-content],
+  .board-grid-item-content { --lg-blur: calc(16px * var(--lg-s)); }
+}
+
+/* No backdrop-filter, or less transparency asked for: near opaque panes. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .mantine-AppShell-header,
+  .board-grid-item-content {
+    background: var(--lg-solid) !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .mantine-AppShell-header,
+  .mantine-AppShell-navbar,
+  .board-grid-item-content,
+  .mantine-Popover-dropdown,
+  .mantine-Menu-dropdown,
+  .mantine-Spotlight-content,
+  .mantine-Modal-content {
+    background: var(--lg-solid) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body::before,
+  body::after {
+    display: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root { --lg-edge: rgb(28 22 52 / 0.5); --lg-text-dim: rgb(28 22 52); }
+  [data-mantine-color-scheme="dark"] { --lg-edge: rgb(255 255 255 / 0.5); --lg-text-dim: rgb(246 244 255); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
+  }
+
+  .board-grid-item-content,
+  .board-grid-item-content::after,
+  .app-wrapper img,
+  .app-wrapper svg {
+    transition: none;
+  }
+
+  .board-grid-item-content:hover,
+  .app-wrapper:active,
+  .app-wrapper:hover img,
+  .app-wrapper:hover svg {
+    transform: none;
+  }
+}

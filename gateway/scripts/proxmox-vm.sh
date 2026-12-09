@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# A LAN VM on the Proxmox host, made and installed from nothing
+# (docs/08-proxmox.md §10). Like proxmox-host.sh it travels over SSH from the
+# admin machine's checkout and runs on the host as root:
+#
+#   ssh root@<host> bash -s -- <vm> <address> <user> < gateway/scripts/proxmox-vm.sh
+#
+#   <vm>        media, apps, personal or renovate: the VM's name, sized as
+#               its own docs/01-proxmox.md §1 says
+#   <address>   its fixed address, VM_MEDIA_HOST or the like, with or
+#               without /<prefix> (vmbr0's by default)
+#   <user>      the operator's account
+#
+#   --gateway <ip>   its default route, the host's by default
+#   --dns <ip>       its resolver, DNS_SERVERS, the host's first by default
+#   --key '<key>'    a public key for the operator, given again for more.
+#                    Root's authorized_keys on the host by default, less the
+#                    host's own keys
+#   --vmid <n>       the next free one by default
+#   --storage <id>   for its disks, local-lvm by default
+#   --convert        the apps VM's memory for its convert profile
+#   --render <dir>   write the cloud-init files to <dir> and stop, with no
+#                    Proxmox needed. tests/proxmox-vm.sh boots them
+#
+# The disk is Debian 13's cloud image, pinned and checked by its SHA-512.
+# Its first boot takes cloud-init's files from a drive Proxmox builds: the
+# address, the operator in group sudo with the keys, a password for the
+# operator and one for root, both shown once at the end, OpenSSH from
+# trixie-backports as tools/host-packages.sh pins it, and what make setup
+# needs to start. The host then checks the guest through its agent, turns
+# cloud-init off for good, takes the drive away and starts the VM afresh. A
+# first boot that cannot start the agent, most often one that never reached
+# Debian's mirror, powers itself off for the host to see.
+set -euo pipefail
+
+IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/20261130-2678/debian-13-generic-amd64-20261130-2678.qcow2"
+IMAGE_SHA512="34df5beb4e112480ee30c205083cc0890ca2b9f27471b15dcf183799c3c5a547ce0b5fa75fcf1447a353ba077a9da1fee2820ef147027a977c57ffc3f8fe7af0"
+IMAGE_DIR=/var/lib/vz/import
+SNIPPETS=local
+LAN_IF=ens18
+BRIDGE=vmbr0
+VLAN_TAG=1
+SSH_FLOOR="1:10.6p2-1~bpo13+1"
+PACKAGES=(qemu-guest-agent sudo git make ca-certificates)
+FIRST_BOOT_MINUTES=20
+KEY_TYPES='ssh-mldsa44-ed25519|ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa'
+RSA_MIN=3072
+
+usage() {
+  echo "usage: proxmox-vm.sh <media|apps|personal|renovate> <address>[/<prefix>] <user> [--gateway <ip>] [--dns <ip>]" >&2
+  echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--render <dir>]" >&2
+  exit 2
+}
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+gateway="" dns="" vmid="" storage=local-lvm convert=0 render="" mac="" keys=() args=()
+while (( $# )); do
+  case "$1" in
+    --convert) convert=1; shift; continue ;;
+    --gateway | --dns | --key | --vmid | --storage | --render | --mac) [[ $# -ge 2 && -n "$2" ]] || usage ;;
+    -*) usage ;;
+    *) args+=("$1"); shift; continue ;;
+  esac
+  case "$1" in
+    --gateway) gateway="$2" ;;
+    --dns) dns="$2" ;;
+    --key) keys+=("$2") ;;
+    --vmid) vmid="$2" ;;
+    --storage) storage="$2" ;;
+    --render) render="$2" ;;
+    --mac) mac="$2" ;;
+  esac
+  shift 2
+done
+(( ${#args[@]} == 3 )) || usage
+vm="${args[0]}" address="${args[1]}" user="${args[2]}"
+
+case "${vm}" in
+  media) cores=4 memory=6144 balloon=0 disk=64 onboot=0 ;;
+  apps) cores=2 memory=2048 balloon=1024 disk=32 onboot=1 ;;
+  personal) cores=2 memory=3072 balloon=2048 disk=32 onboot=1 ;;
+  renovate) cores=1 memory=1536 balloon=512 disk=16 onboot=1 ;;
+  *) die "No VM is called '${vm}': media, apps, personal or renovate." ;;
+esac
+if (( convert )); then
+  [[ "${vm}" == apps ]] || die "--convert is the apps VM's alone."
+  memory=3072 balloon=2048
+fi
+[[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "${user}" != root && "${user}" != debian ]] ||
+  die "'${user}' is no name for the operator: lower case letters, digits, _ and -, starting with a letter, and not root."
+
+ipv4_re='^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
+ip_int() { local IFS=. a b c d; read -r a b c d <<<"$1"; echo $(( (a << 24) | (b << 16) | (c << 8) | d )); }
+
+ip="${address%/*}"
+prefix=""
+[[ "${address}" == */* ]] && prefix="${address#*/}"
+[[ "${ip}" =~ ${ipv4_re} ]] || die "'${ip}' is no IPv4 address."
+if [[ -z "${prefix}" ]]; then
+  prefix="$(ip -4 -o addr show dev "${BRIDGE}" 2>/dev/null | awk '{split($4, a, "/"); print a[2]; exit}')"
+  [[ -n "${prefix}" ]] || die "${BRIDGE} has no IPv4 address here to take the prefix from: give the address as ${ip}/<prefix>."
+fi
+[[ "${prefix}" =~ ^[0-9]+$ ]] && (( prefix >= 8 && prefix <= 30 )) || die "/${prefix} is no prefix for a LAN address."
+[[ -n "${gateway}" ]] ||
+  gateway="$(ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "via") {print $(i + 1); exit}}')"
+[[ "${gateway}" =~ ${ipv4_re} ]] || die "No default route to give the VM: name it with --gateway."
+[[ -n "${dns}" ]] ||
+  dns="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ && $2 !~ /^127\./ {print $2; exit}' /etc/resolv.conf 2>/dev/null)"
+[[ "${dns}" =~ ${ipv4_re} ]] || die "No resolver to give the VM: name DNS_SERVERS's address with --dns."
+mask=$(( (0xffffffff << (32 - prefix)) & 0xffffffff ))
+(( ($(ip_int "${ip}") & mask) == ($(ip_int "${gateway}") & mask) )) ||
+  die "${gateway}, the default route, is outside ${ip}/${prefix}."
+[[ "${ip}" != "${gateway}" ]] || die "${ip} is the default route's own address."
+domain="$(hostname -d 2>/dev/null || true)"
+tz="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
+[[ -n "${tz}" ]] || tz="$(cat /etc/timezone 2>/dev/null || echo Etc/UTC)"
+
+# One key the estate's SSH policy takes, as type, key and comment, or nothing.
+take_key() {
+  local line bits
+  line="$(grep -oE "(${KEY_TYPES}) [A-Za-z0-9+/]+={0,3}( [^ ].*)?$" <<<"$1" | head -n 1)" || return 0
+  [[ -n "${line}" ]] || return 0
+  if [[ "${line}" == ssh-rsa\ * ]]; then
+    bits="$(ssh-keygen -l -f <(printf '%s\n' "${line}") 2>/dev/null | awk '{print $1}')"
+    [[ "${bits}" =~ ^[0-9]+$ ]] && (( bits >= RSA_MIN )) || return 0
+  fi
+  printf '%s\n' "${line}"
+}
+own_keys() { cat /root/.ssh/id_*.pub /etc/ssh/ssh_host_*_key.pub 2>/dev/null | awk '{print $2}'; return 0; }
+
+taken=()
+if (( ${#keys[@]} )); then
+  for k in "${keys[@]}"; do
+    line="$(take_key "${k}")"
+    [[ -n "${line}" ]] || die "The policy takes no such key: ${k:0:40}... ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of ${RSA_MIN} bits or more."
+    taken+=("${line}")
+  done
+else
+  own="$(own_keys)"
+  while IFS= read -r k; do
+    [[ -n "${k}" && "${k}" != \#* ]] || continue
+    line="$(take_key "${k}")"
+    [[ -n "${line}" ]] || continue
+    body="$(awk '{print $2}' <<<"${line}")"
+    grep -qxF -- "${body}" <<<"${own}" && continue
+    taken+=("${line}")
+  done </root/.ssh/authorized_keys 2>/dev/null || true
+fi
+(( ${#taken[@]} )) || die "No key for the operator: root's authorized_keys here holds none the policy takes. Give one with --key."
+
+yaml_quote() { printf "'%s'" "${1//\'/\'\'}"; }
+
+# A password of 24 letters and digits in groups of four, about 119 bits,
+# with no 0, o, 1, l or i to misread at the console.
+new_password() {
+  local raw
+  raw="$(openssl rand -base64 96 | tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' | cut -c1-24)"
+  (( ${#raw} == 24 )) || die "openssl gave too few random characters."
+  sed -E 's/(.{4})/\1-/g; s/-$//' <<<"${raw}"
+}
+hash_password() { printf '%s\n' "$1" | openssl passwd -6 -stdin; }
+
+command -v openssl >/dev/null || die "openssl is missing here."
+operator_password="$(new_password)"
+root_password="$(new_password)"
+operator_hash="$(hash_password "${operator_password}")"
+root_hash="$(hash_password "${root_password}")"
+
+user_data() {
+  local k fqdn=""
+  [[ -n "${domain}" ]] && fqdn="${vm}.${domain}"
+  echo "#cloud-config"
+  echo "hostname: ${vm}"
+  [[ -z "${fqdn}" ]] || echo "fqdn: ${fqdn}"
+  echo "manage_etc_hosts: true"
+  echo "timezone: ${tz}"
+  echo "users:"
+  echo "  - name: ${user}"
+  echo "    groups: [sudo]"
+  echo "    shell: /bin/bash"
+  echo "    lock_passwd: false"
+  echo "    hashed_passwd: $(yaml_quote "${operator_hash}")"
+  echo "chpasswd:"
+  echo "  expire: false"
+  echo "  users:"
+  echo "    - {name: root, type: hash, password: $(yaml_quote "${root_hash}")}"
+  echo "disable_root: true"
+  echo "ssh_pwauth: false"
+  echo "write_files:"
+  echo "  - path: /etc/apt/preferences.d/selfhost-backports"
+  echo "    permissions: '0644'"
+  echo "    content: |"
+  echo "      # Written at the VM's first boot by gateway/scripts/proxmox-vm.sh, and"
+  echo "      # again by tools/host-packages.sh at setup's packages step: OpenSSH"
+  echo "      # from trixie-backports, which the cloud image's sources carry."
+  echo "      Package: src:openssh"
+  echo "      Pin: release n=trixie-backports"
+  echo "      Pin-Priority: 990"
+  # Not ssh_authorized_keys: cloud-init 25.1 drops every key of a type it
+  # does not know, ML-DSA-44 among them, without a word.
+  echo "  - path: /home/${user}/.ssh/authorized_keys"
+  echo "    owner: '${user}:${user}'"
+  echo "    permissions: '0600'"
+  echo "    defer: true"
+  echo "    content: |"
+  for k in "${taken[@]}"; do echo "      ${k}"; done
+  echo "package_update: true"
+  echo "package_upgrade: true"
+  echo "packages:"
+  printf '  - %s\n' "${PACKAGES[@]}"
+  echo "runcmd:"
+  echo "  - [chown, '${user}:${user}', /home/${user}/.ssh]"
+  echo "  - [chmod, '0700', /home/${user}/.ssh]"
+  echo "  - [systemctl, start, qemu-guest-agent.service]"
+  echo "power_state:"
+  echo "  mode: poweroff"
+  echo "  message: 'The guest agent is not running, so this first boot powers off for the host to see.'"
+  echo "  condition: '! systemctl is-active --quiet qemu-guest-agent.service'"
+}
+
+network_config() {
+  cat <<EOF
+network:
+  version: 2
+  ethernets:
+    lan:
+      match:
+        macaddress: '${mac,,}'
+      set-name: ${LAN_IF}
+      addresses: [${ip}/${prefix}]
+      routes:
+        - to: default
+          via: ${gateway}
+      nameservers:
+        addresses: [${dns}]
+EOF
+  [[ -z "${domain}" ]] || echo "        search: [${domain}]"
+  cat <<EOF
+      dhcp4: false
+      dhcp6: false
+      accept-ra: false
+EOF
+}
+
+show_passwords() {
+  echo
+  echo "Keep these in the password manager. They are shown this once:"
+  echo "  ${user}'s password, for sudo:          ${operator_password}"
+  echo "  root's password, for the console alone: ${root_password}"
+}
+
+if [[ -n "${render}" ]]; then
+  [[ -n "${mac}" ]] || mac="$(printf 'bc:24:11:%02x:%02x:%02x' $((RANDOM % 256)) $((RANDOM % 256)) $((RANDOM % 256)))"
+  [[ "${mac}" =~ ^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$ ]] || die "'${mac}' is no MAC address."
+  install -d -m 0700 "${render}"
+  (umask 077
+   user_data >"${render}/user-data"
+   network_config >"${render}/network-config"
+   printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "${vm}" "$(date +%s)" "${vm}" >"${render}/meta-data")
+  echo "Wrote user-data, network-config and meta-data in ${render}."
+  show_passwords
+  exit 0
+fi
+[[ -z "${mac}" ]] || die "--mac is for --render alone: Proxmox gives the VM its MAC address."
+
+# --- on the Proxmox host -----------------------------------------------------
+[[ $EUID -eq 0 ]] || die "Run as root, as ssh root@ does."
+command -v pveversion >/dev/null && command -v qm >/dev/null || die "This is no Proxmox host: pveversion or qm is missing."
+command -v curl >/dev/null || die "curl is missing here."
+
+pvesh get /cluster/resources --type vm --output-format json 2>/dev/null | grep -qF "\"name\":\"${vm}\"" &&
+  die "A VM called ${vm} exists already. A VM is installed again from nothing: back it up, then qm destroy <vmid> --purge."
+if [[ -z "${vmid}" ]]; then
+  vmid="$(pvesh get /cluster/nextid)"
+fi
+[[ "${vmid}" =~ ^[1-9][0-9]{2,8}$ ]] || die "'${vmid}' is no VM ID."
+qm status "${vmid}" >/dev/null 2>&1 && die "VM ${vmid} exists already: name a free one with --vmid."
+rc=0
+ping -c 2 -W 1 "${ip}" >/dev/null 2>&1 || rc=$?
+case "${rc}" in
+  0) die "${ip} answers ping already: another host holds it." ;;
+  1) ;;
+  *) die "ping could not check whether ${ip} is free (exit ${rc}), so nothing was made." ;;
+esac
+
+image="${IMAGE_DIR}/${IMAGE_URL##*/}"
+install -d -m 0755 "${IMAGE_DIR}"
+if [[ ! -s "${image}" ]] || ! sha512sum -c --quiet <(printf '%s  %s\n' "${IMAGE_SHA512}" "${image}") 2>/dev/null; then
+  echo "Downloading ${IMAGE_URL##*/}."
+  tmp="$(mktemp "${IMAGE_DIR}/.download.XXXXXX")"
+  trap 'rm -f "${tmp:?}"' EXIT
+  curl -fL --retry 3 -sS -o "${tmp}" "${IMAGE_URL}" || die "The image could not be downloaded from ${IMAGE_URL}."
+  sha512sum -c --quiet <(printf '%s  %s\n' "${IMAGE_SHA512}" "${tmp}") >/dev/null 2>&1 ||
+    die "The image downloaded is not the one pinned (SHA-512 ${IMAGE_SHA512:0:16}...), so nothing was made."
+  chmod 0644 "${tmp}"
+  mv -f "${tmp}" "${image}"
+  trap - EXIT
+fi
+for f in "${IMAGE_DIR}"/debian-13-generic-amd64-*.qcow2; do
+  [[ -e "${f}" && "${f}" != "${image}" ]] || continue
+  rm -f -- "${f:?}"
+  echo "Took away ${f}, an image this script pinned before."
+done
+
+content="$(pvesh get "/storage/${SNIPPETS}" --output-format json | sed -n 's/.*"content":"\([^"]*\)".*/\1/p')"
+if [[ ",${content}," != *,snippets,* ]]; then
+  pvesm set "${SNIPPETS}" --content "${content:+${content},}snippets"
+  echo "Storage ${SNIPPETS} holds snippets now, which carry cloud-init's files to the first boot."
+fi
+
+balloon_opt=(--balloon "${balloon}")
+echo "Creating VM ${vmid}, ${vm}: ${cores} cores, ${memory} MiB, a ${disk} GiB disk on ${storage}."
+qm create "${vmid}" --name "${vm}" --ostype l26 --machine q35 --bios ovmf \
+  --efidisk0 "${storage}:1,efitype=4m,pre-enrolled-keys=1" \
+  --cpu host --cores "${cores}" --memory "${memory}" "${balloon_opt[@]}" \
+  --scsihw virtio-scsi-single \
+  --scsi0 "${storage}:0,import-from=${image},discard=on,iothread=1,ssd=1" \
+  --net0 "virtio,bridge=${BRIDGE},tag=${VLAN_TAG},firewall=1" \
+  --agent enabled=1 --ide2 "${storage}:cloudinit" --boot order=scsi0 --onboot 0 \
+  --description "Debian 13 from ${IMAGE_URL##*/}, made by gateway/scripts/proxmox-vm.sh." >/dev/null
+left_behind() {
+  echo "VM ${vmid} is left as it is, to look into from its Console. To start again:" >&2
+  printf '  %s\n' "qm stop ${vmid}" "qm destroy ${vmid} --purge" "rm -f ${user_file} ${network_file}" >&2
+}
+qm disk resize "${vmid}" scsi0 "${disk}G" >/dev/null
+mac="$(qm config "${vmid}" | sed -n 's/^net0: virtio=\([0-9A-Fa-f:]*\),.*/\1/p')"
+[[ -n "${mac}" ]] || die "qm config gives VM ${vmid} no MAC address on net0."
+
+user_file="$(pvesm path "${SNIPPETS}:snippets/estate-${vm}-user.yaml")"
+network_file="$(pvesm path "${SNIPPETS}:snippets/estate-${vm}-network.yaml")"
+install -d -m 0755 "${user_file%/*}"
+(umask 077; user_data >"${user_file}"; network_config >"${network_file}")
+qm set "${vmid}" --cicustom "user=${SNIPPETS}:snippets/${user_file##*/},network=${SNIPPETS}:snippets/${network_file##*/}" >/dev/null
+qm start "${vmid}"
+echo "VM ${vmid} is on its first boot: cloud-init upgrades Debian and installs ${PACKAGES[*]}, which takes some minutes."
+
+# What qm guest exec printed: its exit code, then what the command wrote.
+exec_code() { sed -n 's/.*"exitcode" *: *\([0-9]*\).*/\1/p' <<<"$1" | head -n 1; }
+exec_out() { sed -n 's/.*"out-data" *: *"\(.*\)".*/\1/p' <<<"$1" | head -n 1 | sed 's/\\n/\n/g; s/\\"/"/g'; }
+guest() { qm guest exec "${vmid}" --timeout 120 -- "$@" 2>/dev/null; }
+
+started=${SECONDS}
+deadline=$(( started + FIRST_BOOT_MINUTES * 60 ))
+note=$(( started + 300 ))
+state="" out=""
+while (( SECONDS < deadline )); do
+  if ! qm status "${vmid}" 2>/dev/null | grep -q 'status: running'; then state=off; break; fi
+  if qm guest cmd "${vmid}" ping >/dev/null 2>&1; then
+    out="$(guest cloud-init status || true)"
+    state="$(exec_out "${out}" | sed -n 's/^status: //p')"
+    [[ "${state}" == "done" || "${state}" == "error" ]] && break
+  fi
+  if (( SECONDS >= note )); then
+    echo "Still on the first boot, $(( (SECONDS - started) / 60 )) minutes in."
+    note=$(( note + 300 ))
+  fi
+  sleep 10
+done
+case "${state}" in
+  done)
+    if [[ "$(exec_code "${out}")" != 0 ]]; then
+      echo "cloud-init finished with warnings, below. The checks after them decide."
+      exec_out "$(guest cloud-init status --long)" | sed -n '/^recoverable_errors:/,$p' | sed 's/^/  /'
+    fi ;;
+  error)
+    echo "cloud-init failed on the first boot. What it says:" >&2
+    exec_out "$(guest cloud-init status --long)" | sed 's/^/  /' >&2
+    left_behind; exit 1 ;;
+  off)
+    echo "VM ${vmid} powered itself off on its first boot, as cloud-init could not start its guest agent." >&2
+    echo "Most often the VM never reached Debian's mirror: check ${gateway}, ${dns} and VLAN ${VLAN_TAG} from ${ip}." >&2
+    echo "Start it from the web UI, log in at its Console as ${user} and read /var/log/cloud-init-output.log." >&2
+    left_behind; exit 1 ;;
+  *)
+    echo "The first boot did not finish within ${FIRST_BOOT_MINUTES} minutes: cloud-init still runs." >&2
+    echo "Its Console shows where it is." >&2
+    left_behind; exit 1 ;;
+esac
+
+given="the key given"
+(( ${#taken[@]} == 1 )) || given="the ${#taken[@]} keys given"
+check="$(cat <<EOF
+fail=0
+id -nG ${user} | tr ' ' '\n' | grep -qx sudo || { echo "${user} is not in group sudo"; fail=1; }
+h="\$(getent passwd ${user} | cut -d: -f6)"
+[ "\$(stat -c '%U %a' "\$h/.ssh" 2>/dev/null)" = "${user} 700" ] || { echo "\$h/.ssh is not ${user}'s alone"; fail=1; }
+[ "\$(stat -c '%U %a' "\$h/.ssh/authorized_keys" 2>/dev/null)" = "${user} 600" ] || { echo "\$h/.ssh/authorized_keys is not ${user}'s alone"; fail=1; }
+[ "\$(grep -c '^[a-z]' "\$h/.ssh/authorized_keys" 2>/dev/null)" = "${#taken[@]}" ] || { echo "\$h/.ssh/authorized_keys does not hold ${given}"; fail=1; }
+for c in ${PACKAGES[*]}; do dpkg-query -W -f='\${Status}' "\$c" 2>/dev/null | grep -q 'ok installed' || { echo "\$c is not installed"; fail=1; }; done
+v="\$(dpkg-query -W -f='\${Version}' openssh-server 2>/dev/null)"
+dpkg --compare-versions "\$v" ge '${SSH_FLOOR}' || { echo "openssh-server is \${v:-missing}, below ${SSH_FLOOR}"; fail=1; }
+ip -4 -o addr show dev ${LAN_IF} 2>/dev/null | grep -q " ${ip}/${prefix} " || { echo "${LAN_IF} does not hold ${ip}/${prefix}"; fail=1; }
+ip -4 route show default | grep -q "via ${gateway} " || { echo "the default route is not via ${gateway}"; fail=1; }
+cat /etc/ssh/ssh_host_mldsa44_ed25519_key.pub /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null
+exit \$fail
+EOF
+)"
+out="$(guest sh -c "${check}")"
+code="$(exec_code "${out}")"
+report="$(exec_out "${out}")"
+if [[ "${code}" != 0 ]]; then
+  echo "The first boot finished, but the VM is not as it should be:" >&2
+  grep -v '^ssh-' <<<"${report}" | sed 's/^/  /' >&2
+  left_behind; exit 1
+fi
+host_keys="$(grep '^ssh-' <<<"${report}" | awk -v a="${ip}" '{print "  " a, $1, $2}')"
+guest touch /etc/cloud/cloud-init.disabled >/dev/null
+
+qm shutdown "${vmid}" --timeout 300 >/dev/null || { echo "VM ${vmid} did not shut down within 5 minutes." >&2; left_behind; exit 1; }
+qm set "${vmid}" --delete ide2,cicustom >/dev/null
+qm set "${vmid}" --onboot "${onboot}" >/dev/null
+rm -f -- "${user_file:?}" "${network_file:?}"
+qm start "${vmid}"
+
+echo
+echo "VM ${vmid}, ${vm}, runs Debian 13 at ${ip}, with cloud-init off and its drive gone."
+echo "${user} logs in over SSH with ${given}. Its host keys, for known_hosts:"
+printf '%s\n' "${host_keys}"
+show_passwords
+echo
+echo "Next, from the admin machine: ssh ${user}@${ip}, clone the repository and"
+echo "follow ${vm}/docs/02-install.md. Its make proxmox-firewall prints the file for"
+echo "/etc/pve/firewall/${vmid}.fw (${vm}/docs/01-proxmox.md)."
+if [[ "${vm}" == media ]]; then
+  echo "The data disk and the card are added by hand, and Start at boot set once the"
+  echo "card is proven: media/docs/01-proxmox.md §2 and §3."
+fi

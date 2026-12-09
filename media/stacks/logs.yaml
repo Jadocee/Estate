@@ -1,0 +1,119 @@
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 2048
+
+services:
+  # The gateway's Dozzle reads this VM's containers through an agent: their
+  # list, logs, stats and events, over mutual TLS on a pair only the gateway
+  # and this VM hold. Up to v11.4.2 the agent did whatever a hub holding the
+  # pair asked, start, stop, remove, exec, pull and prune among it, and
+  # checked nothing itself. From v11.4.3 it refuses actions and the shell
+  # from any hub once DOZZLE_ENABLE_ACTIONS and DOZZLE_ENABLE_SHELL are set
+  # to false, as below. Left unset, the hub still decides
+  # (internal/cli/agent_command.go and internal/container/agent/server.go at
+  # v11.6.1). It still reaches Podman's API, which speaks Docker's, through
+  # dozzle-socket-proxy alone, which refuses every write whatever the agent
+  # would do.
+  dozzle-agent:
+    <<: *hardening
+    # The hub's version: the gateway's make validate holds the two equal.
+    image: docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d
+    container_name: media-dozzle-agent
+    profiles: [logs]
+    command: ["agent"]
+    # Root in its image, which is all the API's socket and the pair's files
+    # need. It holds no capability.
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # The address file its healthcheck reads.
+      - /tmp
+      # The notification and Cloud settings the hub sends it, kept until a
+      # restart. The hub sends them again when it reconnects. From v11.6.0
+      # also an install ID, which goes to Dozzle Cloud alone.
+      - /data
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      DOCKER_HOST: unix:///run/dozzle/docker.sock
+      DOZZLE_HOSTNAME: media
+      DOZZLE_LEVEL: info
+      DOZZLE_NO_ANALYTICS: "true"
+      # Set, not left to the hub: the agent refuses pruning, starting,
+      # stopping, restarting, updating and rolling back a container, and
+      # attaching or running a shell in one, whatever a hub asks.
+      DOZZLE_ENABLE_ACTIONS: "false"
+      DOZZLE_ENABLE_SHELL: "false"
+      DOZZLE_CERT: /run/dozzle-pair/cert.pem
+      DOZZLE_KEY: /run/dozzle-pair/key.pem
+    volumes:
+      - dozzle-socket:/run/dozzle:ro
+      # The pair as scripts/host-prep.sh writes it from .env, root's, the key
+      # 0600. Without both files Podman refuses to create the container:
+      # Dozzle would otherwise present the pair built into every copy of its
+      # image, which anyone holds.
+      - type: bind
+        source: /etc/selfhost-media/dozzle-pair/cert.pem
+        target: /run/dozzle-pair/cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/selfhost-media/dozzle-pair/key.pem
+        target: /run/dozzle-pair/key.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - ${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:7007:7007
+    # Ingress: it answers the Pi, and the firewall lets it start nothing, so
+    # no webhook or Cloud link the hub hands it leaves the VM.
+    networks:
+      - ingress
+    labels:
+      # The pair's public half. A new pair changes the container's
+      # configuration, so the next up recreates it, to read the new files.
+      selfhost.dozzle-pair: ${DOZZLE_AGENT_CERT:-}
+    healthcheck:
+      # An RPC to itself, over mutual TLS with the pair it serves.
+      test: ["CMD", "/dozzle", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      dozzle-socket-proxy:
+        condition: service_started
+
+  # Podman's API as the agent sees it, and nothing more: its policy is this
+  # repository's own, whole, in docker-socket-proxy's image for its HAProxy
+  # (config/static/socket-proxy/dozzle-agent.cfg). It answers on a Unix socket
+  # in media_dozzle_socket, which the agent alone mounts beside it, and has no
+  # network at all.
+  dozzle-socket-proxy:
+    <<: *hardening
+    image: ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    container_name: media-dozzle-socket-proxy
+    profiles: [logs]
+    network_mode: none
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      # Where the entrypoint renders the policy at each start.
+      - /tmp
+    volumes:
+      - /run/podman/podman.sock:/var/run/docker.sock:ro
+      - ../config/static/socket-proxy/dozzle-agent.cfg:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+      - dozzle-socket:/socket
+
+networks:
+  ingress:
+    external: true
+    name: media_ingress
+
+volumes:
+  dozzle-socket:
+    name: media_dozzle_socket

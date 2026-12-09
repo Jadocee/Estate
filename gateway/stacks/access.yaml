@@ -1,0 +1,169 @@
+services:
+  wg-easy:
+    # 15.5.0 exactly, not the floating '15': every option below was read and
+    # run against this tag, and a floating tag moves the software under that
+    # check. Upstream's 'latest' still points at v14.
+    #
+    # v15 keeps its configuration in /etc/wireguard/wg-easy.db. INIT_* is applied
+    # once, on the first start against an empty volume, and ignored afterwards.
+    # scripts/wg-easy-config.sh, which make reload runs, applies a later change
+    # through the API, and make smoke reports every value that disagrees. The
+    # masquerade device and the default keepalive have no INIT_* variable, and
+    # the same script sets them.
+    image: ghcr.io/wg-easy/wg-easy:15.5.0@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8
+    container_name: gw-wg-easy
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: ${TZ}
+      PORT: "51821"
+      # Traefik terminates TLS for vpn.${DOMAIN}, so the browser sees HTTPS and
+      # keeps the Secure session cookie. "true" drops Secure: both routes then
+      # work, and a login on the raw port holds an admin session (root in the
+      # host network namespace) whose cookie crosses the LAN in clear.
+      INSECURE: "false"
+      # Read on every start, and only the exact string "true" counts. Without it
+      # wg0 takes a ULA address, peers get an IPv6 address, and ip6tables
+      # masquerades their v6 traffic out of LAN_IF, a path gateway.nft's
+      # family-agnostic `wg0` accept admits and nothing else here accounts for.
+      # INIT_ALLOWED_IPS keeps ::/0 out of generated configs, not out of a
+      # peer's own edits.
+      DISABLE_IPV6: "true"
+      # The in-app release check fetches api.github.com from the host namespace.
+      # make check-tags already watches this pin.
+      DISABLE_VERSION_CHECK: "true"
+      # All four of username, password, host and port, or setup is never marked
+      # done and the wizard stays open: an anonymous request to it creates the
+      # administrator. Observed, with an empty INIT_PORT.
+      INIT_ENABLED: "true"
+      INIT_USERNAME: admin
+      INIT_PASSWORD: ${WG_ADMIN_PASSWORD:?WG_ADMIN_PASSWORD must be set in .env}
+      INIT_HOST: ${WG_HOST:?WG_HOST must be set in .env}
+      INIT_PORT: ${WG_PORT:?WG_PORT must be set in .env}
+      INIT_DNS: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
+      # Both or neither: the CIDR is applied only when the pair is set, and
+      # 10.8.0.0/24 is kept silently otherwise. The v6 value is upstream's own
+      # default and is unused under DISABLE_IPV6.
+      INIT_IPV4_CIDR: ${WG_SUBNET:?WG_SUBNET must be set in .env}
+      INIT_IPV6_CIDR: fdcc:ad94:bacf:61a4::cafe:0/112
+      INIT_ALLOWED_IPS: 0.0.0.0/0
+    volumes:
+      - wg-easy:/etc/wireguard
+    cap_add:
+      # NET_ADMIN, and NET_RAW, which Podman's default set leaves out where
+      # Docker's held it: the image's hooks run legacy iptables, which opens a
+      # raw socket, in the host's namespace, where NET_ADMIN already reaches
+      # further. Nothing more. SYS_MODULE in the host network namespace is host
+      # root by another name: it can load an arbitrary kernel module.
+      # host-prep.sh loads wireguard and pins it in /etc/modules-load.d. 15.5.0
+      # never calls modprobe, which is also why /lib/modules is no longer mounted.
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+
+  squid:
+    # Canonical's chiselled rock on the 26.04 LTS base, rebuilt every few days
+    # from a commit-pinned recipe. _edge is the only risk this track publishes.
+    # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
+    # written by the 24.04 image belongs to proxy (13) and must be recreated.
+    image: docker.io/ubuntu/squid:7.2-26.04_edge@sha256:5c111d4efdde4da3381c187bdfb4ceb2b64d2f933170e95f4cc5b687a62f6c43
+    container_name: gw-squid
+    restart: unless-stopped
+    depends_on:
+      config-render:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ}
+      # Pebble keeps a service's output in its own buffer unless told
+      # otherwise. Without this Squid is absent from its log, Dozzle and the
+      # Vector archive, with no error anywhere.
+      PEBBLE_VERBOSE: "1"
+    ports:
+      - "${PI_LAN_IP:?PI_LAN_IP must be set in .env}:3128:3128"
+    volumes:
+      - squid-conf:/etc/squid/conf.d:ro
+      - squid-cache:/var/spool/squid
+    # Fixed, where Uptime Kuma's hosts lines find it.
+    networks:
+      edge:
+        ipv4_address: 172.28.0.16
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+
+  # Keeps WG_HOST's A record at this connection's WAN address, where that
+  # address is not static (AGENTS.md §5). Optional: it runs while
+  # CF_DDNS_API_TOKEN is set and COMPOSE_PROFILES names ddns, which make
+  # validate requires together. The token is read as ${CF_DDNS_API_TOKEN:-},
+  # so a Pi without one parses as before, without a warning. It is its own,
+  # never CF_DNS_API_TOKEN.
+  #
+  # 1.18.0 exactly: the address detection, the record handling and the
+  # settings below were read and run against this tag. It reads its address
+  # from Cloudflare's own trace endpoints, the party that holds the record, and
+  # touches A records named WG_HOST and nothing else. PROXIED is a fallback at
+  # this tag, not a rule: a record it creates is DNS-only, but one that exists
+  # keeps its proxy status, and a changed one is only logged
+  # (internal/setter/setter.go, resolveScalarValue). make smoke fails a proxied
+  # WG_HOST. DELETE_ON_STOP false, or a make down deletes the one public
+  # record. EMOJI false keeps its log plain for make smoke and the archive.
+  cloudflare-ddns:
+    image: docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb
+    container_name: gw-cloudflare-ddns
+    profiles: ["ddns"]
+    restart: unless-stopped
+    # nobody, not the image's 1000:1000, which on Raspberry Pi OS is the first
+    # login account.
+    user: "65534:65534"
+    environment:
+      TZ: ${TZ}
+      CLOUDFLARE_API_TOKEN: ${CF_DDNS_API_TOKEN:-}
+      IP4_DOMAINS: ${WG_HOST:-}
+      IP4_PROVIDER: cloudflare.trace
+      # IPv6 stays off end to end (AGENTS.md §5).
+      IP6_PROVIDER: none
+      PROXIED: "false"
+      DELETE_ON_STOP: "false"
+      EMOJI: "false"
+    networks:
+      # Its own bridge, whose rules in gateway.nft admit HTTPS and DNS to
+      # public addresses and nothing else.
+      - ddns
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+    labels:
+      # Its tile in the admin dashboard's container list, read from the API,
+      # since the container exists only while ddns is in COMPOSE_PROFILES. A
+      # tile declared in config/templates/homepage would read "not found" the
+      # rest of the time. Weighted to follow every declared tile.
+      homepage.group: Containers
+      homepage.name: cloudflare-ddns
+      homepage.description: Keeps WG_HOST's A record
+      homepage.weight: "10000"
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  ddns:
+    external: true
+    name: gw_ddns
+
+volumes:
+  wg-easy:
+    external: true
+    name: gw_wg_easy
+  squid-conf:
+    external: true
+    name: gw_squid_conf
+  squid-cache:
+    external: true
+    name: gw_squid_cache

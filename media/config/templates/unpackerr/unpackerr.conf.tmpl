@@ -1,0 +1,54 @@
+# profile: unpack
+# Rendered by scripts/render.sh on every `up`. Edit this template, not the
+# output. Each app is listed only while its profile is on, so a disabled one
+# is not polled and reported unreachable every interval.
+interval = "2m"
+start_delay = "1m"
+retry_delay = "5m"
+max_retries = 3
+parallel = 1
+# Group-writable, like everything else the stack writes, so an extracted file
+# can be hardlinked into the library by the *arr that owns it.
+file_mode = "0664"
+dir_mode = "0775"
+# No history on disk. From 1.0.0 it keeps one beside this file, which the
+# read-only /config refuses, to resume an extract after a restart. 0 keeps
+# none and resumes nothing, as 0.16 did (pkg/unpackerr/historyfile.go at
+# 1.1.0).
+keep_history = 0
+
+[[sonarr]]
+url = "http://sonarr:8989"
+api_key = "${SONARR_API_KEY}"
+paths = ["/data/torrents"]
+protocols = "torrent,TorrentDownloadProtocol"
+
+[[radarr]]
+url = "http://radarr:7878"
+api_key = "${RADARR_API_KEY}"
+paths = ["/data/torrents"]
+protocols = "torrent,TorrentDownloadProtocol"
+#% if music
+
+[[lidarr]]
+url = "http://lidarr:8686"
+api_key = "${LIDARR_API_KEY}"
+paths = ["/data/torrents"]
+protocols = "torrent,TorrentDownloadProtocol"
+#% end
+#% if books
+
+[[readarr]]
+url = "http://bookshelf:8787"
+api_key = "${BOOKSHELF_API_KEY}"
+paths = ["/data/torrents"]
+protocols = "torrent,TorrentDownloadProtocol"
+#% end
+
+# No web server. From 1.0.0 one starts unless this is empty, on 0.0.0.0:5656
+# by default, whose API reads and rewrites this configuration, the *arrs' API
+# keys with it. With no password here it makes one at every start and logs it
+# in clear, and the read-only /config refuses the hash
+# (pkg/unpackerr/password.go at 1.1.0). Nothing here asks it anything.
+[webserver]
+listen_addr = ""

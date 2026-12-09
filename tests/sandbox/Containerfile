@@ -1,0 +1,54 @@
+# A sandbox box: Debian 13 as the estate's hosts run it, systemd as PID 1,
+# Podman's stack, and every Debian package tools/host-packages.txt names for
+# any host, so a box starts where a host stands after its packages step and a
+# run of that step finds little to do. tests/sandbox.sh builds it, passing
+# that list's packages as PACKAGES and BACKPORTS, the estate's tools/ as the
+# build context tools and the list's Go commands, built at their pins by
+# tools/go/Containerfile, as the build context gobin, which the build needs
+# either way, empty or not, and runs it: docs/sandbox.md. Built with neither
+# list, it is the same box with only Podman's stack and systemd.
+FROM docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+
+ARG PACKAGES=""
+ARG BACKPORTS=""
+
+# Nothing starts while the packages install. The host keys openssh-server
+# makes would be every box's, so they go, and each box makes its own at its
+# first boot (boot.sh).
+RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && \
+    apt-get update -qq && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      systemd systemd-sysv dbus dbus-user-session libpam-systemd sudo ca-certificates \
+      iproute2 iputils-ping procps kmod util-linux nftables curl jq git make openssl \
+      python3 python3-yaml shellcheck podman netavark aardvark-dns passt crun conmon \
+      catatonit uidmap ${PACKAGES} && \
+    rm -f /usr/sbin/policy-rc.d /etc/ssh/ssh_host_*key* && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# What the list takes from Debian's backports, OpenSSH, through the source
+# and pin tools/host-packages.sh writes on every host, which the box keeps.
+COPY --from=tools host-packages.sh host-packages.txt /tmp/estate-tools/
+RUN if [ -n "${BACKPORTS}" ]; then \
+      printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod 755 /usr/sbin/policy-rc.d && \
+      mkdir -p /tmp/estate-host/media && \
+      /tmp/estate-tools/host-packages.sh /tmp/estate-host/media --sources && \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ${BACKPORTS} && \
+      rm -f /usr/sbin/policy-rc.d /etc/ssh/ssh_host_*key*; \
+    fi && \
+    rm -rf /tmp/estate-tools /tmp/estate-host && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# The commands tools/host-packages.sh builds from source, where it puts them.
+COPY --from=gobin . /usr/local/bin/
+
+COPY init.sh /usr/local/sbin/estate-sandbox-init
+COPY boot.sh /usr/local/sbin/estate-sandbox-boot
+COPY estate-sandbox.service /etc/systemd/system/estate-sandbox.service
+RUN chmod 755 /usr/local/sbin/estate-sandbox-init /usr/local/sbin/estate-sandbox-boot && \
+    mkdir -p /etc/estate-sandbox /var/lib/estate-sandbox/images && \
+    systemctl enable estate-sandbox.service && \
+    systemctl mask systemd-firstboot.service console-getty.service getty@tty1.service
+
+LABEL org.opencontainers.image.title="estate-sandbox" \
+      org.opencontainers.image.description="A Debian 13 host of the estate under systemd, for tests/sandbox.sh"
+STOPSIGNAL SIGRTMIN+3
+ENTRYPOINT ["/usr/local/sbin/estate-sandbox-init"]

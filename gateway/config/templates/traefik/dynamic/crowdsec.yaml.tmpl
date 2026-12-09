@@ -1,0 +1,94 @@
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        crowdsec:
+          enabled: "true"
+          # At INFO the plugin logs no ban and no AppSec refusal, only AppSec
+          # errors and outages. DEBUG, briefly, says why a request was refused.
+          logLevel: INFO
+          crowdsecMode: stream
+          crowdsecLapiScheme: http
+          crowdsecLapiHost: crowdsec:8080
+          # Read from a file, not inlined. api@internal serves plugin option
+          # values, and the dashboard is on chain-recovery, so an inlined key is
+          # readable by every LAN client. GetVariable() in the plugin's
+          # configuration.go checks <option>File first and reads it, so the
+          # value never enters the dynamic configuration Traefik publishes.
+          crowdsecLapiKeyFile: /etc/traefik/crowdsec-lapi-key
+          crowdsecAppsecEnabled: "true"
+          crowdsecAppsecHost: crowdsec:7422
+          crowdsecAppsecFailureBlock: "true"
+          crowdsecAppsecUnreachableBlock: "false"
+          # Default is true, and stated because it is a posture rather than a
+          # tuning knob. Since plugin v1.8.3 (upstream #434, which also fixed
+          # #405) the one body it cannot buffer for AppSec is an h2/h3 POST,
+          # PUT or PATCH with no Content-Length whose single Content-Type is a
+          # gRPC or Connect stream, which may never end. That is refused rather
+          # than passed uninspected. Any other body without a Content-Length is
+          # buffered, an empty one included, which v1.8.2 refused. Up to v1.7.1
+          # the refusal named DELETE too, and since quic-go reports no
+          # Content-Length for every request, a bodyless DELETE over HTTP/3 was
+          # refused (AGENTS.md §8). A DELETE, as any method that takes no body,
+          # goes to AppSec with its headers alone, so a body it carries passes
+          # uninspected (run over h2 without a Content-Length: v1.7.1 403,
+          # v1.8.1 and v1.8.3 passed on). Re-read isBodyUnreadable in bouncer.go
+          # at the next plugin bump before touching this value. Only callers
+          # outside clientTrustedIPs reach this check, and lan-only refuses them
+          # on every chain carrying this middleware, so it is not seen here.
+          crowdsecAppsecUnreadableBodyBlock: "true"
+          updateIntervalSeconds: "15"
+          # -1 is the plugin's documented "never block" sentinel. The default,
+          # 0, means the FIRST failed LAPI poll marks the stream unhealthy and
+          # every request on a chain carrying this middleware gets a 403,
+          # within ~15s of CrowdSec becoming unreachable, and again at every
+          # boot before the agent is ready. That is precisely the failure
+          # AGENTS.md §5 says stream mode was chosen to avoid, so the value has
+          # to be stated rather than inherited.
+          #
+          # The trade-off is deliberate and matches crowdsecAppsecUnreachableBlock
+          # above: when CrowdSec is down this gateway keeps serving on stale
+          # decisions rather than refusing everything. Both halves of the
+          # middleware now fail the same way on an outage. A LAPI that stalls
+          # while AppSec has no key cached is the exception (AGENTS.md §5, the
+          # fail-open row). Availability is the priority
+          # because LAPI and AppSec are the same container, so one outage takes
+          # out both, and because banning yourself out of your own ingress is a
+          # worse day than serving a few minutes on a stale blocklist.
+          updateMaxFailure: "-1"
+          # A body's first 64 KiB, not the plugin's 10485760. Every caller this
+          # middleware inspects is one lan-only refuses two middlewares later,
+          # so a body's tail protects nothing, and the plugin holds what it reads
+          # in Traefik's memory before asking AppSec, once since v1.8.3 (#455)
+          # and twice before (bouncer.go:913-921 at plugin v1.8.3). At the
+          # default under v1.8.2, 50 parallel 10 MiB uploads from one DMZ
+          # address took Traefik to 2.2 GB and CrowdSec to 1.1 GB before
+          # lan-only refused them. The rest of a body goes on uninspected. The
+          # engine drops only a body longer than its own 10485760, so it never
+          # did at the default either. 0 sends AppSec the headers alone.
+          crowdsecAppsecBodyLimit: "65536"
+          # defaultDecisionSeconds is live-mode only. It does not bound the
+          # stream-mode cache, and is kept explicit so a reader does not assume
+          # it does.
+          defaultDecisionSeconds: "60"
+          httpTimeoutSeconds: "10"
+          # forwardedHeadersTrustedIPs is deliberately absent. No entry point
+          # sets forwardedHeaders, so Traefik deletes X-Forwarded-For from every
+          # caller before any middleware runs (forwarded_header.go:123-126 at
+          # v3.8.1) and the plugin judges the TCP peer, as lan-only does. From
+          # plugin v1.8.2 the option names the peers whose header the plugin
+          # reads, and absent it reads every peer's, taking the rightmost entry
+          # (trustsPeer, GetRemoteIP and getIP, pkg/ip/ip.go:128-175 at v1.8.3):
+          # were the header ever let through, any caller could name a WG_SUBNET
+          # address and pass both the bouncer and the WAF.
+          # forwardedHeadersCustomName would do the same through a header
+          # Traefik leaves alone, which the plugin now warns of at start
+          # (configuration.go:429-431 at v1.8.3). make validate fails an entry
+          # point that sets forwardedHeaders, and either option here.
+          # A trusted client is not inspected AT ALL, not merely exempt from
+          # bans: ServeHTTP returns at `if isTrusted` before the AppSec branch,
+          # so the WAF never sees these ranges on any chain carrying this
+          # middleware. Verified in the plugin's bouncer.go at v1.8.3.
+          clientTrustedIPs:
+            - "${LAN_SUBNET}"
+            - "${WG_SUBNET}"

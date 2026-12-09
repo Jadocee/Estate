@@ -1,0 +1,16 @@
+[Match]
+Name=${LAN_IF}
+
+[Network]
+DHCP=no
+Address=${STANDBY_LAN_IP}/24
+Gateway=${ROUTER_IP}
+# networkd deletes every address it did not configure when it reconfigures the
+# link (a restart, a package upgrade, firewall-setup.sh's revert), and DNS_VIP is
+# keepalived's. `static` keeps permanent foreign addresses, which the VIP is.
+KeepConfiguration=static
+# IPv4 only, like every service here: no link-local or autoconfigured IPv6
+# address for anything to bind or any client to find, beside the sysctls in
+# host-prep.sh that switch IPv6 off.
+LinkLocalAddressing=no
+IPv6AcceptRA=no

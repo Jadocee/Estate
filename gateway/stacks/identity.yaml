@@ -1,0 +1,259 @@
+services:
+  authentik-postgres:
+    # A major is a pg_upgrade once there is data, not a tag. restore.sh spins
+    # its drill instance from this image line and this volume's mount target,
+    # so the two cannot diverge.
+    image: docker.io/library/postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    container_name: gw-authentik-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      # Read once, as the cluster is made. The server keeps it after that,
+      # so a rotation is an ALTER ROLE as well (docs/secrets.md).
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_pass
+      TZ: ${TZ}
+    volumes:
+      # The parent, not .../data. From 18 the image keeps its cluster in a
+      # major-versioned subdirectory (PGDATA=/var/lib/postgresql/18/docker) and
+      # refuses to start with a mount at the old path, so a later major can
+      # sit beside this one for pg_upgrade --link on the same filesystem.
+      - authentik-db:/var/lib/postgresql
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/postgres
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    # Fixed, where Authentik's server and worker find it by their hosts lines:
+    # no network here has a name service (scripts/host-prep.sh).
+    networks:
+      identity:
+        ipv4_address: 172.28.2.10
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+
+  authentik-server:
+    # Pinned here, as every other image is, and the worker at the same pin:
+    # backup.sh records it in each archive's MANIFEST, and restore.sh reads it
+    # from this line to refuse a dump from a newer Authentik.
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+    container_name: gw-authentik-server
+    restart: unless-stopped
+    command: server
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      # Read from the files host-prep.sh writes from .env: Authentik takes a
+      # file:// value as the file's content (authentik/lib/config.py).
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
+      # Scheme and host only. Authentik set up without a base URL refuses to
+      # start (core/setup/signals.py at 2026.11.0). At each start an empty one
+      # is filled from this line, and an invalid value is discarded with a
+      # warning in the log (admin/apps.py). The initial-setup wizard's own Base
+      # URL prompt overwrites it, so after setup the system settings' value is
+      # the truth, not this line.
+      AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/pg_pass
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_LOG_LEVEL: info
+      # gw_edge and gw_identity carry IPv4 alone. Authentik's own listeners are
+      # [::]:9000, [::]:9443 and [::]:9300 (authentik/lib/default.yml at
+      # 2026.11.0), which bind nothing on a kernel booted without IPv6: the
+      # server then answers nothing, and the worker stops as it starts.
+      AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
+      AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
+      AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
+      # Who may name the client by X-Forwarded-For, whose leftmost address
+      # Authentik then logs, scores for reputation and matches policies
+      # against: loopback, and Traefik at its fixed address on gw_edge
+      # (core.yaml). The default trusts 10/8, 172.16/12 and 192.168/16, every
+      # container here among them, Homepage and Uptime Kuma included, which
+      # dial this server directly. The list replaces the default rather than
+      # adding to it, so loopback is named too.
+      AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS: 127.0.0.0/8,::1/128,172.28.0.10/32
+      # How long a failed sign-in counts against the device that made it: an
+      # hour from the first, where Authentik keeps a day
+      # (authentik/lib/default.yml at 2026.11.0). Five from one address and
+      # require-mfa.yaml turns the device away until then, so a mistyped
+      # password costs a member an hour at most, and a guesser has five tries
+      # an hour.
+      AUTHENTIK_REPUTATION__EXPIRY: "3600"
+    # The image links /data/media to /media, outside this volume, and keeps
+    # uploads below /data/media. Copied onto a fresh volume, that link would
+    # leave every upload in the container's own layer, lost at a recreate and
+    # never backed up, so nocopy. host-prep.sh gives the volume's root to the
+    # image's user and removes a link an earlier copy left.
+    volumes:
+      - type: volume
+        source: authentik-media
+        target: /data
+        volume:
+          nocopy: true
+      - authentik-templates:/templates
+      # The household's brand, the logo, icon and background look.yaml names
+      # under /static/dist/assets/purplecoral/: the server serves web/dist at
+      # /static/dist/ from its working directory, /, so the pages fetch them
+      # from Authentik itself, as its content security policy allows.
+      - ../config/static/authentik/brand:/web/dist/assets/purplecoral:ro
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/authentik
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    # Fixed on gw_edge, where Traefik's, Homepage's and Uptime Kuma's hosts
+    # lines find it.
+    networks:
+      edge:
+        ipv4_address: 172.28.0.11
+      identity: {}
+    extra_hosts:
+      - "authentik-postgres:172.28.2.10"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: gw_edge
+      traefik.http.routers.authentik.rule: Host(`auth.${DOMAIN}`)
+      traefik.http.routers.authentik.entrypoints: websecure
+      traefik.http.routers.authentik.middlewares: chain-identity@file
+      traefik.http.routers.authentik.tls.certresolver: letsencrypt
+      traefik.http.routers.authentik.tls.domains[0].main: ${DOMAIN}
+      traefik.http.routers.authentik.tls.domains[0].sans: "*.${DOMAIN}"
+      traefik.http.services.authentik.loadbalancer.server.port: "9000"
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+    container_name: gw-authentik-worker
+    restart: unless-stopped
+    command: worker
+    depends_on:
+      authentik-postgres:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      # As the server reads them.
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/secret_key
+      # Scheme and host only. Authentik set up without a base URL refuses to
+      # start (core/setup/signals.py at 2026.11.0). At each start an empty one
+      # is filled from this line, and an invalid value is discarded with a
+      # warning in the log (admin/apps.py). The initial-setup wizard's own Base
+      # URL prompt overwrites it, so after setup the system settings' value is
+      # the truth, not this line.
+      AUTHENTIK_WEB__BASE_URL: https://auth.${DOMAIN:?DOMAIN must be set in .env}
+      AUTHENTIK_POSTGRESQL__HOST: authentik-postgres
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/pg_pass
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_LOG_LEVEL: info
+      # IPv4 listeners, as for the server: the worker binds them too.
+      AUTHENTIK_LISTEN__HTTP: 0.0.0.0:9000
+      AUTHENTIK_LISTEN__HTTPS: 0.0.0.0:9443
+      AUTHENTIK_LISTEN__METRICS: 0.0.0.0:9300
+      # The server's, which writes the scores, kept alike should the worker
+      # ever write one.
+      AUTHENTIK_REPUTATION__EXPIRY: "3600"
+      # Read by the blueprints, which only the worker applies, so the server
+      # is never given them. The bootstrap pair is Authentik's own: the worker
+      # makes akadmin with them as it starts on a database Authentik has not
+      # set up, and ignores them after that. Empty there, akadmin gets no
+      # password and the initial-setup flow offers one to the first visitor,
+      # so the password is required rather than defaulted.
+      GATEWAY_DOMAIN: ${DOMAIN:?DOMAIN must be set in .env}
+      JELLYFIN_OIDC_CLIENT_SECRET: ${JELLYFIN_OIDC_CLIENT_SECRET:?JELLYFIN_OIDC_CLIENT_SECRET must be set in .env}
+      HOMARR_OIDC_CLIENT_SECRET: ${HOMARR_OIDC_CLIENT_SECRET:?HOMARR_OIDC_CLIENT_SECRET must be set in .env}
+      QUI_OIDC_CLIENT_SECRET: ${QUI_OIDC_CLIENT_SECRET:?QUI_OIDC_CLIENT_SECRET must be set in .env}
+      ACTUAL_OIDC_CLIENT_SECRET: ${ACTUAL_OIDC_CLIENT_SECRET:?ACTUAL_OIDC_CLIENT_SECRET must be set in .env}
+      GHOSTFOLIO_OIDC_CLIENT_SECRET: ${GHOSTFOLIO_OIDC_CLIENT_SECRET:?GHOSTFOLIO_OIDC_CLIENT_SECRET must be set in .env}
+      WALLOS_OIDC_CLIENT_SECRET: ${WALLOS_OIDC_CLIENT_SECRET:?WALLOS_OIDC_CLIENT_SECRET must be set in .env}
+      LINKDING_OIDC_CLIENT_SECRET: ${LINKDING_OIDC_CLIENT_SECRET:?LINKDING_OIDC_CLIENT_SECRET must be set in .env}
+      NAMETAG_OIDC_CLIENT_SECRET: ${NAMETAG_OIDC_CLIENT_SECRET:?NAMETAG_OIDC_CLIENT_SECRET must be set in .env}
+      OPENGYM_OIDC_CLIENT_SECRET: ${OPENGYM_OIDC_CLIENT_SECRET:?OPENGYM_OIDC_CLIENT_SECRET must be set in .env}
+      # Sign in with Google, Apple and GitHub, each applied only while all of
+      # its values are set (sources.yaml), so these may all be empty.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      APPLE_SERVICES_ID: ${APPLE_SERVICES_ID:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD:?AUTHENTIK_BOOTSTRAP_PASSWORD must be set in .env}
+      AUTHENTIK_BOOTSTRAP_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set in .env}
+    # nocopy, as for the server.
+    volumes:
+      - type: volume
+        source: authentik-media
+        target: /data
+        volume:
+          nocopy: true
+      - authentik-templates:/templates
+      # A directory, not the file: a file bind mount pins the inode, and a
+      # checkout that replaces the file would leave the worker the old one.
+      - ../config/static/authentik/blueprints:/blueprints/custom:ro
+      # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
+      - type: bind
+        source: /etc/selfhost-gateway/secrets/authentik
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    # On gw_edge, as the server is, for the internet: Authentik fetches the
+    # published configuration and keys of Apple, of Google and, for GitHub's
+    # source, of GitHub Actions as it saves a source, and the worker saves
+    # them and fetches the keys again every three hours (sources.yaml). The
+    # same image, key and database as the server, so it reaches nothing there
+    # that the server does not. No fixed address: no one dials it.
+    networks:
+      - edge
+      - identity
+    extra_hosts:
+      - "authentik-postgres:172.28.2.10"
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+
+networks:
+  edge:
+    external: true
+    name: gw_edge
+  identity:
+    external: true
+    name: gw_identity
+
+volumes:
+  authentik-db:
+    external: true
+    name: gw_authentik_db
+  authentik-media:
+    external: true
+    name: gw_authentik_media
+  authentik-templates:
+    external: true
+    name: gw_authentik_templates

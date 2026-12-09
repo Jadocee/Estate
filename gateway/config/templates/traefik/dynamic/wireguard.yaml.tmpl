@@ -1,0 +1,22 @@
+http:
+  routers:
+    wireguard:
+      rule: 'Host(`vpn.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: wireguard
+      middlewares:
+        - chain-recovery
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    wireguard:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${PI_LAN_IP}:51821'

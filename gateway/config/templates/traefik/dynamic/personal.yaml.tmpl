@@ -1,0 +1,397 @@
+# requires: VM_PERSONAL_HOST
+#
+# Rendered only while the personal VM's address is set: without it, none
+# of these routes exists (docs/08-proxmox.md §13).
+#
+# The personal VM runs personal/: the couple's budget, investments,
+# subscriptions, bookmarks, workouts, meals, mail and the people in their
+# lives. openGym, Inbox Zero, Nametag and openNutrition are optional there,
+# under the Compose profiles gym, inbox, circle and nutrition, and this file
+# cannot see whether they are on, so their routes are here regardless: off,
+# one answers 502, then 503 once its health check has failed. validate.sh compares these ports with the ones
+# personal/ publishes, beside this directory in the repository. Each router is
+# named for its Compose service there, which is its Uptime Kuma monitor's key
+# too.
+#
+# Every route is on chain-personal, and its application in access.yaml admits
+# the personal group alone: being in the household does not open the couple's
+# finances. Actual, Ghostfolio, Wallos, linkding, Nametag and openGym also sign
+# people in through Authentik themselves, each by its own OpenID client there,
+# so each partner has an identity of their own inside the app. Forward auth
+# stays in front all the same, because what each leaves open to a first
+# visitor is reached only through it: Actual's password bootstrap when its
+# first start could not reach Authentik, Wallos's registration while it has no
+# account, which its first start fills, openGym's passkey sign-in, which its
+# OpenID-only setting keeps for an administrator, Inbox Zero's sign-up, which
+# Google's sign-in and its list of the couple's addresses alone hold, and
+# Nametag's, which makes an account for any address Authentik vouches for.
+# openNutrition has no OpenID sign-in at all: each partner passes forward auth,
+# then signs in to an account of their own there, the first made its admin
+# and the second by that admin's invite.
+#
+# Actual's sign-in returns through /openid-cb?token=<session token>, a token
+# that by default never expires, and Ghostfolio's through
+# /<language>/auth/<session token>, valid 180 days. Neither router writes an
+# access log, observability.accessLogs as searxng's has (apps.yaml.tmpl), so
+# no token of theirs reaches the local log, its archive or the off-box copy.
+# chain-personal carries no CrowdSec to read them, and what the couple does
+# in their budget or portfolio is not a record this house needs (decided on
+# 2026-11-30). Inbox Zero's writes none either: its paths name the senders
+# and threads of the couple's mail, and Google's sign-in returns a code
+# through them (decided on 2026-12-01). Nor does Nametag's, whose searches
+# name the people the couple knows (decided on 2026-12-02). Nor does
+# openNutrition's, whose paths carry the days of the couple's food diary and
+# the barcodes and searches of what they eat (decided on 2026-12-08).
+#
+# Each health check asks what the service's own healthcheck asks, at the port
+# the VM publishes, as its Kuma monitor does: Actual's /health, Ghostfolio's
+# /api/v1/health (200 only while its database and cache answer), Wallos's
+# /health.php (the image's own HEALTHCHECK), linkding's /health and openGym's
+# /api/health (through its nginx to its server, 503 while its data cannot be
+# written), Inbox Zero's /api/health (200 while its server runs: the VM's own
+# check, which also asks its database, is a header Traefik's check cannot
+# send), Nametag's /api/health (200 only while its database answers) and
+# openNutrition's /api/v1/health (200 only while its database answers).
+http:
+  routers:
+    actual:
+      rule: 'Host(`budget.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: actual
+      middlewares:
+        - chain-personal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    ghostfolio:
+      rule: 'Host(`wealth.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: ghostfolio
+      middlewares:
+        - chain-personal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: Ghostfolio's security-token sign-in, which
+    # ENABLE_FEATURE_AUTH_TOKEN hides and does not remove. POST
+    # /api/v1/auth/anonymous signs in with any account's token, around
+    # Authentik (auth.controller.ts at 3.103.0), and the app has no setting
+    # that closes it. So are the routes that make a token: the anonymous
+    # sign-up, POST /api/v1/user, and the two that issue an account a new
+    # token, its own and an administrator's for any account
+    # (user.controller.ts at 3.103.0). Sign-up stays on in Ghostfolio, since
+    # its OpenID sign-in makes a partner's account only while it is, and
+    # refused here it is that alone. NestJS on Express matches a route in any
+    # case and with a trailing slash, so the rule does too. noop@internal
+    # answers 418, and personal/'s make smoke still fails an account holding
+    # a token. Above Ghostfolio's own router, whose priority is its rule's
+    # length, and below the outpost's 1000 (decided on 2026-11-30 and
+    # 2026-12-04).
+    ghostfolio-refused:
+      rule: 'Host(`wealth.${DOMAIN}`) && (PathRegexp(`(?i)^/api/v1/auth/anonymous/?$`) || (Method(`POST`) && PathRegexp(`(?i)^/api/v1/user((/[^/]+)?/access-token)?/?$`)))'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    wallos:
+      rule: 'Host(`subs.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: wallos
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    linkding:
+      rule: 'Host(`links.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: linkding
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # openGym's sign-in returns here, through forward auth, so each partner
+    # signs in to Authentik first and is not asked again. An administrator's
+    # passkey is bound to this name, which openGym's RP_ID and ORIGIN repeat
+    # on the VM.
+    opengym:
+      rule: 'Host(`gym.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: opengym
+      middlewares:
+        - chain-personal
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Each mailbox's Google sign-in returns here, through forward auth, so
+    # each partner signs in to Authentik first and to Google second.
+    inbox-zero:
+      rule: 'Host(`inbox.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: inbox-zero
+      middlewares:
+        - chain-personal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: what only the VM's relay or Inbox Zero itself calls,
+    # on the stack's own network, never through here, and what the features
+    # switched off there serve (personal/docs/decisions.md). Gmail's webhook
+    # and the scheduled calls, each taken by its token or its secret alone,
+    # the work Inbox Zero queues for itself, Outlook, Slack, Teams, Telegram
+    # and the connectors, none of which is set up, the billing services'
+    # webhooks, the external API, its own SSO and app-review sign-ins, and
+    # the public booking pages, which nobody outside could reach. Next.js
+    # matches a path's case exactly, and this rule any case. Above Inbox
+    # Zero's own router, whose priority is its rule's length, and below the
+    # outpost's 1000 (decided on 2026-12-01).
+    inbox-zero-refused:
+      rule: 'Host(`inbox.${DOMAIN}`) && PathRegexp(`(?i)^/(api/(google/webhook|watch/all|cron/|resend/|ai/digest|digest-preview|automation-jobs/|follow-up-reminders|meeting-briefs|outlook/|slack/|teams/|telegram/|mcp/|apple/|stripe/|lemon-squeezy/|v1/|sso/|mobile-review/|public/)|book(/|$))`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Nametag's sign-in returns here, through forward auth, so each partner
+    # signs in to Authentik first and is not asked again.
+    nametag:
+      rule: 'Host(`circle.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: nametag
+      middlewares:
+        - chain-personal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: what only the VM's timer calls, inside Nametag's
+    # own container and never through here, and what the features switched
+    # off there serve. The scheduled calls and the maintenance call beside
+    # them, each taken by its secret alone, the billing of its hosted
+    # service, the native apps' sign-in, whose tokens outlive the session it
+    # began in, and the password sign-in's sign-up, reset and verification.
+    # Next.js matches a path's case exactly, and this rule any case. Above
+    # Nametag's own router, whose priority is its rule's length, and below
+    # the outpost's 1000 (decided on 2026-12-02).
+    nametag-refused:
+      rule: 'Host(`circle.${DOMAIN}`) && PathRegexp(`(?i)^/api/(cron/|dev/|billing/|auth/(native/|(register|forgot-password|reset-password|verify-email|resend-verification|check-verification)(/|$)))`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # openNutrition's diary, foods and settings, each partner's own account
+    # behind forward auth.
+    opennutrition:
+      rule: 'Host(`nutrition.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: opennutrition
+      middlewares:
+        - chain-personal
+      observability:
+        accessLogs: false
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # The two routes openGym's web app calls from gym.<DOMAIN>, in the
+    # partner's browser, to link the two and read the day's meals: the
+    # pairing code's redeem, and the summary its token reads. Each is a
+    # cross-origin call with no cookie, and its preflight carries none either,
+    # so forward auth would answer both with a redirect to Authentik that no
+    # fetch follows. Each takes openNutrition's own credential alone, the
+    # one-time code (wrong ones refused 10 to an address each 15 minutes) or
+    # a token with summary:read alone, and answers openGym's origin alone
+    # (INTEGRATION_ORIGINS on the VM). lan-only still holds them to the LAN
+    # and the VPN. Next.js matches a path's case exactly, as this rule does.
+    # Above openNutrition's own router and below its refusals (decided on
+    # 2026-12-08).
+    opennutrition-integration:
+      rule: 'Host(`nutrition.${DOMAIN}`) && ((Path(`/api/v1/integration/summary`) && (Method(`GET`) || Method(`OPTIONS`))) || (Path(`/api/v1/integration/pair/redeem`) && (Method(`POST`) || Method(`OPTIONS`))))'
+      entryPoints:
+        - websecure
+      service: opennutrition
+      middlewares:
+        - chain-internal
+      priority: 400
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+    # Refused to everyone: the admin's AI settings, which outrank AI_PROVIDER
+    # on the VM (loadAiConfig at 0.3.1), so one save there would send the
+    # couple's meal photos and words to an outside provider, and the
+    # sign-in by one-time code for another device, which serves the native
+    # apps, none of which passes forward auth. Next.js matches a path's case
+    # exactly, and this rule any case. Above openNutrition's own routers and
+    # below the outpost's 1000 (decided on 2026-12-08).
+    opennutrition-refused:
+      rule: 'Host(`nutrition.${DOMAIN}`) && PathRegexp(`(?i)^/api/v1/(admin/ai|auth/device-code)(/|$)`)'
+      entryPoints:
+        - websecure
+      service: noop@internal
+      middlewares:
+        - chain-internal
+      priority: 500
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    actual:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:5006'
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s
+
+    ghostfolio:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:3333'
+        healthCheck:
+          path: /api/v1/health
+          interval: 30s
+          timeout: 5s
+
+    wallos:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8282'
+        healthCheck:
+          path: /health.php
+          interval: 30s
+          timeout: 5s
+
+    linkding:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:9090'
+        healthCheck:
+          path: /health
+          interval: 30s
+          timeout: 5s
+
+    opengym:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8383'
+        healthCheck:
+          path: /api/health
+          interval: 30s
+          timeout: 5s
+
+    inbox-zero:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8484'
+        healthCheck:
+          path: /api/health
+          interval: 30s
+          timeout: 5s
+
+    nametag:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8585'
+        healthCheck:
+          path: /api/health
+          interval: 30s
+          timeout: 5s
+
+    opennutrition:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://${VM_PERSONAL_HOST}:8686'
+        healthCheck:
+          path: /api/v1/health
+          interval: 30s
+          timeout: 5s

@@ -1,0 +1,18 @@
+# requires: DNS_VIP STANDBY_LAN_IP
+# The floating resolver and the standby behind it, with failover on. DNS_VIP is
+# the address every LAN device is given, so it is checked beside the Pi's own.
+monitors:
+  dns-vip:
+    name: DNS, the floating address
+    group: gateway
+    type: dns
+    hostname: auth.${DOMAIN}
+    server: ${DNS_VIP}
+    expect: ${PI_LAN_IP}
+  dns-standby:
+    name: DNS, the standby
+    group: gateway
+    type: dns
+    hostname: auth.${DOMAIN}
+    server: ${STANDBY_LAN_IP}
+    expect: ${PI_LAN_IP}

@@ -1,0 +1,245 @@
+# Sign in with Apple, Google and GitHub, each while .env holds its
+# credentials: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for Google,
+# APPLE_SERVICES_ID, APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY for
+# Apple, and GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET for GitHub, all of a
+# provider's or none (validate.sh). docs/01-install.md says where each comes
+# from. A provider whose credentials leave .env is switched off, never
+# removed: removing it would take every account's link to it.
+#
+# What each does:
+#
+#   - joins the household, from an invitation's page, which offers a button
+#     for each (enrollment.yaml). Without an invitation the flow refuses, so
+#     an account at a provider alone admits nobody.
+#   - signs in again, from the sign-in page's buttons, anyone whose account it
+#     is linked to, by the provider's own identifier for them and nothing
+#     else: never by a matching address, which would hand a member's account
+#     to whoever holds that address at the provider. The second factor
+#     follows, as on every sign-in (require-mfa.yaml).
+#   - links to an existing account from that account's own settings, under
+#     Connected services, so a member who joined by password can use either.
+#
+# Authentik checks a provider's published configuration and keys whenever it
+# saves the source, so the worker that applies this reaches the providers
+# from gw_edge, as the server does, and it fetches the keys again every three
+# hours (sources/oauth/tasks.py at 2026.11.0). Apple's answer is checked
+# against those keys alone. GitHub's are GitHub Actions' keys, which nothing
+# here trusts (below).
+version: 1
+metadata:
+  name: Gateway - Sign in with Apple, Google and GitHub
+context:
+  google: !Condition [AND, !Env [GOOGLE_CLIENT_ID, ""], !Env [GOOGLE_CLIENT_SECRET, ""]]
+  apple: !Condition [AND, !Env [APPLE_SERVICES_ID, ""], !Env [APPLE_TEAM_ID, ""], !Env [APPLE_KEY_ID, ""], !Env [APPLE_PRIVATE_KEY, ""]]
+  github: !Condition [AND, !Env [GITHUB_CLIENT_ID, ""], !Env [GITHUB_CLIENT_SECRET, ""]]
+entries:
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Gateway - Household enrollment
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers:
+        name: Gateway - Require a second factor
+      required: true
+
+  # The invitation, from the session, which still holds the query of the
+  # page the person left for the provider: the invitation's own page, whose
+  # link carries it as itoken. Authentik puts what this returns among the
+  # enrolment's answers, where its invitation stage looks for a token
+  # (stages/invitation/stage.py at 2026.11.0), and the account written after
+  # it has no field of that name, so nothing keeps it. Elsewhere the query
+  # holds none, and this adds nothing.
+  - model: authentik_sources_oauth.oauthsourcepropertymapping
+    id: invitation
+    identifiers:
+      name: Gateway - Invitation from the join page
+    attrs:
+      expression: |
+        http = getattr(request, "http_request", None)
+        query = (http.session.get("authentik/flows/get") or {}) if http is not None else {}
+        token = query.get("itoken") or query.get("token")
+        return {"token": token} if token else {}
+
+  # A returning member's sign-in, once the provider has named them: the
+  # second factor every sign-in presents, then the session. Only as a
+  # provider's sign-in: opened directly, it refuses.
+  - model: authentik_flows.flow
+    id: sign-in
+    identifiers:
+      slug: household-source-authentication
+    attrs:
+      name: Household sign-in by Apple, Google or GitHub
+      title: Welcome back
+      designation: authentication
+      authentication: require_unauthenticated
+  - model: authentik_policies_expression.expressionpolicy
+    id: if-sso
+    identifiers:
+      name: household-source-authentication-if-sso
+    attrs:
+      expression: |
+        return ak_is_sso_flow
+  - model: authentik_policies.policybinding
+    identifiers: {target: !KeyOf sign-in, policy: !KeyOf if-sso}
+    attrs: {order: 0}
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      stage: !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf sign-in
+      stage: !Find [authentik_stages_user_login.userloginstage, [name, default-authentication-login]]
+      order: 100
+
+  # Google: an OAuth client of the type Web application, whose one
+  # authorised redirect URI is https://auth.<domain>/source/oauth/callback/google/.
+  # It asks for email and profile (sources/oauth/types/google.py).
+  - model: authentik_sources_oauth.oauthsource
+    id: google
+    identifiers:
+      slug: google
+    conditions:
+      - !Env [GOOGLE_CLIENT_ID, ""]
+      - !Env [GOOGLE_CLIENT_SECRET, ""]
+    attrs: &source
+      name: Google
+      provider_type: google
+      enabled: true
+      consumer_key: !Env [GOOGLE_CLIENT_ID, ""]
+      consumer_secret: !Env [GOOGLE_CLIENT_SECRET, ""]
+      user_matching_mode: identifier
+      authentication_flow: !KeyOf sign-in
+      enrollment_flow: !Find [authentik_flows.flow, [slug, household-enrollment]]
+      user_path_template: users/household
+      user_property_mappings:
+        - !KeyOf invitation
+  - model: authentik_sources_oauth.oauthsource
+    identifiers:
+      slug: google
+    conditions:
+      - !Condition [NAND, !Env [GOOGLE_CLIENT_ID, ""], !Env [GOOGLE_CLIENT_SECRET, ""]]
+      - !Find [authentik_sources_oauth.oauthsource, [slug, google]]
+    attrs:
+      enabled: false
+
+  # Apple: a Services ID whose return URL is
+  # https://auth.<domain>/source/oauth/callback/apple/, and a key for Sign in
+  # with Apple, whose ID and .p8 file Apple shows once. Authentik signs the
+  # client secret with that key itself, every time it asks (types/apple.py).
+  # APPLE_PRIVATE_KEY is the .p8 file's lines between its BEGIN and END
+  # lines, joined into one: .env holds one line a value.
+  - model: authentik_sources_oauth.oauthsource
+    id: apple
+    identifiers:
+      slug: apple
+    conditions:
+      - !Env [APPLE_SERVICES_ID, ""]
+      - !Env [APPLE_TEAM_ID, ""]
+      - !Env [APPLE_KEY_ID, ""]
+      - !Env [APPLE_PRIVATE_KEY, ""]
+    attrs:
+      <<: *source
+      name: Apple
+      provider_type: apple
+      consumer_key: !Format ["%s;%s;%s", !Env [APPLE_SERVICES_ID, ""], !Env [APPLE_TEAM_ID, ""], !Env [APPLE_KEY_ID, ""]]
+      consumer_secret: !Format ["-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n", !Env [APPLE_PRIVATE_KEY, ""]]
+  - model: authentik_sources_oauth.oauthsource
+    identifiers:
+      slug: apple
+    conditions:
+      - !Condition [NAND, !Env [APPLE_SERVICES_ID, ""], !Env [APPLE_TEAM_ID, ""], !Env [APPLE_KEY_ID, ""], !Env [APPLE_PRIVATE_KEY, ""]]
+      - !Find [authentik_sources_oauth.oauthsource, [slug, apple]]
+    attrs:
+      enabled: false
+
+  # GitHub's login, which is the username it gives, lower-cased: the
+  # provider's way suggests it, as it suggests the start of the address Apple
+  # and Google give, and the username policy holds every name to lower case
+  # (enrollment.yaml). One a username could not be is dropped, and the
+  # suggestion falls back to the address. Read at the enrolment alone: a
+  # returning member's sign-in writes nothing to their account.
+  - model: authentik_sources_oauth.oauthsourcepropertymapping
+    id: username
+    identifiers:
+      name: Gateway - Username from GitHub
+    attrs:
+      expression: |
+        import re
+
+        name = (properties.get("username") or "").lower()
+        return {"username": name if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", name) else None}
+
+  # GitHub: an OAuth App, not a GitHub App, whose one authorization callback
+  # URL is https://auth.<domain>/source/oauth/callback/github/. It asks for
+  # read:user and user:email (sources/oauth/types/github.py), and proves the
+  # sign-in it started by PKCE, which GitHub checks for an OAuth App. Linked
+  # by GitHub's own number for the account, never by its login, which its
+  # holder can change and another account can then take. Its type also names
+  # GitHub Actions' published keys, which Authentik fetches as it saves the
+  # source and every three hours. They would admit a workflow's token only to
+  # a provider that names this source for federation, and none does:
+  # authentik-blueprints.sh fails any that does.
+  - model: authentik_sources_oauth.oauthsource
+    id: github
+    identifiers:
+      slug: github
+    conditions:
+      - !Env [GITHUB_CLIENT_ID, ""]
+      - !Env [GITHUB_CLIENT_SECRET, ""]
+    attrs:
+      <<: *source
+      name: GitHub
+      provider_type: github
+      consumer_key: !Env [GITHUB_CLIENT_ID, ""]
+      consumer_secret: !Env [GITHUB_CLIENT_SECRET, ""]
+      pkce: S256
+      user_property_mappings:
+        - !KeyOf invitation
+        - !KeyOf username
+  - model: authentik_sources_oauth.oauthsource
+    identifiers:
+      slug: github
+    conditions:
+      - !Condition [NAND, !Env [GITHUB_CLIENT_ID, ""], !Env [GITHUB_CLIENT_SECRET, ""]]
+      - !Find [authentik_sources_oauth.oauthsource, [slug, github]]
+    attrs:
+      enabled: false
+
+  # The sign-in page's buttons, one for each provider in use, in the order of
+  # their names (stages/identification/stage.py at 2026.11.0). Its user fields
+  # are upstream's own, as require-mfa.yaml states them too: Authentik
+  # validates an entry whole, and refuses a stage with no buttons whose entry
+  # names no field (stages/identification/api.py). The two settings after
+  # them are require-mfa.yaml's, which says why, and validate.sh fails the
+  # two files if they ever differ.
+  - model: authentik_stages_identification.identificationstage
+    identifiers:
+      name: default-authentication-identification
+    attrs:
+      user_fields:
+        - email
+        - username
+      show_matched_user: false
+      pretend_user_exists: true
+      show_source_labels: true
+      # Every combination of the three, since a list in a blueprint cannot
+      # leave out an entry, and !Find of a source never made is nothing.
+      sources: !If
+        - !Context apple
+        - !If
+          - !Context github
+          - !If
+            - !Context google
+            - - &apple-source !Find [authentik_sources_oauth.oauthsource, [slug, apple]]
+              - &github-source !Find [authentik_sources_oauth.oauthsource, [slug, github]]
+              - &google-source !Find [authentik_sources_oauth.oauthsource, [slug, google]]
+            - [*apple-source, *github-source]
+          - !If [!Context google, [*apple-source, *google-source], [*apple-source]]
+        - !If
+          - !Context github
+          - !If [!Context google, [*github-source, *google-source], [*github-source]]
+          - !If [!Context google, [*google-source], []]

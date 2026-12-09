@@ -1,0 +1,1171 @@
+# Records: what was run, and what it showed
+
+The latest run of each part of the gateway that no automated check repeats: when
+it ran, what ran, what it showed and what it did not run. A new run replaces its
+part's entry. Earlier runs are in this page's history up to commit 6e0eafe, each
+pin's earlier releases among them, as are the lettered sections, §7a to §7bm,
+that older commits cite. `make validate`, `make smoke` and
+`../tests/validate.sh` repeat the rest on every change.
+
+Runs dated before 2026-11-27 used Docker, before the estate moved to Podman
+(`../docs/podman.md`). Later runs name their engine. A test host is a Debian 13
+machine under systemd with rootful Podman 5.4.2, and a box is the sandbox's
+(`../docs/sandbox.md`). Only the first install has run on the Pi itself
+(docs/gaps.md, item 46).
+
+## The install and the host
+
+### The Pi's first install (2026-10-18)
+
+`make setup` on the Pi, arm64, with Docker on the iptables backend over
+nf_tables 1.8.9, from an earlier install's volumes and ruleset. Every step
+through `schedule` passed. `make smoke` then failed only on what the steps after
+the install settle: AdGuard's account in `.env`, wg-easy's TOTP and password,
+`akadmin`'s second factor, the router's management narrowed to `ADMIN_SUBNET`,
+`WG_HOST`'s public record and the guests, which no container reached.
+
+- Authentik's blueprints took 27 minutes to apply, with 22 of the worker's own
+  first-pass blueprints still queued. A test host takes under two.
+  `APPLY_TIMEOUT` has been an hour since.
+- `make smoke` passed every Dozzle block: Dozzle on its two networks alone, its
+  proxy serving each read and refusing each write, and its setup window shut.
+- Found and fixed: the firewall step asked for `keep` twice in one install, and
+  `host-prep.sh` printed bare IDs. The filters step blamed AdGuard's wizard for
+  an account AdGuard had refused.
+
+### The whole install under Podman (2026-11-28)
+
+On a Debian 13 test host given the Pi's addressing, `setup.sh` ran step by step
+as its operator with sudo: packages, preflight, validate, host, firewall
+(applied and kept), stack, authentik, monitors and schedule, then the health
+check, a backup and its drill. `make smoke` passed 35 checks. A relay passing
+only named hosts, among them Traefik's plugin catalogue, CrowdSec's hub,
+packagecloud.io and Debian's archive, then let the rest run: the stack step with
+all 18 units up, then authentik, monitors, vpn, bouncer, failover (off),
+schedule and filters. `make smoke` passed 59 checks.
+
+- AdGuard, Authentik with Postgres, Dozzle, Homepage, security.txt, Uptime Kuma
+  and Vector came up healthy. The three proxies, Squid, Unbound and
+  `config-render` ran, each on its real unit.
+- Traefik loaded its plugin and routed on 443. The plugin and the host bouncer
+  pulled decisions, and a ban dropped a datagram forged from its address. AppSec
+  answered with 213 virtual patches, and CrowdSec attributed a Traefik log line
+  to its client.
+- wg-easy applied its legacy iptables hooks and agreed with `.env`, on
+  wireguard-go through a TUN device given to the test host alone.
+- Found and fixed: the preflight asked the operator's own Podman for the
+  architecture. Uptime Kuma's build named its base with no registry. `smoke.sh`
+  ran its probes through `timeout pm`, though `timeout` cannot run a shell
+  function. The stack step pulled images it held, and `smoke.sh` read the empty
+  `acme.json` Traefik keeps until its first save as a missing volume.
+- Not run: ACME's issuance or Unbound's recursion, and so the blocklists'
+  downloads. Nor the kernel's WireGuard, keepalived's failover with the standby,
+  the DMZ's VLAN, the PID limits or any service on arm64 (docs/gaps.md, item
+  46).
+
+### The sandbox (2026-12-02)
+
+`tests/sandbox.sh` on Ubuntu 24.04.5 with its Podman 4.9.3 and cgroup v1, each
+box Debian 13 with systemd 257.13 and Podman 5.4.2.
+
+- `build` made the image in under 30 seconds, and `pull gateway` pulled 15
+  images in 1 minute 21 seconds.
+- `up gateway --isolated --images` ran the preflight and host steps as on the
+  Pi: Podman's settings, 8 networks, 22 volumes, the secrets, the security
+  updates and sudo-rs. It warned that no account had an SSH key the policy
+  takes.
+- At each start the box's systemd brought up the whole gateway. 13 containers
+  ran, and the 7 with a health check were healthy. Traefik, CrowdSec, Unbound
+  and wg-easy failed for want of the internet or the WireGuard module, and
+  Uptime Kuma for want of the `stack` step that builds its image.
+- `sync`, `snapshot`, `restore`, `down`, `up`, `ls` and `rm` each did what
+  `../docs/sandbox.md` says. A restored snapshot had Authentik ready in 84
+  seconds.
+- `check` ran all eight of CI's runs in 41 seconds, once the box held none of
+  the hosts' addresses.
+- Found and fixed: cgroup v1 gave the box no controller, so a box sets every PID
+  limit to none and says so. A container started by `run` lost its `conmon` when
+  the unit ended, so the unit is `KillMode=process`.
+- Not run: a whole install of any host, or the services that need the internet.
+  Nor has a box run on a cgroup2 machine, where every limit applies.
+
+### A stop, a purge and a reinstall (2026-10-24)
+
+`scripts/gateway-ctl.sh`, behind `make stop`, `make start`, `make purge` and
+`make reinstall`, on Docker 29.8.2.
+
+- A harness of 185 checks, with `sudo`, `systemctl`, `docker` and `ip` stubbed.
+  It proved the handover before anything stops and the timers disabled before
+  their services. Every volume was purged but the certificates' (those too with
+  `ACME=1`), with `.env` and the drop-ins kept. Every refusal changed nothing,
+  and a failed reinstall resumed with `FROM=`.
+- The purge against Docker removed every `gw_` container, volume and network. It
+  left those of other names.
+- Not run: on the Pi, a real handover or a reinstall through a real backup and
+  restore. The purge under Podman is the next entry's.
+
+### A purge and setup from nothing (2026-12-07)
+
+By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box, on
+Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
+fixture's `.env` and the run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`.
+
+- `make purge YES=1` on a box no install had touched found nothing and exited 0.
+- `setup.sh` ran packages, preflight, validate and host from nothing. The host
+  step made the 8 networks, 22 volumes and 4 secret files, put sudo-rs in place
+  and applied the SSH policy: keys alone, post-quantum key exchange alone and no
+  root. `estate` then logged in over SSH by the key. `host-baseline.sh --check`
+  passed, and `host-packages.sh --check` too, its one FAIL line naming the
+  bouncer step, which the run did not take.
+- `make purge YES=1` then removed 21 volumes and 8 networks and kept
+  `gw_traefik_acme`. The host step ran again over what was kept, and the
+  baseline's check passed again.
+- Found and fixed in `fresh`: no fixture but the media VM's gives a key, so the
+  host step had left passwords on, and both checks exit 0, so their FAIL lines
+  had gone unread. The entry this replaces said the policy was applied, which it
+  was not. `fresh` now gives each box a key, logs in with it and fails a step on
+  a FAIL line.
+- Found and fixed: the purge's list of what it keeps ran past the terminal's
+  width and ended in a serial comma. Its summary joined what it kept with a
+  semicolon and counted "1 networks". It now brackets it and counts in the
+  singular.
+- A box on the sandbox's LAN network stopped the host step at
+  `/etc/resolv.conf`, which Podman mounts into it, so the gateway's box is made
+  `--isolated`, as the sandbox's page shows.
+- Not run: the firewall step, which asks whether a new login from another host
+  still gets in. The stack and the steps after it, which need the internet. The
+  whole install of 2026-11-28 above ran them.
+
+### sudo-rs in sudo's place (2026-11-23)
+
+`tests/sudo-rs.sh` in `debian:trixie` with Debian 13's sudo-rs 0.2.5-5+deb13u1:
+81 checks in 19 cases, each passed. They passed again on 2026-12-02 on Debian
+13.8. They cover the switch through either sudo, a password on standard input
+and on a terminal, `-u`, `-i` and `-l`, as well as the umask raised to 0022.
+They also cover either sudo's removal refused by apt and dpkg, `--undo` and
+`--release`, a refusal before any change and Raspberry Pi OS's four drop-ins.
+
+- Found and fixed: sudo-rs prints its version on standard error. dpkg looks a
+  statoverride up by the package's own name for the file. A package of no files,
+  `selfhost-sudo-rs`, now keeps either sudo from removal. `/usr/bin/sudo` runs
+  sudo-rs under `umask g-w,o-w`, since sudo-rs 0.2.5 passed Debian's 002
+  through.
+- Not run: on a Pi, on Raspberry Pi OS or on arm64 (docs/gaps.md, item 45).
+
+### SSH on every host (2026-12-07)
+
+`tests/ssh.sh` in a Debian 13 container, with OpenSSH from trixie-backports at
+1:10.6p2-1~bpo13+1 through the source and pin `tools/host-packages.sh --sources`
+writes: 123 of 123 checks.
+
+- On a host with no server, the step installed 10.6 with the policy in place
+  before dpkg unpacked it, and the package made the ML-DSA-44 and Ed25519 host
+  keys alone.
+- From `ADMIN_SSH_KEYS`, RSA of 2048 bits and unreadable lines were refused.
+  ML-DSA-44 with Ed25519, Ed25519, ECDSA and RSA of 3072 bits were added, once
+  each, and each logged in.
+- The host signed with ML-DSA-44 and Ed25519 for a client that asked for it,
+  and with Ed25519 for one that knew only that. A client that trusted the
+  post-quantum host key alone logged in. One that asked for compression got
+  none.
+- Logins were admitted over `mlkem768x25519-sha256` and
+  `sntrup761x25519-sha512@openssh.com`. Refused: X25519 alone,
+  ChaCha20-Poly1305, AES-CTR, an ECDSA host key, a password, RSA of 2048 bits,
+  `authorized_keys2`, root and an account in neither group.
+- `ssh -J` and `ssh -L` worked, `ssh -R` was refused and `ssh -A` left no agent.
+- A change made from an SSH session through sudo, answered `n` or hung up on,
+  put the earlier policy back, and so did `sshd -t` refusing it.
+- 10.6's `sshd -T` prints each keyword as sshd_config(5) spells it, where 10.0
+  printed it in lower case, so `--check` failed every setting until it read
+  them in lower case. Every host's `make smoke` would have failed after the
+  upgrade.
+- With trixie's 1:10.0p1-7+deb13u4 put back, as a host stands before its
+  `packages` step, the policy left the post-quantum host key out, `sshd -t`
+  took it, `--check` failed naming 10.6 and the operator still logged in.
+- In fresh sandbox boxes under systemd, the host step of the gateway, the
+  standby and the media, personal and Renovate VMs applied the policy with the
+  ML-DSA-44 host key first, and `--check` passed on each. In the standby's box
+  a login with an ML-DSA-44 key agreed `mlkem768x25519-sha256` and the
+  `ssh-mldsa44-ed25519` host key.
+- Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
+
+### age built from source (2026-12-07)
+
+`tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
+pin, v1.4.0, through Debian's golang-1.27-go 1.27.4-1~bpo13+1 from
+trixie-backports, Go's module proxy and its checksum database: 17 of 17.
+
+- The result held the two commands and nothing else, each static.
+  `age --version` said v1.4.0, as `tools/host-packages.sh` reads it.
+- age-keygen made a post-quantum key by default, `age1pq1` and 1952 more, which
+  `tools/age_recipient.py` took. An archive encrypted to it had one header
+  stanza, `mlkem768x25519`, and opened again with the key.
+- `tools/age_recipient.py` refused an X25519 recipient, a post-quantum one with
+  a character changed or its last one gone, a private key's line and a plugin's
+  recipient, each with its reason.
+- `tools/host-packages.sh media --check` in Debian 13 failed age missing and age
+  at v1.3.0, naming `make packages` and the module, and passed the build in
+  `/usr/local/bin`.
+- Not run: `make packages` building it on a host. The test machine reached Go's
+  module proxy through a proxy of its own, whose certificate its Podman settings
+  gave the build.
+
+### Debian's floors (2026-12-04)
+
+`tools/estate.py floors` against trixie, its point updates and its security
+suite, on amd64 and arm64: openssl's floor was behind trixie-security's
+3.5.10-1~deb13u1, a security release of thirteen fixes, and was raised. The
+other 38 stood at the archive's newest builds.
+
+- In the gateway's box, openssl and libssl3t64 moved from 3.5.9-1~deb13u1 to
+  the security archive's packages. Their hashes matched its index, whose
+  signature verified against Debian's keys. Every use of `openssl` in the
+  gateway's and the standby's scripts gave the same result on both builds. It
+  made the secrets `setup.sh` writes, Dozzle's pair and the standby's
+  certificate, and it read keys and certificates as `validate.sh` and
+  `smoke.sh` do. Traefik agreed X25519MLKEM768 offered alone or beside X25519,
+  as `smoke.sh` asks it, and served the wildcard. `tools/host-packages.sh
+  gateway --check` then found Debian's 33 packages at or above their floors.
+- On 2026-12-02, six of Podman's dependencies were newly floored. In the test
+  host's image, `tools/host-packages.sh gateway --check` failed crun, conmon,
+  netavark, aardvark-dns or podman taken from outside its package, an
+  unconfined seccomp profile and `runtime = "runc"`, each by its path: 16 of
+  16. Rootless, in the personal VM's image: 4 of 4.
+- On 2026-12-07, with trixie-backports read too for OpenSSH alone, every one of
+  the 42 floors, the three OpenSSH packages' among them, stood at the
+  archive's newest build on amd64 and arm64.
+- Not run: arm64's build or a real host's `make smoke`.
+
+### The packages step on another release (2026-12-08)
+
+The gateway's Pi, on Raspberry Pi OS's Debian 12 (bookworm), ran `setup.sh`.
+The packages step wrote `bookworm-backports` and a pin for it, then found that
+bookworm's archive offered none of the 35 packages at its floor, and listed
+each. It now refuses any release but trixie before it writes anything. That
+day, Raspberry Pi Imager's list offered the Pi 4 Raspberry Pi OS Lite (64-bit)
+of 2026-12-05, on trixie, and bookworm's images only as Legacy.
+
+- In a Debian 12 container with no network, holding the source and pin that run
+  wrote and a pin written by hand, `tools/host-packages.sh gateway` and its
+  `--sources` each exited 1 naming the release, having taken away the two files
+  it wrote. The pin written by hand stayed, and nothing else was written: no
+  CrowdSec key or source, and no `/var/backups/selfhost-apt`. `--check` printed
+  one FAIL line naming the release.
+- In Debian 13's container, `--check` named no release, and `--sources` wrote
+  `trixie-backports` and its pin as before.
+- Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
+
+## The network and the firewall
+
+### The rendered firewall, walked in namespaces (2026-12-03)
+
+`gateway.nft`, rendered from the fixtures, was loaded into network namespaces
+standing for the Pi, a LAN device, a VM, an internet address arriving on the LAN
+interface, a DMZ host, a WireGuard peer and the containers, with stand-in rules
+for netavark's forwarding and masquerade.
+
+- Of 57 connections, 56 went as wanted before the change and all 57 after it.
+  The internet's had reached Squid on 3128, which `forward` now drops.
+- `validate.sh` on the tree without that drop failed once, at the walk for 3128.
+- Not run: on the Pi, with the router, a real DMZ host or a household peer.
+
+### AdGuard's 53 from outside the private ranges (2026-12-02)
+
+In scratch namespaces, with the fixture's rendered `gateway.nft` and 53 on
+`PI_LAN_IP` DNAT'd to AdGuard as netavark does it.
+
+- The LAN and a routed private segment were answered over UDP and TCP. The
+  internet and the carrier's shared range were not. The same rules without the
+  drop answered all four.
+- Five faults each failed `validate.sh` on the failover fixture. Four moved the
+  drop: removed, below the bridges' accept, narrowed to `lan_nets` and widened
+  to every source. The fifth removed `iot_forward`'s grant.
+- Not run: on the Pi.
+
+### What a WireGuard peer reaches (2026-12-03)
+
+Read in wg-easy 15.5.0's bundle and migrations: an enabled peer's allowed IPs
+are its own /32, a disabled peer is left out of `wg0.conf`, and the file is
+written from the database at each start.
+
+- On a kernel, with `wg0` a veth and the rendered ruleset loaded in namespaces,
+  61 of 68 connections went as wanted and the other 7, all IPv6, could not run.
+  A peer reached Traefik, AdGuard and the internet. It reached no LAN host,
+  Squid, DMZ host, Authentik server, SSH on the Pi, wg-easy's API, VM or other
+  peer.
+- A packet sent as another peer's address passed. Only WireGuard's allowed IPs
+  refuse it, and `wg-easy-config.sh --check` now holds them.
+- That check, on a database from 15.5.0's migrations and a stand-in `podman`, in
+  11 cases: a peer given another peer's address, an IPv6 range or a LAN range on
+  `wg0` failed it. Idle peers were named, and failed reads were noted as
+  unverified.
+- Each of five faults planted in the firewall's WireGuard drops failed
+  `validate.sh`'s walk.
+- Not run: on the Pi, with a real peer or with any IPv6, which this kernel
+  lacked.
+
+### Post-quantum WireGuard and TLS (2026-12-01)
+
+- wg-easy 15.5.0, read: each new peer's preshared key comes from `wg genpsk` and
+  is carried as `PresharedKey` on both sides, and its database column is
+  `NOT NULL`.
+- `wg-easy-config.sh --check`, on a database from 15.5.0's ten migrations, named
+  two peers sharing a key, one with none and one whose key was not a key.
+- Traefik v3.8.0 with `tls.yaml.tmpl`'s options, asked from OpenSSL 3.5.9,
+  agreed X25519MLKEM768 offered alone and preferred it to X25519 offered beside
+  it. Go 1.27.4's default leads with the hybrid, and a `curvePreferences` list
+  narrows that default, so `validate.sh` fails a list that does not lead with
+  it.
+- Not run: wg-easy's interface, for want of the WireGuard module. `make smoke`'s
+  probe on the Pi has not run either.
+
+### The heartbeat's check made from a key (2026-12-07)
+
+`tools/healthchecks.py`, which both hosts' heartbeat step runs, against
+healthchecks v5.0.3's upstream image with `PING_ENDPOINT` at
+`https://hc-ping.com/`, under Podman 4.9.3 on Ubuntu 24.04.5 and Python 3.13.
+Two projects, one with two email integrations and one with none, each held a
+read-write and a read-only key made as healthchecks makes them:
+
+- Neither value set, `HEARTBEAT_URL` set, and both set: nothing was sent and
+  `.env` was unchanged. The last named the key unused.
+- A read-only key and a key of the wrong shape were refused before anything was
+  sent. A key of the right shape that no project holds was refused with 401, and
+  `.env` stayed as it was.
+- On the project without integrations it made `gateway heartbeat` with a period
+  of 300 s, a grace of 600 s, any method, its filters off and no integration,
+  and said so. It wrote the ping URL and emptied the key in one write, keeping
+  the file's mode. On the other project it made the check with both
+  integrations, and the standby's `standby heartbeat` beside it.
+- With the check's period, grace, methods, filters, manual resume and
+  integrations changed by hand, a run with the key found it by name, set each
+  back and stored the same UUID. A POST to the instance's `/ping/` with the
+  stored UUID counted on that check.
+- At the plan's check limit healthchecks answered 403 and nothing was made. With
+  nothing listening, the step warned and the run went on.
+- From a stub server, 500, 429 and a reply broken off midway warned. 400 and a
+  redirect failed, the redirect unfollowed, so the key reached no other host. An
+  http ping URL, one ending in `/fail`, a period not kept, a reply that was not
+  JSON and a JSON list each failed with nothing stored.
+- With `.env`'s directory mounted read-only, the check was made and the run
+  failed saying so. The next run found the check and stored its URL.
+- `HEALTHCHECKS_API` over http to a host other than this one was refused before
+  anything was sent.
+- Through each `setup.sh`, `--only heartbeat` made or found the check, warned
+  and finished when healthchecks did not answer, and failed with its resume line
+  on a wrong or read-only key. `--dry-run` and the gateway's `--reload` ran it
+  as they run the other steps.
+- Each `validate.sh` failed a read-only key and one of the wrong shape, noted a
+  key beside `HEARTBEAT_URL` as unused and noted a key with `HEARTBEAT_URL`
+  empty as the step's to use.
+- Not run: against healthchecks.io itself, which needs an account's key, on the
+  Pi or the Zero, or a timer pinging the stored URL.
+
+### wg-easy's TOTP and password by command (2026-12-07)
+
+`make wg-easy-totp`'s script, against wg-easy 15.5.0 at its pin, seeded from
+the fixture's `.env` as the stacks seed it, under Podman 4.9.3 on Ubuntu
+24.04.5, with qrencode 4.1.1, the upstream release Debian 13 carries. That
+kernel has no WireGuard module, so `wg0` ran on the image's wireguard-go. A
+driver on a pseudo-terminal answered as the operator would, with codes from the
+key the script printed:
+
+- With its output not a terminal, it refused and changed nothing.
+- On a fresh install it ran `wg-easy-config.sh`, printed the key as a QR code
+  and as text, took a code, printed a password of 32 characters and turned TOTP
+  on. zbarimg read the QR code, redrawn as an image with a dark terminal round
+  it, as the `otpauth` address of the key printed as text, which was the key
+  wg-easy stored. The new password answered `TOTP_REQUIRED`, and a code from
+  that key then signed in. `WG_ADMIN_PASSWORD` was refused, and
+  `wg-easy-config.sh --check` and `--check-password` passed. A second run said
+  TOTP was on and changed nothing.
+- Five codes the key does not give were refused here, one by one, and the run
+  ended with TOTP off and the password as it was.
+- With the password changed by hand after the install's `wg-easy-config.sh`,
+  it asked for the password, refused one too short for wg-easy's schema and
+  went on with the right one. Three wrong ones ended it with nothing changed.
+  Where wg-easy also differed from `.env`, `wg-easy-config.sh`'s login was
+  refused, and the run stopped before any change with that script's repair.
+- With `gw-wg-easy` stopped, it said so and changed nothing.
+- `wg-easy-config.sh --check-password` named `make wg-easy-totp` while the
+  install's password opened the account with TOTP off, and the UI's Password
+  page once TOTP was on with that password unchanged.
+- Through a proxy that refused the first confirming code, it asked for a fresh
+  one and finished. Refused three times, it left TOTP off and the password it
+  had printed in place. A second run given that password printed a new key and
+  password and finished, and the first password was then refused.
+- The first version took wg-easy's 400 for a password under 12 characters as
+  wg-easy failing, and stopped. It now counts as a wrong password.
+- Not run: on the Pi, under the stacks' units, with a phone's authenticator app
+  or through Traefik's route.
+
+### The geoblock's list (2026-11-30)
+
+`download.db-ip.com` served `dbip-country-lite-2026-11.csv.gz`, 4,623,153 bytes,
+in 0.7 seconds with `geo-allow.sh`'s own curl flags. Its builder made
+Australia's set in 0.67 seconds: 12,277 IPv4 prefixes in 207,781 bytes. Loaded
+in a scratch namespace with `geo.nft` rendered, it refused 8.8.8.8 and admitted
+1.1.1.1 and 139.130.4.5. Not run: on the Pi.
+
+### The robot vacuum's rules (2026-11-20)
+
+AdGuard Home v1.0.0 on one bridge standing in for the IoT network, the robot and
+a phone at addresses of their own, and an upstream answering Roborock's names
+with CNAMEs for AWS load balancers.
+
+- With `IOT_VACUUM_HOST` set, `adguard-filters.sh --rules` added its block after
+  the operator's rules. The robot was refused a name outside `vacuum.txt` and
+  answered each name in it, CNAMEs included. The phone was answered every name.
+- A block edited by hand failed `--check` and was replaced. With
+  `IOT_VACUUM_HOST` emptied, the block went and the operator's rules stayed.
+- Not run: against a Roborock.
+
+### The Proxmox host's script (2026-12-07)
+
+`tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
+dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
+
+- With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
+  It had turned the enterprise repositories off, in deb822 files and a `.list`,
+  and the no-subscription one on. `apt-get update` read download.proxmox.com
+  with the archive key whose checksum Proxmox's Package_Repositories page
+  gives. OpenSSH came from the backports at 1:10.6p2-1~bpo13+1, and nothing
+  else did. unattended-upgrades allowed the backports' OpenSSH and Debian's
+  security suite, and the post-quantum host key was made.
+- With root's key it wrote the policy, which `sshd -t` took. Root logged in
+  over ML-KEM with X25519, the host signing with ML-DSA-44 and Ed25519.
+  Compression, an ECDSA host key and a password were refused.
+- A second run changed nothing. `--check` passed, then failed an enterprise
+  repository turned back on, a file read first allowing passwords and root's
+  key gone, each by name. `sshd -t` refusing a change put the earlier policy
+  back.
+- The first run set `notify: package-updates=always` in `datacenter.cfg`.
+  Set back to `never` beside `fencing=always`, `--check` failed it, and the
+  next run set `always` and kept `fencing=always` and the file's other lines.
+- An `ALERT_URL` over http was refused, with nothing changed. A good one sent
+  ahead of the script on stdin wrote the webhook to the URL's host, with its
+  path and query as a secret in `priv/notifications.cfg`, in base64, and in
+  no public file. Beside it went a matcher with no rules, naming the target.
+  An existing gotify target, its secret and `default-matcher` were kept. A
+  second run changed nothing, a run without the URL kept the target, and
+  `--check` found it. Given another URL, `--check` failed and a run replaced
+  the secret alone.
+- Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
+  ordinary directory and `pvesh` absent, so no test notification was sent.
+  The files follow Proxmox's own writer (proxmox-section-config), which
+  writes each property as a tab, its name and its value, in order of name.
+
+### The LAN VMs' script (2026-12-07)
+
+`tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
+`pvesh` and `pvesm` that booted the pinned cloud image,
+debian-13-generic-amd64-20261130-2678, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled: 100 of 100.
+
+- Refused before anything was touched: an unknown VM, root as the operator,
+  `--convert` for the media VM, an address past 255, a /31, a default route
+  outside the prefix, an RSA key of 2048 bits and root's keys only weak or the
+  host's own. Refused on the host, with no VM made and nothing left to import: a
+  VM already called apps, an address that answers ping, a ping that cannot run
+  and an image whose SHA-512 is not the pin's.
+- `--render`: cloud-init's schema took the user data and the network config. One
+  account, in sudo alone and with a password, no default user, root's hash of
+  the other password shown, passwords off for SSH, OpenSSH from trixie-backports
+  and the NIC matched by its MAC as ens18, with a fixed address and no DHCP or
+  router advertisements. The account's `authorized_keys` held root's ML-DSA-44
+  and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
+  a key of a type it does not know, ML-DSA-44's among them, without a word.
+- The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
+  every line of its config the script sets. cloud-init was then off, its drive
+  and snippets were gone and Start at boot was on. The script printed the
+  ML-DSA-44 and Ed25519 host keys.
+- The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
+  ML-DSA-44. Inside were the hostname, the fixed address, its route and
+  resolver, cloud-init off by its marker, no debian account, a UEFI boot and
+  OpenSSH 10.6 from the backports. sudo took the password shown and refused a
+  wrong one, sshd offered no password login and root's password was the other
+  one shown. A second run for apps was refused.
+- A first boot that never reached Debian's mirror: the VM powered itself off,
+  and the script exited 1, naming the log to read and how to start again. It
+  left the VM stopped with its drive and snippets, Start at boot off, and showed
+  no password.
+- Not run: on a Proxmox host (docs/gaps.md, item 56).
+
+### The Proxmox pages (2026-11-07)
+
+docs/08-proxmox.md was read against Proxmox VE 9.2, its manuals at 9.2.13 and
+qemu-server at its commit of 2026-11-05. A restore comments out a drive marked
+`backup=0`. `qmrestore` takes a storage volume ID. Every `qm`, `qmrestore` and
+`pvesm` option the pages use exists. 9.2's nftables firewall is still opt-in.
+Not run: any of it on a Proxmox host.
+
+## Authentik
+
+### From empty, and upgraded in place (2026-12-04)
+
+In a box at Authentik 2026.11.0, from an empty database, the `authentik` step
+converged in 3 minutes 52 seconds, waiting out 622 migrations and the worker's
+own first pass over 37 blueprints. That pass left the brand and nine flows as
+upstream draws them, the five alert rules telling no one and Authentik's
+bootstrap blueprint enabled. The converge named each, applied `look.yaml` and
+`alerts.yaml` again and set the settings. The check then named only
+`akadmin`'s missing second factor, as on any first install, and a second
+converge found Authentik matching.
+
+- Upgraded in place from 2026.8.7, where `pat` had joined, Authentik migrated
+  its database as it started, and the converge found it matching in 4 seconds.
+  `pat` signed in as before. Each account with a usable password held it as a
+  password device, where 2026.11.0 keeps passwords. The settings held, and the
+  check named only `akadmin`'s second factor.
+- `akadmin`'s first sign-in, as the install guide gives it, took
+  `AUTHENTIK_BOOTSTRAP_PASSWORD` and offered a passkey or an authenticator app.
+  With an app enrolled and the offer answered, it was signed in as a member of
+  `gateway-admins`, and the check named it no more.
+- The worker applies a blueprint when its file is written, and looks over them
+  all when one is made anew. At 2026.8.7, applies side by side once failed on a
+  deadlock in Postgres, and an apply of `require-mfa.yaml` or `sources.yaml`
+  that ended after `look.yaml`'s put upstream's heading back. So the converge
+  waits for each apply to end and applies `look.yaml` last. At 2026.11.0, each
+  sync of the tree put the heading back, and each converge set it again.
+- A blueprint's hash now covers the values its `!Env` tags read, so when `.env`
+  changed, the worker applied `sources.yaml` again by itself. Three times the
+  converge's own apply met it, as "a worker task held the same rows", and
+  applied at its second attempt.
+- On 2026-11-27, `make smoke`'s outpost check sent all thirty-two forward-auth
+  hosts to sign in: with no session, with the cookie's signature altered and
+  with the cookie as issued.
+- Not run: on the Pi.
+
+### The personal VM's clients, as an upgrade (2026-12-04)
+
+In a box at Authentik 2026.11.0, restored to a gateway converged before the
+seeds and openGym's client, with openGym behind a forward-auth provider named
+`openGym` and an `.env` holding eight client secrets and no seed:
+
+- The `sso` step made `MEDIA_SSO_SEED`, `PERSONAL_SSO_SEED` and
+  `OPENGYM_OIDC_CLIENT_SECRET`, kept the eight and left `.env` at mode 600 and
+  its owner's. Run again, it found every seed and secret there.
+- `make validate` passed, comparing six personal clients, openGym's among them.
+- The worker, restarted with the new secret in its environment, applied
+  `access.yaml` itself. openGym's forward auth was the hidden application `gym`
+  on a provider named `openGym forward auth`, bound to `personal` and on the
+  outpost. The client `openGym` was confidential, with the ID `opengym`,
+  `authorization_code` alone, a 64-character secret, a strict return to
+  `https://gym.<domain>/api/oidc/callback` and the scopes `email`, `opengym`,
+  `openid` and `profile`. Its application, `opengym`, was bound to `personal`.
+- The converge applied `look.yaml` alone, for the sign-in heading the worker's
+  start had put back, and found Authentik matching. A second converge found it
+  matching at once.
+- `openGym household` gave a member of `personal` `["personal"]` as
+  `opengym_groups`, and an account outside it an empty list. Both test accounts
+  were then removed.
+- With `OPENGYM_OIDC_CLIENT_SECRET` emptied, `make validate` failed `gym` in
+  `PERSONAL_PROFILES`, naming `make reload`, and the `sso` step made the same
+  value again.
+- On copies of the three examples, the seeds derived each VM's clients alike on
+  both sides: nine secrets of 64 characters, each equal to its gateway copy, and
+  openGym's to `openssl`'s HMAC-SHA256 of the label and its client ID. The VM's
+  side, with neither a seed nor a secret, wrote nothing and exited 3.
+- With personal/ beside, `../tests/validate.sh` compared openGym's client with
+  `opengym-api`, the service behind the web container its route reaches. A
+  return address named on another host failed, and one left unnamed was noted as
+  not compared.
+- The stack step restarted the worker, then stopped on what needs the network,
+  which a box lacks: CrowdSec's hub, Traefik's plugin, Unbound and wg-easy.
+- On 2026-12-02, `Personal email` and `Wallos household account`, run by
+  Authentik's own test of a mapping, answered as decided for a member, a member
+  without the attribute and an account outside `personal`.
+- Not run: a sign-in through the personal VM's clients (its docs/gaps.md, item
+  3), or on the Pi.
+
+### Passkeys (2026-12-04)
+
+At 2026.11.0, through the flow executor as a browser drives it, with a software
+authenticator:
+
+- At enrolment, Passkey and Authenticator app were offered. `kim` joined with a
+  passkey, which alone then signed in, with no password, code or offer. The
+  sign-in page asked for it with user verification required.
+- A passkey was refused without user verification, and so was a counter that did
+  not rise.
+- The same authenticator, enrolled again from the settings, was turned down, as
+  the page excludes each credential the account holds.
+- `lee` joined with an app, took the offer at a sign-in and then signed in by
+  passkey alone.
+- In Chromium's virtual authenticator, `mia` joined with an app, took the offer
+  after the code and enrolled a passkey. With the cookies cleared, the sign-in
+  page's own request for a passkey, which that authenticator answers at once,
+  signed `mia` in before a name was typed. The settings then said the key was
+  already registered.
+- The setup stages are the gateway's own, `gateway-passkey-setup` and
+  `gateway-app-setup`, since upstream's blueprints put upstream's names back at
+  a first start.
+- On 2026-12-01, at 2026.8.7, the offer after an app gave now, next time and
+  never, each answer kept. Planted, then named by `--check` and put back: user
+  verification preferred, a passwordless flow linked and passkeys taken through
+  the second-factor stage.
+- Not run: a browser's own passkey prompt, where a person picks the passkey, or
+  on the Pi.
+
+### qui's sign-in (2026-12-01)
+
+qui v1.37.0 with the stack's settings. An administrator signed in by passkey
+came back with a code and was given a session. A household member was given no
+code. On Traefik v3.8.0, `qbit.<domain>` served qui's page while qui ran, and
+qBittorrent's own 3 seconds after qui stopped. Not run: through the gateway's
+TLS and forward auth.
+
+### OpenID (2026-12-04)
+
+At Authentik 2026.11.0, through the test Traefik, the run playing each client's
+part:
+
+- For Jellyfin's client, `pat` signed in by password and code and came back to
+  its redirect with a code and the state as sent. The code, with the client's
+  secret and its `S256` PKCE verifier, gave an access token and an ID token for
+  an hour. The ID token's RS256 signature verified against the provider's keys.
+  It named the provider's own issuer, Jellyfin as its audience, the nonce as
+  sent, `sso-pat`, the address and the groups `jellyfin-users` and
+  `household-music`. Userinfo named the same subject.
+- The same code a second time was refused as `invalid_grant`.
+- At qui's client, which admits `gateway-admins` alone, `pat` was refused at the
+  provider with "Permission denied".
+- Not run: Jellyfin's or qui's own handling of the answer, or the personal VM's
+  clients (its docs/gaps.md, item 3).
+
+### Sign in with Apple, Google and GitHub (2026-12-04)
+
+In a box, with one HTTPS stand-in answering as each provider under a CA made for
+the run, GitHub at Authentik 2026.11.0:
+
+- `alex` joined by GitHub from an invitation's page, asked only for a username
+  and a name, then an authenticator app, into `jellyfin-users` and
+  `household-music`, the groups the link named. The exchange carried an `S256`
+  PKCE verifier of 128 characters. Renamed under the same number, `alex` still
+  signed in.
+- Another GitHub account holding `alex`'s old login was refused without an
+  invitation and given no session, and so was `alex`'s spent link.
+- A join by GitHub sets no password, so it went through while Have I Been
+  Pwned's range API failed.
+- The check named a GitHub source planted among an OpenID provider's federation
+  sources.
+- With both set, the sign-in page offered GitHub and Google. Switched off, each
+  source stayed with its links, its button went and GitHub's start and callback
+  answered 404. Switched on again, `alex` signed in by GitHub, then the app's
+  code.
+- On 2026-12-03, at 2026.8.7: with none set, neither page offered a button, and
+  the join page refused anyone without an invitation. Members joined by Google
+  and by Apple, each asked only for a username and a name, then an
+  authenticator app. Apple's client secret, signed by Authentik, verified as
+  ES256. An account at Google holding a member's address was refused without an
+  invitation. Authentik's Apple and Google sources did not change by 2026.11.0.
+- Found and fixed: a removed binding broke `sources.yaml`'s apply, which a
+  `!Find` now guards. An identification stage with no user fields was refused
+  whole, so the entry states upstream's two.
+- Not run: against Apple, Google or GitHub themselves, a browser's handling of
+  Apple's cross-site POST or a sign-in on the LAN through the Pi's certificate
+  (docs/gaps.md, item 50).
+
+### Groups by invitation (2026-12-04)
+
+At Authentik 2026.11.0:
+
+- `authentik-blueprints.sh --check` named the three marks the policy refuses, on
+  a group under `gateway-admins`, a superuser group and `personal`. It named the
+  first group's parent as well.
+- `make invite` refused eight lists of groups, each saying why, and made no
+  link. A link naming `jellyfin-users` and a marked group put its member in
+  both. A link naming none, or made in the admin interface, gave
+  `jellyfin-users` alone.
+- Two links forged in Authentik, naming `gateway-admins` or a group the policy
+  refuses, were refused as they were opened.
+- A group unmarked while someone was at the prompt stopped the join with nothing
+  written, and the page said why (`household-enrollment-not-joined`).
+- With a stand-in for Have I Been Pwned's range API, a breached password was
+  refused at joining and at a change, and the stand-in saw only the first five
+  hex digits of each hash. With it down, a change failed after 31 seconds,
+  naming it. Answering 503, it failed a change with Python's own words, "not
+  enough values to unpack". A join by a provider sets no password, so it went
+  through while the API failed.
+
+### Hardened by Authentik's own guide (2026-12-04)
+
+At Authentik 2026.11.0, through a Traefik of the run's own on the gateway's
+rendered configuration, CrowdSec's plugin left out:
+
+- Every page carried `authentik-csp`, `X-Frame-Options: DENY` and HSTS for a
+  year, subdomains included. An upload came back under Authentik's own
+  sandboxing policy, and without its token answered 404.
+- Writes to expression policies, property mappings, sources' mappings, prompts,
+  blueprints and CAPTCHA stages answered 418, 57 requests in every spelling
+  tried, a method in lower case among them. Reads answered 200, and a write
+  elsewhere still reached Authentik. Straight to the server, a write spelt with
+  an encoded slash made a policy, so the spellings reach Authentik's routes.
+- A failed sign-in naming another address in `X-Forwarded-For` was scored
+  against the caller's own.
+- Read back after each step, a wrong password scored -1, a wrong code -2 and a
+  name that matches no one -2. A sign-in set its name's score to 0 from below,
+  then added 1. Each score kept the time of the failure or sign-in that first
+  set it, and an expiry an hour after it.
+- When the address's scores summed to -5, it was turned away before a name was
+  asked, while `pat` signed in from elsewhere. Once its scores were deleted, it
+  was let in again.
+- Eight failed sign-ins and five errors raised by hand put thirteen notices in
+  an administrator's bell. An event for a changed model, raised the same way,
+  put none there.
+- With the settings as converged, impersonation answered 401. Changed by hand,
+  impersonation on, no reason asked and Gravatar were each named by the check,
+  and the converge set each back. The initial setup flow admitted no one.
+- An app password sent to the outpost as Basic, from Traefik's own address, came
+  back 200 as `akadmin`. Through Traefik, with no header, Basic or a bearer
+  token, it was sent to sign in, as Traefik sends the outpost no
+  `Authorization` (`intercept_header_auth` in `access.yaml`). From any other
+  address the outpost answered 404.
+- Not run: on the Pi, or through CrowdSec's plugin.
+
+### PurpleCoral's look (2026-12-04)
+
+In a box at Authentik 2026.11.0, the pages drawn in Playwright's Chromium, light
+and dark, wide and phone-sized:
+
+- The flow pages drew the logo of their theme over the page's reef, with
+  "PurpleCoral" in the tab's title, under `authentik-csp` and with no refusal
+  reported. Each flow, the library and the settings drew the reef `look.yaml`
+  gives it.
+- Signed in as a member, the library and settings drew in the brand, and drew
+  otherwise with the brand's styles cleared. The admin interface's pages drew
+  the same, pixel for pixel, with the styles and without them. The check named
+  the cleared styles, and the converge put them back.
+- A session from a recovery link drew without the brand's styles, as Authentik
+  draws such a session.
+- `/if/admin/` alone came under `authentik-csp-admin`, now without
+  `'unsafe-eval'`. Seven of its pages drew with no refusal, the Applications
+  guide, notes written in Markdown and a provider's setup panels among them.
+- Less transparency, more contrast, less motion and forced colours, each
+  emulated, drew as `look.css` intends. Under forced colours, the card and the
+  tiles stood on the system's ground within its border. As a Pixel 7, every page
+  drew, none wider than the screen. One load of the library under less motion
+  failed to fetch the applications, and three more drew.
+- Chromium's accessibility tree names the logo PurpleCoral and the signing-out
+  page's heading "Signing out". The loading card's spinner drew in the palette's
+  violet, light and dark.
+- On 2026-12-03, at 2026.8.7, the reefs held through a turn of the theme, and
+  the second factor's two forms drew no PatternFly blue in any state, hovered,
+  focused or pressed. `validate.sh`'s checks of the look refused each of the 45
+  faults planted on copies of the files in three runs, and passed the files as
+  they stand.
+- Not run: Firefox, Safari, a phone's own browser or a screen reader
+  (docs/gaps.md, item 51).
+
+### `akadmin`'s password by command (2026-12-07)
+
+`make authentik-password`'s script, against Authentik 2026.11.0's server and
+worker and their Postgres at the pins, under Podman 4.9.3 on Ubuntu 24.04.5,
+with the fixture's `.env` and Authentik's own blueprints alone:
+
+- Before it, the bootstrap password signed `akadmin` in through the default
+  authentication flow. With its output not a terminal, the script refused and
+  changed nothing.
+- On a terminal it showed a password of 32 characters, and the flow then signed
+  `akadmin` in with it alone. The bootstrap password and the value it wrote to
+  `.env` were both refused. `.env` kept mode 600 and every other line, and a
+  second run showed another password, which replaced the first.
+- With `akadmin` deactivated and its password locked, the run said both. The new
+  password was refused while the account stayed deactivated, and signed in once
+  it was activated, with no unlock by hand. Authentik recorded the unlock event
+  against `akadmin`. A lock kept, as the first version kept it, refused the new
+  password while the account was active, and 2026.11.0's admin interface had no
+  unlock to offer.
+- With no account named `akadmin`, with the worker stopped and with `.env`
+  immutable, the run failed and said why. The first two changed nothing. The
+  third showed a password that then signed in, left `.env` as it was and named
+  the error.
+- Not run: a Pi, or the estate's own blueprints, whose second factor the sign-in
+  flow then asks for.
+
+## Traefik and the routes
+
+### Traefik v3.8.1 (2026-12-07)
+
+Beside v3.8.0, on the rendered configuration with the test's own routes, it
+built the same 56 routers, 46 services and 26 middlewares, each enabled. It
+loaded the plugin from its registry and answered every ban, AppSec refusal,
+forwarded header, path and compression alike. SearXNG's router still wrote no
+access-log line. Its fix for TLS options shared across routers changes nothing
+here, where one set serves every router. Every later run here used v3.8.1.
+
+- Its one new log line warned that the failover behind AdGuard's theme held
+  each request body in memory with no limit. v3.8.0 did the same in silence.
+- With `maxRequestBodyBytes: 0`, under both, the theme answered a `GET` with
+  200, and a 10-byte `POST` and a chunked one of 1 MiB with 413. The warning
+  went.
+- `validate.sh` fails a failover that falls back on a status with no limit. The
+  template without the line failed it, and the message named the service.
+- Not run: HTTP/3, or the Pi.
+
+### The CrowdSec plugin v1.8.3 (2026-12-07)
+
+Beside v1.8.2, each fetched from Traefik's catalogue by Traefik v3.8.0 with the
+rendered `crowdsec` middleware, against stand-ins for the LAPI, AppSec and a
+backend that logged what reached them. It was taken before the three days the
+estate waits for a release.
+
+- Both refused the LAPI's ban, a decision of an unknown type and `/.env`
+  through AppSec with 403, and let a trusted address through uninspected. A
+  `DELETE` over h2 with no `Content-Length` reached AppSec with its headers
+  alone under both.
+- An `allow` decision let its address through, where v1.8.2 refused it.
+- A client's `X-Crowdsec-Appsec-Transaction-Id` no longer reached AppSec, as
+  it did under v1.8.2. A client's `X-Crowdsec-Appsec-Ip` was replaced under
+  both.
+- An h2 `POST` with no `Content-Length` passed empty and at 100 KiB, of which
+  AppSec was sent the first 65536 bytes and the backend all 102400. v1.8.2
+  refused both. A gRPC one was refused under both.
+- Not run: HTTP/3, or the Pi.
+
+### Capabilities dropped (2026-11-16)
+
+- Traefik v3.7.19 with every capability dropped but `NET_BIND_SERVICE` answered
+  its 25 probes as with Docker's default set: the plugin, routers, compression,
+  bans, AppSec, forged headers and the access log.
+- The socket proxy v0.5.0 answered alike with every capability dropped, and on a
+  read-only root once `/tmp` and `/run` were tmpfs.
+- AdGuard Home, Postgres 18, CrowdSec, Unbound and Vector passed their health
+  checks with `NET_RAW` dropped.
+- wg-easy keeps `NET_RAW`, as its image links `iptables` to `iptables-legacy`.
+- Not run: on the Pi or arm64.
+
+### The routes the apps keep to themselves (2026-12-02)
+
+Through a running Traefik v3.8.0 on the fixture's rendered routes, each refusal
+also spelt with `//`, `/./`, `/x/../`, a percent-encoded letter, capitals and a
+query:
+
+- Homarr's MCP registration, a discovery document and an `ApiKey` request to
+  `mediahub.` answered 418 from the LAN (2026-11-30).
+- `ghostfolio-refused`, as rendered beside a `ghostfolio` router on a dead
+  backend, answered 418 to eleven spellings of its four routes,
+  `GET /api/v1/auth/anonymous`, `POST /api/v1/user?x=1` and
+  `POST /api/v1/user/%61ccess-token` among them. `GET /api/v1/user`,
+  `POST /api/v1/user/c0ffee`, `POST /api/v1/user/a/b/access-token`,
+  `POST /api/v1/auth/anonymous/x`, the health route and the OpenID callback
+  reached `ghostfolio`, as 502. No `PUT` was sent (2026-12-04).
+- Inbox Zero's 28 paths for the features turned off and for its relay answered
+  418, and the rest reached the app.
+- Nametag's 21 refused spellings answered 418, and its 16 admitted paths reached
+  a stand-in.
+- Actual's and Ghostfolio's routers wrote no access-log line, a token in a
+  sign-in's URL included, while `tools.` and `chef.` were logged. `tools.`
+  answered `X-Frame-Options: SAMEORIGIN` and the rest `DENY` (2026-11-30).
+- In the sandbox, under this tree's render, `media.` answered
+  `X-Frame-Options: SAMEORIGIN` and `requests.` `DENY`, and Jellyfin's sign-in
+  passed the SSO plugin's page, where it had stopped under `DENY`
+  (media/docs/records.md). `make validate` failed Jellyfin back on
+  `chain-internal`, its chain without `compress` or with `security-headers`, and
+  Seerr on it (2026-12-05).
+- Not run: through Authentik, or `make smoke`'s probes on the Pi.
+
+### openNutrition's routes (2026-12-08)
+
+Traefik v3.8.1 on a file holding `opennutrition-integration` and
+`security-headers` as rendered, in front of openNutrition 0.3.1 under Podman
+4.9.3 in a test host, with a new `CF-Connecting-IP` on every wrong pairing code:
+
+- With the header emptied, ten answered 401 and the eleventh 429. With the line
+  taken out, all twelve answered 401, never limited. New values of
+  `X-Forwarded-For` and `X-Real-IP` were limited either way, as Traefik
+  replaces both.
+- `validate.sh` with four faults, each in a fresh copy: `opennutrition-refused`
+  removed, the integration router on `chain-personal`, its rule widened to the
+  prefix `/api/v1/integration`, and `opennutrition`'s access log on. Each
+  failed, naming the spellings or the router it let through. With the emptied
+  header taken out of both middlewares, it failed that alone, naming it.
+- Not run: the refusals and the preflight through the Pi
+  (personal/docs/gaps.md, item 50).
+
+### The outpost's `rd` in the off-box log (2026-11-30)
+
+Read at Authentik 2026.8.7: the outpost sends a visitor with no session to
+`start?rd=` with the whole URL asked for, and carries it again in the OAuth
+state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
+`state` came out `REDACTED`, while `ard=` and `q=` came out whole.
+
+## The services
+
+### AdGuard Home v1.0.2 (2026-12-07)
+
+A security release, taken the day it came out. It fixes panics in the library
+AdGuard Home builds on (GHSA-8xv2-p3c9-j63f), the statistics of parallel
+requests answered `SERVFAIL` and the TLS handshake timeout HTTPS upstreams left
+unset. Of the eight files changed since v1.0.1, none is an endpoint, a client or
+a file the scripts on either host cite, and the schema stays 35. So what v1.0.1
+showed below holds. The standby's docs/records.md holds its run at v1.0.2.
+
+At v1.0.1 (2026-12-02), read against v1.0.0 for every endpoint the scripts on
+both hosts call: the query log reads `limit` and `offset` as numbers, and naming
+either lifts its scan's limit. Answers under `/control/` carry `no-store`. A
+`clients` block needs `runtime_sources`. In a test host, the Pi's AdGuard and
+the standby's ran side by side, each set up by its own scripts.
+
+- From nothing at v1.0.0, `adguard-setup.sh` completed the wizard and set the
+  account, upstream, rate limit and rewrite. It wrote the theme as well.
+  `adguard-filters.sh` added 17 lists and the vacuum's rules.
+- The standby moved first, as docs/07-standby.md §9.4 orders, and the next push
+  failed on the versions differing, as it should. Then the Pi moved, the
+  converge wrote the theme under v1.0.1's stylesheet names, and two pushes
+  matched.
+- A standby rebuilt at v1.0.1 took a push with `FORCE=1`.
+- `make vacuum-report` over a log of 800,000 queries: naming `limit=500`, as it
+  did, read the whole log at v1.0.1, 1.07 seconds against 0.49. It names none
+  now, and took 0.53.
+- The theme drew in Chromium, light and dark, over v1.0.1's own colours, with no
+  request failed.
+- The blocklists, measured on 2026-12-01 as local files: the nine added brought
+  92,506 domains beyond the nine before, and all eighteen loaded in 380.9 MiB.
+- Not run: on the Pi or the Zero, on arm64, with the real blocklists or with
+  Unbound behind AdGuard.
+
+### adguardhome-sync v0.10.2 (2026-12-02)
+
+Between two AdGuard Home v1.0.0s, each push judged by `standby-sync.sh`'s own
+check: v0.10.1 sent the blocked services' schedule on every pass over a standby
+already matching, and v0.10.2 sent nothing. To a standby rebuilt from nothing it
+sent all five settings, then nothing again. A wrong password failed the check.
+
+### Unbound 1.26.2 (2026-12-07)
+
+The tag's rebuild beside the build it replaced, each with this Pi's file and the
+standby's. The rebuild carries OpenSSL 3.5.10 in 3.5.9's place, with the same
+Unbound and configure line. `unbound-checkconf` passed, and `alive.gw-health`
+answered from inside and from a client. Neither gave its version. Each ran as
+101:102 with no effective capability and logged no error. The health check
+failed once, on the rebuild with the standby's file, at its first lookup with no
+upstream, then passed six times in six on each build. It was taken before the
+three days the estate waits for a release.
+
+### Postgres 18's rebuild (2026-12-08)
+
+The tag `18-alpine`'s rebuild (`sha256:4239b4eefbca` in
+`sha256:0115267ab5a5`'s place) keeps 18.7 and moves to Alpine 3.25.0 and ICU
+78.3. As uid 1000 with no capability, it opened data the build before it made:
+a table of 20,000 rows, each name with a non-ASCII letter, and its index read
+back whole, the index's check with `amcheck` clean and no collation warning.
+The database's collation is the C library's, so no version was recorded either
+side and ICU's move touched nothing. Not run: Authentik over it, or the Pi.
+
+### Dozzle v11.6.1 (2026-12-06)
+
+The hub on this stack's networks with the mounted `dozzle.yml`, and the agent on
+the media VM's definition with the pair, each behind its own socket proxy,
+beside v11.6.0, under Podman 4.9.3 in a test container.
+
+- Both releases were healthy, the agent connected and each host was listed with
+  nine containers. A container writing a line a second was read through each
+  host, and each of the hub's write routes for a container (restart, prune, exec
+  and attach) answered 404.
+- The setup window stayed shut: `GET /api/setup` answered 200, and every setup
+  route refused a JSON write with 403 and a form with 415.
+- Each socket proxy served the ping, version, info, the container list and a
+  container's inspect and logs, and refused the disk usage call with 403.
+  Neither log held a warning or an error.
+- New at v11.6.1: the page's settings add `enableCleanup`, false, and
+  `shellHostAllowed`, the shell's guard against DNS rebinding where no login is
+  asked. It read true for a request by address, and the shell stays off.
+- Kept from v11.6.0's run on 2026-12-02: a removed container dropped from the
+  lists, and without the mounted `dozzle.yml` the setup window opened, so the
+  mount is what keeps it shut.
+- Dozzle kept apart, on 2026-10-17: it was reached from `gw_logs` alone, its
+  proxy served reads and refused writes, and its default route was by `gw_edge`.
+  Each of 22 crafted breakages failed `make validate`.
+- Not run: on the Pi, the agent on the VM itself, or under Podman 5.4.2.
+
+### Vector 0.63.0 (2026-12-02)
+
+On the rendered `vector.yaml` and, with a test `LOG_REMOTE_URL`, `remote.yaml`,
+`vector validate` passed. 0.62.0 and 0.63.0 took the access log's checkpoint
+over from each other four times while it grew. Of 250 lines none was missing or
+archived twice, a test key kept in each line archived here and blanked in each
+line sent off-box. A container's lines written while no Vector ran were not
+archived, the limit `docker_logs` has.
+
+- On 2026-10-22, without `container_once`, a container's last line reached the
+  archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
+  0.60.0 and 69 in the run that proved the fix. With it, once.
+
+### Squid (2026-12-07)
+
+- The tag's build of 2026-12-07 against the pin's of 2026-12-05, under Podman
+  4.9.3: Squid 7.7 in both, the chisel manifest the same byte for byte, and
+  every one of the 5,352 paths alike but `.rock/metadata.yaml`, which carries
+  the build's date. `squid-gnutls -k parse` read the rendered `gateway.conf`
+  alike in each.
+- On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
+  reached the container's log once and Pebble's restart repeated none. Squid's
+  stop lines arrived once. `cache-report.sh` read its copy.
+- On 2026-12-02, `log-prune.sh`, on a scratch archive in Sydney's zone at 14
+  days, kept today's directory and the 14 before it, and removed the day a
+  repeat had written to again, which the old `find` kept.
+- Not run: on the Pi, or the service under Podman.
+
+### Uptime Kuma 2.5.13 (2026-12-06)
+
+Built as `images/uptime-kuma` builds it, under Podman 4.9.3, the image held no
+health check: upstream's declares `extra/healthcheck`, and a Podman build
+writes OCI's format, which holds none. With the stack's own declared again and
+run as the stack runs Kuma, read-only with every capability dropped, it was
+healthy once Kuma listened, the program logging a 200 from
+`http://127.0.0.1:3001`. With nothing listening, the program exited 1. The
+rendered unit carries the check at upstream's timings.
+
+- On 2026-12-02, 2.5.12 converged from empty with the fixture's 50 monitors in
+  8 groups and the page, then 2.5.13 ran over its volume with `--check` clean.
+  A monitor renamed and another deleted through the UI were named by `--check`
+  and put back.
+- On 2026-12-02, `--push` and `heartbeat.sh` read the newest beat. The page
+  served its script and its flag font itself, without jsDelivr.
+- On 2026-12-02, Kuma waited past 24.8 days: its `setTimeout` is
+  `unlimited-timeout`'s, and a push monitor of 2,150,000 seconds logged no beat
+  in 82 seconds.
+- The status page, on 2026-11-30 at 2.5.12: `--check` named its look and the
+  converge set it. It drew in glass in Chromium, light and dark, wide and as an
+  iPhone 14, degraded and with an incident. The logo was served with the
+  declared file's hash, and a PNG saved over it through the UI was named and put
+  back.
+- Not run: on the Pi, in Safari or against real targets.
+
+### Homepage v2.9.1 (2026-12-04)
+
+Beside v2.9.0 on the rendered configuration, v2.9.1 was healthy in 2 seconds,
+with "Gateway" the title after a start, a restart and a kill. A foreign `Host`
+was refused with 400 on the page, `/api/healthcheck` and `/api/services`, and
+the CrowdSec tile was served through the service proxy under
+`Content-Security-Policy: sandbox; default-src 'none'`. The custom stylesheet
+was served whole, and Tailwind v4.3.3 still sets the cascade layers it relies
+on. The release's one change sends an icon dashboard-icons dropped to
+selfh.st's, through the same jsDelivr, and no tile here names an icon.
+
+- The liquid glass, on 2026-11-30 at v2.8.0, with stand-ins for every tile: in
+  Chromium, light and dark, wide and as an iPhone 14, every pane drew in glass
+  with rows of equal height. Less transparency, more contrast and less motion
+  each drew as the file intends.
+- Renovate's two tiles, on 2026-11-20, drew from a summary of the fixture's.
+- Not run: on the Pi, or in Safari.
+
+### CrowdSec v1.8.2 (2026-12-02)
+
+Against a stand-in Central API, with the estate's acquisition, whitelist and
+environment:
+
+- The allowlist converged exactly, and a list holding `0.0.0.0/0` or a word
+  stopped the run before any change. A LAN address could not be banned. AppSec
+  refused a DMZ host's `/.env` with 403.
+- With its credentials emptied, CrowdSec ran with the Central API off, and the
+  converge registered it.
+- `--enrol` gave the console's link with no key, and the instance was enrolled
+  within its poll.
+- `--hub` moved 43 items, 18 of them new virtual patches, with no restart, and
+  AppSec then loaded 218 rules.
+- A DMZ address asking for 14 missing paths earned a four-hour ban. The summary
+  job told `ALERT_URL` once, naming no address, and with the receiver down kept
+  the alert for the next run.
+- Not run: a real console's enrolment, or the Central API itself.
+
+### CrowdSec without the internet, and enrolment by key (2026-12-06)
+
+The image at the pin under Podman, with the estate's environment and
+acquisition, and stand-ins on loopback for the Central API and
+`version.crowdsec.net`, CrowdSec's hosts pointed at them:
+
+- Without `start.sh`, a start whose version host did not answer ended in the
+  entrypoint, at the hub branch's lookup. With the branch named, one whose saved
+  token had expired ended at the LAPI's login. Each restarted in a loop.
+- With `start.sh`, a start with both hosts refusing, and one with the Central
+  API holding its connection open, came up within 36 seconds: the LAPI
+  answered, AppSec answered a request without a key with 401, and a ban made
+  before the outage was served. The log named what failed with cscli's error,
+  "no answer within 30 seconds" for the held connection.
+- Once the hosts answered, the next try took out both parts and reloaded
+  CrowdSec, which logged in, pulled the stream and sent metrics, with no
+  restart. A start with both answering wrote nothing, and the LAPI took the
+  token the script's own try had saved, with no login of its own. A
+  `config.yaml.local` the script had not written was left as it was.
+- The first version timed its tries with BusyBox's `timeout`, and each left a
+  zombie under CrowdSec, six in fifteen minutes. The script's own timer left
+  none through rounds of failures and the recovery.
+- By key: a refused key failed the step with the console's reason. A console
+  that accepted at once was seen, and CrowdSec reloaded and started PAPI. One
+  that held the engine made the step wait a minute and say so, and `--check`
+  failed while it was held and again once accepted, until the next run reloaded
+  CrowdSec, once. A second run changed nothing. With the Central API down the
+  step went on, and with CrowdSec started without it, the step left the console
+  alone and `--enrol` refused.
+- Not run: the Central API and the console themselves, or a Pi.
+
+## Backups and checks
+
+### Alpine 3.25.0 (2026-12-04)
+
+Its BusyBox moves to 1.38.0, which changes ash's evaluation and tar's
+extraction. Each use here ran on it and on 3.24.4, on Docker 29.9.2, with its
+container's flags:
+
+- `config-render` wrote this tree byte for byte alike, modes and log included,
+  with every optional variable set and with none. A template naming a variable
+  outside `VARS` and a block left open stopped both alike, and a file with no
+  template was pruned on both.
+- A volume shaped like Postgres's data, with owners 70 and 1000, a link, a
+  hard link and dotfiles, went through `backup.sh`'s archive and
+  `restore.sh`'s emptying and extraction, the archive each release made
+  extracted by each. Every copy came back with its modes, owners, links,
+  contents and files' times. A directory that holds files takes the time of
+  the extraction, on both.
+- `restore.sh`'s copy aside, the put-back in docs/01-install.md, Backup and
+  restore, `chmod`, `test -f` on the backup's mount, the snapshot copies and
+  `cache-report.sh`'s `du` answered alike.
+
+Later that day the tag's index was pushed again with riscv64 added, and both
+pins moved to it. Its amd64 and arm64 images are unchanged.
+
+Not run: on the Pi's arm64.
+
+### The copy off the Pi, against S3 (2026-12-02)
+
+No MinIO image could be pulled, so SeaweedFS 4.56 stood in: its S3 gateway with
+versioning on, each identity holding an IAM policy as written. Each host's push
+and `tools/offbox-verify.sh` ran from the tree, with rclone 1.60.1 and age 1.1.1
+as Debian 13 ships them.
+
+- The scope the pages first gave refused every upload. rclone sends an ACL with
+  each upload, which needs `s3:PutObjectAcl`, and reads the head back by its
+  version, which needs `s3:GetObjectVersion`.
+- Under the scope the pages give now, with both and `s3:PutObjectAcl` for
+  `bucket-owner-full-control` alone, each of the four hosts pushed and said it
+  could not delete the probe it wrote. `offbox-verify.sh` read each copy back
+  whole, and each decrypted to its archive byte for byte.
+- The scoped key could not delete the newest copy, list versions, upload with
+  `public-read`, suspend versioning or delete a version. A copy the admin key
+  replaced failed `offbox-verify.sh`.
+- Under a key that could delete, `--force` pushed and then failed, naming its
+  page.
+- Not run: AWS, a bucket with ACLs disabled, B2 or the hosts themselves.
+
+### The estate audited (2026-12-06)
+
+The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
+
+- The containers, from each directory's model: 76 services, none privileged,
+  each with `no-new-privileges` and a PID limit, 73 pinned by digest or built
+  here, and three running an image their stack builds.
+- ShellCheck 0.11.0 at warning level over the 146 scripts, each from its own
+  directory as CI runs it: clean. `tools/estate.py check` passed.
+- No script hands curl an `Authorization` as an argument.
+- GitHub's rulesets on `dev` and `main`, read again, are as on 2026-12-03: each
+  refuses a deletion and a force-push, asks for a pull request and lets the
+  administrator role past (docs/gaps.md, item 52).
+- Trivy 0.76.2 over the 63 pinned references, the Pis' for arm64 and the rest
+  for amd64, each its tag's newest digest: on the Pi, 317 HIGH and 9 CRITICAL
+  findings with a fix in 12 of 17 images, none on a path from outside
+  (docs/gaps.md, item 44).
+- On 2026-12-03, `tools/estate.py workflows` refused each of 13 plants.
+- Not run: on any host.

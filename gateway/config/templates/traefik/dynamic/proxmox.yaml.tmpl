@@ -1,0 +1,36 @@
+# requires: PROXMOX_HOST
+#
+# Proxmox's own interface, rendered only while PROXMOX_HOST is set: an
+# install with no Proxmox host has no pve route (docs/08-proxmox.md §13).
+http:
+  routers:
+    pve:
+      rule: 'Host(`pve.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: pve
+      middlewares:
+        # chain-admin, not chain-internal: Authentik runs on the Pi, so a
+        # Proxmox outage never blocks logging in, which means Proxmox is not a
+        # recovery tool and does not qualify for the exemption in AGENTS.md §4.
+        # It manages the whole virtualisation estate, so it gets forward auth.
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
+  services:
+    pve:
+      loadBalancer:
+        serversTransport: insecure
+        passHostHeader: true
+        servers:
+          - url: 'https://${PROXMOX_HOST}:8006'
+        healthCheck:
+          path: /
+          interval: 30s
+          timeout: 5s
+
