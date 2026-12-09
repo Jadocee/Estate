@@ -307,10 +307,14 @@ util-linux and CA certificates had moved, and Mesa had gone from 26.0.8 to
 was kept.
 
 - From an empty `/config`, it passed the stack's check in 1 second, while
-  its own check still said degraded, and logged its start complete in 6.3,
-  its 61 migrations applied
-  and every file under `/config` `PUID`'s. It ran as `PUID`, logged nothing
-  as an error, and stopped in 3.6 s with exit 0.
+  its own check still said degraded, and logged its start complete in 6.3
+  seconds, its 61 migrations applied and every file under `/config`
+  `PUID`'s. It ran as `PUID`, logged nothing as an error, and stopped in
+  3.6 s with exit 0.
+- Over the `/config` that `ls62` had made from empty, it was healthy in
+  1.4 s and logged its start complete in 4.4 seconds, with no migration
+  left to apply. Every file stayed `PUID`'s, it logged nothing as an error,
+  and it stopped in 3.4 s with exit 0.
 - With Intro Skipper 12.0.8.0 in its plugins, on 2026-11-27, the plugin
   loaded, its `meta.json` written as Active with targetAbi 12.4.0.0.
 
