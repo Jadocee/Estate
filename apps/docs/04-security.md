@@ -139,11 +139,11 @@ LAN from the VM, then, not from a container on it:
 - **The Omada controller holds the network's keys.** Its database and its
   backups hold every SSID's passphrase and the devices' own account, so
   whoever takes it can reconfigure the access point and the switch. Its
-  interface is on `chain-admin`, behind its own sign-in, and its device
-  ports answer `OMADA_DEVICES` alone. That is an address, which any LAN
-  host could take while a device is off, so a stranger posing as a device
-  reaches those ports and nothing else: they speak TP-Link's own protocol,
-  which adopts nothing the controller was not asked to.
+  interface is on `chain-admin-sameorigin`, behind its own sign-in, and its
+  device ports answer `OMADA_DEVICES` alone. That is an address, which any
+  LAN host could take while a device is off, so a stranger posing as a
+  device reaches those ports and nothing else: they speak TP-Link's own
+  protocol, which adopts nothing the controller was not asked to.
 - **Through the Pi's 443 the VM itself is one more LAN client**, Proxmox's
   firewall or not. No container here reaches it. Traefik admits the VM to
   every route a LAN device reaches, each behind Authentik. The gateway's

@@ -263,11 +263,12 @@ The contract, all of it:
   `tools`, `chef`, `paste`, `convert` and `watch`, each bound to no group,
   so anyone who can sign in passes, with the second factor the gateway's
   Authentik requires on every login. No OpenID client returns to this VM.
-- The Omada controller's route is on `chain-admin`: headers, `admin-only`,
-  compress and Authentik forward auth. Its application, slug `omada`, is
-  bound to `gateway-admins`. Traefik reaches it over HTTPS, trusting the
-  certificate the controller makes for itself, as it reaches Proxmox's
-  interface.
+- The Omada controller's route is on `chain-admin-sameorigin`: headers with
+  `X-Frame-Options: SAMEORIGIN` for `DENY`, `admin-only`, compress and
+  Authentik forward auth, so its report export may frame a page of its own.
+  Its application, slug `omada`, is bound to `gateway-admins`. Traefik
+  reaches it over HTTPS, trusting the certificate the controller makes for
+  itself, as it reaches Proxmox's interface.
 - The `searxng` router writes no access log
   (`observability.accessLogs: false`), since every search is in its URL (the
   gateway's docs/decisions.md).

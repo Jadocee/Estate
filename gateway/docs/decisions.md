@@ -6956,9 +6956,9 @@ where its compromise reaches what the appliances already reach.
 On the LAN, the old router would hold every grant of docs/06-segments.md §1. The
 EAP723 holds no address in a client VLAN. The controller's interface, which
 holds every Wi-Fi passphrase and every switch port's VLANs, is on the gateway's
-`chain-admin`, its application bound to `gateway-admins`. The devices reach the
-controller at its own ports alone, admitted by address (the apps VM's
-`OMADA_DEVICES`).
+`chain-admin-sameorigin`, its application bound to `gateway-admins` (The Omada
+controller is framed by its own origin). The devices reach the controller at its
+own ports alone, admitted by address (the apps VM's `OMADA_DEVICES`).
 
 **What a naive change would break.** Adopting the router puts VLAN 20 on the
 main Wi-Fi router's port and the Omada switch's uplink until a switch beside the
@@ -6966,10 +6966,30 @@ router carries them (docs/05-router.md §4, step 1). A VLAN 20 network in the
 controller does the same through the switch's port profiles. A port left on the
 default profile, All, takes untagged frames into the LAN, so the IoT access
 point or a work dock on one puts its devices on the LAN. Cloud access hands
-TP-Link's cloud the house's configuration and a second way in. A route on any
-chain but `chain-admin` hands every member the passphrases and the VLANs. Giving
-the old router a household SSID, or the EAP723 an IoT one, puts the weaker
-firmware or the segment trusted least beside the household's.
+TP-Link's cloud the house's configuration and a second way in. A route on a
+chain without `admin-only` hands every member the passphrases and the VLANs.
+Giving the old router a household SSID, or the EAP723 an IoT one, puts the
+weaker firmware or the segment trusted least beside the household's.
+
+### The Omada controller is framed by its own origin (2026-12-09)
+
+Its router is on `chain-admin-sameorigin`, `chain-admin`'s middlewares with
+`security-headers-sameorigin` in place of `security-headers`, as IT-Tools' is on
+`chain-household`'s (IT-Tools is framed by its own origin).
+
+**Why.** The controller exports a report by loading its own page at
+`#/reportPdf` in a hidden frame and printing it from there (`index-C2d7CARP.js`
+at 6.3.0.112). It sends `X-Frame-Options: SAMEORIGIN` itself, with a policy of
+its own whose `frame-src` is `'self'` and which names no `frame-ancestors`
+(apps/docs/records.md). `security-headers` replaces that header with `DENY`,
+under which the browser refuses the frame. `SAMEORIGIN` lets `omada.${DOMAIN}`
+frame itself and no other origin frame it. The controller's own policy passes
+through, since `security-headers` sets none.
+
+**What a naive change would break.** Back on `chain-admin`, no report can be
+exported. `make validate` fails the controller on any chain but this one, the
+chain unless it is `chain-admin`'s with the variant in its place, and any other
+router on it.
 
 ### No guest access (2026-10-03)
 

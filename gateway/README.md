@@ -202,7 +202,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 
-4. **Eleven middleware chains, one per router, none open to the internet.**
+4. **Twelve middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
    - `chain-internal-sameorigin`: `chain-internal` with the frame Jellyfin's
      sign-in needs.
@@ -221,6 +221,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    - `chain-identity-admin`: the same, for the admin interface's page, without
      Apple's script, which only the sign-in loads.
    - `chain-admin`: a narrower admin range, with forward auth.
+   - `chain-admin-sameorigin`: `chain-admin` with the frame the Omada
+     controller's report export needs.
    - `chain-status`: the same, for Uptime Kuma, its fonts from Kuma alone.
 
    A television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle

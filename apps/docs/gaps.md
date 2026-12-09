@@ -76,3 +76,5 @@ It ran alone in a test, from empty to its wizard and through its stops
 - the input chain and Proxmox's firewall with a device behind them
 - a stop through its unit, where the kill at the grace period may leave the
   unit failed
+- a report exported in a browser through the gateway's route, whose frame of
+  the controller's own page was read from its code and not seen to draw

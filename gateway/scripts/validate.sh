@@ -6927,11 +6927,12 @@ for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", 
                         "with it: observability.accessLogs false" % (name, carried))
 
 # security-headers-sameorigin is security-headers but for X-Frame-Options,
-# SAMEORIGIN for DENY. Two routes take it, each through a chain that is its
+# SAMEORIGIN for DENY. Three routes take it, each through a chain that is its
 # base chain's composition but for it: IT-Tools', whose subnet calculator
-# frames a page of its own, and Jellyfin's, whose SSO plugin frames Jellyfin's
-# web client to finish a sign-in, and must, or every browser's sign-in stops
-# on the plugin's page.
+# frames a page of its own, Jellyfin's, whose SSO plugin frames Jellyfin's web
+# client to finish a sign-in, and must, or every browser's sign-in stops on
+# the plugin's page, and the Omada controller's, whose report export frames
+# the controller's own page, and must, or no report is exported.
 base = (middlewares.get("security-headers") or {}).get("headers") or {}
 variant = (middlewares.get("security-headers-sameorigin") or {}).get("headers") or {}
 if variant:
@@ -6957,7 +6958,8 @@ for chain in ("chain-personal", "chain-internal"):
     if held and "security-headers" not in held:
         problems.append("%s lacks security-headers, so CF-Connecting-IP reaches openNutrition as sent" % chain)
 SAMEORIGIN = (("chain-household-sameorigin", "chain-household", "it-tools", "IT-Tools"),
-              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"))
+              ("chain-internal-sameorigin", "chain-internal", "jellyfin", "Jellyfin"),
+              ("chain-admin-sameorigin", "chain-admin", "omada", "the Omada controller"))
 for framed, plain, router, app in SAMEORIGIN:
     mine = [m.split("@")[0] for m in ((middlewares.get(framed) or {}).get("chain") or {}).get("middlewares") or []]
     theirs = [m.split("@")[0] for m in ((middlewares.get(plain) or {}).get("chain") or {}).get("middlewares") or []]
@@ -6971,9 +6973,14 @@ if "jellyfin" in chain_of and chain_of["jellyfin"] != ["chain-internal-sameorigi
     problems.append("router jellyfin is on %s, not chain-internal-sameorigin alone: the SSO plugin's page frames "
                     "Jellyfin's web client to finish a sign-in, which security-headers' X-Frame-Options: DENY refuses"
                     % (", ".join(chain_of["jellyfin"]) or "no chain"))
+if "omada" in chain_of and chain_of["omada"] != ["chain-admin-sameorigin"]:
+    problems.append("router omada is on %s, not chain-admin-sameorigin alone: the controller's report export "
+                    "frames its own page, which security-headers' X-Frame-Options: DENY refuses"
+                    % (", ".join(chain_of["omada"]) or "no chain"))
 framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
+framed_list = " and ".join(filter(None, [", ".join(framed_apps[:-1]), framed_apps[-1]])) if framed_apps else ""
 framed_said = ("%s alone may be framed, and by %s own origin alone"
-               % (" and ".join(framed_apps), "its" if len(framed_apps) == 1 else "each one's")
+               % (framed_list[:1].upper() + framed_list[1:], "its" if len(framed_apps) == 1 else "each one's")
                if framed_apps else "No route may be framed")
 
 # Pages that take their scripts from cdn.jsdelivr.net, which no browser here

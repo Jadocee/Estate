@@ -366,6 +366,13 @@ set, its data and logs bound from an empty directory:
   true. Asked under a `Host` with no port, as the gateway's route asks, `/`
   and `/login` answered 200 with no redirect, and the sign-in answered with
   a `Secure` and `HttpOnly` session cookie.
+- Every answer, `/api/info` and a 404 included, carried
+  `X-Frame-Options: SAMEORIGIN`, a `Content-Security-Policy` of its own
+  with `frame-src 'self'` and no `frame-ancestors`, and
+  `Strict-Transport-Security` with `max-age=0`. Its interface,
+  `omada-web-6.3.0.112-local.jar`, exports a report by loading its own page
+  at `#/reportPdf` in a hidden frame (`index-C2d7CARP.js`), which the
+  gateway's `DENY` would refuse, so its route is framed by its own origin.
 - Idle: 1.33 to 1.41 GB and 161 to 203 PIDs, `CapEff` 0 for its first
   process, the account 1000.
 - With `SHOW_SERVER_LOGS` true, a stop ran out the whole grace period while
@@ -378,7 +385,8 @@ set, its data and logs bound from an empty directory:
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a
-firmware fetch, and the firewall's rules with a device behind them.
+firmware fetch, the firewall's rules with a device behind them, and a
+report's export in a browser through the gateway.
 
 ## Backups and checks
 

@@ -19,8 +19,9 @@
 # is what keeps them from every appliance on the LAN. Not
 # chain-authenticated, whose rate limit answers part of a single-page app's
 # first load 429. The Omada controller holds every Wi-Fi passphrase and
-# every switch port's VLAN, so its route is on chain-admin, and its
-# application is bound to the gateway's admins.
+# every switch port's VLAN, so its route is on chain-admin-sameorigin,
+# chain-admin framed by its own origin, and its application is bound to the
+# gateway's admins.
 #
 # Each health check asks what the service's own healthcheck asks, at the port
 # the VM publishes, as its Kuma monitor does: SearXNG's /healthz, which
@@ -142,14 +143,15 @@ http:
     # The controller's interface. Its own sign-in stands behind forward auth,
     # and its wizard makes that sign-in's first account, so until someone
     # finishes the wizard only an admin can reach it. It sets its own
-    # Content-Security-Policy, which security-headers leaves alone.
+    # Content-Security-Policy, which security-headers leaves alone. Its report
+    # export frames its own page, so it is framed by its own origin.
     omada:
       rule: 'Host(`omada.${DOMAIN}`)'
       entryPoints:
         - websecure
       service: omada
       middlewares:
-        - chain-admin
+        - chain-admin-sameorigin
       tls:
         certResolver: letsencrypt
         domains:

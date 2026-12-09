@@ -157,9 +157,9 @@ there. Every other tool works. It installs a service worker, so after an
 update a browser may show the old version until it reloads.
 
 **IT-Tools** is the maintained fork, sharevb's. Its visual subnet calculator
-shows a page of its own in a frame, which the gateway allows on IT-Tools'
-route alone of this VM's: `X-Frame-Options: SAMEORIGIN` there, where the
-others send `DENY`.
+shows a page of its own in a frame, which the gateway allows on two of
+this VM's routes alone, IT-Tools' and the Omada controller's. They send
+`X-Frame-Options: SAMEORIGIN`, where the others send `DENY`.
 
 **CyberChef** is GCHQ's own image, the only one it publishes.
 
@@ -222,13 +222,14 @@ seconds after the signal, and the check runs again when next due
 (docs/decisions.md).
 
 **The Omada controller** (`omada`) manages the household's Omada EAP723 and
-Omada switch from one place: their SSIDs, VLANs, port profiles and
-firmware, with their settings in its own backups. The router stays
-standalone (the gateway's docs/decisions.md, An Omada controller for the
-access point and the switch). Its interface is `omada.${DOMAIN}`, on
-`chain-admin`: the administrators alone, through the gateway's sign-in and
-then the controller's own. Its devices reach it on their own ports, from
-`OMADA_DEVICES` alone, and it reaches the web for their firmware.
+Omada switch from one place: their SSIDs, VLANs, port profiles and firmware,
+with their settings in its own backups. The router stays standalone (the
+gateway's docs/decisions.md, An Omada controller for the access point and
+the switch). Its interface is `omada.${DOMAIN}`, on
+`chain-admin-sameorigin`: the administrators alone, through the gateway's
+sign-in and then the controller's own, framed by its own origin for its
+report export. Its devices reach it on their own ports, from `OMADA_DEVICES`
+alone, and it reaches the web for their firmware.
 
 Turning it on, once, in this order:
 

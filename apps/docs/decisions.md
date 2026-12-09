@@ -1048,7 +1048,7 @@ every stop during a check wait for Podman's kill, exit 137. A longer
 for minutes. A timer of ten seconds or more is never reached before the
 kill.
 
-### The Omada controller behind a profile, on `chain-admin`, its devices admitted to its own ports (2026-12-09)
+### The Omada controller behind a profile, for administrators alone, its devices admitted to its own ports (2026-12-09)
 
 The Omada controller (`omada`) runs mbentley's image of TP-Link's
 controller, the only maintained one, rootless (`ROOTLESS`), read-only, with
@@ -1056,9 +1056,12 @@ no capability and its `/tmp` mounted `noexec`. It is on `apps_direct`, for
 its devices' firmware from TP-Link, and publishes 8043, 8044, 29810/udp and
 29811 to 29817 at the same numbers inside and out. The input chain and
 Proxmox's firewall admit `OMADA_DEVICES` to those ports alone, and the Pi to
-8043. Its route is on the gateway's `chain-admin`, its application bound to
-`gateway-admins`. `backup.sh` leaves its live MongoDB out and archives the
-controller's own backups, and refuses while there are none.
+8043. Its route is on the gateway's `chain-admin-sameorigin`, `chain-admin`
+framed by its own origin for its report export (the gateway's
+docs/decisions.md, The Omada controller is framed by its own origin), its
+application bound to `gateway-admins`. `backup.sh` leaves its live MongoDB
+out and archives the controller's own backups, and refuses while there are
+none.
 
 **Why.** The gateway decided the controller (its docs/decisions.md, An
 Omada controller for the access point and the switch). This VM holds the

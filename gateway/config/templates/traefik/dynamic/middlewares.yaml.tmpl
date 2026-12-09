@@ -30,13 +30,15 @@ http:
           Server: ""
           X-Powered-By: ""
 
-    # security-headers with X-Frame-Options: SAMEORIGIN for DENY, for IT-Tools
-    # and Jellyfin alone, each of which frames a page of its own: IT-Tools'
-    # visual subnet calculator, and the SSO plugin's page after Authentik,
-    # which frames Jellyfin's web client to finish the sign-in. Neither sends
-    # frame-ancestors, so DENY blocks both. Another origin still cannot frame
-    # them. Every other field is security-headers', which validate.sh holds
-    # (decided on 2026-11-30 and 2026-12-05).
+    # security-headers with X-Frame-Options: SAMEORIGIN for DENY, for IT-Tools,
+    # Jellyfin and the Omada controller alone, each of which frames a page of
+    # its own: IT-Tools' visual subnet calculator, the SSO plugin's page after
+    # Authentik, which frames Jellyfin's web client to finish the sign-in, and
+    # the controller's report export, which frames the controller's own page
+    # to print it (index-C2d7CARP.js at 6.3.0.112). None sends
+    # frame-ancestors, so DENY blocks all three. Another origin still cannot
+    # frame them. Every other field is security-headers', which validate.sh
+    # holds (decided on 2026-11-30, 2026-12-05 and 2026-12-09).
     security-headers-sameorigin:
       headers:
         customFrameOptionsValue: SAMEORIGIN
@@ -229,6 +231,16 @@ http:
       chain:
         middlewares:
           - security-headers
+          - admin-only
+          - compress
+          - authentik
+
+    # chain-admin with the frame its report export needs, for the Omada
+    # controller alone, which sends X-Frame-Options: SAMEORIGIN itself.
+    chain-admin-sameorigin:
+      chain:
+        middlewares:
+          - security-headers-sameorigin
           - admin-only
           - compress
           - authentik

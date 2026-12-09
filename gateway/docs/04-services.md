@@ -244,13 +244,14 @@ why. This is the gateway's half of the contract.
 
 Every route but the controller's is on `chain-household`, IT-Tools' on its
 variant that lets a page of its own frame it (AGENTS.md §4). Each of their
-applications in `access.yaml` is bound to no group. The utilities are the whole household's, so anyone who can sign in
-passes, and `make invite` names them among the routes an invitation opens. Most
-have no sign-in of their own, so forward auth is what keeps them from every
-appliance on the LAN (AGENTS.md §4). The controller holds every Wi-Fi
-passphrase and every switch port's VLANs, so its route is on `chain-admin` and
-its application is bound to `gateway-admins` (docs/decisions.md, An Omada
-controller for the access point and the switch).
+applications in `access.yaml` is bound to no group. The utilities are the whole
+household's, so anyone who can sign in passes, and `make invite` names them
+among the routes an invitation opens. Most have no sign-in of their own, so
+forward auth is what keeps them from every appliance on the LAN (AGENTS.md §4).
+The controller holds every Wi-Fi passphrase and every switch port's VLANs, so
+its route is on `chain-admin-sameorigin`, `chain-admin` framed by its own origin
+for its report export, and its application is bound to `gateway-admins`
+(docs/decisions.md, An Omada controller for the access point and the switch).
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile |
 |---|---|---|---|---|
@@ -265,7 +266,7 @@ controller for the access point and the switch).
 
 | Concern | The gateway | apps/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the eight above, on `chain-household` but for IT-Tools, on `chain-household-sameorigin`, the same chain framed by its own origin, and the controller, on `chain-admin` over HTTPS to its own certificate. Each forward-auth application's slug is the host's first label, and each is unbound but the controller's | publishes each on `${VM_APPS_HOST}` and nowhere else, in short syntax |
+| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the eight above, on `chain-household` but for IT-Tools, on `chain-household-sameorigin`, the same chain framed by its own origin, and the controller, on `chain-admin-sameorigin` over HTTPS to its own certificate. Each forward-auth application's slug is the host's first label, and each is unbound but the controller's | publishes each on `${VM_APPS_HOST}` and nowhere else, in short syntax |
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too, and `OMADA_DEVICES` to the controller's own ports |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_APPS_HOST}` included | cannot tell a peer from Traefik |
 | Sign-in | forward auth alone. No OpenID client returns to this VM | ConvertX's local account and changedetection.io's optional password, each claimed by whoever passes forward auth first, so made as each comes up |
