@@ -3761,15 +3761,23 @@ e-mail scope. It admits the household's media groups, as its own
 `OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
 read every source's key in its settings. It keys an account on the issuer and
 the subject, so a member who shares a name with its local account gets one of
-their own. `make validate` compares the client with the media VM's Aurral: the
-ID and secret, the issuer's slug, the return address, the groups it admits, its
-administrators and its default role.
+their own. Signing out of Aurral ends its own session, then opens the client's
+end-session page, `/application/o/aurral/end-session/`. Authentik answers with
+`default-provider-invalidation-flow`, which says the member has left Aurral and
+offers to end the PurpleCoral session as well. `make validate` compares the
+client with the media VM's Aurral: the ID and secret, the issuer's slug, the
+return address, the sign-out page, the groups it admits, its administrators and
+its default role. A member in each group, and one in none, signed in through
+the gateway's routes on Authentik's pin (media/docs/records.md, Aurral's
+sign-in through Authentik).
 
 **What a naive change would break.** The application bound to fewer groups than
 Aurral admits: Authentik turns those members away. Bound to more: Aurral turns
 them away after Authentik's sign-in. A second redirect URI: a code could be
 returned elsewhere. An administrator group beyond `gateway-admins`: its members
-read every key Aurral holds.
+read every key Aurral holds. No sign-out page, or another client's: signing out
+of Aurral leaves Authentik's session unmentioned, and the next sign-in passes
+through it unasked.
 
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 

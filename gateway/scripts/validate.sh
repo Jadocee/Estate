@@ -10529,7 +10529,9 @@ if homarr:
 # Aurral turns away whoever its OIDC_ALLOWED_GROUPS leaves out, after
 # Authentik has let them through, and makes administrators of
 # OIDC_ADMIN_GROUPS: the groups its client admits, its administrators among
-# them, and the issuer and return address it is given, all files there.
+# them, and the issuer, return address and sign-out page it is given, all
+# files there. Without its client's sign-out page, Aurral leaves Authentik's
+# session as it was, and nobody is offered the end of it.
 aurral = clients.get("Aurral")
 if aurral:
     try:
@@ -10569,11 +10571,17 @@ if aurral:
                                         % (host.group(1), re.escape(host.group(2))), back):
             wrong.append("Aurral returns to %r, not the one address its client allows, %s"
                          % (back, ", ".join(returns) or "none"))
+        leave = str(environment.get("OIDC_LOGOUT_URL") or "")
+        end = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/end-session/", leave)
+        if not end or end.group(1) != aurral["app"]:
+            wrong.append("Aurral signs out to %r, not https://auth.${DOMAIN}/application/o/%s/end-session/, the "
+                         "page that ends its client's session in Authentik" % (leave, aurral["app"]))
         if wrong:
             print("FAIL the media VM's " + "; ".join(wrong))
         else:
             print("OK   the media VM's Aurral admits exactly the groups its client does (%s), makes gateway-admins"
-                  " its administrators, asks its issuer and returns where its client allows" % ", ".join(admitted))
+                  " its administrators, asks its issuer, returns where its client allows and signs out through"
+                  " its client's end-session page" % ", ".join(admitted))
 
 env = repo / ".env"
 if env.is_file():

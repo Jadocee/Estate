@@ -1138,9 +1138,12 @@ requests at `music.${DOMAIN}`.
   `/rest` reaching `aurral`, and `(?i)^/rest` without `(/|$)` failed
   `/restore` reaching `aurral-subsonic`.
 
-Not run: the blueprint's client applied to an Authentik, a sign-in through it
-and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
-Aurral itself ran on its pin (the media VM's docs/records.md).
+On 2026-12-09, the blueprint's client was applied to Authentik 2026.11.0 and
+the routes ran on Traefik, with Aurral beside them on its pin. A member of each
+group and one of none signed in, and signing out opened the client's
+end-session page. `make validate` failed Aurral's sign-out page emptied and
+pointed at another client's (the media VM's docs/records.md, Aurral's sign-in
+through Authentik).
 
 ### What the off-box log blanks (2026-12-08)
 

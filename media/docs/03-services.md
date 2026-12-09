@@ -359,8 +359,11 @@ Lidarr's, so Jellyfin plays both.
   `AURRAL_OIDC_CLIENT_SECRET`, which the `env` step derives from `SSO_SEED`.
   The client admits `jellyfin-users`, `jellyfin-admins` and
   `gateway-admins`, and Aurral makes `gateway-admins` its administrators,
-  reading the groups again at each sign-in. Its password form stays, for
-  `AURRAL_ADMIN_USER`, who can still sign in while Authentik is down. The
+  reading the groups again at each sign-in. Signing out opens Authentik's
+  page for the client, which offers to end the PurpleCoral session as well
+  (docs/records.md, Aurral's sign-in through Authentik). Its password form
+  stays, for `AURRAL_ADMIN_USER`, who can still sign in while Authentik is
+  down. The
   route has no forward auth, as Jellyfin's has none, so Aurral's own apps
   and Subsonic players reach it with Aurral's credentials.
 - **What it reaches.** The internet, from `media_direct`, for the artist and

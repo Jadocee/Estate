@@ -949,11 +949,59 @@ names.
   from the neighbour's, and trusted only the Pi's `X-Forwarded-Proto`. `make
   validate` failed `TRUST_PROXY` dropped and `AUTH_PROXY_HEADER` added.
 
-Not run: a sign-in through Authentik's client `aurral`, an album fetched
-through any client into Aurral's library, a Soulseek login and Aurral's
-discovery against the internet's music data (docs/gaps.md, item 56).
-Aurral's import of Jellyfin's play history needs Jellyfin's Playback
+Not run: an album fetched through any client into Aurral's library, a
+Soulseek login and Aurral's discovery against the internet's music data
+(docs/gaps.md, item 56). The sign-in through Authentik has its own entry
+below. Aurral's import of Jellyfin's play history needs Jellyfin's Playback
 Reporting plugin, which this VM does not install (docs/decisions.md).
+
+### Aurral's sign-in through Authentik (2026-12-09)
+
+Under Podman on the test host, not in a box: Authentik 2026.11.0 with the
+gateway's blueprints, its Postgres, and the gateway's rendered routes on
+Traefik 3.8.1 over TLS under the run's CA. Aurral 3.3.0, built from
+images/aurral, ran under its stack's flags, as `PUID` on a read-only root
+with every capability dropped, and trusted the run's CA through
+`NODE_EXTRA_CA_CERTS`. Departures from a host:
+
+- CrowdSec's plugin was left out, its middleware a pass-through.
+- Authentik's router, which its labels give, was written as a file.
+- Aurral sat on the gateway's edge network in place of the VM's networks.
+- The pids limit was dropped, and so was `nocopy`, which the test host's
+  runc refuses.
+- The blueprints were applied by Authentik's worker alone, without
+  `authentik-blueprints.sh`. The sign-in page's heading read upstream's, as
+  the gateway's failure modes describe until `make reload`.
+
+What it showed:
+
+- `tools/sso-secret.py vm` derived Aurral's secret from the copied seed
+  alone, equal to the gateway's `AURRAL_OIDC_CLIENT_SECRET`.
+- Through the gateway, Authentik's discovery document named the client's
+  application as the issuer and `OIDC_LOGOUT_URL` as its end-session
+  endpoint.
+- In Chromium, quinn, a member of `jellyfin-users`, pressed "Sign in with
+  SSO". Authentik asked for a password and TOTP code, then offered a
+  passkey, which was put off. Aurral opened at Discover. Its database held
+  quinn as a user whose role came from OpenID, linked to the issuer by
+  subject.
+- sam, a member of `gateway-admins`, came back an administrator, the role
+  from OpenID. olly, in no group, met Authentik's "Permission denied", and
+  Aurral made no account.
+- Signing out ended Aurral's session and opened Authentik's page, "You've
+  logged out of Aurral.", offering to log out of PurpleCoral. Left there,
+  the next "Sign in with SSO" passed Authentik unasked. After "Log out of
+  PurpleCoral", it asked for the username again.
+- Given a secret other than the gateway's, as a VM with another seed would
+  hold, Aurral's code exchange met `invalid_client`. Aurral said sign-in had
+  failed and made no session. With the secret restored, quinn signed in.
+- With OpenID on, the local administrator signed in by password through the
+  gateway.
+- The gateway's `make validate` failed Aurral's sign-out page emptied, and
+  pointed at Homarr's client.
+
+Not run: any of it on the VM, through CrowdSec's plugin or the VM's
+firewall, and a sign-in by passkey.
 
 ### Aurral's limit on Subsonic guesses (2026-12-09)
 

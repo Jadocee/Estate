@@ -3980,9 +3980,11 @@ derives from `SSO_SEED` as the gateway's `AURRAL_OIDC_CLIENT_SECRET`. The
 issuer is `https://auth.${DOMAIN}/application/o/aurral/` and the return
 `https://music.${DOMAIN}/sso/callback`, with the scopes `openid profile`.
 The groups `jellyfin-users`, `jellyfin-admins` and `gateway-admins` may sign
-in, `gateway-admins` administer, and the rest are users. The password form
-stays. The firewall lets Aurral's fixed `172.30.1.97` on `media_direct`
-reach the Pi's 443, as Jellyfin's `172.30.1.96`.
+in, `gateway-admins` administer, and the rest are users. `OIDC_LOGOUT_URL`
+is the client's end-session page,
+`https://auth.${DOMAIN}/application/o/aurral/end-session/`. The password
+form stays. The firewall lets Aurral's fixed `172.30.1.97` on
+`media_direct` reach the Pi's 443, as Jellyfin's `172.30.1.96`.
 
 **Why.** One Authentik session, second factor and all, opens Aurral, and the
 groups, read again at each sign-in, decide who listens and who administers
@@ -3990,12 +3992,18 @@ groups, read again at each sign-in, decide who listens and who administers
 `preferred_username` and needs no address, so no e-mail scope. The password
 form keeps `AURRAL_ADMIN_USER` able to sign in while Authentik is down.
 Without the secret Aurral keeps that account alone, so the VM needs nothing
-from the gateway to start.
+from the gateway to start. Aurral hands its front end `OIDC_LOGOUT_URL`
+while OpenID is on (`backend/services/oidcAuth.ts` at v3.3.0), and signing
+out ends Aurral's session, then opens that page. Authentik says the member
+has left Aurral and offers to end the PurpleCoral session as well, so a
+shared device need not stay signed in to everything (section 8).
 
 **What a naive change would break.** `OIDC_ADMIN_GROUPS` widened: whoever
 joins those groups reads every source's key in Aurral's settings. A dynamic
 address on `media_direct`: the firewall's exception falls to whichever
-container takes it.
+container takes it. `OIDC_LOGOUT_URL` dropped or another client's: signing
+out of Aurral leaves Authentik's session unmentioned, and the next sign-in
+passes through it unasked. The gateway's `make validate` fails both.
 
 ### Aurral's library joins Jellyfin's Music library (2026-12-08)
 

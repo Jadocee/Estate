@@ -191,12 +191,11 @@ estate's docs/estate-audit-2026-12-06.md, finding 6). Bookshelf sits behind
 containers on its networks reach it. Each closes with a release on current
 packages, which Renovate moves in.
 
-### 56. Aurral has met no real sign-in or download
+### 56. Aurral has met no real download
 
 Aurral ran on its pin against each client on its pin, and each test passed
-through Aurral (docs/records.md). No one has signed in to it through
-Authentik's client `aurral`, which the gateway's `make validate` compares
-with this directory but no Authentik has applied with Aurral beside it. No
-album has reached its library through a client, and no Soulseek login has
-been made (item 50). Its discovery has not read the internet's music data.
-Each is first seen on the VM, where `make smoke` runs Aurral's tests daily.
+through Aurral (docs/records.md). Its sign-in through Authentik's client
+`aurral` ran on the test host. No album has reached its library through a
+client, and no Soulseek login has been made (item 50). Its discovery has
+not read the internet's music data. Each is first seen on the VM, where
+`make smoke` runs Aurral's tests daily.

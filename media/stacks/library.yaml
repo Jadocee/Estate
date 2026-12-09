@@ -125,7 +125,10 @@ services:
       # claim, read again at each sign-in. No e-mail scope: Aurral names an
       # account by preferred_username and needs no address. The password form
       # stays, for the account scripts/aurral.sh makes, which can still sign
-      # in while Authentik is down.
+      # in while Authentik is down. Signing out ends Aurral's session, then
+      # opens Authentik's page for this client, which offers to end the
+      # PurpleCoral session as well. Without it, the next sign-in passes
+      # Authentik unasked.
       OIDC_ENABLED: ${AURRAL_SSO_CLIENT_SECRET:+true}
       OIDC_ISSUER: https://auth.${DOMAIN}/application/o/aurral/
       OIDC_CLIENT_ID: ${AURRAL_SSO_CLIENT_ID:-}
@@ -136,6 +139,7 @@ services:
       OIDC_ALLOWED_GROUPS: jellyfin-users,jellyfin-admins,gateway-admins
       OIDC_ADMIN_GROUPS: gateway-admins
       OIDC_DEFAULT_ROLE: user
+      OIDC_LOGOUT_URL: https://auth.${DOMAIN}/application/o/aurral/end-session/
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/aurral:/config
       # Aurral's Lidarr plugin, version 0.3.0, copied unchanged from
