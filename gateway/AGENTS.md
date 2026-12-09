@@ -24,7 +24,8 @@ change that widens exposure *silently* is not.
 ### What it provides
 
 - Traefik ingress with wildcard TLS via DNS-01.
-- AdGuard + Unbound recursive DNS with split horizon.
+- AdGuard + Unbound recursive DNS with split horizon, blocking the topics
+  `.env` names for the whole household: TikTok, dating and gambling by default.
 - Authentik SSO with forward auth across hosts, and a second factor on every
   login.
 - Authentik declared, not clicked: every route's provider, the administrators'

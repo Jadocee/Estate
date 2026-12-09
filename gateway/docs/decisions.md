@@ -1313,6 +1313,9 @@ the port Traefik routes to. A wizard already finished on 80 is repaired in
 network rules and ignores the cosmetic ones, so they cost memory and download
 time at every refresh for little the DNS lists do not already block.
 `client-check.sh`'s probe names rely on HaGeZi Multi and the AdGuard DNS filter.
+uBlock Origin's Badware risks is in the set as AdGuard's registry builds it,
+`filter_50`, which holds the rules AdGuard applies and no other (One more
+blocklist, of eleven measured).
 
 **What a naive change would break.** Adding them for "more blocking" buys mostly
 rules AdGuard skips. An AdGuard that took them keeps them until they are deleted
@@ -1331,7 +1334,9 @@ DNS filter counts as present at either of its addresses, AdGuard's own
 `filter_1` and the list's source address, so a `filter_1` deleted beside a copy
 held at the source address is not added back. That copy is the one list the
 script disables, and only while `filter_1` is enabled too. An enforcing sync
-would silently undo a deliberate change on the next run.
+would silently undo a deliberate change on the next run. The topics' lists in
+`topics.tsv` are the exception, and follow `ADGUARD_BLOCK` (The household's
+blocked topics follow `.env`).
 
 The standby sync is an enforcing sync, deliberately and in one direction. For
 the settings docs/07-standby.md §5 lists, the Pi's rewrites, rules, allowlists,
@@ -1380,6 +1385,90 @@ adds 34,094 domains, a stricter tier that breaks more sites. Lists that block
 whole services, dynamic DNS, URL shorteners or abused top-level domains block
 what a household may use. DNS rebinding protection can catch the household's own
 names, as HaGeZi warns.
+
+### One more blocklist, of eleven measured (2026-12-09)
+
+uBlock Origin's Badware risks, in the DNS form AdGuard's registry builds of it,
+`filter_50`.
+
+**Why.** Eleven candidates were measured on 2026-12-09 against the union of the
+eighteen lists then in `filters.tsv`, 1,413,463 names. Badware risks blocks 461
+names that union lets through, of sites that push harmful downloads or scams, in
+3,571 rules. It is uBlock Origin's own list, kept in AdGuard's registry as the
+rules AdGuard Home applies, so it is no browser list.
+
+**What a naive change would break.** Each of the other ten costs more than it
+gives.
+
+- The Big List of Hacked Malware Web Sites, `filter_9`, 12,572 new names, has
+  not changed since 2021, so it refuses sites long since cleaned.
+- The Curben phishing list, `filter_30`, adds no name.
+- ShadowWhisperer's Tracking adds 57,463 names and is strict enough to break
+  sites.
+- The Smart-TV blocklist, `filter_7`, refuses Samsung's sign-in and update
+  hosts, `www.samsungotn.net` among them, to every device. The television's
+  own rules refuse what it sends instead (The television's refusals are its
+  own).
+- The native tracker lists of Apple, Microsoft, Xiaomi and Amazon, 68, 316, 219
+  and 105 new names, can each break its maker's services on the household's
+  devices.
+- Dandelion Sprout's push notification list, `filter_39`, 240 new names, and
+  AdGuard's pop-up hosts list, `filter_59`, 34, block annoyances, not harm.
+
+### The household's blocked topics follow `.env` (2026-12-09)
+
+`ADGUARD_BLOCK` names what AdGuard blocks for the whole household beyond its
+blocklists, comma-separated, and `.env.example` ships `tiktok,dating,gambling`.
+A word that is a topic of `config/static/adguard/topics.tsv`, `tiktok`,
+`dating`, `gambling` or `adult`, blocks that topic's services in AdGuard's own
+catalogue and adds the topic's list for the names the catalogue misses. Any
+other word is a service or a group of that catalogue, as its Blocked services
+page lists them, such as `roblox` or `ai`.
+
+`adguard-filters.sh` applies it at the filters step of setup and of every
+reload. The household's blocked services become exactly what it gives, and the
+page's schedule is kept. A topic's list is added and enabled while the topic is
+named, and disabled, never deleted, once it is not. The script proves the result
+with `check_host`: each blocked service's own address refused, and Facebook's,
+Reddit's and X's resolving unless the value names them. `make smoke` holds
+AdGuard to it daily. The latest run is in docs/records.md, under The household's
+blocked topics.
+
+**Why.** The catalogue is AdGuard's own maintained record of each service's
+addresses, and what it blocks shows on the page the operator looks at. It is
+narrow, though: four dating apps and five gambling operators. Each topic's list
+covers the rest, measured on 2026-12-09 against the default set:
+ShadowWhisperer's Dating List 1,425 names that set lets through, HaGeZi's
+Gambling medium 110,443 and its NSFW 102,577, and HaGeZi's TikTok Extended
+Tracker 372 that the catalogue's TikTok rules miss, TikTok's US and EU hosts
+among them. None of the four blocks a name of Facebook, Instagram, Reddit, X or
+YouTube, but one typo of Facebook's address in the NSFW list. The default's
+three lists add about 118,000 rules, some 24 MiB of AdGuard's memory. Gambling's
+full tier would add 699,519, about 140 MiB.
+
+AdGuard asks its lists before its blocked services and stops at the first that
+decides (`internal/filtering/filtering.go`), so a name both hold is the list's,
+and an exception rule stops a service too. The page's schedule pauses the
+services alone: `tiktok.com` resolves while it does, and the lists' names stay
+refused. The check notes a name the schedule lets through, judged as AdGuard
+judges the schedule, and fails one an exception lets through at any time.
+AdGuard refuses a request that names one unknown service whole, with 422
+(`internal/filtering/blocked.go`), so every word is resolved against the
+catalogue before anything changes, and a mistyped word changes nothing.
+
+The services follow `.env` exactly, unlike `filters.tsv`, because one line is
+the household's whole choice, and a choice kept on the page alone is lost at a
+rebuild. The standby sync carries the services, which its guard compares, and
+not the lists, so the standby blocks the topics by their services alone while it
+holds `${DNS_VIP}`. The work network's client has blocked services off, and its
+exception lifts the lists, so no topic reaches a work device.
+
+**What a naive change would break.** A service ticked on the page is unticked at
+the next reload, so a lasting change goes in `ADGUARD_BLOCK`. A topic's list
+named in `filters.tsv` too would follow no `.env` value, and the script refuses
+it. Gambling's full tier in the medium's place costs the Pi 140 MiB. Applying
+the words before resolving them would turn one typo into a refusal of the whole
+request, after the lists had already moved.
 
 ### AdGuard wears the household's liquid glass (2026-12-01)
 
@@ -7271,6 +7360,37 @@ the robot whatever AdGuard holds.
 The CNAMEs need no entry of their own. Adding `amazonaws.com` to the list for
 them would let the robot resolve every name on AWS.
 
+### The television's refusals are its own (2026-12-09)
+
+While `TV_HOST` names the television's reserved address, a block of Custom
+filtering rules, between `! BEGIN selfhost-gateway tv` and
+`! END selfhost-gateway tv`, refuses that address each name of
+`config/static/adguard/tv.txt` and those under it, with
+`||<name>^$client=<address>,important`. They are Samsung's automatic content
+recognition, which reports what the screen shows, its advertising and its device
+logs. `adguard-filters.sh` writes the block at the filters step of setup and of
+every reload and proves each name with `check_host`. `make smoke` holds AdGuard
+to it daily.
+
+**Why.** HaGeZi's Samsung Tracker in the default set already refuses most of
+these names to everyone. The block holds them to the television whatever the
+lists or the household's exceptions come to say: `important` ranks over an
+exception without it (`rules/network.go`), so an exception added for a phone,
+such as `@@||samsungads.com^`, never reaches the television. The Smart-TV
+blocklist was the other way, and refuses Samsung's sign-in and update hosts to
+every device. `tv.txt` names only what the television sends about its viewer,
+never its sign-in, app store, firmware or streaming, so its apps and updates
+keep working. Per address, as the vacuum's and the work network's are, the rules
+touch no other device, and the sync carries them to the standby. Empty, as
+`.env.example` ships it, `TV_HOST` writes nothing, and emptying it removes the
+block. The latest run is in docs/records.md, under The household's blocked
+topics.
+
+**What a naive change would break.** A firmware or account host in `tv.txt`
+stops the updates that carry the television's security fixes. Dropping
+`important` lets a household exception through to it. Naming it by a persistent
+client's name rather than its address leaves the rules matching nothing after a
+rename in AdGuard's UI.
 
 ### The work network resolves through AdGuard, unlogged, and may not reach SVLive (2026-12-09)
 

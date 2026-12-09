@@ -745,11 +745,15 @@ AGHPY
           esac
         done <<<"${verdict}"
       fi
-      # The robot vacuum's rules and the work network's rules and client, which
-      # make reload writes from IOT_VACUUM_HOST, WORK_SUBNET, vacuum.txt and
-      # work.txt: held as those give them, and applied (docs/09-iot.md §8.3,
-      # docs/10-work-devices.md §7). A check that says nothing while either is
-      # named failed.
+      # What make reload applies from .env: the topics ADGUARD_BLOCK names,
+      # their lists and the blocked services, with Facebook, Reddit and X
+      # resolving unless it names them (docs/decisions.md, The household's
+      # blocked topics follow .env), and the rules for the robot vacuum, the
+      # television and the work network, with the work network's client, from
+      # IOT_VACUUM_HOST, TV_HOST, WORK_SUBNET and their names files: held as
+      # those give them, and applied (docs/09-iot.md §6 and §8.3,
+      # docs/10-work-devices.md §7). The topics are always checked, so a check
+      # that says nothing failed.
       said=0
       while IFS= read -r line; do
         case "${line}" in
@@ -758,8 +762,8 @@ AGHPY
           note*) note "AdGuard: ${line#note  }"; said=1 ;;
         esac
       done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
-      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}${WORK_SUBNET:-}" ]]; then
-        bad "AdGuard: the rules for the vacuum and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
+      if [[ ${said} -eq 0 ]]; then
+        bad "AdGuard: the topics, the blocked services and the rules for the appliances and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
       fi
       # Its look, under the names of the release it runs, which make adguard
       # writes again after an update (scripts/adguard-setup.sh). The settings

@@ -9416,27 +9416,27 @@ if [[ -f "${FILTERS}" ]]; then
   fi
 fi
 
-# The robot vacuum's rules (docs/09-iot.md §8.3), asked of adguard-filters.sh
-# as make reload asks it, which refuses a vacuum.txt it cannot write rules
-# from and an address that is not four plain numbers. Where the address may
-# be is judged here: on LAN_SUBNET or IOT_SUBNET, where AdGuard meets the
-# robot by its own address, and at none of the estate's own, whose lookups
-# the rules would cut to Roborock's and the time servers'. Inside
-# ADMIN_SUBNET the robot would pass admin-only too.
+# The appliances' rules, the robot vacuum's (docs/09-iot.md §8.3) and the
+# television's (§6), asked of adguard-filters.sh as make reload asks it, which
+# refuses a vacuum.txt or tv.txt it cannot write rules from and an address
+# that is not four plain numbers. Where each address may be is judged here: on
+# LAN_SUBNET or IOT_SUBNET, where AdGuard meets the device by its own address,
+# and at none of the estate's own, whose lookups the rules would cut. Inside
+# ADMIN_SUBNET the device would pass admin-only too. The two may not share an
+# address, as one device cannot be both.
 rules_written=1
 vacuum_rules="$(./scripts/adguard-filters.sh --print-rules 2>&1)" || rules_written=0
-if (( rules_written == 0 )); then
-  bad "AdGuard's rules cannot be written: ${vacuum_rules}"
-elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
-  pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
-elif ! placed="$(IOT_VACUUM_HOST="${IOT_VACUUM_HOST}" LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
-                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" \
-                 DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
-                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'VACPY'
+placement() {  # placement VAR WHAT CUT
+  PLACED_VAR="$1" PLACED_WHAT="$2" PLACED_CUT="$3" PLACED_HOST="${!1}" \
+    LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+    PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" DNS_VIP="${DNS_VIP:-}" \
+    STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+    IOT_VACUUM_HOST="${IOT_VACUUM_HOST:-}" env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'PLACEPY'
 import ipaddress, os
 
 env = os.environ
-host = ipaddress.ip_address(env["IOT_VACUUM_HOST"])
+var, what, cut = env["PLACED_VAR"], env["PLACED_WHAT"], env["PLACED_CUT"]
+host = ipaddress.ip_address(env["PLACED_HOST"])
 out = []
 nets = {}
 for name in ("LAN_SUBNET", "IOT_SUBNET", "ADMIN_SUBNET"):
@@ -9446,25 +9446,32 @@ for name in ("LAN_SUBNET", "IOT_SUBNET", "ADMIN_SUBNET"):
         nets[name] = None
 home = [n for n in ("IOT_SUBNET", "LAN_SUBNET") if nets[n] is not None and host in nets[n]]
 if not home:
-    out.append("FAIL IOT_VACUUM_HOST %s is a host of neither LAN_SUBNET nor IOT_SUBNET: AdGuard meets the "
-               "robot by its own address, on one of the two, and the rules would name no device" % host)
+    out.append("FAIL %s %s is a host of neither LAN_SUBNET nor IOT_SUBNET: AdGuard meets the "
+               "%s by its own address, on one of the two, and the rules would name no device" % (var, host, what))
 elif host in (nets[home[0]].network_address, nets[home[0]].broadcast_address):
-    out.append("FAIL IOT_VACUUM_HOST %s is the network or broadcast address of %s" % (host, home[0]))
+    out.append("FAIL %s %s is the network or broadcast address of %s" % (var, host, home[0]))
 if nets["ADMIN_SUBNET"] is not None and host in nets["ADMIN_SUBNET"]:
-    out.append("FAIL IOT_VACUUM_HOST %s is inside ADMIN_SUBNET %s: membership of that range is the "
-               "credential chain-admin accepts, and an appliance is no administrator" % (host, nets["ADMIN_SUBNET"]))
-for name in ("PI_LAN_IP", "ROUTER_IP", "DNS_VIP", "STANDBY_LAN_IP", "PROXMOX_HOST") + tuple(env["VMS"].split()):
+    out.append("FAIL %s %s is inside ADMIN_SUBNET %s: membership of that range is the "
+               "credential chain-admin accepts, and an appliance is no administrator" % (var, host, nets["ADMIN_SUBNET"]))
+others = ("PI_LAN_IP", "ROUTER_IP", "DNS_VIP", "STANDBY_LAN_IP", "PROXMOX_HOST") + tuple(env["VMS"].split())
+if var != "IOT_VACUUM_HOST":
+    others += ("IOT_VACUUM_HOST",)
+for name in others:
     try:
         if env.get(name) and ipaddress.ip_address(env[name]) == host:
-            out.append("FAIL IOT_VACUUM_HOST is %s's address, %s: the rules would refuse that host every name "
-                       "but Roborock's and the time servers'" % (name, host))
+            out.append("FAIL %s is %s's address, %s: the rules would %s" % (var, name, host, cut))
     except ValueError:
         pass
 if not out:
     out.append("OK %s" % (home[0] if home else ""))
 print("\n".join(out))
-VACPY
-)"; then
+PLACEPY
+}
+if (( rules_written == 0 )); then
+  bad "AdGuard's rules cannot be written: ${vacuum_rules}"
+elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
+  pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
+elif ! placed="$(placement IOT_VACUUM_HOST robot "refuse that host every name but Roborock's and the time servers'")"; then
   bad "the vacuum's address could not be judged: unverified, not passed"
 elif [[ "${placed}" == OK* ]]; then
   pass "the vacuum's rules are written for IOT_VACUUM_HOST ${IOT_VACUUM_HOST}, a host of ${placed#OK } and none of the estate's own, which may resolve $(grep -c '^@@||' <<<"${vacuum_rules}") names of vacuum.txt and those under them"
@@ -9476,6 +9483,23 @@ else
     [[ -n "${line}" ]] && bad "${line#FAIL }"
   done <<<"${placed}"
 fi
+if (( rules_written == 1 )); then
+  if [[ -z "${TV_HOST:-}" ]]; then
+    pass "the television's names in config/static/adguard/tv.txt are well formed, and no rules are written while TV_HOST is empty"
+  elif ! placed="$(placement TV_HOST television "refuse that host the television's names, Samsung's viewing data, advertising and log hosts")"; then
+    bad "the television's address could not be judged: unverified, not passed"
+  elif [[ "${placed}" == OK* ]]; then
+    refused="$(awk -v s="\$client=${TV_HOST},important" 'substr($0, 1, 2) == "||" && substr($0, length($0) - length(s) + 1) == s' <<<"${vacuum_rules}" | grep -c .)"
+    pass "the television's rules are written for TV_HOST ${TV_HOST}, a host of ${placed#OK } and none of the estate's own, which refuse it the ${refused} names of tv.txt and those under them, whatever the household's lists say"
+    if [[ "${placed#OK }" == IOT_SUBNET ]]; then
+      note "the television is on the IoT network, where lan-only answers it 403 for media.${DOMAIN:-DOMAIN}: docs/decisions.md, The wired TV stays on the LAN, unsegmented"
+    fi
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line#FAIL }"
+    done <<<"${placed}"
+  fi
+fi
 
 # The work network's rules (docs/10-work-devices.md §7), from the same
 # --print-rules, which refuses a work.txt it cannot write rules from and a
@@ -9485,10 +9509,41 @@ if (( rules_written == 1 )); then
   if [[ -z "${WORK_SUBNET:-}" ]]; then
     pass "the work network's names in config/static/adguard/work.txt are well formed, and no rules are written while WORK_SUBNET is empty"
   elif grep -qxF "@@*\$client=${WORK_SUBNET}" <<<"${vacuum_rules}"; then
-    refused="$(grep -c '^||' <<<"${vacuum_rules}")"
+    refused="$(awk -v s="\$client=${WORK_SUBNET},important" 'substr($0, 1, 2) == "||" && substr($0, length($0) - length(s) + 1) == s' <<<"${vacuum_rules}" | grep -c .)"
     pass "the work network's rules are written for WORK_SUBNET ${WORK_SUBNET}, which may not resolve the ${refused} $( ((refused == 1)) && echo name || echo names) of work.txt and those under them, and meets no household list"
   else
     bad "the work network's rules for WORK_SUBNET ${WORK_SUBNET} lack the exception that keeps the household's lists off it"
+  fi
+fi
+
+# The household's blocked topics (docs/decisions.md, The household's blocked
+# topics follow .env), resolved as make reload resolves them before it asks
+# AdGuard's catalogue, which refuses a topics.tsv it cannot read, a list there
+# that filters.tsv also holds, and a word that is not one in lower case. A
+# word that is no topic must be a service or group of AdGuard's catalogue,
+# which only AdGuard holds, so make reload judges it, and changes nothing
+# while one is unknown.
+if ! topics="$(./scripts/adguard-filters.sh --print-topics 2>&1)"; then
+  bad "ADGUARD_BLOCK cannot be applied: ${topics}"
+elif ! said="$(python3 -c 'import json, sys
+d = json.loads(sys.argv[1])
+def words(xs):
+    return ", ".join(xs[:-1]) + " and " + xs[-1] if len(xs) > 1 else "".join(xs)
+t, o = d["topics"], d["others"]
+said = "the %s %s of topics.tsv, each with its list" % ("topic" if len(t) == 1 else "topics", words(t)) if t \
+    else "no topic of topics.tsv"
+if o:
+    said += ", besides %s, which AdGuard'"'"'s catalogue must hold at make reload" % words(o)
+elif not t:
+    said = "nothing, so the household meets no topic'"'"'s list and no blocked service"
+print(said)' "${topics}" 2>&1)"; then
+  bad "adguard-filters.sh --print-topics did not print the JSON this check reads: ${said}"
+else
+  if [[ -n "${ADGUARD_BLOCK+set}" ]]; then
+    pass "ADGUARD_BLOCK=${ADGUARD_BLOCK} names ${said}"
+  else
+    pass "ADGUARD_BLOCK, which .env leaves out, takes .env.example's $(sed -n 's/^ADGUARD_BLOCK=//p' .env.example), which names ${said}"
+    note "ADGUARD_BLOCK is not in .env, so make reload blocks .env.example's topics: add the line to choose them"
   fi
 fi
 

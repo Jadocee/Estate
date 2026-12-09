@@ -310,7 +310,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
-│   │   ├── adguard/          the default DNS blocklists, one per line, with theme/, AdGuard's liquid glass
+│   │   ├── adguard/          the default DNS blocklists, one per line, the topics ADGUARD_BLOCK may name, the appliances' and work network's names, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
 │   │   ├── authentik/        blueprints for every route's access, the OpenID clients, invitations, the second factor and sign-in by Apple, Google and GitHub, with PurpleCoral's look in look.yaml, look.css and brand/, which Authentik serves itself
 │   │   ├── socket-proxy/     docker-socket-proxy's own template and the block that confines CONTAINERS=1, with the policies of the dashboard and Dozzle
@@ -361,7 +361,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
-│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's and work network's rules, idempotently
+│   ├── adguard-filters.sh    apply the default blocklists, ADGUARD_BLOCK's topics and the vacuum's, television's and work network's rules, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works

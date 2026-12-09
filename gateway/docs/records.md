@@ -574,6 +574,43 @@ the first and `IOT_VACUUM_HOST` set beside it.
   after which the run removed the block and the client.
 - Not run: against SVLive on a Windows laptop.
 
+### The household's blocked topics (2026-12-09)
+
+AdGuard Home v1.0.2 at its pinned digest, with a stand-in serving the topics'
+lists and Badware risks as downloaded that day, and a DNS stub. `TV_HOST`,
+`IOT_VACUUM_HOST` and `WORK_SUBNET` were set, the operator's own rules held
+`||operator-own.example^` and `@@||samsungads.com^`, and Roblox was blocked on a
+schedule pausing it early on Sundays.
+
+- With `.env.example`'s `tiktok,dating,gambling`, `adguard-filters.sh --rules`
+  added the three lists, set ten services in Roblox's place with the schedule
+  kept, and wrote the television's block beside the vacuum's and the work
+  network's. `check_host` found each service's own address refused,
+  `tiktok.com`, `tinder.com` and `betano.com` among them, and `facebook.com`,
+  `reddit.com` and `x.com` answered. The television was refused its 19 names
+  despite the exception for `samsungads.com`, and nobody else was touched. A
+  second run changed nothing, and `--check` passed.
+- Four faults at once, each failed by `--check`: Roblox ticked on the page, the
+  dating list disabled, the television's block edited and an exception for
+  `tiktok.com` among the operator's rules. The next run put the first three
+  right and failed on the fourth, naming the exception, which is the operator's
+  to remove.
+- A schedule pausing the services at the time of the run: `--check` and the
+  reload each noted the five addresses that no list holds, `tiktok.com` among
+  them, and passed.
+- `ADGUARD_BLOCK` moved through `tiktok,dating`, `adult,roblox`,
+  `tiktok,fortnite` and empty, then left `.env`. Each move disabled the lists of
+  the topics no longer named and added or enabled the rest. `fortnite`, which
+  v1.0.2's catalogue lacks, changed nothing, and the run named the catalogue's
+  groups. Left out, the value was `.env.example`'s.
+- Offline, `topics.tsv` with a list `filters.tsv` also names, a row short of its
+  columns and a topic twice were each refused. `make validate` refused `TV_HOST`
+  at the Pi's address, at the vacuum's, outside both subnets and inside
+  `ADMIN_SUBNET`, noted it on the IoT network, and refused
+  `ADGUARD_BLOCK=tiktok,TikTok`.
+- Not run: against a Samsung television, on the Pi or with the lists from their
+  own hosts.
+
 ### The Proxmox host's script (2026-12-07)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
