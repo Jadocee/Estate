@@ -261,7 +261,7 @@ if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
   bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': the stacks interpolate it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
 fi
 # Traefik's plugin checks its key against a header-token pattern when it builds
-# the middleware (validateParamsAPIKey, configuration.go:399-405 at v1.8.3):
+# the middleware (validateParamsAPIKey, configuration.go:401-407 at v1.8.4):
 # letters, digits, space and ! # $ % & ' * + , - . / = ^ _ ` | ~, so ( ) : ; < >
 # ? @ [ \ ] { } and '"' are refused. CrowdSec registers any string, so such a
 # key is accepted by the LAPI while every router on chain-identity and
@@ -3180,7 +3180,7 @@ fi
 # every caller, so the CrowdSec plugin judges the TCP peer as lan-only does.
 # Trusted, the header reaches the plugin, which takes the client from it
 # whatever the sender, since with forwardedHeadersTrustedIPs unset it trusts
-# every peer's (pkg/ip/ip.go at v1.8.3): a caller naming a WG_SUBNET
+# every peer's (pkg/ip/ip.go at v1.8.4): a caller naming a WG_SUBNET
 # address would skip the bouncer and the WAF, and AppSec would file its alerts,
 # and the bans they raise, against an address of the caller's choosing. The
 # plugin's forwardedHeadersCustomName reaches the same end through a header

@@ -364,10 +364,11 @@ stand-in of 2026-10-09 covers. The phone app's sign-in through the browser.
 With IPv6 (docs/gaps.md, item 6). A logo search from a browser behind the
 gateway. On this VM.
 
-### Valkey (2026-11-27)
+### Valkey (2026-12-09)
 
-9.2.1 as the stack runs it: healthy after 1 second, a key set and read with
-the password and refused without it.
+9.2.2 as the stack runs it, as uid 1000 on a read-only root with no
+capability: healthy after half a second, a key set and read with the
+password and refused without it.
 
 ### PostgreSQL 19.0 (2026-12-07)
 

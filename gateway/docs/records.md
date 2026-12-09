@@ -858,6 +858,27 @@ here, where one set serves every router. Every later run here used v3.8.1.
   template without the line failed it, and the message named the service.
 - Not run: HTTP/3, or the Pi.
 
+### The CrowdSec plugin v1.8.4 (2026-12-09)
+
+Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the
+rendered `crowdsec` middleware, against CrowdSec v1.8.3 at its pin with the
+estate's collections, `acquis.yaml` and whitelist. A tap logged what reached
+AppSec, and a stand-in backend what passed.
+
+- Both refused a ban from the LAPI, and `/.env` through AppSec
+  (`crowdsecurity/vpatch-env-access`), with 403, and let a trusted address
+  through uninspected. A `DELETE` over h2 with no `Content-Length` reached
+  AppSec with its headers alone, and a gRPC `POST` with none was refused.
+- An absolute-form request over HTTP/1.1, `GET https://localhost:18443/ok?x=1`,
+  reached AppSec as that whole URL under v1.8.3. CrowdSec logged
+  `protocol error malformed_uri (unexpected scheme "https")`, answered 403 and
+  filed a WAF alert against the caller for a harmless request. Under v1.8.4
+  AppSec was sent `/ok?x=1`, and the request reached the backend. An
+  absolute-form `/.env` was still refused, by `vpatch-env-access`.
+- Every 403 from v1.8.4 carried `Cache-Control: no-store, private`, and none
+  from v1.8.3 did.
+- Not run: HTTP/3, the captcha page or the Pi.
+
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 
 Beside v1.8.2, each fetched from Traefik's catalogue by Traefik v3.8.0 with the

@@ -1653,7 +1653,7 @@ here.
 
 ### Homarr's cache is Valkey's (2026-11-30)
 
-`images/homarr` copies Valkey 9.2.1's server and client over the Redis 8.8.4
+`images/homarr` copies Valkey 9.2.2's server and client over the Redis 8.8.4
 upstream copies in. `run.sh` starts `valkey-server` with `/app/valkey.conf`,
 and its dump is `valkey.rdb`.
 
@@ -1666,7 +1666,7 @@ what Valkey serves: strings, lists, publish and subscribe, transactions and
 scripts through `redis.call` (`packages/redis/src/lib/channel.ts`).
 
 The dump has a name of its own because Redis 8.8.4 writes RDB format 14,
-which Valkey 9.2.1 refuses and exits on (section 8), so the cache an older
+which Valkey 9.2.2 refuses and exits on (section 8), so the cache an older
 image left is never read and Homarr fills it again. The build fails if
 `run.sh` stops starting the server as it did, or Valkey lacks a library.
 
@@ -2323,7 +2323,7 @@ back a release needs this one to reverse its migrations first, or
 ### Dispatcharr 0.34.1, rebuilt here with Valkey in Redis's place (2026-11-30)
 
 `media-dispatcharr:0.34.1`, from `images/dispatcharr` over the pin above and
-`docker.io/valkey/valkey:9.2.1-trixie`. Its only mount of `DATA_ROOT` is the
+`docker.io/valkey/valkey:9.2.2-trixie`. Its only mount of `DATA_ROOT` is the
 recordings'.
 
 **Why.** The estate runs Valkey in Redis's place (its docs/decisions.md).
